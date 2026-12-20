@@ -90,7 +90,7 @@ export function ServerFixes({
             {fix && (
               <>
                 <span className="mt-1 block">{fix.label}</span>
-                <pre className="mt-1 overflow-x-auto rounded-lg bg-white p-3 font-mono text-[11px] leading-relaxed text-gray-700 ring-1 ring-inset ring-gray-200 dark:bg-gray-950 dark:text-gray-300 dark:ring-white/10">
+                <pre className="mt-1 overflow-x-auto rounded-lg bg-white p-3 font-mono text-[12px] leading-relaxed text-gray-700 ring-1 ring-inset ring-gray-200 dark:bg-gray-950 dark:text-gray-300 dark:ring-white/10">
                   <code>{fix.commands}</code>
                 </pre>
               </>

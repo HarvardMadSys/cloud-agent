@@ -215,7 +215,7 @@ function StepMark({ done, number }: { done?: boolean; number: number }) {
   return (
     <span
       aria-hidden="true"
-      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-border-control text-[11px] tabular-nums text-muted"
+      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-border-control text-[12px] tabular-nums text-muted"
     >
       {number}
     </span>

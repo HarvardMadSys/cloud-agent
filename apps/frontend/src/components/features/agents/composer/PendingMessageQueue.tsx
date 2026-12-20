@@ -132,11 +132,11 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
 const ICON_BUTTON =
   'rounded-md p-1 text-muted transition-colors hover:bg-gray-200/70 hover:text-gray-700 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-white/10 dark:hover:text-gray-200';
 const TEXT_BUTTON =
-  'rounded-md px-2 py-0.5 text-[11px] text-gray-600 transition-colors hover:bg-gray-200/70 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-white/10';
+  'rounded-md px-2 py-0.5 text-[12px] text-gray-600 transition-colors hover:bg-gray-200/70 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-white/10';
 const PRIMARY_BUTTON =
-  'rounded-md bg-gray-900 px-2 py-0.5 text-[11px] font-medium text-white transition-colors hover:bg-gray-700 disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white';
+  'rounded-md bg-gray-900 px-2 py-0.5 text-[12px] font-medium text-white transition-colors hover:bg-gray-700 disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white';
 const OUTLINE_BUTTON =
-  'rounded-md border border-gray-200 bg-white px-2 py-0.5 text-[11px] font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50 dark:border-white/15 dark:bg-transparent dark:text-gray-200 dark:hover:bg-white/10';
+  'rounded-md border border-gray-200 bg-white px-2 py-0.5 text-[12px] font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50 dark:border-white/15 dark:bg-transparent dark:text-gray-200 dark:hover:bg-white/10';
 
 /**
  * The messages waiting behind the running turn, in a card above the composer.
@@ -359,7 +359,7 @@ export function PendingMessageQueue({
                   className="my-0.5 rounded-lg bg-gray-50 px-2 py-2 dark:bg-white/[0.04]"
                 >
                   {message.prompt !== editor.original ? (
-                    <p className="mb-1.5 flex min-w-0 gap-1.5 text-[11px] text-gray-500 dark:text-gray-400">
+                    <p className="mb-1.5 flex min-w-0 gap-1.5 text-[12px] text-gray-500 dark:text-gray-400">
                       <span className="shrink-0">{t('queue.latest')}</span>
                       <span className="truncate text-gray-700 dark:text-gray-200">
                         {message.prompt}
@@ -367,7 +367,7 @@ export function PendingMessageQueue({
                     </p>
                   ) : null}
                   {refused ? (
-                    <p className="mb-1.5 text-[11px] text-red-600 dark:text-red-400">
+                    <p className="mb-1.5 text-[12px] text-red-600 dark:text-red-400">
                       {t('queue.state.refused')} · {message.last_error}
                     </p>
                   ) : null}
@@ -397,7 +397,7 @@ export function PendingMessageQueue({
                     className="w-full resize-none rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs leading-5 text-gray-900 focus:border-crimson/30 focus:outline-none focus:ring-2 focus:ring-crimson/[0.08] dark:border-white/10 dark:bg-gray-950 dark:text-gray-50"
                   />
                   <div className="mt-1.5 flex items-center gap-1.5">
-                    <span className="min-w-0 flex-1 truncate text-[11px] text-muted">
+                    <span className="min-w-0 flex-1 truncate text-[12px] text-muted">
                       {t('queue.editHint')}
                     </span>
                     <button
@@ -420,7 +420,7 @@ export function PendingMessageQueue({
                     </button>
                   </div>
                   {editor.note ? (
-                    <p role="alert" className="mt-1.5 text-[11px] text-red-600 dark:text-red-400">
+                    <p role="alert" className="mt-1.5 text-[12px] text-red-600 dark:text-red-400">
                       {editor.note}
                     </p>
                   ) : null}
@@ -449,14 +449,14 @@ export function PendingMessageQueue({
                     {message.prompt}
                   </p>
                   {refused ? (
-                    <p className="pb-0.5 text-[11px] leading-4 text-red-600 dark:text-red-400">
+                    <p className="pb-0.5 text-[12px] leading-4 text-red-600 dark:text-red-400">
                       {t('queue.state.refused')} · {message.last_error}
                     </p>
                   ) : null}
                   {notes[message.id] ? (
                     <p
                       role="status"
-                      className="pb-0.5 text-[11px] leading-4 text-amber-700 dark:text-amber-400"
+                      className="pb-0.5 text-[12px] leading-4 text-amber-700 dark:text-amber-400"
                     >
                       {notes[message.id]}
                     </p>
@@ -465,7 +465,7 @@ export function PendingMessageQueue({
                 {files ? (
                   <span
                     title={files}
-                    className="flex h-6 shrink-0 items-center gap-0.5 text-[11px] text-muted"
+                    className="flex h-6 shrink-0 items-center gap-0.5 text-[12px] text-muted"
                   >
                     <QueueIcon name="attachment" className="h-3 w-3" />
                     {message.attachments?.length}
@@ -474,7 +474,7 @@ export function PendingMessageQueue({
                 {tag ? (
                   <span
                     title={tag === 'sending' ? t('queue.state.sendingTitle') : undefined}
-                    className={`flex h-6 shrink-0 items-center text-[11px] ${tag === 'sending' ? 'text-sky-600 dark:text-sky-400' : 'text-amber-600 dark:text-amber-400'}`}
+                    className={`flex h-6 shrink-0 items-center text-[12px] ${tag === 'sending' ? 'text-sky-600 dark:text-sky-400' : 'text-amber-600 dark:text-amber-400'}`}
                   >
                     {t(`queue.state.${tag}`)}
                   </span>
@@ -533,7 +533,7 @@ export function PendingMessageQueue({
               data-message-id={id}
               className="my-0.5 rounded-lg bg-gray-50 px-2 py-2 dark:bg-white/[0.04]"
             >
-              <p className="text-[11px] text-gray-500 dark:text-gray-400">{t('queue.gone')}</p>
+              <p className="text-[12px] text-gray-500 dark:text-gray-400">{t('queue.gone')}</p>
               <textarea
                 rows={2}
                 readOnly
@@ -555,7 +555,7 @@ export function PendingMessageQueue({
         </ul>
       ) : null}
       {notice ? (
-        <p role="alert" className="px-3 pb-2 text-[11px] text-red-600 dark:text-red-400">
+        <p role="alert" className="px-3 pb-2 text-[12px] text-red-600 dark:text-red-400">
           {notice}
         </p>
       ) : null}

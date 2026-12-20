@@ -478,7 +478,7 @@ function DailyChart({ days, filters }: { days: AdminUsageDay[]; filters: AdminUs
       </div>
       <div className="relative mt-4 h-44 border-b border-gray-200 dark:border-white/10">
         <div className="absolute inset-x-0 top-0 border-t border-dashed border-gray-200 dark:border-white/10" />
-        <span className="absolute left-0 top-1 text-[11px] tabular-nums text-muted">
+        <span className="absolute left-0 top-1 text-[12px] tabular-nums text-muted">
           {formatMetric(peak)}
         </span>
         <div className="flex h-full items-end gap-[3px] pt-6">
@@ -522,7 +522,7 @@ function DailyChart({ days, filters }: { days: AdminUsageDay[]; filters: AdminUs
           })}
         </div>
       </div>
-      <div className="relative mt-1.5 h-4 text-[11px] tabular-nums text-muted">
+      <div className="relative mt-1.5 h-4 text-[12px] tabular-nums text-muted">
         {days.map((day, index) =>
           ticks.has(index) ? (
             <span

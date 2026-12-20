@@ -514,7 +514,7 @@ export function ApplicationSettingGroup({
             {title}
           </h4>
           {editing && (
-            <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[11px] font-medium text-accent">
+            <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[12px] font-medium text-accent">
               Editing
             </span>
           )}

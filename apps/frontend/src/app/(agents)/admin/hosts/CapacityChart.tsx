@@ -154,7 +154,7 @@ export default function CapacityChart({
           memory number. */}
       <figcaption className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className="text-sm font-semibold text-gray-900 dark:text-gray-50">{title}</span>
-        <span className="text-[11px] text-gray-500 dark:text-gray-400">
+        <span className="text-[12px] text-gray-500 dark:text-gray-400">
           {highest === null
             ? `· ${observed} observations`
             : `· Highest observed in range: ${highest.toFixed(1)}%`}
@@ -162,7 +162,7 @@ export default function CapacityChart({
       </figcaption>
 
       {accumulating && (
-        <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
+        <p className="mt-1 text-[12px] text-amber-700 dark:text-amber-300">
           History is accumulating
           {observed > 0 ? ` · ${observed} of ${series.length} minutes observed` : ''}
         </p>
@@ -346,7 +346,7 @@ export default function CapacityChart({
           <div
             aria-hidden
             style={{ left: `${(selected.x / CHART_VIEW.width) * 100}%` }}
-            className={`pointer-events-none absolute top-0 whitespace-nowrap rounded-md border border-gray-200 bg-white px-2 py-0.5 text-[11px] text-gray-700 shadow-sm dark:border-white/10 dark:bg-gray-900 dark:text-gray-200 ${tooltipAnchor(
+            className={`pointer-events-none absolute top-0 whitespace-nowrap rounded-md border border-gray-200 bg-white px-2 py-0.5 text-[12px] text-gray-700 shadow-sm dark:border-white/10 dark:bg-gray-900 dark:text-gray-200 ${tooltipAnchor(
               selected.x,
             )}`}
           >

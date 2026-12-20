@@ -556,7 +556,7 @@ export function ArchivedTasksView() {
           {matchingProjects.length > shownGroups ? (
             <ArchiveAutoLoad key={shownGroups} onLoad={showNextProjects} />
           ) : null}
-          <div className="mt-6 flex flex-wrap justify-between gap-2 text-[11px] text-gray-500 dark:text-gray-400">
+          <div className="mt-6 flex flex-wrap justify-between gap-2 text-[12px] text-gray-500 dark:text-gray-400">
             <span>{t('archive.showing', { count: shownTotal, total })}</span>
             <span>{t('archive.order')}</span>
           </div>

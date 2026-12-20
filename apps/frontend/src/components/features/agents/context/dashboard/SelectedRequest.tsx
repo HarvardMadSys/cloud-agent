@@ -11,7 +11,7 @@ import { formatTokens } from '@/lib/metricFormat';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { signedTokens } from '../contextPresent';
 
-const BUTTON = 'ui-button min-h-8 px-2 text-[11px] [@media(pointer:coarse)]:min-h-11';
+const BUTTON = 'ui-button min-h-8 px-2 text-[12px] [@media(pointer:coarse)]:min-h-11';
 
 export function SelectedRequest({
   point,
@@ -37,7 +37,7 @@ export function SelectedRequest({
     <div
       role="group"
       aria-label={t('dashboard.selected')}
-      className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-muted/40 px-2.5 py-1.5 text-[11px]"
+      className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-muted/40 px-2.5 py-1.5 text-[12px]"
     >
       <div className="min-w-0">
         <p className="tabular-nums text-foreground">

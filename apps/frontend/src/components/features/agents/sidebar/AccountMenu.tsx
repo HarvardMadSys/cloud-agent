@@ -275,7 +275,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
   const avatar = (size: string) => (
     <span
       aria-hidden="true"
-      className={`${size} flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-surface text-[11px] font-semibold text-muted`}
+      className={`${size} flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-surface text-[12px] font-semibold text-muted`}
     >
       {/* The uploaded photo, else the account's fixed companion, both from
           the profile read; an initial until it answers. */}

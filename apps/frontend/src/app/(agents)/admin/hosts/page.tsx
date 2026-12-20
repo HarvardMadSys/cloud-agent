@@ -118,7 +118,7 @@ function StatusBadge({ host }: { host: AgentRunnerHost }) {
   const style = STATUS_STYLES[host.status] ?? STATUS_STYLES.disabled;
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${style}`}
+      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[12px] font-medium ring-1 ring-inset ${style}`}
     >
       {hostStatusLabel(host)}
     </span>
@@ -171,7 +171,7 @@ function CapabilityCell({
       <span className="block whitespace-nowrap tabular-nums">{cell.text}</span>
       {meter !== null && <Meter value={meter} muted={muted} />}
       {cell.note !== null && (
-        <span className="mt-0.5 block whitespace-nowrap text-[11px] text-gray-500 dark:text-gray-400">
+        <span className="mt-0.5 block whitespace-nowrap text-[12px] text-gray-500 dark:text-gray-400">
           {cell.note}
         </span>
       )}
@@ -837,12 +837,12 @@ function HostsView() {
                         <td data-label="Status" className="px-3 py-4">
                           <StatusBadge host={host} />
                           {host.removal_pending && (
-                            <span className="mt-1 block whitespace-nowrap text-[11px] text-gray-500 dark:text-gray-400">
+                            <span className="mt-1 block whitespace-nowrap text-[12px] text-gray-500 dark:text-gray-400">
                               {removalProgress(host)}
                             </span>
                           )}
                           {facts.stale && (
-                            <span className="mt-1 block whitespace-nowrap text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                            <span className="mt-1 block whitespace-nowrap text-[12px] font-medium text-amber-700 dark:text-amber-300">
                               Capacity stale
                             </span>
                           )}
@@ -869,7 +869,7 @@ function HostsView() {
                                 field: the number is the host's number, and an
                                 operator who wants a different one types it. */}
                           {autoscalingManaged ? (
-                            <p className="mt-2 max-w-[15rem] text-[11px] text-gray-500 dark:text-gray-400">
+                            <p className="mt-2 max-w-[15rem] text-[12px] text-gray-500 dark:text-gray-400">
                               Slots are managed from fresh capacity by auto-scaling.
                             </p>
                           ) : (
@@ -916,7 +916,7 @@ function HostsView() {
                           {concurrency.launchError !== null && (
                             <span
                               role="alert"
-                              className="mt-1 block max-w-[15rem] text-[11px] text-red-600 dark:text-red-400"
+                              className="mt-1 block max-w-[15rem] text-[12px] text-red-600 dark:text-red-400"
                             >
                               {concurrency.launchError}
                             </span>
@@ -949,7 +949,7 @@ function HostsView() {
                             <span
                               role="status"
                               title="This server runs untrusted sandboxes with no container disk quota, so one sandbox can fill the disk the others write to. Set Container disk above 0 (needs Docker overlay2 on XFS with project quotas)."
-                              className="mt-1 block max-w-[15rem] text-[11px] font-medium text-amber-700 dark:text-amber-300"
+                              className="mt-1 block max-w-[15rem] text-[12px] font-medium text-amber-700 dark:text-amber-300"
                             >
                               No container disk quota
                             </span>
@@ -970,7 +970,7 @@ function HostsView() {
                             {facts.sandboxes.text}
                           </span>
                           {facts.sandboxes.partial && (
-                            <span className="mt-0.5 block text-[11px] text-amber-700 dark:text-amber-300">
+                            <span className="mt-0.5 block text-[12px] text-amber-700 dark:text-amber-300">
                               {facts.sandboxes.reasons.length > 0
                                 ? facts.sandboxes.reasons.map(reasonLabel).join(' · ')
                                 : 'Partial coverage'}

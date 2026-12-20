@@ -101,7 +101,7 @@ const MAXIMUM_EDGE_PAN_PX = 32;
 
 /** A control above the picture: quiet, small, and secondary to it. */
 const CONTROL =
-  'flex h-5 min-w-[1.25rem] items-center justify-center rounded-md border border-gray-200 px-1 text-[11px] leading-none text-gray-500 transition-colors hover:border-gray-300 hover:text-gray-900 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100';
+  'flex h-5 min-w-[1.25rem] items-center justify-center rounded-md border border-gray-200 px-1 text-[12px] leading-none text-gray-500 transition-colors hover:border-gray-300 hover:text-gray-900 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100';
 
 /** Pointer capture, where the environment has it (jsdom does not). */
 function capturePointer(element: HTMLElement, pointerId: number): void {
@@ -513,10 +513,10 @@ function ExecutionOverview({
           {lanes.map((lane) => (
             <div key={lane.key} className="flex h-5 items-center gap-2" title={lane.tip}>
               <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${lane.tone}`} />
-              <span className="text-[11px] font-medium text-gray-600 dark:text-gray-300">
+              <span className="text-[12px] font-medium text-gray-600 dark:text-gray-300">
                 {t(`trajectory.lane.${lane.key}`)}
               </span>
-              <span className="ml-auto text-[10px] tabular-nums text-muted">{lane.count}</span>
+              <span className="ml-auto text-[12px] tabular-nums text-muted">{lane.count}</span>
             </div>
           ))}
         </div>
@@ -790,7 +790,7 @@ export function TrajectoryView({
               </svg>
               {t('trajectory.overview')}
             </h2>
-            <span className="rounded-md bg-gray-50 px-2 py-0.5 text-[10px] tabular-nums text-gray-500 dark:bg-white/5 dark:text-gray-400">
+            <span className="rounded-md bg-gray-50 px-2 py-0.5 text-[12px] tabular-nums text-gray-500 dark:bg-white/5 dark:text-gray-400">
               {t(steps.length === 1 ? 'trajectory.steps.one' : 'trajectory.steps.other', {
                 count: steps.length,
               })}
@@ -883,14 +883,14 @@ export function TrajectoryView({
                   data-turn-job={step.jobId}
                   className="flex scroll-mt-80 items-center gap-2 bg-gray-50 px-3 py-1 dark:bg-gray-950"
                 >
-                  <span className="text-[11px] font-medium uppercase tracking-wide text-muted">
+                  <span className="text-[12px] font-medium uppercase tracking-wide text-muted">
                     {t('turnNavigation.turn', { turn: step.turnNo })}
                   </span>
                   {step.jobId ? (
                     <button
                       type="button"
                       onClick={() => onOpenRun(step.jobId, step.turnNo)}
-                      className="ml-auto rounded px-1.5 py-0.5 text-[11px] text-gray-500 transition-colors hover:bg-white hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100"
+                      className="ml-auto rounded px-1.5 py-0.5 text-[12px] text-gray-500 transition-colors hover:bg-white hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100"
                     >
                       {t('trajectory.runDetails')}
                     </button>
@@ -923,7 +923,7 @@ export function TrajectoryView({
                 </span>
                 {step.delegationParentKey ? (
                   <span
-                    className="shrink-0 text-[10px] text-violet-700 dark:text-violet-300"
+                    className="shrink-0 text-[12px] text-violet-700 dark:text-violet-300"
                     title={t('trajectory.delegatedTitle')}
                   >
                     {t('trajectory.delegated')}
@@ -960,11 +960,11 @@ export function TrajectoryView({
                   </>
                 ) : null}
                 {step.status === 'failed' ? (
-                  <span className="shrink-0 text-[11px] text-rose-600 dark:text-rose-400">
+                  <span className="shrink-0 text-[12px] text-rose-600 dark:text-rose-400">
                     {t('trajectory.failed')}
                   </span>
                 ) : step.status === 'waiting' ? (
-                  <span className="shrink-0 text-[11px] text-amber-600 dark:text-amber-400">
+                  <span className="shrink-0 text-[12px] text-amber-600 dark:text-amber-400">
                     {t(step.kind === 'assistant' ? 'trajectory.generating' : 'trajectory.waiting')}
                   </span>
                 ) : null}

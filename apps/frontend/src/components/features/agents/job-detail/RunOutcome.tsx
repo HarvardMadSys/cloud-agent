@@ -130,7 +130,7 @@ function hasRunActions(job: AgentJob): boolean {
 function WorkspaceNowNote({ id }: { id: string }) {
   const t = useT();
   return (
-    <p id={id} className="text-[11px] text-muted">
+    <p id={id} className="text-[12px] text-muted">
       {t('outcome.workspaceNow')}
     </p>
   );

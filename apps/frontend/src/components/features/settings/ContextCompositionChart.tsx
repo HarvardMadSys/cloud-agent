@@ -40,14 +40,14 @@ export function ContextCompositionChart({ composition }: { composition: ContextC
           </p>
           <Bar parts={parts} label={t('contextInsights.composition.recorded')} />
           <Legend parts={parts} />
-          <p className="mt-2 text-[11px] text-muted">
+          <p className="mt-2 text-[12px] text-muted">
             {t('contextInsights.composition.coverage', {
               profiled: recorded.turns_profiled.toLocaleString(locale),
               turns: recorded.turns.toLocaleString(locale),
             })}
             {recorded.turns_truncated > 0 ? ` · ${truncated}` : ''}
           </p>
-          <p className="mt-1 text-[11px] text-muted">
+          <p className="mt-1 text-[12px] text-muted">
             {t('contextInsights.composition.recordedNote')}
           </p>
         </div>

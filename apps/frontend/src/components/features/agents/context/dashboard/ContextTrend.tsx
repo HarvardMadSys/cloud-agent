@@ -313,7 +313,7 @@ export function ContextTrend({
         ) : null}
       </div>
       {n > 0 ? (
-        <p className="mt-1 text-[11px] text-muted">
+        <p className="mt-1 text-[12px] text-muted">
           {t('dashboard.trend.window', {
             from: (from + 1).toLocaleString(locale),
             to: (to + 1).toLocaleString(locale),
@@ -329,7 +329,7 @@ export function ContextTrend({
         folded={dnaOn && [...dna.bands.values()].some((items) => items[0]?.[0] === FOLDED_KEY)}
         overlay={state.overlay}
       />
-      <p className="mt-1 text-[11px] text-muted">{t('dashboard.trend.note')}</p>
+      <p className="mt-1 text-[12px] text-muted">{t('dashboard.trend.note')}</p>
       {footer}
     </DashCard>
   );
@@ -361,7 +361,7 @@ function TrendControls({
   const onClass = 'bg-accent-subtle font-semibold text-accent';
   const offClass = 'bg-surface-muted text-muted';
   const buttonClass = (on: boolean) =>
-    `ui-focus-ring rounded-md px-2 py-0.5 text-[11px] [@media(pointer:coarse)]:min-h-11 ${
+    `ui-focus-ring rounded-md px-2 py-0.5 text-[12px] [@media(pointer:coarse)]:min-h-11 ${
       on ? onClass : offClass
     }`;
   return (
@@ -580,7 +580,7 @@ function TrendTip({
   const { t } = useLocale();
   const sign = (v: number) => (delta ? signedTokens(v, formatTokens) : formatTokens(v));
   return (
-    <div className="mt-1 rounded-md border border-border bg-surface-raised px-2 py-1 text-[11px] shadow-card">
+    <div className="mt-1 rounded-md border border-border bg-surface-raised px-2 py-1 text-[12px] shadow-card">
       <p className="font-medium text-foreground">
         {granularity === 'turn'
           ? t('dashboard.trend.tipTurn', { turn: column.turnNo, requests: column.requests })
@@ -627,7 +627,7 @@ function Legend({
 }) {
   const { t } = useLocale();
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
       {keys.map((key) => (
         <span key={key} className="inline-flex items-center gap-1">
           <span aria-hidden="true" className={`h-2 w-2 rounded-sm ${swatchOf(key).bg}`} />

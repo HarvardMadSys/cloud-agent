@@ -88,7 +88,7 @@ export function TurnBackgroundCommands({
               {command.command}
             </code>
             {command.outputPath ? (
-              <p className="mt-1 break-all font-mono text-[11px] text-muted">
+              <p className="mt-1 break-all font-mono text-[12px] text-muted">
                 {t('backgroundCommands.output', { path: command.outputPath })}
               </p>
             ) : null}
@@ -96,7 +96,7 @@ export function TurnBackgroundCommands({
         ))}
       </ul>
       {commands.length > SHOWN ? (
-        <p className="px-3 pb-2 text-[11px] text-muted">
+        <p className="px-3 pb-2 text-[12px] text-muted">
           {t('backgroundCommands.more', { count: commands.length - SHOWN })}
         </p>
       ) : null}

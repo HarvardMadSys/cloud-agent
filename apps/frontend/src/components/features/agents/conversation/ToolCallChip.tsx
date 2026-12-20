@@ -157,7 +157,7 @@ export function ToolCallChip({
       {event.parentToolUseId && !nested ? (
         <span
           title={t('transcript.delegatedBy', { id: event.parentToolUseId })}
-          className="shrink-0 text-[10px] text-gray-600 dark:text-gray-400"
+          className="shrink-0 text-[12px] text-gray-600 dark:text-gray-400"
         >
           {t('transcript.subagentTool')}
         </span>

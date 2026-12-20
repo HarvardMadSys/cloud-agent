@@ -91,7 +91,7 @@ export function TurnDeliverables({ job, outputs, onOpenFile }: TurnDeliverablesP
                       ) : null}
                     </span>
                   ) : (
-                    <span className="text-[11px] text-muted">
+                    <span className="text-[12px] text-muted">
                       {t('turnResults.patchUnavailable')}
                     </span>
                   )}

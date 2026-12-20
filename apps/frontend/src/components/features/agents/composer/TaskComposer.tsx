@@ -960,7 +960,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
             <div key={title} className="ui-card flex gap-3 p-3.5">
               <span
                 aria-hidden="true"
-                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-subtle text-[11px] font-semibold tabular-nums text-accent"
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-subtle text-[12px] font-semibold tabular-nums text-accent"
               >
                 0{index + 1}
               </span>

@@ -167,9 +167,9 @@ export function TaskRow({
         </span>
         <span className="min-w-0 flex-1 truncate">
           <Highlight text={job.title} query={query} />
-          <SessionReviewBadge review={review} className="block truncate text-[11px]" />
+          <SessionReviewBadge review={review} className="block truncate text-[12px]" />
           {flat && (
-            <span className="mt-0.5 block truncate text-[11px] font-normal text-muted">
+            <span className="mt-0.5 block truncate text-[12px] font-normal text-muted">
               <Highlight text={projectTitle(job.repo, t)} query={query} />
               {row.archived ? ` · ${t('sidebar.archived')}` : ''}
             </span>
@@ -185,7 +185,7 @@ export function TaskRow({
         {activity && (
           <span
             aria-hidden="true"
-            className="shrink-0 whitespace-nowrap text-[11px] tabular-nums text-muted/80 group-hover:hidden group-focus-within:hidden max-md:hidden [@media(pointer:coarse)]:hidden"
+            className="shrink-0 whitespace-nowrap text-[12px] tabular-nums text-muted group-hover:hidden group-focus-within:hidden max-md:hidden [@media(pointer:coarse)]:hidden"
           >
             {activity}
           </span>
@@ -434,7 +434,7 @@ export function ProjectFolder({
           className={`ui-focus-ring flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-lg py-1 pl-2 pr-1 text-left text-[13px] font-medium max-md:min-h-12 [@media(pointer:coarse)]:min-h-12 ${active ? 'text-foreground' : 'text-muted hover:text-foreground'}`}
         >
           <svg
-            className={`h-3 w-3 shrink-0 text-muted/70 transition-transform ${expanded ? 'rotate-90' : ''}`}
+            className={`h-3 w-3 shrink-0 text-muted transition-transform ${expanded ? 'rotate-90' : ''}`}
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -444,7 +444,7 @@ export function ProjectFolder({
             <path d="m9 6 6 6-6 6" />
           </svg>
           <svg
-            className={`h-4 w-4 shrink-0 ${active ? 'text-accent' : 'text-muted/70'}`}
+            className={`h-4 w-4 shrink-0 ${active ? 'text-accent' : 'text-muted'}`}
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"

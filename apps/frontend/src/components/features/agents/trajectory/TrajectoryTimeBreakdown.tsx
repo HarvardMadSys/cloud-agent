@@ -23,14 +23,14 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
       aria-label={t('trajectory.time.title')}
       className="border-t border-gray-100 px-4 py-3 dark:border-white/5"
     >
-      <h3 className="text-[11px] font-medium text-gray-600 dark:text-gray-300">
+      <h3 className="text-[12px] font-medium text-gray-600 dark:text-gray-300">
         {t('trajectory.time.title')}
       </h3>
       {attempts.length === 0 ? (
-        <p className="mt-1 text-[11px] text-muted">{t('trajectory.time.none')}</p>
+        <p className="mt-1 text-[12px] text-muted">{t('trajectory.time.none')}</p>
       ) : (
         <>
-          <dl className="mt-2 grid grid-cols-3 gap-3 text-[11px]">
+          <dl className="mt-2 grid grid-cols-3 gap-3 text-[12px]">
             {[
               {
                 label: t('trajectory.time.execution'),
@@ -58,13 +58,13 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
               </div>
             ))}
           </dl>
-          <p className="mt-2 text-[10px] leading-relaxed text-muted">
+          <p className="mt-2 text-[12px] leading-relaxed text-muted">
             {t('trajectory.time.note')}
             {approximate ? ` ${t('trajectory.time.approximate')}` : ''}
             {partial || complete < attempts.length ? ` ${t('trajectory.time.partial')}` : ''}
           </p>
           {attempts.length > 1 ? (
-            <details className="mt-2 text-[11px] text-gray-500 dark:text-gray-400">
+            <details className="mt-2 text-[12px] text-gray-500 dark:text-gray-400">
               <summary className="cursor-pointer">
                 {t('trajectory.time.byAttempt', { count: attempts.length })}
               </summary>

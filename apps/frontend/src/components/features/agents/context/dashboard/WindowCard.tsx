@@ -88,7 +88,7 @@ export function WindowCard({
   return (
     <DashCard
       title={t(isLatest ? 'dashboard.window.latest' : 'dashboard.window.selected')}
-      aside={<span className="text-[11px] text-muted">{meta.filter(Boolean).join(' · ')}</span>}
+      aside={<span className="text-[12px] text-muted">{meta.filter(Boolean).join(' · ')}</span>}
     >
       <p className="tabular-nums text-foreground" title={t('dashboard.window.observedNote')}>
         <b className="text-lg">{formatTokens(observed)}</b>
@@ -100,7 +100,7 @@ export function WindowCard({
       <ObservedTrack observed={observed} window={window} />
       <RecordedTrack coverage={coverageOf(keys, point.categories, observed)} observed={observed} />
       {isLatest && latest?.compacted_after ? (
-        <p className="mt-1 text-[11px] text-muted">{t('context.compactedAfter')}</p>
+        <p className="mt-1 text-[12px] text-muted">{t('context.compactedAfter')}</p>
       ) : null}
     </DashCard>
   );
@@ -142,7 +142,7 @@ const HATCH =
 
 function TrackHeader({ name, value }: { name: string; value: string }) {
   return (
-    <p className="flex flex-wrap justify-between gap-x-2 text-[11px] text-muted">
+    <p className="flex flex-wrap justify-between gap-x-2 text-[12px] text-muted">
       <span>{name}</span>
       <span className="tabular-nums">{value}</span>
     </p>
@@ -188,8 +188,8 @@ function RecordedTrack({ coverage, observed }: { coverage: Coverage | null; obse
           <span className={`h-full ${HATCH}`} style={{ width: `${coverage.uncoveredPct}%` }} />
         ) : null}
       </div>
-      {coverage.exceeds ? <p className="mt-0.5 text-[11px] text-muted">{summary}</p> : null}
-      <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted">
+      {coverage.exceeds ? <p className="mt-0.5 text-[12px] text-muted">{summary}</p> : null}
+      <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-muted">
         {coverage.parts.map((part) => (
           <li key={part.key} className="flex items-center gap-1">
             <span

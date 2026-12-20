@@ -112,7 +112,7 @@ function SubagentBox({
           >
             {title}
           </h3>
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-gray-500 dark:text-gray-400">
             {status ? <Status value={status} /> : null}
             {duration ? <span className="tabular-nums">{duration}</span> : null}
             {calls ? (
@@ -126,7 +126,7 @@ function SubagentBox({
           </p>
         </div>
         {current ? (
-          <span className="shrink-0 text-[11px] font-medium text-crimson dark:text-crimson-light">
+          <span className="shrink-0 text-[12px] font-medium text-crimson dark:text-crimson-light">
             {t('activityWindow.current')}
           </span>
         ) : (
@@ -226,10 +226,10 @@ export function SubagentPane({
           <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
             {t('subagentPane.title')}
           </h2>
-          <span className="rounded bg-gray-200/70 px-1.5 py-0.5 text-[11px] tabular-nums text-gray-700 dark:bg-white/10 dark:text-gray-300">
+          <span className="rounded bg-gray-200/70 px-1.5 py-0.5 text-[12px] tabular-nums text-gray-700 dark:bg-white/10 dark:text-gray-300">
             {records.length}
           </span>
-          <span className="text-[11px] text-muted">
+          <span className="text-[12px] text-muted">
             {t('turnNavigation.turn', { turn: turnNo })}
           </span>
           <button

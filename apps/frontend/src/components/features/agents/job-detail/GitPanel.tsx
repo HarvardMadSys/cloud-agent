@@ -70,7 +70,7 @@ function DiffLinesView({ file }: { file: AgentDiffFile }) {
         </pre>
       ) : null}
       {remaining > 0 ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-[11px] text-muted">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-[12px] text-muted">
           <p>
             {t('gitPanel.diffLimited', {
               shown: shown.length.toLocaleString(),
@@ -337,7 +337,7 @@ export function GitPanel({
         {/* Silent while the workspace is still answering: a badge that appears
             only to vanish reads as a fault. The Refresh button carries the wait. */}
         {error || (!loading && !live?.available) ? (
-          <span className="rounded bg-gray-100 dark:bg-white/5 px-2 py-1 text-[11px] text-gray-500 dark:text-gray-400">
+          <span className="rounded bg-gray-100 dark:bg-white/5 px-2 py-1 text-[12px] text-gray-500 dark:text-gray-400">
             {t('gitPanel.unavailable')}
           </span>
         ) : null}
@@ -392,7 +392,7 @@ export function GitPanel({
           </button>
         ))}
         {view === 'diff' && files.length ? (
-          <span className="ml-auto pb-2 font-mono text-[11px]">
+          <span className="ml-auto pb-2 font-mono text-[12px]">
             <span className="text-emerald-600 dark:text-emerald-400">+{stat.add}</span>{' '}
             <span className="text-red-500 dark:text-red-400">−{stat.del}</span>
           </span>
@@ -466,7 +466,7 @@ export function GitPanel({
                         <p className="truncate text-sm text-gray-700 dark:text-gray-300">
                           {commit.subject}
                         </p>
-                        <p className="mt-1 text-[11px] text-muted">
+                        <p className="mt-1 text-[12px] text-muted">
                           {commit.author} · {commit.authored_at}
                         </p>
                       </div>

@@ -103,7 +103,7 @@ export function GettingStarted() {
 
   return (
     <section aria-labelledby={headingId} className="shrink-0 px-3 pb-4 pt-3">
-      <div className="flex items-center justify-between pl-2 pr-0.5 text-[11px] text-muted">
+      <div className="flex items-center justify-between pl-2 pr-0.5 text-[12px] text-muted">
         <h2 id={headingId} className="font-medium tracking-[0.04em]">
           {t('gettingStarted.title')}
         </h2>

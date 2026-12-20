@@ -116,7 +116,7 @@ export function TimingStats({
         />
       </div>
       <TimingStrip timing={timing} hover={hover} onHover={setHover} />
-      <p className="mt-1 text-[11px] text-muted">
+      <p className="mt-1 text-[12px] text-muted">
         {t('dashboard.timing.counts', {
           executions: counted(
             timing.executions,
@@ -197,14 +197,14 @@ function TimingStrip({
         </div>
         {band ? (
           <div
-            className="pointer-events-none absolute -top-7 z-10 -translate-x-1/2 whitespace-nowrap rounded border border-border bg-surface-raised px-1.5 py-0.5 text-[11px] text-foreground shadow-card"
+            className="pointer-events-none absolute -top-7 z-10 -translate-x-1/2 whitespace-nowrap rounded border border-border bg-surface-raised px-1.5 py-0.5 text-[12px] text-foreground shadow-card"
             style={{ left: `${Math.max(10, Math.min(band.leftPct + band.widthPct / 2, 90))}%` }}
           >
             {words}
           </div>
         ) : null}
       </div>
-      <div className="relative mt-0.5 h-3 text-[10px] text-muted">
+      <div className="relative mt-0.5 h-4 text-[12px] text-muted">
         {ticks.map((frac) => (
           <span
             key={frac}
@@ -216,7 +216,7 @@ function TimingStrip({
         ))}
       </div>
       {timing.segments_merged ? (
-        <p className="text-[10px] text-muted">{t('dashboard.timing.stripBounded')}</p>
+        <p className="text-[12px] text-muted">{t('dashboard.timing.stripBounded')}</p>
       ) : null}
     </div>
   );

@@ -69,7 +69,7 @@ function OfferedRow({
     <li className="flex min-w-0 items-center gap-2 py-1.5">
       <span className="min-w-0 break-all font-mono text-[13px]">{model}</span>
       {fresh ? (
-        <span className="shrink-0 rounded-full bg-accent-subtle px-2 py-0.5 text-[11px] font-medium text-accent">
+        <span className="shrink-0 rounded-full bg-accent-subtle px-2 py-0.5 text-[12px] font-medium text-accent">
           {t('connections.kept.new')}
         </span>
       ) : null}

@@ -50,7 +50,7 @@ export function ThreadStatsBar() {
   const title = t('threadStats.title');
   return (
     <div
-      className="mt-1.5 flex min-w-0 justify-center px-2 text-[11px] text-muted max-sm:hidden"
+      className="mt-1.5 flex min-w-0 justify-center px-2 text-[12px] text-muted max-sm:hidden"
       aria-label={t('threadStats.region')}
     >
       {openContext ? (

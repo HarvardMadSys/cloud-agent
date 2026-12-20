@@ -331,7 +331,7 @@ function ApplicationSettingsHeader({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="text-lg font-semibold tracking-tight text-foreground">{title}</h2>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-muted/60 px-2.5 py-1 text-[11px] font-medium text-muted">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-muted/60 px-2.5 py-1 text-[12px] font-medium text-muted">
             <SettingsIcon kind="lock" className="h-3 w-3" />
             Changes require review
           </span>

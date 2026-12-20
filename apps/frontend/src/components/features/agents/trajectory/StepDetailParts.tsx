@@ -62,14 +62,14 @@ export function DetailSection({
   return (
     <section className="space-y-1.5">
       <div className="flex items-baseline justify-between gap-2">
-        <h4 className="text-[11px] font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+        <h4 className="text-[12px] font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
           {title}
         </h4>
         {onOpen ? (
           <button
             type="button"
             onClick={onOpen}
-            className="rounded px-1 text-[11px] text-muted transition-colors hover:text-gray-900 dark:hover:text-gray-100"
+            className="rounded px-1 text-[12px] text-muted transition-colors hover:text-gray-900 dark:hover:text-gray-100"
           >
             {t('stepDetails.openTab')}
           </button>
@@ -126,7 +126,7 @@ export function TruncationNote({
   return (
     <p
       role="note"
-      className={`rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-800 dark:bg-amber-500/10 dark:text-amber-300 ${className}`}
+      className={`rounded bg-amber-50 px-2 py-1 text-[12px] text-amber-800 dark:bg-amber-500/10 dark:text-amber-300 ${className}`}
     >
       {size ? t('stepDetails.truncatedAt', { size }) : t('stepDetails.truncated')}
     </p>
@@ -139,7 +139,7 @@ function CopyRow({ text, what }: { text: string; what: string }) {
     <button
       type="button"
       onClick={() => void copyText(text, what, t)}
-      className="rounded border border-gray-200 px-2 py-0.5 text-[11px] text-gray-500 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100"
+      className="rounded border border-gray-200 px-2 py-0.5 text-[12px] text-gray-500 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100"
     >
       {t('stepDetails.copy')}
     </button>
@@ -163,7 +163,7 @@ export function TextBlock({
   return (
     <div className="space-y-1">
       <pre
-        className={`${maxHeight} overflow-auto whitespace-pre-wrap break-words rounded-md bg-gray-50 p-2.5 font-mono text-[11px] leading-relaxed text-gray-800 dark:bg-gray-950 dark:text-gray-200`}
+        className={`${maxHeight} overflow-auto whitespace-pre-wrap break-words rounded-md bg-gray-50 p-2.5 font-mono text-[12px] leading-relaxed text-gray-800 dark:bg-gray-950 dark:text-gray-200`}
       >
         {text}
       </pre>
@@ -198,7 +198,7 @@ export function ValueBlock({
   return (
     <div className="space-y-1">
       <pre
-        className={`${maxHeight} overflow-auto rounded-md bg-gray-50 p-2.5 font-mono text-[11px] leading-relaxed text-gray-800 dark:bg-gray-950 dark:text-gray-200`}
+        className={`${maxHeight} overflow-auto rounded-md bg-gray-50 p-2.5 font-mono text-[12px] leading-relaxed text-gray-800 dark:bg-gray-950 dark:text-gray-200`}
       >
         {text}
       </pre>
@@ -221,14 +221,14 @@ export function StoredRecord({ title, event }: { title: string; event: unknown }
           type="button"
           onClick={() => setOpen((value) => !value)}
           aria-expanded={open}
-          className="min-w-0 flex-1 truncate text-left font-mono text-[11px] text-gray-600 dark:text-gray-300"
+          className="min-w-0 flex-1 truncate text-left font-mono text-[12px] text-gray-600 dark:text-gray-300"
         >
           {title}
         </button>
         <CopyRow text={text} what={t('stepDetails.event')} />
       </div>
       {open ? (
-        <pre className="max-h-80 overflow-auto border-t border-gray-100 bg-gray-50 p-2.5 font-mono text-[11px] leading-relaxed text-gray-800 dark:border-white/5 dark:bg-gray-950 dark:text-gray-200">
+        <pre className="max-h-80 overflow-auto border-t border-gray-100 bg-gray-50 p-2.5 font-mono text-[12px] leading-relaxed text-gray-800 dark:border-white/5 dark:bg-gray-950 dark:text-gray-200">
           {text}
         </pre>
       ) : null}
@@ -245,7 +245,7 @@ export function DownloadButton({ text, filename }: { text: string; filename: str
     <button
       type="button"
       onClick={download}
-      className="rounded border border-gray-200 px-2 py-0.5 text-[11px] text-gray-500 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100"
+      className="rounded border border-gray-200 px-2 py-0.5 text-[12px] text-gray-500 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100"
     >
       {t('stepDetails.download')}
     </button>

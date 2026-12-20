@@ -44,7 +44,7 @@ export function TurnActionRow({
         <button
           type="button"
           onClick={onOpenRun}
-          className="inline-flex min-h-8 shrink-0 items-center rounded-md px-1.5 text-[11px] font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100 [@media(pointer:coarse)]:min-h-11"
+          className="inline-flex min-h-8 shrink-0 items-center rounded-md px-1.5 text-[12px] font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100 [@media(pointer:coarse)]:min-h-11"
         >
           {t('transcript.viewExecution')}
         </button>

@@ -130,13 +130,13 @@ function ThreadTurnBody({
                 : t('goal.turnWork', { round: goalTurn.round ?? 1 })}
             </span>
             {report ? (
-              <span className="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] dark:bg-white/10">
+              <span className="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[12px] dark:bg-white/10">
                 {t(report)}
               </span>
             ) : null}
             {goalTurn.reportDetail ? (
               <span
-                className="min-w-0 max-w-64 shrink-0 truncate text-[10px] text-muted"
+                className="min-w-0 max-w-64 shrink-0 truncate text-[12px] text-muted"
                 title={goalTurn.reportDetail}
               >
                 {goalTurn.reportDetail}

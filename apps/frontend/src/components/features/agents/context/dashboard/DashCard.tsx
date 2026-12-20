@@ -41,7 +41,7 @@ export function Toggle<T extends string>({
     <div
       role="group"
       aria-label={label}
-      className="inline-flex rounded-md bg-surface-muted p-0.5 text-[11px]"
+      className="inline-flex rounded-md bg-surface-muted p-0.5 text-[12px]"
     >
       {options.map((option) => (
         <button

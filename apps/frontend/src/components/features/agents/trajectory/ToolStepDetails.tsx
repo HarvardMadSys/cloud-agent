@@ -59,7 +59,7 @@ function ResultState({ step }: { step: TrajectoryStep }) {
       <>
         <TextBlock text={text} what={t('stepDetails.result')} maxHeight="max-h-40" />
         {stripped ? (
-          <p className="text-[11px] text-muted">{t('stepDetails.ansiStripped')}</p>
+          <p className="text-[12px] text-muted">{t('stepDetails.ansiStripped')}</p>
         ) : null}
       </>
     );
@@ -67,7 +67,7 @@ function ResultState({ step }: { step: TrajectoryStep }) {
   if (step.outputPreview) {
     return (
       <>
-        <p className="text-[11px] text-gray-500 dark:text-gray-400">
+        <p className="text-[12px] text-gray-500 dark:text-gray-400">
           {t('stepDetails.partialOutput')}
         </p>
         <TextBlock
@@ -172,7 +172,7 @@ export function ToolStepDetails({
         ) : step.payloadPreview ? (
           <>
             <TextBlock text={step.payloadPreview} what={t('stepDetails.preview')} />
-            <p className="text-[11px] text-muted">{t('stepDetails.previewOnly')}</p>
+            <p className="text-[12px] text-muted">{t('stepDetails.previewOnly')}</p>
           </>
         ) : (
           <EmptyNote>{t('stepDetails.noPayload')}</EmptyNote>
@@ -200,7 +200,7 @@ export function ToolStepDetails({
               </DetailRows>
             ) : null}
             {step.ambiguity === 'duplicate_result' ? (
-              <p role="note" className="text-[11px] text-amber-700 dark:text-amber-300">
+              <p role="note" className="text-[12px] text-amber-700 dark:text-amber-300">
                 {t('stepDetails.duplicateResult')}
               </p>
             ) : null}
@@ -209,7 +209,7 @@ export function ToolStepDetails({
           <>
             <ResultState step={step} />
             {resultEvents.length === 0 ? (
-              <p className="text-[11px] text-muted">
+              <p className="text-[12px] text-muted">
                 {t(
                   step.status === 'waiting'
                     ? 'stepDetails.attemptRunning'
@@ -232,7 +232,7 @@ export function ToolStepDetails({
           </DetailRow>
         </DetailRows>
         <EmptyNote>{t('stepDetails.noSchema')}</EmptyNote>
-        <p className="text-[11px] text-muted">{t('stepDetails.schemaNote')}</p>
+        <p className="text-[12px] text-muted">{t('stepDetails.schemaNote')}</p>
       </TabPanel>
     );
   }
@@ -241,7 +241,7 @@ export function ToolStepDetails({
     return (
       <TabPanel idPrefix={idPrefix} tab="timing">
         {timingRows}
-        {timingNote ? <p className="text-[11px] text-muted">{timingNote}</p> : null}
+        {timingNote ? <p className="text-[12px] text-muted">{timingNote}</p> : null}
       </TabPanel>
     );
   }
@@ -328,12 +328,12 @@ export function ToolStepDetails({
         </DetailSection>
       ) : null}
       {step.ambiguity === 'duplicate_call' ? (
-        <p role="note" className="text-[11px] text-amber-700 dark:text-amber-300">
+        <p role="note" className="text-[12px] text-amber-700 dark:text-amber-300">
           {t('stepDetails.duplicateCall')}
         </p>
       ) : null}
       {step.ambiguity === 'duplicate_result' ? (
-        <p role="note" className="text-[11px] text-amber-700 dark:text-amber-300">
+        <p role="note" className="text-[12px] text-amber-700 dark:text-amber-300">
           {t('stepDetails.duplicateResultKept')}
         </p>
       ) : null}

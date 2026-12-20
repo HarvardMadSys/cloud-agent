@@ -156,12 +156,12 @@ function ReportedRates({ stats }: { stats: AgentThreadStatsApi | null }) {
   return (
     <>
       {typeof hit === 'number' ? (
-        <span className="text-[11px] text-muted" title={t('dashboard.tokens.cacheHitTip')}>
+        <span className="text-[12px] text-muted" title={t('dashboard.tokens.cacheHitTip')}>
           {t('dashboard.tokens.cacheHit', { pct: `${Math.round(hit * 100)}%` })}
         </span>
       ) : null}
       {typeof rate === 'number' ? (
-        <span className="text-[11px] text-muted" title={t('dashboard.tokens.speedTip')}>
+        <span className="text-[12px] text-muted" title={t('dashboard.tokens.speedTip')}>
           {t('dashboard.tokens.speed', { rate: Math.round(rate) })}
         </span>
       ) : null}
@@ -236,9 +236,9 @@ export function TokenStats({
           label={t('dashboard.tokens.title')}
         />
       </div>
-      <p className="mt-2 text-[11px] text-muted">{view.note}</p>
+      <p className="mt-2 text-[12px] text-muted">{view.note}</p>
       {basis === 'recorded' && tokens?.truncated ? (
-        <p className="text-[11px] text-muted">{t('dashboard.tokens.truncated')}</p>
+        <p className="text-[12px] text-muted">{t('dashboard.tokens.truncated')}</p>
       ) : null}
     </DashCard>
   );

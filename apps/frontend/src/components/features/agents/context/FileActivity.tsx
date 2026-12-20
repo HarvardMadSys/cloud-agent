@@ -273,7 +273,7 @@ export function FileActivity({
             onChange={(event) => setTyped(event.target.value)}
             placeholder={t('files.searchPlaceholder')}
             aria-label={t('files.searchPlaceholder')}
-            className="ui-focus-ring h-7 min-w-0 flex-1 basis-[calc(100%-0.5rem)] rounded-md border border-border bg-surface px-2 text-[11px] text-foreground placeholder:text-muted sm:basis-0"
+            className="ui-focus-ring h-7 min-w-0 flex-1 basis-[calc(100%-0.5rem)] rounded-md border border-border bg-surface px-2 text-[12px] text-foreground placeholder:text-muted sm:basis-0"
           />
           <div
             role="group"
@@ -287,7 +287,7 @@ export function FileActivity({
                 aria-pressed={query.sort === sort}
                 onClick={() => setQuery((q) => ({ ...q, sort }))}
                 data-testid={`file-sort-${sort}`}
-                className={`ui-focus-ring whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] ${
+                className={`ui-focus-ring whitespace-nowrap rounded px-1.5 py-0.5 text-[12px] ${
                   query.sort === sort
                     ? 'bg-surface font-medium text-foreground shadow-subtle'
                     : 'text-muted hover:bg-surface-hover'
@@ -375,7 +375,7 @@ function FileList({
         <button
           type="button"
           onClick={retry}
-          className="ui-button ui-button-ghost min-h-7 px-2 text-[11px] [@media(pointer:coarse)]:min-h-11"
+          className="ui-button ui-button-ghost min-h-7 px-2 text-[12px] [@media(pointer:coarse)]:min-h-11"
         >
           {t('common.retry')}
         </button>
@@ -418,7 +418,7 @@ function FileList({
         <li className="sticky bottom-0 flex shrink-0 items-center justify-center gap-2 bg-surface-raised/95 px-2 py-1 backdrop-blur">
           {pagesError ? (
             <>
-              <span className="text-[11px] text-muted">{t('files.moreError')}</span>
+              <span className="text-[12px] text-muted">{t('files.moreError')}</span>
               {/* A failed page must stay retryable: only the in-flight read
                   disables the control, never the failure it reported. */}
               <button
@@ -426,7 +426,7 @@ function FileList({
                 onClick={() => void loadMore()}
                 disabled={loadingMore}
                 data-testid="file-show-more-retry"
-                className="ui-button ui-button-ghost min-h-7 px-2 text-[11px] [@media(pointer:coarse)]:min-h-11"
+                className="ui-button ui-button-ghost min-h-7 px-2 text-[12px] [@media(pointer:coarse)]:min-h-11"
               >
                 {loadingMore ? t('files.loadingMore') : t('common.retry')}
               </button>
@@ -437,7 +437,7 @@ function FileList({
               onClick={() => void loadMore()}
               disabled={loadingMore}
               data-testid="file-show-more"
-              className="ui-button ui-button-ghost min-h-7 px-2 text-[11px] [@media(pointer:coarse)]:min-h-11"
+              className="ui-button ui-button-ghost min-h-7 px-2 text-[12px] [@media(pointer:coarse)]:min-h-11"
             >
               {loadingMore ? t('files.loadingMore') : t('files.loadMore')}
             </button>
@@ -455,7 +455,7 @@ function Headline({ view }: { view: FileActivityApi }) {
   const partial = totals.added_unknown_files > 0 || totals.removed_unknown_files > 0;
   const unattributed = totals.unknown_path_operations + totals.search_unknown_scope;
   return (
-    <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11px] text-muted">
+    <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[12px] text-muted">
       <span className="tabular-nums">
         {t(totals.files === 1 ? 'files.filesCountOne' : 'files.filesCount', {
           count: totals.files,
@@ -506,7 +506,7 @@ function Chip({
       }`}
     >
       {label}
-      <span className="text-[11px] opacity-80">{count.toLocaleString('en-US')}</span>
+      <span className="text-[12px]">{count.toLocaleString('en-US')}</span>
     </button>
   );
 }
@@ -521,7 +521,7 @@ function Coverage({ view }: { view: FileActivityApi }) {
     attempts: compactCount(coverage.attempts),
   });
   return (
-    <p className="flex flex-wrap items-center gap-x-2 border-t border-border px-3 py-1 text-[10px] text-muted">
+    <p className="flex flex-wrap items-center gap-x-2 border-t border-border px-3 py-1 text-[12px] text-muted">
       {coverage.events_capped ? (
         <span className="text-amber-600 dark:text-amber-400">
           {t('files.coverage.cappedShort')}

@@ -248,7 +248,7 @@ function CapabilityList({
         const key = selectionKey(group.kind);
         return (
           <div key={group.kind} className="mt-3">
-            <h4 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+            <h4 className="text-[12px] font-semibold uppercase tracking-[0.08em] text-muted">
               {group.label}
             </h4>
             {items.map((capability) => (
@@ -574,7 +574,7 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
         <section aria-labelledby="mcp-approvals">
           <h3
             id="mcp-approvals"
-            className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted"
+            className="text-[12px] font-semibold uppercase tracking-[0.08em] text-muted"
           >
             Tool requests
           </h3>

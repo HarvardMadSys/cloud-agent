@@ -119,7 +119,7 @@ function LatestOutput({ output }: { output: string }) {
     <div
       role="group"
       aria-label={t('liveStatus.output')}
-      className="ml-[18px] mt-1 h-14 overflow-hidden rounded-md bg-gray-50 px-2 py-1 font-mono text-[11px] leading-4 text-gray-600 dark:bg-white/5 dark:text-gray-300"
+      className="ml-[18px] mt-1 h-14 overflow-hidden rounded-md bg-gray-50 px-2 py-1 font-mono text-[12px] leading-4 text-gray-600 dark:bg-white/5 dark:text-gray-300"
     >
       {lines.map((line, index) => (
         <div key={index} className="overflow-hidden text-ellipsis whitespace-pre">

@@ -37,7 +37,7 @@ function Views({
   const t = useT();
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span aria-hidden className="mr-1 text-[11px] font-medium uppercase tracking-wide text-muted">
+      <span aria-hidden className="mr-1 text-[12px] font-medium uppercase tracking-wide text-muted">
         {t('adminAccounts.viewsLabel')}
       </span>
       <div role="group" aria-label={t('adminAccounts.counts')} className="flex flex-wrap gap-1.5">
@@ -63,7 +63,9 @@ function Views({
               {t(view.label)}
               {count !== undefined && (
                 <span
-                  className={`tabular-nums ${waiting ? 'font-semibold text-status-info' : 'opacity-70'}`}
+                  className={
+                    waiting ? 'font-semibold tabular-nums text-status-info' : 'tabular-nums'
+                  }
                 >
                   {count}
                 </span>

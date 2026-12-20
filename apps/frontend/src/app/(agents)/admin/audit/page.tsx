@@ -490,7 +490,7 @@ function RowDetails({ entry }: { entry: AdminAuditLogEntry }) {
         <>
           <dt>Details</dt>
           <dd>
-            <pre className="overflow-x-auto rounded-md bg-gray-50 px-3 py-2 font-mono text-[11px] text-gray-700 dark:bg-white/5 dark:text-gray-300">
+            <pre className="overflow-x-auto rounded-md bg-gray-50 px-3 py-2 font-mono text-[12px] text-gray-700 dark:bg-white/5 dark:text-gray-300">
               {JSON.stringify(entry.details, null, 2)}
             </pre>
           </dd>

@@ -47,7 +47,7 @@ export function CommandRow({
           command: clip(execution.command, 60),
         })}
         onClick={() => setOpen((value) => !value)}
-        className="ui-focus-ring flex w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[11px] leading-tight hover:bg-surface-hover"
+        className="ui-focus-ring flex w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[12px] leading-tight hover:bg-surface-hover"
       >
         <span aria-hidden="true" className={`w-3 shrink-0 text-center font-mono ${tone.className}`}>
           {tone.glyph}
@@ -56,11 +56,11 @@ export function CommandRow({
           {clip(execution.command, 160)}
         </span>
         {execution.background ? (
-          <span className="shrink-0 rounded bg-teal-500/15 px-1 text-[10px] text-teal-700 dark:text-teal-300">
+          <span className="shrink-0 rounded bg-teal-500/15 px-1 text-[12px] text-teal-700 dark:text-teal-300">
             {t('executions.background')}
           </span>
         ) : null}
-        <span className="shrink-0 text-[10px] text-muted" title={rowFacts(execution, t)}>
+        <span className="shrink-0 text-[12px] text-muted" title={rowFacts(execution, t)}>
           {t(STATUS_LABEL[execution.status])}
           {execution.exit_code != null ? ` ${execution.exit_code}` : ''}
           {execution.tool_error ? ' !' : ''}
@@ -68,17 +68,17 @@ export function CommandRow({
         </span>
         {duration ? (
           <span
-            className="w-11 shrink-0 text-right tabular-nums text-muted"
+            className="w-14 shrink-0 text-right tabular-nums text-muted"
             title={durationTip}
             aria-label={durationTip}
           >
             {duration}
           </span>
         ) : (
-          <span className="w-11 shrink-0 text-right text-[10px] text-muted">—</span>
+          <span className="w-14 shrink-0 text-right text-[12px] text-muted">—</span>
         )}
         <span
-          className="hidden w-14 shrink-0 truncate text-right font-mono text-[10px] text-muted sm:block"
+          className="hidden w-14 shrink-0 truncate text-right font-mono text-[12px] text-muted sm:block"
           title={t('executions.turnAttemptTip', {
             turn: execution.turn_no,
             attempt: execution.attempt_no,
@@ -91,7 +91,7 @@ export function CommandRow({
         </span>
         {execution.at ? (
           <time
-            className="hidden w-14 shrink-0 text-right tabular-nums text-[10px] text-muted md:block"
+            className="hidden w-16 shrink-0 text-right tabular-nums text-[12px] text-muted md:block"
             dateTime={execution.at}
           >
             {new Date(execution.at).toLocaleTimeString(locale, {
@@ -100,7 +100,7 @@ export function CommandRow({
             })}
           </time>
         ) : null}
-        <span className="w-12 shrink-0 truncate text-right font-mono text-[10px] text-muted">
+        <span className="w-12 shrink-0 truncate text-right font-mono text-[12px] text-muted">
           {execution.program}
         </span>
       </button>
@@ -179,30 +179,30 @@ function CommandDetails({
     <div
       role="group"
       aria-label={t('executions.details.fields')}
-      className="mb-1 mr-1 ml-4 rounded-md border border-border bg-surface-muted/60 p-1.5 text-[11px]"
+      className="mb-1 mr-1 ml-4 rounded-md border border-border bg-surface-muted/60 p-1.5 text-[12px]"
     >
       <dl className="grid gap-1">
         <DetailFacts execution={execution} />
         <div className="min-w-0">
-          <dt className="text-[10px] text-muted">{t('executions.details.command')}</dt>
+          <dt className="text-[12px] text-muted">{t('executions.details.command')}</dt>
           <dd className="mt-0.5">
-            <pre className="mt-0.5 max-h-28 overflow-auto whitespace-pre-wrap break-words font-mono text-[10px] leading-snug text-foreground">
+            <pre className="mt-0.5 max-h-28 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] leading-snug text-foreground">
               {command}
             </pre>
           </dd>
         </div>
         {execution.cwd ? (
           <div className="min-w-0">
-            <dt className="text-[10px] text-muted">{t('executions.details.cwd')}</dt>
-            <dd className="mt-0.5 break-all font-mono text-[11px] text-foreground">
+            <dt className="text-[12px] text-muted">{t('executions.details.cwd')}</dt>
+            <dd className="mt-0.5 break-all font-mono text-[12px] text-foreground">
               {execution.cwd}
             </dd>
           </div>
         ) : null}
         <div className="min-w-0">
-          <dt className="text-[10px] text-muted">{t('executions.details.result')}</dt>
+          <dt className="text-[12px] text-muted">{t('executions.details.result')}</dt>
           <dd className="mt-0.5">
-            <span className="mr-2 text-[11px] text-muted">
+            <span className="mr-2 text-[12px] text-muted">
               {execution.exit_code != null
                 ? t('executions.exit', { code: execution.exit_code })
                 : t('executions.noExit')}
@@ -212,21 +212,21 @@ function CommandDetails({
               })}
             </span>
             {output ? (
-              <pre className="mt-0.5 max-h-32 overflow-auto whitespace-pre-wrap break-words font-mono text-[10px] leading-snug text-foreground">
+              <pre className="mt-0.5 max-h-32 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] leading-snug text-foreground">
                 {output}
               </pre>
             ) : (
               <p className="text-muted">{t('executions.details.noOutput')}</p>
             )}
             {execution.output_truncated && nextOffset === null ? (
-              <p className="mt-1 text-[11px] text-muted">{t('executions.details.truncated')}</p>
+              <p className="mt-1 text-[12px] text-muted">{t('executions.details.truncated')}</p>
             ) : null}
             {canLoad ? (
               <button
                 type="button"
                 onClick={() => load(nextOffset ?? 0)}
                 disabled={loading}
-                className="ui-button ui-button-ghost mt-1 min-h-8 px-2 text-[11px]"
+                className="ui-button ui-button-ghost mt-1 min-h-8 px-2 text-[12px]"
               >
                 {loading
                   ? t('executions.details.loading')
@@ -236,7 +236,7 @@ function CommandDetails({
               </button>
             ) : null}
             {failed ? (
-              <p role="alert" className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
+              <p role="alert" className="mt-1 text-[12px] text-rose-600 dark:text-rose-400">
                 {t('executions.details.loadFailed')}
               </p>
             ) : null}
@@ -253,14 +253,14 @@ function CommandDetails({
               eventId: execution.event_id,
             })
           }
-          className="ui-button ui-button-secondary min-h-8 px-2 text-[11px]"
+          className="ui-button ui-button-secondary min-h-8 px-2 text-[12px]"
         >
           {t('executions.openStep')}
         </button>
         <button
           type="button"
           onClick={() => onOpenTurn(execution.job_id, execution.turn_no)}
-          className="ui-button ui-button-ghost min-h-8 px-2 text-[11px]"
+          className="ui-button ui-button-ghost min-h-8 px-2 text-[12px]"
         >
           {t('executions.openTurn')}
         </button>
@@ -278,7 +278,7 @@ function DetailFacts({ execution }: { execution: CommandExecutionApi }) {
   if (execution.command_truncated) facts.push(t('executions.details.commandTruncated'));
   if (facts.length === 0) return null;
   return (
-    <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[10px] text-muted">
+    <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[12px] text-muted">
       {facts.map((fact) => (
         <span key={fact}>{fact}</span>
       ))}

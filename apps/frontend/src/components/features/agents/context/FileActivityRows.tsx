@@ -81,7 +81,7 @@ export function FileRow({
         </span>
         <span
           aria-hidden="true"
-          className={`inline-flex h-4 min-w-6 shrink-0 items-center justify-center rounded px-1 text-[9px] font-bold leading-none ${
+          className={`inline-flex h-4 min-w-6 shrink-0 items-center justify-center rounded px-1 text-[12px] font-bold leading-none ${
             KIND_MARK[row.file_kind] ?? KIND_MARK.other
           }`}
         >
@@ -169,7 +169,7 @@ function RowSummary({
       ) : null}
       <time
         dateTime={row.last_at ?? undefined}
-        className="whitespace-nowrap text-[10px] text-muted"
+        className="whitespace-nowrap text-[12px] text-muted"
       >
         {row.last_at ? relativeTime(row.last_at, nowMs, locale) : t('files.noTime')}
       </time>
@@ -197,7 +197,7 @@ function Count({
   }[tone];
   return (
     <span
-      className={`inline-flex h-4 min-w-4 items-center justify-center gap-0.5 rounded-full px-1 text-[10px] font-semibold ${colour}`}
+      className={`inline-flex h-4 min-w-4 items-center justify-center gap-0.5 rounded-full px-1 text-[12px] font-semibold ${colour}`}
       title={label}
     >
       <span aria-hidden="true" className="text-[7px]">
@@ -332,7 +332,7 @@ function Operations({
         <button
           type="button"
           onClick={retry}
-          className="ui-button ui-button-ghost min-h-8 px-2 text-[11px] [@media(pointer:coarse)]:min-h-11"
+          className="ui-button ui-button-ghost min-h-8 px-2 text-[12px] [@media(pointer:coarse)]:min-h-11"
         >
           {t('common.retry')}
         </button>
@@ -345,7 +345,7 @@ function Operations({
   return (
     <div className="mb-1 ml-4 mr-1 border-l-2 border-border py-1 pl-2">
       {operations.length === 0 ? (
-        <p className="text-[11px] text-muted">{t('files.ops.none')}</p>
+        <p className="text-[12px] text-muted">{t('files.ops.none')}</p>
       ) : (
         <ol aria-label={t('files.ops.label', { name: path })} className="grid gap-px">
           {operations.map((operation) => (
@@ -359,7 +359,7 @@ function Operations({
           ))}
         </ol>
       )}
-      <p className="flex flex-wrap items-center gap-2 text-[10px] text-muted">
+      <p className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
         {current.page ? (
           <span>
             {t('files.ops.recorded', {
@@ -373,7 +373,7 @@ function Operations({
             type="button"
             onClick={() => void loadEarlier()}
             disabled={loadingMore}
-            className="ui-button ui-button-ghost min-h-6 px-1.5 text-[10px] [@media(pointer:coarse)]:min-h-11"
+            className="ui-button ui-button-ghost min-h-6 px-1.5 text-[12px] [@media(pointer:coarse)]:min-h-11"
           >
             {loadingMore ? t('files.loadingMore') : t('files.ops.earlier')}
           </button>
@@ -384,7 +384,7 @@ function Operations({
             <button
               type="button"
               onClick={() => void loadEarlier()}
-              className="ui-button ui-button-ghost min-h-6 px-1.5 text-[10px] [@media(pointer:coarse)]:min-h-11"
+              className="ui-button ui-button-ghost min-h-6 px-1.5 text-[12px] [@media(pointer:coarse)]:min-h-11"
             >
               {t('common.retry')}
             </button>
@@ -438,16 +438,14 @@ function OperationRow({
   const step = operation.result_event_id ?? operation.event_id;
   return (
     <li
-      className={`flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded px-1 py-0.5 text-[11px] hover:bg-surface-hover ${
-        operation.superseded ? 'opacity-70' : ''
-      }`}
+      className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded px-1 py-0.5 text-[12px] hover:bg-surface-hover"
       data-status={operation.status}
     >
-      <span className="w-9 shrink-0 text-muted" title={operation.action}>
+      <span className="w-11 shrink-0 text-muted" title={operation.action}>
         {t(KIND_LABEL[operation.kind])}
       </span>
       <span
-        className="max-w-[9rem] shrink-0 truncate rounded-full border border-border px-1.5 text-[10px] text-muted"
+        className="max-w-[9rem] shrink-0 truncate rounded-full border border-border px-1.5 text-[12px] text-muted"
         title={operation.tool || operation.action}
       >
         {operation.tool || operation.action}
@@ -462,6 +460,8 @@ function OperationRow({
           : ''}
         {' · '}
         {at}
+        {/* As a command row marks one: the detail in the title says why. */}
+        {operation.superseded ? ' ↻' : ''}
         {operation.status !== 'succeeded' ? (
           <span className="text-amber-600 dark:text-amber-400">
             {' · '}
@@ -481,14 +481,14 @@ function OperationRow({
           onClick={() =>
             onOpenPoint({ jobId: operation.job_id, turnNo: operation.turn_no, eventId: step })
           }
-          className="ui-focus-ring rounded px-1 text-[10px] text-muted hover:bg-surface-raised hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+          className="ui-focus-ring rounded px-1 text-[12px] text-muted hover:bg-surface-raised hover:text-foreground [@media(pointer:coarse)]:min-h-11"
         >
           {t('files.ops.step')}
         </button>
         <button
           type="button"
           onClick={() => onOpenTurn(operation.job_id, operation.turn_no)}
-          className="ui-focus-ring rounded px-1 text-[10px] text-muted hover:bg-surface-raised hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+          className="ui-focus-ring rounded px-1 text-[12px] text-muted hover:bg-surface-raised hover:text-foreground [@media(pointer:coarse)]:min-h-11"
         >
           {t('files.ops.turnLink')}
         </button>

@@ -198,7 +198,7 @@ export function ArchiveProjectSection({
             <span className="truncate">{projectLabel(project.repo, t)}</span>
           </button>
         </h2>
-        <span className="ml-auto shrink-0 text-[11px] text-gray-500 dark:text-gray-400">
+        <span className="ml-auto shrink-0 text-[12px] text-gray-500 dark:text-gray-400">
           {t(project.count === 1 ? 'archive.countOne' : 'archive.count', { count: project.count })}
         </span>
         <ArchiveProjectMenu
@@ -235,7 +235,7 @@ export function ArchiveProjectSection({
                 <h3 className="break-words text-xs font-normal text-gray-800 group-hover:text-crimson sm:truncate dark:text-gray-100 dark:group-hover:text-rose-300">
                   {session.title}
                 </h3>
-                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-gray-500 dark:text-gray-400">
                   <time dateTime={validDate ? session.archived_at! : undefined}>
                     {validDate
                       ? t('archive.archivedOn', { date: formatter.format(date) })
