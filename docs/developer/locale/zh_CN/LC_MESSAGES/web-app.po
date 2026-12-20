@@ -831,7 +831,7 @@ msgstr ""
 msgid "Models and the composer picker"
 msgstr "模型页面和输入框选择器"
 
-#: ../developer/web-app.md:301
+#: ../developer/web-app.md:338
 msgid ""
 "**Settings → Models** (`/settings/models`) manages the models an owner's "
 "tasks run on. Deployment-provided models come first, by name; the owner's"
@@ -878,7 +878,7 @@ msgstr ""
 "`POST /v1/agent/model-connections/{id}/models`，它用保存的 key "
 "验证该模型，再像编辑连接一样把它加进去。"
 
-#: ../developer/web-app.md:326
+#: ../developer/web-app.md:363
 msgid ""
 "Sources: "
 "[`ModelsSettingsView.tsx`](../../apps/frontend/src/components/features/settings/ModelsSettingsView.tsx),"
