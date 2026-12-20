@@ -32,6 +32,46 @@ function FullScreenButton({ fullScreen, onToggle }: { fullScreen: boolean; onTog
   );
 }
 
+type FixedTab = 'git' | 'terminal' | 'files' | 'environment';
+
+// One outline glyph per fixed view, drawn on a 24-unit grid like the bar's buttons.
+const TAB_GLYPHS: Record<FixedTab, string[]> = {
+  git: [
+    'M6 3.5v11',
+    'M6 20.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z',
+    'M18 8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z',
+    'M18 8.5a9 9 0 0 1-9 9',
+  ],
+  terminal: [
+    'M3.5 6a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V6Z',
+    'm7 9 3 3-3 3m5 0h4',
+  ],
+  files: ['M3 7a2 2 0 0 1 2-2h3.6l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z'],
+  environment: ['m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z', 'm4 7.5 8 4.5 8-4.5', 'M12 12v9'],
+};
+
+/** A fixed view's glyph. It stands in for the label when the bar is too narrow for words. */
+function TabIcon({ tab }: { tab: FixedTab }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="agent-workspace-tab-icon shrink-0"
+    >
+      {TAB_GLYPHS[tab].map((d) => (
+        <path key={d} d={d} />
+      ))}
+    </svg>
+  );
+}
+
 export function WorkspaceTabBar({
   selected,
   chats,
@@ -55,11 +95,11 @@ export function WorkspaceTabBar({
 }) {
   const t = useT();
   const [focusTab, setFocusTab] = useState<WorkspaceTab | null>(null);
-  const tabs: { key: WorkspaceTab; label: string; chat?: SideChatTab }[] = [
-    { key: 'git', label: 'Git' },
-    { key: 'terminal', label: t('jobPage.terminal') },
-    { key: 'files', label: t('jobPage.files') },
-    { key: 'environment', label: t('environment.title') },
+  const tabs: { key: WorkspaceTab; label: string; fixed?: FixedTab; chat?: SideChatTab }[] = [
+    { key: 'git', label: 'Git', fixed: 'git' },
+    { key: 'terminal', label: t('jobPage.terminal'), fixed: 'terminal' },
+    { key: 'files', label: t('jobPage.files'), fixed: 'files' },
+    { key: 'environment', label: t('environment.title'), fixed: 'environment' },
     ...chats.map((chat) => {
       const label = t(chat.reviewPrompt ? 'review.tab' : 'sideChat.tab');
       return {
@@ -77,7 +117,8 @@ export function WorkspaceTabBar({
     setFocusTab(null);
   }, [focusTab]);
   return (
-    <div className="relative z-10 flex shrink-0 flex-col border-b border-border bg-surface-muted text-[13px] font-medium">
+    // A container: below its width for words, the fixed views show as icons (globals.css).
+    <div className="agent-workspace-tabs relative z-10 flex shrink-0 flex-col border-b border-border bg-surface-muted text-[13px] font-medium">
       {onBack ? (
         <div className="border-b border-border px-3 py-1.5 lg:hidden">
           <button
@@ -137,9 +178,19 @@ export function WorkspaceTabBar({
                     setFocusTab(tabs[target].key);
                   }
                 }}
-                className={`ui-tab min-h-11 rounded-t-lg py-3 pl-3 aria-selected:bg-surface aria-selected:font-semibold aria-selected:text-accent ${tab.chat ? 'pr-1' : 'pr-3'}`}
+                // Named by its label, which a narrow bar keeps for screen readers
+                // and this tooltip while it shows only the icon.
+                title={tab.fixed ? tab.label : undefined}
+                className={`ui-tab relative inline-flex min-h-11 items-center rounded-t-lg py-3 aria-selected:bg-surface aria-selected:font-semibold aria-selected:text-accent ${tab.fixed ? 'agent-workspace-tab' : 'pl-3 pr-1'}`}
               >
-                {tab.label}
+                {tab.fixed ? (
+                  <>
+                    <TabIcon tab={tab.fixed} />
+                    <span className="agent-workspace-tab-label">{tab.label}</span>
+                  </>
+                ) : (
+                  tab.label
+                )}
                 {tab.key === 'git' && diffCount ? (
                   <span className="ml-1.5 rounded bg-surface-muted px-1.5 py-0.5 text-[10px] text-muted">
                     {diffCount}

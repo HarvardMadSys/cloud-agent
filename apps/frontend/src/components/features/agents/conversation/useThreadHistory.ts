@@ -64,7 +64,10 @@ export function useThreadHistory(
         }
       });
   }, [jobId, reader, refreshing, setThread]);
-  const readThread = useCallback((id: string) => reader.read(id), [reader]);
+  const readThread = useCallback(
+    (id: string, handOff?: boolean) => reader.read(id, handOff),
+    [reader],
+  );
   const history: ThreadHistoryControl = {
     hasOlder: Boolean(thread?.next_cursor),
     loading: loading || refreshing,

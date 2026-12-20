@@ -456,7 +456,11 @@ function Headline({ view }: { view: FileActivityApi }) {
   const unattributed = totals.unknown_path_operations + totals.search_unknown_scope;
   return (
     <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11px] text-muted">
-      <span className="tabular-nums">{t('files.filesCount', { count: totals.files })}</span>
+      <span className="tabular-nums">
+        {t(totals.files === 1 ? 'files.filesCountOne' : 'files.filesCount', {
+          count: totals.files,
+        })}
+      </span>
       <span
         className="tabular-nums"
         title={partial ? t('files.churnUnknownTip') : t('files.churnTip')}

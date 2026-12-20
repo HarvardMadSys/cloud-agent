@@ -62,12 +62,13 @@ export type CallOutcome =
 
 // Each ink reads at AA on a chip's ground in both themes, its tint included:
 // `text-muted` is 4.8:1 or more on gray-100, violet-50, rose-50 and amber-50,
-// rose-700 5.7:1 and amber-700 4.6:1.
+// rose-700 5.7:1 and amber-700 4.6:1. A cancelled call is grey: stopping one
+// is not a fault.
 const OUTCOME_TONES: Record<CallOutcome, string> = {
   received: 'text-muted',
   failed: 'text-rose-700 dark:text-rose-400',
   waiting: 'text-amber-700 dark:text-amber-400',
-  cancelled: 'text-amber-700 dark:text-amber-400',
+  cancelled: 'text-muted',
   not_recorded: 'text-muted',
   unknown: 'text-muted',
 };

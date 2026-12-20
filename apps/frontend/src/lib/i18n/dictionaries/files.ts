@@ -4,7 +4,7 @@
  * an unknown delta apart, in both languages. */
 
 export const filesEn = {
-  'files.title': 'File Activity',
+  'files.title': 'File activity',
   'files.filesCount': '{count} files',
   'files.churnTip': 'Cumulative lines in recorded writes and patches.',
   'files.churnUnknownTip':
@@ -26,11 +26,11 @@ export const filesEn = {
   'files.sort.path': 'By path',
   'files.sort.name': 'By name',
   'files.searchPlaceholder': 'Filter by path…',
-  'files.loadError': 'File activity could not be read. The conversation is unchanged.',
+  'files.loadError': 'File activity could not be read. The task is unchanged.',
   'files.loadMore': 'Show more files',
   'files.moreError': 'The rest of the list could not be read.',
   'files.loadingMore': 'Loading…',
-  'files.none': 'No recorded file operations in this conversation yet.',
+  'files.none': 'No recorded file operations in this task yet.',
   'files.noneMatching': 'No file matches this search and filter.',
   'files.expand': 'Show operations on {name}',
   'files.collapse': 'Hide operations on {name}',
@@ -47,14 +47,14 @@ export const filesEn = {
   'files.status.pending': 'still running',
   'files.status.not_recorded': 'no result recorded',
   'files.basis.absolute': 'absolute path',
-  'files.basis.cwdRelative': 'relative to the turn’s recorded directory',
+  'files.basis.cwdRelative': 'relative to the run’s recorded directory',
   'files.basis.relative': 'relative, no directory recorded',
   'files.basis.unknown': 'unknown path',
   'files.ops.label': 'Recorded operations on {name}',
   'files.ops.none': 'No recorded operation for this file.',
   'files.ops.earlier': 'Show earlier operations',
   'files.ops.recorded': '{shown} of {total} recorded operations shown.',
-  'files.ops.turn': 'Turn {turn}',
+  'files.ops.turn': 'Run {turn}',
   'files.ops.attempt': 'attempt {n}',
   'files.ops.patchPart': 'part {index} of {total} in one patch',
   'files.ops.renamedTo': 'moved to {path}',
@@ -63,10 +63,10 @@ export const filesEn = {
   'files.ops.superseded': 'from an attempt a retry replaced',
   'files.ops.unknownScope': 'no file named',
   'files.ops.step': 'Step',
-  'files.ops.turnLink': 'Turn',
-  'files.coverage.short': '{events} events scanned',
+  'files.ops.turnLink': 'Run',
+  'files.coverage.short': 'Events scanned: {events}',
   'files.coverage.cappedShort': 'newest part of a long history',
   'files.coverage.detail':
-    'Scanned {events} recorded events over {turns} turns and {attempts} attempts.',
+    'Recorded events scanned: {events}. Runs: {turns}. Attempts: {attempts}.',
   'files.coverage.notGit': 'Net Git diff is not read here.',
 } as const;

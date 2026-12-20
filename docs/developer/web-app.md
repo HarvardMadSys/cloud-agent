@@ -20,13 +20,38 @@ latest turn. A completed turn shows an unread dot until it is opened. Read
 receipts are saved to the account, and open tabs sync them on focus, on
 reconnection and every 30 seconds while visible.
 
-When a run's sandbox starts, the sidebar folds away so the run has the page's
-width. It folds once for each attempt, between the attempt's `started`
-lifecycle phase and the agent's first output, so opening a run that is already
-under way leaves it alone, and so does a start while focus is inside the
-sidebar. Reopening it lasts until the next start. The fold does not change the
-remembered collapse preference, which only the toggle and its shortcut set
-(`sidebarFold.ts`).
+Each row starts with an icon for the conversation's state: a spinner while it
+runs, a dot while it is queued, a check when its latest turn is done, a square
+when it was stopped and a red cross when it failed. The icon has a tooltip,
+and screen readers read the state as the row link's description
+(`ConversationStatusIcon.tsx`).
+
+A run starting leaves the sidebar as the reader left it. An owner who turns on
+**Fold the task list when a run starts** (**My settings → Task list**, off by
+default, kept per account in the browser) has it fold away as a run's sandbox
+starts, so the run has the page's width. It folds once for each attempt,
+between the attempt's `started` lifecycle phase and the agent's first output,
+so opening a run that is already under way leaves it alone, and so does a
+start while focus is inside the sidebar. Reopening it lasts until the next
+start. The fold does not change the remembered collapse preference, which only
+the toggle and its shortcut set (`sidebarFold.ts`, `sidebarFoldPreference.ts`).
+
+Opening or closing the sidebar beside the page, with the toggle, its shortcut
+or the fold, animates its width over 240 ms. The header's toggle and account
+menu, which show only while the sidebar is closed, take or give back their
+places at the same pace, so the page and the header move with the sidebar. A
+closing sidebar stays drawn, but inert, until it has shrunk away. With reduced motion,
+and on a phone, where the open list covers the page, the change is immediate
+(`sidebarMotion.ts`).
+
+### Deleting a conversation
+
+A row's actions are Pin, Archive and More. They appear on hover or focus, and
+always on a touch screen. Permanent deletion is only in More's menu, never a
+button of the row, and it opens a confirmation that names the conversation;
+nothing is sent (`POST /v1/agent/sessions/delete`) until the owner confirms
+there. The **Archived** page offers its bulk delete only while its last read
+found archived conversations in scope.
 
 ### Creating a repository
 
@@ -39,18 +64,35 @@ the new repository, and repository-access checks still apply.
 
 ### Getting started
 
-An account with no conversations, archived ones included, sees a **Getting
-started** row: **Connect a model**, **Connect GitHub**, **Grant a repository**
-and **Run your first task**, with state from `/config`. The model step appears
-while `model_connections_enabled` is true and is done once
-`model_connection_required` is false. Until then, while a disabled connection of
-the owner's could run (`disabled_model_connections` is above zero), it reads
-**Enable your model connection** instead. The GitHub steps are left out while the
-deployment has no usable GitHub App, and the row is hidden when nothing is
-left to offer. The sidebar, the new-task page and the conversation
-explanations share one first-run check,
-`GET /v1/agent/conversations?include_archived=true&limit=2`. **Skip** hides the
-row for that account in that browser; the settings page brings it back.
+An account with no conversations, archived ones included, is shown four steps:
+**Connect a model**, **Connect GitHub**, **Grant a repository** and **Run your
+first task**. On the new-task page they are a checklist under the composer,
+each step ticked once it is done. On other pages the sidebar shows a row with
+the next step; the row is hidden while the checklist is in view, and shows in
+a phone's task list opened over the new-task page. The ticks come from
+`/config`, which is read again on each page change and when a model connection
+is saved, in this tab or another. The composer's own reads of `/config`, after
+**Create repository**, the repository picker's **Refresh** or a return to the
+tab, update the ticks too.
+
+The model step appears while `model_connections_enabled` is true. It is done
+once `model_connection_required` is false, or once the owner's newest task ran
+on their own subscription (`default_model_connection_id` starts with `sub_`).
+Until then, while a disabled connection of the owner's could run
+(`disabled_model_connections` is above zero), it reads **Enable your model
+connection** instead. The GitHub steps are left out while the deployment has
+no usable GitHub App, and the checklist and the row are hidden when nothing is
+left to offer.
+
+**Settings → Getting started**, at the top of the settings navigation, lists
+the same steps with the same ticks for every account, newcomer or not, and
+links to Environments for an optional repository environment. There the first
+task is done once the account has a conversation. The sidebar, the new-task
+page, the settings page and the conversation explanations share one first-run
+check, `GET /v1/agent/conversations?include_archived=true&limit=2`, and the
+row, the checklist and the settings page share one copy of `/config`.
+**Skip**, on the checklist or the row, hides both for that account in that
+browser; the settings page brings them back.
 
 ### Conversations API
 
@@ -103,14 +145,53 @@ UTF-8 bytes or JavaScript UTF-16 units. `thread_preview` marks a job whose wide
 fields need the single-job detail read. The page carries no waiting messages:
 read the queue from `GET /v1/agent/threads/{thread_id}/messages`.
 
+## New task
+
+The new-task page (`/`) is for its task box. In a 1084 x 685 window the box
+starts in the top third, with its controls and **Run** above the fold, and a
+414px phone shows the whole box on its first screen. Above the box are only
+the heading, with the avatar beside it, and what must be dealt with before a
+task can run: the model set-up notice and GitHub's unavailable or
+no-repository steps. The keys hint, the new-models line, the Getting started
+checklist and the suggestions are below it.
+
+The box carries its own `aria-label`, in the heading's words, and a placeholder
+with an example task. Where the main pointer is fine (`(pointer: fine)`), the
+caret starts in the box, after any restored draft, unless focus has moved since
+the page opened, such as to the repository menu a returning draft opens. On a
+touch screen it does not, so no on-screen keyboard covers the page on arrival.
+In Chromium the sidebar link that opened the page still has focus, and the
+caret moves from it all the same. When GitHub is unavailable as the page loads,
+the caret stays out of the box, also after GitHub comes back.
+Before GitHub is connected, **Connect GitHub to use a repository** is offered
+in the repository menu and nowhere else on the page; for a newcomer, the
+**Getting started** checklist under the box is the other way in.
+
+[`new-task-first-screen.spec.ts`](../../apps/frontend/e2e/new-task-first-screen.spec.ts)
+measures the first screen in Chromium, with a first visit, no GitHub and new
+models on offer. Sources: [`TaskComposer.tsx`](../../apps/frontend/src/components/features/agents/composer/TaskComposer.tsx),
+[`useFocusOnArrival.ts`](../../apps/frontend/src/components/features/agents/composer/useFocusOnArrival.ts)
+and [`KeptModelsNotice.tsx`](../../apps/frontend/src/components/features/agents/composer/KeptModelsNotice.tsx).
+
 ## Conversation view
+
+### The turn the page shows
+
+A task page shows its conversation up to the newest turn. Its address names
+one turn's job (`/{job_id}`). When that is an earlier turn, as in a bookmark or
+a link copied before a follow-up, the page puts the newest turn's job in the
+address, keeping the query, and loads that turn instead. When a follow-up, a
+goal round or another tab starts a newer turn, the page moves to it the same
+way. Each move replaces the browser history entry, so Back leaves the
+conversation, and a reload opens the newest turn with the footer's counts and
+**Changes** read for it.
 
 ### The turn rail
 
 The rail sits in the Chat column's right gutter when the conversation has at
 least two visible turns, the column is at least 720px wide, the reading area
 at least 200px high, and the pointer is fine. Trajectory and Context have
-none, and the rail hides while a subagent's conversation or the **Tasks and
+none, and the rail hides while a subagent's conversation or the **To-dos and
 subagents** window is open. The current mark shows the turn being read, not
 the running one; it is the longest and has the most contrast. Mark length
 shows interaction state only, never message length, duration or tokens. Marks
@@ -118,9 +199,8 @@ stay 24px apart; when they do not fit, the rail scrolls on its own and fades
 at each end that has more marks.
 
 Each mark is one turn, however many attempts, messages and tool calls it
-holds. The rail lists the turns the page has loaded, up to the selected one: a
-link to an older turn ends there, and **Load older conversation history** adds
-earlier turns.
+holds. The rail lists the turns the page has loaded, and **Load older history**
+adds earlier turns.
 
 A mark's preview shows the question as sent and, once the turn has ended, the
 attempt's last visible reply, capped at 50 and 120 characters, without
@@ -146,7 +226,8 @@ The transcript either follows new output or holds the reader's text in place.
 It opens following, and follows again after **Back to bottom**, a scroll to
 the live end, or a follow-up the reader sent. Scrolling up, jumping through
 the rail or selecting an older attempt holds the position; new content then
-marks **Back to bottom** without pulling the reader back. Switching to
+marks **Back to bottom** with a dot, named **New content below** in the
+button's label and the dot's tooltip, without pulling the reader back. Switching to
 Trajectory and back keeps the position, and reloading opens at the end.
 
 The reading area is the visible transcript above the sticky composer. Its
@@ -169,7 +250,7 @@ The transcript and the rail render from the same turn descriptions
 (`conversationTurnNavigation.ts`), so every mark has a body to land on.
 `useConversationScroll` makes every write to the transcript's scroll position,
 and pauses while another view takes the transcript's place; the rail and
-**Back to bottom** only ask it to move, and a **Side Chat** tab uses it too.
+**Back to bottom** only ask it to move, and a **Side chat** tab uses it too.
 It finds turns by `data-turn-key` and rows by `data-block-key`, keyed by job
 id and the row's durable message or stored event, so a new kind of row needs a
 `data-block-key` to serve as an anchor. `useJobConversation` derives the
@@ -177,10 +258,40 @@ rail's entries again on every streamed event, and `sameNavigationEntries`
 hands the memoized rail its previous array when no mark changed, so a field
 added to an entry must be compared there too.
 
-### Tasks and subagents
+### Run status in the transcript
 
-The **Tasks and subagents** window shows the selected turn and attempt's
-latest task list and delegated agents, when either has recorded data. A
+Rows that report the run's progress, rather than the agent's work, take one
+row each (`StatusRows.tsx`, `transcriptStatus.ts`):
+
+- Sandbox setup is one row. While the sandbox is prepared it reads **Setting
+  up sandbox…** with the seconds since the first setup phase, and it settles
+  as **Sandbox ready** with how long setup took once `workspace_ready` or the
+  agent's `init` arrives. The row carries every phase's reading anchor. The
+  **Detailed** view lists the phases one per row. A setup that never got
+  ready, because it failed or was stopped, also keeps one row per phase, so
+  the step that failed stays visible.
+- The model provider's retries of one request (`api_retry` lifecycle events)
+  fold into one row that updates in place, such as "The model provider is
+  busy. Retrying (6 of 15), next try in 18s." The countdown runs from the
+  latest notice's recorded time and delay. Once anything follows the row, it
+  reads in the past tense: "The model provider was busy. Retried 6 times." A
+  503 reads as temporarily unavailable. The row has no Stop button; the
+  page's Stop applies.
+- Diagnostics show only in the **Detailed** view: a Claude Code
+  `[ede_diagnostic]` reason in an error result, the host's count of a turn's
+  failed tool calls ("1 tool call failed") and the
+  `shared_tool_errors_observed` milestone. A failed call stays visible on its
+  own chip. When an error result also has other reasons, Chat shows those.
+- While the selected attempt runs, the line that says what the agent is doing
+  (**Thinking…**, **Running tool call**, **Receiving LLM response**) is the
+  last line of the Chat transcript. Trajectory and Context show it above the
+  composer, and Side chat after its turns. It hides while a retry row is the
+  last row, since that row says what is happening.
+
+### To-dos and subagents
+
+The **To-dos and subagents** window shows the selected turn and attempt's
+latest to-do list and delegated agents, when either has recorded data. A
 subagent's reply, under **Returned to the main agent**, comes from:
 
 - Claude Code's Agent or Task, and OpenCode's and Kilo's task: the call's own
@@ -212,10 +323,17 @@ names the tool in bold and then, muted, what the call was about: the command,
 the file, the query or address, or the task in progress; an MCP tool shows as
 `server · tool`. A call that took a second or more shows how long. A received
 result draws no mark, since receiving one does not mean the call worked. A
-failed or interrupted call, or one whose result could not be paired with it,
-says so in words on a tinted chip; a call still waiting shows a spinner, and
+failed call, or one whose result could not be paired with it, says so in words
+on a tinted chip. A call that was stopped, such as by the owner's Stop, reads
+**Cancelled** on a plain grey chip. A call still waiting shows a spinner, and
 one with no recorded result a dashed circle. A call that starts a subagent is
 violet (`ToolCallChip.tsx`).
+
+Claude Code reports a call it stopped as a failed result whose text says so,
+such as "[Request interrupted by user for tool use]". The host's Claude
+adapter records that result with `native_tool_status: cancelled`, and the
+host does not count it among a turn's failed tool calls. Results stored before
+this change still read as failed.
 
 When Chat shows a subagent's own calls, it draws them under the call that
 started the subagent rather than among the main agent's calls: a violet header
@@ -235,7 +353,7 @@ duration, number of calls, type and model, the instructions it was given, and
 its own transcript: reasoning, messages and calls. Each box scrolls on its own
 and follows its newest record while the reader is at its end. While the pane
 shows, Chat leaves the subagents' own calls to it, keeping the calls that
-started them, and the **Tasks and subagents** window shows only the task list.
+started them, and the **To-dos and subagents** window shows only the to-do list.
 A box's arrow opens the subagent's conversation in Chat, and the box shows
 **Current** while it is open.
 
@@ -243,8 +361,31 @@ The workspace and the inspector take the right-hand region while they are
 open, and opening the pane closes them. Closing the pane lasts while the
 conversation stays open; the next conversation, or a reload, opens it again.
 Its width is resizable and kept in the browser (`agents.subagents.width`). On a
-narrower screen the **Tasks and subagents** window lists the subagents instead
+narrower screen the **To-dos and subagents** window lists the subagents instead
 (`SubagentPane.tsx`, `JobSubagentPane.tsx`).
+
+### The turn footer
+
+Every turn ends with the same row, whether it is stored or the newest and
+whatever its state. Its actions are on the left, always in this order:
+**View changes**, **Download workspace**, **Open PR**, **Review** and **Watch
+PR and merge**. **View execution** is always at the right. A card that says why
+a turn stopped or failed, or that a first pull request is ready, sits above
+the row and holds no actions except the sign-in a failed turn offers.
+
+While the shown attempt runs, the row starts with **In progress** and the
+turn's tool-call count, which opens the calls' measurements. Once the attempt
+settles, the measurements move to their own box above the turn's results.
+
+The Git view and the download read the conversation's workspace as it is now.
+An earlier turn keeps both once a newer turn starts, and a note under them
+says they show the workspace now. Its own recorded changes and pull request
+stay in its recorded results. Review and Watch PR and merge start a new turn,
+so only the newest turn offers them. The row's `data-block-key` is the turn's
+job id followed by `:footer`.
+
+Sources: [`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx)
+and [`RunOutcome.tsx`](../../apps/frontend/src/components/features/agents/job-detail/RunOutcome.tsx).
 
 ### Turn screenshots and sandbox incidents
 
@@ -258,6 +399,112 @@ limits or exit codes.
 
 Sources: [`TurnScreenshots.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnScreenshots.tsx)
 and [`sandboxIncidentNotice.ts`](../../apps/frontend/src/components/features/agents/adapt/sandboxIncidentNotice.ts).
+
+### Stopping a run
+
+**Stop** in the header, or Escape, stops the running turn. Escape stops it from
+outside every field, and from the message box while the box is empty; a box
+holding text or a staged attachment keeps the key, and so does a key that ends
+an IME composition. Open layers take Escape first: a menu, a dialog, a turn
+preview and the step inspector each close before a later Escape stops the run,
+and an Escape inside the workspace pane closes the pane.
+
+The button reads **Stopping…** from the moment it is pressed until the turn
+has ended. The state comes from the job's `cancel_requested`, so it is the
+same after a reload or a visit to another chat, and a second Stop is not sent.
+**Run stopped** appears once the job is `cancelled`. When the agent CLI ended
+the interrupted turn itself, the conversation keeps its context and the
+message box takes a follow-up at once (see
+[context recall](context-recall.md)).
+
+Sources: [`useJobRunActions.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobRunActions.ts)
+and [`escapeStopsRun.ts`](../../apps/frontend/src/components/features/agents/job-detail/escapeStopsRun.ts).
+
+### Conversation numbers
+
+The line under the composer shows two numbers for the whole conversation, such
+as `3m 44s · 29 steps`, and opens the Context tab, which has the rest. It stays
+on one line: with the workspace open beside the chat it is cut short, not
+wrapped. A screen narrower than 640 px, such as a phone, does not show the line,
+because the composer's controls already take more rows there. The Trajectory tab
+shows the same two numbers on every screen: the elapsed time as **Recorded
+execution** and the step count in the overview's header. A number shown in more
+than one place comes from one function, and two numbers that measure different
+things say which they are:
+
+| Number | Shown in | Source |
+|---|---|---|
+| Elapsed time | The line under the composer, and **Recorded execution** in the Trajectory | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded, and starts with `≥` while an attempt has not ended or while the steps include a turn the page has not loaded. A turn's footer shows its own attempt's part. |
+| Active time | Timing stats in Context | Each execution's first recorded event to its last, so it is shorter than the elapsed time. The card says so. |
+| Steps | The line under the composer, and the step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records, from every turn, loaded or not. The Trajectory overview's lanes count steps per lane, from every agent; they are not model requests. |
+| Model requests | The line over the Context dashboard | The main agent's requests, with the subagents' given apart. |
+| Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, the per-attempt rollups each turn's usage line also reads (see [Usage](operations.md#usage)). |
+| Estimated tokens | Token stats in Context, **Estimated**, and the Context browser | Stored text priced from its characters, always written with `≈`. |
+
+Token counts are written by `formatTokens` in
+[`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): lowercase k,
+uppercase M and B, and at most one decimal (`523.3k`, `5.8M`), with `≈` in
+front of an estimate (`formatTokenEstimate`). Durations are written by
+`formatDuration` in the same file. The step count is taken from the trajectory's
+projection. While a turn runs it is counted at most once every 15 seconds,
+except on the Trajectory tab or with a step open in the inspector: there the
+page has built the projection already, and the count follows each event as the
+Trajectory's own does.
+
+Sources: [`ThreadStatsBar.tsx`](../../apps/frontend/src/components/features/agents/conversation/ThreadStatsBar.tsx),
+[`conversationMetrics.tsx`](../../apps/frontend/src/components/features/agents/job-detail/conversationMetrics.tsx),
+[`attemptTimings.ts`](../../apps/frontend/src/components/features/agents/trajectory/attemptTimings.ts)
+and [`TokenStats.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TokenStats.tsx).
+
+### Commands left in the background
+
+When the turn being read has settled and started commands in the background
+with no end recorded, a note under it lists them: each command, the file its
+output goes to when the runtime named one, and **Open terminal**, which opens
+the chat's Terminal tab. The note says a command started and may still be
+running, never that it runs, because the platform does not watch the process.
+
+Only Claude Code records enough to tell. A `Bash` call that runs in the
+background, because the agent asked (`run_in_background`) or because its
+timeout or a message moved it there, answers with `backgroundTaskId` in its
+structured result, and from 2.1.334 with `backgroundOutputPath`. The host
+stores Claude Code's `task_notification` that a task ended as a
+`background_task_ended` lifecycle event with the task id, the call id and the
+status, and the transcript marks the call that started the task. A `TaskStop`
+call, or a `TaskOutput` read that reports the task ended, ends it too. A
+command that ends between turns is recorded in the next turn, so earlier turns
+show no note. Codex, OpenCode, Kilo, pi and Grok Build record nothing that
+tells a command in the background from a call whose result was lost, and show
+none.
+
+The output file is under `/tmp/claude-<uid>/`, which Claude Code makes
+readable by its member only. The Terminal runs as another user, so the note
+says to ask the agent for the output and to check the process with `ps -ef`.
+A command in the background ends when the sandbox stops, including after
+`AGENT_CHAT_IDLE_TIMEOUT_S` without activity.
+
+Sources: [`TurnBackgroundCommands.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnBackgroundCommands.tsx),
+[`backgroundCommands.ts`](../../apps/frontend/src/components/features/agents/adapt/backgroundCommands.ts)
+and [`adapter.py`](../../apps/backend/cloud_agent_host/runtimes/claude/adapter.py).
+
+### The workspace pane
+
+The workspace opens on **Git** in a conversation with a repository and on
+**Files** in one without. A tab the reader picks is kept for that
+conversation in the browser tab. When the pane is narrower than 32rem (512px),
+the Git, Terminal, Files and Environment tabs show icons instead of words, so
+no tab is cut off at the edge of the bar. Screen readers still read each tab's
+name, and with a mouse it shows in a tooltip. Touch screens show no tooltips,
+so on a phone held upright, where the pane is that narrow, these tabs show only
+their icons.
+
+Git's diffs, and a turn's recorded diffs, show only the hunks. Git's header
+lines (`---` and `+++`, file modes, similarity, renames, copies and binary
+notes) are left out, and what they said shows as a label above the diff:
+added, deleted, renamed or copied from a path, a mode change, a change of
+type, or binary. A file with no hunks, such as a pure rename, says it has no
+lines to show
+([`diffDisplay.ts`](../../apps/frontend/src/components/features/agents/workspace/diffDisplay.ts)).
 
 ### Workspace pane keyboard
 
@@ -303,18 +550,27 @@ run on. Deployment-provided models come first, by name; the owner's personal
 connections fold beneath them and open for a link with
 `#settings-connections`. In the composer, provided models and then the
 owner's enabled connections form one flat list. An owner's own connection
-overrides a provided model of the same name. A follow-up keeps its parent's
-model and connection together, and marks the selection unavailable rather
-than switch to another source with the same model name.
+overrides a provided model of the same name. Where the deployment lets the
+agent run on its owner's own subscription, New task's Model menu lists that
+plan's models after them, in a section of its own; choosing one runs the agent
+on the plan, and a badge beside the control then names the plan with the way
+back ([Bring your own subscription](operations.md#bring-your-own-subscription)).
+A follow-up keeps its parent's model and connection together, and marks the
+selection unavailable rather than switch to another source with the same model
+name.
 
 When the sign-in provider keeps models for this deployment
 ([operations](operations.md#models-the-provider-keeps-for-this-deployment)),
-the owner's connection cards and the composer offer each one none of the
-owner's connections lists, with an **Add** button. The Models page asks
+the owner's connection cards offer each one none of the owner's connections
+lists, with an **Add** button. The new-task composer counts them in one line
+under the task box, *3 new models available · Review*, which links to
+`/settings/models#settings-connections`; its **Not now** sets the models it
+counted aside in that browser. The Models page asks
 `GET /v1/agent/model-connections/kept-models` only while one of the owner's
 enabled connections is `relayed`, which every answer about a connection
 carries, so a save that makes one eligible counts at once. The composer asks
-only while `/v1/agent/config` says `kept_models`. **Add** sends `{model}` to
+only while `/v1/agent/config` says `kept_models`, and not while the owner runs
+on their own subscription. **Add** sends `{model}` to
 `POST /v1/agent/model-connections/{id}/models`, which verifies that model with
 the saved key and adds it as an edit would.
 
@@ -322,18 +578,26 @@ Sources: [`ModelsSettingsView.tsx`](../../apps/frontend/src/components/features/
 [`ProvidedModelsCard.tsx`](../../apps/frontend/src/components/features/settings/ProvidedModelsCard.tsx),
 [`providedModels.ts`](../../apps/frontend/src/components/features/agents/composer/providedModels.ts),
 [`modelSource.ts`](../../apps/frontend/src/components/features/agents/composer/modelSource.ts),
+[`SubscriptionMode.tsx`](../../apps/frontend/src/components/features/agents/composer/SubscriptionMode.tsx),
 [`OfferedModels.tsx`](../../apps/frontend/src/components/features/settings/OfferedModels.tsx)
 and [`KeptModelsNotice.tsx`](../../apps/frontend/src/components/features/agents/composer/KeptModelsNotice.tsx).
 
 ### Automatic prompt optimization
 
 **Automatic prompt optimization** in the composer sends the draft to the
-model the composer has selected and replaces the draft with a fuller prompt
-for the owner to review. With **Ask clarification questions first**, the model
-returns two to four questions, and the optimization uses the answers. Nothing
-is sent to an agent: no job or message is created, and the draft is not stored
-or logged. In a conversation, the control is behind the composer's options
-button.
+model the composer has selected and shows the fuller prompt it returns under
+the draft, whole, in a box that scrolls. The draft does not change until the
+owner chooses **Use this**; **Keep mine** sets the result aside. After
+**Use this**, **Revert** puts the owner's draft back until the prompt is edited
+or sent. With **Ask clarification questions first**, the model returns two to
+four questions, and the optimization uses the answers. Nothing is sent to an
+agent: no job or message is created, and the draft is not stored or logged. In
+a conversation, the control is behind the composer's options button.
+
+Run and Send stay enabled while an optimization runs and while its result
+waits, and they send the draft in the box. Sending, editing the draft, or
+changing the model or its connection drops the request in flight and any
+result not yet used, so a late answer is never offered for a newer draft.
 
 The control plane makes the call, on the selected model's connection and no
 other, with the rules a connection verification follows: the model must be
@@ -446,7 +710,11 @@ scope. Only the owner's own text counts. `GET /v1/agent/insights` returns
 identifier or request text is embedded, and no image service or model is
 used.
 
-An owner uploads or removes the photo, with their names, under **My Settings →
+New task shows the avatar at 56px beside its heading. **How your avatar is
+generated**, under **My settings → Profile**, explains the companion, its
+habitat and the work-area badges (`AvatarGuide.tsx`).
+
+An owner uploads or removes the photo, with their names, under **My settings →
 Profile** (`PATCH /v1/agent/profile`). Refusals: `invalid_profile_image` (422:
 a picture the server will not keep, such as one that is not a PNG, JPEG or
 WebP image of up to 2 MB). Any other field it refuses, such as a name with a
@@ -473,9 +741,15 @@ text, except that comments are dropped and `<br>` breaks the line. **Full
 screen** in the workspace's tab bar gives the workspace the whole window, and
 Esc, pressed outside a text box or the terminal, gives the page back.
 
+The pane's file list has two tabs: **All files**, the workspace's tree, and
+**Changes**, the files the diff names. A folder with nothing in it says so.
+When the workspace has no files and no changes, as a new conversation without
+a repository does, the pane says it has no files yet and offers **Refresh
+files** in place of the tree and preview.
+
 ## Smaller features
 
-- **Notifications** (**My Settings → Notifications**): browser notifications
+- **Notifications** (**My settings → Notifications**): browser notifications
   for agent questions and finished turns, per account, while the app is open.
 - **Plugins** (**+ → Plugins**, before a chat's first task, up to eight):
   Claude Code and Codex take `name@marketplace` from a GitHub repository or
@@ -489,6 +763,14 @@ Esc, pressed outside a text box or the terminal, gives the page back.
 - **Watch PR and merge**: a follow-up in which the agent watches checks and
   reviews, pushes fixes to the pull request's branch, and merges once the head
   meets the required checks and reviews. It ends with the turn's timeout.
+- **A new version is available**: an open page keeps running the code it
+  loaded. When the tab is shown, the window is focused, the browser comes back
+  online or the change stream reconnects, the page reads `GET /deployment` from
+  the web server, at most once a minute and never in its first minute. When
+  the answer differs from the `AGENT_DEPLOYMENT_SHA` the page was rendered
+  with, a bar under the header offers **Reload**. A composer's text is saved
+  as it is typed, so a reload keeps it; files attached and not yet sent are
+  not kept. A page rendered without a version never asks.
 
 Watch PR and merge works as the owner through the GitHub relay, with git and
 `gh api` REST calls, so the owner needs a GitHub account that may push to the

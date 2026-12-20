@@ -17,7 +17,7 @@ const APP = path.join(SRC, 'app');
 // The pages that name nothing, and why.
 const EXCEPTIONS: Record<string, string> = {
   '(agents)/admin/page.tsx': 'only redirects, to Users, which names itself',
-  '(agents)/settings/page.tsx': 'only redirects, to My Settings, which names itself',
+  '(agents)/settings/page.tsx': 'only redirects, to My settings, which names itself',
 };
 
 // Wrappers that name only their own waiting and refusal states, not the page

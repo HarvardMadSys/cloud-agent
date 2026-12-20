@@ -1,80 +1,132 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useT } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import { listKeptSignIns } from '@/lib/api/subscriptionLogins';
-import type { SubscriptionSignInTarget } from '../workspace/SubscriptionSignIn';
-import { ModelNotices } from './ModelConnectionNotice';
-import { chatSignIn, modelsModeName } from './providedModels';
+import { ModelConnectionNotice } from './ModelConnectionNotice';
+import { keepsSignIn, modelsModeName } from './providedModels';
 import type { ComposerModes } from './useComposerMode';
 
-// The new-task composer's own-subscription mode (`ComposerMode`), kept apart
-// from the model connections nearly every task runs on: a quiet way in below
-// the composer and, while the mode is on, a box above it saying what the agent
-// runs on, where its sign-in happens, and the way back. The box names what the
-// other mode runs on where one name covers it (`modelsModeName`), the
-// deployment's provider for most owners, and says "a model connection" only
-// where none does. Signing in comes before the agent starts: the box says so,
-// for the agent chosen, unless the owner's sign-in to it is kept for their
-// chats, which then start signed in.
+// The new-task composer's own-subscription mode (`ComposerMode`), apart from
+// the model connections nearly every task runs on. The owner enters it by
+// choosing a model under their plan's heading in the Model menu, or an agent
+// only a plan runs. While it is on, a badge beside the Model control names the
+// plan with a one-click way back, and a line under the controls says where the
+// agent signs in. Both name what the other mode runs on where one name covers
+// it (`modelsModeName`), the deployment's provider for most owners, and say
+// "a model connection" only where none does. Nothing is drawn above the
+// composer for it: the owner is looking at the controls when they choose.
+// Signing in comes before the agent starts: the line says so, for the plan's
+// agent, unless the owner's sign-in to it is kept for their tasks, which then
+// start signed in.
 
-type Modes = Pick<ComposerModes, 'mode' | 'hintId' | 'switchMode' | 'subscriptionOffered'>;
+type Modes = Pick<
+  ComposerModes,
+  'mode' | 'plan' | 'runtime' | 'hintId' | 'switchMode' | 'canLeavePlan'
+>;
 
-/** Below the composer, where some agent can run on its owner's own plan. */
-export function SubscriptionModeOffer({ modes, hidden }: { modes: Modes; hidden: boolean }) {
+/**
+ * Above the composer: what the owner's model connections need before anything
+ * can run, which a plan does not use. New models a connection could add are
+ * one line below the composer (`KeptModelsNotice`).
+ */
+export function ComposerModeNotices({
+  config,
+  modes,
+}: {
+  config: AgentConfigApi | null;
+  modes: Pick<ComposerModes, 'mode'>;
+}) {
+  return modes.mode === 'subscription' ? null : <ModelConnectionNotice config={config} />;
+}
+
+/** The way back's words: the one name the other mode runs on, or the generic one. */
+function leaveLabel(config: AgentConfigApi | null, t: ReturnType<typeof useT>): string {
+  const name = modelsModeName(config);
+  return name ? t('subscription.modeLeaveNamed', { name }) : t('subscription.modeLeave');
+}
+
+/**
+ * Beside the Model control while the agent runs on the owner's own plan: the
+ * plan's name, and the way back to the model connection the composer showed
+ * before. Leaving hands focus to the Model control, which then shows that
+ * connection's model. Where no agent runs on a model connection there is no
+ * way back to offer.
+ */
+export function PlanBadge({
+  config,
+  modes,
+  onLeft,
+}: {
+  config: AgentConfigApi | null;
+  modes: Modes;
+  onLeft: () => void;
+}) {
   const t = useT();
-  if (!modes.subscriptionOffered || hidden) return null;
+  if (modes.mode !== 'subscription') return null;
+  const leave = leaveLabel(config, t);
   return (
-    <p className="mt-2 text-center text-xs leading-5 text-muted">
-      {t('subscription.modeOffer')}{' '}
-      <button
-        type="button"
-        onClick={() => modes.switchMode('subscription')}
-        className="ui-focus-ring rounded font-medium text-accent hover:underline"
-      >
-        {t('subscription.modeUse')}
-      </button>
+    <span className="inline-flex min-h-8 max-w-full shrink-0 items-center gap-0.5 rounded-full bg-accent-subtle py-0.5 pl-2.5 pr-0.5 text-xs font-medium text-accent [@media(pointer:coarse)]:min-h-11">
+      <span className="min-w-0 truncate">
+        {modes.plan ? t('subscription.plan', { account: modes.plan.name }) : t('subscription.own')}
+      </span>
+      {modes.canLeavePlan ? (
+        <button
+          type="button"
+          aria-label={leave}
+          title={leave}
+          onClick={() => {
+            modes.switchMode('models');
+            onLeft();
+          }}
+          className="ui-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full hover:bg-accent/10 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+        >
+          <svg
+            aria-hidden
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.8}
+            className="h-3.5 w-3.5"
+          >
+            <path strokeLinecap="round" d="M6 6l8 8M14 6l-8 8" />
+          </svg>
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
+/**
+ * Under the composer's controls while the agent runs on the owner's own plan:
+ * what that means, and that the owner signs in before the agent starts. It
+ * describes the task box too (`describedBy`); the badge above it is the way back.
+ */
+export function PlanHint({ config, modes }: { config: AgentConfigApi | null; modes: Modes }) {
+  const t = useT();
+  const plan = modes.mode === 'subscription' ? modes.plan : undefined;
+  const signedIn = useKeptSignIn(plan && keepsSignIn(config, modes.runtime) ? modes.runtime : null);
+  if (modes.mode !== 'subscription') return null;
+  const name = modelsModeName(config);
+  const names = plan ? { agent: plan.agent, account: plan.name } : null;
+  return (
+    <p id={modes.hintId} className="px-1.5 pb-0.5 text-xs leading-5 text-muted">
+      {name ? t('subscription.modeDescriptionNamed', { name }) : t('subscription.modeDescription')}{' '}
+      {names
+        ? t(signedIn ? 'subscription.modeSignedIn' : 'subscription.modeSignInFirstNamed', names)
+        : t('subscription.modeSignInFirst')}
     </p>
   );
 }
 
 /**
- * Above the composer: the subscription mode's box, or else what the owner's
- * model connections need, which that mode does not use.
+ * Whether the owner's sign-in to `runtime` is kept for their tasks, so that a
+ * new task starts signed in. Asked only for an agent whose sign-in the
+ * deployment keeps; false until the list answers, and where it cannot: the
+ * line then says sign-in comes first, which a kept sign-in only skips.
  */
-export function ComposerModeNotices({
-  config,
-  modes,
-  connectionId,
-}: {
-  config: AgentConfigApi | null;
-  modes: Modes & Pick<ComposerModes, 'runtime'>;
-  /** The source of the model chosen: a subscription's id in this mode. */
-  connectionId?: string | null;
-}) {
-  const subscription = modes.mode === 'subscription';
-  const signIn = subscription ? chatSignIn(config, connectionId, modes.runtime) : undefined;
-  const signedIn = useKeptSignIn(signIn);
-  if (!subscription) return <ModelNotices config={config} />;
-  return (
-    <SubscriptionModeBox
-      descriptionId={modes.hintId}
-      modelsName={modelsModeName(config)}
-      signIn={signIn}
-      signedIn={signedIn}
-      onLeave={() => modes.switchMode('models')}
-    />
-  );
-}
-
-/**
- * Whether the owner's sign-in to the chosen agent is kept for their chats, so
- * that a new chat starts signed in. False until the list answers, and where it
- * cannot: the box then says sign-in comes first, which a kept sign-in only skips.
- */
-function useKeptSignIn(signIn: SubscriptionSignInTarget | undefined): boolean {
-  const runtime = signIn?.kept ? signIn.runtime : null;
+function useKeptSignIn(runtime: string | null): boolean {
   const [kept, setKept] = useState<{ runtime: string; signedIn: boolean } | null>(null);
   useEffect(() => {
     if (!runtime) return;
@@ -84,60 +136,9 @@ function useKeptSignIn(signIn: SubscriptionSignInTarget | undefined): boolean {
         setKept({ runtime, signedIn: list.some((entry) => entry.runtime === runtime) }),
       )
       .catch(() => {
-        // Unknown: the box says sign-in comes first, which stays true enough.
+        // Unknown: the line says sign-in comes first, which stays true enough.
       });
     return () => controller.abort();
   }, [runtime]);
   return runtime !== null && kept?.runtime === runtime && kept.signedIn;
-}
-
-function SubscriptionModeBox({
-  descriptionId,
-  modelsName,
-  signIn,
-  signedIn,
-  onLeave,
-}: {
-  descriptionId: string;
-  /** What the other mode runs on, where one name covers it. */
-  modelsName: string | null;
-  /** The agent chosen and the account it signs in to, once a model is chosen. */
-  signIn: SubscriptionSignInTarget | undefined;
-  /** The owner's sign-in to that agent is kept for their chats. */
-  signedIn: boolean;
-  onLeave: () => void;
-}) {
-  const t = useT();
-  const headingId = useId();
-  const names = signIn ? { agent: signIn.agent, account: signIn.account } : null;
-  return (
-    <section
-      aria-labelledby={headingId}
-      className="mt-5 min-w-0 space-y-1 rounded-xl border border-border p-4"
-    >
-      <h2 id={headingId} className="text-sm font-medium text-foreground">
-        {t('subscription.modeTitle')}
-      </h2>
-      <p id={descriptionId} className="text-sm leading-6 text-muted">
-        {modelsName
-          ? t('subscription.modeDescriptionNamed', { name: modelsName })
-          : t('subscription.modeDescription')}{' '}
-        {names
-          ? t(signedIn ? 'subscription.modeSignedIn' : 'subscription.modeSignInFirstNamed', names)
-          : t('subscription.modeSignInFirst')}
-      </p>
-      <div className="flex flex-wrap gap-2 pt-2">
-        {/* A name is the owner's or the deployment's, of any length: it wraps. */}
-        <button
-          type="button"
-          className="ui-button ui-button-secondary min-h-11 max-w-full break-words"
-          onClick={onLeave}
-        >
-          {modelsName
-            ? t('subscription.modeLeaveNamed', { name: modelsName })
-            : t('subscription.modeLeave')}
-        </button>
-      </div>
-    </section>
-  );
 }

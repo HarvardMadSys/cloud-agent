@@ -131,7 +131,7 @@ describe('McpSessionPanel', () => {
         }),
       ),
     );
-    expect(await screen.findByText('Off for this conversation')).toBeInTheDocument();
+    expect(await screen.findByText('Off for this task')).toBeInTheDocument();
   });
 
   it('enables a previously empty selection with every tool allowed', async () => {
@@ -297,6 +297,22 @@ describe('McpSessionPanel', () => {
     expect(screen.getByText('Tools and permissions').closest('details')).not.toHaveAttribute(
       'open',
     );
+  });
+
+  it('counts one tool in the singular and more in the plural', async () => {
+    const twoTools: McpBindingApi = {
+      ...binding,
+      connection_id: 5,
+      connection_label: 'Issue tracker',
+      capabilities: [
+        ...binding.capabilities,
+        { kind: 'tool', name: 'open', description: '', input_schema: null, annotations: {} },
+      ],
+    };
+    mockedBindings.mockResolvedValue({ bindings: [binding, twoTools] });
+    render(<McpSessionPanel jobId="job-1" threadId="thread-1" active />);
+    expect(await screen.findByText('1 tool · Enabled')).toBeInTheDocument();
+    expect(screen.getByText('2 tools · Enabled')).toBeInTheDocument();
   });
 
   it('offers a direct setup link when there are no servers', async () => {
@@ -485,7 +501,7 @@ describe('McpSessionPanel', () => {
   });
 
   it.each([
-    ['applied', 'Always allow was saved for this conversation.'],
+    ['applied', 'Always allow was saved for this task.'],
     ['discarded', 'Always allow was not applied because the connection or permissions changed.'],
   ] as const)(
     'loads the server-owned %s permission outcome after reopening',

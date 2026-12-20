@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { toDisplayJob } from '../adapt/jobAdapter';
 import { toTurnResources } from '../adapt/resources';
-import { TurnFooter, formatBytes, formatCpu, formatDuration, toolTimings } from './TurnFooter';
+import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
+import { TurnFooter, toolTimings } from './TurnFooter';
 import type { AgentEvent, AgentJob, TurnResources } from '../types';
 import { jobRow } from '@/test/agentJobs';
 import { soleTurnConversationState } from '@/test/conversationState';
@@ -137,6 +138,35 @@ describe('toolTimings', () => {
 });
 
 describe('TurnFooter', () => {
+  it('says a running attempt is in progress before its count, and boxes only what it opens', () => {
+    const events: AgentEvent[] = [
+      { kind: 'tool_use', tool: 'Bash', detail: 'npm test', id: 't1', at: '2026-08-19T10:00:00Z' },
+    ];
+    const { rerender } = render(<TurnFooter job={job({ events })} />);
+    const settled = screen.getByRole('button', { name: '1 tool call' });
+    expect(settled.closest('section')).toHaveClass('border');
+    expect(screen.queryByText('In progress')).not.toBeInTheDocument();
+
+    rerender(<TurnFooter job={job({ state: 'running', events })} variant="inProgress" />);
+    const count = screen.getByRole('button', { name: '1 tool call' });
+    expect(screen.getByText('In progress')).toBeInTheDocument();
+    expect(count.closest('section')).not.toHaveClass('border');
+    expect(count).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(count);
+    expect(screen.getByRole('button', { name: 'Hide' })).toHaveAttribute('aria-expanded', 'true');
+    const details = screen.getByRole('region', { name: 'Tool call measurements' });
+    expect(details.closest('.border')).not.toBeNull();
+  });
+
+  it('says a running attempt is in progress before it has anything to count', () => {
+    const { container, rerender } = render(<TurnFooter job={job({ state: 'running' })} />);
+    expect(container).toBeEmptyDOMElement();
+
+    rerender(<TurnFooter job={job({ state: 'running' })} variant="inProgress" />);
+    expect(screen.getByText('In progress')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
   it('uses the selected attempt telemetry instead of the newest retry', () => {
     const first = { ...RESOURCES, cpuUsec: 1_000_000 };
     const second = { ...RESOURCES, cpuUsec: 7_000_000 };
@@ -207,10 +237,10 @@ describe('TurnFooter', () => {
     const badge = screen.getByRole('button', { name: 'Partial usage' });
 
     fireEvent.click(badge);
-    expect(screen.getByText(/Usage is available for 40% of this turn/)).toBeInTheDocument();
+    expect(screen.getByText(/Usage is available for 40% of this run/)).toBeInTheDocument();
     fireEvent.click(badge);
 
-    expect(screen.queryByText(/Usage is available for 40% of this turn/)).toBeNull();
+    expect(screen.queryByText(/Usage is available for 40% of this run/)).toBeNull();
   });
 
   it('omits unavailable totals rather than showing zeros', () => {

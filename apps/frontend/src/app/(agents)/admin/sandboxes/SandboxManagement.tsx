@@ -11,7 +11,7 @@ import {
 } from '@/lib/api/adminSandboxes';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { accessDenied, BUTTON, dateTime, ErrorNotice, number } from '../runs/shared';
+import { accessDenied, BUTTON, dateTime, ErrorNotice, number } from '../shared';
 
 import {
   applySandboxAction,

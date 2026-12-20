@@ -19,11 +19,13 @@ from cloud_agent.domain.pending_messages import QUEUE_PAUSED_ARCHIVED
 from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
 from cloud_agent.domain.requests import check_client_request
 from cloud_agent.storage._sql.attachments import claim_attachments
+from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.goals import (
     CANCEL_QUEUED_GOAL_ROUNDS_SQL,
     PAUSE_GOALS_SQL,
     arm_goal_wakeup,
 )
+from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
 from cloud_agent.storage._sql.jobs import JOB_SELECT, SESSION_DELETE_BLOCK_SQL, read_job
 from cloud_agent.storage._sql.mcp import write_mcp_bindings
 from cloud_agent.storage._sql.pending_messages import PAUSE_QUEUE_SQL
@@ -520,6 +522,38 @@ class PostgresConversationCommands:
                 title,
             )
         return dict(row) if row is not None else None
+
+    async def adopt_agent_title(
+        self, *, job_id: str, attempt_id: int, lease_generation: int, title: str
+    ) -> bool:
+        """Name the conversation after its agent's own name for it; whether it was.
+
+        Heard from the attempt holding the live lease of any of the
+        conversation's turns, while the title is the one taken from the prompt
+        or an earlier agent name: an owner's rename and a fork's inherited
+        title are kept. A first turn's prompt starts with the platform's notes,
+        so Claude Code runs a ``/rename`` only from a later turn. A rename that
+        commits first is seen here, as the row is re-read once its lock is free.
+        """
+        async with self._pool.acquire() as conn:
+            adopted = await conn.fetchval(
+                f"""
+                UPDATE agent_threads t
+                SET title = $4, title_source = 'generated'
+                FROM agent_jobs j
+                JOIN agent_attempts a ON a.id = j.current_attempt_id
+                WHERE j.id = $1 AND j.thread_id = t.id AND j.state = 'running'
+                  AND {leased_attempt_sql("$2", "$3")}
+                  AND {LIVE_ATTEMPT_HOST}
+                  AND t.title_source IN ('fallback', 'generated') AND t.deleted_at IS NULL
+                RETURNING TRUE
+                """,
+                job_id,
+                attempt_id,
+                lease_generation,
+                title,
+            )
+        return bool(adopted)
 
     async def set_thread_pinned(
         self, *, job_id: str, user_id: str, pinned: bool

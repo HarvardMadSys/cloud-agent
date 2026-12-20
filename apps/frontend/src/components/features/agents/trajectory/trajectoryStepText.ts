@@ -40,6 +40,15 @@ export function stepKind(t: Translator, kind: StepKind): string {
 }
 
 /**
+ * The steps the trajectory lists and counts: every step but the runtime's
+ * diagnostic records, which stay in Run details. Chat's totals under the
+ * composer count the same steps, so the two always say the same number.
+ */
+export function executionSteps(steps: TrajectoryStep[]): TrajectoryStep[] {
+  return steps.filter((step) => !step.diagnostic);
+}
+
+/**
  * Filter steps by a free-text query.
  *
  * Matching the visible label and preview keeps the filter honest: a step the

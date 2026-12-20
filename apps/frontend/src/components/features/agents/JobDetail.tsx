@@ -12,6 +12,7 @@ import { JobTranscript } from './job-detail/JobTranscript';
 import { ContextView, TrajectoryView } from './job-detail/LazyPanels';
 import { inheritedFrom, useJobComposerSettings } from './job-detail/useJobComposerSettings';
 import { useJobConversation } from './job-detail/useJobConversation';
+import { useConversationQueue } from './job-detail/useConversationQueue';
 import { useJobDetailPanels, type SubagentTarget } from './job-detail/useJobDetailPanels';
 import { useJobRunActions } from './job-detail/useJobRunActions';
 import { useSignInAgain } from './job-detail/useSignInAgain';
@@ -40,10 +41,9 @@ import {
 import { useAttachments } from './attachments/useAttachments';
 import { codeReviewPrompt } from './conversation/codeReview';
 import { composerCommandMatches } from './composer/composerCommands';
-import { hasLostContext, isActiveConversationState, latestJob } from './conversationJob';
+import { hasLostContext, isActiveConversationState, laterTurn, latestJob } from './conversationJob';
 import { useFirstRun } from './firstRun';
 import { isGoalRevisionConflict, writeGoal } from './goal/goalApi';
-import { hasLiveWork } from './goal/liveWork';
 import { GOAL_COMMAND_PREFIX, type GoalCommandControls } from './goal/useGoalCommand';
 import { useThreadComposerMcp } from './mcp/useThreadComposerMcp';
 import { useThreadComposerSsh } from './ssh/useComposerSsh';
@@ -51,7 +51,6 @@ import { createRecordedOutputsSelector } from './conversation/recordedTurnOutput
 import { useTranscriptPresentation } from './conversation/transcriptPresentation';
 import type { AgentJob } from './types';
 import { useComposerDraftStore } from './composer/useComposerDraft';
-import { usePendingMessages } from './composer/usePendingMessages';
 import { watchPullRequestPrompt, watchPullRequestRequestId } from './conversation/watchPullRequest';
 
 export { WORKSPACE_WIDTH_STORAGE_KEY } from './job-detail/useJobDetailPanels';
@@ -152,12 +151,11 @@ export function JobDetail({
   // What to say when `/goal` was typed with nothing after it. Guidance, not a
   // failure: nothing was created and nothing was sent.
   const [goalHint, setGoalHint] = useState<string | null>(null);
-  const followUpBox = useRef<HTMLTextAreaElement>(null);
+  const followUpBox = useRef<HTMLTextAreaElement | null>(null);
   const [readingFiles, setReadingFiles] = useState(false);
   // Follow-ups append to the thread's latest turn, even from an older URL, and
   // an omitted skill set, model (with its source) or effort is inherited from it.
-  const newestTurn = latestJob(threadJobs);
-  const parentTurn = newestTurn && newestTurn.turn_no > job.turnNo ? newestTurn : undefined;
+  const parentTurn = laterTurn(threadJobs, job.turnNo);
   const inheritedSkills = parentTurn ? (parentTurn.skills ?? []) : (job.skills ?? []);
   const inherited = inheritedFrom(parentTurn, job);
   // Unsent choices (skills here; model and effort in the composer settings) belong
@@ -177,7 +175,7 @@ export function JobDetail({
     config && !config.mcp_runtimes.includes(job.runtime)
       ? t('attach.mcpUnsupported', { runtime: job.runtime })
       : undefined;
-  const [submitting, setSubmitting] = useState(false);
+  const [submitting, setSubmitting] = useState<'draft' | 'watchPr' | null>(null);
   const sendRequestedRef = useRef(false);
   const watchPrRequestedRef = useRef(false);
   const [watchPrAcceptedJobId, setWatchPrAcceptedJobId] = useState<string | null>(null);
@@ -311,7 +309,7 @@ export function JobDetail({
     const prompt = snapshot.value.trim();
     if (!prompt) return null;
     sendRequestedRef.current = true;
-    setSubmitting(true);
+    setSubmitting('draft');
     setActionError(null);
     try {
       // Commands use their own operation and are never queued as messages.
@@ -343,7 +341,7 @@ export function JobDetail({
       return null;
     } finally {
       sendRequestedRef.current = false;
-      if (composerMounted.current) setSubmitting(false);
+      if (composerMounted.current) setSubmitting(null);
     }
   }
 
@@ -507,32 +505,8 @@ export function JobDetail({
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [activityVisible, closeActivity, setWorkspaceOpen]);
-  // The conversation's waiting messages. A message becomes a turn on the
-  // server, when the turn in front of it ends; the page follows it there when
-  // it asked for it, or when it was showing the turn the new one follows.
-  const followTurn = useCallback(
-    (jobId: string) => {
-      // A router.push remounts the dynamic [jobId] segment even with
-      // scroll:false and a stable JobDetail key. Native history updates Next's
-      // usePathname without replacing the page, preserving the conversation
-      // while useAgentJob loads the next turn. Reload and Back keep real URLs.
-      window.history.pushState(null, '', `/${encodeURIComponent(jobId)}`);
-      // The reader asked for this turn, so following its output is what they
-      // asked for — the one place besides "back to bottom" that resumes it.
-      scroll.followLatest();
-    },
-    [scroll],
-  );
-  const viewedJobId = job.id;
-  const queue = usePendingMessages({
-    // The queue this page writes to is the one it reads.
-    threadId,
-    active: hasLiveWork(job),
-    onSent: (jobId, how) => {
-      if (jobId === viewedJobId) return;
-      if (how.requested || how.after === viewedJobId) followTurn(jobId);
-    },
-  });
+  // The conversation's waiting messages, and the page moved to each new turn.
+  const queue = useConversationQueue(job, scroll.followLatest);
   const signInAgain = useSignInAgain({ job, config, queue, panels, onError: setActionError });
   const watchPrPrompt = watchPullRequestPrompt(job);
   const conversationBusy = isActiveConversationState(job.conversationState);
@@ -563,7 +537,7 @@ export function JobDetail({
       return;
     const watchScope = currentDraftScope.current;
     watchPrRequestedRef.current = true;
-    setSubmitting(true);
+    setSubmitting('watchPr');
     setActionError(null);
     try {
       // This action sends its own message. Unsent text, uploads and composer
@@ -586,7 +560,7 @@ export function JobDetail({
       setActionError(failureText(cause, t('watchPr.sendFailed')));
     } finally {
       watchPrRequestedRef.current = false;
-      if (composerMounted.current) setSubmitting(false);
+      if (composerMounted.current) setSubmitting(null);
     }
   }
 
@@ -712,6 +686,7 @@ export function JobDetail({
                     onWatchPr={canWatchPr ? () => void watchPr() : undefined}
                     signIn={signInAgain.outcome}
                     inPane={subagentPane.inPane}
+                    laterTurn={parentTurn !== undefined}
                   />
                 </SubagentLinks.Provider>
               )}
@@ -744,7 +719,7 @@ export function JobDetail({
                 insertGoalCommand={insertGoalCommand}
                 onReload={onReload}
                 todo={{ overview: activityOverview, open: activityVisible, toggle: toggleActivity }}
-                hidden={showingSubagent}
+                view={showingSubagent ? 'subagent' : tab}
               />
             </div>
           </div>

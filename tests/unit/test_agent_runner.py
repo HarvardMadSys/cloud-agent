@@ -1103,7 +1103,7 @@ def test_a_settlement_the_control_plane_never_records_keeps_the_sandboxs_session
         (1, {"kind": "result", "status": "failed", "native_turn_settled": False}, False),
         (1, {"kind": "error", "status": "failed", "native_turn_settled": True}, False),
         (124, {"kind": "result", "status": "failed", "native_turn_settled": True}, False),
-        (130, {"kind": "result", "status": "cancelled", "native_turn_settled": True}, False),
+        (130, {"kind": "result", "status": "cancelled", "native_turn_settled": True}, True),
     ],
 )
 @pytest.mark.parametrize("runtime_id", ["codex"])

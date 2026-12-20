@@ -22,7 +22,8 @@
 //      form itself renders in the browser, so the document carries no link of
 //      its own to check);
 //   4. every configured identity value — name, organisation, organisation
-//      URL, status URL — reaches the document;
+//      URL, status URL — reaches the document, and `/deployment` answers the
+//      configured version (what an open page compares itself with);
 //   5. no value from the *other* deployment appears anywhere, which is what a
 //      fallback to a build-time constant looks like;
 //   6. a secret-looking variable in the environment reaches neither the HTML
@@ -783,6 +784,10 @@ async function main() {
 
     for (const target of DEPLOYMENTS) {
       assertRendered(variant, target, await render(variant, target.env));
+      const answer = await render(variant, target.env, '/deployment');
+      if (answer.status !== 200 || JSON.parse(answer.html).version !== target.version) {
+        fail(`${variant.name}: /deployment answered ${answer.status} ${answer.html}`);
+      }
     }
 
     await assertNeutralDeployment(variant);

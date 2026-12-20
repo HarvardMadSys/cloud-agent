@@ -2,17 +2,13 @@
 
 import { useEffect, useState } from 'react';
 
-import {
-  formatBytes,
-  formatCpu,
-  formatDuration,
-} from '@/components/features/agents/conversation/TurnFooter';
+import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
 import type { AgentAttemptTelemetryApi, AttemptResourcesApi } from '@/lib/api/agents';
 import { getAdminAttemptResources } from '@/lib/api/adminRuns';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { turnSummaryRows } from './presentTurnResources';
-import { accessDenied, BUTTON, CARD, ErrorNotice } from './shared';
+import { accessDenied, BUTTON, CARD, ErrorNotice } from '../shared';
 
 function metric(value: string | null, partial = false): string {
   return value === null ? 'Unavailable' : `${partial ? '≥ ' : ''}${value}`;

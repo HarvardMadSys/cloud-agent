@@ -63,6 +63,7 @@ export interface PendingQueue {
   refreshError?: string | null;
   /** The conversation's newest turn from the last successful queue read. */
   latestJobId: string | null;
+  latestTurnNo: number | null;
   latestJobState: string | null;
   /** Messages with a write in flight, so their card can wait. */
   busyIds: ReadonlySet<string>;
@@ -134,6 +135,7 @@ export function usePendingMessages({
   const [loaded, setLoaded] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [latestJobId, setLatestJobId] = useState<string | null>(null);
+  const [latestTurnNo, setLatestTurnNo] = useState<number | null>(null);
   const [latestJobState, setLatestJobState] = useState<string | null>(null);
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [resuming, setResuming] = useState(false);
@@ -175,6 +177,7 @@ export function usePendingMessages({
       setMessages([...queue.pending_messages].sort((a, b) => a.position - b.position));
       setPausedReason(queue.queue_paused_reason ?? null);
       setLatestJobId(queue.latest_job_id);
+      setLatestTurnNo(queue.latest_turn_no);
       setLatestJobState(queue.latest_job_state);
       // A turn still waiting for a host can take one too: it is given the
       // message when it starts.
@@ -224,6 +227,7 @@ export function usePendingMessages({
     setLoaded(false);
     setRefreshError(null);
     setLatestJobId(null);
+    setLatestTurnNo(null);
     setLatestJobState(null);
     setBusyIds(new Set<string>());
     if (threadId) void refresh();
@@ -462,6 +466,7 @@ export function usePendingMessages({
     loaded,
     refreshError,
     latestJobId,
+    latestTurnNo,
     latestJobState,
     busyIds,
     resuming,

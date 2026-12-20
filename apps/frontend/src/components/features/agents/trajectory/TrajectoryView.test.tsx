@@ -158,7 +158,7 @@ describe('TrajectoryView', () => {
     );
     expect(screen.getByText('0 steps')).toBeInTheDocument();
     expect(screen.getByText(/No execution steps recorded yet/)).toBeInTheDocument();
-    expect(screen.getByText(/Runtime records for a turn are in Run details/)).toBeInTheDocument();
+    expect(screen.getByText(/Runtime records for a run are in Run details/)).toBeInTheDocument();
     expect(screen.queryByText(/workspace_preparing/)).not.toBeInTheDocument();
   });
 
@@ -213,7 +213,7 @@ describe('TrajectoryView', () => {
       .mockImplementation(() => undefined);
 
     render(<Harness events={EVENTS} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Session log' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Task log' }));
 
     expect(created).toHaveBeenCalledTimes(1);
     expect(click).toHaveBeenCalledTimes(1);
@@ -662,12 +662,12 @@ describe('TrajectoryView in Chinese', () => {
       'placeholder',
       '搜索步骤',
     );
-    expect(screen.getByRole('button', { name: '会话日志' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: '任务日志' })).toHaveAttribute(
       'title',
-      '下载会话日志',
+      '下载任务日志',
     );
     expect(screen.getByRole('region', { name: '时间分布' })).toHaveTextContent('还没有记录时间。');
-    expect(screen.getByText('第 1 轮')).toBeInTheDocument();
+    expect(screen.getByText('第 1 次运行')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '运行详情 ›' })).toBeInTheDocument();
     // The tool's own name and output are what was recorded.
     expect(within(toolRow).getByText('Bash')).toBeInTheDocument();

@@ -172,6 +172,70 @@ describe('Picker', () => {
     ]);
   });
 
+  it('names an option by its label and describes it by its note', () => {
+    render(
+      <Picker
+        label="Agent"
+        value="codex"
+        options={['codex', 'grok']}
+        optionNotes={{ grok: 'Runs only on your own Grok plan' }}
+        onChange={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Agent' }));
+    const grok = screen.getByRole('option', { name: 'grok' });
+    expect(grok).toHaveAccessibleDescription('Runs only on your own Grok plan');
+    expect(screen.getByRole('option', { name: 'codex' })).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('lists a group’s options together under its heading and note, and finds them by it', () => {
+    const onChange = vi.fn();
+    render(
+      <Picker
+        label="Model"
+        value="opus"
+        options={['sonnet-5', 'gpt-6', 'opus', 'haiku']}
+        optionGroups={{ opus: 'Your Claude plan', haiku: 'Your Claude plan' }}
+        groupNotes={{ 'Your Claude plan': 'Sign in once the chat starts.' }}
+        onChange={onChange}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Model' }));
+    const list = screen.getByRole('listbox');
+    const plan = screen.getByRole('group', { name: 'Your Claude plan' });
+    expect(plan).toHaveAccessibleDescription('Sign in once the chat starts.');
+    expect(
+      Array.from(plan.querySelectorAll('[role="option"]')).map((option) => option.textContent),
+    ).toEqual(['opus', 'haiku']);
+    // The options outside it have no heading, and the selected one is
+    // highlighted where it is listed.
+    expect(screen.getAllByRole('group')).toHaveLength(1);
+    expect(screen.getByRole('option', { name: 'opus' })).toHaveAttribute('aria-selected', 'true');
+    expect(list).toHaveAttribute(
+      'aria-activedescendant',
+      screen.getByRole('option', { name: 'opus' }).id,
+    );
+    // The keyboard moves through the groups as one list.
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+    fireEvent.keyDown(list, { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('haiku');
+  });
+
+  it('finds a group’s options by its heading in a long list', () => {
+    render(
+      <Picker
+        label="Model"
+        value=""
+        options={[...models, 'opus']}
+        optionGroups={{ opus: 'Your Claude plan' }}
+        onChange={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Model' }));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'claude' } });
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['opus']);
+  });
+
   it('shows a disabled option without letting the pointer or the keyboard choose it', () => {
     const onChange = vi.fn();
     render(

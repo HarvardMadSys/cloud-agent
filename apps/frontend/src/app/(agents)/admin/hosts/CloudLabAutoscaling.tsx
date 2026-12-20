@@ -126,6 +126,12 @@ function renewalPolicyError(policy: RenewalPolicy): string | null {
   return null;
 }
 
+/** What an empty sandbox storage path means for a pool of this provider. */
+function storagePlaceholder(catalog: ComputeCatalog, providerId: string): string {
+  const prepared = catalog.providers.find((item) => item.id === providerId)?.provision_storage_path;
+  return prepared ? `${prepared}, prepared by each new node` : '';
+}
+
 export default function CloudLabAutoscaling({
   catalog,
   connections,
@@ -353,7 +359,7 @@ export default function CloudLabAutoscaling({
   }
   const saveBlockers = [...policyBlockers, ...(isPausing ? [] : configurationBlockers)];
   const enableBlockers = [...policyBlockers, ...configurationBlockers];
-  if (policy.max_hosts < 1) enableBlockers.push('Set Maximum Hosts to at least 1.');
+  if (policy.max_hosts < 1) enableBlockers.push('Set Maximum hosts to at least 1.');
   if (activeHost) {
     enableBlockers.push(
       'Placement is pinned to one Host. Select Automatic placement before enabling auto-scaling.',
@@ -402,7 +408,7 @@ export default function CloudLabAutoscaling({
     setConflict(false);
     try {
       if (policy.min_hosts > policy.max_hosts) {
-        throw new Error('Minimum Hosts cannot be greater than maximum Hosts.');
+        throw new Error('Minimum hosts cannot be greater than maximum hosts.');
       }
       if (saveBlockers.length) throw new Error(saveBlockers[0]);
       if (policy.enabled && enableBlockers.length) throw new Error(enableBlockers[0]);
@@ -568,14 +574,14 @@ export default function CloudLabAutoscaling({
           )}
           <div className="grid grid-cols-2 gap-4">
             <NumericField
-              label="Minimum Hosts"
+              label="Minimum hosts"
               value={policy.min_hosts}
               min={0}
               max={8}
               onChange={(value) => changePolicy((current) => ({ ...current, min_hosts: value }))}
             />
             <NumericField
-              label="Maximum Hosts"
+              label="Maximum hosts"
               value={policy.max_hosts}
               min={0}
               max={8}
@@ -624,6 +630,7 @@ export default function CloudLabAutoscaling({
               maxLength={4096}
               autoComplete="off"
               value={policy.sandbox_storage_path ?? ''}
+              placeholder={storagePlaceholder(catalog, providerId)}
               onChange={(event) =>
                 changePolicy((current) => ({
                   ...current,

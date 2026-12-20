@@ -37,14 +37,21 @@ test.describe('on a phone', () => {
     const brand = await box(page, 'header a[href="/"]');
     const nav = await box(page, 'header nav');
     expect(Math.abs(brand.y + brand.height / 2 - (nav.y + nav.height / 2))).toBeLessThan(2);
-    // The credits and build line stay on larger screens only.
-    await expect(page.locator('footer')).toBeHidden();
+    // No credits and build line under the page: About in the account menu has them.
+    await expect(page.locator('footer')).toHaveCount(0);
     // The run controls fit one row: the view tabs sit beside the workspace toggle.
     const tabs = await box(page, 'nav[aria-label="Run views"]');
     const workspace = await box(page, 'button[aria-controls="job-workspace-pane"]');
     expect(Math.abs(tabs.y + tabs.height / 2 - (workspace.y + workspace.height / 2))).toBeLessThan(
       2,
     );
+
+    // The conversation totals line under the composer is not drawn on a phone,
+    // where it would add a line to the sticky block. It is rendered before the
+    // height below is read, so the reading would include it if it were drawn.
+    const totals = page.getByLabel('Task totals', { exact: true });
+    await expect(totals).toBeAttached();
+    await expect(totals).toBeHidden();
 
     const reading = await page.evaluate(() => {
       const region = document.querySelector('[role="region"][aria-label="Task progress"]');
@@ -79,7 +86,7 @@ test.describe('on a phone', () => {
       .getByRole('link', { name: 'Other conversation', exact: true });
     await expect(row).toBeVisible();
     const padding = () => row.evaluate((element) => getComputedStyle(element).paddingRight);
-    // Pin, archive and delete always show on a touch screen, so a hovered or
+    // Pin, Archive and More always show on a touch screen, so a hovered or
     // focused title must not run underneath them.
     expect(await padding()).toBe('144px');
     await row.hover();
@@ -87,13 +94,74 @@ test.describe('on a phone', () => {
     await row.focus();
     expect(await padding()).toBe('144px');
   });
+
+  test('a conversation row keeps permanent delete in its More menu', async ({ page }) => {
+    await page.goto('/source');
+    await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Expand task list', exact: true }).click();
+    const sidebar = page.locator('#agents-sidebar');
+    await expect(
+      sidebar.getByRole('link', { name: 'Other conversation', exact: true }),
+    ).toBeVisible();
+    // Every row's actions show on a touch screen: none of them deletes.
+    await expect(sidebar.getByRole('button', { name: /delete/i })).toHaveCount(0);
+    const more = sidebar.getByRole('button', {
+      name: 'More actions for Other conversation',
+      exact: true,
+    });
+    await expect(more).toBeVisible();
+    const target = await more.boundingBox();
+    if (!target) throw new Error('Not laid out: More');
+    expect(target.height).toBeGreaterThanOrEqual(44);
+
+    await more.tap();
+    const remove = page.getByRole('menuitem', { name: 'Permanently delete…', exact: true });
+    await expect(remove).toBeVisible();
+    // The menu opens beside a row at the sidebar's edge; it stays on screen.
+    const menu = await page.getByRole('menu').boundingBox();
+    if (!menu) throw new Error('Not laid out: the row menu');
+    expect(menu.x).toBeGreaterThanOrEqual(0);
+    expect(menu.x + menu.width).toBeLessThanOrEqual(320);
+    await remove.tap();
+    const dialog = page.getByRole('dialog', { name: 'Permanently delete this task?' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).tap();
+    await expect(dialog).toBeHidden();
+    await expect(more).toBeFocused();
+  });
 });
 
-test('a desktop window keeps the footer and the activity label', async ({ page }) => {
+test('a desktop window keeps the activity label and shows the build under About, not in a footer', async ({
+  page,
+}) => {
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
-  await expect(page.locator('footer')).toBeVisible();
   await expect(page.getByText('Activity: Standard', { exact: true })).toBeVisible();
+  await expect(page.locator('footer')).toHaveCount(0);
+
+  const account = page.getByRole('button', { name: /^Account menu/ }).first();
+  await account.click();
+  await page
+    .getByRole('menu', { name: 'Account menu', exact: true })
+    .getByRole('menuitem', { name: 'About', exact: true })
+    .click();
+  const about = page.getByRole('dialog', { name: 'About Browser Regression Fixture' });
+  await expect(about).toBeVisible();
+  // The fixture deploys no release, so both facts say they are not known.
+  await expect(about.getByText('Not available')).toHaveCount(2);
+  await expect(about.getByRole('link', { name: 'Terms', exact: true })).toHaveAttribute(
+    'href',
+    '/terms',
+  );
+  await page.keyboard.press('Escape');
+  await expect(about).toHaveCount(0);
+  await expect(account).toBeFocused();
+});
+
+test('a desktop window keeps the conversation totals under the composer', async ({ page }) => {
+  await page.goto('/source');
+  await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Task totals', { exact: true })).toBeVisible();
 });
 
 test('a desktop row fits a long title beside a previous-year date and its actions', async ({
@@ -136,4 +204,35 @@ test('a desktop row fits a long title beside a previous-year date and its action
   await row.focus();
   await expect(date).toBeHidden();
   expect(await titleRight()).toBeLessThan(await left(pin));
+});
+
+test('a desktop row’s More menu opens over the page and is used from the keyboard', async ({
+  page,
+}) => {
+  await page.goto('/source');
+  await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
+  const sidebar = page.locator('#agents-sidebar');
+  const row = sidebar.getByRole('link', { name: 'Other conversation', exact: true });
+  await row.hover();
+  await expect(sidebar.getByRole('button', { name: /delete/i })).toHaveCount(0);
+  const more = sidebar.getByRole('button', {
+    name: 'More actions for Other conversation',
+    exact: true,
+  });
+  // A click checks that nothing on the page covers the menu where it opens.
+  await more.click();
+  const remove = page.getByRole('menuitem', { name: 'Permanently delete…', exact: true });
+  await expect(remove).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(remove).toBeHidden();
+  await expect(more).toBeFocused();
+
+  await page.keyboard.press('ArrowDown');
+  await expect(remove).toBeFocused();
+  await remove.click();
+  const dialog = page.getByRole('dialog', { name: 'Permanently delete this task?' });
+  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(more).toBeFocused();
 });

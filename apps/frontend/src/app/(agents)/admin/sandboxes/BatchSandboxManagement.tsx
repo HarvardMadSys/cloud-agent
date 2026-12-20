@@ -6,7 +6,7 @@ import { getAdminSandbox, type AdminSandboxDetail } from '@/lib/api/adminSandbox
 import { Select } from '@/components/ui/Select';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { accessDenied, BUTTON } from '../runs/shared';
+import { accessDenied, BUTTON } from '../shared';
 import type { SandboxObservation } from './present';
 import {
   applySandboxAction,

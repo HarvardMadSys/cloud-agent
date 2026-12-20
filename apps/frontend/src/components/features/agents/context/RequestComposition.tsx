@@ -17,7 +17,7 @@ import {
   type RequestCompositionApi,
 } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { compactCount } from '@/components/features/settings/usagePresent';
+import { formatTokenEstimate, formatTokens } from '@/lib/metricFormat';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import {
   CATEGORY_COLOR,
@@ -46,7 +46,7 @@ function Bar({ segments, label }: { segments: BarSegment[]; label: string }) {
       {segments.map((segment) => (
         <span
           key={segment.key}
-          title={`${t(categoryLabel(segment.key))} ≈${compactCount(segment.tokens)}`}
+          title={`${t(categoryLabel(segment.key))} ${formatTokenEstimate(segment.tokens)}`}
           className={CATEGORY_COLOR[segment.key] ?? CATEGORY_COLOR.other}
           style={{ width: `${segment.share * 100}%` }}
         />
@@ -61,13 +61,13 @@ export function ProviderInput({ request }: { request: ContextPointApi }) {
   return (
     <div className="mt-2 rounded-lg border border-border px-3 py-2 text-xs">
       <p className="font-medium text-foreground">
-        {t('contextRequest.provider')}: {compactCount(request.prompt_tokens)}
+        {t('contextRequest.provider')}: {formatTokens(request.prompt_tokens)}
       </p>
       <p className="tabular-nums text-muted">
         {t('contextRequest.providerDetail', {
-          read: compactCount(request.cache_read_tokens),
-          write: compactCount(request.cache_write_tokens),
-          uncached: compactCount(request.uncached_input_tokens),
+          read: formatTokens(request.cache_read_tokens),
+          write: formatTokens(request.cache_write_tokens),
+          uncached: formatTokens(request.uncached_input_tokens),
         })}
       </p>
     </div>
@@ -155,7 +155,7 @@ function NativeSnapshot({
             value={
               namesOnly
                 ? t('contextRequest.native.named', { count: category.entries ?? 0 })
-                : compactCount(category.tokens)
+                : formatTokens(category.tokens)
             }
           />
         ))}
@@ -207,7 +207,7 @@ function NativeEntries({ snapshot }: { snapshot: NativeSnapshotApi }) {
                 {entry.source ? <span className="text-muted"> · {entry.source}</span> : null}
               </span>
               {entry.tokens === null ? null : (
-                <span className="shrink-0 tabular-nums">{compactCount(entry.tokens)}</span>
+                <span className="shrink-0 tabular-nums">{formatTokens(entry.tokens)}</span>
               )}
             </div>
             {entry.preview ? <p className="truncate text-muted">{entry.preview}</p> : null}
@@ -337,7 +337,7 @@ export function EntryRow({
             </span>
           ) : null}
         </span>
-        <span className="shrink-0 tabular-nums">≈{compactCount(entry.tokens)}</span>
+        <span className="shrink-0 tabular-nums">{formatTokenEstimate(entry.tokens)}</span>
       </div>
       <p className="truncate text-muted">{entry.preview}</p>
       <div className="mt-1 flex flex-wrap gap-2">

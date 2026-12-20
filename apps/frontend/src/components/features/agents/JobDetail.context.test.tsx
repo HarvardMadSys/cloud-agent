@@ -224,7 +224,7 @@ it('/context opens the main Context view and sends nothing', async () => {
   fireEvent.keyDown(box, { key: 'Enter' });
 
   expect(contextView()).toHaveAttribute('aria-current', 'page');
-  expect(await screen.findAllByText('4,321')).not.toHaveLength(0);
+  expect(await screen.findAllByText('4.3k')).not.toHaveLength(0);
   // It is the main view, not a workspace tab: the workspace stays closed.
   expect(workspacePane()).toHaveAttribute('hidden');
   expect(document.getElementById('workspace-panel-context')).toBeNull();
@@ -268,7 +268,7 @@ it('leaves an open workspace on its own tab, which has no Context entry', async 
   render(<JobDetail job={job('job-a', 'thread-a')} />);
   const box = await screen.findByLabelText('Add a follow-up');
   fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
-  const workspace = screen.getByRole('region', { name: 'Job workspace' });
+  const workspace = screen.getByRole('region', { name: 'Task workspace' });
   const tabs = within(workspace).getByRole('tablist', { name: 'Workspace views' });
   expect(within(tabs).queryByRole('tab', { name: 'Context' })).not.toBeInTheDocument();
   fireEvent.click(within(tabs).getByRole('tab', { name: 'Terminal' }));
@@ -276,7 +276,7 @@ it('leaves an open workspace on its own tab, which has no Context entry', async 
   fireEvent.change(box, { target: { value: '/context' } });
   fireEvent.keyDown(box, { key: 'Enter' });
   expect(contextView()).toHaveAttribute('aria-current', 'page');
-  expect(await screen.findAllByText('4,321')).not.toHaveLength(0);
+  expect(await screen.findAllByText('4.3k')).not.toHaveLength(0);
   // The workspace is not opened, closed or switched by it.
   expect(workspacePane()).not.toHaveAttribute('hidden');
   expect(within(tabs).getByRole('tab', { name: 'Terminal' })).toHaveAttribute(
@@ -291,12 +291,12 @@ it('another conversation never shows the previous one’s context', async () => 
   const box = await screen.findByLabelText('Add a follow-up');
   fireEvent.change(box, { target: { value: '/context' } });
   fireEvent.keyDown(box, { key: 'Enter' });
-  expect(await screen.findAllByText('4,321')).not.toHaveLength(0);
+  expect(await screen.findAllByText('4.3k')).not.toHaveLength(0);
 
   rerender(<JobDetail job={job('job-b', 'thread-b')} />);
   fireEvent.click(contextView());
-  expect(screen.queryAllByText('4,321')).toHaveLength(0);
-  expect(await screen.findAllByText('8,765')).not.toHaveLength(0);
-  expect(screen.queryAllByText('4,321')).toHaveLength(0);
+  expect(screen.queryAllByText('4.3k')).toHaveLength(0);
+  expect(await screen.findAllByText('8.8k')).not.toHaveLength(0);
+  expect(screen.queryAllByText('4.3k')).toHaveLength(0);
   expect(getAgentThreadContext).toHaveBeenLastCalledWith('job-b', expect.anything());
 });

@@ -64,6 +64,12 @@ function shownPolicy(policy: McpPolicy | undefined): McpPolicy | undefined {
   return policy === 'confirm' ? 'allow' : policy;
 }
 
+/** How many tools a server offers, as "1 tool" or "3 tools". */
+function toolCount(binding: McpBindingApi): string {
+  const count = binding.capabilities.filter((item) => item.kind === 'tool').length;
+  return count === 1 ? '1 tool' : `${count} tools`;
+}
+
 /** The stored selection, typed for the panel's local editing state. */
 function selectionOf(binding: McpBindingApi): Selection {
   return { tools: binding.tools, resources: binding.resources, prompts: binding.prompts };
@@ -594,7 +600,7 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
                   {invocation.always_allow_status === 'pending'
                     ? 'Always allow was recorded. The permission will save after waiting calls advance; you can leave this page.'
                     : invocation.always_allow_status === 'applied'
-                      ? 'Always allow was saved for this conversation.'
+                      ? 'Always allow was saved for this task.'
                       : 'Always allow was not applied because the connection or permissions changed. Review the current permissions.'}
                 </p>
               ) : null}
@@ -687,16 +693,16 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
                   </p>
                   <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
                     {!binding.enabled
-                      ? 'Off for this conversation'
+                      ? 'Off for this task'
                       : !binding.available
                         ? 'Needs attention'
-                        : `${binding.capabilities.filter((item) => item.kind === 'tool').length} tools · Enabled`}
+                        : `${toolCount(binding)} · Enabled`}
                   </p>
                 </div>
                 <button
                   type="button"
                   role="switch"
-                  aria-label={`Use ${binding.connection_label} in this conversation`}
+                  aria-label={`Use ${binding.connection_label} in this task`}
                   aria-checked={binding.enabled}
                   onClick={() => toggle(binding)}
                   className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${binding.enabled ? 'bg-gray-900 dark:bg-gray-100' : 'bg-gray-200 dark:bg-white/20'}`}

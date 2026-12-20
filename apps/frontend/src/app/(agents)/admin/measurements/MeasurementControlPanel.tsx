@@ -53,7 +53,7 @@ import {
 } from '@/lib/api/adminMeasurements';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { accessDenied, BUTTON, CARD, dateTime, ErrorNotice, INPUT, number } from '../runs/shared';
+import { accessDenied, BUTTON, CARD, dateTime, ErrorNotice, INPUT, number } from '../shared';
 import { shortTime } from './present';
 
 /** A live experiment changes within seconds; an idle deployment does not. */

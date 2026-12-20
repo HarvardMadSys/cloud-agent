@@ -34,11 +34,26 @@ export const countsEn = {
   'adminAccounts.policy.purgeConfirmOne':
     'Delete every account’s sign-in records older than 1 day? This cannot be undone.',
   'archive.deleteBodyOne':
-    'You will no longer be able to view or restore this session, and any running task is stopped. This cannot be undone. Forked sessions and pushed branches or pull requests are unaffected; a workspace shared with other sessions is kept.',
+    'You will no longer be able to view or restore this task, and a run in progress is stopped. This cannot be undone. Forked tasks and pushed branches or pull requests are unaffected; a workspace shared with other tasks is kept.',
   'archive.deleteBody':
-    'You will no longer be able to view or restore these sessions, and any running task is stopped. This cannot be undone. Forked sessions and pushed branches or pull requests are unaffected; a workspace shared with other sessions is kept.',
-  'archive.deleteSkippedOne': '1 session preparing a fork is excluded.',
-  'archive.deleteSkipped': '{count} sessions preparing a fork are excluded.',
-  'archive.andMoreOne': 'And 1 more session',
-  'archive.andMore': 'And {count} more sessions',
+    'You will no longer be able to view or restore these tasks, and a run in progress is stopped. This cannot be undone. Forked tasks and pushed branches or pull requests are unaffected; a workspace shared with other tasks is kept.',
+  'archive.deleteSkippedOne': '1 task preparing a fork is excluded.',
+  'archive.deleteSkipped': '{count} tasks preparing a fork are excluded.',
+  'archive.andMoreOne': 'And 1 more task',
+  'archive.andMore': 'And {count} more tasks',
+  'dashboard.timing.executionsOne': '1 execution',
+  'dashboard.timing.executions': '{count} executions',
+  'dashboard.timing.toolCallsOne': '1 tool call',
+  'dashboard.timing.toolCalls': '{count} tool calls',
+  // The plural, `dashboard.timing.unpaired`, stays in contextDashboard.ts.
+  'dashboard.timing.unpairedOne': '1 call had no result and no time.',
+  // The plurals of these stay in accountAdmin.ts.
+  'adminAccounts.erase.archivesOne':
+    '1 sandbox archive remains in object storage under its retention policy.',
+  'adminAccounts.erase.teamsOne': '1 team it owned alone was deleted.',
+  'adminAccounts.erase.environmentsOne': '1 team environment it made stays with its team.',
+  // The plurals of these stay in their own dictionaries.
+  'goal.roundsRunOne': '1 round run',
+  'files.filesCountOne': '1 file',
+  'attach.mcpToolsOne': '1 tool',
 } as const;

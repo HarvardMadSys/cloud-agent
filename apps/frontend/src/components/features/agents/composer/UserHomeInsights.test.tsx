@@ -49,7 +49,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('homepage user insights', () => {
-  it('presents each suggestion with its reason and a concrete next action beside a native avatar guide to all seven work areas', () => {
+  it('presents each suggestion with its reason and a concrete next action, and no avatar guide', () => {
     render(panel());
 
     const region = screen.getByRole('region', { name: 'Suggestions for your next request' });
@@ -65,66 +65,10 @@ describe('homepage user insights', () => {
     expect(within(region).queryByRole('link')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry suggestions' })).not.toBeInTheDocument();
 
-    const summary = screen.getByText('How your avatar is generated');
-    const guide = summary.closest('details')!;
-    const generation = within(guide).getByText(
-      /Pokémon avatar is assembled from layered illustrated shapes/,
-    );
-    expect(summary.tagName).toBe('SUMMARY');
-    expect(guide).not.toHaveAttribute('open');
-    expect(generation).not.toBeVisible();
-
-    fireEvent.click(summary);
-    expect(guide).toHaveAttribute('open');
-    expect(generation).toBeVisible();
-    expect(generation).toHaveTextContent(
-      'English keywords in up to your 50 most recent eligible requests across projects.',
-    );
-    expect(within(guide).getByText('Your Pokémon companion')).toBeVisible();
-    expect(
-      within(guide).getByText(
-        /Pikachu, Bulbasaur, Charmander, Squirtle, Eevee, Gengar, or Jigglypuff/,
-      ),
-    ).toHaveTextContent(
-      'Silhouette, ears, tail, and face are layered together; familiar Pokémon colors stay the same.',
-    );
-    expect(within(guide).getByText('Habitat palette')).toBeVisible();
-    expect(within(guide).getByText(/backdrop, halo, and platform take their colors/)).toBeVisible();
-    expect(within(guide).getByText('Work orbit')).toBeVisible();
-    expect(within(guide).getByText(/The largest badge at the top right/)).toHaveTextContent(
-      'They describe topics, not skill levels or achievements.',
-    );
-    expect(within(guide).getByText(/The largest badge at the top right/)).toHaveTextContent(
-      'the left badge shows the second. Smaller badges below show the rest of your recent mix.',
-    );
-    expect(
-      within(guide).getByText(/account-specific default habitat with decorative details/),
-    ).toBeVisible();
-    expect(
-      within(guide).getByText(/worked out from your latest requests each time/),
-    ).toHaveTextContent(
-      'Nothing is stored, and memory settings do not affect them; your companion, pose and expression never change.',
-    );
-
-    const legend = within(guide).getByRole('list');
-    expect(
-      within(legend)
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual([
-      'Code brackets · Blue · Backend and APIs',
-      'Window · Rose · Frontend and UI',
-      'Checkmark · Green · Testing',
-      'Bug · Gold · Reliability and debugging',
-      'Shield · Violet · Security',
-      'Database · Teal · Data and storage',
-      'Cloud · Peach · Deployment and infrastructure',
-    ]);
-    expect(legend).toBeVisible();
-
-    fireEvent.click(summary);
-    expect(guide).not.toHaveAttribute('open');
-    expect(generation).not.toBeVisible();
+    // How the avatar is made is explained under My Settings › Profile
+    // (`AvatarGuide.test.tsx`), not on New task.
+    expect(screen.queryByText('How your avatar is generated')).not.toBeInTheDocument();
+    expect(document.querySelector('details')).toBeNull();
   });
 
   it('announces loading, offers a retry after failure, then displays recovered suggestions or explains when there are none', () => {
@@ -133,7 +77,6 @@ describe('homepage user insights', () => {
 
     expect(screen.getByRole('status')).toHaveTextContent('Loading your suggestions…');
     expect(screen.queryByText(/Suggestions will appear/)).not.toBeInTheDocument();
-    expect(screen.getByText('How your avatar is generated')).toBeVisible();
 
     rendered.rerender(panel({ view: null, error: true, onRetry }));
     expect(screen.getByRole('status')).toHaveTextContent(
@@ -154,7 +97,6 @@ describe('homepage user insights', () => {
     expect(
       screen.queryByRole('heading', { name: view.suggestions[0].title }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText('How your avatar is generated')).toBeVisible();
   });
 });
 

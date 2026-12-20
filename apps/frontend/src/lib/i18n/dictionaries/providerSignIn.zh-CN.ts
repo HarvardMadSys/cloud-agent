@@ -45,8 +45,8 @@ export const providerSignInZhCN: Record<keyof typeof providerSignInEn, string> =
   'providerSignIn.unlink': '取消关联',
   'providerSignIn.unlinkName': '取消关联 {name}',
   'providerSignIn.unlinkExplain':
-    '取消后，使用 {name} 继续将不再登录此账号，此账号的其他会话也会退出登录。之后可以重新关联。',
-  'providerSignIn.unlinked': '已取消关联 {name}。此账号的其他会话已退出登录。',
+    '取消后，使用 {name} 继续将不再登录此账号，此账号的其他登录会话也会退出。之后可以重新关联。',
+  'providerSignIn.unlinked': '已取消关联 {name}。此账号的其他登录会话已退出。',
   'providerSignIn.lastMethod': '请先添加手机号，或邮箱和密码：否则此账号将无法登录。',
   'providerSignIn.notLinkedNow': '此账号已不再关联。',
   'providerSignIn.signInAgain': '使用 {name} 重新登录',

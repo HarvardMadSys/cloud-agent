@@ -3,7 +3,7 @@
 
 export const skillsEn = {
   'skills.title': 'Skills',
-  'skills.forThisConversation': 'For this conversation',
+  'skills.forThisConversation': 'For this task',
   'skills.dismiss': 'Dismiss skill dialog',
   'skills.manage': 'Manage skills',
   'skills.cancel': 'Cancel',

@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import subprocess
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock
@@ -19,6 +20,7 @@ from pydantic import SecretStr
 
 from cloud_agent.application.compute_diagnostic_values import provider_diagnostic_result
 from cloud_agent.application.compute_rotation import candidate_configuration
+from cloud_agent.domain.chameleon import CHAMELEON_SANDBOX_STORAGE_PATH
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.ports.external.compute_provider import (
     AcquireRequest,
@@ -790,6 +792,41 @@ def test_user_data_refuses_a_token_that_could_reach_a_shell():
     )
     with pytest.raises(ProviderError):
         user_data(bad)
+
+
+def _cloud_config(document: str) -> dict[str, Any]:
+    text = base64.b64decode(document).decode()
+    assert text.startswith("#cloud-config\n")
+    return json.loads(text.split("\n", 1)[1])
+
+
+def test_every_node_binds_its_sandbox_storage_at_every_boot(tmp_path):
+    # Chameleon's node types have one disk: the node binds a folder on it onto
+    # itself, as Add server no longer asks for a path. Run the real command
+    # against a scratch fstab and folder, with mount stubbed, twice.
+    (command,) = _cloud_config(user_data(None))["bootcmd"]
+    assert command[:2] == ["sh", "-c"]
+    folder, fstab, stubs = tmp_path / "srv" / "cloud-agent", tmp_path / "fstab", tmp_path / "bin"
+    stubs.mkdir()
+    (stubs / "mountpoint").write_text(f'#!/bin/sh\n[ -e "{tmp_path}/mounted" ]\n')
+    (stubs / "mount").write_text(f'#!/bin/sh\necho "$@" >> "{tmp_path}/mounted"\n')
+    for stub in stubs.iterdir():
+        stub.chmod(0o755)
+    fstab.write_text("UUID=root / ext4 defaults 0 1")  # no final newline
+    script = (
+        command[2]
+        .replace(CHAMELEON_SANDBOX_STORAGE_PATH, str(folder))
+        .replace("/etc/fstab", str(fstab))
+    )
+    assert script != command[2] and "/etc/fstab" not in script
+    environment = {"PATH": f"{stubs}:/usr/bin:/bin"}
+    for _ in range(2):
+        subprocess.run(["sh", "-c", script], check=True, env=environment)
+    assert folder.is_dir()
+    assert fstab.read_text() == f"UUID=root / ext4 defaults 0 1\n{folder} {folder} none bind 0 0\n"
+    assert (tmp_path / "mounted").read_text() == f"--bind {folder} {folder}\n"
+    # Without registration or keys the document still prepares the storage.
+    assert set(_cloud_config(user_data(None))) == {"bootcmd"}
 
 
 def test_blazar_dates_are_utc():

@@ -3,12 +3,14 @@
 // workspace beside it (files, terminal and Git). The trajectory and the
 // conversation's activity views have modules of their own.
 
+import { backgroundCommandsEn } from './backgroundCommands';
 import { conversationActivityEn } from './conversationActivity';
 import { trajectoryEn } from './trajectory';
 
 export const taskPageEn = {
   ...conversationActivityEn,
   ...trajectoryEn,
+  ...backgroundCommandsEn,
   'workspaceFiles.download': 'Download file',
   'workspaceFiles.pathLabel': 'Repository-relative file or folder path',
   'workspaceFiles.pathPlaceholder': 'Open file or folder by path…',
@@ -46,7 +48,7 @@ export const taskPageEn = {
   'transcript.standard': 'Standard',
   'transcript.detailed': 'Detailed',
   // A long conversation opens on its latest turns; older ones load on request.
-  'transcript.loadOlder': 'Load older conversation history',
+  'transcript.loadOlder': 'Load older history',
   'transcript.loadingOlder': 'Loading history…',
   'transcript.olderFailed': 'Could not load older history',
   'transcript.viewExecution': 'View execution',
@@ -58,7 +60,7 @@ export const taskPageEn = {
   'transcript.callWaiting': 'Waiting for result',
   'transcript.callNotRecorded': 'Result not recorded',
   'transcript.callUnknown': 'Pairing unknown',
-  'transcript.callInterrupted': 'Call interrupted',
+  'transcript.callCancelled': 'Cancelled',
   'transcript.callFailed': 'Call failed',
   // A recorded task or delegation card's disclosure of the call as recorded.
   'transcript.callDetails': 'Call details',
@@ -95,7 +97,7 @@ export const taskPageEn = {
   'transcript.reasoningSummary': 'Summary',
   'transcript.reasoningDetailed': 'Detailed reasoning',
   'transcript.reasoningLive': 'Agent is reasoning',
-  'turnResults.region': 'Recorded turn results',
+  'turnResults.region': 'Recorded run results',
   'turnResults.title': 'Recorded changes',
   'turnResults.files': '{count} changed files',
   'turnResults.file': '1 changed file',
@@ -107,19 +109,19 @@ export const taskPageEn = {
   'turnResults.additions': '{count} added',
   'turnResults.deletions': '{count} removed',
   'turnResults.backToWorkspace': 'Back to current workspace',
-  'turnResults.recordedTurn': 'Recorded changes · Turn {number}',
-  'turnResults.recordedHint': 'This view shows the changes recorded for this turn.',
-  'sideChat.tab': 'Side Chat',
+  'turnResults.recordedTurn': 'Recorded changes · Run {number}',
+  'turnResults.recordedHint': 'This view shows the changes recorded for this run.',
+  'sideChat.tab': 'Side chat',
   'review.tab': 'Review',
   'review.start': 'Start a code-review subagent',
-  'review.unavailable': 'Code review is unavailable for this conversation.',
+  'review.unavailable': 'Code review is unavailable for this task.',
   'review.fix': 'Fix issues',
   'review.fixing': 'Starting fixes…',
   'review.fixHint': 'Ask this review agent to fix its findings in the shared workspace',
   'watchPr.action': 'Watch PR and merge',
   'watchPr.start':
     'Ask the agent to watch tests and reviews, then merge. It acts on GitHub as you, so your GitHub account needs merge access.',
-  'watchPr.unavailable': 'Available once this chat can continue and nothing is running in it.',
+  'watchPr.unavailable': 'Available once this task can continue and nothing is running in it.',
   'watchPr.sendFailed': 'Could not start watching this PR.',
   'outcome.stoppedBeforeStart':
     'It was stopped before it started, so nothing changed. Send a follow-up to try again.',
@@ -132,10 +134,12 @@ export const taskPageEn = {
     'A follow-up would fail the same way. Ask an admin to raise the repository import limit, or use a smaller repository.',
   'outcome.siteMisconfigured': 'Site misconfigured',
   'outcome.contextLost':
-    'We couldn’t reconnect this chat. You can still review the conversation and any available workspace files. Start a new chat to continue.',
-  'outcome.newChat': 'New chat',
+    'We couldn’t reconnect this task. You can still review the messages and any available workspace files. Start a new task to continue.',
+  'outcome.newChat': 'New task',
   'outcome.viewChanges': 'View changes',
-  'sideChat.new': 'New Side Chat',
+  // Under an earlier run: its Git view and download read the workspace now.
+  'outcome.workspaceNow': 'Shows the workspace as it is now; later runs may have changed it.',
+  'sideChat.new': 'New side chat',
   'sideChat.close': 'Close {name}',
   'sideChat.region': 'Side chat',
   'sideChat.message': 'Message side chat',
@@ -147,7 +151,7 @@ export const taskPageEn = {
   'sideChat.send': 'Send side chat message',
   'sideChat.sendHint': 'Send — ⏎ to send, ⇧⏎ for a new line',
   'sideChat.stop': 'Stop side chat',
-  'sideChat.waiting': 'Waiting for the main conversation to finish…',
+  'sideChat.waiting': 'Waiting for the main task to finish…',
   'sideChat.preparing': 'Preparing side chat…',
   'sideChat.queued': 'Queued after this run',
   'sideChat.created': 'Side chat created',
@@ -158,10 +162,10 @@ export const taskPageEn = {
   'sideChat.discard': 'Discard draft',
   'sideChat.invalidRecord':
     'The saved side chat could not be restored. Start a new side chat to recover.',
-  'sideChat.invalidChild': 'The saved side chat does not belong to this conversation’s workspace.',
-  'sideChat.sourceChanged': 'The main conversation’s workspace has changed.',
-  'sideChat.unavailable': 'Side chat is unavailable for this conversation.',
-  'sideChat.unfinished': 'The main turn did not complete. Side chat could not be created.',
+  'sideChat.invalidChild': 'The saved side chat does not belong to this task’s workspace.',
+  'sideChat.sourceChanged': 'The main task’s workspace has changed.',
+  'sideChat.unavailable': 'Side chat is unavailable for this task.',
+  'sideChat.unfinished': 'The main task’s run did not complete. Side chat could not be created.',
   'sideChat.storageUnavailable': 'Side chat requires browser storage and window coordination.',
   'sideChat.deleted': 'This side chat was deleted. Retry to create a new one.',
   'sideChat.openFailed': 'Could not open side chat.',
@@ -173,24 +177,24 @@ export const taskPageEn = {
   'taskActions.pin': 'Pin',
   'taskActions.unpin': 'Unpin',
   'taskActions.fork': 'Fork',
-  'taskActions.downloadLog': 'Download session log',
+  'taskActions.downloadLog': 'Download task log',
   'taskActions.downloadingLog': 'Downloading…',
   'taskActions.cancel': 'Cancel',
   'taskActions.save': 'Save',
   'taskActions.saving': 'Saving…',
   'taskActions.renameFailed': 'Could not rename this task',
   'taskActions.pinFailed': 'Could not update this pin',
-  'taskActions.downloadLogFailed': 'Could not download the session log',
+  'taskActions.downloadLogFailed': 'Could not download the task log',
 
   // The seam between two panes, here and beside the task list and settings:
   // its name, which the caller gives, and how to put the width back.
   'paneResizer.title': '{label} (double-click to reset)',
 
   'workspaceTabs.views': 'Workspace views',
-  'workspaceTabs.back': 'Back to conversation',
+  'workspaceTabs.back': 'Back to chat',
   'workspaceTabs.close': 'Close sidebar',
   // The pane that holds the workspace beside the conversation, and its seam.
-  'workspace.region': 'Job workspace',
+  'workspace.region': 'Task workspace',
   'workspace.resize': 'Resize workspace',
   // Full screen gives the workspace the whole window; Escape gives it back.
   'workspace.fullScreen': 'Full screen',
@@ -205,7 +209,12 @@ export const taskPageEn = {
   'workspaceFiles.showTree': 'Show file tree',
   'workspaceFiles.fileList': 'File list',
   'workspaceFiles.refresh': 'Refresh files',
-  'workspaceFiles.empty': 'Empty',
+  'workspaceFiles.emptyFolder': 'This folder is empty.',
+  'workspaceFiles.emptyTitle': 'No files yet',
+  'workspaceFiles.emptyNote':
+    'Files the agent writes in this workspace appear here. You can also add files from a terminal, then refresh.',
+  'workspaceFiles.allFiles': 'All files',
+  'workspaceFiles.noFileOpen': 'No file open',
   'workspaceFiles.noChanges': 'This run changed no files.',
   'workspaceFiles.filePreview': 'File preview',
   'workspaceFiles.loadingFile': 'Loading file…',
@@ -258,6 +267,15 @@ export const taskPageEn = {
   'gitPanel.view.review': 'review',
   'gitPanel.view.commits': 'commits',
   'gitPanel.diffFor': 'Diff for {path}',
+  'gitPanel.fact.added': 'Added',
+  'gitPanel.fact.deleted': 'Deleted',
+  'gitPanel.fact.typeChanged': 'Type changed',
+  'gitPanel.fact.binary': 'Binary',
+  'gitPanel.fact.renamed': 'Renamed from {path}',
+  'gitPanel.fact.copied': 'Copied from {path}',
+  'gitPanel.fact.modeChanged': 'Mode {from} → {to}',
+  'gitPanel.noLineChanges': 'No lines changed.',
+  'gitPanel.binaryNotShown': 'Binary files have no line diff.',
   'gitPanel.diffLimited': 'Diff limited to the first {shown} of {total} lines.',
   'gitPanel.showMore': 'Show {count} more lines',
   'gitPanel.showRest.one': 'Show the remaining {count} line',

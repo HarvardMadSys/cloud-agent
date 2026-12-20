@@ -25,6 +25,7 @@ import { ContextView } from './ContextView';
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
   getAgentThreadContext: vi.fn(),
+  getAgentThreadStats: vi.fn().mockResolvedValue(null),
   getRequestComposition: vi.fn(),
   getEventContent: vi.fn(),
   getThreadContextTiming: vi.fn(),
@@ -361,7 +362,7 @@ function card(title: string): HTMLElement {
 }
 
 function trendGroup(): HTMLElement {
-  return screen.getByRole('group', { name: /Context of \d+ columns/ });
+  return screen.getByRole('group', { name: /Context chart\. Columns: \d+\./ });
 }
 
 function strip(): HTMLElement {
@@ -381,13 +382,13 @@ const OLD_HEADINGS = [
 describe('ContextView', () => {
   it('reads top to bottom: counts, tokens and time, window and trend, browser, events', async () => {
     show();
-    await screen.findByText('Context Browser');
+    await screen.findByText('Context browser');
     const order = [
-      'Token Stats',
-      'Timing Stats',
+      'Token stats',
+      'Timing stats',
       'Latest observed request',
-      'Context Trend',
-      'Context Browser',
+      'Context trend',
+      'Context browser',
       'Context events',
     ].map((name) => screen.getByRole('heading', { name }));
     for (let i = 1; i < order.length; i += 1) {
@@ -413,7 +414,7 @@ describe('ContextView', () => {
 
     // The latest request is named as observed, never as the live window.
     const latest = card('Latest observed request');
-    expect(within(latest).getByText('2,010')).toBeInTheDocument();
+    expect(within(latest).getByText('2k')).toBeInTheDocument();
     // No window reported: no share, and no 0%.
     expect(
       within(latest).getByText('The window size was not reported, so no share is shown.'),
@@ -425,15 +426,15 @@ describe('ContextView', () => {
         '4 · 3 more by subagents, in their own contexts',
       ),
     ).toBeInTheDocument();
-    expect(within(await fact('Largest request')).getByText('60K · Turn 1')).toBeInTheDocument();
+    expect(within(await fact('Largest request')).getByText('60k · Run 1')).toBeInTheDocument();
 
     // Provider input, the CLI account and the reconstruction are kept apart.
-    expect(await screen.findByText(/Reported input: 2,010/)).toBeInTheDocument();
+    expect(await screen.findByText(/Reported input: 2k/)).toBeInTheDocument();
     expect(screen.getByText(/not more content/)).toBeInTheDocument();
     // Claude's start-up names: counted as names, never sized, never live.
     expect(
       screen.getByText(
-        /^Named by Claude Code when turn \d+ started\..*the platform does not ask\.$/,
+        /^Named by Claude Code when run \d+ started\..*the platform does not ask\.$/,
       ),
     ).toBeInTheDocument();
     expect(screen.getByText('MCP servers: github (connected)')).toBeInTheDocument();
@@ -445,7 +446,7 @@ describe('ContextView', () => {
     expect(screen.getByText(/It is not the assembled request/)).toBeInTheDocument();
     expect(
       screen.getByText(
-        /Starts after the compaction in turn 2\. The CLI can keep some recent messages/,
+        /Starts after the compaction in run 2\. The CLI can keep some recent messages/,
       ),
     ).toBeInTheDocument();
     expect(screen.getByText('Before the compaction: 6')).toBeInTheDocument();
@@ -463,7 +464,7 @@ describe('ContextView', () => {
     show();
     const latest = await vi.waitFor(() => card('Latest observed request'));
     expect(within(latest).getByText('1.0%')).toBeInTheDocument();
-    expect(within(latest).getByText('198K left in the reported window')).toBeInTheDocument();
+    expect(within(latest).getByText('198k left in the reported window')).toBeInTheDocument();
   });
 
   it('warns once when a compaction came after the latest observation', async () => {
@@ -476,16 +477,16 @@ describe('ContextView', () => {
 
   it('marks only reported compactions on the trend, and calls a later drop a drop', async () => {
     show();
-    await screen.findByText('Context Browser');
-    const trend = card('Context Trend');
+    await screen.findByText('Context browser');
+    const trend = card('Context trend');
     // One reported compaction, one marker, at request 3; request 4's drop has none.
     expect(trend.querySelectorAll('path.fill-rose-400')).toHaveLength(1);
-    expect(within(strip()).getByText('Request 4 · turn 2 · 2,010')).toBeInTheDocument();
-    expect(within(strip()).getByText(/−6,000 from the previous request/)).toBeInTheDocument();
+    expect(within(strip()).getByText('Request 4 · run 2 · 2k')).toBeInTheDocument();
+    expect(within(strip()).getByText(/−6k from the previous request/)).toBeInTheDocument();
     expect(within(strip()).queryByText(/after a compaction/)).not.toBeInTheDocument();
     fireEvent.keyDown(trendGroup(), { key: 'ArrowLeft' });
-    expect(within(strip()).getByText('Request 3 · turn 2 · 8,010')).toBeInTheDocument();
-    expect(within(strip()).getByText(/−52K from the previous request/)).toBeInTheDocument();
+    expect(within(strip()).getByText('Request 3 · run 2 · 8k')).toBeInTheDocument();
+    expect(within(strip()).getByText(/−52k from the previous request/)).toBeInTheDocument();
     expect(within(strip()).getByText(/after a compaction/)).toBeInTheDocument();
     // Delta is the signed change, on the same chart: there is no list of changes.
     fireEvent.click(within(trend).getByRole('button', { name: 'Delta' }));
@@ -493,7 +494,7 @@ describe('ContextView', () => {
       'aria-pressed',
       'true',
     );
-    expect(within(trend).getByText(/turn 2 · observed −52K/)).toBeInTheDocument();
+    expect(within(trend).getByText(/run 2 · observed −52k/)).toBeInTheDocument();
   });
 
   it('lists the compaction once in the events and selects its request on the trend', async () => {
@@ -505,13 +506,13 @@ describe('ContextView', () => {
     const rows = within(events).getAllByRole('listitem');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toHaveTextContent('Trigger: Automatic');
-    expect(rows[0]).toHaveTextContent('The CLI reported 60K tokens before');
-    expect(rows[0]).toHaveTextContent('Requests observed around it: 60K → 8,010');
+    expect(rows[0]).toHaveTextContent('The CLI reported 60k tokens before');
+    expect(rows[0]).toHaveTextContent('Requests observed around it: 60k → 8k');
 
     fireEvent.click(within(rows[0]).getByRole('button', { name: 'Show in trend' }));
-    expect(within(strip()).getByText('Request 3 · turn 2 · 8,010')).toBeInTheDocument();
+    expect(within(strip()).getByText('Request 3 · run 2 · 8k')).toBeInTheDocument();
     expect(
-      await within(card('Context Browser')).findByText('Request 3 · turn 2'),
+      await within(card('Context browser')).findByText('Request 3 · run 2'),
     ).toBeInTheDocument();
     expect(card('Selected request')).toBeInTheDocument();
     fireEvent.click(within(rows[0]).getByRole('button', { name: 'Open step' }));
@@ -556,37 +557,40 @@ describe('ContextView', () => {
     // The browser's composition is not the subject here; its reply is absent.
     vi.mocked(getRequestComposition).mockResolvedValue(null);
     show();
-    const trend = await vi.waitFor(() => card('Context Trend'));
-    fireEvent.click(within(trend).getByRole('button', { name: 'Turn' }));
+    const trend = await vi.waitFor(() => card('Context trend'));
+    fireEvent.click(within(trend).getByRole('button', { name: 'Run' }));
     expect(within(trend).getByText('Showing 11–130 of 130')).toBeInTheDocument();
     const events = card('Context events');
     fireEvent.click(await within(events).findByRole('button', { name: 'Show in trend' }));
     // The containing turn column comes into view and is highlighted; the strip
     // and browser keep the exact request the compaction selects (request 5).
     expect(within(trend).getByText('Showing 3–122 of 130')).toBeInTheDocument();
-    expect(within(trend).getByText(/Turn 3 · 2 requests/)).toBeInTheDocument();
+    expect(within(trend).getByText(/Run 3 · Requests 2/)).toBeInTheDocument();
     const strip = within(trend).getByRole('group', { name: 'Request details' });
-    expect(within(strip).getByText('Request 5 · turn 3 · 1,040')).toBeInTheDocument();
+    expect(within(strip).getByText('Request 5 · run 3 · 1k')).toBeInTheDocument();
     expect(
-      await within(card('Context Browser')).findByText('Request 5 · turn 3'),
+      await within(card('Context browser')).findByText('Request 5 · run 3'),
     ).toBeInTheDocument();
     // Arrow keys move turn columns from the containing turn, not from the end.
-    fireEvent.keyDown(within(trend).getByRole('group', { name: /Context of 130 columns/ }), {
-      key: 'ArrowRight',
-    });
-    expect(within(strip).getByText('Request 8 · turn 4 · 1,070')).toBeInTheDocument();
+    fireEvent.keyDown(
+      within(trend).getByRole('group', { name: /Context chart\. Columns: 130\./ }),
+      {
+        key: 'ArrowRight',
+      },
+    );
+    expect(within(strip).getByText('Request 8 · run 4 · 1.1k')).toBeInTheDocument();
   });
 
   it('opens the selected request’s step and turn from the strip under the trend', async () => {
     const { onOpenPoint, onOpenTurn } = show();
-    await screen.findByText('Context Browser');
-    const trend = card('Context Trend');
+    await screen.findByText('Context browser');
+    const trend = card('Context trend');
     expect(trend).toContainElement(strip());
     fireEvent.click(within(strip()).getByRole('button', { name: 'Open step' }));
     expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, eventId: 503 });
     fireEvent.keyDown(trendGroup(), { key: 'ArrowLeft' });
     fireEvent.keyDown(trendGroup(), { key: 'ArrowLeft' });
-    fireEvent.click(within(strip()).getByRole('button', { name: 'Open turn' }));
+    fireEvent.click(within(strip()).getByRole('button', { name: 'Open run' }));
     expect(onOpenTurn).toHaveBeenLastCalledWith('j1', 1);
   });
 
@@ -603,8 +607,7 @@ describe('ContextView', () => {
     );
     show();
     expect(
-      (await screen.findAllByText('No model request sizes are recorded for this conversation.'))
-        .length,
+      (await screen.findAllByText('No model request sizes are recorded for this task.')).length,
     ).toBeGreaterThan(0);
     // No request: no donut, no strip, no window share.
     expect(screen.queryByText(/%/, { selector: 'b' })).not.toBeInTheDocument();
@@ -612,23 +615,19 @@ describe('ContextView', () => {
     // Nothing observed: the counts are unknown, not zero.
     expect(within(await fact('Model requests')).getByText('—')).toBeInTheDocument();
     expect(within(await fact('Largest request')).getByText('—')).toBeInTheDocument();
-    expect(
-      screen.getByText('No context events are recorded for this conversation.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('No context events are recorded for this task.')).toBeInTheDocument();
   });
 
   it('says so when the conversation is not the reader’s', async () => {
     vi.mocked(getAgentThreadContext).mockResolvedValue(null);
     show();
-    expect(
-      await screen.findByText('This conversation has no context to show.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('This task has no context to show.')).toBeInTheDocument();
   });
 
   it('reads the composition of the selected request, the newest by default', async () => {
     show();
-    expect(await screen.findByText('Context Browser')).toBeInTheDocument();
-    expect(await screen.findByText('Request 4 · turn 2')).toBeInTheDocument();
+    expect(await screen.findByText('Context browser')).toBeInTheDocument();
+    expect(await screen.findByText('Request 4 · run 2')).toBeInTheDocument();
     // The newest request, and the one before it for the change by item.
     expect(getRequestComposition).toHaveBeenCalledWith('j2', 503, expect.anything());
     expect(getRequestComposition).toHaveBeenCalledWith('j2', 502, expect.anything());
@@ -651,7 +650,7 @@ describe('ContextView', () => {
     });
     const { onOpenPoint, onOpenTurn } = show();
     const row = await screen.findByRole('button', { name: /Tool results/, expanded: false });
-    expect(row).toHaveTextContent('≈1,000');
+    expect(row).toHaveTextContent('≈1k');
     expect(screen.queryByText('line line line')).not.toBeInTheDocument();
     fireEvent.click(row);
     expect(screen.queryByText('继续 continue')).not.toBeInTheDocument();
@@ -665,7 +664,7 @@ describe('ContextView', () => {
     const steps = screen.getAllByRole('button', { name: 'Open step' });
     fireEvent.click(steps[steps.length - 1]);
     expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, eventId: 777 });
-    const turns = screen.getAllByRole('button', { name: 'Open turn' });
+    const turns = screen.getAllByRole('button', { name: 'Open run' });
     fireEvent.click(turns[turns.length - 1]);
     expect(onOpenTurn).toHaveBeenLastCalledWith('j2', 2);
   });
@@ -675,12 +674,10 @@ describe('ContextView', () => {
       composition(eventId, { native: null, native_relation: null, native_status: 'not_collected' }),
     );
     show();
-    expect(
-      await screen.findByText(/the read did not finish while the turn ran/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/the read did not finish during the run/)).toBeInTheDocument();
     for (const [status, text] of [
       ['not_settled', /retried, failed or was cancelled before the read arrived/],
-      ['pending', /read as the turn starts; the read has not arrived yet/],
+      ['pending', /read as the run starts; the read has not arrived yet/],
     ] as const) {
       vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) =>
         composition(eventId, { native: null, native_relation: null, native_status: status }),
@@ -713,7 +710,7 @@ describe('ContextView', () => {
     cleanup();
     show();
     expect(
-      await screen.findByText(/so the platform does not ask and a turn never waits for it/),
+      await screen.findByText(/so the platform does not ask and a run never waits for it/),
     ).toBeInTheDocument();
   });
 
@@ -742,7 +739,7 @@ describe('ContextView', () => {
     show();
     expect(
       await screen.findByText(
-        /^Read when turn \d+ started: what this request was sent with, as the CLI’s server listed it\. Sizes estimated from the text the CLI listed\.$/,
+        /^Read when run \d+ started: what this request was sent with, as the CLI’s server listed it\. Sizes estimated from the text the CLI listed\.$/,
       ),
     ).toBeInTheDocument();
     expect(screen.getByText('Not exposed by this CLI')).toBeInTheDocument();
@@ -751,7 +748,7 @@ describe('ContextView', () => {
     show();
     expect(
       await screen.findByText(
-        /before this request\. Requests of this turn since then: 2; what they added is not in it\. A compaction later in this turn replaced part of what is listed here\./,
+        /before this request\. Requests of this run since then: 2; what they added is not in it\. A compaction later in this run replaced part of what is listed here\./,
       ),
     ).toBeInTheDocument();
   });
@@ -798,7 +795,7 @@ describe('ContextView through a change of language', () => {
 
   it('changes language in place, without reading anything again', async () => {
     showSwitchable();
-    await screen.findByText('No commands are recorded for this conversation yet.');
+    await screen.findByText('No commands are recorded for this task yet.');
     await settle();
     const before = reads();
 
@@ -806,7 +803,7 @@ describe('ContextView through a change of language', () => {
 
     expect(reads()).toEqual(before);
     expect(screen.getByRole('heading', { name: '上下文浏览器' })).toBeInTheDocument();
-    expect(screen.getByText('本会话还没有记录到命令执行。')).toBeInTheDocument();
+    expect(screen.getByText('本任务还没有记录到命令执行。')).toBeInTheDocument();
   });
 
   it('says a failure with no words of its own once, in either language', async () => {
@@ -814,10 +811,10 @@ describe('ContextView through a change of language', () => {
     vi.mocked(getAgentThreadContext).mockRejectedValueOnce('offline');
     showSwitchable();
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toBe('Could not load this conversation’s context.Try again');
+    expect(alert.textContent).toBe('Could not load this task’s context.Try again');
 
     await switchToChinese();
 
-    expect(screen.getByRole('alert').textContent).toBe('无法加载这个会话的上下文。重试');
+    expect(screen.getByRole('alert').textContent).toBe('无法加载这个任务的上下文。重试');
   });
 });

@@ -148,7 +148,7 @@ every imported memory one an agent saved: the memories stay.
 `0152_native_import_default` turns that import on by default.
 `agent_memory_settings.native_import` loses its `NOT NULL` and its default:
 `NULL` stands for an owner who has not chosen, which imports, and `TRUE` or
-`FALSE` is the owner's choice under **My Settings → Memory**. The revision
+`FALSE` is the owner's choice under **My settings → Memory**. The revision
 turns every `FALSE` into `NULL`, so every repository imports from this release
 on, one whose owner turned the import off under `0151_native_memory_imports`
 included: that revision's default was `FALSE` too, and the two cannot be told

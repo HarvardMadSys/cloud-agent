@@ -92,7 +92,7 @@ from cloud_agent.domain.model_connections import (
     is_connection_id,
     taken_model,
 )
-from cloud_agent.schemas.config import ModelSignInOffer
+from cloud_agent.schemas.config import ModelEffortOffer, ModelSignInOffer
 from cloud_agent_shared.model_connections import (
     MAX_API_KEY_CHARS,
     MAX_MODELS,
@@ -275,6 +275,11 @@ class ModelStatusView(BaseModel):
     #: When the listings were last asked. A fact a refresh kept because its
     #: listing could not be read is older (``refreshed_efforts``).
     efforts_checked_at: str | None = None
+    #: Per agent in ``runtimes``, the levels a turn may run at besides Auto:
+    #: ``efforts`` of the API that agent's turn calls, narrowed to what its CLI
+    #: can send. The composer offers exactly these (``model_efforts`` in
+    #: ``/config``).
+    agent_efforts: dict[str, ModelEffortOffer] = Field(default_factory=dict)
 
 
 class VerificationRefusal(BaseModel):

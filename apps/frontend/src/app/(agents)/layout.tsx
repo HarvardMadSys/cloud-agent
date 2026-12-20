@@ -10,15 +10,17 @@ import { ProtectedRoute } from '@/components/features/auth/ProtectedRoute';
 import { SessionSwitchWatcher } from '@/components/features/auth/SessionSwitchWatcher';
 import { AgentsSidebar } from '@/components/features/agents/sidebar/AgentsSidebar';
 import { SidebarFold } from '@/components/features/agents/sidebar/sidebarFold';
+import { useSidebarFoldPreference } from '@/components/features/agents/sidebar/sidebarFoldPreference';
 import { useAgentChangeStream } from '@/components/features/agents/agentPush';
 import { AgentNotifications } from '@/components/features/agents/AgentNotifications';
+import { NewVersionNotice } from '@/components/features/agents/NewVersionNotice';
 import { FirstRunProvider } from '@/components/features/agents/firstRun';
 import { AgentReadProvider } from '@/components/features/agents/AgentReadProvider';
 import { useAuth, useT } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
+import { AboutProvider } from '@/components/AboutDialog';
 import { BrandMark } from '@/components/BrandMark';
-import { DeploymentFooter } from '@/components/DeploymentFooter';
 import { AccountMenu } from '@/components/features/agents/sidebar/AccountMenu';
 import {
   useApplePlatform,
@@ -31,7 +33,9 @@ import {
   shortcutLabel,
   type ShortcutBinding,
 } from '@/lib/keyboardShortcuts';
+import { quietPointerFocus } from '@/lib/pointerFocus';
 
+import { useSidebarMotion } from './sidebarMotion';
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from './sidebarStorage';
 
 // The signed-out home page, loaded only for a visitor who will see it.
@@ -45,16 +49,33 @@ const NAV_ITEM =
 const NAV_ITEM_CURRENT =
   'ui-focus-ring inline-flex min-h-7 shrink-0 items-center rounded-md bg-surface-raised px-2 py-1 text-foreground shadow-xs ring-1 ring-border/80 transition-colors sm:px-2.5 [@media(pointer:coarse)]:min-h-11';
 
+/**
+ * The place of a header control that shows only while the task list is
+ * closed: the control's width while it shows, none otherwise. While the list
+ * opens or closes, the place grows or shrinks with it, so the name and the
+ * navigation beside it glide with the list rather than jump.
+ */
+function headerSlot(shown: boolean, moving: boolean, hiddenMargin = ''): string {
+  const width = shown ? 'w-8 [@media(pointer:coarse)]:w-11' : `w-0 ${hiddenMargin}`;
+  const motion = moving
+    ? 'overflow-hidden transition-[width,margin] duration-[var(--ui-duration-enter)] ease-[var(--ui-ease)]'
+    : '';
+  return `flex shrink-0 items-center ${width} ${motion}`;
+}
+
 // App-mode shell (same fixed-overlay pattern as the playground): slim header +
 // repo/task sidebar + main pane. Deep links keep working — /agents/* are real
 // routes; only the marketing chrome is replaced.
 function AgentsHeader({
   sidebarToggle,
   accountMenu,
+  moving,
 }: {
   sidebarToggle?: React.ReactNode;
   /** The account menu, while the sidebar that normally holds it is hidden. */
   accountMenu: boolean;
+  /** The task list is opening or closing. */
+  moving: boolean;
 }) {
   const pathname = usePathname() ?? '/';
   const { state } = useAuth();
@@ -78,7 +99,11 @@ function AgentsHeader({
   return (
     <header className="grid shrink-0 grid-cols-[minmax(4.75rem,1fr)_minmax(0,auto)_auto] items-center gap-x-2 border-b border-border bg-surface px-3 py-1.5 sm:px-4 md:grid-cols-[minmax(0,auto)_minmax(0,1fr)_auto]">
       <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-        {sidebarToggle}
+        {/* An empty place takes back the gap after it, so the name sits where
+            it always did while the list is open. */}
+        <span className={headerSlot(Boolean(sidebarToggle), moving, '-mr-1.5 sm:-mr-2')}>
+          {sidebarToggle}
+        </span>
         <Link
           href="/"
           className="ui-focus-ring group flex min-w-0 items-center gap-2 rounded-md text-sm font-semibold tracking-tight text-foreground"
@@ -99,7 +124,7 @@ function AgentsHeader({
       </div>
       {/* Signing out, the theme and the language stay within reach when the
           task list is hidden: the sidebar's account row goes with it. */}
-      <div className="col-start-3 row-start-1 flex min-h-8 items-center">
+      <div className={`col-start-3 row-start-1 min-h-8 ${headerSlot(accountMenu, moving)}`}>
         {accountMenu ? <AccountMenu variant="header" /> : null}
       </div>
       <nav
@@ -201,6 +226,7 @@ function AgentChangeStream({ userId }: { userId: string | undefined }) {
 function AgentsShell({
   children,
   sidebarCollapsed,
+  sidebarFrame,
   sidebarToggle,
   mobileSidebarOpen,
   onSidebarNavigate,
@@ -208,6 +234,8 @@ function AgentsShell({
 }: {
   children: React.ReactNode;
   sidebarCollapsed: boolean;
+  /** The frame whose width moves as the list opens and closes. */
+  sidebarFrame: React.RefObject<HTMLDivElement>;
   sidebarToggle?: React.ReactNode;
   mobileSidebarOpen: boolean;
   onSidebarNavigate: () => void;
@@ -222,13 +250,18 @@ function AgentsShell({
 
   // One first-run answer for the sidebar and every page, asked for here once
   // rather than by each of them. Keyed by account, so another one starts over.
+  // The phone's open task list hides the page, and any checklist on it.
   return (
-    <FirstRunProvider key={state.user?.id} userId={state.user?.id}>
+    <FirstRunProvider key={state.user?.id} userId={state.user?.id} pageHidden={mobileSidebarOpen}>
       <AgentReadProvider userId={state.user?.id}>
         <AgentChangeStream userId={state.user?.id} />
         <AgentNotifications />
         <div className="flex min-h-0 flex-1">
+          {/* A row or button clicked in the list shows no focus ring when a
+              key is pressed later; keyboard focus still does. */}
           <div
+            ref={sidebarFrame}
+            {...quietPointerFocus}
             className={`flex min-h-0 shrink-0 ${mobileSidebarOpen ? 'max-md:w-full max-md:[&>aside]:!w-full max-md:[&>[role=separator]]:hidden' : ''}`}
             onClick={(event) => {
               if (mobileSidebarOpen && (event.target as HTMLElement).closest('a[href]'))
@@ -300,18 +333,26 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
   }, [onAdmin]);
   const desktopCollapsed = onAdmin ? !adminSidebarOpen : sidebarCollapsed;
   const collapsed = mobile ? !mobileSidebarOpen : desktopCollapsed;
+  const motion = useSidebarMotion(collapsed, !mobile);
+  const startMotion = motion.start;
 
-  // A run's sandbox starting folds the task list away, once for each start,
-  // so the run has the page's width. Not from under a reader using the list,
-  // and never as the choice the task app remembers: that stays the reader's.
+  // With the owner's setting on, a run's sandbox starting folds the task list
+  // away, once for each start, so the run has the page's width. Off, the list
+  // stays as the reader left it. Not from under a reader using the list, and
+  // never as the choice the task app remembers: that stays the reader's.
+  const [foldOnStart] = useSidebarFoldPreference(state.user?.id);
   const foldedStarts = useRef(new Set<string>());
-  const foldForSandbox = useCallback((start: string) => {
-    if (foldedStarts.current.has(start)) return;
-    foldedStarts.current.add(start);
-    const sidebar = document.getElementById('agents-sidebar');
-    if (!sidebar || sidebar.contains(document.activeElement)) return;
-    setSidebarCollapsed(true);
-  }, []);
+  const foldForSandbox = useCallback(
+    (start: string) => {
+      if (!foldOnStart || foldedStarts.current.has(start)) return;
+      foldedStarts.current.add(start);
+      const sidebar = document.getElementById('agents-sidebar');
+      if (!sidebar || sidebar.contains(document.activeElement)) return;
+      startMotion('close');
+      setSidebarCollapsed(true);
+    },
+    [foldOnStart, startMotion],
+  );
 
   const closeMobileSidebar = useCallback(() => {
     setMobileSidebarOpen(false);
@@ -336,6 +377,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
       setMobileSidebarOpen((current) => !current);
       return;
     }
+    startMotion(collapsed ? 'open' : 'close');
     if (onAdmin) {
       setAdminSidebarOpen((current) => !current);
       return;
@@ -349,7 +391,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
       }
       return next;
     });
-  }, [mobile, mobileSidebarOpen, closeMobileSidebar, onAdmin]);
+  }, [mobile, mobileSidebarOpen, closeMobileSidebar, onAdmin, collapsed, startMotion]);
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
@@ -419,55 +461,63 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
   return (
     <SessionSwitchWatcher>
       <ProtectedRoute signedOut={pathname === '/' ? <LandingPage /> : undefined}>
-        <div className="fixed inset-0 z-50 flex flex-col bg-surface-muted">
-          {/* `not-sr-only`, which shows the link on focus, also sets its
+        {/* About is held here, not in the account menu that opens it: that
+            menu unmounts with the task list, and the list's link handler
+            would close the phone's drawer on a link tapped in About. */}
+        <AboutProvider>
+          <div className="fixed inset-0 z-50 flex flex-col bg-surface-muted">
+            {/* `not-sr-only`, which shows the link on focus, also sets its
                 padding to 0, so the padding comes with the focus too. */}
-          <a
-            href="#agents-workspace"
-            onClick={closeMobileSidebar}
-            className="ui-focus-ring sr-only z-[60] rounded-lg bg-surface font-medium text-accent shadow-card focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:px-4 focus:py-3"
-          >
-            {t('nav.skipToWorkspace')}
-          </a>
-          <AgentsHeader
-            accountMenu={!hasAgentPermission(state.user?.agent_access, 'agent.use') || collapsed}
-            sidebarToggle={
-              mobile || collapsed ? (
-                <SidebarToggleButton
-                  shortcut={shortcuts.sidebar}
-                  settings={onSettings}
-                  sidebarCollapsed={collapsed}
-                  onToggleSidebar={toggleSidebar}
-                />
-              ) : undefined
-            }
-          />
-          <AgentsShell
-            settingsNavigation={
-              onSettings
-                ? { backHref: chatReturn.userId === state.user?.id ? chatReturn.href : '/' }
-                : undefined
-            }
-            sidebarCollapsed={collapsed}
-            sidebarToggle={
-              !mobile && !collapsed ? (
-                <SidebarToggleButton
-                  shortcut={shortcuts.sidebar}
-                  settings={onSettings}
-                  sidebarCollapsed={false}
-                  onToggleSidebar={toggleSidebar}
-                />
-              ) : undefined
-            }
-            mobileSidebarOpen={mobileSidebarOpen}
-            onSidebarNavigate={closeMobileSidebar}
-          >
-            <SidebarFold.Provider value={foldForSandbox}>{children}</SidebarFold.Provider>
-          </AgentsShell>
-          {/* Two wrapped lines of credits and build details on a phone, under
-                every page, came out of the conversation's height. */}
-          <DeploymentFooter className="max-md:hidden" />
-        </div>
+            <a
+              href="#agents-workspace"
+              onClick={closeMobileSidebar}
+              className="ui-focus-ring sr-only z-[60] rounded-lg bg-surface font-medium text-accent shadow-card focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:px-4 focus:py-3"
+            >
+              {t('nav.skipToWorkspace')}
+            </a>
+            <AgentsHeader
+              moving={motion.moving}
+              accountMenu={!hasAgentPermission(state.user?.agent_access, 'agent.use') || collapsed}
+              sidebarToggle={
+                mobile || collapsed ? (
+                  <SidebarToggleButton
+                    shortcut={shortcuts.sidebar}
+                    settings={onSettings}
+                    sidebarCollapsed={collapsed}
+                    onToggleSidebar={toggleSidebar}
+                  />
+                ) : undefined
+              }
+            />
+            <NewVersionNotice />
+            <AgentsShell
+              settingsNavigation={
+                onSettings
+                  ? { backHref: chatReturn.userId === state.user?.id ? chatReturn.href : '/' }
+                  : undefined
+              }
+              sidebarCollapsed={collapsed && !motion.closing}
+              sidebarFrame={motion.frameRef}
+              sidebarToggle={
+                !mobile && !collapsed ? (
+                  <SidebarToggleButton
+                    shortcut={shortcuts.sidebar}
+                    settings={onSettings}
+                    sidebarCollapsed={false}
+                    onToggleSidebar={toggleSidebar}
+                  />
+                ) : undefined
+              }
+              mobileSidebarOpen={mobileSidebarOpen}
+              onSidebarNavigate={closeMobileSidebar}
+            >
+              <SidebarFold.Provider value={foldForSandbox}>{children}</SidebarFold.Provider>
+            </AgentsShell>
+            {/* No footer here. A strip of credits and build details under every
+              page took its height from the conversation on short windows and
+              phones; About in the account menu shows them instead. */}
+          </div>
+        </AboutProvider>
       </ProtectedRoute>
     </SessionSwitchWatcher>
   );

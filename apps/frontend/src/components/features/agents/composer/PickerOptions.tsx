@@ -1,0 +1,148 @@
+'use client';
+
+import { Fragment } from 'react';
+import { MENU_HEADING, menuOptionClass } from '@/components/ui/menuStyles';
+
+// The rows of a `Picker`'s list. An option may carry a note, a second and
+// quieter line that describes it without being part of its name, and may
+// belong to a group: consecutive options of one group sit under its heading,
+// and a group may carry a note of its own under that heading.
+
+interface Run {
+  /** The group's heading; `undefined` for options outside any group. */
+  group: string | undefined;
+  /** Each option with its index among every option shown, which its id uses. */
+  entries: { option: string; index: number }[];
+}
+
+/** The options in order, cut wherever the group changes. */
+export function groupRuns(options: string[], groups: Record<string, string>): Run[] {
+  const runs: Run[] = [];
+  options.forEach((option, index) => {
+    const group = groups[option];
+    const last = runs.at(-1);
+    if (last && last.group === group) last.entries.push({ option, index });
+    else runs.push({ group, entries: [{ option, index }] });
+  });
+  return runs;
+}
+
+interface OptionsProps {
+  /** The picker's id; every row's id starts with it. */
+  id: string;
+  options: string[];
+  value: string;
+  /** The highlighted option, which the keyboard or the pointer moved to. */
+  current: string;
+  disabledOptions: string[];
+  optionLabels: Record<string, string>;
+  optionNotes: Record<string, string>;
+  optionGroups: Record<string, string>;
+  groupNotes: Record<string, string>;
+  onHover: (option: string) => void;
+  onChoose: (option: string) => void;
+}
+
+function Checkmark() {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      className="h-4 w-4 shrink-0"
+    >
+      <path strokeLinecap="round" strokeLinejoin="round" d="m5 10 3 3 7-7" />
+    </svg>
+  );
+}
+
+function PickerOption({
+  rowId,
+  option,
+  props,
+}: {
+  rowId: string;
+  option: string;
+  props: OptionsProps;
+}) {
+  const unavailable = props.disabledOptions.includes(option);
+  const selected = option === props.value;
+  const note = props.optionNotes[option];
+  return (
+    <div
+      id={rowId}
+      role="option"
+      aria-selected={selected}
+      aria-disabled={unavailable || undefined}
+      // Named by its label alone: the note describes it.
+      aria-labelledby={`${rowId}-label`}
+      aria-describedby={note ? `${rowId}-note` : undefined}
+      onPointerMove={() => {
+        if (!unavailable) props.onHover(option);
+      }}
+      onPointerDown={(event) => event.preventDefault()}
+      onClick={() => props.onChoose(option)}
+      className={menuOptionClass(selected, option === props.current, unavailable)}
+    >
+      <span className="min-w-0 flex-1 break-words">
+        <span id={`${rowId}-label`}>{props.optionLabels[option] ?? option}</span>
+        {/* A space, so the two lines read as two phrases in the row's text. */}
+        {note ? ' ' : null}
+        {note ? (
+          <span id={`${rowId}-note`} className="block text-[11px] leading-4 text-muted">
+            {note}
+          </span>
+        ) : null}
+      </span>
+      {selected ? <Checkmark /> : null}
+    </div>
+  );
+}
+
+/** The list's rows: each group under its heading, in the order the options came. */
+export function PickerOptions(props: OptionsProps) {
+  const rows = (run: Run) =>
+    run.entries.map(({ option, index }) => (
+      <PickerOption
+        key={option}
+        rowId={`${props.id}-option-${index}`}
+        option={option}
+        props={props}
+      />
+    ));
+  return (
+    <>
+      {groupRuns(props.options, props.optionGroups).map((run, position) => {
+        if (run.group === undefined)
+          return <Fragment key={`run-${position}`}>{rows(run)}</Fragment>;
+        const headingId = `${props.id}-group-${position}`;
+        const note = props.groupNotes[run.group];
+        return (
+          <div
+            key={`run-${position}`}
+            role="group"
+            aria-labelledby={headingId}
+            aria-describedby={note ? `${headingId}-note` : undefined}
+            className={position > 0 ? 'mt-1 border-t border-border pt-1' : undefined}
+          >
+            <div id={headingId} role="presentation" className={MENU_HEADING}>
+              {run.group}
+            </div>
+            {note ? (
+              <p
+                id={`${headingId}-note`}
+                role="presentation"
+                className="px-2.5 pb-1 text-[11px] leading-4 text-muted"
+              >
+                {note}
+              </p>
+            ) : null}
+            {rows(run)}
+          </div>
+        );
+      })}
+    </>
+  );
+}

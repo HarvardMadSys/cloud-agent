@@ -1,41 +1,14 @@
 import Link from 'next/link';
-import { useEffect, useState, type HTMLAttributes } from 'react';
+import { useEffect, useId, useState, type HTMLAttributes } from 'react';
 import { useT } from '@/components/providers';
 import { projectLabel, projectTitle } from './conversations';
-import { CONVERSATION_STATE_KEYS } from './conversationState';
+import { ConversationStatusIcon } from './ConversationStatusIcon';
 import { activityLabel } from './relativeTime';
 import type { ConversationReader } from './sidebarReadQueue';
 import { useConversationList, type SidebarConversation } from './useConversationList';
 import { useSessionReview } from './useSessionReview';
 import { SessionReviewBadge } from './SessionReviewBadge';
-const STATE_DOTS = {
-  running:
-    'h-3 w-3 animate-spin rounded-full border-[1.5px] border-muted/60 border-t-transparent motion-reduce:animate-none',
-  queued: 'h-1.5 w-1.5 rounded-full bg-muted/60',
-  failed: 'h-1.5 w-1.5 rounded-full bg-status-error',
-  idle: 'h-1.5 w-1.5 rounded-full border border-muted/60',
-} as const;
-
-/**
- * A row's status: its label and its dot. A chat whose agent is waiting for its
- * owner's sign-in has not gone wrong: signing in is its next step.
- */
-function rowStatus(job: SidebarConversation['job']): {
-  label:
-    | (typeof CONVERSATION_STATE_KEYS)[keyof typeof CONVERSATION_STATE_KEYS]
-    | 'conversation.state.signIn';
-  dot: string;
-} {
-  const state = job.conversationState;
-  if (state === 'failed' && job.failureCause === 'subscription_sign_in_required') {
-    return {
-      label: 'conversation.state.signIn',
-      dot: 'h-1.5 w-1.5 rounded-full bg-status-warning',
-    };
-  }
-  return { label: CONVERSATION_STATE_KEYS[state], dot: STATE_DOTS[state] };
-}
-
+import { TaskRowMenu } from './TaskRowMenu';
 export function Highlight({ text, query }: { text: string; query: string }) {
   if (!query) return <>{text}</>;
   const pieces = [];
@@ -69,9 +42,11 @@ function DropIndicator({ position }: { position?: 'before' | 'after' }) {
 }
 /**
  * Mouse actions reveal on hover; touch actions stay visible and easy to reach.
- * A disabled action is dimmed only where it shows: a bare `disabled:opacity-60`
- * outranks `opacity-0`, and drew a hidden action over the row's title and time
- * (an archived row's Archive, or all three while a delete is being confirmed).
+ * They are Pin, Archive and More; permanent deletion is in More's menu, never
+ * a row's own button. A disabled action is dimmed only where it shows: a bare
+ * `disabled:opacity-60` outranks `opacity-0`, and drew a hidden action over
+ * the row's title and time (an archived row's Archive, or Pin and Archive
+ * while a delete is being confirmed).
  */
 const ROW_ACTION =
   'ui-focus-ring absolute top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-foreground focus:opacity-100 disabled:cursor-wait group-hover:disabled:opacity-60 group-focus-within:disabled:opacity-60 max-md:h-11 max-md:w-11 max-md:opacity-100 max-md:disabled:opacity-60 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:disabled:opacity-60';
@@ -126,9 +101,8 @@ export function TaskRow({
   const isActive = key === activeKey;
   const { conversationState } = job;
   const inProgress = conversationState === 'running' || conversationState === 'queued';
-  const status = rowStatus(job);
-  const stateLabel = t(status.label);
   const review = useSessionReview(job);
+  const statusId = useId();
   useEffect(() => {
     if (isActive && !inProgress) onRead(row);
   }, [isActive, inProgress, row, onRead]);
@@ -153,6 +127,7 @@ export function TaskRow({
             : job.title
         }
         aria-current={isActive ? 'page' : undefined}
+        aria-describedby={review ? undefined : statusId}
         data-search-result={search ? 'true' : undefined}
         title={`${projectTitle(job.repo, t)} · ${job.title}`}
         className={`ui-focus-ring flex min-h-8 w-full items-center gap-2 rounded-lg py-1 pl-2 text-left text-[13px] transition-colors max-md:min-h-12 max-md:pr-36 [@media(pointer:coarse)]:min-h-12 [@media(pointer:coarse)]:pr-36 ${endPadding} ${
@@ -170,7 +145,7 @@ export function TaskRow({
               !
             </span>
           ) : (
-            <span aria-label={stateLabel} title={stateLabel} className={status.dot} />
+            <ConversationStatusIcon job={job} id={statusId} />
           )}
         </span>
         <span className="min-w-0 flex-1 truncate">
@@ -255,29 +230,14 @@ export function TaskRow({
           />
         </svg>
       </button>
-      <button
-        type="button"
-        aria-label={t('sidebar.delete', { title: job.title })}
-        title={t('sidebar.deleteTask')}
-        disabled={archiving === key || pinning === key || deleting === key}
-        onClick={() => onDelete(row)}
-        className={`${ROW_ACTION} right-1 opacity-0 hover:text-status-error group-hover:opacity-100 group-focus-within:opacity-100`}
-      >
-        <svg
-          className="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.8}
-          aria-hidden="true"
-        >
-          <path
-            d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v6m4-6v6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </button>
+      <TaskRowMenu
+        title={job.title}
+        // Not held while its confirmation is open: that is modal, and focus
+        // goes back here when it closes, which a disabled button cannot take.
+        disabled={archiving === key || pinning === key}
+        onDelete={() => onDelete(row)}
+        className={`${ROW_ACTION} right-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100`}
+      />
     </div>
   );
 }

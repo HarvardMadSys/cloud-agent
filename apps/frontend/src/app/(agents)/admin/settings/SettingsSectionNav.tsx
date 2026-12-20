@@ -107,7 +107,7 @@ const DESCRIPTIONS = new Map<string, ReactNode>([
     applicationCategoryTab('Accounts'),
     'Who may sign up and how people sign in, and how account email and text messages are sent.',
   ],
-  [applicationCategoryTab('Content'), 'Limits on uploads, skills and task titles.'],
+  [applicationCategoryTab('Content'), 'Limits on uploads and skills.'],
   [
     applicationCategoryTab('Integrations'),
     'GitHub and GitLab for repositories, the MCP catalog, and web search for agents.',

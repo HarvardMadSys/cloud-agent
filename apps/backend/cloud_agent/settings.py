@@ -227,7 +227,7 @@ SETTINGS: tuple[Setting, ...] = (
         url=True,
         description=(
             "User documentation for this deployment, linked from the account menu's Help and "
-            "My Settings. Empty hides the link."
+            "My settings. Empty hides the link."
         ),
     ),
     Setting(
@@ -535,7 +535,6 @@ SETTINGS: tuple[Setting, ...] = (
         1,
         3600,
     ),
-    _numeric("task_titles.max_chars", "Maximum task title length", "Task titles", 36, 8, 36),
     Setting(
         "public_api_url",
         "Public API URL",

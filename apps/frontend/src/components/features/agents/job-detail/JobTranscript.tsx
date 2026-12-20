@@ -3,6 +3,7 @@
 import { useT } from '@/components/providers';
 import { memo, useCallback, useMemo, useRef, type ComponentProps, type ReactNode } from 'react';
 import { AttemptTurnFooter } from '../conversation/AttemptTurnFooter';
+import { LiveAgentStatus } from '../conversation/LiveAgentStatus';
 import {
   EventList,
   EventRow,
@@ -15,15 +16,19 @@ import {
   messageBlockKey,
   type ConversationTurnDescription,
 } from '../conversation/conversationTurnNavigation';
-import type {
-  RecordedFileSelection,
-  RecordedTurnOutputs,
+import {
+  hasSettledTurn,
+  type RecordedFileSelection,
+  type RecordedTurnOutputs,
 } from '../conversation/recordedTurnOutputs';
 import type { TranscriptPresentation } from '../conversation/transcriptPresentation';
+import { TurnBackgroundCommands } from '../conversation/TurnBackgroundCommands';
 import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { TurnScreenshots } from '../conversation/TurnScreenshots';
+import { useFooterDisclosure } from '../conversation/useFooterDisclosure';
+import { isLiveTranscript, showsLiveStatus } from '../conversation/transcriptStatus';
 import type { AgentEvent, AgentJob } from '../types';
-import { OutcomeCard, type OutcomeSignIn } from './RunOutcome';
+import { OutcomeCard, StoredTurnActions, offersDownload, type OutcomeSignIn } from './RunOutcome';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
 /**
@@ -32,7 +37,7 @@ import type { JobDetailPanels } from './useJobDetailPanels';
  *
  * A turn the browser may skip is contained, which keeps its children's margins
  * from merging with the neighbouring turns'. So every turn carries the 16px
- * below itself (the run link's), and the opening's own top margin is dropped,
+ * below itself (its footer's), and the opening's own top margin is dropped,
  * since it only ever merged into that gap. The first turn keeps its opening's
  * margin, which had no neighbour to merge with. Every row sits where it did,
  * contained or not. The clip margin keeps focus rings at a contained turn's
@@ -61,19 +66,39 @@ function StoredTurnView({
   onOpenFile,
   threadId,
   skippable,
+  workspaceChanges,
+  workspaceDownload,
+  onOpenDiff,
   ...props
-}: Omit<ComponentProps<typeof HistoryTurn>, 'results' | 'className'> & {
+}: Omit<ComponentProps<typeof HistoryTurn>, 'results' | 'actions' | 'className'> & {
   outputs?: RecordedTurnOutputs | null;
   onOpenFile: (selection: RecordedFileSelection) => void;
   /** The conversation, so every turn shares one listing of its images. */
   threadId: string;
   /** Whether the browser may skip laying it out (see `SKIPPABLE_TURN_CLASS`). */
   skippable: boolean;
+  /** Whether the conversation's workspace has changes for the Git view to show. */
+  workspaceChanges: boolean;
+  /** Whether its files can be downloaded. */
+  workspaceDownload: boolean;
+  onOpenDiff: () => void;
 }) {
   const { turn } = props;
+  // A settled turn keeps the workspace actions it offered as the newest turn,
+  // in the same footer; they read the workspace as it is now.
+  const actions =
+    hasSettledTurn(turn.state) && (workspaceChanges || workspaceDownload) ? (
+      <StoredTurnActions
+        jobId={turn.jobId}
+        changes={workspaceChanges}
+        download={workspaceDownload}
+        onOpenDiff={onOpenDiff}
+      />
+    ) : undefined;
   return (
     <HistoryTurn
       {...props}
+      actions={actions}
       className={skippable ? SKIPPABLE_TURN_CLASS : STORED_TURN_CLASS}
       results={
         <>
@@ -101,6 +126,61 @@ function StoredTurnView({
 // types, so it is drawn again only when its own description or actions do.
 const StoredTurn = memo(StoredTurnView);
 
+/**
+ * How the newest turn ends: its measurements, the results it recorded, its
+ * card and the footer every turn has. While the shown attempt runs, its
+ * measurements say so in the footer, where its actions will be; once it
+ * settles they sit above its results. A queued turn already says it is
+ * waiting to start. What the reader opened in the measurements is kept here,
+ * so it stays open when they move.
+ */
+function CurrentTurnEnd({
+  job,
+  attemptNo,
+  selectedAttemptIsCurrent,
+  outputs,
+  onOpenFile,
+  events,
+  onOpenTerminal,
+  ...outcome
+}: Omit<ComponentProps<typeof OutcomeCard>, 'status'> & {
+  attemptNo: number;
+  selectedAttemptIsCurrent: boolean;
+  outputs?: RecordedTurnOutputs | null;
+  onOpenFile: (selection: RecordedFileSelection) => void;
+  /** The turn's events, for the commands it left in the background. */
+  events: AgentEvent[];
+  onOpenTerminal: () => void;
+}) {
+  const inProgress = selectedAttemptIsCurrent && job.state === 'running';
+  const disclosure = useFooterDisclosure(`${job.id}:${attemptNo}`);
+  const measurements = (
+    <AttemptTurnFooter
+      job={job}
+      attemptNo={attemptNo}
+      inProgress={inProgress}
+      disclosure={disclosure}
+    />
+  );
+  return (
+    <>
+      {inProgress ? null : measurements}
+      {selectedAttemptIsCurrent ? (
+        <>
+          <TurnDeliverables job={job} outputs={outputs} onOpenFile={onOpenFile} />
+          <TurnScreenshots job={job} />
+          <TurnBackgroundCommands
+            state={job.state}
+            events={events}
+            onOpenTerminal={onOpenTerminal}
+          />
+        </>
+      ) : null}
+      <OutcomeCard job={job} {...outcome} status={inProgress ? measurements : undefined} />
+    </>
+  );
+}
+
 /** Renders conversation turns; navigation and mutations remain with the page. */
 export function JobTranscript({
   panels,
@@ -126,6 +206,7 @@ export function JobTranscript({
   onWatchPr,
   signIn,
   inPane,
+  laterTurn,
 }: {
   panels: JobDetailPanels;
   job: AgentJob;
@@ -152,13 +233,20 @@ export function JobTranscript({
   signIn?: OutcomeSignIn;
   /** The shown turn's rows the subagent pane shows instead, while it is open. */
   inPane?: (event: AgentEvent) => boolean;
+  /** The page shows an earlier turn at its own URL: the conversation has a later one. */
+  laterTurn: boolean;
 }) {
   const t = useT();
   const { inspectTranscriptEvent, openRecordedFile, openRun, openWorkspace } = panels;
   // Stored turns are memoized, so their actions keep one identity and reach
   // the latest state through this ref instead of changing with every render.
-  const storedTurnActions = useRef({ forkFrom, inspectTranscriptEvent, openRecordedFile });
-  storedTurnActions.current = { forkFrom, inspectTranscriptEvent, openRecordedFile };
+  const storedTurnActions = useRef({
+    forkFrom,
+    inspectTranscriptEvent,
+    openRecordedFile,
+    openWorkspace,
+  });
+  storedTurnActions.current = { forkFrom, inspectTranscriptEvent, openRecordedFile, openWorkspace };
   const forkStoredTurn = useCallback(
     (anchorJobId: string) => void storedTurnActions.current.forkFrom(anchorJobId),
     [],
@@ -177,6 +265,9 @@ export function JobTranscript({
     (selection: RecordedFileSelection) => storedTurnActions.current.openRecordedFile(selection),
     [],
   );
+  const openStoredDiff = useCallback(() => storedTurnActions.current.openWorkspace('git'), []);
+  const workspaceChanges = job.diffFiles.length > 0;
+  const workspaceDownload = offersDownload(job);
   const threadMessages = currentTurn.messages;
   const visibleEvents = useMemo(
     () => (inPane ? currentTurn.events.filter((event) => !inPane(event)) : currentTurn.events),
@@ -195,6 +286,7 @@ export function JobTranscript({
     (last, event, index) => (event.kind === 'message' ? index : last),
     -1,
   );
+  const live = isLiveTranscript(job, selectedAttemptIsCurrent);
   return (
     <div className="flex-1">
       {historyTurns.map((turn, index) => {
@@ -215,10 +307,13 @@ export function JobTranscript({
             onFork={turn.forkable && canForkWorkspace ? forkStoredTurn : undefined}
             onRewind={rewindAnchorJobId && canForkWorkspace ? rewindStoredTurn : undefined}
             onOpenRun={openRun}
+            workspaceChanges={workspaceChanges}
+            workspaceDownload={workspaceDownload}
+            onOpenDiff={openStoredDiff}
           />
         );
       })}
-      <section aria-label={`Turn ${currentTurn.displayNo}`} data-turn-key={currentTurn.key}>
+      <section aria-label={`Run ${currentTurn.displayNo}`} data-turn-key={currentTurn.key}>
         {threadMessages.map((message) => {
           // Only a prompt starts a turn a rewind could replace.
           const rewindAnchor =
@@ -321,6 +416,8 @@ export function JobTranscript({
             events={visibleEvents}
             presentation={presentation}
             completed={job.state === 'done' || job.state === 'needs_review'}
+            live={live}
+            firstRun={firstRun}
             onInspectEvent={hasStoredEvents ? inspectTranscriptEvent : undefined}
             showActivityDetails={false}
             jobId={job.id}
@@ -346,6 +443,12 @@ export function JobTranscript({
               />
             )}
           />
+          {/* What the agent is doing now, where its next output will appear. */}
+          <LiveAgentStatus
+            job={job}
+            inline
+            hidden={!showsLiveStatus(live, visibleEvents, presentation)}
+          />
           {job.state === 'queued' && visibleEvents.length === 0 ? (
             <div className="flex items-center gap-2 py-1 text-[13px] text-gray-500 dark:text-gray-400">
               <span className="h-2 w-2 animate-pulse rounded-full bg-gray-400 dark:bg-gray-600" />
@@ -354,37 +457,23 @@ export function JobTranscript({
           ) : null}
         </div>
 
-        <AttemptTurnFooter job={job} attemptNo={attemptNo} />
-        {selectedAttemptIsCurrent ? (
-          <>
-            <TurnDeliverables
-              job={job}
-              outputs={recordedOutputs.get(job.id)}
-              onOpenFile={openRecordedFile}
-            />
-            <TurnScreenshots job={job} />
-          </>
-        ) : null}
-
-        {/* The inspector's Run details open on the turn the reader
-                        is looking at, which is this one. */}
-        <div className="mt-2">
-          <button
-            type="button"
-            onClick={() => openRun(job.id, job.turnNo)}
-            className="inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100 [@media(pointer:coarse)]:min-h-11"
-          >
-            {t('transcript.viewExecution')}
-          </button>
-        </div>
-
-        <OutcomeCard
+        <CurrentTurnEnd
           job={job}
+          attemptNo={attemptNo}
+          selectedAttemptIsCurrent={selectedAttemptIsCurrent}
+          outputs={recordedOutputs.get(job.id)}
+          onOpenFile={openRecordedFile}
+          events={currentTurn.events}
+          onOpenTerminal={() => openWorkspace('terminal')}
           firstRun={firstRun}
           onOpenDiff={() => openWorkspace('git')}
           onReview={onReview}
           onWatchPr={onWatchPr}
           signIn={signIn}
+          laterTurn={laterTurn}
+          // The inspector's Run details open on the turn the reader is
+          // looking at, which is this one.
+          onOpenRun={() => openRun(job.id, job.turnNo)}
         />
         {usageFooter && lastVisibleMessageIndex < 0 && currentReplyId === undefined ? (
           <div className="mt-2">{usageFooter}</div>

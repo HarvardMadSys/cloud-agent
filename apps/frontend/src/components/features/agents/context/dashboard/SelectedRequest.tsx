@@ -7,7 +7,7 @@
 
 import { useLocale } from '@/components/providers';
 import type { ContextPointApi } from '@/lib/api/agents';
-import { compactCount } from '@/components/features/settings/usagePresent';
+import { formatTokens } from '@/lib/metricFormat';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { signedTokens } from '../contextPresent';
 
@@ -26,11 +26,11 @@ export function SelectedRequest({
   if (!point) return null;
   const facts = [
     t('context.cacheSplit', {
-      read: compactCount(point.cache_read_tokens),
-      write: compactCount(point.cache_write_tokens),
-      uncached: compactCount(point.uncached_input_tokens),
+      read: formatTokens(point.cache_read_tokens),
+      write: formatTokens(point.cache_write_tokens),
+      uncached: formatTokens(point.uncached_input_tokens),
     }),
-    t('context.output', { tokens: compactCount(point.output_tokens) }),
+    t('context.output', { tokens: formatTokens(point.output_tokens) }),
   ];
   if (point.model) facts.push(point.model);
   return (
@@ -45,13 +45,13 @@ export function SelectedRequest({
             {t('context.point', {
               index: point.index + 1,
               turn: point.turn_no,
-              tokens: compactCount(point.prompt_tokens),
+              tokens: formatTokens(point.prompt_tokens),
             })}
           </span>
           {point.delta_tokens !== null ? (
             <span className="text-muted">
               {' · '}
-              {t('context.delta', { delta: signedTokens(point.delta_tokens, compactCount) })}
+              {t('context.delta', { delta: signedTokens(point.delta_tokens, formatTokens) })}
             </span>
           ) : null}
           {point.after_compaction ? (

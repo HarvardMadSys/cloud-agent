@@ -11,10 +11,13 @@ import {
   type AgentConversationApi,
   type AgentJobApi,
 } from '@/lib/api/agents';
-import { GettingStartedSettings } from './GettingStartedSettings';
+import { GettingStartedProgress, GettingStartedSettings } from './GettingStartedSettings';
 import { agentConfig } from '@/test/connectionConfig';
 
-vi.mock('next/navigation', () => ({ usePathname: () => '/settings/getting-started' }));
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/settings/getting-started',
+  useRouter: () => ({ push: vi.fn() }),
+}));
 vi.mock('@/lib/api/agents', () => ({
   getAgentConfig: vi.fn(),
   listAgentConversations: vi.fn(),
@@ -113,5 +116,91 @@ describe('getting started on the Setting page', () => {
     await waitFor(() => expect(listAgentConversations).toHaveBeenCalled());
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     expect(screen.queryByRole('region', { name: 'Getting started' })).not.toBeInTheDocument();
+  });
+});
+
+describe('the steps on the Getting started page', () => {
+  function renderProgress(conversations: number, overrides: Parameters<typeof agentConfig>[0]) {
+    vi.mocked(listAgentConversations).mockResolvedValue({
+      conversations: Array.from(
+        { length: conversations },
+        (_, index): AgentConversationApi => ({
+          job: { id: `job_${index}`, thread_id: `thread_${index}` } as AgentJobApi,
+          title: 'A task',
+          archived: false,
+          last_activity_at: null,
+        }),
+      ),
+      next_cursor: null,
+    });
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      agentConfig({
+        runtimes: ['claude-code'],
+        github_install_url: '/agents/integrations',
+        ...overrides,
+      }),
+    );
+    return render(
+      <LocaleProvider>
+        <FirstRunProvider userId="alice">
+          <GettingStartedProgress />
+        </FirstRunProvider>
+      </LocaleProvider>,
+    );
+  }
+
+  // The page listed its steps with no tick at all, so step 1 read as still to
+  // do for an owner whose model was connected and who had run tasks.
+  it('ticks the model, GitHub and the first task for an owner who has done them', async () => {
+    renderProgress(2, {
+      model_connection_required: false,
+      github_connected: true,
+      repos: ['owner/repository'],
+    });
+
+    const steps = screen.getByRole('list', { name: 'Getting started' });
+    for (const done of [
+      'Connect a model, done',
+      'Connect GitHub, done',
+      'Grant a repository, done',
+      'Run your first task, done',
+    ]) {
+      expect(await within(steps).findByText(done)).toBeInTheDocument();
+    }
+    expect(within(steps).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(steps).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('leaves the steps still ahead as ways to take them', async () => {
+    renderProgress(0, { model_connection_required: false });
+
+    const steps = screen.getByRole('list', { name: 'Getting started' });
+    expect(await within(steps).findByText('Connect a model, done')).toBeInTheDocument();
+    expect(within(steps).getByRole('button', { name: 'Connect GitHub' })).toBeInTheDocument();
+    expect(within(steps).getByRole('button', { name: 'Grant a repository' })).toBeInTheDocument();
+    expect(within(steps).getByRole('link', { name: 'Run your first task' })).toHaveAttribute(
+      'href',
+      '/',
+    );
+  });
+
+  it('lists every step, none ticked, until the answer is in', () => {
+    vi.mocked(listAgentConversations).mockReturnValue(new Promise(() => {}));
+    vi.mocked(getAgentConfig).mockReturnValue(new Promise(() => {}));
+    render(
+      <LocaleProvider>
+        <FirstRunProvider userId="alice">
+          <GettingStartedProgress />
+        </FirstRunProvider>
+      </LocaleProvider>,
+    );
+
+    const steps = screen.getByRole('list', { name: 'Getting started' });
+    expect(within(steps).getByRole('link', { name: 'Connect a model' })).toHaveAttribute(
+      'href',
+      '/settings/models#settings-connections',
+    );
+    expect(within(steps).getAllByRole('listitem')).toHaveLength(4);
+    expect(within(steps).queryByText(/, done$/)).not.toBeInTheDocument();
   });
 });

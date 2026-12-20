@@ -233,9 +233,9 @@ describe('FileActivity', () => {
 
     // The section says which bounded window the totals describe; the long
     // explanation is available on hover, not printed in the panel.
-    expect(screen.getByText('40 events scanned')).toBeInTheDocument();
+    expect(screen.getByText('Events scanned: 40')).toBeInTheDocument();
     const detail = screen.getByTitle(
-      /Scanned 40 recorded events over 2 turns and 2 attempts\. Net Git diff is not read here\./,
+      /Recorded events scanned: 40\. Runs: 2\. Attempts: 2\. Net Git diff is not read here\./,
     );
     expect(detail).toBeInTheDocument();
     expect(screen.queryByText(/Net Git diff is not read here/)).not.toBeInTheDocument();
@@ -291,7 +291,7 @@ describe('FileActivity', () => {
     const steps = screen.getAllByRole('button', { name: 'Step' });
     fireEvent.click(steps[0]);
     expect(onOpenPoint).toHaveBeenCalledWith({ jobId: 'job-2', turnNo: 2, eventId: 10 });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Turn' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Run' })[0]);
     expect(onOpenTurn).toHaveBeenCalledWith('job-2', 2);
   });
 
@@ -322,7 +322,7 @@ describe('FileActivity', () => {
     );
     renderSection();
     expect(
-      await screen.findByText('No recorded file operations in this conversation yet.'),
+      await screen.findByText('No recorded file operations in this task yet.'),
     ).toBeInTheDocument();
     expect(screen.queryByText('app.ts')).not.toBeInTheDocument();
   });
@@ -515,7 +515,7 @@ describe('pagination and refresh', () => {
     mockedActivity.mockResolvedValueOnce(view());
     renderSection();
     expect(
-      await screen.findByText('File activity could not be read. The conversation is unchanged.'),
+      await screen.findByText('File activity could not be read. The task is unchanged.'),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('app.ts')).toBeInTheDocument();

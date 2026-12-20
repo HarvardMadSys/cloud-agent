@@ -19,7 +19,11 @@ import { HistoryTurn } from './ChatMessages';
 import { ThreadHistoryButton } from './ThreadHistoryButton';
 import { codeReviewFixPrompt } from './codeReview';
 import { LiveAgentStatus } from './LiveAgentStatus';
-import { describeConversationTurns } from './conversationTurnNavigation';
+import { isLiveTranscript, showsLiveStatus } from './transcriptStatus';
+import {
+  describeConversationTurns,
+  type ConversationTurnDescription,
+} from './conversationTurnNavigation';
 import { useOfferedEffort } from '../composer/effort';
 import { EffortPicker } from '../composer/EffortPicker';
 import {
@@ -52,6 +56,18 @@ interface SideChatProps {
 
 function sideChatBusy(submitting: boolean, active: boolean, status: string): boolean {
   return submitting || (active && status === 'preparing');
+}
+
+/**
+ * The side chat's running turn, whose newest status is current. The pane
+ * always shows its newest turn's latest attempt, which is the live one.
+ */
+function liveTurnOf(
+  current: AgentJob | null,
+  turns: readonly ConversationTurnDescription[],
+): ConversationTurnDescription | undefined {
+  if (!current || !isLiveTranscript(current, true)) return undefined;
+  return turns.find((turn) => turn.isCurrent && turn.jobId === current.id);
 }
 
 function SideChatBoundary(props: SideChatProps) {
@@ -219,6 +235,7 @@ function SideChatContent({
       .map((turn, index) => ({ ...turn, displayNo: index + 1 }));
   }, [belongsToSide, job, session?.threadId, threadJobs]);
   const turnKeys = useMemo(() => turns.map((turn) => turn.key), [turns]);
+  const liveTurn = liveTurnOf(current, turns);
   const completedReview = Boolean(
     tab.reviewPrompt &&
     session?.reviewSent &&
@@ -426,15 +443,25 @@ function SideChatContent({
       >
         <div className="flex-1 px-5 pt-3">
           <ThreadHistoryButton history={history} />
-          {active && turns.map((turn) => <HistoryTurn key={turn.key} turn={turn} busy={false} />)}
+          {active &&
+            turns.map((turn) => (
+              <HistoryTurn key={turn.key} turn={turn} busy={false} live={turn === liveTurn} />
+            ))}
           {turns.length && current && ownerRunNote(current) ? (
             <p className="py-2 text-xs text-gray-500 dark:text-gray-400">
               {ownerRunNote(current!)}
             </p>
           ) : null}
+          {/* What the agent is doing now, where its next output will appear. */}
+          {active && current ? (
+            <LiveAgentStatus
+              job={current}
+              inline
+              hidden={liveTurn !== undefined && !showsLiveStatus(true, liveTurn.events)}
+            />
+          ) : null}
         </div>
         <div ref={scroll.composerRef} className="sticky bottom-0 bg-white p-3 dark:bg-gray-900">
-          {active && current ? <LiveAgentStatus job={current} /> : null}
           {scroll.awayFromBottom ? (
             <div className="mb-2 flex justify-end">
               <BackToBottom hasNewContent={scroll.hasNewContent} onReturn={scroll.returnToBottom} />

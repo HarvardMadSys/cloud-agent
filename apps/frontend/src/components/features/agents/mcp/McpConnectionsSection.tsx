@@ -293,7 +293,7 @@ export function McpConnectionsSection({
             MCP servers
           </h2>
           <p className="mt-1 text-sm leading-6 text-muted">
-            Connect once. Enabled servers are available automatically in your conversations.
+            Connect once. Enabled servers are available automatically in your tasks.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -368,9 +368,7 @@ export function McpConnectionsSection({
                 <path d="M7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6" strokeLinecap="round" />
               </svg>
             </span>
-            <p className="text-sm font-semibold text-foreground">
-              Your tools, in every conversation
-            </p>
+            <p className="text-sm font-semibold text-foreground">Your tools, in every task</p>
             <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-muted">
               Browse MCP servers or paste an MCP JSON configuration to get started.
             </p>

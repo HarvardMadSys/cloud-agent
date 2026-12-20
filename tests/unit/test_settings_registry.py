@@ -13,6 +13,7 @@ import pytest
 from cloud_agent import settings
 from cloud_agent.app import create_app, create_mcp_app
 from cloud_agent.settings import SettingsEncryptionError
+from cloud_agent.task_titles import fallback_title
 
 
 @pytest.fixture(autouse=True)
@@ -161,30 +162,49 @@ async def test_a_stored_value_this_release_refuses_does_not_stop_startup(caplog)
     """
     repository = Repository()
     repository.revision = 3
-    repository.values = {**settings.initial_settings(), "task_titles.max_chars": 48}
+    repository.values = {**settings.initial_settings(), "skills.max_selected": 48}
     caplog.set_level(logging.WARNING, logger=settings.__name__)
 
     await settings.initialize_settings(repository)
 
-    assert settings.integer_setting("task_titles.max_chars") == 36
+    assert settings.integer_setting("skills.max_selected") == 16
     view = settings.settings_response(3, repository.values)
-    assert view["values"]["task_titles.max_chars"] == 36
+    assert view["values"]["skills.max_selected"] == 16
     logged = _warnings(caplog)
     assert len(logged) == 1
-    assert "task_titles.max_chars" in logged[0]
+    assert "skills.max_selected" in logged[0]
     assert "48" not in logged[0]
     settings.apply_settings(3, repository.values)
     assert len(_warnings(caplog)) == 1
+
+
+async def test_a_setting_an_earlier_release_stored_and_this_one_retired_is_ignored(caplog):
+    """A deployment keeps the keys its first start wrote, a retired one included.
+
+    ``task_titles.max_chars`` cut every automatic title to 36 characters. It is
+    gone: the stored 36 must neither stop startup nor still cut a title.
+    """
+    repository = Repository()
+    repository.revision = 2
+    repository.values = {**settings.initial_settings(), "task_titles.max_chars": 36}
+    caplog.set_level(logging.WARNING, logger=settings.__name__)
+
+    await settings.initialize_settings(repository)
+
+    assert "task_titles.max_chars" not in settings.SETTINGS_BY_KEY
+    assert "task_titles.max_chars" not in settings.settings_response(2, repository.values)["values"]
+    assert _warnings(caplog) == []
+    assert len(fallback_title("Explain why the nightly export job writes duplicate rows")) > 36
 
 
 def test_one_key_at_a_time_repairs_every_stored_value_this_release_refuses():
     """The editor saves one key per request; neither bad key may block the other."""
     stored = {
         **settings.initial_settings(),
-        "task_titles.max_chars": 48,
+        "skills.max_selected": 48,
         "max_attempts": 50,
     }
-    for key in ("task_titles.max_chars", "max_attempts"):
+    for key in ("skills.max_selected", "max_attempts"):
         update = {**stored, **settings.encode_changes({key: None})}
         settings.validate_settings_update(stored, update)
         stored = update

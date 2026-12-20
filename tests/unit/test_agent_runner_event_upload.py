@@ -73,6 +73,27 @@ def test_a_lease_an_event_upload_lost_ends_the_turn_at_once():
     ]
 
 
+@pytest.mark.parametrize(
+    ("failures", "detail"), [(1, "1 tool call failed"), (2, "2 tool calls failed")]
+)
+def test_a_turn_counts_its_failed_tool_calls_in_its_last_event(failures, detail):
+    failed = {"tool_use_id": "t1", "is_error": True, "content": "denied"}
+    frame = {"kind": "event", "event_type": "tool_result", "payload": failed}
+    control = _Control()
+    turn_stream._stream_shared_agent_turn(
+        supervisor=_Supervisor(
+            [*[frame] * failures, {"kind": "result", "status": "completed", "exit_code": 0}]
+        ),
+        job=_JOB,
+        control=control,
+        heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
+        lease_token="lease",
+        timeout_s=30,
+    )
+
+    assert control.events[-1] == ("error", {"detail": detail, "first": "denied"})
+
+
 def test_question_hint_is_best_effort_but_409_still_loses_the_lease():
     outcomes = []
 
@@ -728,3 +749,40 @@ def test_relay_construction_failure_closes_stream(monkeypatch):
             timeout_s=30,
         )
     assert supervisor.stream.closed
+
+
+def test_a_call_stopped_on_purpose_is_not_counted_as_a_failed_one():
+    """The owner's Stop cancels the running call: only the call that failed counts."""
+    supervisor = _Supervisor(
+        [
+            {
+                "kind": "event",
+                "event_type": "tool_result",
+                "payload": {"tool_use_id": "a", "is_error": True, "content": "exit 1"},
+            },
+            {
+                "kind": "event",
+                "event_type": "tool_result",
+                "payload": {
+                    "tool_use_id": "b",
+                    "is_error": True,
+                    "content": "[Request interrupted by user for tool use]",
+                    "native_tool_status": "cancelled",
+                },
+            },
+            {"kind": "result", "status": "completed", "exit_code": 0},
+        ]
+    )
+    control = _Control()
+
+    _code, _tail, tool_errors, _result, _reported = turn_stream._stream_shared_agent_turn(
+        supervisor=supervisor,
+        job=_JOB,
+        control=control,
+        heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
+        lease_token="lease",
+        timeout_s=30,
+    )
+
+    assert tool_errors == ["exit 1"]
+    assert ("error", {"detail": "1 tool call failed", "first": "exit 1"}) in control.events

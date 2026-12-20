@@ -7,6 +7,7 @@ import {
   type AgentJobUsageApi,
   type AgentUsageTotalsApi,
 } from '@/lib/api/agents';
+import { formatTokens } from '@/lib/metricFormat';
 import { pollWhileVisible } from '@/lib/visiblePolling';
 
 import { useT } from '@/components/providers';
@@ -38,12 +39,6 @@ function known(value: number | null | undefined): value is number {
 
 function count(value: number): string {
   return value.toLocaleString('en-US');
-}
-
-function compactCount(value: number): string {
-  return value
-    .toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 })
-    .toLowerCase();
 }
 
 function runtimeTotals(runtime: AgentJobUsageApi['runtime'] | undefined): DisplayTotals | null {
@@ -91,7 +86,7 @@ function UsageSummary({
         <span key={item.key}>
           {index > 0 ? ' · ' : ''}
           <span title={t(item.key, { count: count(item.value) })}>
-            {t(item.key, { count: compactCount(item.value) })}
+            {t(item.key, { count: formatTokens(item.value) })}
           </span>
         </span>
       ))}

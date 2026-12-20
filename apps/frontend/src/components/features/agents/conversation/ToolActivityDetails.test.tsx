@@ -106,7 +106,7 @@ describe('ToolActivityDetails', () => {
     );
     expect(screen.getByText('Review API')).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { level: 3, name: 'Review API Delegate task' }),
+      screen.getByRole('heading', { level: 3, name: 'Review API Delegate to a subagent' }),
     ).toBeInTheDocument();
     expect(screen.getByText('Explore')).toBeInTheDocument();
     expect(screen.getByText('sonnet')).toBeInTheDocument();
@@ -171,7 +171,7 @@ describe('ToolActivityDetails', () => {
         true,
       ),
     );
-    expect(screen.getByText('Task details were not recorded in this call.')).toBeInTheDocument();
+    expect(screen.getByText('To-do details were not recorded in this call.')).toBeInTheDocument();
     expect(screen.queryByText('Completed')).not.toBeInTheDocument();
   });
 });

@@ -146,7 +146,7 @@ function renderSection(props: Partial<Parameters<typeof CommandExecutions>[0]> =
  * before the read resolves, so awaiting them alone races the data.
  */
 async function loadedSection(): Promise<HTMLElement> {
-  const list = await screen.findByRole('list', { name: 'Command Executions' });
+  const list = await screen.findByRole('list', { name: 'Command executions' });
   return list.closest('section')!;
 }
 
@@ -165,7 +165,7 @@ describe('CommandExecutions', () => {
 
     const section = await loadedSection();
     expect(
-      within(section).getByRole('heading', { name: 'Command Executions' }),
+      within(section).getByRole('heading', { name: 'Command executions' }),
     ).toBeInTheDocument();
     expect(within(section).getByText('settled executions')).toBeInTheDocument();
     expect(within(section).getByText('cumulative duration')).toBeInTheDocument();
@@ -187,14 +187,14 @@ describe('CommandExecutions', () => {
       'title',
       'A command at or over 10s is slow.',
     );
-    const list = within(section).getByRole('list', { name: 'Command Executions' });
+    const list = within(section).getByRole('list', { name: 'Command executions' });
     const items = within(list).getAllByRole('listitem');
     expect(items).toHaveLength(3);
     // A retry is labelled as another attempt, not a tool step.
-    expect(within(items[0]).getByText('T1 · A1')).toBeInTheDocument();
-    expect(within(items[0]).getByText('T1 · A1').closest('[title]')).toHaveAttribute(
+    expect(within(items[0]).getByText('R1 · A1')).toBeInTheDocument();
+    expect(within(items[0]).getByText('R1 · A1').closest('[title]')).toHaveAttribute(
       'title',
-      'Turn 1, attempt 1 (a retry is another attempt).',
+      'Run 1, attempt 1 (a retry is another attempt).',
     );
   });
 
@@ -203,7 +203,7 @@ describe('CommandExecutions', () => {
     const onOpenPoint = vi.fn();
     const onOpenTurn = vi.fn();
     renderSection({ onOpenPoint, onOpenTurn });
-    const list = await screen.findByRole('list', { name: 'Command Executions' });
+    const list = await screen.findByRole('list', { name: 'Command executions' });
     const first = within(list).getAllByRole('listitem')[0];
     fireEvent.click(within(first).getByRole('button', { expanded: false }));
 
@@ -214,7 +214,7 @@ describe('CommandExecutions', () => {
 
     fireEvent.click(within(details).getByRole('button', { name: 'Open step' }));
     expect(onOpenPoint).toHaveBeenCalledWith({ jobId: 'j1', turnNo: 1, eventId: 1 });
-    fireEvent.click(within(details).getByRole('button', { name: 'Open turn' }));
+    fireEvent.click(within(details).getByRole('button', { name: 'Open run' }));
     expect(onOpenTurn).toHaveBeenCalledWith('j1', 1);
   });
 
@@ -312,7 +312,7 @@ describe('CommandExecutions', () => {
       }),
     );
     fireEvent.click(more);
-    const list = await screen.findByRole('list', { name: 'Command Executions' });
+    const list = await screen.findByRole('list', { name: 'Command executions' });
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(3));
   });
 
@@ -336,7 +336,7 @@ describe('CommandExecutions', () => {
     expect(
       within(section).getByText('Covering the newest 500 of 900 recorded executions.'),
     ).toBeInTheDocument();
-    expect(within(section).getByText(/2 fork-copied turns/)).toBeInTheDocument();
+    expect(within(section).getByText(/Runs copied: 2\./)).toBeInTheDocument();
     expect(
       within(section).getByText(/Command format not recognized for: goose/),
     ).toBeInTheDocument();
@@ -367,7 +367,7 @@ describe('CommandExecutions', () => {
     );
     renderSection();
     expect(
-      await screen.findByText('No commands are recorded for this conversation yet.'),
+      await screen.findByText('No commands are recorded for this task yet.'),
     ).toBeInTheDocument();
   });
 
@@ -391,7 +391,7 @@ describe('CommandExecutions', () => {
       next_offset: null,
     });
     renderSection();
-    const list = await screen.findByRole('list', { name: 'Command Executions' });
+    const list = await screen.findByRole('list', { name: 'Command executions' });
     const item = within(list).getAllByRole('listitem')[0];
     fireEvent.click(within(item).getByRole('button', { expanded: false }));
     const details = within(item).getByLabelText('Execution details');
@@ -409,7 +409,7 @@ describe('CommandExecutions', () => {
     );
     mockedContent.mockRejectedValue(new Error('offline'));
     renderSection();
-    const list = await screen.findByRole('list', { name: 'Command Executions' });
+    const list = await screen.findByRole('list', { name: 'Command executions' });
     const item = within(list).getAllByRole('listitem')[0];
     fireEvent.click(within(item).getByRole('button', { expanded: false }));
     const details = within(item).getByLabelText('Execution details');
@@ -427,7 +427,7 @@ describe('CommandExecutions', () => {
       }),
     );
     renderSection();
-    const list = await screen.findByRole('list', { name: 'Command Executions' });
+    const list = await screen.findByRole('list', { name: 'Command executions' });
     const item = within(list).getAllByRole('listitem')[0];
     fireEvent.click(within(item).getByRole('button', { expanded: false }));
     const details = within(item).getByLabelText('Execution details');
@@ -473,7 +473,7 @@ it('refreshes a running turn with a request whose signal stays live, and renders
         executions: [execution({ id: '1:c1', status: 'completed', output_preview: 'finished' })],
       }),
     );
-    const list = await screen.findByRole('list', { name: 'Command Executions' });
+    const list = await screen.findByRole('list', { name: 'Command executions' });
     await waitFor(() =>
       expect(
         within(within(list).getAllByRole('listitem')[0]).getByText(/Completed/),
@@ -537,7 +537,7 @@ it('drops detail state when a refreshed result replaces the old one', async () =
         />
       </LocaleProvider>,
     );
-    const list = await screen.findByRole('list', { name: 'Command Executions' });
+    const list = await screen.findByRole('list', { name: 'Command executions' });
     const item = within(list).getAllByRole('listitem')[0];
     fireEvent.click(within(item).getByRole('button', { expanded: false }));
     const details = within(item).getByLabelText('Execution details');
@@ -623,7 +623,7 @@ it('continues a long result by offset instead of hiding the rest', async () => {
     };
   });
   renderSection();
-  const list = await screen.findByRole('list', { name: 'Command Executions' });
+  const list = await screen.findByRole('list', { name: 'Command executions' });
   const item = within(list).getAllByRole('listitem')[0];
   fireEvent.click(within(item).getByRole('button', { expanded: false }));
   const details = within(item).getByLabelText('Execution details');
@@ -673,7 +673,7 @@ it('runs the queued final refresh after a settlement that lands mid-read', async
     // must follow and render the settled state.
     resolveSecond!(page({ executions: [execution({ status: 'running' })] }));
     await waitFor(() => expect(mocked.mock.calls.length).toBeGreaterThanOrEqual(3));
-    const list = await screen.findByRole('list', { name: 'Command Executions' });
+    const list = await screen.findByRole('list', { name: 'Command executions' });
     await waitFor(() =>
       expect(
         within(within(list).getAllByRole('listitem')[0]).getByText(/Completed/),

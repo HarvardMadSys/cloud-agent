@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { rewritePrompt, type RewritePromptResult } from '@/lib/api/promptRewrite';
 import { APIError } from '@/lib/utils/errors';
@@ -14,6 +15,12 @@ const questions: RewritePromptResult = {
   kind: 'questions',
   questions: ['Who will use it?', 'Which metrics matter?'],
 };
+const OPTIMIZED = [
+  'Build a dashboard for weekly revenue.',
+  '',
+  '## Requirements',
+  '- Show revenue by week for the last 12 weeks.',
+].join('\n');
 
 function deferred() {
   let resolve!: (result: RewritePromptResult) => void;
@@ -35,21 +42,61 @@ async function ask() {
   await act(async () => start());
 }
 
+function preview() {
+  return screen.queryByRole('region', { name: 'Optimized prompt' });
+}
+
+/** The parent's draft, as a composer keeps it: `onApply` writes it. */
+function Composer({
+  onApply = () => {},
+  onActiveChange,
+  focusDraft,
+  disabled = false,
+  start: first = initial.value,
+}: {
+  onApply?: (prompt: string) => void;
+  onActiveChange?: (active: boolean) => void;
+  focusDraft?: () => void;
+  disabled?: boolean;
+  start?: string;
+}) {
+  const [value, setValue] = useState(first);
+  return (
+    <>
+      <textarea aria-label="Draft" value={value} onChange={(e) => setValue(e.target.value)} />
+      <PromptRewrite
+        {...initial}
+        value={value}
+        disabled={disabled}
+        onApply={(prompt) => {
+          onApply(prompt);
+          setValue(prompt);
+        }}
+        onActiveChange={onActiveChange}
+        focusDraft={focusDraft}
+      />
+    </>
+  );
+}
+
+function draft() {
+  return screen.getByRole('textbox', { name: 'Draft' });
+}
+
 beforeEach(() => rewrite.mockReset());
 afterEach(cleanup);
 
-it('rewrites directly by default, applies the prompt without submitting the composer and keeps the success notice until the draft is edited', async () => {
+it('offers the optimized prompt beside the unchanged draft, and only Use this puts it in the draft without submitting the composer', async () => {
   const onApply = vi.fn();
   const onSubmit = vi.fn((event) => event.preventDefault());
   const onActiveChange = vi.fn();
-  const result = 'Build a dashboard for weekly revenue.';
-  rewrite.mockResolvedValue({ kind: 'prompt', prompt: result });
-  const composer = (value: string) => (
+  const focusDraft = vi.fn(() => draft().focus());
+  rewrite.mockResolvedValue({ kind: 'prompt', prompt: OPTIMIZED });
+  render(
     <form onSubmit={onSubmit}>
-      <PromptRewrite {...initial} value={value} onApply={onApply} onActiveChange={onActiveChange} />
-    </form>
+      <Composer onApply={onApply} onActiveChange={onActiveChange} focusDraft={focusDraft} />
+    </form>,
   );
-  const view = render(composer(initial.value));
   expect(screen.getByRole('checkbox')).not.toBeChecked();
   await act(async () => start());
   expect(rewrite).toHaveBeenCalledWith(
@@ -61,22 +108,167 @@ it('rewrites directly by default, applies the prompt without submitting the comp
     },
     expect.any(AbortSignal),
   );
-  expect(onApply).toHaveBeenCalledWith(result);
+  // The result waits beside the draft, whole, in a box of its own that the
+  // keyboard can scroll; it took the focus the trigger gave up.
+  expect(onApply).not.toHaveBeenCalled();
+  expect(draft()).toHaveValue(initial.value);
+  const region = preview()!;
+  expect(region.textContent).toBe(OPTIMIZED);
+  expect(region).toHaveAttribute('tabindex', '0');
+  expect(region).toHaveAccessibleDescription('Your draft is unchanged until you choose Use this.');
+  expect(region).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Automatic prompt optimization' })).toBeDisabled();
+  expect(onActiveChange.mock.calls.map(([active]) => active)).toEqual([false, true]);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Use this' }));
+  expect(onApply).toHaveBeenCalledExactlyOnceWith(OPTIMIZED);
+  expect(draft()).toHaveValue(OPTIMIZED);
+  expect(draft()).toHaveFocus();
   expect(onSubmit).not.toHaveBeenCalled();
-  expect(onActiveChange.mock.calls.map(([active]) => active)).toEqual([false, true, false]);
-  // The parent applies the prompt: the notice stays until the draft is edited.
-  view.rerender(composer(result));
+  expect(preview()).not.toBeInTheDocument();
+  expect(onActiveChange).toHaveBeenLastCalledWith(false);
   expect(screen.getByRole('status')).toHaveTextContent(
     'Prompt optimized. Review it before sending.',
   );
-  view.rerender(composer(`${result} Edited.`));
-  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Revert' })).toBeEnabled();
 });
 
-it('collects every clarification answer before generating and applying a comprehensive prompt', async () => {
+it('Keep mine sets the result aside and leaves the draft as it was', async () => {
   const onApply = vi.fn();
   const onActiveChange = vi.fn();
-  render(<PromptRewrite {...initial} onApply={onApply} onActiveChange={onActiveChange} />);
+  const focusDraft = vi.fn(() => draft().focus());
+  rewrite.mockResolvedValueOnce({ kind: 'prompt', prompt: OPTIMIZED });
+  render(<Composer onApply={onApply} onActiveChange={onActiveChange} focusDraft={focusDraft} />);
+  await act(async () => start());
+  expect(preview()).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Keep mine' }));
+  expect(preview()).not.toBeInTheDocument();
+  expect(onApply).not.toHaveBeenCalled();
+  expect(draft()).toHaveValue(initial.value);
+  expect(draft()).toHaveFocus();
+  expect(onActiveChange).toHaveBeenLastCalledWith(false);
+  // Nothing was replaced, so there is nothing to revert.
+  expect(screen.queryByRole('button', { name: 'Revert' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Automatic prompt optimization' })).toBeEnabled();
+});
+
+it('keeps the draft on Escape in the preview, and claims the key', async () => {
+  rewrite.mockResolvedValueOnce({ kind: 'prompt', prompt: OPTIMIZED });
+  const onApply = vi.fn();
+  render(<Composer onApply={onApply} focusDraft={() => draft().focus()} />);
+  await act(async () => start());
+  // Claimed: the options panel and the task page's Stop shortcut leave it alone.
+  expect(
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Use this' }), { key: 'Escape' }),
+  ).toBe(false);
+  expect(preview()).not.toBeInTheDocument();
+  expect(onApply).not.toHaveBeenCalled();
+  expect(draft()).toHaveValue(initial.value);
+  expect(draft()).toHaveFocus();
+});
+
+it('Revert puts the owner’s draft back, and is offered only until the optimized prompt is edited', async () => {
+  const onApply = vi.fn();
+  const focusDraft = vi.fn(() => draft().focus());
+  rewrite.mockResolvedValue({ kind: 'prompt', prompt: OPTIMIZED });
+  render(<Composer onApply={onApply} focusDraft={focusDraft} />);
+  await act(async () => start());
+  fireEvent.click(screen.getByRole('button', { name: 'Use this' }));
+  expect(draft()).toHaveValue(OPTIMIZED);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Revert' }));
+  expect(onApply).toHaveBeenLastCalledWith(initial.value);
+  expect(draft()).toHaveValue(initial.value);
+  expect(draft()).toHaveFocus();
+  expect(screen.queryByRole('button', { name: 'Revert' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+  // Used again and then edited: the edit is the owner's now, and Revert would
+  // throw it away.
+  await act(async () => start());
+  fireEvent.click(screen.getByRole('button', { name: 'Use this' }));
+  expect(screen.getByRole('button', { name: 'Revert' })).toBeInTheDocument();
+  fireEvent.change(draft(), { target: { value: `${OPTIMIZED} Edited.` } });
+  expect(screen.queryByRole('button', { name: 'Revert' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(onApply).toHaveBeenCalledTimes(3);
+});
+
+it('reverts to the owner’s own draft after optimizing the optimized prompt again', async () => {
+  rewrite
+    .mockResolvedValueOnce({ kind: 'prompt', prompt: OPTIMIZED })
+    .mockResolvedValueOnce({ kind: 'prompt', prompt: `${OPTIMIZED}\n- Weekly totals.` });
+  render(<Composer />);
+  await act(async () => start());
+  fireEvent.click(screen.getByRole('button', { name: 'Use this' }));
+  await act(async () => start());
+  expect(rewrite).toHaveBeenLastCalledWith(
+    expect.objectContaining({ prompt: OPTIMIZED }),
+    expect.any(AbortSignal),
+  );
+  // While the second result is on offer, the first one's Revert waits.
+  expect(screen.queryByRole('button', { name: 'Revert' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Use this' }));
+  expect(draft()).toHaveValue(`${OPTIMIZED}\n- Weekly totals.`);
+  fireEvent.click(screen.getByRole('button', { name: 'Revert' }));
+  expect(draft()).toHaveValue(initial.value);
+});
+
+it('leaves focus where the owner moved it while the result was on its way', async () => {
+  const request = deferred();
+  rewrite.mockReturnValueOnce(request.promise);
+  render(
+    <>
+      <Composer />
+      <input aria-label="Branch filter" />
+    </>,
+  );
+  start();
+  screen.getByRole('textbox', { name: 'Branch filter' }).focus();
+  await act(async () => request.resolve({ kind: 'prompt', prompt: OPTIMIZED }));
+  expect(preview()).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'Branch filter' })).toHaveFocus();
+});
+
+it('drops a rewrite in flight once the draft is sent, and never offers its late result', async () => {
+  const request = deferred();
+  const onApply = vi.fn();
+  const onActiveChange = vi.fn();
+  rewrite.mockReturnValueOnce(request.promise);
+  const view = render(<Composer onApply={onApply} onActiveChange={onActiveChange} />);
+  start();
+  expect(screen.getByRole('status')).toHaveTextContent('Optimizing…');
+  const signal = rewrite.mock.calls[0][1];
+  // The composer disables its controls while it sends the draft as it is.
+  view.rerender(<Composer onApply={onApply} onActiveChange={onActiveChange} disabled />);
+  expect(signal?.aborted).toBe(true);
+  expect(onActiveChange).toHaveBeenLastCalledWith(false);
+  await act(async () => request.resolve({ kind: 'prompt', prompt: 'Too late' }));
+  view.rerender(<Composer onApply={onApply} onActiveChange={onActiveChange} />);
+  expect(preview()).not.toBeInTheDocument();
+  expect(onApply).not.toHaveBeenCalled();
+  expect(draft()).toHaveValue(initial.value);
+});
+
+it('drops a result on offer once the draft is sent', async () => {
+  rewrite.mockResolvedValueOnce({ kind: 'prompt', prompt: OPTIMIZED });
+  const onApply = vi.fn();
+  const view = render(<Composer onApply={onApply} />);
+  await act(async () => start());
+  expect(preview()).toBeInTheDocument();
+  view.rerender(<Composer onApply={onApply} disabled />);
+  expect(preview()).not.toBeInTheDocument();
+  view.rerender(<Composer onApply={onApply} />);
+  expect(preview()).not.toBeInTheDocument();
+  expect(onApply).not.toHaveBeenCalled();
+});
+
+it('collects every clarification answer before generating and offering a comprehensive prompt', async () => {
+  const onApply = vi.fn();
+  const onActiveChange = vi.fn();
+  render(<Composer onApply={onApply} onActiveChange={onActiveChange} />);
   await ask();
   expect(rewrite).toHaveBeenCalledWith(
     { prompt: initial.value, model: initial.model, model_connection_id: CONNECTION, clarify: true },
@@ -111,12 +303,16 @@ it('collects every clarification answer before generating and applying a compreh
     },
     expect.any(AbortSignal),
   );
+  expect(screen.queryByRole('textbox', { name: 'Who will use it?' })).not.toBeInTheDocument();
+  expect(preview()).toHaveTextContent('Detailed dashboard requirements');
+  expect(onApply).not.toHaveBeenCalled();
+  expect(onActiveChange).toHaveBeenLastCalledWith(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Use this' }));
   expect(onApply).toHaveBeenCalledWith('Detailed dashboard requirements');
   expect(onActiveChange).toHaveBeenLastCalledWith(false);
-  expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
 });
 
-it('blocks repeated requests while pending and cancels without applying a late response', async () => {
+it('blocks repeated requests while pending and cancels without offering a late response', async () => {
   const request = deferred();
   rewrite.mockReturnValueOnce(request.promise);
   const onApply = vi.fn();
@@ -133,6 +329,7 @@ it('blocks repeated requests while pending and cancels without applying a late r
   expect(signal?.aborted).toBe(true);
   expect(onActiveChange).toHaveBeenLastCalledWith(false);
   await act(async () => request.resolve({ kind: 'prompt', prompt: 'Obsolete rewrite' }));
+  expect(preview()).not.toBeInTheDocument();
   expect(onApply).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: 'Automatic prompt optimization' })).toBeEnabled();
 });
@@ -148,6 +345,38 @@ it('cancels clarification questions without changing the draft', async () => {
   expect(onApply).not.toHaveBeenCalled();
   expect(onActiveChange).toHaveBeenLastCalledWith(false);
   expect(screen.getByRole('button', { name: 'Automatic prompt optimization' })).toHaveFocus();
+});
+
+// A response can land and the owner click Cancel before React draws it, most
+// of all while a streaming turn keeps the page busy. Inside one `act` scope
+// the response is not drawn before the click.
+it.each([
+  ['questions', (request: ReturnType<typeof deferred>) => request.resolve(questions)],
+  ['an error', (request: ReturnType<typeof deferred>) => request.reject(new Error('Try later'))],
+  [
+    'an optimized prompt',
+    (request: ReturnType<typeof deferred>) =>
+      request.resolve({ kind: 'prompt', prompt: OPTIMIZED }),
+  ],
+])('cancels %s that landed just before Cancel was clicked', async (_, land) => {
+  const request = deferred();
+  rewrite.mockReturnValueOnce(request.promise);
+  const onActiveChange = vi.fn();
+  render(<PromptRewrite {...initial} onApply={vi.fn()} onActiveChange={onActiveChange} />);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Ask clarification questions first' }));
+  start();
+  const cancel = screen.getByRole('button', { name: 'Cancel' });
+  await act(async () => {
+    land(request);
+    await request.promise.catch(() => undefined);
+    await Promise.resolve();
+    fireEvent.click(cancel);
+  });
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(preview()).not.toBeInTheDocument();
+  expect(onActiveChange).toHaveBeenLastCalledWith(false);
+  expect(screen.getByRole('button', { name: 'Automatic prompt optimization' })).toBeEnabled();
 });
 
 it.each([
@@ -169,9 +398,21 @@ it.each([
     expect(signal?.aborted).toBe(true);
     expect(onActiveChange).toHaveBeenLastCalledWith(false);
     await act(async () => request.resolve({ kind: 'prompt', prompt: 'Old draft rewrite' }));
+    expect(preview()).not.toBeInTheDocument();
     expect(onApply).not.toHaveBeenCalled();
   },
 );
+
+it('discards a result on offer once the draft is edited', async () => {
+  rewrite.mockResolvedValueOnce({ kind: 'prompt', prompt: OPTIMIZED });
+  const onApply = vi.fn();
+  render(<Composer onApply={onApply} />);
+  await act(async () => start());
+  fireEvent.change(draft(), { target: { value: 'Build a dashboard for sales' } });
+  expect(preview()).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Use this' })).not.toBeInTheDocument();
+  expect(onApply).not.toHaveBeenCalled();
+});
 
 it('clears clarification answers when the source draft changes', async () => {
   const onApply = vi.fn();
@@ -191,12 +432,15 @@ it('keeps the draft unchanged after an error and allows retrying', async () => {
   render(<PromptRewrite {...initial} onApply={onApply} onActiveChange={onActiveChange} />);
   await act(async () => start());
   expect(screen.getByRole('alert')).toHaveTextContent('Could not optimize your prompt.');
+  expect(preview()).not.toBeInTheDocument();
   expect(onApply).not.toHaveBeenCalled();
   expect(onActiveChange).toHaveBeenLastCalledWith(false);
   rewrite.mockResolvedValueOnce({ kind: 'prompt', prompt: 'Retried prompt' });
   await act(async () => start());
-  expect(onApply).toHaveBeenCalledWith('Retried prompt');
+  expect(preview()).toHaveTextContent('Retried prompt');
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Use this' }));
+  expect(onApply).toHaveBeenCalledWith('Retried prompt');
 });
 
 it.each([
@@ -221,6 +465,7 @@ it('says an answer with nothing to apply was incomplete', async () => {
   expect(screen.getByRole('alert')).toHaveTextContent(
     'The optimization response was incomplete. Please try again.',
   );
+  expect(preview()).not.toBeInTheDocument();
   expect(onApply).not.toHaveBeenCalled();
 });
 
@@ -278,4 +523,17 @@ it('requires a draft, a model on a connection, and enabled controls to start rew
   expect(screen.getByRole('button', { name: 'Automatic prompt optimization' })).toBeDisabled();
   expect(screen.getByRole('checkbox')).toBeDisabled();
   expect(rewrite).not.toHaveBeenCalled();
+});
+
+// Nested in its label alone, the checkbox was read out by some assistive
+// tools as its value, "on".
+it('names the clarification checkbox by the label beside it, tied by id', () => {
+  render(<PromptRewrite {...initial} onApply={vi.fn()} />);
+  const box = screen.getByRole('checkbox', { name: 'Ask clarification questions first' });
+  expect(box.id).not.toBe('');
+  const label = [...document.querySelectorAll('label')].find((each) => each.htmlFor === box.id);
+  expect(label).toHaveTextContent('Ask clarification questions first');
+  expect(box).not.toHaveAccessibleName('on');
+  fireEvent.click(label!);
+  expect(box).toBeChecked();
 });

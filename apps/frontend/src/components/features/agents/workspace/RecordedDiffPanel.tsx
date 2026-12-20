@@ -2,6 +2,8 @@
 
 import { useT } from '@/components/providers';
 import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
+import { DiffFileFacts } from './DiffFileFacts';
+import { diffDisplay } from './diffDisplay';
 
 const LINE_STYLE = {
   hunk: 'bg-surface-muted text-muted',
@@ -21,6 +23,7 @@ export function RecordedDiffPanel({
   onClose: () => void;
 }) {
   const t = useT();
+  const { lines, facts } = diffDisplay(selection.file);
   return (
     <section className="space-y-3" aria-label={t('turnResults.recordedTurn', { number: turnNo })}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -36,15 +39,21 @@ export function RecordedDiffPanel({
         <div className="border-b border-border px-4 py-3 font-mono text-xs text-foreground break-all">
           {selection.file.path}
         </div>
-        <pre className="max-h-[34rem] overflow-auto font-mono text-xs leading-relaxed" tabIndex={0}>
-          <code>
-            {selection.file.lines.map((line, index) => (
-              <span key={index} className={`block min-w-max px-4 ${LINE_STYLE[line.marker]}`}>
-                {line.text || ' '}
-              </span>
-            ))}
-          </code>
-        </pre>
+        <DiffFileFacts facts={facts} empty={!lines.length} />
+        {lines.length ? (
+          <pre
+            className="max-h-[34rem] overflow-auto font-mono text-xs leading-relaxed"
+            tabIndex={0}
+          >
+            <code>
+              {lines.map((line, index) => (
+                <span key={index} className={`block min-w-max px-4 ${LINE_STYLE[line.marker]}`}>
+                  {line.text || ' '}
+                </span>
+              ))}
+            </code>
+          </pre>
+        ) : null}
       </div>
     </section>
   );

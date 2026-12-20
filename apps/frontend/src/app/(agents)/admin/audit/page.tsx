@@ -26,7 +26,7 @@ import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
-import { dateTime } from '../runs/shared';
+import { dateTime } from '../shared';
 import {
   accountName,
   auditOutcome,

@@ -65,7 +65,7 @@ describe('page titles', () => {
   it('name a chat after its title, and generically while it loads', () => {
     chat.loading = true;
     const view = render(inSite(<AgentJobPage />));
-    expect(document.title).toBe('Chat · Example Agents');
+    expect(document.title).toBe('Task · Example Agents');
 
     chat.loading = false;
     chat.job = { id: 'job-a', threadId: 'thread-a', title: 'Fix the flaky build' } as AgentJob;

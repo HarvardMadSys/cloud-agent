@@ -15,22 +15,69 @@ export function asText(payload: Record<string, unknown> | null, ...keys: string[
   return '';
 }
 
-function modelRetryMessage(payload: Record<string, unknown>): string {
+/**
+ * A provider retry notice, with only the numbers the CLI gave: a missing or
+ * malformed delay or count is left out, never guessed.
+ */
+function modelRetry(
+  payload: Record<string, unknown>,
+  event: AgentJobEventApi,
+): Extract<AgentEvent, { kind: 'model_retry' }> {
   const delay = payload.retry_delay_ms;
-  let message = 'Retrying model request';
-  if (typeof delay === 'number' && Number.isFinite(delay) && delay >= 0) {
-    message = delay === 0 ? 'Retrying now' : `Retrying in ${Math.ceil(delay / 1000)}s`;
-  }
   const attempt = payload.attempt;
-  if (typeof attempt === 'number' && Number.isInteger(attempt) && attempt > 0) {
-    const maximum = payload.max_retries;
-    message +=
-      typeof maximum === 'number' && Number.isInteger(maximum) && maximum >= attempt
-        ? ` (retry ${attempt} of ${maximum})`
-        : ` (retry ${attempt})`;
+  const maximum = payload.max_retries;
+  const counted = typeof attempt === 'number' && Number.isInteger(attempt) && attempt > 0;
+  return {
+    kind: 'model_retry',
+    ...(counted ? { attempt } : {}),
+    ...(counted && typeof maximum === 'number' && Number.isInteger(maximum) && maximum >= attempt
+      ? { maxRetries: maximum }
+      : {}),
+    ...(typeof delay === 'number' && Number.isFinite(delay) && delay >= 0
+      ? { delayMs: delay }
+      : {}),
+    ...(payload.error_status === 503 ? { unavailable: true } : {}),
+    ...recordedAt(event),
+    sourceEventId: event.id,
+  };
+}
+
+/**
+ * A line a CLI prints about itself, such as Claude Code's
+ * `[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use`,
+ * which it lists among an error result's reasons.
+ */
+const DIAGNOSTIC_LINE = /^\[[\w-]*diagnostic\]/i;
+
+/**
+ * The host's count of failed calls (`turn_stream.py`): "1 tool call failed",
+ * "2 tool calls failed", or "N tool call(s) failed" in runs recorded before
+ * the host counted in real plurals. Each call already shows that it failed,
+ * and a run often recovers from them.
+ */
+const TOOL_ERROR_COUNT = /^\d+ tool call(?:s|\(s\))? failed$/;
+
+/** The event's time as a row's `at`, or nothing when it has none. */
+function recordedAt(event: AgentJobEventApi): { at?: string } {
+  return event.created_at ? { at: event.created_at } : {};
+}
+
+/** An error record as a transcript row: a diagnostic, or what the owner reads. */
+function errorRow(text: string, sourceEventId: number): AgentEvent {
+  if (TOOL_ERROR_COUNT.test(text)) {
+    return { kind: 'lifecycle', text, diagnostic: true, sourceEventId };
   }
-  const prefix = payload.error_status === 503 ? 'Provider temporarily unavailable. ' : '';
-  return `${prefix}${message}.`;
+  const reasons = text.split('; ');
+  const owned = reasons.filter((reason) => !DIAGNOSTIC_LINE.test(reason.trim()));
+  if (owned.length === 0) return { kind: 'lifecycle', text, diagnostic: true, sourceEventId };
+  // Kept with the row for the Detailed view, which lists diagnostics.
+  const diagnostics = reasons.filter((reason) => DIAGNOSTIC_LINE.test(reason.trim()));
+  return {
+    kind: 'lifecycle',
+    text: ownerFailureMessage(owned.join('; ')),
+    ...(diagnostics.length ? { diagnosticReasons: diagnostics.join('; ') } : {}),
+    sourceEventId,
+  };
 }
 
 function readableValue(value: unknown): string {
@@ -177,11 +224,7 @@ export function toDisplayEvent(event: AgentJobEventApi): AgentEvent | null {
   }
 
   if (type === 'error') {
-    return {
-      kind: 'lifecycle',
-      text: ownerFailureMessage(asText(payload, 'detail', 'text') || 'An error occurred'),
-      sourceEventId,
-    };
+    return errorRow(asText(payload, 'detail', 'text') || 'An error occurred', sourceEventId);
   }
 
   if (type === 'attempt_superseded') {
@@ -191,17 +234,17 @@ export function toDisplayEvent(event: AgentJobEventApi): AgentEvent | null {
     // A subagent finishing its own turn is not this conversation's milestone.
     if (owner) return null;
     const phase = asText(payload, 'phase', 'text') || 'lifecycle';
-    if (phase === 'api_retry') {
-      return { kind: 'lifecycle', text: modelRetryMessage(payload), sourceEventId };
-    }
+    if (phase === 'api_retry') return modelRetry(payload, event);
+    // When it happened, so the sandbox setup row can say how long it took.
+    const at = recordedAt(event);
     // The runner reports whether it reused the tree; the milestone reads
     // differently depending on the answer, and only the runner can know it.
     if (phase === 'checked_out' && payload.reused === true) {
-      return { kind: 'lifecycle', text: 'workspace_reused', sourceEventId };
+      return { kind: 'lifecycle', text: 'workspace_reused', ...at, sourceEventId };
     }
     // A temporary workspace cloned nothing: it starts from one empty commit.
     if (phase === 'checked_out' && payload.temporary === true) {
-      return { kind: 'lifecycle', text: 'workspace_created', sourceEventId };
+      return { kind: 'lifecycle', text: 'workspace_created', ...at, sourceEventId };
     }
     if (phase === 'rate_limit') {
       const info = payload.info;
@@ -215,14 +258,20 @@ export function toDisplayEvent(event: AgentJobEventApi): AgentEvent | null {
       }
       return null;
     }
+    // The calls that failed say so themselves, and the turn went on.
     if (phase === 'shared_tool_errors_observed') {
-      return { kind: 'lifecycle', text: 'Some tools encountered errors', sourceEventId };
+      return {
+        kind: 'lifecycle',
+        text: 'Some tools encountered errors',
+        diagnostic: true,
+        sourceEventId,
+      };
     }
     if (phase === 'sandbox_incident') {
       return { kind: 'lifecycle', text: sandboxIncidentMessage(payload), sourceEventId };
     }
     return Object.hasOwn(LIFECYCLE_LABELS, phase)
-      ? { kind: 'lifecycle', text: phase, sourceEventId }
+      ? { kind: 'lifecycle', text: phase, ...at, sourceEventId }
       : null;
   }
   if (type === 'raw') {
@@ -263,7 +312,7 @@ const LIFECYCLE_LABELS: Record<string, string> = {
   // A resident turn skipped the clone: the tree is the one this conversation
   // has been building. Saying "repository ready" either way told the owner
   // their thread had been rebuilt when it had not.
-  workspace_reused: 'Reusing this conversation\u2019s workspace',
+  workspace_reused: 'Reusing this task\u2019s workspace',
   // No repository: nothing was cloned, and the tree starts empty.
   workspace_created: 'Empty workspace ready',
   context_restored: 'Previous work restored',

@@ -45,13 +45,31 @@ function ActivityTimer({ startedAt }: { startedAt?: string }) {
   );
 }
 
-export function LiveAgentStatus({ job }: { job: AgentJob }) {
+/**
+ * What the running agent is doing now and for how long. Chat shows it at the
+ * end of the transcript, where the agent's next output will appear (`inline`);
+ * the other views show it above the composer.
+ */
+export function LiveAgentStatus({
+  job,
+  inline = false,
+  hidden = false,
+}: {
+  job: AgentJob;
+  inline?: boolean;
+  /** Said elsewhere: at the end of Chat's transcript, or by the row of a request being retried. */
+  hidden?: boolean;
+}) {
   const t = useT();
-  if (job.state !== 'running' || !job.liveNote) return null;
+  if (hidden || job.state !== 'running' || !job.liveNote) return null;
   const note = t(NOTES[job.liveNote]);
 
   return (
-    <div className="mb-2 flex items-start gap-2.5 px-2 text-[13px] leading-5 text-gray-600 dark:text-gray-300">
+    <div
+      className={`flex items-start gap-2.5 text-[13px] leading-5 text-gray-600 dark:text-gray-300 ${
+        inline ? 'py-2' : 'mb-2 px-2'
+      }`}
+    >
       <span
         aria-hidden="true"
         className="mt-1.5 h-2 w-2 shrink-0 animate-pulse rounded-full bg-blue-500 motion-reduce:animate-none"

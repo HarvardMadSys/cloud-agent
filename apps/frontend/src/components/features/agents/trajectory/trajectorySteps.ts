@@ -13,7 +13,7 @@
 
 import type { AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import { preview, toTrajectory, type TrajectoryLane, type TrajectoryRow } from './trajectory';
-import { growAnswer } from './streamedAnswer';
+import { AnswerSteps } from './streamedAnswer';
 import { createConversationStepsReader, type ConversationStepsReader } from './conversationSteps';
 import { stepName, type StepLabel } from './trajectoryStepText';
 import {
@@ -452,8 +452,7 @@ export function buildTrajectoryStepsWhole(
 
   const steps: TrajectoryStep[] = [];
   const byKey = new Map<string, TrajectoryStep>();
-  // Answers whose one-line preview is already cut (see growAnswer).
-  const cutPreviews = new WeakSet<TrajectoryStep>();
+  const answers = new AnswerSteps(byKey);
   const toolStepByKey = new Map<string, TrajectoryStep>();
 
   const pushUser = (
@@ -646,12 +645,8 @@ export function buildTrajectoryStepsWhole(
     const previewId = event.event_type === 'message' ? asText(payload.preview_id) : '';
     const previewKey = `preview:${scopeOf(event)}:${previewId}`;
     if (previewId && typeof payload.stream_state === 'string') {
-      const current = byKey.get(previewKey);
-      if (current?.blocks) {
-        current.sourceEvents.push(event);
-        growAnswer(current, asText(payload.text), payload.stream_state === 'reset', cutPreviews);
-        continue;
-      }
+      const rewrite = payload.stream_state === 'reset';
+      if (answers.addPiece(previewKey, event, asText(payload.text), rewrite)) continue;
       const step = pushAssistant(event, '');
       byKey.delete(step.key);
       step.key = previewKey;
@@ -660,12 +655,13 @@ export function buildTrajectoryStepsWhole(
     }
     let previewSources: StoredEvent[] = [];
     let previewIndex = -1;
-    const previewStep = previewId ? byKey.get(previewKey) : undefined;
+    const previewStep = previewId
+      ? answers.complete(previewKey, assistantKeyOf(event, messageIdOf(payload)))
+      : undefined;
     if (previewStep) {
       // Its pieces stay reachable through the step that has the whole text.
       previewIndex = steps.indexOf(previewStep);
       steps.splice(previewIndex, 1);
-      byKey.delete(previewKey);
       previewSources = previewStep.sourceEvents;
     }
 

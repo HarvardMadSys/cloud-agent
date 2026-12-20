@@ -22,6 +22,7 @@ from cloud_agent_host.runtimes import (
     ClaudeCodeRuntime,
     CodexRuntime,
     KiloRuntime,
+    NormalizedEvent,
     OpencodeRuntime,
     PiRuntime,
     ReplyPreview,
@@ -30,7 +31,11 @@ from cloud_agent_host.runtimes import (
     RuntimeMCPUnavailableError,
 )
 from cloud_agent_host.runtimes.codex.adapter import NATIVE_LAUNCHER
-from cloud_agent_shared.event_payloads import MAX_EVENT_PAYLOAD_BYTES, TRUNCATION_NOTICE
+from cloud_agent_shared.event_payloads import (
+    MAX_EVENT_PAYLOAD_BYTES,
+    MAX_SESSION_TITLE_CHARS,
+    TRUNCATION_NOTICE,
+)
 from cloud_agent_shared.runtime_catalog import runtime_reasoning_efforts, runtimes_supporting_mcp
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "agent_runtime_streams"
@@ -139,6 +144,51 @@ def test_claude_tool_result_omits_unstructured_metadata(metadata):
         )
     )
     assert event.payload == {"tool_use_id": "call", "is_error": False, "content": "Tool output"}
+
+
+def _claude_tool_result(*, is_error: bool, content: object) -> NormalizedEvent | None:
+    """A Claude Code tool result line, as the adapter reads it."""
+    block = {"type": "tool_result", "tool_use_id": "call", "is_error": is_error, "content": content}
+    return ClaudeCodeRuntime().parse_event(
+        json.dumps({"type": "user", "message": {"content": [block]}})
+    )
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        # What the owner's Stop leaves on a running call (2.1.353), as text or blocks.
+        "[Request interrupted by user for tool use]",
+        [{"type": "text", "text": "[Request interrupted by user for tool use]"}],
+        "The user doesn't want to take this action right now. STOP what you are doing and "
+        "wait for the user to tell you how to proceed.",
+        "<tool_use_error>Cancelled: Claude ended the conversation</tool_use_error>",
+    ],
+)
+def test_claude_marks_a_call_it_stopped_as_cancelled_not_failed(content):
+    """The CLI answers a stopped call with an error result; the call itself did not fail."""
+    event = _claude_tool_result(is_error=True, content=content)
+
+    assert event is not None
+    assert event.payload["is_error"] is True
+    assert event.payload["native_tool_status"] == "cancelled"
+
+
+@pytest.mark.parametrize(
+    ("is_error", "content"),
+    [
+        (True, "Exit code 1\nnpm ERR! missing script: test"),
+        # Output that only quotes the marker is the call's output, not a stop.
+        (False, "[Request interrupted by user for tool use]"),
+        (True, "grep found: [Request interrupted by user for tool use]"),
+    ],
+)
+def test_claude_leaves_failures_and_outputs_as_they_are(is_error, content):
+    """Only an error result that begins with the CLI's own marker is a cancellation."""
+    event = _claude_tool_result(is_error=is_error, content=content)
+
+    assert event is not None
+    assert "native_tool_status" not in event.payload
 
 
 def test_claude_replayed_user_message_does_not_republish_structured_output():
@@ -1219,6 +1269,43 @@ def test_an_unknown_type_is_reported_once_per_job():
     assert all(runtime.parse_event(line) is None for _ in range(50))
     other = runtime.parse_event(json.dumps({"type": "another_new_type"}))
     assert other is not None and other.event_type == "raw"
+
+
+def _rename_turn() -> list[dict]:
+    """The pinned 2.1.337's lines for a prompt of ``/rename Rattle language examples``.
+
+    Recorded against a fake gateway with the runtime's own launch, then cut
+    down: the init lists fewer tools and names another working directory.
+    """
+    path = _FIXTURES / "claude_rename_turn.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def test_the_name_a_claude_session_is_given_is_reported_for_the_conversations_title():
+    """``session_title_changed`` carries the name; the rest of the turn is as before."""
+    runtime = ClaudeCodeRuntime()
+    events = [runtime.parse_event(json.dumps(record)) for record in _rename_turn()]
+
+    named, init, answer, result = events
+    assert named is not None and named.event_type == "lifecycle"
+    assert named.payload == {"phase": "session_title", "title": "Rattle language examples"}
+    assert init is not None and init.payload["phase"] == "init"
+    assert answer is not None and answer.payload["text"] == (
+        "Session renamed to: Rattle language examples"
+    )
+    assert result is not None and result.payload["phase"] == "result"
+
+
+@pytest.mark.parametrize("title", ["", "   ", None, 7, ["a"]])
+def test_a_claude_session_name_with_no_text_is_not_reported(title):
+    named = {**_rename_turn()[0], "title": title}
+    assert ClaudeCodeRuntime().parse_event(json.dumps(named)) is None
+
+
+def test_a_long_claude_session_name_is_reported_bounded():
+    named = {**_rename_turn()[0], "title": "x" * 500}
+    event = ClaudeCodeRuntime().parse_event(json.dumps(named))
+    assert event is not None and event.payload["title"] == "x" * MAX_SESSION_TITLE_CHARS
 
 
 def _init(payload: dict[str, object]) -> dict[str, object]:

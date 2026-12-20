@@ -13,6 +13,7 @@ const fixture = vi.hoisted(() => ({
   job: null as AgentJob | null,
   error: null as string | null,
   reload: vi.fn(),
+  options: undefined as { onNewerTurn?: (jobId: string) => void } | undefined,
 }));
 vi.mock('@/lib/api/agents/readReceipts', () => ({
   listAgentReadReceipts: vi.fn(async () => ({
@@ -31,13 +32,16 @@ vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'reader' } } }),
 }));
 vi.mock('@/components/features/agents/useAgentJobs', () => ({
-  useAgentJob: () => ({
-    job: fixture.job,
-    loading: fixture.loading,
-    error: fixture.error,
-    events: [],
-    reload: fixture.reload,
-  }),
+  useAgentJob: (_jobId: string, options?: { onNewerTurn?: (jobId: string) => void }) => {
+    fixture.options = options;
+    return {
+      job: fixture.job,
+      loading: fixture.loading,
+      error: fixture.error,
+      events: [],
+      reload: fixture.reload,
+    };
+  },
 }));
 vi.mock('@/components/features/agents/JobDetail', () => ({
   JobDetail: () => <div>Open conversation</div>,
@@ -127,7 +131,23 @@ describe('follow-up loading', () => {
     fixture.job = null;
     fixture.loading = true;
     render(<AgentJobPage />);
-    expect(screen.getByText('Loading job…')).toBeInTheDocument();
+    expect(screen.getByText('Loading task…')).toBeInTheDocument();
+  });
+
+  it('opens the newest turn in place of an earlier one, keeping the query', () => {
+    window.history.replaceState(null, '', '/job-a?view=context#latest');
+    const length = window.history.length;
+    render(<AgentJobPage />);
+
+    // The hook found that the conversation has moved past the turn the address
+    // names, for instance a bookmark taken before a follow-up.
+    fixture.options?.onNewerTurn?.('job-b');
+
+    expect(window.location.pathname).toBe('/job-b');
+    expect(window.location.search).toBe('?view=context');
+    expect(window.location.hash).toBe('#latest');
+    // Replaced, not added: Back leaves the conversation.
+    expect(window.history.length).toBe(length);
   });
 
   it('keeps the mounted conversation through a slow next-turn fetch and Back', () => {
@@ -137,7 +157,7 @@ describe('follow-up loading', () => {
     fixture.id = 'job-b';
     fixture.loading = true;
     view.rerender(<AgentJobPage />);
-    expect(screen.queryByText('Loading job…')).not.toBeInTheDocument();
+    expect(screen.queryByText('Loading task…')).not.toBeInTheDocument();
     expect(screen.getByText('Open conversation')).toBe(conversation);
 
     fixture.job = { ...completed, id: 'job-b', turnNo: 2, state: 'queued' };
@@ -148,7 +168,7 @@ describe('follow-up loading', () => {
     fixture.id = completed.id;
     fixture.loading = true;
     view.rerender(<AgentJobPage />);
-    expect(screen.queryByText('Loading job…')).not.toBeInTheDocument();
+    expect(screen.queryByText('Loading task…')).not.toBeInTheDocument();
     fixture.job = completed;
     fixture.loading = false;
     view.rerender(<AgentJobPage />);
@@ -186,7 +206,7 @@ describe('in Chinese', () => {
     expect(screen.getByText('No such agent job: job-a')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
     expect(fixture.reload).toHaveBeenCalledOnce();
-    expect(screen.getByRole('link', { name: '返回 Agents' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: '返回任务' })).toHaveAttribute('href', '/');
   });
 
   it('says a task that is not there was not found', async () => {
@@ -194,6 +214,6 @@ describe('in Chinese', () => {
     page();
     expect(await screen.findByRole('heading', { name: '未找到此任务' })).toBeInTheDocument();
     expect(screen.getByText('它可能已被清理，或者链接已过期。')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '返回 Agents' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: '返回任务' })).toHaveAttribute('href', '/');
   });
 });

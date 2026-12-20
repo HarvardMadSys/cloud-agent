@@ -23,6 +23,7 @@ from cloud_agent.domain.chameleon import (
 from cloud_agent.domain.compute import (
     UNLOADABLE_HOST_KEY,
     ComputeRefusal,
+    provisioned_storage_path,
     read_known_hosts,
     same_known_hosts,
 )
@@ -139,6 +140,9 @@ class ComputeProviderRegistration:
             "connection_fields": self.connection_fields,
             "secret_label": self.secret_label,
             "requires_ssh_connection": self.ssh_credential_fields is not None,
+            # Where a server this provider creates keeps sandboxes; Add server
+            # shows it and does not ask.
+            "provision_storage_path": provisioned_storage_path(self.id),
         }
 
     def validate_secret(

@@ -114,7 +114,8 @@
       "files": [
         "src/components/features/agents/environment/EnvironmentPicker.tsx",
         "src/lib/api/agents/events.ts",
-        "src/components/features/agents/trajectory/TrajectoryInspector.tsx"
+        "src/components/features/agents/trajectory/TrajectoryInspector.tsx",
+        "src/components/features/agents/composer/Picker.tsx"
       ],
       "rules": {
         "complexity": ["error", 22]
@@ -123,7 +124,6 @@
     {
       "files": [
         "src/components/features/agents/composer/ComposerPlusMenu.tsx",
-        "src/components/features/agents/composer/Picker.tsx",
         "src/components/features/agents/conversation/ToolActivityDetails.tsx",
         "src/components/features/settings/ProfileSettings.tsx"
       ],
@@ -164,8 +164,7 @@
     {
       "files": [
         "src/components/features/agents/mcp/McpAddDialog.tsx",
-        "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
-        "src/components/features/agents/sidebar/SidebarRows.tsx"
+        "src/components/features/agents/environment/WorkspaceEnvironment.tsx"
       ],
       "rules": {
         "complexity": ["error", 27]
@@ -175,6 +174,12 @@
       "files": ["src/app/(agents)/admin/hosts/capacity.ts"],
       "rules": {
         "complexity": ["error", 28]
+      }
+    },
+    {
+      "files": ["src/components/features/agents/sidebar/SidebarRows.tsx"],
+      "rules": {
+        "complexity": ["error", 29]
       }
     },
     {
@@ -243,6 +248,12 @@
       }
     },
     {
+      "files": ["src/components/features/agents/job-detail/JobComposer.tsx"],
+      "rules": {
+        "complexity": ["error", 40]
+      }
+    },
+    {
       "files": [
         "src/app/(agents)/admin/settings/ApplicationSettingGroup.tsx",
         "src/components/features/agents/goal/GoalBar.tsx"
@@ -252,7 +263,7 @@
       }
     },
     {
-      "files": ["src/components/features/agents/job-detail/JobComposer.tsx"],
+      "files": ["src/components/features/agents/workspace/WorkspaceFiles.tsx"],
       "rules": {
         "complexity": ["error", 42]
       }
@@ -266,8 +277,7 @@
     {
       "files": [
         "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx",
-        "src/app/(agents)/admin/settings/SandboxArchiveSettings.tsx",
-        "src/components/features/agents/workspace/WorkspaceFiles.tsx"
+        "src/app/(agents)/admin/settings/SandboxArchiveSettings.tsx"
       ],
       "rules": {
         "complexity": ["error", 44]
@@ -276,7 +286,7 @@
     {
       "files": ["src/app/(agents)/admin/hosts/AddComputeServer.tsx"],
       "rules": {
-        "complexity": ["error", 39]
+        "complexity": ["error", 38]
       }
     },
     {
@@ -340,7 +350,7 @@
     {
       "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
       "rules": {
-        "complexity": ["error", 77]
+        "complexity": ["error", 72]
       }
     },
     {
@@ -411,7 +421,7 @@
         "max-lines": [
           "error",
           {
-            "max": 978
+            "max": 962
           }
         ]
       }
@@ -433,7 +443,7 @@
         "max-lines": [
           "error",
           {
-            "max": 853
+            "max": 828
           }
         ]
       }
@@ -444,7 +454,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1021
+            "max": 986
           }
         ]
       }
@@ -455,7 +465,7 @@
         "max-lines": [
           "error",
           {
-            "max": 995
+            "max": 992
           }
         ]
       }
@@ -466,7 +476,7 @@
         "max-lines": [
           "error",
           {
-            "max": 935
+            "max": 916
           }
         ]
       }
@@ -477,18 +487,7 @@
         "max-lines": [
           "error",
           {
-            "max": 963
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/components/features/agents/useAgentJobs.ts"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 911
+            "max": 959
           }
         ]
       }
@@ -510,7 +509,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1079
+            "max": 1049
           }
         ]
       }

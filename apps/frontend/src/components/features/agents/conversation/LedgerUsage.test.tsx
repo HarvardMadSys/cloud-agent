@@ -339,7 +339,9 @@ it('reads the turn’s usage line in the reader’s language, counts where Chine
       );
     });
     expect(screen.getByRole('region', { name: '用量' })).toBeInTheDocument();
-    expect(screen.getByLabelText('本轮用量')).toHaveTextContent('输入 1.2k Token · 输出 80 Token');
+    expect(screen.getByLabelText('本次运行用量')).toHaveTextContent(
+      '输入 1.2k Token · 输出 80 Token',
+    );
     expect(screen.getByTitle('输入 1,200 Token')).toHaveTextContent('输入 1.2k Token');
     expect(screen.getByText('由 Agent 上报。')).toHaveAttribute(
       'title',

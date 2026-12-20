@@ -201,13 +201,13 @@ function renderPage() {
   return {
     transcript: () => screen.getByRole('region', { name: 'Task progress' }),
     pane: () => screen.queryByRole('region', { name: 'Subagents' }),
-    activity: () => screen.queryByRole('region', { name: 'Tasks and subagents' }),
+    activity: () => screen.queryByRole('region', { name: 'To-dos and subagents' }),
   };
 }
 
 /** The pane's boxes, by the subagent each shows. */
 function boxes(pane: HTMLElement) {
-  const list = within(pane).getByRole('list', { name: 'Subagents of this turn' });
+  const list = within(pane).getByRole('list', { name: 'Subagents of this run' });
   return within(list)
     .getAllByRole('article')
     .filter((box) => box.parentElement?.parentElement === list);
@@ -257,7 +257,7 @@ describe('the subagent pane', () => {
     expect(page.transcript()).not.toHaveTextContent('src/form.tsx');
     // The window keeps the plan; the pane has the subagents.
     const activity = page.activity()!;
-    expect(within(activity).getByRole('region', { name: 'Tasks overview' })).toBeVisible();
+    expect(within(activity).getByRole('region', { name: 'To-dos overview' })).toBeVisible();
     expect(
       within(activity).queryByRole('region', { name: 'Subagents overview' }),
     ).not.toBeInTheDocument();

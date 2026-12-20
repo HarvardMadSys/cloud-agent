@@ -255,8 +255,8 @@ function openWorkspace() {
 }
 
 function addSideChat() {
-  fireEvent.click(screen.getByRole('button', { name: 'New Side Chat' }));
-  return screen.getByRole('tabpanel', { name: /^Side Chat/ }).dataset.sideChatId!;
+  fireEvent.click(screen.getByRole('button', { name: 'New side chat' }));
+  return screen.getByRole('tabpanel', { name: /^Side chat/ }).dataset.sideChatId!;
 }
 
 function sideChatFixture() {
@@ -434,7 +434,7 @@ describe('JobDetail', () => {
     const props = { job, userId, threadJobs: [source] };
     const view = render(<JobDetail {...props} />);
     openWorkspace();
-    expect(screen.queryByRole('tab', { name: /Side Chat/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /Side chat/ })).not.toBeInTheDocument();
     addSideChat();
     // This is the first test that opens the code-split SideChat panel. Give a
     // loaded CI worker time to import it before its session effect starts.
@@ -444,7 +444,7 @@ describe('JobDetail', () => {
     });
     addSideChat();
     await waitFor(() => expect(forkAgentJob).toHaveBeenCalledTimes(2), { timeout: 5_000 });
-    expect(screen.getByRole('tab', { name: 'Side Chat 2' })).toHaveFocus();
+    expect(screen.getByRole('tab', { name: 'Side chat 2' })).toHaveFocus();
     expect(screen.getByRole('textbox', { name: 'Message side chat' })).toHaveValue('');
     fireEvent.change(screen.getByRole('textbox', { name: 'Message side chat' }), {
       target: { value: 'Second draft' },
@@ -456,7 +456,7 @@ describe('JobDetail', () => {
     await waitFor(() =>
       expect(submitThreadMessage).toHaveBeenCalledWith('tabs-thread-2', { prompt: 'Second draft' }),
     );
-    fireEvent.click(screen.getByRole('tab', { name: 'Side Chat' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Side chat' }));
     expect(screen.getByRole('textbox', { name: 'Message side chat' })).toHaveValue('First draft');
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Send side chat message' })).toBeEnabled(),
@@ -468,12 +468,12 @@ describe('JobDetail', () => {
     expect(new Set(vi.mocked(forkAgentJob).mock.calls.map((call) => call[1]?.requestId)).size).toBe(
       2,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Close Side Chat 2' }));
-    expect(screen.getByRole('tab', { name: 'Side Chat' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Close Side chat 2' }));
+    expect(screen.getByRole('tab', { name: 'Side chat' })).toHaveAttribute('aria-selected', 'true');
     view.unmount();
     render(<JobDetail {...props} />);
     openWorkspace();
-    expect(screen.queryByRole('tab', { name: 'Side Chat 2' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Side chat 2' })).not.toBeInTheDocument();
     await waitFor(() => expect(getAgentJobThread).toHaveBeenCalledWith('tabs-child-1-next'));
     expect(forkAgentJob).toHaveBeenCalledTimes(2);
     expect(cancelAgentJob).not.toHaveBeenCalled();
@@ -737,7 +737,7 @@ describe('JobDetail', () => {
     );
     const box = screen.getByLabelText('Add a follow-up');
     fireEvent.change(box, { target: { value: 'Keep this draft for later' } });
-    const model = await screen.findByLabelText('Model for this turn');
+    const model = await screen.findByLabelText('Model for this run');
     fireEvent.click(model);
     fireEvent.click(screen.getByRole('option', { name: 'glm-test' }));
     const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
@@ -970,7 +970,7 @@ describe('JobDetail', () => {
     const { container, rerender } = render(<JobDetail job={job} userId="alice" />);
     const box = screen.getByLabelText('Add a follow-up');
     fireEvent.change(box, { target: { value: 'Use this spec next' } });
-    const model = await screen.findByLabelText('Model for this turn');
+    const model = await screen.findByLabelText('Model for this run');
     fireEvent.click(model);
     fireEvent.click(screen.getByRole('option', { name: 'glm-test' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add to message' }));
@@ -1067,7 +1067,7 @@ describe('JobDetail', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
     await screen.findByRole('button', { name: 'Stop side chat' });
-    fireEvent.keyDown(screen.getByRole('tab', { name: 'Side Chat' }), { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Side chat' }), { key: 'Escape' });
     await waitFor(() => expect(cancelAgentJob).toHaveBeenCalledExactlyOnceWith('running-side'));
   });
 
@@ -1075,14 +1075,14 @@ describe('JobDetail', () => {
     render(<JobDetail job={makeJob()} />);
     openWorkspace();
     await screen.findByRole('tab', { name: 'Environment' });
-    const workspace = screen.getByRole('region', { name: 'Job workspace' });
+    const workspace = screen.getByRole('region', { name: 'Task workspace' });
     const names = () =>
       within(within(workspace).getByRole('tablist', { name: 'Workspace views' }))
         .getAllByRole('tab')
         .map((tab) => tab.textContent?.replace(/\d+$/, '').trim());
     expect(names()).toEqual(['Git', 'Terminal', 'Files', 'Environment']);
     addSideChat();
-    expect(names()).toEqual(['Git', 'Terminal', 'Files', 'Environment', 'Side Chat']);
+    expect(names()).toEqual(['Git', 'Terminal', 'Files', 'Environment', 'Side chat']);
     expect(screen.getByRole('textbox', { name: 'Message side chat' })).toBeVisible();
     fireEvent.keyDown(screen.getByRole('region', { name: 'Side chat messages' }), {
       key: 'Escape',
@@ -1211,7 +1211,7 @@ describe('JobDetail', () => {
     const { rerender } = render(
       <JobDetail job={makeJob({ state: 'done', threadId: 'thread-models' })} />,
     );
-    expect(await screen.findByLabelText('Model for this turn')).toHaveValue('qwen-test');
+    expect(await screen.findByLabelText('Model for this run')).toHaveValue('qwen-test');
 
     // The conversation moved on in place to a turn that ran another model,
     // chosen in another tab, say. Nothing was picked here, so nothing is pinned.
@@ -1227,7 +1227,7 @@ describe('JobDetail', () => {
         })}
       />,
     );
-    expect(screen.getByLabelText('Model for this turn')).toHaveValue('glm-test');
+    expect(screen.getByLabelText('Model for this run')).toHaveValue('glm-test');
     fireEvent.change(screen.getByLabelText('Add a follow-up'), { target: { value: 'Carry on' } });
     fireEvent.click(screen.getByRole('button', { name: /^(Send|Queue)$/ }));
     await waitFor(() =>
@@ -1458,7 +1458,7 @@ describe('JobDetail', () => {
 
   it('replaces duplicate header metadata with a keyboard-accessible task menu', async () => {
     render(<JobDetail job={makeJob({ turnNo: 3 })} />);
-    await screen.findByLabelText('Model for this turn');
+    await screen.findByLabelText('Model for this run');
     const header = screen.getByRole('heading', { level: 1 }).closest('header')!;
     expect(within(header).queryByText(/turn 3/)).not.toBeInTheDocument();
     expect(within(header).queryByText('Run details')).not.toBeInTheDocument();
@@ -1587,7 +1587,7 @@ describe('JobDetail', () => {
     try {
       render(<JobDetail job={makeJob({ threadId: 'thread-1' })} />);
       fireEvent.click(screen.getByRole('button', { name: 'Task actions' }));
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Download session log' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Download task log' }));
       expect(screen.getByRole('menuitem', { name: 'Downloading…' })).toBeDisabled();
       expect(listAllAgentThreadEvents).toHaveBeenCalledWith('ajob_1', {
         signal: expect.any(AbortSignal),
@@ -1595,7 +1595,7 @@ describe('JobDetail', () => {
       await act(async () => finish(stored));
       await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
       expect(saved).toHaveLength(1);
-      expect(saved[0].name).toBe('session-log-thread-1.ndjson');
+      expect(saved[0].name).toBe('task-log-thread-1.ndjson');
       expect(saved[0].blob.type).toBe('application/x-ndjson');
       expect((await saved[0].blob.text()).split('\n').map((line) => JSON.parse(line))).toEqual(
         stored,
@@ -1617,9 +1617,9 @@ describe('JobDetail', () => {
     vi.mocked(listAllAgentThreadEvents).mockRejectedValueOnce(new Error('job not found'));
     render(<JobDetail job={makeJob()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Task actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Download session log' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Download task log' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('job not found');
-    expect(screen.getByRole('menuitem', { name: 'Download session log' })).toBeEnabled();
+    expect(screen.getByRole('menuitem', { name: 'Download task log' })).toBeEnabled();
   });
 
   it('says a session log failed even after its menu was dismissed, and leaves focus alone', async () => {
@@ -1633,7 +1633,7 @@ describe('JobDetail', () => {
       render(<JobDetail job={makeJob()} />);
       const trigger = screen.getByRole('button', { name: 'Task actions' });
       fireEvent.click(trigger);
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Download session log' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Download task log' }));
       fireEvent.keyDown(window, { key: 'Escape' });
       expect(screen.queryByRole('menu')).not.toBeInTheDocument();
       const elsewhere = screen.getAllByRole('textbox')[0];
@@ -1685,13 +1685,13 @@ describe('JobDetail', () => {
     expect(screen.getByText('I found the', { exact: false })).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Add a follow-up' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Fork from here/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Archived sessions' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Archived tasks' })).toHaveAttribute(
       'href',
       '/archived',
     );
     openWorkspace();
     fireEvent.click(screen.getByRole('tab', { name: 'Terminal' }));
-    expect(screen.getByText(/Unarchive this session to use its terminal/)).toBeInTheDocument();
+    expect(screen.getByText(/Unarchive this task to use its terminal/)).toBeInTheDocument();
     expect(listAgentTerminals).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Unarchive and continue' }));
     await waitFor(() => expect(onReload).toHaveBeenCalledOnce());
@@ -1743,9 +1743,7 @@ describe('JobDetail', () => {
     expect(screen.getByRole('status', { name: 'Agent status' })).toBeVisible();
 
     rerender(<JobDetail job={{ ...job, liveNote: 'Waiting for LLM response' }} />);
-    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent(
-      'Waiting for LLM response',
-    );
+    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent('Thinking…');
     expect(screen.queryByText('Running tool call')).not.toBeInTheDocument();
   });
 
@@ -1791,7 +1789,7 @@ describe('JobDetail', () => {
       />,
     );
 
-    const turn = screen.getByLabelText('Turn 1');
+    const turn = screen.getByLabelText('Run 1');
     const showCall = within(turn).getByRole('button', { name: 'Show tool call' });
     expect(showCall).toHaveAttribute('aria-expanded', 'false');
     expect(within(turn).getByTitle(/^Read: src\/router\.py · /)).toBeVisible();
@@ -1862,7 +1860,7 @@ describe('JobDetail', () => {
         })}
       />,
     );
-    const history = within(screen.getByLabelText('Turn 2 agent activity'));
+    const history = within(screen.getByLabelText('Run 2 agent activity'));
     expect(history.queryByText(/workspace/i)).not.toBeInTheDocument();
     expect(history.getByText('Follow-up answer')).toBeInTheDocument();
     expect(history.getByText('Agent finished')).toBeInTheDocument();
@@ -1883,7 +1881,7 @@ describe('JobDetail', () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
-  it('stops an active run with Escape without intercepting the composer or repeating', async () => {
+  it('stops an active run with Escape without intercepting a draft or repeating', async () => {
     vi.mocked(cancelAgentJob).mockResolvedValue({
       id: 'ajob_1',
       state: 'running',
@@ -1892,7 +1890,7 @@ describe('JobDetail', () => {
     render(<JobDetail job={makeJob()} />);
 
     const composer = screen.getByLabelText('Add a follow-up');
-    composer.focus();
+    fireEvent.change(composer, { target: { value: 'a draft' } });
     fireEvent.keyDown(composer, { key: 'Escape' });
     expect(cancelAgentJob).not.toHaveBeenCalled();
 
@@ -1935,7 +1933,7 @@ describe('JobDetail', () => {
     window.history.pushState(null, '', '/ajob_1');
     render(<JobDetail job={makeJob()} />);
 
-    expect(screen.getByText(/sent after this turn/i)).toBeInTheDocument();
+    expect(screen.getByText(/sent after this run/i)).toBeInTheDocument();
     const box = screen.getByLabelText('Add a follow-up');
     fireEvent.change(box, { target: { value: 'Now add a regression test' } });
     fireEvent.click(screen.getByRole('button', { name: /^(Send|Queue)$/ }));
@@ -1988,7 +1986,7 @@ describe('JobDetail', () => {
     render(<JobDetail job={makeJob()} />);
 
     // Once the live turn can take one, the composer says what the chord does.
-    expect(await screen.findByText(/⌘ \+ ↵ to add to this turn/)).toBeInTheDocument();
+    expect(await screen.findByText(/⌘ \+ ↵ to add to this run/)).toBeInTheDocument();
     const box = screen.getByLabelText('Add a follow-up');
     fireEvent.change(box, { target: { value: 'then run the linter' } });
     fireEvent.keyDown(box, { key: 'Enter', metaKey: true });
@@ -2050,7 +2048,7 @@ describe('JobDetail', () => {
 
     // Otherwise the control would show the deployment's first model while the
     // turn still ran on the parent's — the composer lying about the job again.
-    expect(await screen.findByLabelText('Model for this turn')).toHaveValue('qwen-test');
+    expect(await screen.findByLabelText('Model for this run')).toHaveValue('qwen-test');
   });
 
   it('names the inherited model when the model list will not load', async () => {
@@ -2062,7 +2060,7 @@ describe('JobDetail', () => {
     render(<JobDetail job={makeJob()} />);
 
     await waitFor(() => expect(getAgentConfig).toHaveBeenCalled());
-    expect(screen.queryByLabelText('Model for this turn')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Model for this run')).not.toBeInTheDocument();
     expect(screen.getByText(/Inherits claude-code · qwen-test/)).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Add a follow-up'), {
@@ -2138,7 +2136,7 @@ describe('JobDetail', () => {
     expect(screen.getByRole('link', { name: 'Open PR' })).toHaveAttribute('href', prUrl);
     fireEvent.click(screen.getByRole('button', { name: 'View changes' }));
     expect(screen.queryByRole('dialog', { name: 'Run details' })).not.toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Job workspace' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();
     await waitFor(() => expect(getAgentJobGit).toHaveBeenCalledWith('ajob_1'));
     const git = screen.getByLabelText('Git workspace');
     await waitFor(() => expect(within(git).getByRole('button', { name: 'Refresh' })).toBeEnabled());
@@ -2276,10 +2274,10 @@ describe('JobDetail', () => {
     expect(within(outcome).getByText(/Send a follow-up to continue/)).toBeInTheDocument();
     // A stopped run can continue from saved intermediate work.
     expect(screen.getByText(/restores any saved changes/i)).toBeInTheDocument();
-    expect(within(outcome).queryByRole('link', { name: 'New chat' })).not.toBeInTheDocument();
+    expect(within(outcome).queryByRole('link', { name: 'New task' })).not.toBeInTheDocument();
     rerender(<JobDetail job={{ ...job, nativeState: 'lost' }} />);
-    expect(within(outcome).getByText(/We couldn’t reconnect this chat/)).toBeInTheDocument();
-    expect(within(outcome).getByRole('link', { name: 'New chat' })).toHaveAttribute('href', '/');
+    expect(within(outcome).getByText(/We couldn’t reconnect this task/)).toBeInTheDocument();
+    expect(within(outcome).getByRole('link', { name: 'New task' })).toHaveAttribute('href', '/');
     expect(within(outcome).queryByText(/Send a follow-up to continue/)).not.toBeInTheDocument();
   });
 
@@ -2664,7 +2662,8 @@ describe('JobDetail', () => {
     });
   });
 
-  describe('the floating tasks and subagents window', () => {
+  describe('the floating to-dos and subagents window', () => {
+    const WINDOW = { name: 'To-dos and subagents' };
     function activityEvents(
       subject = 'Implement the activity window',
       attemptNo = 1,
@@ -2710,16 +2709,16 @@ describe('JobDetail', () => {
     it('floats over the transcript and renders only populated sections', () => {
       const view = render(<JobDetail job={makeJob({ events: activityEvents() })} />);
 
-      let activity = screen.getByRole('region', { name: 'Tasks and subagents' });
+      let activity = screen.getByRole('region', WINDOW);
       expect(activity).toHaveAttribute('id', 'job-activity-window');
       expect(activity.parentElement).toHaveClass('absolute', 'pointer-events-none');
       expect(activity).toHaveClass('pointer-events-auto', 'absolute', 'shadow-xl');
       expect(activity.style.width).toBe('384px');
       expect(screen.getByRole('region', { name: 'Task progress' })).toBeVisible();
-      expect(within(activity).getByRole('region', { name: 'Tasks overview' })).toBeVisible();
+      expect(within(activity).getByRole('region', { name: 'To-dos overview' })).toBeVisible();
       expect(within(activity).getByRole('region', { name: 'Subagents overview' })).toBeVisible();
       const details = within(activity).getByRole('region', {
-        name: 'Tasks and subagents details',
+        name: 'To-dos and subagents details',
       });
       expect(details).toHaveAttribute('tabindex', '0');
       details.focus();
@@ -2727,20 +2726,20 @@ describe('JobDetail', () => {
       expect(within(activity).getByText('Implement the activity window')).toBeVisible();
       // The id appears once as the launch target and once as its recorded state row.
       expect(within(activity).getAllByText(/agent-ui-review-1/)).toHaveLength(2);
-      expect(screen.queryByRole('region', { name: 'Task activity' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('region', { name: 'To-do activity' })).not.toBeInTheDocument();
       expect(screen.queryByRole('region', { name: 'Subagent activity' })).not.toBeInTheDocument();
 
       view.rerender(<JobDetail job={makeJob({ events: activityEvents().slice(0, 1) })} />);
-      activity = screen.getByRole('region', { name: 'Tasks and subagents' });
-      expect(within(activity).getByRole('region', { name: 'Tasks overview' })).toBeVisible();
+      activity = screen.getByRole('region', WINDOW);
+      expect(within(activity).getByRole('region', { name: 'To-dos overview' })).toBeVisible();
       expect(
         within(activity).queryByRole('region', { name: 'Subagents overview' }),
       ).not.toBeInTheDocument();
 
       view.rerender(<JobDetail job={makeJob({ events: activityEvents().slice(1) })} />);
-      activity = screen.getByRole('region', { name: 'Tasks and subagents' });
+      activity = screen.getByRole('region', WINDOW);
       expect(
-        within(activity).queryByRole('region', { name: 'Tasks overview' }),
+        within(activity).queryByRole('region', { name: 'To-dos overview' }),
       ).not.toBeInTheDocument();
       expect(within(activity).getByRole('region', { name: 'Subagents overview' })).toBeVisible();
     });
@@ -2768,16 +2767,16 @@ describe('JobDetail', () => {
       });
       const view = render(<JobDetail job={job} />);
 
-      expect(screen.queryByRole('region', { name: 'Tasks and subagents' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
       expect(
         screen.queryByRole('button', { name: /tasks and subagents/i }),
       ).not.toBeInTheDocument();
 
       view.rerender(<JobDetail job={{ ...job, events: activityEvents() }} />);
-      expect(screen.getByRole('region', { name: 'Tasks and subagents' })).toBeVisible();
+      expect(screen.getByRole('region', WINDOW)).toBeVisible();
 
       view.rerender(<JobDetail job={job} />);
-      expect(screen.queryByRole('region', { name: 'Tasks and subagents' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
       expect(
         screen.queryByRole('button', { name: /tasks and subagents/i }),
       ).not.toBeInTheDocument();
@@ -2786,25 +2785,24 @@ describe('JobDetail', () => {
     it('closes, reopens, and returns focus without stopping the task', () => {
       render(<JobDetail job={makeJob({ events: activityEvents() })} />);
 
-      const toggle = screen.getByRole('button', { name: 'Hide tasks and subagents' });
+      const toggle = screen.getByRole('button', { name: 'Hide to-dos and subagents' });
       expect(toggle).toHaveAttribute('aria-controls', 'job-activity-window');
       expect(toggle).toHaveAttribute('aria-expanded', 'true');
-      const close = within(screen.getByRole('region', { name: 'Tasks and subagents' })).getByRole(
-        'button',
-        { name: 'Close tasks and subagents' },
-      );
+      const close = within(screen.getByRole('region', WINDOW)).getByRole('button', {
+        name: 'Close to-dos and subagents',
+      });
       close.focus();
       fireEvent.click(close);
-      expect(screen.queryByRole('region', { name: 'Tasks and subagents' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
       expect(toggle).toHaveFocus();
 
       fireEvent.click(toggle);
-      const reopenedClose = within(
-        screen.getByRole('region', { name: 'Tasks and subagents' }),
-      ).getByRole('button', { name: 'Close tasks and subagents' });
+      const reopenedClose = within(screen.getByRole('region', WINDOW)).getByRole('button', {
+        name: 'Close to-dos and subagents',
+      });
       reopenedClose.focus();
       fireEvent.keyDown(reopenedClose, { key: 'Escape' });
-      expect(screen.queryByRole('region', { name: 'Tasks and subagents' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
       expect(toggle).toHaveFocus();
       expect(cancelAgentJob).not.toHaveBeenCalled();
     });
@@ -2812,17 +2810,17 @@ describe('JobDetail', () => {
     it('restores a maximized window on Escape before closing it', () => {
       render(<JobDetail job={makeJob({ events: activityEvents() })} />);
 
-      const panel = screen.getByRole('region', { name: 'Tasks and subagents' });
-      fireEvent.click(within(panel).getByRole('button', { name: 'Maximize tasks and subagents' }));
-      const restore = within(panel).getByRole('button', { name: 'Restore tasks and subagents' });
+      const panel = screen.getByRole('region', WINDOW);
+      fireEvent.click(within(panel).getByRole('button', { name: 'Maximize to-dos and subagents' }));
+      const restore = within(panel).getByRole('button', { name: 'Restore to-dos and subagents' });
       restore.focus();
       fireEvent.keyDown(restore, { key: 'Escape' });
       expect(panel).toBeInTheDocument();
       expect(panel).not.toHaveAttribute('data-maximized');
 
-      const maximize = within(panel).getByRole('button', { name: 'Maximize tasks and subagents' });
+      const maximize = within(panel).getByRole('button', { name: 'Maximize to-dos and subagents' });
       fireEvent.keyDown(maximize, { key: 'Escape' });
-      expect(screen.queryByRole('region', { name: 'Tasks and subagents' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
       expect(cancelAgentJob).not.toHaveBeenCalled();
     });
 
@@ -2844,14 +2842,14 @@ describe('JobDetail', () => {
         />,
       );
 
-      let activity = screen.getByRole('region', { name: 'Tasks and subagents' });
+      let activity = screen.getByRole('region', WINDOW);
       expect(within(activity).getByText('Current implementation plan')).toBeVisible();
       expect(
         within(activity).queryByText('Superseded implementation plan'),
       ).not.toBeInTheDocument();
       fireEvent.click(screen.getByText('Execution history (2)'));
       fireEvent.click(screen.getByRole('button', { name: '1 · superseded' }));
-      activity = screen.getByRole('region', { name: 'Tasks and subagents' });
+      activity = screen.getByRole('region', WINDOW);
       expect(within(activity).getByText('Superseded implementation plan')).toBeVisible();
       expect(within(activity).queryByText('Current implementation plan')).not.toBeInTheDocument();
     });
@@ -2887,7 +2885,7 @@ describe('JobDetail', () => {
         />,
       );
 
-      const panel = screen.getByRole('region', { name: 'Tasks and subagents' });
+      const panel = screen.getByRole('region', WINDOW);
       const card = within(panel)
         .getByRole('region', { name: 'Subagents overview' })
         .querySelector('li')!;
@@ -2898,7 +2896,7 @@ describe('JobDetail', () => {
       // Like a session row, the whole card switches to the subagent.
       fireEvent.click(within(card).getByText('Review window interactions'));
       const view = screen.getByRole('region', { name: 'Subagent: Review window interactions' });
-      expect(screen.getByRole('button', { name: '← Back to conversation' })).toHaveFocus();
+      expect(screen.getByRole('button', { name: '← Back to main agent' })).toHaveFocus();
       expect(view).toHaveTextContent('Check focus restoration and floating layout.');
       expect(view).toHaveTextContent('Focus returns to the toggle.');
       expect(view).not.toHaveTextContent('The main agent’s own reply');
@@ -2907,7 +2905,7 @@ describe('JobDetail', () => {
       expect(within(card).queryByRole('button', { name: /^Switch to subagent: / })).toBeNull();
       expect(screen.queryByRole('textbox', { name: 'Add a follow-up' })).not.toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole('button', { name: '← Back to conversation' }));
+      fireEvent.click(screen.getByRole('button', { name: '← Back to main agent' }));
       expect(screen.queryByRole('region', { name: /^Subagent: / })).not.toBeInTheDocument();
       expect(screen.getByRole('textbox', { name: 'Add a follow-up' })).toBeInTheDocument();
 
@@ -3009,7 +3007,7 @@ describe('JobDetail', () => {
       // While a subagent is open, the trajectory tab shows that subagent's steps.
       fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
       const filter = await screen.findByRole('combobox', { name: 'Show steps from' });
-      expect(filter).toHaveTextContent('Turn 1 · Audit old code');
+      expect(filter).toHaveTextContent('Run 1 · Audit old code');
       const trajectory = screen.getByRole('region', { name: 'Trajectory' });
       expect(trajectory).toHaveTextContent('src/dead.ts');
       expect(trajectory).toHaveTextContent('Unused helpers remain');
@@ -3141,7 +3139,7 @@ describe('JobDetail', () => {
     expect(closeButton).toHaveAttribute('aria-expanded', 'true');
     expect(closeButton).toHaveAttribute('aria-controls', 'job-workspace-pane');
     expect(closeButton).toHaveClass('bg-gray-900', 'text-white');
-    const workspacePane = screen.getByRole('region', { name: 'Job workspace' });
+    const workspacePane = screen.getByRole('region', { name: 'Task workspace' });
     expect(workspacePane).toHaveClass('flex');
     expect(workspacePane).not.toHaveClass('hidden');
     expect(screen.getByRole('tab', { name: /Git/ })).toHaveAttribute('aria-selected', 'true');
@@ -3154,7 +3152,7 @@ describe('JobDetail', () => {
     expect(terminalTab).toHaveAttribute('aria-selected', 'true');
     fireEvent.click(terminalTab);
     expect(terminalTab).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('region', { name: 'Job workspace' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Close workspace' }));
     const reopenButton = screen.getByRole('button', { name: 'Open workspace' });
@@ -3166,7 +3164,7 @@ describe('JobDetail', () => {
     expect(reopenButton).toHaveAttribute('aria-expanded', 'false');
     expect(workspacePane).toHaveClass('hidden');
     expect(workspacePane).not.toHaveClass('flex');
-    expect(screen.queryByRole('region', { name: 'Job workspace' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Task workspace' })).not.toBeInTheDocument();
 
     openWorkspace();
     expect(screen.getByRole('tab', { name: 'Terminal' })).toHaveAttribute('aria-selected', 'true');
@@ -3187,14 +3185,14 @@ describe('JobDetail', () => {
     expect(toggle).toHaveAttribute('title', 'Open workspace (Ctrl + Shift + E)');
     expect(fireEvent.keyDown(window, { key: 'j', ctrlKey: true })).toBe(true);
     fireEvent.keyDown(window, { key: 'E', ctrlKey: true, shiftKey: true });
-    expect(screen.getByRole('region', { name: 'Job workspace' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'E', ctrlKey: true, shiftKey: true });
     act(() => settings.result.current[1]({ ...DEFAULT_KEYBOARD_SHORTCUTS, workspace: null }));
     expect(toggle).not.toHaveAttribute('aria-keyshortcuts');
     expect(fireEvent.keyDown(window, { key: 'E', ctrlKey: true, shiftKey: true })).toBe(true);
-    expect(screen.queryByRole('region', { name: 'Job workspace' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Task workspace' })).not.toBeInTheDocument();
     fireEvent.click(toggle);
-    expect(screen.getByRole('region', { name: 'Job workspace' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();
   });
 
   // One row per platform; the two rows also cover both letter cases.
@@ -3210,20 +3208,20 @@ describe('JobDetail', () => {
       'aria-expanded',
       'true',
     );
-    expect(screen.getByRole('region', { name: 'Job workspace' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();
 
     expect(fireEvent.keyDown(window, { ...chord, repeat: true })).toBe(false);
-    expect(screen.getByRole('region', { name: 'Job workspace' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();
 
     expect(fireEvent.keyDown(window, chord)).toBe(false);
     expect(screen.getByRole('button', { name: 'Open workspace' })).toHaveAttribute(
       'aria-expanded',
       'false',
     );
-    expect(screen.queryByRole('region', { name: 'Job workspace' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Task workspace' })).not.toBeInTheDocument();
 
     expect(fireEvent.keyDown(window, { ...chord, repeat: true })).toBe(false);
-    expect(screen.queryByRole('region', { name: 'Job workspace' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Task workspace' })).not.toBeInTheDocument();
   });
 
   it.each(['Files'])(
@@ -3235,7 +3233,7 @@ describe('JobDetail', () => {
       fireEvent.click(workspaceTabs.getByRole('tab', { name: new RegExp(`^${tab}`) }));
 
       fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
-      expect(screen.queryByRole('region', { name: 'Job workspace' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('region', { name: 'Task workspace' })).not.toBeInTheDocument();
       fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
       expect(workspaceTabs.getByRole('tab', { name: new RegExp(`^${tab}`) })).toHaveAttribute(
         'aria-selected',
@@ -3260,7 +3258,7 @@ describe('JobDetail', () => {
     render(<JobDetail job={makeJob()} />);
 
     expect(fireEvent.keyDown(window, chord)).toBe(true);
-    expect(screen.queryByRole('region', { name: 'Job workspace' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Task workspace' })).not.toBeInTheDocument();
   });
 
   it.each([['Win32', { ctrlKey: true }]])(
@@ -3276,13 +3274,13 @@ describe('JobDetail', () => {
 
       try {
         expect(fireEvent.keyDown(composer, { key: 'j', ...modifier })).toBe(false);
-        expect(screen.getByRole('region', { name: 'Job workspace' })).toBeInTheDocument();
+        expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();
         expect(fireEvent.keyDown(composer, { key: 'j', ...modifier, repeat: true })).toBe(false);
         expect(editorKeyDown).not.toHaveBeenCalled();
 
         expect(fireEvent.keyDown(composer, { key: 'j' })).toBe(true);
         expect(editorKeyDown).toHaveBeenCalledOnce();
-        expect(screen.getByRole('region', { name: 'Job workspace' })).toBeInTheDocument();
+        expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();
       } finally {
         composer.removeEventListener('keydown', editorKeyDown);
       }
@@ -3303,7 +3301,7 @@ describe('JobDetail', () => {
     expect(screen.queryByRole('separator', { name: 'Resize workspace' })).not.toBeInTheDocument();
     openWorkspace();
 
-    const pane = screen.getByRole('region', { name: 'Job workspace' });
+    const pane = screen.getByRole('region', { name: 'Task workspace' });
     const seam = screen.getByRole('separator', { name: 'Resize workspace' });
     expect(seam).toHaveAttribute('aria-controls', 'job-workspace-pane');
     expect(pane.style.getPropertyValue('--job-workspace-width')).toBe('560px');
@@ -3322,7 +3320,7 @@ describe('JobDetail', () => {
 
     expect(
       screen
-        .getByRole('region', { name: 'Job workspace' })
+        .getByRole('region', { name: 'Task workspace' })
         .style.getPropertyValue('--job-workspace-width'),
     ).toBe('660px');
   });
@@ -3450,8 +3448,8 @@ describe('JobDetail', () => {
         name: 'Files',
       }),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Back to conversation' }));
-    expect(screen.queryByRole('region', { name: 'Job workspace' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to chat' }));
+    expect(screen.queryByRole('region', { name: 'Task workspace' })).not.toBeInTheDocument();
     await waitFor(() => expect(trigger).toHaveFocus());
     fireEvent.click(trigger);
     expect(
@@ -3758,7 +3756,7 @@ describe('JobDetail', () => {
   it('does not offer a follow-up after an admitted turn lost native context', () => {
     render(<JobDetail job={makeJob({ state: 'cancelled', contextStatus: 'lost' })} />);
 
-    expect(screen.getByText(/We couldn’t reconnect this chat/i)).toBeInTheDocument();
+    expect(screen.getByText(/We couldn’t reconnect this task/i)).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Add a follow-up' })).toBeDisabled();
     expect(screen.getByRole('button', { name: /^(Send|Queue)$/ })).toBeDisabled();
     expect(screen.queryByText(/restores any saved changes/i)).toBeNull();
@@ -3872,7 +3870,7 @@ describe('JobDetail', () => {
       />,
     );
 
-    const historicalTurn = within(screen.getByLabelText('Turn 1'));
+    const historicalTurn = within(screen.getByLabelText('Run 1'));
     expect(historicalTurn.getAllByRole('button', { name: 'Fork from here' })).toHaveLength(1);
     expect(historicalTurn.queryByRole('button', { name: 'Edit & rewind' })).not.toBeInTheDocument();
     fireEvent.click(historicalTurn.getByRole('button', { name: 'Fork from here' }));
@@ -3881,8 +3879,8 @@ describe('JobDetail', () => {
   });
 
   it.each([
-    ['failed', 'Turn 2', 'Retry this failed prompt'],
-    ['current', 'Turn 3', 'Current task\nwith all of its detail.'],
+    ['failed', 'Run 2', 'Retry this failed prompt'],
+    ['current', 'Run 3', 'Current task\nwith all of its detail.'],
   ])('rewinds the %s turn from the nearest successful boundary', async (_turn, label, prompt) => {
     vi.mocked(forkAgentJob).mockResolvedValue({ id: 'ajob_rewind_failed' } as never);
     vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
@@ -3931,7 +3929,7 @@ describe('JobDetail', () => {
       />,
     );
 
-    const failedTurn = within(screen.getByLabelText('Turn 2'));
+    const failedTurn = within(screen.getByLabelText('Run 2'));
     expect(failedTurn.queryByRole('button', { name: 'Fork from here' })).not.toBeInTheDocument();
     fireEvent.click(
       within(screen.getByLabelText(label)).getByRole('button', { name: 'Edit & rewind' }),
@@ -4318,13 +4316,13 @@ describe('the trajectory tab', () => {
     openWorkspace();
 
     expect(screen.queryByRole('region', { name: 'Step details' })).not.toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Job workspace' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();
 
     fireEvent.click(await screen.findByText('Bash'));
     await screen.findByRole('button', { name: 'Close details' });
 
     expect(screen.getByRole('region', { name: 'Step details' })).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Job workspace' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Task workspace' })).not.toBeInTheDocument();
   });
 
   it('opens the selected step in the right-hand region, not under the row, and closes it on Escape without also stopping the run', async () => {
@@ -4337,7 +4335,7 @@ describe('the trajectory tab', () => {
     const panel = screen.getByRole('region', { name: 'Step details' });
     // The turn's User input is step 1; its joined tool call/result is step 2.
     expect(await screen.findByText('user')).toBeInTheDocument();
-    expect(within(panel).getByText(/Tool · Turn 1 · Step 2/)).toBeInTheDocument();
+    expect(within(panel).getByText(/Tool · Run 1 · Step 2/)).toBeInTheDocument();
     expect(within(panel).getByRole('tab', { name: 'Schema' })).toBeInTheDocument();
     // The result joined its call rather than becoming a second row.
     expect(within(panel).getByText(/2 passed/)).toBeInTheDocument();
@@ -4381,13 +4379,13 @@ describe('the trajectory tab', () => {
     render(<JobDetail job={job} events={STORED_CALL} threadJobs={[]} />);
 
     fireEvent.click(
-      within(screen.getByLabelText('Turn 1')).getByRole('button', { name: 'View execution' }),
+      within(screen.getByLabelText('Run 1')).getByRole('button', { name: 'View execution' }),
     );
 
     const panel = screen.getByRole('region', { name: 'Run details' });
     await within(panel).findByRole('button', { name: 'Close details' });
     expect(within(panel).getByRole('heading', { name: 'Run details' })).toBeInTheDocument();
-    expect(within(panel).getByText('Run · Turn 1')).toBeInTheDocument();
+    expect(within(panel).getByText('Run 1', { selector: 'header p' })).toBeInTheDocument();
   });
 
   it('closes the details when the reader goes back to the conversation', async () => {
@@ -4496,11 +4494,11 @@ describe('conversation turn navigation', () => {
 
   it('lists exactly the turns the transcript renders, in order', async () => {
     renderNavigableChat();
-    const rail = await screen.findByRole('navigation', { name: 'Conversation turns' });
+    const rail = await screen.findByRole('navigation', { name: 'Runs in this task' });
     const marks = within(rail).getAllByRole('button');
     expect(marks).toHaveLength(2);
-    expect(marks[0]).toHaveAccessibleName('Go to turn 1');
-    expect(marks[1]).toHaveAccessibleName('Go to turn 2');
+    expect(marks[0]).toHaveAccessibleName('Go to run 1');
+    expect(marks[1]).toHaveAccessibleName('Go to run 2');
     fireEvent.focus(marks[0]);
     expect(screen.getByRole('tooltip')).toHaveTextContent('Earlier question');
     expect(screen.getByRole('tooltip')).toHaveTextContent('Earlier answer');
@@ -4548,7 +4546,7 @@ describe('conversation turn navigation', () => {
     const { rerender } = render(
       <JobDetail job={multiTurnJob({ historyTurns: [withoutOutput] })} />,
     );
-    const turn = within(screen.getByLabelText('Turn 1'));
+    const turn = within(screen.getByLabelText('Run 1'));
     fireEvent.click(turn.getByRole('button', { name: 'Show tool call' }));
     expect(screen.getByText('Waiting for the tool result…')).toBeInTheDocument();
 
@@ -4574,7 +4572,7 @@ describe('conversation turn navigation', () => {
     expect(container.querySelector('[data-block-key="ajob_0:e11"]')).not.toBeNull();
     expect(container.querySelector('[data-block-key="ajob_1:prompt"]')).not.toBeNull();
 
-    const rail = await screen.findByRole('navigation', { name: 'Conversation turns' });
+    const rail = await screen.findByRole('navigation', { name: 'Runs in this task' });
     fireEvent.click(within(rail).getAllByRole('button')[0]);
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -4582,19 +4580,17 @@ describe('conversation turn navigation', () => {
     expect(forkAgentJob).not.toHaveBeenCalled();
     // The queued frame that recalibrates the mark runs outside this commit.
     await waitFor(() =>
-      expect(screen.queryByText('That turn could not be located.')).not.toBeInTheDocument(),
+      expect(screen.queryByText('That run could not be located.')).not.toBeInTheDocument(),
     );
   });
 
   it('takes the rail away with the Chat view', async () => {
     renderNavigableChat();
     expect(
-      await screen.findByRole('navigation', { name: 'Conversation turns' }),
+      await screen.findByRole('navigation', { name: 'Runs in this task' }),
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
-    expect(
-      screen.queryByRole('navigation', { name: 'Conversation turns' }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Runs in this task' })).not.toBeInTheDocument();
   });
 });

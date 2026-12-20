@@ -26,6 +26,7 @@ import httpx
 import pytest
 
 from cloud_agent.application import model_connection_efforts as efforts_io
+from cloud_agent.application.model_connection_status import model_efforts, model_status
 from cloud_agent.domain.model_connections import (
     ModelConnectionUnusable,
     model_effort_offer,
@@ -375,6 +376,34 @@ def test_a_translated_plan_is_offered_what_its_chat_upstream_declares():
 def test_an_unknown_declaration_offers_auto_only_and_says_why():
     row = _row(["chat_completions"], {})
     assert _offer(row, "opencode") == ("unknown", [], "not_read")
+
+
+def test_settings_show_each_agent_the_levels_its_composer_offers():
+    """Per agent, as ``/config`` offers them: never the union of every API's levels.
+
+    The union read "none, low, high, max" here, though Claude Code is offered
+    only high and max, and no agent max and none together.
+    """
+    efforts = {
+        **_all(["none", "low", "high"]),
+        "anthropic_messages": {
+            "status": "supported",
+            "levels": ["high", "max"],
+            "source": "anthropic_models_api",
+            "reason": "",
+        },
+    }
+    row = _row(["chat_completions", "responses", "anthropic_messages"], efforts)
+    status = model_status(row, DEEPSEEK_LIKE)
+    assert status["agent_efforts"] == model_efforts(row)[DEEPSEEK_LIKE]
+    assert sorted(status["agent_efforts"]) == status["runtimes"]
+    offered = {runtime: offer["levels"] for runtime, offer in status["agent_efforts"].items()}
+    assert offered["claude-code"] == ["high", "max"]
+    assert offered["codex"] == ["none", "low", "high"]
+    assert offered["pi"] == ["low", "high"]
+    # A model no agent can run is offered nothing.
+    unusable = _row([], efforts)
+    assert model_status(unusable, DEEPSEEK_LIKE)["agent_efforts"] == {}
 
 
 # -- what a turn may run at ----------------------------------------------------

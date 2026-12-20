@@ -52,7 +52,7 @@ afterEach(() => {
 describe('useDocumentTitle', () => {
   it("names the page, then the site, and gives the tab back to the site's name", () => {
     const view = render(inSite(<DocumentTitle title={{ key: 'archive.title' }} />));
-    expect(document.title).toBe('Archived sessions · Example Agents');
+    expect(document.title).toBe('Archived tasks · Example Agents');
 
     view.unmount();
     expect(document.title).toBe('Example Agents');
@@ -67,10 +67,10 @@ describe('useDocumentTitle', () => {
         </LocaleProvider>,
       ),
     );
-    expect(document.title).toBe('Archived sessions · Example Agents');
+    expect(document.title).toBe('Archived tasks · Example Agents');
 
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
-    await waitFor(() => expect(document.title).toBe('已归档会话 · Example Agents'));
+    await waitFor(() => expect(document.title).toBe('已归档任务 · Example Agents'));
   });
 
   it("shows text as it is, as a browser would read it, and a blank name leaves the site's alone", () => {
@@ -85,12 +85,12 @@ describe('useDocumentTitle', () => {
     render(inSite(<Titled title={{ key: 'settings.title' }} />));
 
     act(remountMetadataTitle);
-    await waitFor(() => expect(document.title).toBe('My Settings · Example Agents'));
+    await waitFor(() => expect(document.title).toBe('My settings · Example Agents'));
 
     act(() => {
       document.head.querySelector('title')!.textContent = 'Example Agents';
     });
-    await waitFor(() => expect(document.title).toBe('My Settings · Example Agents'));
+    await waitFor(() => expect(document.title).toBe('My settings · Example Agents'));
   });
 
   it('shows the innermost name, or the newest, and the other again once it goes', () => {

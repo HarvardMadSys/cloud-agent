@@ -350,6 +350,51 @@ describe('agents on the owner’s own subscriptions', () => {
     );
   });
 
+  it('puts the owner’s own plan in a section of the new-task menu, and nothing else', () => {
+    const picker = modelPicker(mixed, listedChoices(mixed, 'claude-code'), NO_MODEL, () => {}, t, {
+      grouped: true,
+    });
+    const sonnet = choiceKey({ model: 'sonnet', connectionId: C });
+    const planSonnet = choiceKey({ model: 'sonnet', connectionId: SUB });
+    expect(picker.options).toEqual([sonnet, 'opus', planSonnet]);
+    // The connection stays in the one list with no heading. Under its heading
+    // a plan's model goes by its id: the heading, and the badge beside the
+    // control once it is chosen, say which plan.
+    expect(picker.optionGroups).toEqual({
+      opus: 'Your Claude plan',
+      [planSonnet]: 'Your Claude plan',
+    });
+    expect(picker.groupNotes).toEqual({
+      'Your Claude plan': 'You sign in before the agent starts, in the task’s Terminal tab.',
+    });
+    expect(picker.optionLabels).toEqual({
+      [sonnet]: 'sonnet · Gamma',
+      opus: 'opus',
+      [planSonnet]: 'sonnet',
+    });
+    // Ungrouped, every picker reads as before.
+    const flat = modelPicker(mixed, listedChoices(mixed, 'claude-code'), NO_MODEL, () => {}, t);
+    expect(flat).not.toHaveProperty('optionGroups');
+    expect(flat.optionLabels.opus).toBe('opus · your Claude plan');
+  });
+
+  it('keeps a kept plan model that cannot run here out of the plan’s section', () => {
+    // The plan stopped offering haiku to this agent. It stays first and marked,
+    // with no heading of its own, so the plan's heading is shown once.
+    const kept = { model: 'haiku', connectionId: SUB };
+    const picker = modelPicker(mixed, listedChoices(mixed, 'claude-code'), kept, () => {}, t, {
+      grouped: true,
+    });
+    const sonnet = choiceKey({ model: 'sonnet', connectionId: C });
+    const planSonnet = choiceKey({ model: 'sonnet', connectionId: SUB });
+    expect(picker.options).toEqual(['haiku', sonnet, 'opus', planSonnet]);
+    expect(picker.optionLabels.haiku).toBe('haiku · your Claude plan (unavailable)');
+    expect(picker.optionGroups).toEqual({
+      opus: 'Your Claude plan',
+      [planSonnet]: 'Your Claude plan',
+    });
+  });
+
   it('offers a conversation’s turns only the kind of source it runs on', () => {
     const listed = (inherited: { model: string; connectionId: string }) => {
       const picker = turnModelPicker(mixed, 'claude-code', inherited, () => {}, t, inherited)!;

@@ -557,6 +557,10 @@ class SharedChatSessionSupervisor:
         """Interrupt the exact member activation, leaving siblings untouched."""
         return self._sessions.interrupt(thread_id, token)
 
+    def stop_turn(self, thread_id: str, *, owner: str) -> bool:
+        """Interrupt ``owner``'s running turn on the owner's Stop; False when there is none."""
+        return self._sessions.stop_turn(thread_id, owner=owner)
+
     def inject_input(
         self, thread_id: str, *, owner: str, message_id: str, text: str
     ) -> InputOutcome:

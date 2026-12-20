@@ -289,21 +289,50 @@ class ControlPlane:
         error the ending turn reports, once, and the finish that follows
         delivers it to a control plane that is back.
         """
+        reported = event.payload if isinstance(event.payload, dict) else {}
         with self._appending:
             payload = self._redactor.payload(event.payload)
-            if isinstance(event.payload, dict) and isinstance(event.payload.get("delta"), str):
-                stream_id = str(
-                    event.payload.get("preview_id") or event.payload.get("id") or event.event_type
-                )
-                if event.payload.get("reset") or stream_id not in self._preview_redactors:
-                    self._preview_redactors[stream_id] = SecretRedactor(self._secret_values)
-                payload["delta"] = self._preview_redactors[stream_id].feed(event.payload["delta"])
-                self._preview_contexts[stream_id] = (
-                    event.event_type,
-                    {k: v for k, v in payload.items() if k not in {"delta", "reset"}},
-                )
+            if isinstance(reported.get("delta"), str):
+                if not self._redact_delta(event, payload):
+                    return
+            elif isinstance(reported.get("preview_id"), str):
+                self._end_preview(reported["preview_id"])
             self._event_seq += 1
             self._events.put(_event_json(event.event_type, payload, self._event_seq))
+
+    def _redact_delta(self, event: NormalizedEvent, payload: dict[str, Any]) -> bool:
+        """Mask a streamed piece with its stream's redactor; whether it is worth sending.
+
+        The redactor holds back a tail that might begin a secret until the next
+        piece shows it does not. A piece it held back whole carries nothing,
+        and is not sent: it would only show as an empty answer. A reset is
+        sent all the same, since it replaces what was shown.
+        """
+        delta: str = event.payload["delta"]
+        stream_id = str(
+            event.payload.get("preview_id") or event.payload.get("id") or event.event_type
+        )
+        if event.payload.get("reset") or stream_id not in self._preview_redactors:
+            self._preview_redactors[stream_id] = SecretRedactor(self._secret_values)
+        payload["delta"] = self._preview_redactors[stream_id].feed(delta)
+        self._preview_contexts[stream_id] = (
+            event.event_type,
+            {k: v for k, v in payload.items() if k not in {"delta", "reset"}},
+        )
+        return bool(payload["delta"] or event.payload.get("reset"))
+
+    def _end_preview(self, preview_id: str) -> None:
+        """Forget a preview once its complete message is reported.
+
+        The complete message carries the whole answer and takes the preview's
+        place, so the tail the preview's redactor still holds back is dropped
+        rather than sent when the attempt ends. Sent then, it followed the
+        turn's result with no preview left to extend, and the transcript showed
+        it as an answer of its own, such as "a" or "am", the start of a
+        residency credential.
+        """
+        self._preview_redactors.pop(preview_id, None)
+        self._preview_contexts.pop(preview_id, None)
 
     def flush(self) -> None:
         """Wait until every queued event is stored, or raise what stopped one.
@@ -316,11 +345,12 @@ class ControlPlane:
     def _drain_events(self) -> None:
         """Deliver every queued event ahead of a write that ends the attempt.
 
-        What each preview's redactor still holds back is queued first. The
-        ending write is attempted even when the drain was given up on, as it
-        was when each event was posted on its own: an event the control plane
-        could not record must not strand the attempt as running. A lost lease
-        is final.
+        What the redactor of each preview not yet completed still holds back
+        is queued first, so an answer cut off mid-stream, such as a stopped
+        turn's, keeps its last characters. The ending write is attempted even
+        when the drain was given up on, as it was when each event was posted on
+        its own: an event the control plane could not record must not strand
+        the attempt as running. A lost lease is final.
         """
         try:
             with self._appending:

@@ -910,7 +910,7 @@ describe('resource dashboard', () => {
     const oldServer = await screen.findByRole('listitem', { name: /old-host/ });
     expect(within(oldServer).getByText('3 sandboxes')).toBeInTheDocument();
     // A drain nobody owns on this page reads as paused, never as `draining`.
-    expect(within(oldServer).getByText('paused')).toBeInTheDocument();
+    expect(within(oldServer).getByText('Paused')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Activity' }));
     expect(screen.getByText('No active operations.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show recent operations' }));
@@ -1481,7 +1481,7 @@ describe('resource dashboard', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently remove server' }));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      '1 Host record(s) removed. Remaining records: Retained sandboxes block removal.',
+      '1 host record removed. Remaining records: Retained sandboxes block removal.',
     );
     expect(onHostsChanged).toHaveBeenCalledTimes(1);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently remove server' }));

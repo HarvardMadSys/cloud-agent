@@ -22,6 +22,7 @@ import {
   type WorkspaceTab,
 } from '../workspace/useWorkspaceTabs';
 import { opensContext } from '../context/contextPresent';
+import { isEmptyMessageBoxEscape } from './escapeStopsRun';
 import { useKeyboardShortcuts } from '@/components/features/settings/keyboardShortcutPreferences';
 import { KEYBOARD_INPUT_SELECTOR, matchesShortcut } from '@/lib/keyboardShortcuts';
 
@@ -196,8 +197,8 @@ export function useJobDetailPanels({
       return steps;
     };
   }, [events, trajectoryContext]);
-  const trajectorySteps =
-    tab === 'trajectory' || inspector !== null ? getTrajectorySteps() : EMPTY_TRAJECTORY_STEPS;
+  const trajectoryBuilt = tab === 'trajectory' || inspector !== null;
+  const trajectorySteps = trajectoryBuilt ? getTrajectorySteps() : EMPTY_TRAJECTORY_STEPS;
   const [requestedFile, setRequestedFile] = useState<{
     scope: string;
     path: string;
@@ -457,7 +458,11 @@ export function useJobDetailPanels({
   }, [tab]);
 
   // Escape closes this layer only. Controls that consume Escape themselves —
-  // the composer, the terminal, any dialog — keep it.
+  // the composer while it holds text, the terminal, any dialog — keep it. So
+  // does an element marked `data-keeps-escape`, such as the optimized prompt
+  // offered beside the draft, where Escape keeps the draft. In the empty
+  // message box Escape would stop the run, and this layer closes first, as it
+  // does for an Escape from outside every field.
   useEffect(() => {
     if (!inspector) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -465,8 +470,9 @@ export function useJobDetailPanels({
       const target = event.target instanceof Element ? event.target : null;
       if (
         target?.closest(
-          `${KEYBOARD_INPUT_SELECTOR}, [role="dialog"], [role="menu"], #job-workspace-pane`,
-        )
+          `${KEYBOARD_INPUT_SELECTOR}, [role="dialog"], [role="menu"], [data-keeps-escape], #job-workspace-pane`,
+        ) &&
+        !isEmptyMessageBoxEscape(event)
       ) {
         return;
       }
@@ -495,6 +501,8 @@ export function useJobDetailPanels({
   return {
     /** The turn the panels were opened for. */
     job,
+    /** The conversation's turn rows. */
+    threadJobs,
     workspaceShortcut: shortcuts.workspace,
     workspaceScope,
     tab,
@@ -528,6 +536,8 @@ export function useJobDetailPanels({
     trajectoryContext,
     getTrajectorySteps,
     trajectorySteps,
+    /** Whether `trajectorySteps` holds the built steps: the Trajectory tab or inspector is open. */
+    trajectoryBuilt,
     requestedFile,
     signInRequest,
     requestSignIn,

@@ -32,7 +32,7 @@ export function McpNoToolsYet({ program }: { program: boolean }) {
   return (
     <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
       {program ? (
-        'Its tools appear once a chat has used it.'
+        'Its tools appear once a task has used it.'
       ) : (
         <>
           No tools discovered yet.{' '}

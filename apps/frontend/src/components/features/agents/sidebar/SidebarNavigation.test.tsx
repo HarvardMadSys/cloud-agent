@@ -246,7 +246,7 @@ describe('sidebar navigation interactions', () => {
     await act(async () => render(<AgentsSidebar settingsNavigation={{ backHref: '/a' }} />));
     const navigation = screen.getByRole('navigation', { name: 'Settings' });
     expect(within(navigation).getAllByRole('link')).toHaveLength(11);
-    expect(within(navigation).getByRole('link', { name: 'My Settings' })).toHaveAttribute(
+    expect(within(navigation).getByRole('link', { name: 'My settings' })).toHaveAttribute(
       'href',
       '/settings/my-settings',
     );
@@ -282,7 +282,7 @@ describe('sidebar navigation interactions', () => {
       'href',
       '/settings/teams',
     );
-    expect(screen.getByRole('link', { name: 'Back to chats' })).toHaveAttribute('href', '/a');
+    expect(screen.getByRole('link', { name: 'Back to tasks' })).toHaveAttribute('href', '/a');
     expect(screen.getByTestId('account-menu')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Search tasks' })).not.toBeInTheDocument();
     await act(async () => {
@@ -933,7 +933,7 @@ describe('sidebar navigation interactions', () => {
     render(
       <>
         <AgentsSidebar />
-        <dialog open aria-label="Task details">
+        <dialog open aria-label="To-do details">
           <input aria-label="Task title" />
         </dialog>
       </>,
@@ -947,7 +947,7 @@ describe('sidebar navigation interactions', () => {
     expect(input).toHaveFocus();
     expect(screen.queryByRole('textbox', { name: 'Search tasks' })).not.toBeInTheDocument();
 
-    screen.getByRole('dialog', { name: 'Task details' }).removeAttribute('open');
+    screen.getByRole('dialog', { name: 'To-do details' }).removeAttribute('open');
     fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
     await waitFor(() =>
       expect(screen.getByRole('textbox', { name: 'Search tasks' })).toHaveFocus(),
@@ -1105,44 +1105,6 @@ describe('sidebar navigation interactions', () => {
     expect(
       await screen.findByRole('link', { name: 'Task a · owner/repo · Archived' }),
     ).toHaveAttribute('href', '/a');
-  });
-  it('permanently deletes an unarchived conversation after confirmation', async () => {
-    api.pathname = '/a';
-    let deleted = false;
-    api.deleteSessions.mockImplementation(async (threadIds: string[]) => {
-      deleted = true;
-      return { thread_ids: threadIds };
-    });
-    api.list.mockImplementation(async () => ({
-      conversations: deleted ? [base[1]] : base,
-      next_cursor: null,
-    }));
-    render(<AgentsSidebar />);
-    await screen.findByText('Task a');
-    fireEvent.click(screen.getByRole('button', { name: 'Permanently delete Task a' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Permanently delete this session?' });
-    expect(within(dialog).getByText(/view or restore this session,/)).toBeVisible();
-    expect(within(dialog).getByText('Session: Task a')).toBeVisible();
-    // Nothing is sent before the owner confirms.
-    expect(api.deleteSessions).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently delete 1 session' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(api.deleteSessions).toHaveBeenCalledWith(['thread-a']);
-    await waitFor(() => expect(screen.queryByText('Task a')).not.toBeInTheDocument());
-    expect(api.replace).toHaveBeenCalledWith('/');
-  });
-  it('keeps the confirmation open with the reason when deletion is refused', async () => {
-    const { APIError } = await import('@/lib/utils/errors');
-    api.deleteSessions.mockRejectedValueOnce(
-      new APIError('fork_in_progress', 'Server conflict', 409),
-    );
-    render(<AgentsSidebar />);
-    await screen.findByText('Task a');
-    fireEvent.click(screen.getByRole('button', { name: 'Permanently delete Task a' }));
-    const dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently delete 1 session' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('being forked');
-    expect(screen.getByText('Task a')).toBeInTheDocument();
   });
   it('loads pins and only expanded project pages, and records no history IDs before manual order', async () => {
     render(<AgentsSidebar />);

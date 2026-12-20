@@ -12,7 +12,7 @@ import type { DemoFrame } from './demoScript';
 import styles from './ProductDemo.module.css';
 
 // The app's own colours and badge icons for the two work areas drawn
-// (`UserHomeInsights.tsx`): testing leads, so the habitat takes its colour.
+// (`AvatarGuide.tsx`): testing leads, so the habitat takes its colour.
 const AREAS = [
   {
     area: 'testing',

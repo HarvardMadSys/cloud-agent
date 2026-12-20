@@ -1,7 +1,7 @@
-import { formatDuration } from '@/components/features/agents/conversation/TurnFooter';
+import { formatDuration } from '@/lib/metricFormat';
 import type { AdminSessionStatistics } from '@/lib/api/adminRuns';
 
-import { CARD, number } from './shared';
+import { CARD, number } from '../shared';
 
 function duration(seconds: number | null | undefined): string {
   return formatDuration(typeof seconds === 'number' ? seconds * 1000 : null) ?? 'Unavailable';

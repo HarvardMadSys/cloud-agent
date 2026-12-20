@@ -78,7 +78,7 @@ describe('translate', () => {
   });
 
   it('answers in the requested language', () => {
-    expect(translate('en', 'settings.title')).toBe('My Settings');
+    expect(translate('en', 'settings.title')).toBe('My settings');
     expect(translate('zh-CN', 'settings.title')).toBe('我的设置');
   });
 });

@@ -57,6 +57,7 @@ vi.mock('../useAgentJobs', () => ({
   useAgentProjects: mocks.useAgentProjects,
 }));
 
+import { AboutProvider } from '@/components/AboutDialog';
 import { AgentsSidebar } from './AgentsSidebar';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { soleTurnConversationState } from '@/test/conversationState';
@@ -116,7 +117,12 @@ describe('agent task archiving', () => {
       archived_at: new Date().toISOString(),
     });
 
-    render(<AgentsSidebar />);
+    // The agents layout holds About for the sidebar's account row.
+    render(
+      <AboutProvider>
+        <AgentsSidebar />
+      </AboutProvider>,
+    );
     expect(mocks.useConversationList).toHaveBeenCalledWith(expect.objectContaining({ refresh: 0 }));
     mocks.useConversationList.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'Archive Development environment setup' }));

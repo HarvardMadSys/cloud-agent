@@ -7,7 +7,7 @@
 
 import { useLocale } from '@/components/providers';
 import type { ThreadContextApi } from '@/lib/api/agents';
-import { compactCount } from '@/components/features/settings/usagePresent';
+import { formatTokens } from '@/lib/metricFormat';
 
 function Fact({ label, value, title }: { label: string; value: string; title?: string }) {
   return (
@@ -27,7 +27,7 @@ export function ContextOverview({ view }: { view: ThreadContextApi }) {
   if (observed && subagent > 0) {
     requests += ` · ${t('context.requestsDetail', { count: subagent.toLocaleString(locale) })}`;
   }
-  let peak = compactCount(view.peak?.prompt_tokens);
+  let peak = formatTokens(view.peak?.prompt_tokens);
   if (view.peak) peak += ` · ${t('context.peakDetail', { turn: view.peak.turn_no })}`;
   return (
     <div className="text-xs">

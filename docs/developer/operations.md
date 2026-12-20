@@ -460,7 +460,7 @@ with one empty commit, the same on every host
 (`77bbec2039abcd5c7663078db4f90f3c860a751a`), which becomes the job's base. A
 request that also names `base_ref`, `base_sha` or `environment_id` is refused.
 The GitHub relay sends the agent's requests without credentials and records no
-pull request. Everything else (archive, delete, Fork, Side Chat, goals, MCP,
+pull request. Everything else (archive, delete, Fork, Side chat, goals, MCP,
 retention, checkpoints, S3 archiving) works as for a repository chat, but no
 project memory is built. `temporary=true` on `GET /v1/agent/jobs`,
 `/conversations` and `/sessions` lists only these conversations and cannot be
@@ -474,11 +474,35 @@ compression) is refused with `413` instead of arriving truncated.
 
 ### Conversation titles
 
-A new conversation is titled with its prompt's first meaningful line, cut to
-**Maximum task title length** (36 characters by default; under Advanced on
-**Admin → Settings → Content**). The owner can rename
-it; follow-ups keep the name, and forks inherit it. No model is asked for a
-title.
+A new conversation is titled with its prompt's first meaningful sentence, at
+most 80 characters, cut at a word's end where it has one. A link in it becomes
+its host and last path segment (`github.com/…/issues/123`). Heading, list and
+quote markers, fenced code and inline-code ticks are left out, and so are a
+request opener such as "Can you" or "Please" and quotes around the whole
+sentence (`task_titles.py`). The web app shows a title on one line and cuts it
+where its space ends, with the whole title in its tooltip. The owner can
+rename it; follow-ups keep the name, and forks inherit it.
+
+An agent that names its own session during a turn names the conversation
+instead. The host reports the name as a `lifecycle` event of phase
+`session_title`, and the control plane tidies it like a prompt's title and
+stores it as `generated`, which admin pages show. It replaces the title taken
+from the prompt or an earlier agent name. An owner's rename and a fork's
+inherited title stay, and a name from an attempt that no longer holds its
+lease is dropped. Claude Code reports the name its owner gives with
+`/rename <name>` (`system/session_title_changed`) from the second prompt on:
+the first prompt starts with the platform's notes, so the CLI reads a
+`/rename` there as text for its model. A resumed Claude session reports its
+name again, so a fork, which resumes a copy of its source's session, keeps
+its inherited title. An agent over ACP reports a name in a
+`session_info_update`; Grok Build names its sessions itself, and a name it
+sends after its turn has ended is not used.
+Codex, OpenCode, Kilo and pi report none.
+
+The platform asks no model for a title, and Claude Code as the runtime
+launches it writes none: the pinned CLI asks its model for a title only when
+an Agent SDK host launched it and nonessential traffic is allowed, and the
+launch sets `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`.
 
 ### Conversation status and run history
 
@@ -700,8 +724,9 @@ It shows no disk usage and no cost.
 ## Usage
 
 The owner's Usage page, the admin Usage page (`/admin/agent/usage`), a run's
-usage footer (`/v1/agent/jobs/{id}/usage`) and the admin run detail all show the
-tokens each turn's agent reported about its own model calls
+usage footer (`/v1/agent/jobs/{id}/usage`), Token stats in a conversation's
+Context tab (`/v1/agent/jobs/{id}/thread/stats`) and the admin run detail all
+show the tokens each turn's agent reported about its own model calls
 (`source: "runtime_reported"`; the per-job read's `runtime.source` is
 `"runtime"`). They are not a provider bill, and these pages hold no pricing,
 quota or billing. Several accounts using keys of one provider account share that
@@ -966,6 +991,17 @@ out, the turn fails with its context kept, and the runner never resends the
 prompt. HTTP 400 and 403 are not retried, and 401 keeps the CLI's own credential
 refresh. The runner's execution timeout still bounds the turn, owner
 cancellation still interrupts a backoff, and the chat shows each retry.
+
+The owner's Stop reaches the turn without waiting for the runner. The cancel
+request records it, then asks the sandbox manager of the attempt's host to
+interrupt that attempt's turn (`POST /shared-sandboxes/{thread_id}/stop-turn`
+with owner `attempt:<id>`, so a later attempt's turn is never stopped). The
+runner, which learns of the Stop from its next event upload or heartbeat, also
+sends its own interrupt, and sends it again every 5 seconds while the sandbox
+manager does not take it. Either request is best effort: a host that cannot be
+reached does not fail the Stop. The pinned Claude Code ends an interrupted turn
+within a second, during a retry's backoff too, and writes its `result`, so the
+chat continues from that turn (see [context recall](context-recall.md)).
 
 An adapter declares MCP support only after both behaviors are checked against the
 pinned binary: it points the CLI at the platform relay, and it stops every other
@@ -3184,7 +3220,7 @@ Every model request carries a system prompt and tool schemas ahead of the
 conversation. No CLI reports their size and the platform stores neither, so the
 member's loopback service measures each request as it passes and writes the
 sizes, never the text, on the CLI's stderr. The conversation's **Context** tab
-shows them as estimates in Token Stats and the Context Browser, and as not
+shows them as estimates in Token stats and the Context browser, and as not
 recorded until one of the conversation's turns is measured. A CLI or a sibling
 member can forge a record, so records are only shown to the owner and nothing
 acts on them; the request meter entry in [AGENTS.md](../../AGENTS.md) §7
@@ -3212,7 +3248,7 @@ describes the boundary.
   each distinct prefix once per turn, up to 20, as a `lifecycle` event with
   `phase: "request_prefix"`. A conversation's own prefix is the first with tools
   in an attempt (a title or summary request offers none, and a subagent's comes
-  later): Token Stats shows the latest measured turn's, and the Context Browser
+  later): Token stats shows the latest measured turn's, and the Context browser
   shows each request's attempt's, with its tools by size.
 
 ### Signing in at a provider for a key
@@ -3307,22 +3343,24 @@ Before you set it:
 3. Add the model ids to the **Models** setting, so new sign-ins list them. An
    owner who already has the connection is offered them, as described below.
 
-While the secret is set, **Settings → Models** and the composer offer each
-owner the models the provider keeps for this deployment. These are the models
-the provider lists for a connection's saved key with the secret and not
-without it, except those one of the owner's connections already lists. Each
-appears on the connection that can add it, with an **Add** button. Adding one
-verifies that model with the connection's saved key, as saving the connection
-does. It uses one of the owner's hourly checks, and the provider may bill the
-few requests. Nothing is added, and no model runs, until the owner clicks.
+While the secret is set, **Settings → Models** offers each owner the models
+the provider keeps for this deployment. These are the models the provider
+lists for a connection's saved key with the secret and not without it, except
+those one of the owner's connections already lists. Each appears on the
+connection that can add it, with an **Add** button. Adding one verifies that
+model with the connection's saved key, as saving the connection does. It uses
+one of the owner's hourly checks, and the provider may bill the few requests.
+Nothing is added, and no model runs, until the owner clicks. The new-task
+composer counts these models in one line under the task box, which links to
+**Settings → Models**.
 
 Reading the offer runs no model, spends no check and writes nothing. It lists
 the provider's models twice with the saved key, with and without the secret,
 for at most four of the owner's enabled connections on that host. Each
 connection's answer is kept for 15 minutes in each control-plane process, so a
 model the provider starts keeping is offered within about that time. **Not
-now** hides the composer's offer in that browser. **Settings → Models** still
-shows it.
+now** hides the composer's line in that browser. **Settings → Models** still
+offers the models.
 
 Setting or clearing the secret starts a new agent process on each
 connection's next task; a task already running keeps the way it started.
@@ -3456,24 +3494,32 @@ may offer this is the vendor's decision, not this setting's. As read on
 A deployment never pays for an owner's subscription use: never list a model it
 pays for as a subscription, and never share one owner's login with another.
 
-**How an owner signs in.** New task keeps these agents in a mode of their own.
-Below the composer, **Run on your own subscription** switches to it, and a box
-above the composer then says that the agent runs on the owner's plan and signs
-in from the chat's **Terminal** tab, with **Use *name* instead** to switch
-back. *name* is the one name the owner's enabled connections and the provided
-ones all go by or, for an owner with no connection at all, the provider the
-deployment offers a key at; where several names or none cover it, the button
-reads **Use a model connection instead**. The other mode lists no plan model
-and none of the agents only a plan runs (Grok Build, Muse Code and
-Antigravity), and still asks an owner with no model connection to set one up.
-New task opens in the mode the owner's default model runs in, and a follow-up
-offers only models of the kind its chat runs on. The subscription mode lists
-the offered models as *model · your Claude plan*, *model · your ChatGPT plan*,
-*model · your Grok plan*, *model · your Meta plan* or *model · your Google
-plan*. They run at Auto reasoning only, the agent choosing its own level,
-except Antigravity's Gemini models: for those the composer offers the thinking
-levels Google documents, `low`, `medium` and `high` on each, and `xhigh`
-(Google's Extra) on Neon and Hydrogen. Antigravity's session takes the level
+**How an owner signs in.** In New task, the Model menu lists the agent's
+plan models in a section of their own, under **Your Claude plan**, **Your
+ChatGPT plan**, **Your Grok plan**, **Your Meta plan** or **Your Google
+plan**, which says that the owner signs in from the task's **Terminal** tab
+once it starts. Choosing one of them is what runs the agent on the plan. The
+Agent menu lists every agent, and marks each one only a plan runs (Grok Build,
+Muse Code and Antigravity) with *Runs only on your own … plan*: choosing it
+runs on that plan. While the agent runs on a plan, a badge beside the Model
+control names the plan, and a line under the controls says that the agent
+runs on the owner's plan, not on *name*, and signs in from the task's
+**Terminal** tab. The badge's close button, **Use *name* instead**, goes back
+to the model connection, the agent and the model the composer showed before;
+choosing a connection's model in the Model menu does the same. *name* is the
+one name the owner's enabled connections and the provided ones all go by or,
+for an owner with no connection at all, the provider the deployment offers a
+key at; where several names or none cover it, the composer says **a model
+connection** instead. On a connection, the composer still asks an owner with
+no model connection to set one up. New task opens in the mode the owner's
+default model runs in, or the one its kept draft was in, with the badge
+showing, and a follow-up offers only models of the kind its chat runs on,
+which names them *model · your Claude plan* and so on. Plan models run at Auto
+reasoning only, the agent choosing its own level, and the composer's
+**Reasoning** control says so instead of offering levels, except for
+Antigravity's Gemini models: for those it offers the thinking levels Google
+documents, `low`, `medium` and `high` on each, and `xhigh` (Google's Extra) on
+Neon and Hydrogen. Antigravity's session takes the level
 apart from the model, as its own thinking level, and a level the signed-in
 session does not offer for the model fails the turn rather than run at another.
 A turn on one runs only its own agent, and nothing verifies the models: one the
@@ -3494,11 +3540,11 @@ Prompt rewriting is not offered on a subscription.
    **Sign in to ChatGPT**, **Sign in to Grok**, **Sign in to Meta** or **Sign
    in to Google**. The failed turn offers the same button, which opens that tab
    with the sign-in started. Signing in comes before the agent's session: the
-   new-chat composer says so on a subscription, unless the owner's sign-in to
+   new-task composer says so on a subscription, unless the owner's sign-in to
    that agent is kept, and the page opens the sign-in by itself when a turn it
    watched ends this way and its message goes again by itself. On a chat's
    first turn the card reads **Sign in to ChatGPT to start Codex** rather than
-   a failure, and the chat list shows **Waiting for sign-in**. A terminal opens
+   a failure, and the task list shows **Waiting for sign-in**. A terminal opens
    that runs the CLI's own login command (`claude auth login --claudeai`,
    `codex login --device-auth`, `grok login --device-auth`, `muse login`, `agy
    acp --login`) as the chat's member, with the member's own home: no shell, no

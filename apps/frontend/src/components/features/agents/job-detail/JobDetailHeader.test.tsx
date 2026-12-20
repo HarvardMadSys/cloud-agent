@@ -47,13 +47,13 @@ const job: AgentJob = {
   gates: [],
 };
 
-function header() {
+function header(title = 'Fix the issue') {
   return (
     <LocaleProvider>
       <JobDetailHeader
         panels={panels}
         job={job}
-        title="Fix the issue"
+        title={title}
         canForkCurrent={false}
         forking={false}
         onFork={vi.fn()}
@@ -87,10 +87,23 @@ it('names the views, Stop, the workspace toggle and Changes in Chinese', async (
   ).toEqual(['聊天', '轨迹', '上下文']);
   expect(screen.getByRole('button', { name: '停止' })).toHaveAttribute('title', '停止运行（Esc）');
   expect(screen.getByRole('button', { name: '打开工作区' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '显示任务和子 Agent' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '显示待办和子 Agent' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '显示子 Agent（2）' })).toHaveAttribute(
     'aria-expanded',
     'false',
   );
   expect(screen.getByRole('button', { name: /更改/ })).toBeInTheDocument();
+});
+
+it('shows the whole title on one line, cut by the width it has, with the title as its tooltip', () => {
+  // An automatic title is up to 80 characters; the header has room for most of it.
+  const title = 'Take a look at this rattle-lang.org/…/examples and list what is missing';
+  render(header(title));
+
+  const heading = screen.getByRole('heading', { level: 1 });
+  expect(heading.textContent).toBe(title);
+  expect(heading).toHaveAttribute('title', title);
+  // Tailwind's `truncate`: one line, hidden overflow and an ellipsis, so the
+  // width decides where the title is cut rather than a character count.
+  expect(heading).toHaveClass('truncate');
 });

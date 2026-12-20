@@ -27,6 +27,8 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   getAgentJobUsage: vi.fn().mockResolvedValue(null),
   refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
   getAgentThreadStats: vi.fn().mockResolvedValue(null),
+  // The totals under the composer read each turn's elapsed time; none is recorded here.
+  getAgentTrajectoryTimings: vi.fn().mockResolvedValue({ jobs: [] }),
   getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
 }));
 vi.mock('@/lib/api/mcp', async (importOriginal) => ({
@@ -139,7 +141,7 @@ function sentBody() {
 }
 
 function chooseModel(name: string) {
-  fireEvent.click(screen.getByLabelText('Model for this turn'));
+  fireEvent.click(screen.getByLabelText('Model for this run'));
   fireEvent.click(screen.getByRole('option', { name }));
 }
 
@@ -156,11 +158,11 @@ describe('follow-up model sources', () => {
   // level and sends nothing for it", on the second of the two `shared` sources.
   it("switches to another connection's model of the same name", async () => {
     render(<JobDetail job={makeJob({ modelConnectionId: CONNECTION })} />);
-    await screen.findByLabelText('Model for this turn');
+    await screen.findByLabelText('Model for this run');
     await waitFor(() => expect(getAgentConfig).toHaveBeenCalled());
     // Two connections list `shared`, so the label names the one it is on.
     await waitFor(() =>
-      expect(screen.getByLabelText('Model for this turn')).toHaveAccessibleDescription(
+      expect(screen.getByLabelText('Model for this run')).toHaveAccessibleDescription(
         'shared · My provider',
       ),
     );
@@ -182,7 +184,7 @@ describe('follow-up model sources', () => {
     chooseModel('shared · My provider');
     // Shown, not silently changed: the new model offers no `high`.
     expect(
-      await screen.findByText('high is not offered for this model; reasoning is back on Auto.'),
+      await screen.findByText('High is not offered for this model; reasoning is back on Auto.'),
     ).toBeVisible();
     await send('Use my key');
     // The parent's level would be inherited; Auto is sent to clear it.
@@ -204,7 +206,7 @@ describe('follow-up model sources', () => {
       />,
     );
     await waitFor(() =>
-      expect(screen.getByLabelText('Model for this turn')).toHaveAccessibleDescription('mine'),
+      expect(screen.getByLabelText('Model for this run')).toHaveAccessibleDescription('mine'),
     );
     // Choosing the viewed turn's pair is a change from the newest one.
     chooseModel('shared · Other provider');
@@ -266,11 +268,11 @@ describe('a conversation on a model the deployment provides', () => {
     render(<JobDetail job={makeJob({ modelConnectionId: PROVIDED })} />);
     // `shared` is on three sources: the control says which one this chat runs on.
     await waitFor(() =>
-      expect(screen.getByLabelText('Model for this turn')).toHaveAccessibleDescription(
+      expect(screen.getByLabelText('Model for this run')).toHaveAccessibleDescription(
         'shared · House models',
       ),
     );
-    fireEvent.click(screen.getByLabelText('Model for this turn'));
+    fireEvent.click(screen.getByLabelText('Model for this run'));
     expect(screen.getByRole('option', { name: 'shared · House models' })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -286,7 +288,7 @@ describe('a conversation on a model the deployment provides', () => {
   it('switches a personal conversation onto a provided model by its source id', async () => {
     providing();
     render(<JobDetail job={makeJob()} />);
-    await screen.findByLabelText('Model for this turn');
+    await screen.findByLabelText('Model for this run');
     chooseModel('house-fast');
     await send('Use the house model');
     await waitFor(() =>
@@ -297,7 +299,7 @@ describe('a conversation on a model the deployment provides', () => {
 
 it('refreshes an explicitly switched personal source and blocks click, Enter and form submission after deletion', async () => {
   render(<JobDetail job={makeJob()} />);
-  await screen.findByLabelText('Model for this turn');
+  await screen.findByLabelText('Model for this run');
   chooseModel('shared · My provider');
   fireEvent.change(screen.getByLabelText('Add a follow-up'), {
     target: { value: 'Keep this draft' },
@@ -308,7 +310,7 @@ it('refreshes an explicitly switched personal source and blocks click, Enter and
   });
   act(() => announceModelConnectionsChanged());
   await waitFor(() =>
-    expect(screen.getByLabelText('Model for this turn')).toHaveAccessibleDescription(
+    expect(screen.getByLabelText('Model for this run')).toHaveAccessibleDescription(
       'shared · personal connection (unavailable)',
     ),
   );
@@ -350,7 +352,7 @@ describe('follow-up reasoning levels', () => {
   const DECLARED: AgentConfigApi = { ...CONFIG, model_connections: [mine, declaredOther] };
 
   function chooseLevel(name: string) {
-    fireEvent.click(screen.getByLabelText('Reasoning for this turn'));
+    fireEvent.click(screen.getByLabelText('Reasoning for this run'));
     fireEvent.click(screen.getByRole('option', { name }));
   }
 
@@ -361,7 +363,7 @@ describe('follow-up reasoning levels', () => {
   it('keeps the inherited level and sends nothing for it', async () => {
     render(<JobDetail job={makeJob({ reasoningEffort: 'max' })} />);
     await waitFor(() =>
-      expect(screen.getByLabelText('Reasoning for this turn')).toHaveAccessibleDescription('max'),
+      expect(screen.getByLabelText('Reasoning for this run')).toHaveAccessibleDescription('Max'),
     );
     await send('Again');
     // The turn ran on the second of two `shared` sources: neither it nor the level is named again.
@@ -371,7 +373,7 @@ describe('follow-up reasoning levels', () => {
   it('sends a changed level, and "auto" to go back to the provider default', async () => {
     render(<JobDetail job={makeJob({ reasoningEffort: 'max' })} />);
     await waitFor(() =>
-      expect(screen.getByLabelText('Reasoning for this turn')).toHaveAccessibleDescription('max'),
+      expect(screen.getByLabelText('Reasoning for this run')).toHaveAccessibleDescription('Max'),
     );
     chooseLevel('Auto');
     await send('Default please');

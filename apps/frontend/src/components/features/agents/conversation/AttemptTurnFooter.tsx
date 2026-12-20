@@ -7,10 +7,23 @@ import { getAgentAttemptTelemetry, type AgentAttemptTelemetryApi } from '@/lib/a
 
 import { toAttemptTelemetry } from '../adapt/resources';
 import { TurnFooter } from './TurnFooter';
+import type { FooterDisclosure } from './useFooterDisclosure';
 import type { AgentJob } from '../types';
 
 /** Load only the selected retry's heavy tool/process rows, not every retry on each poll. */
-export function AttemptTurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo: number }) {
+export function AttemptTurnFooter({
+  job,
+  attemptNo,
+  inProgress = false,
+  disclosure,
+}: {
+  job: AgentJob;
+  attemptNo: number;
+  /** The shown attempt is still running (see `TurnFooter`). */
+  inProgress?: boolean;
+  /** What the reader opened in it, kept by a parent it moves under. */
+  disclosure?: FooterDisclosure;
+}) {
   const t = useT();
   const attemptId = job.attempts.find((attempt) => attempt.no === attemptNo)?.id;
   const enabled = attemptId !== undefined;
@@ -52,7 +65,12 @@ export function AttemptTurnFooter({ job, attemptNo }: { job: AgentJob; attemptNo
 
   return (
     <>
-      <TurnFooter job={selectedJob} attemptNo={attemptNo} />
+      <TurnFooter
+        job={selectedJob}
+        attemptNo={attemptNo}
+        variant={inProgress ? 'inProgress' : 'settled'}
+        disclosure={disclosure}
+      />
       {enabled && !result ? (
         <p role="status" className="text-xs text-zinc-500 dark:text-zinc-400">
           {t('turnFooter.loadingAttempt')}

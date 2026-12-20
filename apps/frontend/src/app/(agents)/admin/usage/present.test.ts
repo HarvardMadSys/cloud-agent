@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { number } from '@/app/(agents)/admin/runs/shared';
+import { number } from '@/app/(agents)/admin/shared';
 import {
   activityHref,
   presetKey,

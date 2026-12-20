@@ -4,6 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import toast from 'react-hot-toast';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AboutProvider } from '@/components/AboutDialog';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';
@@ -95,7 +96,9 @@ function renderMenu(
             branding: { ...NEUTRAL_SITE_CONFIG.branding, ...branding },
           }}
         >
-          <AccountMenu variant={variant} />
+          <AboutProvider>
+            <AccountMenu variant={variant} />
+          </AboutProvider>
         </SiteConfigProvider>
       </LocaleProvider>
     </ThemeProvider>,
@@ -165,7 +168,7 @@ describe('account menu', () => {
     expect(within(menu).getByText('ada-lab')).toBeInTheDocument();
   });
 
-  it('holds the account pages, preferences, help and sign-out', async () => {
+  it('holds the account pages, preferences, help, About and sign-out', async () => {
     pathname = '/settings/my-settings';
     renderMenu({ docsUrl: 'https://docs.example/agents' });
     const menu = await openMenu();
@@ -175,8 +178,16 @@ describe('account menu', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['My Settings', 'Appearance', 'Language', 'Help', 'Switch account', 'Log out']);
-    const settings = within(menu).getByRole('menuitem', { name: 'My Settings' });
+    ).toEqual([
+      'My settings',
+      'Appearance',
+      'Language',
+      'Help',
+      'About',
+      'Switch account',
+      'Log out',
+    ]);
+    const settings = within(menu).getByRole('menuitem', { name: 'My settings' });
     expect(settings).toHaveAttribute('href', '/settings/my-settings');
     expect(settings).toHaveAttribute('aria-current', 'page');
     expect(document.activeElement).toBe(settings);
@@ -196,7 +207,7 @@ describe('account menu', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((entry) => entry.textContent),
-    ).toEqual(['My Settings', 'Appearance', 'Language', 'Switch account', 'Log out']);
+    ).toEqual(['My settings', 'Appearance', 'Language', 'About', 'Switch account', 'Log out']);
     expect(menu.querySelector('a[href=""]')).toBeNull();
   });
 
@@ -244,7 +255,7 @@ describe('account menu', () => {
     await openMenu();
     const help = submenu('Help');
 
-    const docs = within(help).getByRole('menuitem', { name: 'Acme Docs' });
+    const docs = within(help).getByRole('menuitem', { name: 'Acme docs' });
     expect(docs).toHaveAttribute('href', 'https://docs.acme.example/agents');
     expect(docs).toHaveAttribute('target', '_blank');
     expect(docs).toHaveAttribute('rel', 'noopener noreferrer');
@@ -262,7 +273,7 @@ describe('account menu', () => {
     await openMenu();
     const help = submenu('Help');
 
-    expect(within(help).queryByRole('menuitem', { name: /Docs/ })).not.toBeInTheDocument();
+    expect(within(help).queryByRole('menuitem', { name: /docs/ })).not.toBeInTheDocument();
     expect(within(help).getByRole('menuitem', { name: 'Contact us' })).toHaveAttribute(
       'target',
       '_blank',
@@ -272,7 +283,7 @@ describe('account menu', () => {
     renderMenu({ appName: 'Acme Cloud Agent', docsUrl: 'https://docs.acme.example/' });
     await openMenu();
     expect(
-      within(submenu('Help')).getByRole('menuitem', { name: 'Acme Cloud Agent Docs' }),
+      within(submenu('Help')).getByRole('menuitem', { name: 'Acme Cloud Agent docs' }),
     ).toBeInTheDocument();
   });
 
@@ -291,7 +302,7 @@ describe('account menu', () => {
     const help = submenu('Help');
     expect(help).toHaveStyle({ width: 'max-content', minWidth: '216px', maxWidth: '360px' });
     expect(
-      within(help).getByRole('menuitem', { name: 'FreeInference Cloud Agent Docs' }),
+      within(help).getByRole('menuitem', { name: 'FreeInference Cloud Agent docs' }),
     ).toBeInTheDocument();
   });
 
@@ -314,7 +325,7 @@ describe('account menu', () => {
     fireEvent.keyDown(trigger, { key: 'ArrowDown' });
     const menu = screen.getByRole('menu', { name: 'Account menu' });
     expect(document.activeElement).toBe(
-      within(menu).getByRole('menuitem', { name: 'My Settings' }),
+      within(menu).getByRole('menuitem', { name: 'My settings' }),
     );
 
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
@@ -344,10 +355,10 @@ describe('account menu', () => {
     fireEvent.click(trigger, { detail: 1 });
     const menu = screen.getByRole('menu', { name: 'Account menu' });
     expect(menu).toHaveFocus();
-    expect(within(menu).getByRole('menuitem', { name: 'My Settings' })).not.toHaveFocus();
+    expect(within(menu).getByRole('menuitem', { name: 'My settings' })).not.toHaveFocus();
 
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
-    expect(within(menu).getByRole('menuitem', { name: 'My Settings' })).toHaveFocus();
+    expect(within(menu).getByRole('menuitem', { name: 'My settings' })).toHaveFocus();
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(trigger).toHaveFocus();
 
@@ -370,7 +381,7 @@ describe('account menu', () => {
     expect(document.activeElement).toBe(within(panel).getByRole('menuitemradio', { name: 'Dark' }));
 
     // Passing over another parent opens it without taking the focus.
-    const settings = within(menu).getByRole('menuitem', { name: 'My Settings' });
+    const settings = within(menu).getByRole('menuitem', { name: 'My settings' });
     settings.focus();
     fireEvent.pointerEnter(within(menu).getByRole('menuitem', { name: 'Language' }));
     expect(screen.getByRole('menu', { name: 'Language' })).toBeInTheDocument();
@@ -383,6 +394,29 @@ describe('account menu', () => {
     submenu('Appearance');
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it("opens About in place of the menu, with the release and Terms, and hands focus back to the menu's button", async () => {
+    renderMenu({ appName: 'Acme Cloud Agent' }, 'header');
+    const trigger = await screen.findByRole('button', { name: 'Account menu: Ada Lovelace' });
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    const menu = screen.getByRole('menu', { name: 'Account menu' });
+    // From Log out, past Switch account, to About above them.
+    for (const key of ['End', 'ArrowUp', 'ArrowUp'])
+      fireEvent.keyDown(document.activeElement!, { key });
+    const about = within(menu).getByRole('menuitem', { name: 'About' });
+    expect(about).toHaveFocus();
+    fireEvent.click(about);
+
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    const dialog = screen.getByRole('dialog', { name: 'About Acme Cloud Agent' });
+    expect(within(dialog).getByText('Version')).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
 
   it('is the avatar alone in the header', async () => {

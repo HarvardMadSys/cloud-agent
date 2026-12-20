@@ -65,6 +65,7 @@ function pendingQueue(fields: Partial<PendingQueue> = {}): PendingQueue {
     pausedReason: null,
     loaded: true,
     latestJobId: 'ajob_1',
+    latestTurnNo: 1,
     latestJobState: 'failed',
     busyIds: new Set(),
     resuming: false,

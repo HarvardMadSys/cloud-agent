@@ -174,7 +174,7 @@ describe('RunDetails', () => {
       />,
     );
 
-    const summary = screen.getByRole('region', { name: 'Turn 7 summary' });
+    const summary = screen.getByRole('region', { name: 'Run 7 summary' });
     expect(within(summary).getByRole('heading', { name: 'Completed' })).toBeInTheDocument();
     expect(within(summary).getByText('2m')).toBeInTheDocument();
     expect(screen.getByText('qwen-test')).toBeInTheDocument();
@@ -276,7 +276,7 @@ describe('RunDetails', () => {
       />,
     );
 
-    const summary = screen.getByRole('region', { name: 'Turn 2 summary' });
+    const summary = screen.getByRole('region', { name: 'Run 2 summary' });
     expect(within(summary).getByRole('heading', { name: 'Failed' })).toBeInTheDocument();
     expect(summary).toHaveTextContent('This response took too long and was stopped.');
     expect(summary).toHaveTextContent(
@@ -313,7 +313,7 @@ describe('RunDetails', () => {
     {
       detail:
         'Codex is not signed in to ChatGPT in this chat. Open this chat’s Terminal tab, choose Sign in to ChatGPT, finish signing in there, and send your message again. (subscription_sign_in_required)',
-      guidance: /Sign in from the failed message or from the chat’s Terminal tab/,
+      guidance: /Sign in from the failed message or from the task’s Terminal tab/,
     },
   ])('gives an actionable prerequisite instead of a retry for $detail', ({ detail, guidance }) => {
     vi.mocked(getAgentJobUsage).mockResolvedValue(null);
@@ -345,7 +345,7 @@ describe('RunDetails', () => {
       />,
     );
 
-    expect(screen.getByText(/Start a new chat to continue/)).toBeInTheDocument();
+    expect(screen.getByText(/Start a new task to continue/)).toBeInTheDocument();
     expect(screen.queryByText(/sending a follow-up to try again/)).not.toBeInTheDocument();
   });
 
@@ -363,7 +363,7 @@ describe('RunDetails', () => {
       />,
     );
 
-    const restart = screen.getByRole('button', { name: 'Restart in a new session' });
+    const restart = screen.getByRole('button', { name: 'Restart in a new task' });
     expect(restart).toBeInTheDocument();
     fireEvent.click(restart);
 
@@ -400,7 +400,7 @@ describe('RunDetails', () => {
       />,
     );
 
-    const restart = screen.getByRole('button', { name: 'Restart in a new session' });
+    const restart = screen.getByRole('button', { name: 'Restart in a new task' });
     restart.focus();
     fireEvent.click(restart);
     expect(restart).toBeInTheDocument();
@@ -413,7 +413,7 @@ describe('RunDetails', () => {
 
     await act(async () => refuse(new Error('Repository not found')));
     expect(screen.getByText('Repository not found')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Restart in a new session' })).toBe(restart);
+    expect(screen.getByRole('button', { name: 'Restart in a new task' })).toBe(restart);
     expect(restart).not.toHaveAttribute('aria-disabled');
     expect(restart).toHaveFocus();
     expect(navigation.push).not.toHaveBeenCalled();
@@ -433,10 +433,8 @@ describe('RunDetails', () => {
       />,
     );
 
-    expect(
-      screen.queryByRole('button', { name: 'Restart in a new session' }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText(/current shared workspace, not this turn/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Restart in a new task' })).not.toBeInTheDocument();
+    expect(screen.getByText(/current shared workspace, not this run/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open current Git diff' }));
     expect(onOpenGitDiff).toHaveBeenCalled();
   });
@@ -572,7 +570,7 @@ describe('RunDetails', () => {
       />,
     );
 
-    expect(screen.getByText('2 stored events for Turn 2, grouped by attempt.')).toBeInTheDocument();
+    expect(screen.getByText('2 stored events for Run 2, grouped by attempt.')).toBeInTheDocument();
     // Numbered in the turn, as Overview numbers it, not by the attempt's id (4).
     expect(screen.getByText('Attempt 1 · 2 events')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
@@ -833,7 +831,7 @@ describe('RunDetails across a change of language', () => {
     expect(screen.getByText('正在加载用量…')).toBeInTheDocument();
     await act(async () => answer(usage()));
 
-    expect(screen.getByRole('heading', { name: '第 2 轮用量' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '第 2 次运行用量' })).toBeInTheDocument();
     expect(screen.getByText('1,000')).toBeInTheDocument();
     expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
   });
@@ -873,7 +871,7 @@ describe('RunDetails in Chinese', () => {
       event({ id: 1, attempt_id: 48213 }),
     ]);
 
-    expect(screen.getByText('运行 ID 48213 · 1 个事件')).toBeInTheDocument();
+    expect(screen.getByText('尝试 ID 48213 · 1 个事件')).toBeInTheDocument();
     expect(screen.queryByText(/第 48213 次/)).not.toBeInTheDocument();
   });
 });

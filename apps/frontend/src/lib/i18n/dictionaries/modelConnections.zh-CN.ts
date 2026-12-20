@@ -77,14 +77,16 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.disable': '停用',
   'connections.delete': '删除',
   'connections.confirmDelete':
-    '删除 {name}？使用此连接的会话需要选择其他模型连接。任务已用过的密钥会加密保留在对应工作区的历史中，用于继续扫描其输出。此操作不会在服务商处撤销密钥。',
+    '删除 {name}？使用此连接的任务需要选择其他模型连接。任务已用过的密钥会加密保留在对应工作区的历史中，用于继续扫描其输出。此操作不会在服务商处撤销密钥。',
   'connections.confirmDisable':
-    '停用 {name}？使用它的 Agent 进程将停止，排队的对话轮次需重新启用后才能运行。',
+    '停用 {name}？使用它的 Agent 进程将停止，排队的运行需重新启用后才能开始。',
   'connections.confirm': '确认',
   'connections.agents': '可用于 {agents}',
   'connections.notUsable': '没有 Agent 能使用此模型，请编辑连接修正。',
-  'connections.effortLevels': '服务商声明的推理强度：{levels}',
+  'connections.effortLevels': '推理强度：{levels}',
+  'connections.effortAgents': '{agents} 的推理强度：{levels}',
   'connections.effortNone': '服务商声明不支持推理强度；任务按自动运行。',
+  'connections.effortCannotSend': '没有 Agent 能发送服务商声明的推理强度；任务按自动运行。',
   'connections.effortUnknown': '服务商没有说明支持哪些推理强度；任务按自动运行。',
   'connections.refreshEfforts': '刷新推理强度',
   'connections.refreshEffortsHint':
@@ -127,7 +129,9 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
     '过去一小时内检查次数过多，请稍后重试，或手动输入模型 ID。',
   'connections.suggest.problem.keyRequired': 'Base URL 已修改，请填写 API key 后再获取模型。',
   'connections.suggest.problem.failed': '未能获取模型列表，仍可手动输入模型 ID。',
-  'connections.kept.noticeTitle': '有新模型可用',
+  'connections.kept.chipOne': '有 1 个新模型可用',
+  'connections.kept.chip': '有 {count} 个新模型可用',
+  'connections.kept.review': '查看',
   'connections.kept.title': '「{name}」还可以添加这些模型',
   'connections.kept.hint':
     '这些模型是服务商专门给本服务保留的。添加前会先用这个连接的密钥验证一下，计入每小时检查次数；这几次请求服务商可能会计费。',
@@ -138,6 +142,5 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.kept.unusable': '{model} 没有通过任何 Agent 的验证，所以没有添加。',
   'connections.kept.limited': '过去一小时内验证次数过多，没有添加任何模型，请稍后再试。',
   'connections.kept.failed': '未能添加 {model}，没有做任何更改，请稍后再试。',
-  'connections.kept.manage': '打开模型设置',
   'connections.kept.dismiss': '暂不添加',
 };

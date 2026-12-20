@@ -34,7 +34,7 @@ export const landingEn = {
   'landing.featureAgentability': 'Agentability',
   'landing.featureAgentabilityDetail': 'Your portrait tells you what your requests miss.',
   'landing.demoLabel':
-    'The Cloud Agent workspace: a task list, a conversation with the agent, and the changes it made',
+    'The Cloud Agent workspace: a task list, the chat with the agent, and the changes it made',
   'landing.agentsLabel': 'Supported agents',
   'landing.agentsTitle': 'Five agents. One memory.',
   'landing.agentsDetail':
@@ -43,20 +43,20 @@ export const landingEn = {
   'landing.continueTitleLead': 'Close the tab.',
   'landing.continueTitleTail': 'Keep the sandbox.',
   'landing.continueLede':
-    'Each conversation keeps its own sandbox: the workspace, what you installed and the agent’s own session. No timeout deletes it, so you can come back days later, from any device, and carry on.',
+    'Each task keeps its own sandbox: the workspace, what you installed and the agent’s own session. No timeout deletes it, so you can come back days later, from any device, and carry on.',
   'landing.continueModes': 'Follow up or fork',
   'landing.followUp': 'Follow up',
   'landing.fork': 'Explore in parallel',
   'landing.followNote':
-    'Files, installed dependencies and the native agent session stay with the conversation. No need to explain it all again.',
+    'Files, installed dependencies and the native agent session stay with the task. No need to explain it all again.',
   'landing.forkNote':
-    'Fork opens a second conversation in the same workspace. Each has its own agent; the files and Git repo are shared, not copied.',
+    'Fork opens a second task in the same workspace. Each has its own agent; the files and Git repo are shared, not copied.',
   'landing.workspaceKept': 'sandbox kept',
   'landing.firstTask': 'The first task',
   'landing.firstTaskText': 'Add regression tests for CSV exports.',
   'landing.nextMessage': 'Your next message',
   'landing.nextMessageText': 'Great. Now cover the XLSX export too.',
-  'landing.secondConversation': 'A second conversation',
+  'landing.secondConversation': 'A second task',
   'landing.secondConversationText': 'Review the CSV changes for edge cases.',
   'landing.sameFiles': 'Same files',
   'landing.sameEnvironment': 'Same environment',

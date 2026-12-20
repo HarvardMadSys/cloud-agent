@@ -34,7 +34,7 @@ import {
   dateTime,
   ErrorNotice,
   number,
-} from '../../runs/shared';
+} from '../../shared';
 
 const PAGE_SIZE = 200;
 const DELETE_POLL_MS = 3_000;

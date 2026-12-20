@@ -6,7 +6,7 @@ import json
 import time
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_shared.event_payloads import parsed_cli_line
+from cloud_agent_shared.event_payloads import parsed_cli_line, session_title_payload
 from cloud_agent_shared.model_connections import anthropic_base_url
 from cloud_agent_shared.runtime_catalog import CLAUDE_CODE
 from cloud_agent_shared.subscriptions import CLAUDE_SUBSCRIPTION
@@ -57,6 +57,16 @@ if TYPE_CHECKING:
 PROMPT_SNAPSHOT_SINCE = (2, 1, 267)
 
 
+#: How Claude Code answers a call it stopped rather than ran to an end: the
+#: interrupt the owner's Stop sends, and the calls that interrupt cancels. Each
+#: is an error result on the wire (2.1.353), though the call did not fail.
+CANCELLED_RESULT_PREFIXES = (
+    "[Request interrupted by user",
+    "The user doesn't want to take this action right now.",
+    "<tool_use_error>Cancelled:",
+)
+
+
 def version_at_least(version: str | None, minimum: tuple[int, ...]) -> bool:
     """Whether ``version`` (``2.1.337``) is ``minimum`` or later; ``False`` when unknown."""
     if not version:
@@ -96,6 +106,9 @@ class ClaudeCodeRuntime(AgentRuntime):
     #: task is a ``Bash``/``Agent`` tool call with its own result, and the
     #: driver reads ``task_*`` and ``background_tasks_changed`` straight from
     #: the stream to decide when a turn settles. Seen on the pinned 2.1.300.
+    #: The one exception is a ``task_notification`` that a task ended, which
+    #: is stored (:func:`_background_task_end`): a background command's result
+    #: only says that it started.
     SILENT_SUBTYPES = frozenset(
         {
             "status",
@@ -105,7 +118,6 @@ class ClaudeCodeRuntime(AgentRuntime):
             "task_updated",
             "task_notification",
             "background_tasks_changed",
-            "session_title_changed",
             "vcs_state_changed",
         }
     )
@@ -463,6 +475,19 @@ class ClaudeCodeRuntime(AgentRuntime):
                     "error_status": event.get("error_status"),
                 },
             )
+        if subtype == "task_notification":
+            return _background_task_end(event)
+        if subtype == "session_title_changed":
+            # The session's name: one its owner gave with ``/rename`` in a
+            # prompt, or the one a resumed session already had, which the CLI
+            # reports again when a new process resumes it. A first turn's
+            # prompt starts with the platform's notes, so the CLI runs
+            # ``/rename`` only from the second turn on. The CLI writes a title
+            # of its own accord only for an Agent SDK host that allows
+            # nonessential traffic, and never reports it here; this launch is
+            # not such a host and turns that traffic off.
+            named = session_title_payload(event.get("title"))
+            return NormalizedEvent(LIFECYCLE, named) if named else None
         if subtype in self.SILENT_SUBTYPES:
             return None
         if subtype not in self.MILESTONE_SUBTYPES:
@@ -648,12 +673,14 @@ class ClaudeCodeRuntime(AgentRuntime):
         for block in blocks:
             if isinstance(block, dict) and block.get("type") == "tool_result":
                 content = block.get("content")
+                is_error = bool(block.get("is_error"))
                 return NormalizedEvent(
                     TOOL_RESULT,
                     {
                         "tool_use_id": block.get("tool_use_id"),
-                        "is_error": bool(block.get("is_error")),
+                        "is_error": is_error,
                         "content": _payload_text(content),
+                        **_cancelled_fields(is_error, content),
                         **parent_fields,
                         **result_fields,
                     },
@@ -817,6 +844,48 @@ def _compaction_fields(subtype: str, event: dict[str, Any]) -> dict[str, Any]:
     return {"compaction": report} if report else {}
 
 
+#: How Claude Code says a background task ended, in a ``task_notification``
+#: and in the notice it reads into the conversation (2.1.3xx).
+BACKGROUND_TASK_END_STATUSES = frozenset({"completed", "failed", "stopped", "killed"})
+#: Characters kept of a task's or a call's id; Claude Code's are far shorter.
+BACKGROUND_TASK_ID_CHARS = 128
+
+
+def _background_task_end(event: dict[str, Any]) -> NormalizedEvent | None:
+    """A background task's end, which nothing else the platform stores records.
+
+    A command run in the background (``Bash`` with ``run_in_background``, or
+    one its timeout moved there) has a result that only says it started, with
+    its task id (``backgroundTaskId``). Claude reads the notice that it ended
+    into the conversation as a replayed message, which is not stored either.
+    This record is the one that says the task ended, so the web app can tell a
+    command still in the background from one that finished during the turn.
+
+    Only the ids and the status are kept: the summary repeats the command, and
+    the output file is in the call's own result. A notice with no end status
+    (a Monitor's event) and a subagent's own notice stay silent, as before.
+    """
+    task_id = event.get("task_id")
+    status = event.get("status")
+    if (
+        event.get("parent_tool_use_id")
+        or not isinstance(task_id, str)
+        or not task_id.strip()
+        or not isinstance(status, str)
+        or status not in BACKGROUND_TASK_END_STATUSES
+    ):
+        return None
+    payload: dict[str, Any] = {
+        "phase": "background_task_ended",
+        "task_id": task_id[:BACKGROUND_TASK_ID_CHARS],
+        "status": status,
+    }
+    tool_use_id = event.get("tool_use_id")
+    if isinstance(tool_use_id, str) and tool_use_id:
+        payload["tool_use_id"] = tool_use_id[:BACKGROUND_TASK_ID_CHARS]
+    return NormalizedEvent(LIFECYCLE, payload)
+
+
 def _context_window_fields(event: dict[str, Any]) -> dict[str, Any]:
     """The context window each model of this query ran under, when reported."""
     windows = reported_context_windows(event.get("modelUsage"))
@@ -835,6 +904,17 @@ def _summary_anchor(subtype: str, event: dict[str, Any]) -> str | None:
     segment = metadata.get("preserved_segment") if isinstance(metadata, dict) else None
     anchor = segment.get("anchor_uuid") if isinstance(segment, dict) else None
     return anchor if isinstance(anchor, str) and anchor else None
+
+
+def _cancelled_fields(is_error: bool, content: Any) -> dict[str, Any]:
+    """``native_tool_status: cancelled`` for a result that says the call was stopped.
+
+    The web app then reads the call as cancelled rather than failed, as it
+    reads Codex's interrupted items.
+    """
+    if is_error and _record_content_text(content).lstrip().startswith(CANCELLED_RESULT_PREFIXES):
+        return {"native_tool_status": "cancelled"}
+    return {}
 
 
 def _record_content_text(content: Any) -> str:

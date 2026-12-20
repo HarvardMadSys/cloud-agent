@@ -4,7 +4,7 @@
 
 export const pageTitlesEn = {
   // A chat while it loads, before its own title is known.
-  'pageTitle.chat': 'Chat',
+  'pageTitle.chat': 'Task',
   'pageTitle.setup': 'Administrator setup',
   // An admin page: the section it belongs to, as the admin navigation marks it.
   'pageTitle.admin.users': 'Users · Admin',

@@ -18,8 +18,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { useLocale } from '@/components/providers';
 import type { ContextPointApi } from '@/lib/api/agents';
-import { compactCount } from '@/components/features/settings/usagePresent';
-import { formatDuration } from '../../conversation/TurnFooter';
+import { formatTokens } from '@/lib/metricFormat';
+import { formatDuration } from '@/lib/metricFormat';
 import { signedTokens } from '../contextPresent';
 import { DashCard, Toggle } from './DashCard';
 import { labelOf, swatchOf } from './palette';
@@ -578,7 +578,7 @@ function TrendTip({
   overlay: Overlay;
 }) {
   const { t } = useLocale();
-  const sign = (v: number) => (delta ? signedTokens(v, compactCount) : compactCount(v));
+  const sign = (v: number) => (delta ? signedTokens(v, formatTokens) : formatTokens(v));
   return (
     <div className="mt-1 rounded-md border border-border bg-surface-raised px-2 py-1 text-[11px] shadow-card">
       <p className="font-medium text-foreground">

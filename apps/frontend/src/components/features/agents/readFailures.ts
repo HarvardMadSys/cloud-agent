@@ -17,7 +17,7 @@ export function isMissing(cause: unknown): boolean {
  * so the page says the turn was not found instead.
  */
 export function jobReadError(cause: unknown): string | null {
-  return isMissing(cause) ? null : failureText(cause, 'could not load the job');
+  return isMissing(cause) ? null : failureText(cause, 'could not load the task');
 }
 
 /** A failed read of the workspace's folders or files, in words. */

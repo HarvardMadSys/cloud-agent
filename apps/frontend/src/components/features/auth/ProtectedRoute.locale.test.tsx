@@ -126,7 +126,7 @@ describe('ProtectedRoute and the reader’s language', () => {
     const page = await mount();
     await page.fail();
     expect(spinner()).toBeNull();
-    expect(screen.getByRole('heading')).toHaveTextContent('My Settings');
+    expect(screen.getByRole('heading')).toHaveTextContent('My settings');
   });
 
   it('keeps the page, and what was typed, when a language is chosen after it opens', async () => {
@@ -136,7 +136,7 @@ describe('ProtectedRoute and the reader’s language', () => {
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
     // Still loading: the open page stays, in English, rather than the spinner.
     expect(spinner()).toBeNull();
-    expect(screen.getByRole('heading')).toHaveTextContent('My Settings');
+    expect(screen.getByRole('heading')).toHaveTextContent('My settings');
 
     await page.deliver();
     expect(screen.getByRole('heading')).toHaveTextContent('我的设置');
@@ -208,7 +208,7 @@ describe('the limit on the hold', () => {
       vi.advanceTimersByTime(1);
     });
     expect(spinner()).toBeNull();
-    expect(screen.getByRole('heading')).toHaveTextContent('My Settings');
+    expect(screen.getByRole('heading')).toHaveTextContent('My settings');
     fireEvent.change(screen.getByLabelText('Draft'), { target: { value: 'half a prompt' } });
 
     await page.deliver();
@@ -230,7 +230,7 @@ describe('the limit on the hold', () => {
   it('starts no timer for a reader of English', async () => {
     await mount({ fakeTimers: true });
     expect(spinner()).toBeNull();
-    expect(screen.getByRole('heading')).toHaveTextContent('My Settings');
+    expect(screen.getByRole('heading')).toHaveTextContent('My settings');
     expect(vi.getTimerCount()).toBe(0);
     expect(chunk.requests).toBe(0);
   });

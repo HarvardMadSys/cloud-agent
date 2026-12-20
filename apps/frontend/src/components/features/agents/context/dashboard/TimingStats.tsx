@@ -14,7 +14,7 @@ import { useMemo, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import type { ThreadTimingApi, TimingKind } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { formatDuration } from '../../conversation/TurnFooter';
+import { formatDuration } from '@/lib/metricFormat';
 import { DashCard, shareText } from './DashCard';
 import { Donut } from './Donut';
 import { SliceList, type SliceRow } from './SliceList';
@@ -93,9 +93,11 @@ export function TimingStats({
     stroke: TIMING_SWATCH[kind].stroke,
     value: timing.totals[kind] ?? 0,
   }));
-  const count = timing.tool_calls_unpaired.toLocaleString(locale);
+  const counted = (count: number, one: TranslationKey, other: TranslationKey) =>
+    count === 1 ? t(one) : t(other, { count: count.toLocaleString(locale) });
+  const calls = timing.tool_calls_unpaired;
   const unpaired =
-    timing.tool_calls_unpaired > 0 ? t('dashboard.timing.unpaired', { count }) : null;
+    calls > 0 ? counted(calls, 'dashboard.timing.unpairedOne', 'dashboard.timing.unpaired') : null;
   return (
     <DashCard title={t('dashboard.timing.title')}>
       <div className="flex flex-wrap items-center gap-3">
@@ -116,10 +118,18 @@ export function TimingStats({
       <TimingStrip timing={timing} hover={hover} onHover={setHover} />
       <p className="mt-1 text-[11px] text-muted">
         {t('dashboard.timing.counts', {
-          executions: timing.executions.toLocaleString(locale),
-          tools: timing.tool_calls.toLocaleString(locale),
+          executions: counted(
+            timing.executions,
+            'dashboard.timing.executionsOne',
+            'dashboard.timing.executions',
+          ),
+          tools: counted(
+            timing.tool_calls,
+            'dashboard.timing.toolCallsOne',
+            'dashboard.timing.toolCalls',
+          ),
         })}
-        {unpaired ? ` ${unpaired}` : ''}
+        {unpaired ? ` ${unpaired}` : ''} {t('dashboard.timing.activeNote')}
       </p>
     </DashCard>
   );

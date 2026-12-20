@@ -18,11 +18,11 @@
     },
     {
       "files": ["src/components/features/agents/JobDetail.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 4600 }] }
+      "rules": { "max-lines": ["error", { "max": 4596 }] }
     },
     {
       "files": ["src/components/features/agents/composer/TaskComposer.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 2387 }] }
+      "rules": { "max-lines": ["error", { "max": 2326 }] }
     },
     {
       "files": ["src/app/(agents)/admin/settings/page.test.tsx"],
@@ -38,7 +38,7 @@
     },
     {
       "files": ["src/components/features/agents/adapt/adapt.test.ts"],
-      "rules": { "max-lines": ["error", { "max": 1452 }] }
+      "rules": { "max-lines": ["error", { "max": 1423 }] }
     },
     {
       "files": ["src/components/features/agents/useAgentJob.test.tsx"],
@@ -50,7 +50,7 @@
     },
     {
       "files": ["src/components/features/agents/sidebar/SidebarNavigation.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 1253 }] }
+      "rules": { "max-lines": ["error", { "max": 1215 }] }
     }
   ]
 }

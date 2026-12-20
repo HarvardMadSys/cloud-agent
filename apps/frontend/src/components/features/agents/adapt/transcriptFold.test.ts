@@ -165,3 +165,90 @@ describe('folding appended events', () => {
     expect(whole).not.toEqual([...rowsBefore, ...displayEvents(after, JOB)]);
   });
 });
+
+describe('folding answer pieces', () => {
+  const JOB: AgentJobApi = {
+    ...RUNNING_JOB,
+    id: 'job-1',
+    runtime: 'claude-code',
+    state: 'succeeded',
+  };
+  const stored = (
+    id: number,
+    event_type: string,
+    payload: Record<string, unknown>,
+  ): AgentJobEventApi => ({ id, attempt_id: 1, seq: id, event_type, payload, created_at: null });
+  const piece = (id: number, preview_id: string, delta: string, extra = {}) =>
+    stored(id, 'raw', { protocol: 'reply-preview', preview_id, delta, ...extra });
+  const answers = (rows: ReturnType<typeof displayEvents>) =>
+    rows.flatMap((row) => (row.kind === 'message' ? [row.text] : []));
+
+  // A Claude Code turn as an earlier host stored it: three answers, each
+  // previewed and then completed, and after the turn's result, the tail each
+  // preview's redactor still held back ("a" and "am" begin the sandbox's
+  // placeholder credentials).
+  const answered = [
+    piece(1, 'msg_1:0', 'Let me look at the '),
+    stored(2, 'message', { text: 'Let me look at the code.', preview_id: 'msg_1:0' }),
+    stored(3, 'tool_use', { id: 'call_1', name: 'Read', input: { file_path: 'app.py' } }),
+    stored(4, 'tool_result', { tool_use_id: 'call_1', content: 'print(1)' }),
+    piece(5, 'msg_2:0', 'I am'),
+    stored(6, 'message', { text: 'I am done reading.', preview_id: 'msg_2:0' }),
+    piece(7, 'msg_3:0', 'It prints a'),
+    stored(8, 'message', { text: 'It prints a number.', preview_id: 'msg_3:0' }),
+    stored(9, 'lifecycle', { phase: 'result', text: 'It prints a number.' }),
+  ];
+  const tails = [piece(10, 'msg_1:0', 'a'), piece(11, 'msg_2:0', 'am'), piece(12, 'msg_3:0', 'a')];
+
+  it('merges a piece that arrives after its complete message into that message', () => {
+    const rows = displayEvents([...answered, ...tails], JOB);
+    expect(answers(rows)).toEqual([
+      'Let me look at the code.',
+      'I am done reading.',
+      'It prints a number.',
+    ]);
+    expect(rows.at(-1)).toMatchObject({ kind: 'lifecycle', text: 'result' });
+    expect(rows).toEqual(displayEvents(answered, JOB));
+  });
+
+  it('merges such a piece when it is appended to a fold already made', () => {
+    const fold = new TranscriptFold(JOB);
+    fold.append(answered);
+    const version = fold.version;
+    expect(fold.append(tails)).not.toBeNull();
+    expect(fold.version).toBe(version);
+    expect(fold.rows).toEqual(displayEvents(answered, JOB));
+  });
+
+  it('still grows an answer that was never completed with its last piece', () => {
+    // A turn stopped while the model wrote: the preview is all there is.
+    const rows = displayEvents(
+      [
+        piece(1, 'msg_1:0', 'Half an answ'),
+        stored(2, 'lifecycle', { phase: 'cancelled_by_owner' }),
+        piece(3, 'msg_1:0', 'er'),
+      ],
+      JOB,
+    );
+    expect(rows.filter((row) => row.kind === 'message')).toEqual([
+      expect.objectContaining({ text: 'Half an answer', streaming: true, sourceEventId: 1 }),
+    ]);
+  });
+
+  it('shows a complete message that arrives after the result', () => {
+    const rows = displayEvents(
+      [...answered, ...tails, stored(13, 'message', { text: 'One more thing.' })],
+      JOB,
+    );
+    expect(answers(rows).at(-1)).toBe('One more thing.');
+  });
+
+  it('starts no answer with a blank piece', () => {
+    const rows = displayEvents([piece(1, 'msg_1:0', ''), piece(2, 'msg_1:0', ' ')], JOB);
+    expect(rows).toEqual([]);
+    const grown = displayEvents([piece(1, 'msg_1:0', ''), piece(2, 'msg_1:0', 'am here')], JOB);
+    expect(grown).toEqual([
+      expect.objectContaining({ kind: 'message', text: 'am here', sourceEventId: 2 }),
+    ]);
+  });
+});

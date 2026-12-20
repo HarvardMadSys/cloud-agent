@@ -117,7 +117,7 @@ function renderSection() {
 
 /** The card: the bordered box that bounds the whole section. */
 function card(): HTMLElement {
-  const heading = screen.getByRole('heading', { name: 'Command Executions' });
+  const heading = screen.getByRole('heading', { name: 'Command executions' });
   return heading.closest('.ui-card') as HTMLElement;
 }
 
@@ -129,12 +129,12 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-describe('compact Command Executions card', () => {
+describe('compact Command executions card', () => {
   it('bounds the card and scrolls the list inside it, not the page', async () => {
     mocked.mockResolvedValue(page(Array.from({ length: 40 }, (_, index) => execution(index))));
     renderSection();
     // The card's heading renders before the first page; wait for the rows.
-    const list = await screen.findByRole('list', { name: 'Command Executions' });
+    const list = await screen.findByRole('list', { name: 'Command executions' });
     const panel = card();
     // The card owns a bounded height (DSH's 560px) and hides overflow.
     expect(panel.className).toContain('max-h-[560px]');
@@ -159,7 +159,7 @@ describe('compact Command Executions card', () => {
     expect(alert).toHaveTextContent('Command executions could not be read.');
     fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-    expect(await screen.findByRole('list', { name: 'Command Executions' })).toBeInTheDocument();
+    expect(await screen.findByRole('list', { name: 'Command executions' })).toBeInTheDocument();
   });
 
   it('keeps tool-error, superseded and truncated-command facts once expanded', async () => {
@@ -172,7 +172,7 @@ describe('compact Command Executions card', () => {
     });
     mocked.mockResolvedValue(page([row]));
     renderSection();
-    const list = await screen.findByRole('list', { name: 'Command Executions' });
+    const list = await screen.findByRole('list', { name: 'Command executions' });
     const item = within(list).getAllByRole('listitem')[0];
     // Collapsed: the facts are still reachable from the row's tooltip.
     const toggle = within(item).getByRole('button', { expanded: false });
@@ -199,7 +199,7 @@ describe('compact Command Executions card', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(rail.className).toContain('hidden');
     // The list is still shown with the rail collapsed.
-    expect(screen.getByRole('list', { name: 'Command Executions' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Command executions' })).toBeInTheDocument();
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(rail.className).toContain('flex');

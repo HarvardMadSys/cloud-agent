@@ -110,6 +110,17 @@ export function SettingsSidebar({
           </Link>
           {headerAction}
         </div>
+        {/* A guide rather than a setting: outside the list, above it. */}
+        <div className="shrink-0 px-3 pb-1">
+          <Link
+            href={SETTINGS_PATHS.help}
+            aria-current={pathname === SETTINGS_PATHS.help ? 'page' : undefined}
+            className={itemClass(pathname === SETTINGS_PATHS.help)}
+          >
+            <HelpIcon className="h-[18px] w-[18px] shrink-0" />
+            {t('gettingStarted.title')}
+          </Link>
+        </div>
         <nav aria-label={t('settings.navigation')} className="min-h-0 flex-1 overflow-y-auto px-3">
           <p className="ui-section-label px-3 pb-2.5 pt-2">{t('settings.navigation')}</p>
           <div className="space-y-1">
@@ -135,16 +146,6 @@ export function SettingsSidebar({
             ))}
           </div>
         </nav>
-        <div className="shrink-0 px-3 pb-3">
-          <Link
-            href={SETTINGS_PATHS.help}
-            aria-current={pathname === SETTINGS_PATHS.help ? 'page' : undefined}
-            className={itemClass(pathname === SETTINGS_PATHS.help)}
-          >
-            <HelpIcon className="h-[18px] w-[18px] shrink-0" />
-            {t('gettingStarted.title')}
-          </Link>
-        </div>
         <div className="shrink-0 border-t border-border/70 px-2 py-2">
           <AccountMenu variant="sidebar" />
         </div>

@@ -13,7 +13,7 @@ import contextlib
 import re
 import time
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.claimed_job import (
     ClaimedJob,
@@ -76,7 +76,11 @@ from cloud_agent_host.turn.source_preparation import (
     _retained_head,
 )
 from cloud_agent_host.turn.subscription_models import report_refused_start_models
-from cloud_agent_host.turn.turn_stream import _reportable_turn_resources, _stream_shared_agent_turn
+from cloud_agent_host.turn.turn_stream import (
+    _reportable_turn_resources,
+    _stream_shared_agent_turn,
+    _TurnOutcome,
+)
 from cloud_agent_host.upload_import import import_uploads as _import_uploads
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.kept_logins import KEPT_LOGIN_NEW
@@ -232,32 +236,6 @@ class _HandBack(Exception):
     def __init__(self, reason: str, detail: str) -> None:
         super().__init__(detail)
         self.reason = reason
-
-
-class _TurnOutcome(NamedTuple):
-    """What the admitted turn's stream ended with (:func:`_stream_shared_agent_turn`)."""
-
-    exit_code: int
-    tail: str
-    tool_errors: list[str]
-    result_frame: dict[str, Any] | None
-    reported_failure: str | None
-
-    @property
-    def settled_failure(self) -> bool:
-        """A failed turn whose native history and process the sandbox manager kept intact.
-
-        A terminal native API error can leave its history and process intact.
-        Only a sandbox manager result emitted after activation cleanup proves
-        this boundary; process death, timeout and lost streams remain LOST.
-        """
-        return (
-            self.exit_code != 0
-            and isinstance(self.result_frame, dict)
-            and self.result_frame.get("kind") == "result"
-            and self.result_frame.get("status") == "failed"
-            and self.result_frame.get("native_turn_settled") is True
-        )
 
 
 def _run_shared_live_attempt(
@@ -1262,6 +1240,8 @@ class _SharedLiveAttempt:
 
     def _end_unsettled_turn(self, outcome: _TurnOutcome) -> int | None:
         """End a turn the sandbox manager did not settle; ``None`` for one it did."""
+        if outcome.settled_stop:
+            return None
         if outcome.exit_code == 130:
             self.failure_detail = "cancelled by owner after shared-session admission"
             self._abandon_before_finish(lost=True, detail=self.failure_detail)
@@ -1330,6 +1310,10 @@ class _SharedLiveAttempt:
             heart=self.heart,
         )
         self.settled = True
+        if outcome.settled_stop:
+            # The CLI ended the interrupted turn itself: the chat goes on.
+            self._finish_decided("cancelled", "cancelled by owner", self.base_sha)
+            return 0
         if outcome.settled_failure:
             # Record the native turn ordinal before failing the job, so later
             # retries and historical forks keep matching the CLI transcript.
@@ -1481,11 +1465,11 @@ class _SharedLiveAttempt:
         # Nothing has reached the CLI yet, so a Stop costs nothing here: the
         # activation is released with the conversation intact and the job is
         # finished cancelled. Admitting anyway would spend the prompt only to
-        # interrupt it, and an interrupted turn leaves its native context
-        # lost. The heartbeat may carry the Stop, or a lost lease, at any time
-        # while the turn starts, so this is asked when it ends the acquire's
-        # retries, after the container starts, around the setup script, and
-        # once more right before admission.
+        # interrupt it, and would leave the native history holding a message
+        # that was never answered. The heartbeat may carry the Stop, or a lost
+        # lease, at any time while the turn starts, so this is asked when it
+        # ends the acquire's retries, after the container starts, around the
+        # setup script, and once more right before admission.
         if self.heart.lease_lost:
             raise LeaseLost("lease lost before prompt admission")
         if not self.heart.cancel_requested:

@@ -3,9 +3,9 @@
 
 export const notificationsEn = {
   'notifications.question': 'Agent needs your answer',
-  'notifications.succeeded': 'Agent turn finished',
-  'notifications.failed': 'Agent turn failed',
-  'notifications.cancelled': 'Agent turn cancelled',
+  'notifications.succeeded': 'Run finished',
+  'notifications.failed': 'Run failed',
+  'notifications.cancelled': 'Run cancelled',
   // The body for a chat with no title, repository or first line to name it by.
-  'notifications.untitled': 'Agent task',
+  'notifications.untitled': 'Untitled task',
 };

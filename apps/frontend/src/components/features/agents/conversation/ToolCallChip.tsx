@@ -4,7 +4,7 @@
 // tool's name and what it ran on, how long it took, and how it ended as its
 // record says. A name or a command never says the call succeeded, and a
 // received result is only received: it draws no mark, so the marks a reader
-// sees are the calls that failed, were interrupted or have no result yet.
+// sees are the calls that failed, were cancelled or have no result yet.
 
 import { useT } from '@/components/providers';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
@@ -14,7 +14,7 @@ import { startsSubagent } from './activityOverview';
 import { SubagentSwitch } from './SubagentSwitch';
 import { toolKind, toolSummary } from './toolSummary';
 import type { TranscriptPresentation } from './transcriptPresentation';
-import { formatDuration } from './TurnFooter';
+import { formatDuration } from '@/lib/metricFormat';
 
 export type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
 
@@ -36,7 +36,7 @@ const OUTCOME_LABELS: Record<CallOutcome, TranslationKey> = {
   received: 'transcript.callReceived',
   failed: 'transcript.callFailed',
   waiting: 'transcript.callWaiting',
-  cancelled: 'transcript.callInterrupted',
+  cancelled: 'transcript.callCancelled',
   not_recorded: 'transcript.callNotRecorded',
   unknown: 'transcript.callUnknown',
 };
@@ -87,11 +87,15 @@ function chipLabel(event: ToolUseEvent, presentation?: TranscriptPresentation) {
   };
 }
 
-/** A chip's ground: the calls a reader should find first stand out of a run. */
+/**
+ * A chip's ground: the calls a reader should find first stand out of a run. A
+ * cancelled call did nothing wrong, so it keeps the plain ground and only says
+ * it was cancelled.
+ */
 function chipTone(event: ToolUseEvent, outcome: CallOutcome): string {
   if (outcome === 'failed')
     return 'bg-rose-50 ring-1 ring-inset ring-rose-200 dark:bg-rose-500/10 dark:ring-rose-500/30';
-  if (outcome === 'cancelled' || outcome === 'unknown')
+  if (outcome === 'unknown')
     return 'bg-amber-50 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:ring-amber-500/30';
   if (startsSubagent(event))
     return 'bg-violet-50 ring-1 ring-inset ring-violet-200 dark:bg-violet-500/10 dark:ring-violet-500/30';

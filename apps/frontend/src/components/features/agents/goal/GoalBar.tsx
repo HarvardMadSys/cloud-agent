@@ -382,7 +382,9 @@ function roundsText(
   goal: Pick<AgentGoal, 'roundsUsed' | 'maxRounds'>,
 ): string {
   if (goal.maxRounds === null || goal.maxRounds === undefined) {
-    return t('goal.roundsRun', { used: goal.roundsUsed });
+    return goal.roundsUsed === 1
+      ? t('goal.roundsRunOne')
+      : t('goal.roundsRun', { used: goal.roundsUsed });
   }
   return t('goal.roundsBounded', { used: goal.roundsUsed, max: goal.maxRounds });
 }

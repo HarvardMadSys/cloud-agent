@@ -243,12 +243,12 @@ describe('IntegrationsView', () => {
   });
   it('keeps profile and notifications in My Settings', async () => {
     render(<MySettingsView />);
-    expect(screen.getByRole('heading', { level: 1, name: 'My Settings' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'My settings' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Profile' })).toBeInTheDocument();
     expect(screen.queryByText('Integrations & MCP')).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Notifications' })).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Agent questions' })).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Turn completions' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Finished runs' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Memory' })).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -844,7 +844,7 @@ describe('IntegrationsView in Chinese', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: '代码托管' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('已连接 GitHub。');
-    expect(screen.getByText('暂不支持在 GitLab 上运行 Agent 任务和合并请求。')).toBeInTheDocument();
+    expect(screen.getByText('暂不支持在 GitLab 上运行任务和合并请求。')).toBeInTheDocument();
     expect(screen.getByText('即将推出')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '配置仓库' })).toBeInTheDocument();
 

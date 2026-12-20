@@ -5,7 +5,7 @@ import { useEffect, useRef, type RefObject } from 'react';
 import type { AdminSandboxState } from '@/lib/api/adminSandboxes';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { accessDenied } from '../runs/shared';
+import { accessDenied } from '../shared';
 import { readInventory, type SandboxInventorySnapshot } from './inventorySync';
 
 interface Options {

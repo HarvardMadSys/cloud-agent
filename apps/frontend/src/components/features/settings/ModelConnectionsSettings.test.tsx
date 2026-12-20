@@ -63,7 +63,16 @@ function ready(model: string, runtimes = EVERY): api.ModelStatus {
     checked_at: '2026-10-28T00:00:00Z',
     efforts: {},
     efforts_checked_at: null,
+    agent_efforts: offered(runtimes, null),
   };
+}
+
+/** What each of `runtimes` is offered: `levels`, else unknown (never read). */
+function offered(runtimes: string[], levels: string[] | null): api.ModelStatus['agent_efforts'] {
+  const offer = levels
+    ? { status: 'supported' as const, levels, reason: '' }
+    : { status: 'unknown' as const, levels: [], reason: 'not_read' };
+  return Object.fromEntries(runtimes.map((runtime) => [runtime, offer]));
 }
 
 function refused(
@@ -78,6 +87,7 @@ function refused(
     message,
     runtimes: [],
     paths: [],
+    agent_efforts: {},
   };
 }
 
@@ -457,6 +467,33 @@ describe('a saved connection', () => {
     expect(await screen.findByText('No personal connections yet.')).toBeVisible();
   });
 
+  it('sets Delete apart in the error colour, and only its confirmation is destructive', async () => {
+    renderSettings();
+    const card = await screen.findByRole('article', { name: connection.name });
+    const remove = within(card).getByRole('button', { name: 'Delete' });
+    const others = ['Edit', 'Disable', 'Refresh reasoning levels'].map((name) =>
+      within(card).getByRole('button', { name }),
+    );
+    expect(remove).toHaveClass('text-status-error');
+    for (const other of others) {
+      expect(other).not.toHaveClass('text-status-error');
+      // Not in a group of their own: Delete's is drawn apart from theirs.
+      expect(other.parentElement).not.toBe(remove.parentElement);
+    }
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Disable' }));
+    expect(within(card).getByRole('button', { name: 'Confirm' })).not.toHaveClass(
+      'ui-button-danger',
+    );
+    fireEvent.click(within(card).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(remove);
+    expect(within(card).getByRole('group', { name: 'Confirm' })).toHaveClass(
+      'border-status-error/40',
+    );
+    expect(within(card).getByRole('button', { name: 'Confirm' })).toHaveClass('ui-button-danger');
+    expect(api.deleteModelConnection).not.toHaveBeenCalled();
+  });
+
   it('adds a suggested ID through a verified save and reports a refused one', async () => {
     vi.mocked(api.discoverModels).mockResolvedValue(['shared-model', 'third-model']);
     vi.mocked(api.updateModelConnection).mockRejectedValue(
@@ -558,6 +595,7 @@ describe('reasoning levels', () => {
       responses: { status: 'supported', levels: ['high', 'max'] },
       anthropic_messages: { status: 'unknown', levels: [], reason: 'listing_unavailable' },
     },
+    agent_efforts: offered(EVERY, ['high', 'max']),
   };
   // The server stamps every refresh it commits, so its answer is a newer
   // version of the connection and the page draws that card anew.
@@ -573,14 +611,99 @@ describe('reasoning levels', () => {
     fireEvent.click(
       await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
     );
-    expect(
-      await within(region()).findByText('Reasoning levels the provider declares: high, max'),
-    ).toBeVisible();
+    expect(await within(region()).findByText('Reasoning levels: Auto, High, Max')).toBeVisible();
     expect(within(region()).getByRole('status')).toHaveTextContent(
       'Reasoning levels updated from the provider.',
     );
     expect(api.refreshModelConnectionEfforts).toHaveBeenCalledWith(connection.id);
     expect(api.updateModelConnection).not.toHaveBeenCalled();
+  });
+
+  it('shows each agent the levels its composer offers, not every level any API declares', async () => {
+    // Chat Completions declares none, low and high; Messages, which Claude
+    // Code speaks, high and max. No agent is offered both none and max.
+    const mixed: api.ModelStatus = {
+      ...ready('shared-model'),
+      efforts: {
+        chat_completions: { status: 'supported', levels: ['none', 'low', 'high'] },
+        responses: { status: 'supported', levels: ['none', 'low', 'high'] },
+        anthropic_messages: { status: 'supported', levels: ['high', 'max'] },
+      },
+      agent_efforts: {
+        ...offered(['codex', 'kilo', 'opencode'], ['none', 'low', 'high']),
+        ...offered(['claude-code'], ['high', 'max']),
+        ...offered(['pi'], ['low', 'high']),
+      },
+    };
+    const declaresNone: api.ModelStatus = {
+      ...ready('another-model'),
+      agent_efforts: Object.fromEntries(
+        EVERY.map((runtime) => [runtime, { status: 'unsupported' as const, levels: [] }]),
+      ),
+    };
+    vi.mocked(api.listModelConnections).mockResolvedValue(
+      connectionList([{ ...connection, model_status: [mixed, declaresNone] }]),
+    );
+    renderSettings();
+    const card = await screen.findByRole('article', { name: connection.name });
+    const lines = [...card.querySelectorAll('li p')].map((line) => line.textContent);
+    expect(lines).toEqual([
+      'shared-model',
+      `Works with ${AGENT_NAMES}`,
+      'Reasoning levels with Claude Code: Auto, High, Max',
+      'Reasoning levels with Codex, Kilo Code, OpenCode: Auto, None, Low, High',
+      'Reasoning levels with pi: Auto, Low, High',
+      'another-model',
+      `Works with ${AGENT_NAMES}`,
+      'The provider declares no reasoning levels; tasks run at Auto.',
+    ]);
+  });
+
+  it('names on one line every agent offered Auto alone, whatever the reason', async () => {
+    const declaresNone = { status: 'unsupported' as const, levels: [], reason: 'not_declared' };
+    const cannotSend = {
+      status: 'unsupported' as const,
+      levels: [],
+      reason: 'agent_cannot_express',
+    };
+    const notRead = { status: 'unknown' as const, levels: [], reason: 'not_read' };
+    const someLevels: api.ModelStatus = {
+      ...ready('shared-model'),
+      agent_efforts: {
+        ...offered(['claude-code'], ['high', 'max']),
+        codex: declaresNone,
+        kilo: cannotSend,
+        opencode: notRead,
+        pi: cannotSend,
+      },
+    };
+    const noLevels: api.ModelStatus = {
+      ...ready('another-model'),
+      agent_efforts: { ...someLevels.agent_efforts, 'claude-code': declaresNone },
+    };
+    vi.mocked(api.listModelConnections).mockResolvedValue(
+      connectionList([{ ...connection, model_status: [someLevels, noLevels] }]),
+    );
+    renderSettings();
+    const card = await screen.findByRole('article', { name: connection.name });
+    const lines = [...card.querySelectorAll('li p')].map((line) => line.textContent);
+    expect(lines).toEqual([
+      'shared-model',
+      `Works with ${AGENT_NAMES}`,
+      'Reasoning levels with Claude Code: Auto, High, Max',
+      'Reasoning levels with Codex, Kilo Code, OpenCode, pi: Auto only',
+      'another-model',
+      `Works with ${AGENT_NAMES}`,
+      'Reasoning levels: Auto only',
+    ]);
+  });
+
+  it('names the levels in Chinese', async () => {
+    vi.mocked(api.listModelConnections).mockResolvedValue(
+      connectionList([{ ...connection, model_status: [declared] }]),
+    );
+    renderSettings('zh-CN');
+    expect(await screen.findByText('推理强度：自动, 高, 最高')).toBeVisible();
   });
 
   it('says while it refreshes, and when the provider declares the same levels', async () => {
@@ -656,7 +779,8 @@ describe('reasoning levels', () => {
 
   // Every API declared `high, max` at the save. A refresh then read only the
   // OpenAI-style list, which now declares `high`, and kept what the Anthropic
-  // one declared: the union the model line shows does not change.
+  // one declared: Claude Code, which speaks Messages, keeps max; the others
+  // lose it.
   const everyApi = (levels: string[]): api.ModelStatus['efforts'] => ({
     chat_completions: { status: 'supported', levels },
     responses: { status: 'supported', levels },
@@ -665,12 +789,17 @@ describe('reasoning levels', () => {
   const savedHighMax: api.ModelStatus = {
     ...ready('shared-model'),
     efforts: everyApi(['high', 'max']),
+    agent_efforts: offered(EVERY, ['high', 'max']),
   };
   const narrowedKept: api.ModelStatus = {
     ...savedHighMax,
     efforts: {
       ...everyApi(['high']),
       anthropic_messages: { status: 'supported', levels: ['high', 'max'] },
+    },
+    agent_efforts: {
+      ...offered(EVERY, ['high']),
+      ...offered(['claude-code'], ['high', 'max']),
     },
   };
   const refreshNarrowedKept = () => {
@@ -696,7 +825,12 @@ describe('reasoning levels', () => {
       'Reasoning levels updated from the provider. One of its model lists could not be read; what was last read from it was kept.',
     );
     expect(
-      within(region()).getByText('Reasoning levels the provider declares: high, max'),
+      within(region()).getByText('Reasoning levels with Claude Code: Auto, High, Max'),
+    ).toBeVisible();
+    expect(
+      within(region()).getByText(
+        'Reasoning levels with Codex, Kilo Code, OpenCode, pi: Auto, High',
+      ),
     ).toBeVisible();
   });
 
@@ -710,6 +844,12 @@ describe('reasoning levels', () => {
         responses: { status: 'unknown', levels: [], reason: 'not_declared' },
         anthropic_messages: { status: 'unknown', levels: [], reason: 'not_listed' },
       },
+      agent_efforts: Object.fromEntries(
+        EVERY.map((runtime) => [
+          runtime,
+          { status: 'unknown' as const, levels: [], reason: 'not_declared' },
+        ]),
+      ),
     };
     vi.mocked(api.listModelConnections).mockResolvedValue(
       connectionList([{ ...connection, model_status: [silent] }]),
@@ -761,9 +901,7 @@ describe('reasoning levels', () => {
     );
     // Neither "updated" nor "the same": the provider said nothing.
     expect(within(region()).queryByRole('status')).not.toBeInTheDocument();
-    expect(
-      within(region()).getByText('Reasoning levels the provider declares: high, max'),
-    ).toBeVisible();
+    expect(within(region()).getByText('Reasoning levels: Auto, High, Max')).toBeVisible();
     // A model verified earlier was never read: unknown, which is not the same as "none".
     expect(
       within(region()).getByText(

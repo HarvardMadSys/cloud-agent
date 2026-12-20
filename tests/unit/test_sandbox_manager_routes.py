@@ -111,6 +111,15 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         "SharedLeaseRequest",
         (),
     ),
+    # Added for the owner's Stop, which the control plane hands over itself.
+    (
+        "POST",
+        "/shared-sandboxes/{thread_id}/stop-turn",
+        "stop_shared_turn",
+        _ANY,
+        "SharedStopTurnRequest",
+        (),
+    ),
     (
         "POST",
         "/shared-sandboxes/{thread_id}/input",

@@ -17,8 +17,11 @@ import {
   keepsSignIn,
   leadingProvidedSource,
   modelSetupRequired,
+  agentMode,
+  composerAgents,
   modelsModeName,
   modeRuntimes,
+  runtimeSubscription,
   providedSources,
   sourceMode,
   subscriptionSources,
@@ -281,6 +284,29 @@ describe('the new-task composer’s own-subscription mode', () => {
     };
     expect(composerMode(onPlan, null)).toBe('subscription');
     expect(composerMode(onPlan, 'models')).toBe('models');
+  });
+
+  it('lists every agent either mode runs in one menu, and puts each where it runs', () => {
+    expect(composerAgents(both)).toEqual(['claude-code', 'codex', 'grok']);
+    expect(composerAgents(config({ runtimes: ['codex'] }))).toEqual(['codex']);
+    expect(composerAgents(null)).toEqual([]);
+    // An agent both run stays in the mode it is in.
+    expect(agentMode(both, 'models', 'claude-code')).toBe('models');
+    expect(agentMode(both, 'subscription', 'claude-code')).toBe('subscription');
+    // One only a plan runs is on the plan, and one no plan runs is not.
+    expect(agentMode(both, 'models', 'grok')).toBe('subscription');
+    expect(agentMode(both, 'subscription', 'codex')).toBe('models');
+    // Before /config answers, nothing moves.
+    expect(agentMode(null, 'models', 'grok')).toBe('models');
+  });
+
+  it('finds the plan that runs an agent, while the deployment offers one', () => {
+    expect(runtimeSubscription(both, 'grok')?.name).toBe('Grok');
+    expect(runtimeSubscription(both, 'claude-code')?.name).toBe('Claude');
+    expect(runtimeSubscription(both, 'codex')).toBeUndefined();
+    expect(runtimeSubscription({ ...both, model_connections_enabled: false }, 'grok')).toBe(
+      undefined,
+    );
   });
 
   it('is never the subscription one once no agent runs on a plan', () => {

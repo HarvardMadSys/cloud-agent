@@ -1,9 +1,39 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { useFirstRun } from '@/components/features/agents/firstRun';
+import { useFirstRun, useFirstRunSteps } from '@/components/features/agents/firstRun';
+import {
+  GettingStartedStepList,
+  type ShownStep,
+} from '@/components/features/agents/GettingStartedSteps';
 import { useT } from '@/components/providers';
 import { CheckIcon, HelpIcon } from './icons';
+
+/** Every step, before `/config` has said which apply and which are done. */
+const UNKNOWN: ShownStep[] = [
+  { id: 'model' },
+  { id: 'connect' },
+  { id: 'repository' },
+  { id: 'task' },
+];
+
+/**
+ * The steps to a first task, each ticked once it is behind the owner, for
+ * anyone who opens this page: the same answer the sidebar row and the new-task
+ * checklist read. Until it is in, or if it never comes, every step is listed
+ * unticked, each still a way to take it.
+ */
+export function GettingStartedProgress() {
+  const t = useT();
+  const steps = useFirstRunSteps();
+  return (
+    <GettingStartedStepList
+      steps={steps ?? UNKNOWN}
+      label={t('gettingStarted.title')}
+      className="mt-6 max-w-md space-y-0.5"
+    />
+  );
+}
 
 /** Restore the sidebar guide for a newcomer who skipped it. */
 export function GettingStartedSettings() {

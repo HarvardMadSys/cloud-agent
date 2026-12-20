@@ -15,7 +15,7 @@ import {
 import { agentConfig, providedSource } from '@/test/connectionConfig';
 
 import { MODEL_CONNECTIONS_CHANGED } from './composer/modelConnectionEvents';
-import { FirstRunProvider, firstRunSteps, useFirstRun } from './firstRun';
+import { FirstRunProvider, firstRunSteps, useFirstRun, useFirstRunSteps } from './firstRun';
 
 const nav = vi.hoisted(() => ({ pathname: '/' }));
 
@@ -284,6 +284,102 @@ describe('FirstRunProvider', () => {
     expect(getAgentConfig).toHaveBeenCalledTimes(2);
   });
 
+  // The Getting started settings page reads every step, ticked, whoever opens
+  // it. It showed none ticked, so a connected model read as one still to add.
+  describe('for a page that shows every step', () => {
+    function Steps() {
+      const steps = useFirstRunSteps();
+      return <p data-testid="steps">{JSON.stringify(steps)}</p>;
+    }
+
+    it('ticks a connected model, GitHub and the first task for an owner with a task', async () => {
+      vi.mocked(listAgentConversations).mockResolvedValue(page([conversation('thread_1')]));
+      vi.mocked(getAgentConfig).mockResolvedValue(
+        config({
+          model_connections_enabled: true,
+          model_connection_required: false,
+          github_connected: true,
+          repos: ['owner/repository'],
+        }),
+      );
+
+      render(
+        <FirstRunProvider userId="alice">
+          <Steps />
+        </FirstRunProvider>,
+      );
+
+      await waitFor(() =>
+        expect(JSON.parse(screen.getByTestId('steps').textContent ?? 'null')).toEqual([
+          { id: 'model', done: true },
+          { id: 'connect', done: true },
+          { id: 'repository', done: true },
+          { id: 'task', done: true },
+        ]),
+      );
+    });
+
+    it('reads them for a newcomer who skipped the row, and ticks the model once one is saved', async () => {
+      localStorage.setItem('agents.gettingStarted.skipped.alice', '1');
+      vi.mocked(listAgentConversations).mockResolvedValue(page([]));
+      vi.mocked(getAgentConfig).mockResolvedValue(
+        config({ model_connections_enabled: true, model_connection_required: true }),
+      );
+      render(
+        <FirstRunProvider userId="alice">
+          <Steps />
+          <Reader name="row" />
+        </FirstRunProvider>,
+      );
+      await waitFor(() =>
+        expect(screen.getByTestId('steps')).toHaveTextContent(
+          '[{"id":"model","done":false},{"id":"connect","done":false},{"id":"repository","done":false},{"id":"task","done":false}]',
+        ),
+      );
+      // Skipped: the row still shows nothing.
+      expect(screen.getByTestId('row')).toHaveTextContent('"step":null');
+
+      vi.mocked(getAgentConfig).mockResolvedValue(
+        config({ model_connections_enabled: true, model_connection_required: false }),
+      );
+      window.dispatchEvent(new Event(MODEL_CONNECTIONS_CHANGED));
+
+      await waitFor(() =>
+        expect(screen.getByTestId('steps')).toHaveTextContent('[{"id":"model","done":true}'),
+      );
+    });
+
+    it('lists only the first task where there is nothing to set up', async () => {
+      vi.mocked(listAgentConversations).mockResolvedValue(page([conversation('thread_1')]));
+      vi.mocked(getAgentConfig).mockResolvedValue(config({ github_install_url: null }));
+
+      render(
+        <FirstRunProvider userId="alice">
+          <Steps />
+        </FirstRunProvider>,
+      );
+
+      await waitFor(() =>
+        expect(screen.getByTestId('steps')).toHaveTextContent('[{"id":"task","done":true}]'),
+      );
+    });
+
+    it('stops asking once no page shows them', async () => {
+      vi.mocked(listAgentConversations).mockResolvedValue(page([conversation('thread_1')]));
+      const view = render(
+        <FirstRunProvider userId="alice">
+          <Steps />
+        </FirstRunProvider>,
+      );
+      await waitFor(() => expect(getAgentConfig).toHaveBeenCalledTimes(1));
+
+      view.rerender(<FirstRunProvider userId="alice">{null}</FirstRunProvider>);
+      window.dispatchEvent(new Event(MODEL_CONNECTIONS_CHANGED));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(getAgentConfig).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('tells nothing to anyone while the first answer is out', async () => {
     vi.mocked(listAgentConversations).mockReturnValue(new Promise(() => {}));
 
@@ -366,6 +462,26 @@ describe('firstRunSteps', () => {
         provided_sources: [providedSource([])],
       }),
     ).toEqual(['model', 'connect', 'repository', 'task']);
+  });
+
+  it('counts the owner’s own plan as the model once their newest task ran on it', () => {
+    const model = { model_connections_enabled: true, model_connection_required: true };
+    expect(ids({ ...model, default_model_connection_id: 'sub_claude-code' })[0]).toBe(
+      'model (done)',
+    );
+    // A connection's id says nothing of the kind: the server's answer stands.
+    expect(ids({ ...model, default_model_connection_id: 'mconn_test' })[0]).toBe('model');
+  });
+
+  it('ticks the first task once the owner has a conversation', () => {
+    expect(ids({ github_connected: true, repos: ['owner/repository'] })).toEqual([
+      'connect (done)',
+      'repository (done)',
+      'task',
+    ]);
+    expect(
+      firstRunSteps(config({ github_connected: true, repos: ['owner/repository'] }), true).at(-1),
+    ).toEqual({ id: 'task', done: true });
   });
 
   it('marks each step behind the owner as done', () => {

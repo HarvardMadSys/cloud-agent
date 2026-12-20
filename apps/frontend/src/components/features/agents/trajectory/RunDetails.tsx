@@ -38,7 +38,7 @@ import {
   recordedCount,
 } from './StepDetailParts';
 import { recordedResultUrl } from '../conversation/recordedTurnOutputs';
-import { formatDuration } from '../conversation/TurnFooter';
+import { formatDuration } from '@/lib/metricFormat';
 import { usageSourceKey } from '../composer/providedModels';
 import type { AgentJob } from '../types';
 import { isOlderUsage, onAgentRecordsChanged } from '../agentPush';

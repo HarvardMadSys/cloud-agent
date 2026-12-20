@@ -19,7 +19,7 @@ import { EventList, EventRow, type InspectTranscriptEvent } from './ChatMessages
 import type { DelegationReply } from './toolActivity';
 import { DelegationReplyDetails, Status, activityTitle } from './ToolActivityDetails';
 import type { TranscriptPresentation } from './transcriptPresentation';
-import { formatDuration } from './TurnFooter';
+import { formatDuration } from '@/lib/metricFormat';
 
 /** The element the pane is, which its toggle and resizer control. */
 export const SUBAGENT_PANE_ID = 'job-subagent-pane';

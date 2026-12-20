@@ -223,7 +223,7 @@ export function ComposerPlusMenu({
   const filePicker = useRef<HTMLInputElement>(null);
   const wasSubmenu = useRef<'mcp' | 'ssh' | null>(null);
   const openAtEnd = useRef(false);
-  const menuStyle = useComposerMenuLayout(open, menu);
+  const menuStyle = useComposerMenuLayout(open, menu, { takesFocus: true });
 
   useEffect(() => {
     if (!open) {

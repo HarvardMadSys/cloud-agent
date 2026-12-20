@@ -7,7 +7,7 @@ import { EventList, EventRow, UserMessage, type InspectTranscriptEvent } from '.
 import { ToolIcon } from './activityIcons';
 import { DelegationReplyDetails, Status, activityTitle } from './ToolActivityDetails';
 import type { TranscriptPresentation } from './transcriptPresentation';
-import { formatDuration } from './TurnFooter';
+import { formatDuration } from '@/lib/metricFormat';
 import type { AgentEvent } from '../types';
 
 /** Slack for sub-pixel layout rounding when asking whether the end is reached. */

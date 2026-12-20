@@ -12,6 +12,8 @@ import {
   record,
   replyPreviewPiece,
 } from '../trajectory/trajectoryProtocol';
+import { CompletedAnswers } from '../trajectory/streamedAnswer';
+import { BACKGROUND_TASK_ENDED, backgroundTaskId } from './backgroundCommands';
 import { asText, EMPTY_TOOL_OUTPUT, lifecyclePhaseLabel, linesOf, toDisplayEvent } from './events';
 
 /**
@@ -168,6 +170,12 @@ export class TranscriptFold {
   // An answer's first piece has no row yet, and searching back for one read
   // every row before it, once per answer and again for each streamed event.
   private readonly streamingPreviewRows = new Map<string, number>();
+  // The answers whose complete message is folded, by attempt and preview.
+  private readonly completedAnswers = new CompletedAnswers<true>();
+  // How each background task whose end is recorded ended, by attempt and task
+  // id, for a call whose result is folded after that end. A task id names a
+  // task of its own attempt's process only.
+  private readonly endedTasks = new Map<string, string>();
 
   constructor(job?: AgentJobApi) {
     this.job = job;
@@ -246,6 +254,7 @@ export class TranscriptFold {
   }
 
   private fold(storedEvent: AgentJobEventApi, event: AgentJobEventApi): void {
+    if (this.foldTaskEnd(event)) return;
     const mapped = toDisplayEvent(event);
     if (!mapped) return;
     const row = { ...mapped, attemptNo: this.attemptNos.get(event.attempt_id) } as AgentEvent;
@@ -301,29 +310,72 @@ export class TranscriptFold {
       (row.parentToolUseId && row.parentToolUseId !== target.parentToolUseId)
     )
       return false;
-    this.replace(targetIndex, {
-      ...target,
-      output: row.text ? linesOf(storedEvent, row.text) : [EMPTY_TOOL_OUTPUT],
-      outputIsError: row.isError,
-      ...(row.truncated ? { outputTruncated: true } : {}),
-      ...(row.structuredOutput !== undefined ? { structuredOutput: row.structuredOutput } : {}),
-      resultState: row.cancelled ? 'cancelled' : row.isError ? 'failed' : 'received',
-      // Folding is where the pair still exists. Downstream only sees the
-      // surviving tool_use row, so a consumer that wanted to time the
-      // call — the turn footer does — would find nothing left to pair
-      // with and render every call as unfinished. The window is resolved
-      // here, while both ends are in hand.
-      ...durationBetween(target.at, row.at),
-    });
+    this.replace(
+      targetIndex,
+      this.withTaskEnd({
+        ...target,
+        output: row.text ? linesOf(storedEvent, row.text) : [EMPTY_TOOL_OUTPUT],
+        outputIsError: row.isError,
+        ...(row.truncated ? { outputTruncated: true } : {}),
+        ...(row.structuredOutput !== undefined ? { structuredOutput: row.structuredOutput } : {}),
+        resultState: row.cancelled ? 'cancelled' : row.isError ? 'failed' : 'received',
+        // Folding is where the pair still exists. Downstream only sees the
+        // surviving tool_use row, so a consumer that wanted to time the
+        // call — the turn footer does — would find nothing left to pair
+        // with and render every call as unfinished. The window is resolved
+        // here, while both ends are in hand.
+        ...durationBetween(target.at, row.at),
+      }),
+    );
     return true;
   }
 
-  /** Pieces of an answer grow one row, and the complete message takes that row's place. */
+  /**
+   * A background task's recorded end has no row of its own: it marks the
+   * call that started the task. That call's result is usually folded first;
+   * if the end came first, `withTaskEnd` marks the call as its result folds.
+   */
+  private foldTaskEnd(event: AgentJobEventApi): boolean {
+    const payload = event.payload ?? {};
+    if (event.event_type !== 'lifecycle' || payload.phase !== BACKGROUND_TASK_ENDED) return false;
+    const taskId = asText(payload, 'task_id');
+    const status = asText(payload, 'status');
+    if (!taskId || !status) return true;
+    const attemptNo = this.attemptNos.get(event.attempt_id);
+    this.endedTasks.set(`${attemptNo}:${taskId}`, status);
+    const index = this.rows.findLastIndex(
+      (candidate) => candidate.attemptNo === attemptNo && backgroundTaskId(candidate) === taskId,
+    );
+    const row = this.rows[index];
+    if (row?.kind === 'tool_use') this.replace(index, { ...row, backgroundEnd: status });
+    return true;
+  }
+
+  /** The call, marked with how its background task ended when that end is already recorded. */
+  private withTaskEnd(row: ToolUseRow): ToolUseRow {
+    const taskId = backgroundTaskId(row);
+    const status =
+      taskId === undefined ? undefined : this.endedTasks.get(`${row.attemptNo}:${taskId}`);
+    return status ? { ...row, backgroundEnd: status } : row;
+  }
+
+  /**
+   * Pieces of an answer grow one row, and the complete message takes that
+   * row's place. True when the row needs no place of its own.
+   *
+   * Pieces merge by preview id. A piece of an answer whose complete message is
+   * already folded adds nothing to it (see `CompletedAnswers`). A blank piece
+   * starts no row either, which would show an empty answer.
+   */
   private foldAnswer(row: Extract<AgentEvent, { kind: 'message' }>, event: AgentJobEventApi) {
     const previewKey = `${row.attemptNo}:${row.previewId}`;
+    if (!row.streaming) this.completedAnswers.complete(previewKey, true);
+    else if (this.completedAnswers.answerOf(previewKey)) return true;
     const previewIndex = this.streamingPreviewRows.get(previewKey);
     const preview = previewIndex === undefined ? undefined : this.rows[previewIndex];
-    if (previewIndex === undefined || preview?.kind !== 'message') return false;
+    if (previewIndex === undefined || preview?.kind !== 'message') {
+      return row.streaming === true && !row.text.trim();
+    }
     // The first piece's id stays the row's identity, live and on reload,
     // so completing the answer never moves the reading anchor.
     this.replace(
@@ -393,6 +445,21 @@ export class TranscriptFold {
     // the CLI's "init" both mean "setting up environment", so they rendered as
     // two identical ticked-off steps.
     const previous = this.rows[this.rows.length - 1];
+    // Retries of one request are one status that changes: the latest notice
+    // takes the row's place and the first notice's id stays the row's
+    // identity, live and on reload, so the reading anchor never moves.
+    if (
+      row.kind === 'model_retry' &&
+      previous?.kind === 'model_retry' &&
+      previous.attemptNo === row.attemptNo
+    ) {
+      this.replace(this.rows.length - 1, {
+        ...row,
+        notices: (previous.notices ?? 1) + 1,
+        sourceEventId: previous.sourceEventId,
+      });
+      return;
+    }
     if (
       row.kind === 'lifecycle' &&
       previous?.kind === 'lifecycle' &&

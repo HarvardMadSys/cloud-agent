@@ -18942,6 +18942,13 @@
       "ModelStatusView": {
         "description": "One listed model as its owner sees it.\n\n``status`` is ``ready``, ``failed``, ``unsupported`` or (a backstop that a\nsaved model never shows) ``unverified``; ``runtimes`` are the agents a task\nmay run it with now, exactly what the execution gates accept. ``paths``\nand ``protocols`` are read-only diagnostics.",
         "properties": {
+          "agent_efforts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ModelEffortOffer"
+            },
+            "title": "Agent Efforts",
+            "type": "object"
+          },
           "category": {
             "anyOf": [
               {
@@ -40830,7 +40837,7 @@
     },
     "/v1/agent/jobs/{job_id}/cancel": {
       "post": {
-        "description": "Request cancellation of one of the caller's agent jobs.\n\nQueued jobs cancel immediately; a running job is flagged and the worker\nperforms the fenced terminal transition once its next event upload or\nheartbeat tells it. Messages the owner has waiting are paused by the same\ncommit — Stop does not start the next one — and stay until the owner\ncontinues. Stop answers whether or not the GitHub App can be loaded right\nnow (issue #47), and whether or not the workspace's host can be reached.",
+        "description": "Request cancellation of one of the caller's agent jobs.\n\nQueued jobs cancel immediately; a running job is flagged and the worker\nperforms the fenced terminal transition once its next event upload or\nheartbeat tells it. The host running the turn is also asked to interrupt\nit now, so a turn waiting on its model provider stops without waiting for\nthe worker to hear. Messages the owner has waiting are paused by the same\ncommit — Stop does not start the next one — and stay until the owner\ncontinues. Stop answers whether or not the GitHub App can be loaded right\nnow (issue #47), and whether or not the workspace's host can be reached.",
         "operationId": "cancel_agent_job_v1_agent_jobs__job_id__cancel_post",
         "parameters": [
           {

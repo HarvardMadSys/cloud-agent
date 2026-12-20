@@ -5,7 +5,7 @@ import { useApplePlatform } from '@/components/features/settings/keyboardShortcu
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { chordLabel } from '@/lib/keyboardShortcuts';
 import { filesFromDataTransfer } from '@/lib/dataTransferFiles';
-import { Suspense, useId, useState, type FormEvent, type RefObject } from 'react';
+import { Suspense, useId, useState, type FormEvent, type MutableRefObject } from 'react';
 import { ComposerCommandMenu } from '../composer/ComposerCommandMenu';
 import { ComposerDialogLoading } from '../composer/ComposerDialogLoading';
 import { ComposerPlusMenu } from '../composer/ComposerPlusMenu';
@@ -20,6 +20,7 @@ import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import { droppedFiles } from '../attachments/droppedFiles';
 import type { useAttachments } from '../attachments/useAttachments';
 import { isSteerChord } from '../composer/composerKeys';
+import { escapeStopsRunMark } from './escapeStopsRun';
 import { hasLostContext, workspaceStarted } from '../conversationJob';
 import { modelOverride } from '../composer/modelSource';
 import { ModelConnectionNotice } from '../composer/ModelConnectionNotice';
@@ -31,7 +32,11 @@ import type { useThreadComposerMcp } from '../mcp/useThreadComposerMcp';
 import { useMcpPermissionsDialog } from '../mcp/McpPermissionsDialog';
 import type { ComposerSsh } from '../ssh/useComposerSsh';
 import type { AgentJob } from '../types';
-import { useComposerDraftValue, type ComposerDraftStore } from '../composer/useComposerDraft';
+import {
+  useComposerDraftValue,
+  useDraftTextBox,
+  type ComposerDraftStore,
+} from '../composer/useComposerDraft';
 import type { usePendingMessages } from '../composer/usePendingMessages';
 import { ComposerOptionsButton, ComposerOptionsPanel, useComposerOptions } from './ComposerOptions';
 import { ComposerTodos, type ComposerTodosProps } from './ComposerTodos';
@@ -82,7 +87,10 @@ export function runtimeNote(
  * Composer controls and dialogs; request handling remains with the page.
  *
  * The draft's text is read here and nowhere above, so typing draws the
- * composer again and leaves the conversation and the workspace alone.
+ * composer again and leaves the conversation and the workspace alone. The box
+ * itself holds what is typed (`useDraftTextBox`), so no render, whether a
+ * streamed frame's or a keystroke's that React refused, can write older text
+ * into it.
  */
 export function JobComposer({
   job,
@@ -102,7 +110,7 @@ export function JobComposer({
   selectedSkills,
   setChosenSkills,
   mcpBlockedReason,
-  submitting,
+  submitting: submission,
   readingFiles,
   setReadingFiles,
   actionError,
@@ -112,7 +120,7 @@ export function JobComposer({
   insertGoalCommand,
   onReload,
   todo,
-  hidden = false,
+  view,
 }: {
   job: AgentJob;
   settings: ReturnType<typeof useJobComposerSettings>;
@@ -125,14 +133,15 @@ export function JobComposer({
   /** `/goal <objective>` on this conversation; a refusal is thrown, not drawn. */
   applyGoalObjective: (objective: string) => Promise<void>;
   composerRef: (element: HTMLElement | null) => void;
-  followUpBox: RefObject<HTMLTextAreaElement>;
+  followUpBox: MutableRefObject<HTMLTextAreaElement | null>;
   questionTurn: { id: string; attemptId?: number | null; active: boolean };
   goalHint: string | null;
   setGoalHint: (hint: string | null) => void;
   selectedSkills: SelectedSkillApi[];
   setChosenSkills: (skills: SelectedSkillApi[]) => void;
   mcpBlockedReason?: string;
-  submitting: boolean;
+  /** What is being sent: the draft, or Watch PR's own message, which leaves the draft in place. */
+  submitting: 'draft' | 'watchPr' | null;
   readingFiles: boolean;
   setReadingFiles: (reading: boolean) => void;
   actionError: string | null;
@@ -147,8 +156,12 @@ export function JobComposer({
   onReload?: () => void;
   /** The To-dos strip: the shown turn's recorded task list, summarized above the composer. */
   todo?: ComposerTodosProps;
-  /** Kept mounted, with its draft, while another view replaces the Chat. */
-  hidden?: boolean;
+  /**
+   * What the page shows above it. A subagent's conversation hides it, kept
+   * mounted with its draft. Chat's transcript ends by saying what the agent is
+   * doing; the other views say it above the box.
+   */
+  view: 'chat' | 'trajectory' | 'context' | 'subagent';
 }) {
   const t = useT();
   const apple = useApplePlatform();
@@ -156,6 +169,7 @@ export function JobComposer({
   const isArchived = Boolean(job.archivedAt);
   const isActive = job.state === 'running' || job.state === 'queued';
   const contextLost = hasLostContext(job);
+  const submitting = submission !== null;
   const {
     config,
     inherited,
@@ -175,10 +189,12 @@ export function JobComposer({
   const otherModel =
     Boolean(modelOverride(inherited, choice).model) ||
     'reasoning_effort' in effortOverride(inherited.reasoningEffort, effort);
-  // A rewrite in flight, or its questions waiting: sending would send the draft it replaces.
+  // A rewrite in flight, or its questions or result waiting, keeps the prompt
+  // options open. Send still sends the draft as it is.
   const [rewriting, setRewriting] = useState(false);
-  const canSteer = queue.canSendNow && !otherModel && !rewriting;
+  const canSteer = queue.canSendNow && !otherModel;
   const followUp = useComposerDraftValue(draft);
+  const followUpBoxRef = useDraftTextBox(draft, followUpBox);
   const { setValue: setFollowUp } = draft;
   const openContext = useOpenThreadContext();
   const goalCommand = useGoalCommand({
@@ -204,10 +220,10 @@ export function JobComposer({
           tint, gradient or blur, so it reads as page rather than a band. */}
       <div
         ref={composerRef}
-        hidden={hidden}
+        hidden={view === 'subagent'}
         className="sticky bottom-0 z-10 -mx-1 mt-3 bg-surface px-1 pb-2 pt-2"
       >
-        <LiveAgentStatus job={job} />
+        <LiveAgentStatus job={job} hidden={view === 'chat'} />
         {/* `/goal` on its own is not an objective. It is consumed
                     rather than sent to the model, and this is where the owner
                     is told what is missing — beside the box the token is still
@@ -292,13 +308,7 @@ export function JobComposer({
             </div>
           ) : (
             <form
-              onSubmit={(event) => {
-                if (rewriting) {
-                  event.preventDefault();
-                  return;
-                }
-                void submitFollowUp(event, goalCommand.submit);
-              }}
+              onSubmit={(event) => void submitFollowUp(event, goalCommand.submit)}
               onDragOver={(event) => {
                 if (contextLost || submitting || !event.dataTransfer.types.includes('Files'))
                   return;
@@ -338,9 +348,10 @@ export function JobComposer({
                 disabled={contextLost || submitting}
               />
               <ComposerTextarea
-                textareaRef={followUpBox}
+                textareaRef={followUpBoxRef}
+                // While empty, Escape here stops the running turn (escapeStopsRun.ts).
+                {...escapeStopsRunMark(attachments.entries.length)}
                 rows={2}
-                value={followUp}
                 onPaste={(event) => {
                   if (contextLost || submitting) return;
                   attachments.onPaste(event);
@@ -382,8 +393,10 @@ export function JobComposer({
                   {...settings.rewrite}
                   value={followUp}
                   disabled={contextLost || submitting}
+                  sending={submission === 'draft'}
                   onApply={setFollowUp}
                   onActiveChange={setRewriting}
+                  focusDraft={() => followUpBox.current?.focus()}
                 />
                 {/* Standing help for the next message; the box is described by it. */}
                 <p id={`${noteId}-note`} className="px-3 pt-1 text-[11px] leading-4 text-muted">
@@ -444,7 +457,6 @@ export function JobComposer({
                       contextLost ||
                       inheritedUnavailable ||
                       !followUp.trim() ||
-                      rewriting ||
                       submitting ||
                       attachments.uploading ||
                       readingFiles ||
@@ -501,7 +513,7 @@ export function JobComposer({
             />
           </Suspense>
         ) : null}
-        <ThreadStatsBar job={job} />
+        <ThreadStatsBar />
         {/* A goal write's refusal is drawn inside the editor that made
                     it, beside the words it refused; this line is the composer's
                     own failures, including a command's. */}

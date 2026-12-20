@@ -31,7 +31,7 @@ import {
   ErrorNotice,
   INPUT,
   dateTime,
-} from '../../runs/shared';
+} from '../../shared';
 
 const STATES: { key: AdminTeamStateFilter; label: string }[] = [
   { key: 'active', label: 'Active' },

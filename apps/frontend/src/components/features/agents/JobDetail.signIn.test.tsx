@@ -179,7 +179,7 @@ describe('the sign-in on a turn that failed for want of it', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT' }));
 
-    const workspace = screen.getByRole('region', { name: 'Job workspace' });
+    const workspace = screen.getByRole('region', { name: 'Task workspace' });
     const views = within(workspace).getByRole('tablist', { name: 'Workspace views' });
     expect(within(views).getByRole('tab', { name: 'Terminal' })).toHaveAttribute(
       'aria-selected',

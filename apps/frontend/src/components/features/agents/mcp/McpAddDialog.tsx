@@ -349,7 +349,7 @@ function connectionRequest(
 
 function signInHint(selected: McpTemplateApi, authKind: McpAuthKind): string {
   if (selected.location === 'sandbox') {
-    return 'Runs inside each chat’s sandbox, next to the agent, where it can open the task’s own localhost app. Nothing to sign in to.';
+    return 'Runs inside each task’s sandbox, next to the agent, where it can open the task’s own localhost app. Nothing to sign in to.';
   }
   if (authKind === 'none') return `${selected.label} needs no sign-in.`;
   if (selected.name === 'github') {

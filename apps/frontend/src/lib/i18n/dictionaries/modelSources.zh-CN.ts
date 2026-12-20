@@ -24,9 +24,9 @@ export const modelSourcesZhCN: Record<keyof typeof modelSourcesEn, string> = {
   'modelSource.unavailable': '{label}（不可用）',
   'modelSource.unavailableHint':
     '{label} 无法与 {runtime} 一起运行，或其连接已不再提供该模型。请选择模型后继续。',
-  'modelSource.inheritedUnavailable': '此会话使用的 {label} 当前不可用，请为本轮选择模型。',
+  'modelSource.inheritedUnavailable': '此任务使用的 {label} 当前不可用，请为本次运行选择模型。',
   'modelSource.usageProvided': '使用本部署提供的模型运行，用的是本部署自己的 key。',
-  'modelSource.steerQueued': '已选择其他模型，此消息将作为下一轮运行，不会加入正在运行的这一轮。',
+  'modelSource.steerQueued': '已选择其他模型，此消息将开始下一次运行，不会加入正在进行的这次运行。',
   'modelSource.sendNowMismatch':
-    '此消息使用的模型或来源与正在运行的这一轮不同，将作为单独的下一轮运行。',
+    '此消息使用的模型或来源与正在进行的运行不同，将单独开始下一次运行。',
 };

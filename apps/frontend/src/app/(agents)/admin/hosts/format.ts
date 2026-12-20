@@ -202,3 +202,8 @@ export function placementLabel(
   }
   return physicalName && physicalName !== host ? `${physicalName} / ${host}` : host;
 }
+
+/** A count with its noun in the right number: "1 sandbox", "2 sandboxes". */
+export function countOf(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}

@@ -183,3 +183,44 @@ async def test_worker_batch_keeps_the_models_a_subscription_cli_listed(
 
     assert response.status_code == 201
     assert store.recorded_listed_models == [(job_id, "codex", ("gpt-6.2-sol", "gpt-6-luna"))]
+
+
+async def test_worker_batch_names_the_conversation_after_its_agents_name_for_it(
+    client: AsyncClient, store: FakeStorage
+):
+    """Each name is tidied as a title first, and one with no word left is not offered.
+
+    Whether it is kept, which only a turn's live attempt can do and only over
+    the prompt's title or an earlier agent name, is the store's fence (DB tier).
+    """
+    job_id, auth = await _worker_auth(client)
+    named = {"phase": "session_title", "title": '"Rattle language examples."'}
+
+    response = await client.post(
+        f"/v1/agent/worker/jobs/{job_id}/events:batch",
+        json={
+            "events": [
+                {"event_type": "lifecycle", "payload": named, "event_seq": 1},
+                {
+                    "event_type": "lifecycle",
+                    "payload": {**named, "title": "\u200b ... \n"},
+                    "event_seq": 2,
+                },
+                {"event_type": "lifecycle", "payload": {**named, "title": 7}, "event_seq": 3},
+                {"event_type": "message", "payload": named, "event_seq": 4},
+                {
+                    "event_type": "lifecycle",
+                    "payload": {**named, "title": "word " * 40},
+                    "event_seq": 5,
+                },
+            ]
+        },
+        headers=auth,
+    )
+
+    assert response.status_code == 201
+    assert store.adopted_agent_titles == [
+        (job_id, "Rattle language examples"),
+        (job_id, ("word " * 15).strip() + "…"),
+    ]
+    assert len(store.events) == 5

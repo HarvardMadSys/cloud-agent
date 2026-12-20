@@ -1,6 +1,7 @@
 import { config } from '@/config/env';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError, worded } from '@/lib/utils/errors';
+import type { ModelEffortOfferApi } from './agents/config';
 import { fetchWithAuth, jsonOrThrow } from './client';
 
 export type ModelProtocol = 'chat_completions' | 'responses' | 'anthropic_messages';
@@ -57,6 +58,11 @@ export interface ModelStatus {
   efforts: Partial<Record<ModelProtocol, EffortFact>>;
   /** When the listings were last asked; a level a refresh kept from an earlier read is older. */
   efforts_checked_at: string | null;
+  /**
+   * Per agent in `runtimes`, the levels a turn may run at besides Auto: what
+   * the composer offers it (`model_efforts` in `/config`). Optional in the API.
+   */
+  agent_efforts?: Record<string, ModelEffortOfferApi>;
 }
 
 export interface ModelConnection {

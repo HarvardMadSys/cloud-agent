@@ -64,6 +64,12 @@ export async function readConversationSelection(reads: AgentReadScope, jobId: st
   return { job, thread, latest: latestJob([job, ...(thread?.jobs ?? [])]) ?? job };
 }
 
+/** Whether a caller that hands off leaves `jobId`: the read names another current turn. */
+function handedOff(snapshot: AgentThreadApi | null, jobId: string, handOff?: boolean): boolean {
+  const current = snapshot?.current_job_id;
+  return Boolean(handOff && current) && current !== jobId;
+}
+
 /** Scoped to one mounted owner's hook; no transcript survives an account change. */
 export function createThreadHistoryReader(reads: AgentReadScope) {
   let held: AgentThreadApi | null = null;
@@ -86,7 +92,13 @@ export function createThreadHistoryReader(reads: AgentReadScope) {
   }
 
   return {
-    async read(jobId: string) {
+    /**
+     * `handOff`: the caller shows the conversation's current turn instead of
+     * `jobId` when that is another turn. Such a read is not held, so the
+     * current turn's read starts from its own page and is not joined to this
+     * one across the turns between them.
+     */
+    async read(jobId: string, handOff?: boolean) {
       const request = ++version;
       const previous = held;
       let snapshot: AgentThreadApi | null;
@@ -110,7 +122,7 @@ export function createThreadHistoryReader(reads: AgentReadScope) {
         }
       }
       snapshot = await withCurrent(reads, snapshot);
-      if (request === version) {
+      if (request === version && !handedOff(snapshot, jobId, handOff)) {
         held = snapshot;
         selectedJob = jobId;
         selectedTurn = snapshot?.jobs.find((job) => job.id === jobId)?.turn_no ?? 0;

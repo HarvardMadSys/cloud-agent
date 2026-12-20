@@ -118,9 +118,9 @@ export const accountAdminEn = {
   'adminAccounts.erase.confirm': 'Type the account id to confirm',
   'adminAccounts.erase.button': 'Erase account',
   'adminAccounts.erase.archives':
-    '{count} sandbox archive(s) remain in object storage under its retention policy.',
-  'adminAccounts.erase.teams': '{count} team(s) it owned alone were deleted.',
-  'adminAccounts.erase.environments': '{count} team environment(s) it made stay with their teams.',
+    '{count} sandbox archives remain in object storage under its retention policy.',
+  'adminAccounts.erase.teams': '{count} teams it owned alone were deleted.',
+  'adminAccounts.erase.environments': '{count} team environments it made stay with their teams.',
   'adminAccounts.erase.archiveList': 'Retained archives',
 
   'adminAccounts.teams.title': 'Teams it owns',

@@ -12,6 +12,7 @@ import type {
 import { isComposerSubmit } from './composerKeys';
 import { ConnectSourceControl } from './ConnectSourceControl';
 import { NEW_TASK_PROMPT_ID, useFirstRun } from '../firstRun';
+import { GettingStartedChecklist } from './GettingStartedChecklist';
 import { githubAccessUrl, leaveFor } from '../githubAccess';
 import {
   forgetComposerDraft,
@@ -47,7 +48,10 @@ import { useSkillLibrary } from '../skills/useSkillLibrary';
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { validPluginForRuntime } from '@/lib/pluginConfiguration';
 import { readNewTaskDraft } from './newTaskDraft';
-import { ComposerModeNotices, SubscriptionModeOffer } from './SubscriptionMode';
+import { canRunInRepository, selectableRepos } from './repositoryChoice';
+import { ComposerModeNotices, PlanBadge, PlanHint } from './SubscriptionMode';
+import { KeptModelsNotice } from './KeptModelsNotice';
+import { useFocusOnArrival } from './useFocusOnArrival';
 import { useComposerMode } from './useComposerMode';
 import { useComposerModel } from './useComposerModel';
 import { useEnvironmentStatus } from './useEnvironmentStatus';
@@ -56,10 +60,7 @@ import { UserAvatar } from './UserAvatar';
 import { UserHomeInsights } from './UserHomeInsights';
 import { useUserHomeProfile } from './useUserHomeProfile';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
-import {
-  TemporaryWorkspaceConfirm,
-  useTemporaryWorkspaceAcknowledgement,
-} from '../workspace/TemporaryWorkspace';
+import { TemporaryWorkspaceNotice } from '../workspace/TemporaryWorkspace';
 
 // New-task composer (the /agents index state). Runtime × model are first-class
 // controls — BYOA × BYOM is the product, not an advanced option.
@@ -77,21 +78,6 @@ export function TaskComposer({ initialRepo }: { initialRepo?: string }) {
   return (
     <TaskComposerContent key={userId ?? 'anonymous'} userId={userId} initialRepo={initialRepo} />
   );
-}
-
-/**
- * The repositories a task may be sent to now. Choosing one needs a connected
- * GitHub, allowlisted repositories included — `/config` lists those either
- * way — so until then the temporary workspace is the only place to run.
- */
-function selectableRepos(config: AgentConfigApi | null): string[] {
-  return config?.github_connected ? config.repos : [];
-}
-
-/** A refreshed config must still admit this workspace before a task can run. */
-function canRunInRepository(config: AgentConfigApi | null, repo: string, refreshing: boolean) {
-  if (!config || refreshing || config.github_load_status === 'unavailable') return false;
-  return repo === TEMPORARY_WORKSPACE || (config.github_connected && Boolean(repo));
 }
 
 function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; userId?: string }) {
@@ -146,10 +132,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   // repository at all: with no repository to choose from it is chosen.
   const [repo, setRepo] = useState(draft?.repo ?? '');
   const temporary = repo === TEMPORARY_WORKSPACE;
-  const acknowledgement = useTemporaryWorkspaceAcknowledgement(userId);
-  // The first temporary workspace's first message waits here for its owner to
-  // say they know what one keeps.
-  const [confirmOpen, setConfirmOpen] = useState(false);
   // Loading until the picker reports for this repository, not the last one.
   const [environmentStatus, setEnvironmentStatus] = useEnvironmentStatus(repo);
   const [environmentSelection, setEnvironmentSelection] = useState<EnvironmentSelection | null>(
@@ -168,23 +150,22 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [createRepositoryOpen, setCreateRepositoryOpen] = useState(false);
   // Which trip to GitHub is starting: connecting, or adding repository access.
   const [leaving, setLeaving] = useState<'connect' | 'manage' | null>(null);
-  const headingId = useId();
   const keyboardHintId = useId();
+  const temporaryNoticeId = useId();
   // Someone with no conversation yet is told, in one line, what a task becomes.
-  const firstVisit = useFirstRun().newcomer;
+  const { newcomer: firstVisit, configRead } = useFirstRun();
   const [branches, setBranches] = useState<string[]>([]);
   const [branch, setBranch] = useState(draft?.branch ?? '');
   const [branchOptionsRepo, setBranchOptionsRepo] = useState<string | null>(null);
   // Models on a connection, or the owner's own plan with an agent's vendor.
-  const modes = useComposerMode(config, draft, taskBox);
+  const modes = useComposerMode(config, draft);
   const { mode, runtime, setRuntime } = modes;
-  const composerModel = useComposerModel(draft, runtime, mode);
+  const composerModel = useComposerModel(draft, runtime, mode, modes.switchMode);
   const { draftFields, requestFields, adoptModels, missingModel, picker, modelControl } =
     composerModel;
   const { model, connectionId } = composerModel.choice;
   const [effort, setEffort] = useState(draft?.effort ?? '');
   const [submitting, setSubmitting] = useState(false);
-  const [rewriting, setRewriting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const attachments = useAttachments(t, config?.attachment_limits);
   const mcp = useComposerMcp(t);
@@ -224,6 +205,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const applyConfig = useCallback(
     (cfg: AgentConfigApi) => {
       setConfig(cfg);
+      // The Getting started checklist under the box ticks from the same answer.
+      configRead(cfg);
       adoptModels(cfg);
       // A re-read keeps every choice still on offer and drops only the ones that
       // are not. A repository is never filled in: see the effect below. With no
@@ -238,11 +221,10 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
             ? TEMPORARY_WORKSPACE
             : '',
       );
-      setRuntime((current) =>
-        current && cfg.runtimes.includes(current) ? current : (cfg.runtimes[0] ?? ''),
-      );
+      // None kept: the mode's first agent (`useComposerMode`).
+      setRuntime((current) => (current && cfg.runtimes.includes(current) ? current : ''));
     },
-    [adoptModels, setRuntime],
+    [adoptModels, configRead, setRuntime],
   );
 
   // The one place a repository is chosen for the owner: they opened the page
@@ -377,8 +359,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   // Connected, and GitHub has given the App no repository yet: a step still to
   // take, not a connection to make again.
   const noRepositories = config?.github_connected === true && config.repos.length === 0;
-  const busy =
-    submitting || goalCommand.busy || rewriting || Boolean(repo && environmentStatus === 'loading');
+  const busy = submitting || goalCommand.busy || Boolean(repo && environmentStatus === 'loading');
   const missingRepository = config?.github_connected === true && !repo;
   const canRun =
     canRunInRepository(config, repo, configRefreshing) &&
@@ -392,6 +373,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     readingDrops === 0 &&
     !pluginsBlocked &&
     Boolean(repo && runtime && model);
+  useFocusOnArrival(taskBox, { loaded: !loading, locked });
 
   /**
    * Go to GitHub for one step and come back here with the draft intact.
@@ -552,18 +534,12 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     if (mounted.current) router.push(`/${job.id}`);
   }
 
-  async function run(acknowledged = acknowledgement.acknowledged) {
+  async function run() {
     if (!canRun) {
       // Ask where to run, or point at the empty model, rather than ignore the
       // key. Nothing is sent until both have actually been chosen.
       if (missingRepository && task.trim() && !busy) openRepositoryPicker(true);
       if (!busy) modelControl.pointIfMissing();
-      return;
-    }
-    // The first temporary workspace waits for its owner to say they know its
-    // files are kept nowhere else. The draft stays in the box meanwhile.
-    if (temporary && !acknowledged) {
-      setConfirmOpen(true);
       return;
     }
     // A command is not a message. It runs the thing it names and, when that
@@ -586,35 +562,35 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
 
   if (loading) {
     return (
-      <section
-        aria-busy="true"
-        className="mx-auto w-full max-w-3xl px-4 pb-8 pt-8 sm:px-6 md:pt-10"
-      >
+      <section aria-busy="true" className="mx-auto w-full max-w-3xl px-4 pb-8 pt-4 sm:px-6 md:pt-8">
         <div
           aria-hidden="true"
-          className="mx-auto h-[152px] w-[152px] rounded-[32px] bg-surface-hover motion-safe:animate-pulse"
+          className="mx-auto h-14 w-14 rounded-2xl bg-surface-hover motion-safe:animate-pulse"
         />
-        <p aria-live="polite" className="mt-4 text-center text-sm text-muted">
+        <p aria-live="polite" className="mt-2 text-center text-sm text-muted">
           {t('common.loading')}
         </p>
         <div
           aria-hidden="true"
-          className="mt-5 h-40 rounded-xl border border-border bg-surface-muted motion-safe:animate-pulse"
+          className="mt-5 h-60 rounded-xl border border-border bg-surface-muted motion-safe:animate-pulse"
         />
       </section>
     );
   }
 
   return (
-    <section className="ui-enter mx-auto w-full max-w-3xl px-4 pb-8 pt-6 sm:px-6 md:pt-10">
+    // The task box is the page: it starts in the first third of a laptop's
+    // screen with its controls and Run above the fold, and on a phone's first
+    // screen. So the avatar sits beside the heading, and only what must come
+    // first (a model to set up, GitHub to wait for) is drawn above the box.
+    <section className="ui-enter mx-auto w-full max-w-3xl px-4 pb-8 pt-4 sm:px-6 md:pt-8">
       <div className="ui-welcome-enter">
-        <UserAvatar view={userProfile.view} />
-        <h1
-          id={headingId}
-          className="text-balance text-center text-2xl font-semibold leading-tight tracking-[-0.02em] text-foreground sm:text-[1.75rem]"
-        >
-          {t('composer.heading')}
-        </h1>
+        <div className="flex items-center justify-center gap-3">
+          <UserAvatar view={userProfile.view} />
+          <h1 className="min-w-0 text-balance text-2xl font-semibold leading-tight tracking-[-0.02em] text-foreground sm:text-[1.75rem]">
+            {t('composer.heading')}
+          </h1>
+        </div>
         <p className="mx-auto mt-2 max-w-md text-balance text-center text-sm leading-5 text-muted">
           {temporary && firstVisit
             ? t('composer.subheadingTemporary')
@@ -624,7 +600,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         </p>
       </div>
 
-      <ComposerModeNotices config={config} modes={modes} connectionId={connectionId} />
+      <ComposerModeNotices config={config} modes={modes} />
 
       {locked ? (
         <div className="mt-5">
@@ -718,13 +694,17 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           aria-autocomplete="list"
           aria-controls={goalCommand.open ? goalCommand.menuId : undefined}
           aria-activedescendant={goalCommand.activeId}
-          // No placeholder: the heading above already asks the question, and
-          // an example task read as a suggestion to run it.
+          // Named on the box itself, in the heading's words. The placeholder
+          // shows what a task looks like; it goes at the first key, so it is
+          // never run as one.
           id={NEW_TASK_PROMPT_ID}
           disabled={locked}
-          aria-labelledby={headingId}
-          aria-describedby={modes.describedBy(keyboardHintId)}
-          className="block min-h-[88px] w-full resize-y rounded-t-xl border-0 bg-transparent px-4 pb-2 pt-3 text-sm leading-6 text-foreground focus:outline-none focus:ring-0 disabled:cursor-not-allowed sm:min-h-[104px]"
+          aria-label={t('composer.heading')}
+          placeholder={t('composer.placeholder')}
+          aria-describedby={modes.describedBy(
+            temporary ? `${temporaryNoticeId} ${keyboardHintId}` : keyboardHintId,
+          )}
+          className="block min-h-[88px] w-full resize-y rounded-t-xl border-0 bg-transparent px-4 pb-2 pt-3 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0 disabled:cursor-not-allowed sm:min-h-[104px]"
         />
 
         <PromptRewrite
@@ -732,7 +712,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           value={task}
           disabled={locked || submitting}
           onApply={setTask}
-          onActiveChange={setRewriting}
+          focusDraft={() => taskBox.current?.focus()}
         />
         <EnvironmentPicker
           key={repo}
@@ -781,6 +761,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               />
             )}
           </div>
+          {/* Said under the picker that chose Start from scratch, so Run asks nothing. */}
+          <TemporaryWorkspaceNotice id={temporaryNoticeId} hidden={!temporary} />
           <div className="flex min-w-0 flex-wrap items-center gap-1">
             <ComposerPlusMenu
               disabled={busy}
@@ -811,7 +793,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               value={runtime}
               options={modes.agents}
               optionLabels={modes.agentLabels}
-              onChange={setRuntime}
+              optionNotes={modes.agentNotes}
+              onChange={modes.chooseAgent}
             />
             <Picker
               compact
@@ -822,6 +805,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               placeholder={t('composer.chooseModelPlaceholder')}
               triggerRef={modelControl.attach}
             />
+            <PlanBadge config={config} modes={modes} onLeft={modelControl.focus} />
             <EffortPicker
               label={t('composer.reasoning')}
               value={effort}
@@ -837,6 +821,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               onRun={() => void run()}
             />
           </div>
+          <PlanHint config={config} modes={modes} />
         </div>
       </div>
 
@@ -849,27 +834,20 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         </p>
       ) : null}
 
-      {disconnected && canConnect ? (
-        // Never in the way: a task runs without it, in a temporary workspace.
-        <p className="mt-3 text-center text-xs leading-5">
-          <button
-            type="button"
-            onClick={() => void goToGitHub('connect')}
-            disabled={leaving === 'connect'}
-            className="ui-focus-ring rounded font-medium text-accent hover:underline disabled:cursor-wait disabled:opacity-70"
-          >
-            {leaving === 'connect' ? t('connect.leaving') : t('temporaryWorkspace.connect')}
-          </button>
+      {/* Connecting GitHub is offered once, in the repository menu, where a
+          repository is chosen; a task runs without it meanwhile. */}
+      {leaving === 'connect' ? (
+        <p role="status" className="mt-3 text-center text-xs leading-5 text-muted">
+          {t('connect.leaving')}
         </p>
       ) : null}
 
       <p id={keyboardHintId} className="mt-3 text-center text-xs leading-5 text-muted">
         {t('composer.keyboardHint')}
       </p>
+      <KeptModelsNotice config={config} hidden={modes.mode === 'subscription'} />
 
-      {/* Few owners bring their own plan: the way in is one quiet line. */}
-      <SubscriptionModeOffer modes={modes} hidden={locked} />
-
+      <GettingStartedChecklist />
       {userId ? (
         <UserHomeInsights
           view={userProfile.view}
@@ -878,7 +856,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           onRetry={userProfile.retry}
         />
       ) : null}
-
       {contextCommand.dialog}
       {pluginsOpen ? (
         <Suspense
@@ -923,17 +900,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
             }}
           />
         </Suspense>
-      ) : null}
-      {confirmOpen ? (
-        <TemporaryWorkspaceConfirm
-          returnFocus={taskBox}
-          onCancel={() => setConfirmOpen(false)}
-          onConfirm={() => {
-            acknowledgement.acknowledge();
-            setConfirmOpen(false);
-            void run(true);
-          }}
-        />
       ) : null}
       <DeferredCreateRepositoryDialog
         open={createRepositoryOpen}

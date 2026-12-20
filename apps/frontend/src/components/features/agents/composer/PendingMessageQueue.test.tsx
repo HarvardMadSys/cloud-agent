@@ -338,22 +338,18 @@ describe('PendingMessageQueue', () => {
     queueWith([message()], { mid_turn_input_supported: false });
     const { unmount } = render(<Harness />);
     await screen.findAllByRole('listitem');
-    expect(screen.queryByRole('button', { name: 'Add to the turn in progress' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add to the run in progress' })).toBeNull();
     unmount();
 
     // Still waiting for a host: it is given the message when it starts.
     queueWith([message()], { mid_turn_input_supported: true, latest_job_state: 'queued' });
     const second = render(<Harness />);
-    expect(
-      await screen.findByRole('button', { name: 'Add to the turn in progress' }),
-    ).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Add to the run in progress' })).toBeEnabled();
     second.unmount();
 
     queueWith([message()], { mid_turn_input_supported: true, latest_job_state: 'running' });
     const third = render(<Harness />);
-    expect(
-      await screen.findByRole('button', { name: 'Add to the turn in progress' }),
-    ).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Add to the run in progress' })).toBeEnabled();
     third.unmount();
 
     queueWith([message()], {
@@ -363,7 +359,7 @@ describe('PendingMessageQueue', () => {
     });
     render(<Harness />);
     await screen.findAllByRole('listitem');
-    expect(screen.queryByRole('button', { name: 'Add to the turn in progress' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add to the run in progress' })).toBeNull();
   });
 
   it('adds a message to the live turn at the revision read, and it waits there until taken', async () => {
@@ -379,14 +375,14 @@ describe('PendingMessageQueue', () => {
     render(<Harness onSent={onSent} onQueue={(current) => (queue = current)} />);
     const card = (await screen.findAllByRole('listitem'))[0];
 
-    fireEvent.click(within(card).getByRole('button', { name: 'Add to the turn in progress' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Add to the run in progress' }));
 
     await waitFor(() => expect(sendPendingMessageNow).toHaveBeenCalledWith('athr_1', 'apmsg_a', 1));
     // It goes in before the model's next tool call, and says so while it waits.
     const tag = await within(card).findByText('Adding');
     expect(tag).toHaveAttribute(
       'title',
-      'Goes in before its next tool call; if this turn answers first, it is sent as the next turn.',
+      'Goes in before its next tool call; if this run answers first, it starts the next run.',
     );
 
     // The turn took it: the queue no longer has it.
@@ -410,10 +406,10 @@ describe('PendingMessageQueue', () => {
     render(<Harness />);
     const card = (await screen.findAllByRole('listitem'))[0];
 
-    fireEvent.click(within(card).getByRole('button', { name: 'Add to the turn in progress' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Add to the run in progress' }));
 
     expect(await within(card).findByRole('status')).toHaveTextContent(
-      'Could not reach the host running this turn; it will be sent when the turn ends.',
+      'Could not reach the host of this run; it will be sent when the run ends.',
     );
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
   });
@@ -432,12 +428,12 @@ describe('PendingMessageQueue', () => {
     render(<Harness />);
     const card = (await screen.findAllByRole('listitem'))[0];
 
-    const send = within(card).getByRole('button', { name: 'Add to the turn in progress' });
+    const send = within(card).getByRole('button', { name: 'Add to the run in progress' });
 
     expect(send).toBeDisabled();
     expect(send).toHaveAttribute(
       'title',
-      'A message with files goes as a turn of its own; it cannot join the running one.',
+      'A message with files starts a run of its own; it cannot join the run in progress.',
     );
   });
 
@@ -474,14 +470,14 @@ describe('PendingMessageQueue', () => {
       queueWith([message(chosen)], { mid_turn_input_supported: true });
       const view = render(<Harness liveTurn={live} />);
       const card = (await screen.findAllByRole('listitem'))[0];
-      const send = within(card).getByRole('button', { name: 'Add to the turn in progress' });
+      const send = within(card).getByRole('button', { name: 'Add to the run in progress' });
       if (allowed) {
         expect(send).toBeEnabled();
       } else {
         expect(send).toBeDisabled();
         expect(send).toHaveAttribute(
           'title',
-          'This message uses a different model or source than the running turn, so it runs as its own next turn.',
+          'This message uses a different model or source than the run in progress, so it starts its own next run.',
         );
       }
       view.unmount();
@@ -495,9 +491,9 @@ describe('PendingMessageQueue', () => {
     );
     render(<Harness />);
     const card = (await screen.findAllByRole('listitem'))[0];
-    fireEvent.click(within(card).getByRole('button', { name: 'Add to the turn in progress' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Add to the run in progress' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'This message uses a different model or source than the running turn',
+      'This message uses a different model or source than the run in progress',
     );
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
   });

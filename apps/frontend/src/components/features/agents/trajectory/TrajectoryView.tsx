@@ -29,9 +29,9 @@ import { useT } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import type { TrajectoryStep } from './trajectorySteps';
-import { filterSteps, stepKind, stepLabel } from './trajectoryStepText';
+import { executionSteps, filterSteps, stepKind, stepLabel } from './trajectoryStepText';
 import { preview, toSessionLog, type TrajectoryLane } from './trajectory';
-import { formatDuration } from '../conversation/TurnFooter';
+import { formatDuration } from '@/lib/metricFormat';
 import { TrajectoryTimeBreakdown } from './TrajectoryTimeBreakdown';
 import {
   deriveTimeline,
@@ -157,10 +157,10 @@ function ExecutionOverview({
   onSelect: (key: string) => void;
 }) {
   const t = useT();
-  const lanes = LANES.map((lane) => ({
-    ...lane,
-    count: model.spans.filter((span) => span.lane === lane.key).length,
-  })).filter((lane) => lane.count > 0);
+  const lanes = LANES.map((lane) => {
+    const count = model.spans.filter((span) => span.lane === lane.key).length;
+    return { ...lane, count, tip: t('trajectory.laneSteps', { count }) };
+  }).filter((lane) => lane.count > 0);
   const laneIndex = new Map(lanes.map((lane, index) => [lane.key, index] as const));
 
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -511,7 +511,7 @@ function ExecutionOverview({
       <div className="flex gap-4">
         <div className="w-24 shrink-0 space-y-1.5">
           {lanes.map((lane) => (
-            <div key={lane.key} className="flex h-5 items-center gap-2">
+            <div key={lane.key} className="flex h-5 items-center gap-2" title={lane.tip}>
               <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${lane.tone}`} />
               <span className="text-[11px] font-medium text-gray-600 dark:text-gray-300">
                 {t(`trajectory.lane.${lane.key}`)}
@@ -696,7 +696,7 @@ export function TrajectoryView({
   const t = useT();
   const [mode, setMode] = useState<TimelineMode>('steps');
   const [range, setRange] = useState<DomainRange | null>(null);
-  const steps = useMemo(() => allSteps.filter((step) => !step.diagnostic), [allSteps]);
+  const steps = useMemo(() => executionSteps(allSteps), [allSteps]);
   const visible = useMemo(() => filterSteps(steps, query, t), [steps, query, t]);
   const model = useMemo(() => deriveTimeline(steps, mode), [steps, mode]);
   const timed = useMemo(() => hasRecordedTiming(steps), [steps]);
@@ -757,10 +757,7 @@ export function TrajectoryView({
   }, [focused, range, steps, visible]);
 
   function download() {
-    saveFile(
-      new Blob([toSessionLog(events)], { type: 'application/x-ndjson' }),
-      'session-log.ndjson',
-    );
+    saveFile(new Blob([toSessionLog(events)], { type: 'application/x-ndjson' }), 'task-log.ndjson');
   }
 
   if (allSteps.length === 0 && !subagentFilter) {

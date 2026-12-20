@@ -85,14 +85,19 @@ export const modelConnectionsEn = {
   'connections.disable': 'Disable',
   'connections.delete': 'Delete',
   'connections.confirmDelete':
-    'Delete {name}? Chats using it will need another model connection. Keys your tasks already used stay encrypted with those workspaces’ history so their output can still be scanned for them. This does not revoke the key at your provider.',
+    'Delete {name}? Tasks using it will need another model connection. Keys your tasks already used stay encrypted with those workspaces’ history so their output can still be scanned for them. This does not revoke the key at your provider.',
   'connections.confirmDisable':
-    'Disable {name}? Its running agent processes will stop and its queued turns cannot start until it is enabled.',
+    'Disable {name}? Its running agent processes will stop and its queued runs cannot start until it is enabled.',
   'connections.confirm': 'Confirm',
   'connections.agents': 'Works with {agents}',
   'connections.notUsable': 'No agent can use this model. Edit the connection to fix it.',
-  'connections.effortLevels': 'Reasoning levels the provider declares: {levels}',
+  // What the composer offers each agent: Auto, then the provider's declared
+  // levels that agent can send.
+  'connections.effortLevels': 'Reasoning levels: {levels}',
+  'connections.effortAgents': 'Reasoning levels with {agents}: {levels}',
   'connections.effortNone': 'The provider declares no reasoning levels; tasks run at Auto.',
+  'connections.effortCannotSend':
+    'No agent can send a reasoning level the provider declares; tasks run at Auto.',
   'connections.effortUnknown':
     'The provider does not say which reasoning levels it accepts; tasks run at Auto.',
   'connections.refreshEfforts': 'Refresh reasoning levels',
@@ -145,7 +150,10 @@ export const modelConnectionsEn = {
     'Enter the API key to load models from the changed Base URL.',
   'connections.suggest.problem.failed':
     'Couldn’t load the model list. You can still type the model ID.',
-  'connections.kept.noticeTitle': 'New models are available',
+  // The one line under the new-task composer; the models wait in Settings → Models.
+  'connections.kept.chipOne': '1 new model available',
+  'connections.kept.chip': '{count} new models available',
+  'connections.kept.review': 'Review',
   'connections.kept.title': 'Also available on {name}',
   'connections.kept.hint':
     'Your provider keeps these models for this service. Adding one first checks it with this connection’s key, which uses one of your hourly checks; your provider may bill those few requests.',
@@ -158,6 +166,5 @@ export const modelConnectionsEn = {
   'connections.kept.limited':
     'Too many verifications in the last hour. Nothing was added; try again later.',
   'connections.kept.failed': 'Could not add {model}. Nothing was changed; try again later.',
-  'connections.kept.manage': 'Open model settings',
   'connections.kept.dismiss': 'Not now',
 } as const;

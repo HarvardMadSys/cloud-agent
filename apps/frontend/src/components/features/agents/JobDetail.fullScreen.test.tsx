@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cancelAgentJob, getAgentJobFiles } from '@/lib/api/agents';
+import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
 
@@ -107,7 +108,7 @@ afterEach(() => {
 function openWorkspace() {
   render(<JobDetail job={RUNNING} />);
   fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
-  return screen.getByRole('region', { name: 'Job workspace' });
+  return screen.getByRole('region', { name: 'Task workspace' });
 }
 
 function showFiles(workspace: HTMLElement) {
@@ -189,11 +190,11 @@ describe('the workspace in full screen', () => {
     await waitFor(() => expect(workspace).not.toBeVisible());
     expect(workspace).not.toHaveAttribute('data-full-screen');
     fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
-    expect(screen.getByRole('region', { name: 'Job workspace' })).not.toHaveAttribute(
+    expect(screen.getByRole('region', { name: 'Task workspace' })).not.toHaveAttribute(
       'data-full-screen',
     );
     expect(
-      within(screen.getByRole('region', { name: 'Job workspace' })).getByRole('button', {
+      within(screen.getByRole('region', { name: 'Task workspace' })).getByRole('button', {
         name: 'Full screen',
       }),
     ).toBeInTheDocument();
@@ -206,7 +207,7 @@ describe('the workspace beside the conversation', () => {
     const toggle = screen.getByRole('button', { name: 'Open workspace' });
     toggle.focus();
     fireEvent.click(toggle);
-    const workspace = screen.getByRole('region', { name: 'Job workspace' });
+    const workspace = screen.getByRole('region', { name: 'Task workspace' });
     // Opening it puts the reader on its views; Escape there is about the pane.
     const git = within(workspace).getByRole('tab', { name: /^Git/ });
     git.focus();
@@ -222,5 +223,21 @@ describe('the workspace beside the conversation', () => {
     // With no panel left open, Escape is the run's Stop again.
     fireEvent.keyDown(screen.getByRole('button', { name: 'Open workspace' }), { key: 'Escape' });
     await waitFor(() => expect(cancelAgentJob).toHaveBeenCalledTimes(1));
+  });
+
+  it('opens on Files, not Git, for a conversation without a repository', async () => {
+    const scratch = { ...RUNNING, threadId: 'ajob_scratch', repo: TEMPORARY_WORKSPACE };
+    render(<JobDetail job={scratch} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
+    const workspace = screen.getByRole('region', { name: 'Task workspace' });
+
+    const views = within(workspace).getByRole('tablist', { name: 'Workspace views' });
+    expect(within(views).getByRole('tab', { name: 'Files' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(await within(workspace).findByText('No files yet')).toBeVisible();
+    // The Git view, with no repository to show, is not even drawn.
+    expect(within(workspace).queryByLabelText('Git workspace')).not.toBeInTheDocument();
   });
 });

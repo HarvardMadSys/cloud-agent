@@ -162,8 +162,8 @@ describe('account decisions', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Erase account' }));
     const result = await screen.findByText(/Erased 1 row of Agent data\./);
-    expect(result).toHaveTextContent('1 team(s) it owned alone were deleted.');
-    expect(result).toHaveTextContent('2 team environment(s) it made stay with their teams.');
+    expect(result).toHaveTextContent('1 team it owned alone was deleted.');
+    expect(result).toHaveTextContent('2 team environments it made stay with their teams.');
   });
   it('explains that the administrator list undoes withdrawing a listed account', () => {
     render(

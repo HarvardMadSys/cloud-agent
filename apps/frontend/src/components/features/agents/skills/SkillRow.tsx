@@ -101,7 +101,7 @@ export function SkillRow({
       </span>
       <span className="flex justify-center">
         <SkillSwitch
-          label={`Auto-use ${skill.name} in new chats`}
+          label={`Auto-use ${skill.name} in new tasks`}
           checked={skill.default_enabled}
           onChange={onToggle}
           busy={busy}

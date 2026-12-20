@@ -463,17 +463,17 @@ describe('visible send modes', () => {
     await screen.findByRole('button', { name: 'Steer now' });
     // The standing help sits in Prompt options; the box is still described by it.
     expect(screen.getByLabelText('Add a follow-up')).toHaveAccessibleDescription(
-      /to add to this turn/,
+      /to add to this run/,
     );
     // The same model ID on another connection is another source, billed elsewhere.
-    fireEvent.click(screen.getByLabelText('Model for this turn'));
+    fireEvent.click(screen.getByLabelText('Model for this run'));
     fireEvent.click(screen.getByRole('option', { name: 'qwen-test · Other' }));
     expect(screen.queryByRole('button', { name: 'Steer now' })).not.toBeInTheDocument();
     expect(
-      screen.getByText(/runs as the next turn instead of joining the running one/),
+      screen.getByText(/starts the next run instead of joining the run in progress/),
     ).toBeVisible();
     expect(screen.getByLabelText('Add a follow-up')).toHaveAccessibleDescription(
-      /runs as the next turn instead of joining the running one/,
+      /starts the next run instead of joining the run in progress/,
     );
     const box = screen.getByLabelText('Add a follow-up');
     fireEvent.change(box, { target: { value: 'Use my key' } });

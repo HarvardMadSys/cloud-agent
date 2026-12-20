@@ -12,8 +12,10 @@ import type { AgentAccessApi } from '@/lib/api/session';
 import { useJobRunActions } from '@/components/features/agents/job-detail/useJobRunActions';
 import { SkillDialog } from '@/components/features/agents/skills/SkillDialog';
 import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/sidebar/sidebarFold';
+import { sidebarFoldStorageKey } from '@/components/features/agents/sidebar/sidebarFoldPreference';
 import type { AgentEvent, AgentJob } from '@/components/features/agents/types';
 import { KeyboardShortcutsSettings } from '@/components/features/settings/KeyboardShortcutsSettings';
+import { TaskListSettings } from '@/components/features/settings/TaskListSettings';
 import { onPlatform } from '@/lib/platformTestSupport';
 
 let access: AgentAccessApi | undefined;
@@ -65,8 +67,19 @@ vi.mock('@/components/features/auth/ProtectedRoute', () => ({
   ProtectedRoute: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
+// What the layout tells the first-run answer: whether the page is out of sight.
+const firstRun = vi.hoisted(() => ({ pageHidden: undefined as boolean | undefined }));
 vi.mock('@/components/features/agents/firstRun', () => ({
-  FirstRunProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  FirstRunProvider: ({
+    children,
+    pageHidden,
+  }: {
+    children: React.ReactNode;
+    pageHidden?: boolean;
+  }) => {
+    firstRun.pageHidden = pageHidden;
+    return <>{children}</>;
+  },
 }));
 vi.mock('@/components/features/agents/agentPush', async (original) => ({
   ...(await original<typeof import('@/components/features/agents/agentPush')>()),
@@ -128,7 +141,7 @@ vi.mock('@/components/features/agents/sidebar/AgentsSidebar', () => ({
     collapsed ? null : settingsNavigation ? (
       <aside id="agents-sidebar" data-testid="settings-sidebar-stub">
         <Link href={settingsNavigation.backHref} onClick={(event) => event.preventDefault()}>
-          Back to chats
+          Back to tasks
         </Link>
         {headerAction}
         <Link href="/settings/plugins" onClick={(event) => event.preventDefault()}>
@@ -200,6 +213,57 @@ describe('AgentsLayout sidebar collapse', () => {
     expect(screen.getByTestId('sidebar-stub')).toContainElement(toggle());
     expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe('0');
     expect(screen.queryByTestId('account-menu-header')).not.toBeInTheDocument();
+  });
+
+  it('moves the task list and the header controls together where the browser animates', () => {
+    const animations: { keyframes: Keyframe[]; onfinish: (() => void) | null }[] = [];
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((media: string) => ({
+        matches: false,
+        media,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    const frames = HTMLDivElement.prototype as unknown as Record<string, unknown>;
+    frames.animate = (keyframes: Keyframe[]) => {
+      const animation = { keyframes, onfinish: null, cancel: vi.fn() };
+      animations.push(animation);
+      return animation;
+    };
+    const measure = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ width: 260 } as DOMRect);
+    try {
+      render(
+        <AgentsLayout>
+          <p>job</p>
+        </AgentsLayout>,
+      );
+      const sidebar = screen.getByTestId('sidebar-stub');
+
+      fireEvent.click(toggle());
+
+      // The reader's choice is made at once: the header offers the way back...
+      expect(toggle()).toHaveAccessibleName('Expand task list');
+      expect(screen.getByRole('banner')).toContainElement(toggle());
+      expect(toggle().parentElement).toHaveClass('w-8', 'transition-[width,margin]');
+      // ...while the list, out of reach, shrinks away beside the page.
+      expect(screen.getByTestId('sidebar-stub')).toBe(sidebar);
+      expect(sidebar.parentElement).toHaveAttribute('inert');
+      expect(animations.map((animation) => animation.keyframes)).toEqual([
+        [{ width: '260px' }, { width: '0px' }],
+      ]);
+
+      act(() => animations[0].onfinish?.());
+      expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
+      expect(toggle().parentElement).not.toHaveClass('transition-[width,margin]');
+    } finally {
+      delete frames.animate;
+      measure.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('starts collapsed when that is how it was left', () => {
@@ -346,6 +410,9 @@ describe('AgentsLayout when a sandbox starts', () => {
   beforeEach(() => {
     localStorage.clear();
     pathname = '/job-1';
+    // An owner who turned folding on in My Settings, unless a test says otherwise.
+    userId = 'fold-on-start-owner';
+    localStorage.setItem(sidebarFoldStorageKey(userId), '1');
   });
   afterEach(() => cleanup());
 
@@ -427,6 +494,61 @@ describe('AgentsLayout when a sandbox starts', () => {
     render(page(run([started(), { kind: 'message', text: 'Reading the code.', attemptNo: 1 }])));
     expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
   });
+
+  it('keeps the task list as the reader left it while folding is off, as it is by default', () => {
+    localStorage.removeItem(sidebarFoldStorageKey(userId!));
+    const view = render(page(run([])));
+
+    view.rerender(page(run([started()])));
+    expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
+    expect(toggle()).toHaveAccessibleName('Collapse task list');
+    expect(screen.queryByTestId('account-menu-header')).not.toBeInTheDocument();
+
+    // A reader who closed the list keeps it closed: nothing opens it either.
+    fireEvent.click(toggle());
+    view.rerender(page(run([started(), started(2)], 2)));
+    expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
+  });
+
+  it('folds at the next start once the owner turns folding on in My Settings', () => {
+    localStorage.removeItem(sidebarFoldStorageKey(userId!));
+    const settingsPage = (job: AgentJob) => (
+      <AgentsLayout>
+        <TaskListSettings />
+        <Run job={job} />
+      </AgentsLayout>
+    );
+    const view = render(settingsPage(run([])));
+    const setting = screen.getByRole('checkbox', { name: 'Fold the task list when a run starts' });
+    expect(setting).not.toBeChecked();
+
+    fireEvent.click(setting);
+    expect(setting).toBeChecked();
+    expect(localStorage.getItem(sidebarFoldStorageKey(userId!))).toBe('1');
+    view.rerender(settingsPage(run([started()])));
+    expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
+  });
+
+  // The job page reads the fold request. A new one each time the list opened
+  // or closed re-rendered the whole conversation as the list began to move.
+  it('opens and closes the task list without re-rendering the page that asks for the fold', () => {
+    let renders = 0;
+    function CountedRun({ job }: { job: AgentJob }) {
+      renders += 1;
+      useFoldSidebarWhenSandboxStarts(job);
+      return null;
+    }
+    render(
+      <AgentsLayout>
+        <CountedRun job={run([])} />
+      </AgentsLayout>,
+    );
+    const rendered = renders;
+
+    for (let toggles = 0; toggles < 4; toggles += 1) fireEvent.click(toggle());
+    expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
+    expect(renders).toBe(rendered);
+  });
 });
 
 describe('AgentsLayout mobile task list', () => {
@@ -479,7 +601,7 @@ describe('AgentsLayout mobile task list', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Expand settings navigation' }));
     expect(screen.getByTestId('settings-sidebar-stub')).toBeVisible();
     expect(screen.getByRole('main', { hidden: true })).not.toBeVisible();
-    await waitFor(() => expect(screen.getByRole('link', { name: 'Back to chats' })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Back to tasks' })).toHaveFocus());
     fireEvent.click(screen.getByRole('link', { name: 'Plugins & MCPs' }));
     expect(screen.queryByTestId('settings-sidebar-stub')).not.toBeInTheDocument();
     expect(screen.getByRole('main')).toBeVisible();
@@ -548,6 +670,21 @@ describe('AgentsLayout mobile task list', () => {
       expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe(preference);
     },
   );
+
+  // The page stays mounted under the open list, Getting started checklist
+  // included, so the sidebar's row is told to show the next step meanwhile.
+  it('tells the first-run answer the page is hidden while the task list covers it', () => {
+    renderLayout();
+    expect(firstRun.pageHidden).toBe(false);
+
+    fireEvent.click(toggle());
+    expect(screen.getByRole('main', { hidden: true })).not.toBeVisible();
+    expect(firstRun.pageHidden).toBe(true);
+
+    fireEvent.click(toggle());
+    expect(screen.getByRole('main')).toBeVisible();
+    expect(firstRun.pageHidden).toBe(false);
+  });
 
   it('closes the task list with Escape, returning focus to its toggle without stopping the run it covers', () => {
     // What JobDetail mounts for a running conversation: Escape stops its turn.
@@ -771,6 +908,20 @@ describe('AgentsLayout product navigation', () => {
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   });
 
+  // The credits, Terms and build details are under About in the account menu
+  // (its own tests); a strip of them under every page took the
+  // conversation's height on a short window.
+  it('pins no footer under the pages, with the task list open or folded', () => {
+    renderLayout();
+    expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
+    expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
+    expect(document.querySelector('footer')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse task list' }));
+    expect(screen.getByTestId('account-menu-header')).toBeInTheDocument();
+    expect(document.querySelector('footer')).toBeNull();
+  });
+
   it('omits Status when no status page is configured', () => {
     // An empty `href` resolves to the current document, so rendering the link
     // anyway gave `target="_blank"` a second tab of the page you were on.
@@ -782,12 +933,12 @@ describe('AgentsLayout product navigation', () => {
     expect(nav().querySelector('a[href=""]')).toBeNull();
   });
 
-  it('marks Agents as the current page inside the task app', () => {
+  it('marks Tasks as the current page inside the task app', () => {
     pathname = '/job-1';
 
     renderLayout();
 
-    expect(screen.getByRole('link', { name: 'Agents' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Tasks' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Admin' })).not.toHaveAttribute('aria-current');
   });
 
@@ -798,9 +949,9 @@ describe('AgentsLayout product navigation', () => {
 
     expect(screen.getByRole('link', { name: 'Admin' })).toHaveAttribute('aria-current', 'page');
 
-    // And Agents is a way back rather than a label: it was a bare <span>, so
+    // And Tasks is a way back rather than a label: it was a bare <span>, so
     // the only route off this page was the browser's back button.
-    const agents = screen.getByRole('link', { name: 'Agents' });
+    const agents = screen.getByRole('link', { name: 'Tasks' });
     expect(agents).not.toHaveAttribute('aria-current');
     expect(agents).toHaveAttribute('href', '/');
   });
@@ -828,7 +979,7 @@ describe('AgentsLayout product navigation', () => {
       renderLayout();
       expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
       expect(screen.getByTestId('settings-sidebar-stub')).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Agents' })).not.toHaveAttribute('aria-current');
+      expect(screen.getByRole('link', { name: 'Tasks' })).not.toHaveAttribute('aria-current');
       fireEvent.click(screen.getByRole('button', { name: 'Collapse settings navigation' }));
       expect(screen.queryByTestId('settings-sidebar-stub')).not.toBeInTheDocument();
       fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
@@ -856,7 +1007,7 @@ describe('AgentsLayout product navigation', () => {
         <p>settings</p>
       </AgentsLayout>,
     );
-    expect(screen.getByRole('link', { name: 'Back to chats' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Back to tasks' })).toHaveAttribute(
       'href',
       '/?repo=owner%2Frepo',
     );
@@ -876,21 +1027,21 @@ describe('AgentsLayout product navigation', () => {
         <p>settings</p>
       </AgentsLayout>,
     );
-    expect(screen.getByRole('link', { name: 'Back to chats' })).toHaveAttribute('href', '/job-1');
+    expect(screen.getByRole('link', { name: 'Back to tasks' })).toHaveAttribute('href', '/job-1');
     pathname = '/settings/plugins';
     view.rerender(
       <AgentsLayout>
         <p>plugins</p>
       </AgentsLayout>,
     );
-    expect(screen.getByRole('link', { name: 'Back to chats' })).toHaveAttribute('href', '/job-1');
+    expect(screen.getByRole('link', { name: 'Back to tasks' })).toHaveAttribute('href', '/job-1');
     userId = 'bob';
     view.rerender(
       <AgentsLayout>
         <p>plugins</p>
       </AgentsLayout>,
     );
-    expect(screen.getByRole('link', { name: 'Back to chats' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Back to tasks' })).toHaveAttribute('href', '/');
   });
 });
 
@@ -936,7 +1087,7 @@ describe('AgentsLayout without tool approvals', () => {
         <p>job</p>
       </AgentsLayout>,
     );
-    expect(await screen.findByRole('link', { name: 'Agents' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Tasks' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Approvals/ })).not.toBeInTheDocument();
     expect(listMcpInvocations).not.toHaveBeenCalled();
   });
