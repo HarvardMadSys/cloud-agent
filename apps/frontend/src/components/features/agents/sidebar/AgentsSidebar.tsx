@@ -26,7 +26,15 @@ import { PaneResizer } from '../PaneResizer';
 import { useAgentProjects } from '../useAgentProjects';
 import { useSidebarBackgroundRefresh } from './useSidebarBackgroundRefresh';
 import { announcePaneResize, useResizablePane } from '../useResizablePane';
-import { useSidebarPreferences, manualOrder, moveBefore } from './sidebarPreferences';
+import { useSidebarPreferences, manualOrder } from './sidebarPreferences';
+import {
+  moveBeside,
+  withGroupOrder,
+  withNewProjects,
+  withNewTasks,
+  withViewOption,
+} from './sidebarManualOrder';
+import { flatListRows, pinnedListRows, visibleRows } from './sidebarListRows';
 import { SidebarViewMenu } from './SidebarViewMenu';
 import { SearchControls } from './SearchControls';
 import { AddWorkspace } from './AddWorkspace';
@@ -332,20 +340,7 @@ export function AgentsSidebar({
           refresh: loadedRefresh,
         };
       });
-      updatePreferences((old) => {
-        if (!old.manualInitialized && old.order !== 'manual') return old;
-        const tasks = { ...old.tasks };
-        let changed = false;
-        for (const row of rows)
-          for (const group of row.job.pinnedAt ? ['pinned'] : ['flat', `repo:${row.job.repo}`]) {
-            const ids = tasks[group] ?? [];
-            if (!ids.includes(row.key)) {
-              tasks[group] = [...ids, row.key];
-              changed = true;
-            }
-          }
-        return changed ? { ...old, tasks } : old;
-      });
+      updatePreferences((old) => withNewTasks(old, rows));
     },
     [updatePreferences, knownRows, pinUpdates],
   );
@@ -366,11 +361,7 @@ export function AgentsSidebar({
     [projects, list.rows, activeRepo, preferences.group, preferences.addedProjects],
   );
   useEffect(() => {
-    updatePreferences((old) => {
-      if (!old.manualInitialized && old.order !== 'manual') return old;
-      const added = baseFolders.map((p) => p.repo).filter((repo) => !old.projects.includes(repo));
-      return added.length ? { ...old, projects: [...old.projects, ...added] } : old;
-    });
+    updatePreferences((old) => withNewProjects(old, baseFolders));
   }, [baseFolders, updatePreferences]);
   const folders =
     preferences.order === 'manual'
@@ -386,20 +377,8 @@ export function AgentsSidebar({
     position: 'before' | 'after';
   } | null>(null);
   function reorder(group: string, ids: string[], source: string, target: string, after = false) {
-    let next = moveBefore(ids, source, target);
-    if (after && source !== target && ids.includes(source) && ids.includes(target)) {
-      next = ids.filter((id) => id !== source);
-      next.splice(next.indexOf(target) + 1, 0, source);
-    }
-    updatePreferences((old) => {
-      if (group === 'projects') return { ...old, projects: next };
-      const saved = old.tasks[group] ?? ids;
-      const peers = new Set(ids);
-      let index = 0;
-      const merged = saved.map((id) => (peers.has(id) ? next[index++] : id));
-      merged.push(...next.slice(index));
-      return { ...old, tasks: { ...old.tasks, [group]: merged } };
-    });
+    const next = moveBeside(ids, source, target, after);
+    updatePreferences((old) => withGroupOrder(old, group, ids, next));
     setAnnouncement(t('sidebar.moved'));
   }
   function reorderProps(group: string, ids: string[], id: string): SidebarReorderProps {
@@ -583,40 +562,9 @@ export function AgentsSidebar({
     onSetPinned: setConversationPinned,
     onDelete: requestDelete,
   };
-  const visible = (rows: SidebarConversation[]) =>
-    rows.filter((row) => row.archived || !hiddenThreads.has(row.key));
-  const flatSource = reconcileSidebarPins(list.rows, pinUpdates, list.loadedRefresh, true);
-  if (current && !current.archived && !flatSource.some((row) => row.key === current.key))
-    flatSource.push(current);
-  const flatRows = orderedRows(
-    visible(flatSource)
-      .filter((row) => !row.job.pinnedAt && !row.archived)
-      .sort(
-        (a, b) =>
-          (Date.parse(b.lastActivityAt ?? '') || 0) - (Date.parse(a.lastActivityAt ?? '') || 0),
-      ),
-    'flat',
-  );
-  const pinnedSource = reconcileSidebarPins(
-    pinnedList.rows,
-    pinUpdates,
-    pinnedList.loadedRefresh,
-    true,
-  );
-  if (
-    current?.job.pinnedAt &&
-    !current.archived &&
-    !pinnedSource.some((row) => row.key === current.key)
-  )
-    pinnedSource.push(current);
+  const flatRows = orderedRows(flatListRows(list, pinUpdates, current, hiddenThreads), 'flat');
   const pinnedRows = orderedRows(
-    visible(pinnedSource)
-      .filter((row) => row.job.pinnedAt && !row.archived)
-      .sort(
-        (a, b) =>
-          (Date.parse(b.job.pinnedAt ?? '') || 0) - (Date.parse(a.job.pinnedAt ?? '') || 0) ||
-          (Date.parse(b.lastActivityAt ?? '') || 0) - (Date.parse(a.lastActivityAt ?? '') || 0),
-      ),
+    pinnedListRows(pinnedList, pinUpdates, current, hiddenThreads),
     'pinned',
   );
   const pinnedSelectedIndex = pinnedRows.findIndex((row) => row.key === activeKey);
@@ -716,30 +664,9 @@ export function AgentsSidebar({
               <SidebarViewMenu
                 value={preferences}
                 onChange={(field, value) =>
-                  updatePreferences((old) => {
-                    if (field !== 'order' || value !== 'manual' || old.manualInitialized)
-                      return { ...old, [field]: value };
-                    const rows = [...knownRows.values()].sort(
-                      (a, b) =>
-                        (Date.parse(b.job.pinnedAt ?? '') || 0) -
-                          (Date.parse(a.job.pinnedAt ?? '') || 0) ||
-                        (Date.parse(b.lastActivityAt ?? '') || 0) -
-                          (Date.parse(a.lastActivityAt ?? '') || 0),
-                    );
-                    const tasks: Record<string, string[]> = {
-                      flat: rows.filter((row) => !row.job.pinnedAt).map((row) => row.key),
-                      pinned: rows.filter((row) => row.job.pinnedAt).map((row) => row.key),
-                    };
-                    for (const row of rows)
-                      if (!row.job.pinnedAt) (tasks[`repo:${row.job.repo}`] ??= []).push(row.key);
-                    return {
-                      ...old,
-                      order: 'manual',
-                      manualInitialized: true,
-                      projects: baseFolders.map((p) => p.repo),
-                      tasks,
-                    };
-                  })
+                  updatePreferences((old) =>
+                    withViewOption(old, field, value, knownRows, baseFolders),
+                  )
                 }
               />
               <AddWorkspace
@@ -815,11 +742,12 @@ export function AgentsSidebar({
             >
               {active &&
                 debounced === query.trim() &&
-                visible(reconcileSidebarPins(search.rows, pinUpdates, search.loadedRefresh)).map(
-                  (row) => (
-                    <TaskRow key={row.key} row={row} flat search query={debounced} {...actions} />
-                  ),
-                )}
+                visibleRows(
+                  reconcileSidebarPins(search.rows, pinUpdates, search.loadedRefresh),
+                  hiddenThreads,
+                ).map((row) => (
+                  <TaskRow key={row.key} row={row} flat search query={debounced} {...actions} />
+                ))}
               <ListStatus
                 loading={search.showLoading || debounced !== query.trim()}
                 error={search.error}
