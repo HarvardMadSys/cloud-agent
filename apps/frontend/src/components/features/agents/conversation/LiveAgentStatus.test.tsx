@@ -205,6 +205,13 @@ describe('the running call', () => {
     expect(screen.getByRole('timer')).toHaveTextContent(/^0s$/);
   });
 
+  it('says the note for a call the transcript does not draw', () => {
+    render(<LiveAgentStatus job={job(running({ tool: '', at: '2026-10-10T12:00:50Z' }))} />);
+    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent(
+      /^Running tool call$/,
+    );
+  });
+
   it('shows the latest output lines in a box of fixed height, outside the announced status', () => {
     const { rerender } = render(
       <LiveAgentStatus job={job(running({ id: 'loop', input: { command: 'make' } }))} />,
@@ -239,6 +246,13 @@ describe('a running call’s latest output lines', () => {
       'ok',
       '100%',
     ]);
+  });
+
+  // A pty ends its lines with CRLF, and a progress bar ends its chunk with the
+  // "\r" it redraws after.
+  it('keeps lines that end in a carriage return', () => {
+    expect(latestOutputLines('build ok\r\ntest ok\r\n')).toEqual(['build ok', 'test ok']);
+    expect(latestOutputLines('step 1\n10%\r50%\r')).toEqual(['step 1', '50%']);
   });
 });
 

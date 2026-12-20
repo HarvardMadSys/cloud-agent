@@ -28,6 +28,9 @@ export function latestOutputLines(output: string, count = OUTPUT_LINES): string[
   const lines = output
     .replace(ESCAPES, '')
     .split('\n')
+    // A line ends in "\r" before "\n" (CRLF) and before a redraw; the text
+    // after the last "\r" that is not the end is what the terminal shows.
+    .map((line) => line.replace(/\r+$/, ''))
     .map((line) => line.slice(line.lastIndexOf('\r') + 1));
   while (lines.length > 0 && !lines[lines.length - 1].trim()) lines.pop();
   return lines.slice(-count);
@@ -63,7 +66,9 @@ function ActivityTimer({ startedAt }: { startedAt?: string }) {
 }
 
 /** What the status says the call is running: a command as written, or the call's summary. */
-function runningCall(tool: LiveTool): { command?: string; summary: string } {
+function runningCall(tool: LiveTool): { command?: string; summary: string } | undefined {
+  // A call the transcript does not draw has no name to give; the note stands in.
+  if (!tool.call.tool) return undefined;
   const summary = toolSummary(tool.call);
   const split = summary.indexOf(': ');
   return toolKind(tool.call) === 'command' && split >= 0
