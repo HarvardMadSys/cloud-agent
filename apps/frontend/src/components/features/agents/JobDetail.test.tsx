@@ -1093,7 +1093,7 @@ describe('JobDetail', () => {
     expect(forkAgentJob).not.toHaveBeenCalled();
   });
 
-  it('approves a tool call directly in the conversation without a Tools workspace tab', async () => {
+  it('shows no tool approval in the conversation: agents call tools without asking', async () => {
     const invocation = mcpInvocation({
       id: 11,
       connection_id: 3,
@@ -1102,20 +1102,13 @@ describe('JobDetail', () => {
       arguments: { number: 7 },
     });
     vi.mocked(listMcpInvocations).mockResolvedValue(invocationPage([invocation]));
-    vi.mocked(decideMcpInvocation).mockImplementation(async () => {
-      const approved = { ...invocation, status: 'approved' as const };
-      vi.mocked(listMcpInvocations).mockResolvedValue(invocationPage([approved]));
-      return approved;
-    });
     render(<JobDetail job={makeJob()} />);
-    expect(await screen.findByText('Issue tracker wants to call get_issue')).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Review tools' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'Tools', hidden: true })).not.toBeInTheDocument();
-    expect(screen.queryByText('MCP servers')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
-    await waitFor(() => expect(decideMcpInvocation).toHaveBeenCalledWith(11, true));
-    expect(await screen.findByText('get_issue · approved')).toBeVisible();
-    expect(submitThreadMessage).not.toHaveBeenCalled();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByText('Issue tracker wants to call get_issue')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(decideMcpInvocation).not.toHaveBeenCalled();
   });
   it.each(['previous-job'])('uses the same queue message with parent %s', async (parentJobId) => {
     render(<JobDetail job={makeJob({ state: 'queued', events: [], parentJobId })} />);

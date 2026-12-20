@@ -123,7 +123,6 @@
     {
       "files": [
         "src/components/features/agents/composer/ComposerPlusMenu.tsx",
-        "src/components/features/agents/mcp/McpApprovalsProvider.tsx",
         "src/components/features/agents/composer/Picker.tsx",
         "src/components/features/agents/conversation/ToolActivityDetails.tsx",
         "src/components/features/settings/ProfileSettings.tsx"

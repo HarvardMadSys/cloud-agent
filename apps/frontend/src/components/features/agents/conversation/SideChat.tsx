@@ -28,8 +28,6 @@ import {
   turnChoice,
   turnModelPicker,
 } from '../composer/modelSource';
-import { McpApprovalNotice } from '../mcp/McpApprovalNotice';
-import { McpSessionPanel } from '../mcp/McpSessionPanel';
 import { NativeQuestionPrompt } from './NativeQuestionPrompt';
 import { PendingMessageQueue } from '../composer/PendingMessageQueue';
 import { Picker } from '../composer/Picker';
@@ -119,8 +117,6 @@ function SideChatContent({
   // a change of language says it again and no effect or callback that sets it
   // needs `t`.
   const [actionError, setActionError] = useState<string | null>(null);
-  const [toolsJobId, setToolsJobId] = useState<string | null>(null);
-  const toolsOpen = toolsJobId !== null && toolsJobId === session?.jobId;
   const pickedModel = useRef(false);
   const pickedEffort = useRef(false);
   const modelInitialized = useRef(false);
@@ -243,14 +239,14 @@ function SideChatContent({
   const scroll = useConversationScroll({
     conversationKey: session?.threadId ?? 'side-chat-preparing',
     turnKeys,
-    active: active && !toolsOpen,
+    active,
   });
 
   const readJob = useRef(current);
   readJob.current = current;
   useEffect(() => {
     const current = readJob.current;
-    if (!active || toolsOpen || !ready || !current || !userId) return;
+    if (!active || !ready || !current || !userId) return;
     markConversationRead(
       {
         key: current.threadId,
@@ -268,7 +264,6 @@ function SideChatContent({
     current?.conversationState,
     current?.currentAttemptId,
     ready,
-    toolsOpen,
     userId,
   ]);
 
@@ -422,187 +417,162 @@ function SideChatContent({
           active={selected && current.state === 'running' && !unavailable}
         />
       ) : null}
-      {toolsOpen && current ? (
-        <div className="min-h-0 flex-1 overflow-y-auto p-5">
-          <button
-            type="button"
-            onClick={() => setToolsJobId(null)}
-            className="mb-4 text-sm text-gray-600 hover:underline dark:text-gray-400"
-          >
-            {t('sideChat.back')}
-          </button>
-          <McpSessionPanel jobId={current.id} threadId={current.threadId!} active={active} />
+      <div
+        ref={scroll.containerRef}
+        role="region"
+        aria-label={t('sideChat.messages')}
+        tabIndex={0}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-none [overflow-anchor:none] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson/40"
+      >
+        <div className="flex-1 px-5 pt-3">
+          <ThreadHistoryButton history={history} />
+          {active && turns.map((turn) => <HistoryTurn key={turn.key} turn={turn} busy={false} />)}
+          {turns.length && current && ownerRunNote(current) ? (
+            <p className="py-2 text-xs text-gray-500 dark:text-gray-400">
+              {ownerRunNote(current!)}
+            </p>
+          ) : null}
         </div>
-      ) : (
-        <div
-          ref={scroll.containerRef}
-          role="region"
-          aria-label={t('sideChat.messages')}
-          tabIndex={0}
-          className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-none [overflow-anchor:none] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson/40"
-        >
-          <div className="flex-1 px-5 pt-3">
-            <ThreadHistoryButton history={history} />
-            {active && turns.map((turn) => <HistoryTurn key={turn.key} turn={turn} busy={false} />)}
-            {turns.length && current && ownerRunNote(current) ? (
-              <p className="py-2 text-xs text-gray-500 dark:text-gray-400">
-                {ownerRunNote(current!)}
-              </p>
-            ) : null}
-          </div>
-          <div ref={scroll.composerRef} className="sticky bottom-0 bg-white p-3 dark:bg-gray-900">
-            {active && current ? <LiveAgentStatus job={current} /> : null}
-            {scroll.awayFromBottom ? (
-              <div className="mb-2 flex justify-end">
-                <BackToBottom
-                  hasNewContent={scroll.hasNewContent}
-                  onReturn={scroll.returnToBottom}
-                />
-              </div>
-            ) : null}
-            {current ? (
-              <McpApprovalNotice
-                jobId={current.id}
-                active={active && running}
-                onReview={() => setToolsJobId(current.id)}
-              />
-            ) : null}
-            <PendingMessageQueue queue={queue} disabled={unavailable} />
-            {completedReview ? (
-              <div className="mb-2 flex justify-end">
-                <button
-                  type="button"
-                  title={t('review.fixHint')}
-                  disabled={!canFixReview}
-                  onClick={() => void fixReview()}
-                  className="rounded-lg bg-crimson px-3 py-2 text-xs font-medium text-white hover:bg-crimson-dark disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {t(submitting ? 'review.fixing' : 'review.fix')}
-                </button>
-              </div>
-            ) : null}
-            <form
-              onSubmit={(event) => void send(event)}
-              className="rounded-xl border border-gray-200 bg-white focus-within:border-crimson/30 dark:border-white/10 dark:bg-gray-900"
-            >
-              <AttachmentStrip
-                entries={attachments.entries}
-                onRemove={attachments.remove}
-                disabled={unavailable || submitting}
-              />
-              <ComposerTextarea
-                aria-label={t('sideChat.message')}
-                placeholder={t('sideChat.message')}
-                rows={2}
-                value={draft}
-                disabled={unavailable || !userId}
-                onChange={(event) => setDraft(event.target.value)}
-                onPaste={(event) => {
-                  if (!ready || unavailable || !userId || submission.current) return;
-                  attachments.onPaste(event);
-                }}
-                className="w-full resize-none rounded-t-xl border-0 bg-transparent px-4 pt-3 text-sm leading-relaxed text-gray-900 placeholder:text-muted focus:outline-none focus:ring-0 dark:text-gray-50"
-              />
-              <div className="flex flex-wrap items-center gap-0.5 px-2.5 pb-1.5">
-                {picker ? (
-                  <>
-                    <Picker
-                      label={t('sideChat.model')}
-                      {...picker}
-                      onChange={(value) => {
-                        pickedModel.current = true;
-                        picker.onChange(value);
-                      }}
-                    />
-                    <EffortPicker
-                      compact={false}
-                      label={t('sideChat.effort')}
-                      value={effort}
-                      offer={effortChoice.offer}
-                      connectionId={model.connectionId}
-                      dropped={effortChoice.dropped}
-                      onChange={(value) => {
-                        pickedEffort.current = true;
-                        effortChoice.choose(value);
-                      }}
-                    />
-                  </>
-                ) : (
-                  <span className="min-w-0 flex-1 truncate text-xs text-gray-500 dark:text-gray-400">
-                    {choiceLabel(config, model, t, { runtime, unavailable: modelUnavailable })}
-                  </span>
-                )}
-                {running ? (
-                  <span className="text-xs text-muted">{t('sideChat.queued')}</span>
-                ) : null}
-                <div className="ml-auto flex shrink-0 items-center gap-1">
-                  {running ? (
-                    <button
-                      type="button"
-                      aria-label={t('sideChat.stop')}
-                      disabled={stopping}
-                      onClick={() => void stop()}
-                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gray-900 text-white disabled:opacity-40 dark:bg-gray-100 dark:text-gray-900"
-                    >
-                      <span className="h-2.5 w-2.5 rounded-sm bg-current" />
-                    </button>
-                  ) : null}
-                  <ComposerSendButton
-                    label={t('sideChat.send')}
-                    title={t('sideChat.sendHint')}
-                    busy={sideChatBusy(submitting, active, status)}
-                    disabled={
-                      !ready ||
-                      unavailable ||
-                      modelUnavailable ||
-                      !draft.trim() ||
-                      submitting ||
-                      attachments.uploading
-                    }
-                  />
-                </div>
-              </div>
-            </form>
-            {status === 'waiting' ? (
-              <p role="status" className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-                {t('sideChat.waiting')}
-              </p>
-            ) : null}
-            {unavailable ? (
-              <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-                {current?.archivedAt ? t('sideChat.archived') : t('sideChat.lost')}
-              </p>
-            ) : null}
-            {unavailable && (draft || attachments.entries.length) ? (
+        <div ref={scroll.composerRef} className="sticky bottom-0 bg-white p-3 dark:bg-gray-900">
+          {active && current ? <LiveAgentStatus job={current} /> : null}
+          {scroll.awayFromBottom ? (
+            <div className="mb-2 flex justify-end">
+              <BackToBottom hasNewContent={scroll.hasNewContent} onReturn={scroll.returnToBottom} />
+            </div>
+          ) : null}
+          <PendingMessageQueue queue={queue} disabled={unavailable} />
+          {completedReview ? (
+            <div className="mb-2 flex justify-end">
               <button
                 type="button"
-                onClick={() => {
-                  setDraft('');
-                  resetAttachments();
-                }}
-                className="mt-2 text-xs underline"
+                title={t('review.fixHint')}
+                disabled={!canFixReview}
+                onClick={() => void fixReview()}
+                className="rounded-lg bg-crimson px-3 py-2 text-xs font-medium text-white hover:bg-crimson-dark disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {t('sideChat.discard')}
+                {t(submitting ? 'review.fixing' : 'review.fix')}
               </button>
-            ) : null}
-            {failure ? (
-              <div role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">
-                {failure.startsWith('sideChat.') ? t(failure as Parameters<typeof t>[0]) : failure}
-                {recoverable ? (
-                  <button type="button" onClick={() => void restart()} className="ml-2 underline">
-                    {t('sideChat.restart')}
+            </div>
+          ) : null}
+          <form
+            onSubmit={(event) => void send(event)}
+            className="rounded-xl border border-gray-200 bg-white focus-within:border-crimson/30 dark:border-white/10 dark:bg-gray-900"
+          >
+            <AttachmentStrip
+              entries={attachments.entries}
+              onRemove={attachments.remove}
+              disabled={unavailable || submitting}
+            />
+            <ComposerTextarea
+              aria-label={t('sideChat.message')}
+              placeholder={t('sideChat.message')}
+              rows={2}
+              value={draft}
+              disabled={unavailable || !userId}
+              onChange={(event) => setDraft(event.target.value)}
+              onPaste={(event) => {
+                if (!ready || unavailable || !userId || submission.current) return;
+                attachments.onPaste(event);
+              }}
+              className="w-full resize-none rounded-t-xl border-0 bg-transparent px-4 pt-3 text-sm leading-relaxed text-gray-900 placeholder:text-muted focus:outline-none focus:ring-0 dark:text-gray-50"
+            />
+            <div className="flex flex-wrap items-center gap-0.5 px-2.5 pb-1.5">
+              {picker ? (
+                <>
+                  <Picker
+                    label={t('sideChat.model')}
+                    {...picker}
+                    onChange={(value) => {
+                      pickedModel.current = true;
+                      picker.onChange(value);
+                    }}
+                  />
+                  <EffortPicker
+                    compact={false}
+                    label={t('sideChat.effort')}
+                    value={effort}
+                    offer={effortChoice.offer}
+                    connectionId={model.connectionId}
+                    dropped={effortChoice.dropped}
+                    onChange={(value) => {
+                      pickedEffort.current = true;
+                      effortChoice.choose(value);
+                    }}
+                  />
+                </>
+              ) : (
+                <span className="min-w-0 flex-1 truncate text-xs text-gray-500 dark:text-gray-400">
+                  {choiceLabel(config, model, t, { runtime, unavailable: modelUnavailable })}
+                </span>
+              )}
+              {running ? <span className="text-xs text-muted">{t('sideChat.queued')}</span> : null}
+              <div className="ml-auto flex shrink-0 items-center gap-1">
+                {running ? (
+                  <button
+                    type="button"
+                    aria-label={t('sideChat.stop')}
+                    disabled={stopping}
+                    onClick={() => void stop()}
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gray-900 text-white disabled:opacity-40 dark:bg-gray-100 dark:text-gray-900"
+                  >
+                    <span className="h-2.5 w-2.5 rounded-sm bg-current" />
                   </button>
                 ) : null}
-                {error || loadError ? (
-                  <button type="button" onClick={error ? retry : reload} className="ml-2 underline">
-                    {t('sideChat.retry')}
-                  </button>
-                ) : null}
+                <ComposerSendButton
+                  label={t('sideChat.send')}
+                  title={t('sideChat.sendHint')}
+                  busy={sideChatBusy(submitting, active, status)}
+                  disabled={
+                    !ready ||
+                    unavailable ||
+                    modelUnavailable ||
+                    !draft.trim() ||
+                    submitting ||
+                    attachments.uploading
+                  }
+                />
               </div>
-            ) : null}
-          </div>
+            </div>
+          </form>
+          {status === 'waiting' ? (
+            <p role="status" className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+              {t('sideChat.waiting')}
+            </p>
+          ) : null}
+          {unavailable ? (
+            <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+              {current?.archivedAt ? t('sideChat.archived') : t('sideChat.lost')}
+            </p>
+          ) : null}
+          {unavailable && (draft || attachments.entries.length) ? (
+            <button
+              type="button"
+              onClick={() => {
+                setDraft('');
+                resetAttachments();
+              }}
+              className="mt-2 text-xs underline"
+            >
+              {t('sideChat.discard')}
+            </button>
+          ) : null}
+          {failure ? (
+            <div role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">
+              {failure.startsWith('sideChat.') ? t(failure as Parameters<typeof t>[0]) : failure}
+              {recoverable ? (
+                <button type="button" onClick={() => void restart()} className="ml-2 underline">
+                  {t('sideChat.restart')}
+                </button>
+              ) : null}
+              {error || loadError ? (
+                <button type="button" onClick={error ? retry : reload} className="ml-2 underline">
+                  {t('sideChat.retry')}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
-      )}
+      </div>
     </section>
   );
 }

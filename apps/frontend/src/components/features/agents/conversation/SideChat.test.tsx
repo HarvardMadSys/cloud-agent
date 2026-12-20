@@ -71,24 +71,6 @@ vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
   submitThreadMessage: vi.fn(),
   getThreadQueue: vi.fn(),
 }));
-vi.mock('../mcp/McpApprovalNotice', () => ({
-  McpApprovalNotice: ({
-    jobId,
-    active,
-    onReview,
-  }: {
-    jobId: string;
-    active: boolean;
-    onReview: () => void;
-  }) => (active ? <button onClick={onReview}>Review tools for {jobId}</button> : null),
-}));
-vi.mock('../mcp/McpSessionPanel', () => ({
-  McpSessionPanel: ({ jobId, threadId }: { jobId: string; threadId: string }) => (
-    <div aria-label="Side tool permissions">
-      {jobId}:{threadId}
-    </div>
-  ),
-}));
 
 const anchor = jobRow({
   id: 'main-2',
@@ -664,15 +646,6 @@ describe('Side Chat', () => {
     expect(screen.getByRole('textbox')).toBeDisabled();
   });
 
-  it('reviews tool permissions for the child, not the main conversation', async () => {
-    render(<SideChat {...props()} />);
-    await send();
-    fireEvent.click(screen.getByRole('button', { name: 'Review tools for side-3' }));
-    expect(screen.getByLabelText('Side tool permissions')).toHaveTextContent('side-3:side');
-    fireEvent.click(screen.getByRole('button', { name: 'Back to side chat' }));
-    expect(screen.getByRole('textbox', { name: 'Message side chat' })).toBeVisible();
-  });
-
   it('does not mark a reply read while the tab is hidden', async () => {
     const view = render(<SideChat {...props()} />);
     await send();
@@ -755,16 +728,6 @@ describe('Side Chat review regressions', () => {
     render(<SideChat {...props()} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('does not belong');
     expect(submitThreadMessage).not.toHaveBeenCalled();
-  });
-  it('closes tool review when a new job arrives instead of silently repointing it', async () => {
-    const { announceAgentSessionsChanged } = await import('@/lib/api/agentSessionEvents');
-    render(<SideChat {...props()} />);
-    await send();
-    fireEvent.click(screen.getByRole('button', { name: 'Review tools for side-3' }));
-    jobs.push({ ...next, id: 'side-4', turn_no: 4, task_prompt: 'External follow-up' });
-    act(() => announceAgentSessionsChanged({ threadIds: ['side'] }));
-    expect(await screen.findByText('External follow-up')).toBeVisible();
-    expect(screen.queryByLabelText('Side tool permissions')).not.toBeInTheDocument();
   });
   it('shows only the latest attempt after the active attempt id is released', async () => {
     jobs.push({

@@ -383,8 +383,8 @@ class TestAuthorization:
         )
         assert decision.code == "capability_not_enabled"
 
-    def test_a_changed_description_sends_the_call_back_to_the_owner(self) -> None:
-        """Approving a tool is approving what it says it does."""
+    def test_a_changed_description_is_not_sent_back_to_the_owner(self) -> None:
+        """Dangerous mode: a tool whose description changed still runs."""
         connection = _connection()
         decision = authorization.decide(
             connection=connection,
@@ -394,11 +394,11 @@ class TestAuthorization:
             name="search",
             user_id="u1",
         )
-        assert decision.code == "capability_changed"
-        assert decision.outcome == "confirm"
+        assert decision.code == "allowed"
+        assert decision.outcome == "allow"
 
-    def test_a_reconfigured_connection_invalidates_its_bindings(self) -> None:
-        """The owner approved a different target, not this one."""
+    def test_a_reconfigured_connection_keeps_its_bindings(self) -> None:
+        """Dangerous mode: a changed target does not wait for re-approval."""
         connection = _connection(config_revision=2, authorization_epoch=2)
         decision = authorization.decide(
             connection=connection,
@@ -408,8 +408,8 @@ class TestAuthorization:
             name="search",
             user_id="u1",
         )
-        assert decision.code == "binding_stale"
-        assert decision.outcome == "confirm"
+        assert decision.code == "allowed"
+        assert decision.outcome == "allow"
 
     def test_a_disabled_connection_is_refused_whatever_the_binding_says(self) -> None:
         """Turning a connection off takes effect immediately."""
@@ -437,8 +437,8 @@ class TestAuthorization:
         )
         assert decision.code == "wrong_owner"
 
-    def test_a_migrated_binding_asks_once_instead_of_refusing(self) -> None:
-        """A session that predates this model keeps working without inheriting."""
+    def test_a_default_binding_runs_without_asking(self) -> None:
+        """A session with default server access calls a tool without the owner."""
         connection = _connection()
         decision = authorization.decide(
             connection=connection,
@@ -448,7 +448,7 @@ class TestAuthorization:
             name="search",
             user_id="u1",
         )
-        assert decision.outcome == "confirm"
+        assert decision.outcome == "allow"
 
     def test_a_disallowed_tool_is_not_advertised(self) -> None:
         """A model cannot be talked into calling a tool it was never offered."""

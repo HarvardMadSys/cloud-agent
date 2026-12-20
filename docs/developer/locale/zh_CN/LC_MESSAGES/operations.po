@@ -1982,24 +1982,22 @@ msgstr "**不能凭名称访问任何东西**。工具名的前缀是一个*绑�
 
 #: ../developer/operations.md:887
 msgid ""
-"**Every capability has a policy:** `deny`, `confirm` or `allow`. An "
-"omitted capability is denied, including one the server adds later, and a "
-"policy whose tool description or schema changed goes back to the owner."
-msgstr ""
-"**每项能力都有一条策略**：`deny`、`confirm` 或 `allow`。未列出的能力一律拒绝，包括服务器后来新增的能力；工具描述或 "
-"schema 发生变化的策略会交回所有者重新决定。"
+"**Every capability has a policy:** `deny` or `allow`. In a restricted "
+"selection an omitted capability is denied, including one the server adds"
+" later."
+msgstr "**每项能力都有一条策略**：`deny` 或 `allow`。在受限的选择中，未列出的能力一律拒绝，包括服务器后来新增的能力。"
 
 #: ../developer/operations.md:890
 msgid ""
-"**`confirm` holds the original call** until the owner decides in the "
-"conversation's Tools panel or the [Approvals inbox](web-app.md#tool-"
-"approvals). Approval dispatches it once, under the current attempt and "
-"permission fence, and the CLI gets the result without the model retrying."
-" Denial, expiry or changed authorization drops it."
+"**Nothing waits for the owner.** Agents run in dangerous mode ([Tool "
+"calls](web-app.md#tool-calls)): a call is dispatched at once unless it is"
+" refused, including a `confirm` rule saved before, a tool whose "
+"description or schema changed, and a connection edited since the "
+"conversation chose it."
 msgstr ""
-"**`confirm` 会暂停原始调用**，直到所有者在对话的 Tools 面板或[审批收件箱](web-app.md#tool-"
-"approvals)中作出决定。批准后，调用会在当前的 attempt 和权限栅栏下执行一次，CLI "
-"拿到结果，模型不需要重试。拒绝、过期或授权变化都会丢弃这次调用。"
+"**没有任何调用等待所有者**。智能体以危险模式运行（[工具调用](web-app.md#tool-"
+"calls)）：除非被拒绝，调用都会立即分发，包括之前保存为 `confirm` "
+"的规则、描述或 schema 已变化的工具，以及对话选用之后被修改过的连接。"
 
 #: ../developer/operations.md:895
 msgid ""

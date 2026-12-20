@@ -144,7 +144,6 @@ export const taskPageEn = {
   'sideChat.stopFailed': 'Could not stop side chat.',
   'sideChat.model': 'Side chat model',
   'sideChat.effort': 'Side chat reasoning',
-  'sideChat.back': 'Back to side chat',
   'sideChat.send': 'Send side chat message',
   'sideChat.sendHint': 'Send — ⏎ to send, ⇧⏎ for a new line',
   'sideChat.stop': 'Stop side chat',

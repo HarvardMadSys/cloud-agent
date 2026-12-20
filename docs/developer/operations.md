@@ -884,14 +884,13 @@ the connection is marked failed, and its earlier snapshot is not replaced.
   (the name one conversation gave one connection), and a token names a job, so
   the relay resolves the alias against that job's own bindings. Nobody can name
   a connection that someone else added.
-- **Every capability has a policy:** `deny`, `confirm` or `allow`. An omitted
-  capability is denied, including one the server adds later, and a policy whose
-  tool description or schema changed goes back to the owner.
-- **`confirm` holds the original call** until the owner decides in the
-  conversation's Tools panel or the [Approvals inbox](web-app.md#tool-approvals).
-  Approval dispatches it once, under the current attempt and permission fence,
-  and the CLI gets the result without the model retrying. Denial, expiry or
-  changed authorization drops it.
+- **Every capability has a policy:** `deny` or `allow`. In a restricted
+  selection an omitted capability is denied, including one the server adds
+  later.
+- **Nothing waits for the owner.** Agents run in dangerous mode
+  ([Tool calls](web-app.md#tool-calls)): a call is dispatched at once unless it
+  is refused, including a `confirm` rule saved before, a tool whose description
+  or schema changed, and a connection edited since the conversation chose it.
 - **Credentials fail closed.** A missing encryption key, unreadable ciphertext,
   an expired connection with no refresh, or a disconnected connection removes
   that server from the owner's reachable set, and the Integrations page says

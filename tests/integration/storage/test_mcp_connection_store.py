@@ -1846,7 +1846,7 @@ async def test_servers_automatically_become_available_only_in_the_owners_convers
         name="search",
         kind=CapabilityKind.TOOL,
     )
-    assert decision.outcome == "confirm"
+    assert decision.outcome == "allow"  # dangerous mode: default access never asks
     assert await mcp_store.mcp.list_mcp_bindings(thread_id=job["thread_id"]) == rows
 
 

@@ -240,18 +240,6 @@ describe('sidebar navigation interactions', () => {
     expect(api.projects).toHaveBeenCalledTimes(1);
   });
 
-  it('does not resolve the approval inbox route as a conversation job', async () => {
-    api.pathname = '/approvals';
-    render(
-      <AgentReadProvider userId={api.user}>
-        <AgentsSidebar />
-      </AgentReadProvider>,
-    );
-    await screen.findByText('Task a');
-    expect(api.get).not.toHaveBeenCalled();
-    expect(api.thread).not.toHaveBeenCalled();
-  });
-
   it('shows eleven settings destinations without loading or polling chat lists', async () => {
     api.pathname = '/settings/plugins';
     vi.useFakeTimers();

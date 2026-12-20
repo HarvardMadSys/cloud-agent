@@ -38,6 +38,7 @@ from tests.external.test_agent_mcp_end_to_end import (
 )
 from tests.support.claude_cli import sse
 from tests.support.db import db_config
+from tests.support.mcp_held_calls import hold_confirm_rules
 from tests.support.migrations import apply_migrations
 from tests.support.one_shot import one_shot_argv, one_shot_env
 
@@ -556,6 +557,9 @@ async def test_resident_mcp_call_followup_resume_and_fork(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Each native path calls the same real relay, with no manual retry."""
+    if policy == "confirm":
+        # The relay's hold path, which ``decide`` no longer takes.
+        hold_confirm_rules(monkeypatch)
     image = os.getenv("MCP_TEST_SANDBOX_IMAGE")
     if not image:
         pytest.skip("set MCP_TEST_SANDBOX_IMAGE to the built sandbox image")

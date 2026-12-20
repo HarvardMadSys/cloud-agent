@@ -134,8 +134,8 @@ memory, clear a scope, or turn a scope off.
 - **Reusable environments.** Set up a repository's variables, secrets, setup
   scripts, and actions once. Test them, then reuse them in new workspaces.
 - **Per-user MCP tools.** Each user connects their own MCP servers. Sandboxes
-  reach them through a scoped relay, with approvals for held tool calls. Grok
-  Build, Muse Code, and Antigravity have no MCP relay yet.
+  reach them through a scoped relay, and agents call their tools without
+  asking. Grok Build, Muse Code, and Antigravity have no MCP relay yet.
 - **Workspace tools.** Browse and open files, run a terminal, and get desktop
   notifications.
 - **Your models or the deployment's.** Off your own subscription, a task runs

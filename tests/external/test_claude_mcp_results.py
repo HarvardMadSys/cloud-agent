@@ -20,6 +20,7 @@ from fastapi import FastAPI
 from tests.external.test_agent_mcp_end_to_end import _decode, _free_port, _reply_json
 from tests.external.test_resident_mcp_parity import Gateway
 from tests.servers.test_mcp_relay_host import FakeStore, _binding, _connection, _snapshot, _token
+from tests.support.mcp_held_calls import hold_confirm_rules
 from tests.support.one_shot import one_shot_argv
 
 from cloud_agent.api import mcp_relay
@@ -83,6 +84,9 @@ async def test_claude_receives_github_results_after_relay_and_owner_approval(
     monkeypatch.setenv("AGENT_MCP_ALLOW_PRIVATE_TARGETS", "1")
     monkeypatch.setenv("AGENT_MCP_ALLOW_PLAIN_HTTP", "1")
     monkeypatch.setattr(mcp_relay.web_search, "configured", lambda: False)
+    if policy == "confirm":
+        # The relay's hold path, which ``decide`` no longer takes.
+        hold_confirm_rules(monkeypatch)
     actual_host = McpHost(policy=policy_from_environment())
     monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", actual_host)
     result = {"structuredContent": value}

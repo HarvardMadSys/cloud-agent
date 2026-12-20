@@ -24,10 +24,9 @@ import { McpInvocationCard } from './McpInvocationCard';
 
 import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '../agentPush';
 
-/** The three answers a capability can carry, in escalating order. */
+/** The answers an owner can give a capability. Agents run without tool approvals. */
 const POLICIES: Array<{ value: McpPolicy; label: string }> = [
   { value: 'deny', label: 'Deny' },
-  { value: 'confirm', label: 'Confirm' },
   { value: 'allow', label: 'Allow' },
 ];
 
@@ -55,9 +54,14 @@ function selectionKey(kind: McpCapabilityKind): keyof Selection {
   return 'resources';
 }
 
-/** New servers ask before each call; existing explicit selections retain their default. */
+/** New servers allow every call; existing explicit selections retain their default. */
 function defaultPolicy(binding: McpBindingApi): McpPolicy {
-  return binding.selection_pending ? 'confirm' : 'deny';
+  return binding.selection_pending ? 'allow' : 'deny';
+}
+
+/** A stored ``confirm`` rule runs without asking, so it reads and saves as Allow. */
+function shownPolicy(policy: McpPolicy | undefined): McpPolicy | undefined {
+  return policy === 'confirm' ? 'allow' : policy;
 }
 
 /** The stored selection, typed for the panel's local editing state. */
@@ -72,7 +76,7 @@ function draftSelection(binding: McpBindingApi): Selection {
   const next: Selection = { tools: {}, resources: {}, prompts: {} };
   for (const capability of binding.capabilities) {
     const key = selectionKey(capability.kind);
-    next[key][capability.name] = stored[key][capability.name] ?? fallback;
+    next[key][capability.name] = shownPolicy(stored[key][capability.name]) ?? fallback;
   }
   return next;
 }
@@ -270,12 +274,11 @@ function CapabilityList({
   );
 }
 
-/** Connected servers are available automatically; this panel manages overrides and approvals. */
+/** Connected servers are available automatically; this panel manages overrides. */
 interface McpSessionPanelProps {
   jobId: string;
   threadId: string;
   active: boolean;
-  approvalsOnly?: boolean;
 }
 
 export function McpSessionPanel(props: McpSessionPanelProps) {
@@ -283,16 +286,10 @@ export function McpSessionPanel(props: McpSessionPanelProps) {
   return <McpSessionPanelContent key={`${props.threadId}:${props.jobId}`} {...props} />;
 }
 
-function McpSessionPanelContent({
-  jobId,
-  threadId,
-  active,
-  approvalsOnly = false,
-}: McpSessionPanelProps) {
+function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProps) {
   const [bindings, setBindings] = useState<McpBindingApi[]>([]);
   const [selections, setSelections] = useState<Record<number, Selection>>({});
   const [invocations, setInvocations] = useState<McpInvocationApi[]>([]);
-  const reviewedInvocations = useRef(new Set<number>());
   const historyPages = useRef(1);
   const historyReadVersion = useRef(0);
   const historyAppliedVersion = useRef(0);
@@ -301,11 +298,8 @@ function McpSessionPanelContent({
   const historyOperation = useRef(false);
   const pending = invocations.filter((call) => call.status === 'pending');
   const decided = invocations
-    .filter(
-      (call) =>
-        call.status !== 'pending' && (!approvalsOnly || reviewedInvocations.current.has(call.id)),
-    )
-    .slice(0, approvalsOnly ? 1 : historyPages.current * 50);
+    .filter((call) => call.status !== 'pending')
+    .slice(0, historyPages.current * 50);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [decidingIds, setDecidingIds] = useState(new Set<number>());
@@ -317,7 +311,6 @@ function McpSessionPanelContent({
   const synchronizedAllowIds = useRef(new Set<number>());
 
   useEffect(() => {
-    if (approvalsOnly) return;
     const applied = invocations.filter(
       (call) =>
         call.always_allow_status === 'applied' && !synchronizedAllowIds.current.has(call.id),
@@ -340,7 +333,7 @@ function McpSessionPanelContent({
             // unsaved edits to every other capability in the open panel.
             next[call.connection_id] = {
               ...draft,
-              [key]: { ...draft[key], [call.capability_name]: value ?? 'confirm' },
+              [key]: { ...draft[key], [call.capability_name]: shownPolicy(value) ?? 'allow' },
             };
           }
           return next;
@@ -353,7 +346,7 @@ function McpSessionPanelContent({
     return () => {
       disposed = true;
     };
-  }, [invocations, approvalsOnly, threadId]);
+  }, [invocations, threadId]);
   const applyInvocationSnapshot = useCallback(
     (response: { invocations: McpInvocationApi[]; hasMore: boolean }, version: number) => {
       if (version < historyAppliedVersion.current) return;
@@ -374,7 +367,7 @@ function McpSessionPanelContent({
     const historyVersion = ++historyReadVersion.current;
     try {
       const [bindingResponse, invocationResponse] = await Promise.all([
-        approvalsOnly ? Promise.resolve({ bindings: [] }) : getMcpThreadBindings(threadId),
+        getMcpThreadBindings(threadId),
         readInvocations(jobId, historyPages.current),
       ]);
       const uniqueBindings = uniqueBindingAliases(bindingResponse.bindings);
@@ -397,7 +390,7 @@ function McpSessionPanelContent({
       selectionOperation.current = false;
       setLoading(false);
     }
-  }, [jobId, threadId, approvalsOnly, applyInvocationSnapshot]);
+  }, [jobId, threadId, applyInvocationSnapshot]);
 
   useEffect(() => {
     if (!active) return;
@@ -513,7 +506,7 @@ function McpSessionPanelContent({
     const hasAllowedTools = Object.values(selectionOf(binding)).some((rules) =>
       Object.values(rules).some((policy) => policy !== 'deny'),
     );
-    // A previously empty selection becomes the standard ask-before-call mode.
+    // A previously empty selection becomes the standard allow-every-call mode.
     // Existing custom permissions survive switching a server off and on.
     const next =
       enabled && !hasAllowedTools && !binding.selection_pending
@@ -535,7 +528,7 @@ function McpSessionPanelContent({
     void persist(
       next,
       reset
-        ? 'Permissions reset. Each tool call will ask for approval.'
+        ? 'Permissions reset. Every tool is allowed.'
         : 'Permissions saved. Restrictions apply immediately; newly available tools appear with your next message.',
     );
   }
@@ -543,7 +536,6 @@ function McpSessionPanelContent({
   async function decide(invocation: McpInvocationApi, approve: boolean, always = false) {
     if (decisionOperations.current.has(invocation.id)) return;
     decisionOperations.current.add(invocation.id);
-    reviewedInvocations.current.add(invocation.id);
     setDecidingIds(new Set(decisionOperations.current));
     setError(null);
     setNotice(null);
@@ -565,7 +557,6 @@ function McpSessionPanelContent({
   }
 
   if (!active && !loaded) {
-    if (approvalsOnly) return null;
     return (
       <p className="text-sm text-gray-500 dark:text-gray-400">Open this panel to load tools.</p>
     );
@@ -573,26 +564,13 @@ function McpSessionPanelContent({
 
   return (
     <div>
-      {approvalsOnly && error ? (
-        <p role="alert" className="mb-3 text-sm text-red-600 dark:text-red-400">
-          {error}
-        </p>
-      ) : null}
-      {approvalsOnly && notice ? (
-        <p role="status" className="mb-3 text-sm text-emerald-700 dark:text-emerald-400">
-          {notice}
-        </p>
-      ) : null}
-      {pending.length || decided.length || (!approvalsOnly && historyHasMore) ? (
-        <section
-          aria-labelledby="mcp-approvals"
-          className={approvalsOnly ? 'mb-4 max-h-80 overflow-y-auto' : undefined}
-        >
+      {pending.length || decided.length || historyHasMore ? (
+        <section aria-labelledby="mcp-approvals">
           <h3
             id="mcp-approvals"
             className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted"
           >
-            Tool approvals
+            Tool requests
           </h3>
           {pending.map((invocation) => (
             <McpInvocationCard
@@ -627,7 +605,7 @@ function McpSessionPanelContent({
               ) : null}
             </div>
           ))}
-          {!approvalsOnly && historyHasMore ? (
+          {historyHasMore ? (
             <button
               type="button"
               onClick={() => void loadOlderRequests()}
@@ -640,145 +618,140 @@ function McpSessionPanelContent({
         </section>
       ) : null}
 
-      {!approvalsOnly ? (
-        <fieldset
-          aria-labelledby="mcp-selection"
-          className="mt-6 min-w-0"
-          disabled={loading || saving}
-        >
-          <div className="flex items-center justify-between gap-3">
-            <h3
-              id="mcp-selection"
-              className="text-sm font-semibold text-gray-900 dark:text-gray-100"
+      <fieldset
+        aria-labelledby="mcp-selection"
+        className="mt-6 min-w-0"
+        disabled={loading || saving}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <h3 id="mcp-selection" className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+            MCP servers
+          </h3>
+          <div className="flex gap-3 text-xs text-gray-500 dark:text-gray-400">
+            <Link href="/settings/plugins" className="hover:underline">
+              Manage servers
+            </Link>
+            <button
+              type="button"
+              onClick={() => void load()}
+              disabled={loading}
+              className="hover:underline disabled:opacity-60"
             >
-              MCP servers
-            </h3>
-            <div className="flex gap-3 text-xs text-gray-500 dark:text-gray-400">
-              <Link href="/settings/plugins" className="hover:underline">
-                Manage servers
-              </Link>
-              <button
-                type="button"
-                onClick={() => void load()}
-                disabled={loading}
-                className="hover:underline disabled:opacity-60"
-              >
-                {loading ? 'Refreshing…' : 'Refresh'}
-              </button>
-            </div>
+              {loading ? 'Refreshing…' : 'Refresh'}
+            </button>
           </div>
-          <p className="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400">
-            Connected servers are available automatically. Your agent chooses tools as needed and
-            asks before calling them, unless you allow a tool below.
+        </div>
+        <p className="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400">
+          Connected servers are available automatically. Your agent calls their tools without
+          asking, unless you deny a tool below.
+        </p>
+        {notice ? (
+          <p role="status" className="mt-3 text-sm text-emerald-700 dark:text-emerald-400">
+            {notice}
           </p>
-          {notice ? (
-            <p role="status" className="mt-3 text-sm text-emerald-700 dark:text-emerald-400">
-              {notice}
+        ) : null}
+        {error ? (
+          <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
+            {error}
+          </p>
+        ) : null}
+        {loading && !loaded ? (
+          <p role="status" className="mt-3 text-sm text-gray-500 dark:text-gray-400">
+            Loading servers…
+          </p>
+        ) : null}
+        {loaded && bindings.length === 0 ? (
+          <div className="mt-4 rounded-xl border border-dashed border-gray-200 p-5 text-center dark:border-white/10">
+            <p className="text-sm text-gray-600 dark:text-gray-400">
+              Connect a server to give your agent access to your tools and data.
             </p>
-          ) : null}
-          {error ? (
-            <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
-              {error}
-            </p>
-          ) : null}
-          {loading && !loaded ? (
-            <p role="status" className="mt-3 text-sm text-gray-500 dark:text-gray-400">
-              Loading servers…
-            </p>
-          ) : null}
-          {loaded && bindings.length === 0 ? (
-            <div className="mt-4 rounded-xl border border-dashed border-gray-200 p-5 text-center dark:border-white/10">
-              <p className="text-sm text-gray-600 dark:text-gray-400">
-                Connect a server to give your agent access to your tools and data.
-              </p>
-              <Link
-                href="/settings/plugins"
-                className="mt-3 inline-block text-sm font-medium text-gray-900 underline dark:text-gray-100"
-              >
-                Add MCP server
-              </Link>
-            </div>
-          ) : null}
-          {bindings.map((binding) => {
-            const selection = selections[binding.connection_id] ?? draftSelection(binding);
-            return (
-              <div
-                key={binding.connection_id}
-                className="mt-3 rounded-xl border border-gray-200 p-3 dark:border-white/10"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="font-medium text-gray-900 dark:text-gray-50">
-                      {binding.connection_label}
-                    </p>
-                    <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                      {!binding.enabled
-                        ? 'Off for this conversation'
-                        : !binding.available
-                          ? 'Needs attention'
-                          : `${binding.capabilities.filter((item) => item.kind === 'tool').length} tools · Enabled`}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-label={`Use ${binding.connection_label} in this conversation`}
-                    aria-checked={binding.enabled}
-                    onClick={() => toggle(binding)}
-                    className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${binding.enabled ? 'bg-gray-900 dark:bg-gray-100' : 'bg-gray-200 dark:bg-white/20'}`}
-                  >
-                    <span
-                      className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform dark:bg-gray-900 ${binding.enabled ? 'left-0.5 translate-x-5' : 'left-0.5'}`}
-                    />
-                  </button>
-                </div>
-                {!binding.available ? (
-                  <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
-                    {binding.error ?? 'This server is currently unavailable.'}{' '}
-                    <Link href="/settings/plugins" className="underline">
-                      Manage connection
-                    </Link>
+            <Link
+              href="/settings/plugins"
+              className="mt-3 inline-block text-sm font-medium text-gray-900 underline dark:text-gray-100"
+            >
+              Add MCP server
+            </Link>
+          </div>
+        ) : null}
+        {bindings.map((binding) => {
+          const selection = selections[binding.connection_id] ?? draftSelection(binding);
+          return (
+            <div
+              key={binding.connection_id}
+              className="mt-3 rounded-xl border border-gray-200 p-3 dark:border-white/10"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-medium text-gray-900 dark:text-gray-50">
+                    {binding.connection_label}
                   </p>
-                ) : null}
-                {binding.capabilities.length && binding.location === 'sandbox' ? (
-                  <McpProgramTools capabilities={binding.capabilities} />
-                ) : binding.capabilities.length ? (
-                  <details className="mt-3">
-                    <summary className="w-fit cursor-pointer text-xs text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100">
-                      Tools and permissions
-                    </summary>
-                    <CapabilityList
-                      capabilities={binding.capabilities}
-                      selection={selection}
-                      onPolicy={(kind, name, policy) =>
-                        setPolicy(binding.connection_id, kind, name, policy)
-                      }
-                    />
-                    <div className="mt-3 flex flex-wrap gap-3">
-                      <button
-                        type="button"
-                        onClick={() => savePermissions(binding)}
-                        className="rounded-lg bg-gray-900 px-3 py-1.5 text-xs font-medium text-white dark:bg-gray-100 dark:text-gray-900"
-                      >
-                        Save permissions
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => savePermissions(binding, true)}
-                        className="text-xs text-gray-500 hover:underline dark:text-gray-400"
-                      >
-                        Reset to ask before each call
-                      </button>
-                    </div>
-                  </details>
-                ) : binding.available ? (
-                  <McpNoToolsYet program={binding.location === 'sandbox'} />
-                ) : null}
+                  <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                    {!binding.enabled
+                      ? 'Off for this conversation'
+                      : !binding.available
+                        ? 'Needs attention'
+                        : `${binding.capabilities.filter((item) => item.kind === 'tool').length} tools · Enabled`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-label={`Use ${binding.connection_label} in this conversation`}
+                  aria-checked={binding.enabled}
+                  onClick={() => toggle(binding)}
+                  className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${binding.enabled ? 'bg-gray-900 dark:bg-gray-100' : 'bg-gray-200 dark:bg-white/20'}`}
+                >
+                  <span
+                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform dark:bg-gray-900 ${binding.enabled ? 'left-0.5 translate-x-5' : 'left-0.5'}`}
+                  />
+                </button>
               </div>
-            );
-          })}
-        </fieldset>
-      ) : null}
+              {!binding.available ? (
+                <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+                  {binding.error ?? 'This server is currently unavailable.'}{' '}
+                  <Link href="/settings/plugins" className="underline">
+                    Manage connection
+                  </Link>
+                </p>
+              ) : null}
+              {binding.capabilities.length && binding.location === 'sandbox' ? (
+                <McpProgramTools capabilities={binding.capabilities} />
+              ) : binding.capabilities.length ? (
+                <details className="mt-3">
+                  <summary className="w-fit cursor-pointer text-xs text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100">
+                    Tools and permissions
+                  </summary>
+                  <CapabilityList
+                    capabilities={binding.capabilities}
+                    selection={selection}
+                    onPolicy={(kind, name, policy) =>
+                      setPolicy(binding.connection_id, kind, name, policy)
+                    }
+                  />
+                  <div className="mt-3 flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      onClick={() => savePermissions(binding)}
+                      className="rounded-lg bg-gray-900 px-3 py-1.5 text-xs font-medium text-white dark:bg-gray-100 dark:text-gray-900"
+                    >
+                      Save permissions
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => savePermissions(binding, true)}
+                      className="text-xs text-gray-500 hover:underline dark:text-gray-400"
+                    >
+                      Reset to allow every tool
+                    </button>
+                  </div>
+                </details>
+              ) : binding.available ? (
+                <McpNoToolsYet program={binding.location === 'sandbox'} />
+              ) : null}
+            </div>
+          );
+        })}
+      </fieldset>
     </div>
   );
 }

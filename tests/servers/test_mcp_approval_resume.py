@@ -20,6 +20,7 @@ from tests.servers.test_mcp_relay_host import (
     _rpc,
     _secrets as _secrets,
 )
+from tests.support.mcp_held_calls import hold_confirm_rules
 
 from cloud_agent.api import _mcp_relay_approval, mcp_relay
 from cloud_agent.api.deps import get_storage
@@ -34,8 +35,9 @@ pytestmark = pytest.mark.asyncio
 
 
 @pytest.fixture
-def waiting_store():
+def waiting_store(monkeypatch):
     """A live attempt with one tool that requires an owner decision."""
+    hold_confirm_rules(monkeypatch)
     store = FakeStore(
         bindings=[
             _binding(

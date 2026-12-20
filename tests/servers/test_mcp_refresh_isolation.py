@@ -14,6 +14,7 @@ from tests.servers.test_mcp_relay_host import (
     host as host,
     store as store,
 )
+from tests.support.mcp_held_calls import held_confirm_rules as held_confirm_rules
 
 from cloud_agent.api import _mcp_relay_callers
 from cloud_agent.mcp.refresh import RefreshRefused
@@ -173,6 +174,7 @@ async def test_the_selected_call_uses_its_fresh_credential(client, store, host, 
     assert host.opened[-1]["secret"] == "fresh-fixture"
 
 
+@pytest.mark.usefixtures("held_confirm_rules")
 async def test_approval_cannot_dispatch_after_its_refresh_outlives_the_lease(
     client, store, host, monkeypatch
 ):

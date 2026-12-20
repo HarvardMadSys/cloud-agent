@@ -108,12 +108,12 @@ export function useComposerMcp(t: Translator) {
         const tools = Object.fromEntries(
           capabilities
             .filter((capability) => capability.kind === 'tool')
-            .map((capability) => [capability.name, 'confirm' as const]),
+            .map((capability) => [capability.name, 'allow' as const]),
         );
         let binding: McpBindingInputApi = { connection_id: id, tools, enabled: true };
         if (Object.keys(tools).length === 0) {
           // A program lists its tools only once a chat has started it, so it
-          // is turned on with every tool asking first. A service lists them
+          // is turned on with every tool allowed. A service lists them
           // when it is tested; binding one with nothing to call would arrive
           // disabled, which reads as a toggle that did not take.
           const program = connections.find((row) => row.id === id)?.location === 'sandbox';

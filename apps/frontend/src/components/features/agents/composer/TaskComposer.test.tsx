@@ -1618,14 +1618,14 @@ describe('TaskComposer source-control onboarding', () => {
     await runWhenReady();
 
     await waitFor(() => expect(createAgentJob).toHaveBeenCalledTimes(1));
-    // Every tool named at `confirm`: the control plane denies what a binding
+    // Every tool named at `allow`: the control plane denies what a binding
     // omits and derives `enabled` from what is left, so an empty map would
     // arrive switched off.
     expect(vi.mocked(createAgentJob).mock.calls[0][0].mcp_bindings).toEqual([
       {
         connection_id: 1,
         enabled: true,
-        tools: { search_pages: 'confirm', create_page: 'confirm' },
+        tools: { search_pages: 'allow', create_page: 'allow' },
       },
     ]);
   });
