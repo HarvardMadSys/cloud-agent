@@ -20,11 +20,15 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { AdminNavigation } from '../../AdminNavigation';
 import { formatBytes } from '../present';
 import {
+  deleteBlockedReason,
+  deletionBusyReason,
   discardBlockedReason,
   discardConfirmation,
   discardDescription,
-  notStoppedReason,
+  idleBlockedReason,
+  isDeletionPending,
   observedAt,
+  reviewedIdentity,
 } from '../sandboxActions';
 import {
   accessDenied,
@@ -175,8 +179,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
 
   const deletionState = trajectory?.sandbox.deletion_state ?? 'none';
   const deletionRetryExhausted = Boolean(trajectory?.sandbox.deletion_retry_exhausted_at);
-  const deletionPending =
-    (deletionState === 'pending' || deletionState === 'archived') && !deletionRetryExhausted;
+  const deletionPending = isDeletionPending(trajectory?.sandbox);
   const deletionComplete = deletionState === 'deleted';
 
   useEffect(() => {
@@ -258,13 +261,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
   const checkpoint = trajectory?.latest_checkpoint ?? null;
   const memberCount =
     trajectory?.member_history_count ?? trajectory?.members.length ?? sandbox?.member_count ?? 0;
-  const idleBlocked = sandbox
-    ? sandbox.active_attempt_count > 0
-      ? 'Wait for all active turns to finish.'
-      : sandbox.active_operation_count > 0
-        ? 'Wait for active workspace operations to finish.'
-        : null
-    : null;
+  const idleBlocked = idleBlockedReason(sandbox);
   const forceDelete = Boolean(
     sandbox &&
     sandbox.state === 'running' &&
@@ -274,16 +271,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
   );
   const deleteBlocked = !sandbox
     ? 'Load the current sandbox before deleting it.'
-    : deletionPending
-      ? sandbox.deletion_discard
-        ? 'Wait for container deletion to finish. No S3 archive is being uploaded.'
-        : 'Wait for the S3 archive and container deletion to finish.'
-      : deletionComplete
-        ? 'This sandbox has already been deleted.'
-        : sandbox.state !== 'stopped' && sandbox.state !== 'running'
-          ? notStoppedReason(sandbox, 'deleting', serverNow)
-          : (idleBlocked ??
-            (!sandbox.container_id ? 'The retained container identity is unavailable.' : null));
+    : (deletionBusyReason(sandbox) ?? deleteBlockedReason(sandbox, serverNow));
   const discardBlocked = discardBlockedReason(sandbox, deleteBlocked, null, idleBlocked, serverNow);
 
   async function requestDeletion(discard = false) {
@@ -303,11 +291,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
     setDeleting(true);
     setActionError(null);
     try {
-      const reviewed = {
-        generation: sandbox.generation,
-        container_id: sandbox.container_id,
-        last_activity_at: sandbox.last_activity_at,
-      };
+      const reviewed = reviewedIdentity(sandbox);
       const next = await deleteAdminSandbox(
         sandbox.id,
         reviewed,

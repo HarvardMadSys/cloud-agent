@@ -294,12 +294,6 @@
       }
     },
     {
-      "files": ["src/app/(agents)/admin/sandboxes/sandboxActions.ts"],
-      "rules": {
-        "complexity": ["error", 52]
-      }
-    },
-    {
       "files": [
         "src/components/features/agents/trajectory/ToolStepDetails.tsx",
         "src/components/features/agents/sidebar/AgentsSidebar.tsx"
@@ -320,7 +314,7 @@
     {
       "files": ["src/app/(agents)/admin/sandboxes/\\[sandboxId\\]/page.tsx"],
       "rules": {
-        "complexity": ["error", 66]
+        "complexity": ["error", 55]
       }
     },
     {
