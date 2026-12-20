@@ -117,6 +117,23 @@ export function HelpIcon({ className = BASE }: { className?: string }) {
   );
 }
 
+export function InfoIcon({ className = BASE }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5.5" strokeLinecap="round" />
+      <circle cx="12" cy="7.6" r=".7" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 export function CheckIcon({ className = BASE }: { className?: string }) {
   return (
     <svg

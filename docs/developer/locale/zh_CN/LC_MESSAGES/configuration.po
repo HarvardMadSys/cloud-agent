@@ -3831,24 +3831,27 @@ msgstr ""
 
 #: ../developer/configuration.md:1
 msgid ""
-"ISO timestamp with a timezone for the deployment footer. The control-"
+"ISO timestamp with a timezone, shown as the deployment date under About "
+"in the account menu and in the footer of the public pages. The control-"
 "plane deploy script sets the activation time in UTC and records it in "
 "`.deployed-at` after successful health checks; redeploying the same "
 "release keeps it. When starting Compose by hand, supply the real "
 "deployment time. Empty shows `Not available`."
 msgstr ""
-"页脚显示的部署时间，带时区的 ISO 时间戳。控制平面部署脚本在健康检查通过后把激活时间以 UTC 设置，并记录在 `.deployed-at` "
-"中；重新部署同一个版本时保持不变。手动启动 Compose 时，请提供真实的部署时间。留空时显示 `Not available`。"
+"带时区的 ISO 时间戳，作为部署时间显示在账号菜单的 About 和公开页面的页脚中。控制平面部署脚本在健康检查通过后把激活时间以 UTC "
+"设置，并记录在 `.deployed-at` 中；重新部署同一个版本时保持不变。手动启动 Compose 时，请提供真实的部署时间。留空时显示 "
+"`Not available`。"
 
 #: ../../ENVIRONMENT.md:722
 msgid ""
-"The web service also receives `AGENT_DEPLOYMENT_SHA` for the footer, "
-"which shows the first seven characters with the full commit in a tooltip."
-" Saved URLs and booleans are validated before an admin update is "
-"committed; the standalone fallback validates them when rendering."
+"The web service also receives `AGENT_DEPLOYMENT_SHA`. About in the "
+"account menu and the footer of the public pages show its first seven "
+"characters, with the full commit in a tooltip. Saved URLs and booleans "
+"are validated before an admin update is committed; the standalone "
+"fallback validates them when rendering."
 msgstr ""
-"Web 服务还会收到 `AGENT_DEPLOYMENT_SHA`，用于页脚：显示 commit 的前七个字符，完整的 commit "
-"在提示框中。已保存的 URL 和布尔值在管理员的更新提交前校验；独立模式的回退在渲染时校验。"
+"Web 服务还会收到 `AGENT_DEPLOYMENT_SHA`。账号菜单的 About 和公开页面的页脚显示 commit 的前七个字符，完整的 "
+"commit 在提示框中。已保存的 URL 和布尔值在管理员的更新提交前校验；独立模式的回退在渲染时校验。"
 
 #: ../../ENVIRONMENT.md:727
 msgid "Site content files"
@@ -3900,17 +3903,19 @@ msgid "`site.yaml`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "`source_url`, the GitHub link in the footer, and `members`, the Team page."
-msgstr "`source_url` 是页脚的 GitHub 链接，`members` 是 Team 页的成员。"
+msgid ""
+"`source_url`, the GitHub link in About and in the footer, and `members`, "
+"the Team page."
+msgstr "`source_url` 是 About 和页脚中的 GitHub 链接，`members` 是 Team 页的成员。"
 
 #: ../../ENVIRONMENT.md:742
 msgid ""
 "Any Terms file replaces the `AGENT_LOCAL_TERMS_URL` and "
 "`AGENT_LOCAL_TERMS_TEXT` settings, which Admin then shows read-only. "
-"Without `site.yaml` the footer hides the Team and GitHub links."
+"Without `site.yaml` About and the footer hide the Team and GitHub links."
 msgstr ""
 "只要有任何一个条款文件，`AGENT_LOCAL_TERMS_URL` 和 `AGENT_LOCAL_TERMS_TEXT` "
-"这两项设置就以文件为准，Admin 里显示为只读。没有 `site.yaml` 时，页脚不显示 Team 和 GitHub 链接。"
+"这两项设置就以文件为准，Admin 里显示为只读。没有 `site.yaml` 时，About 和页脚都不显示 Team 和 GitHub 链接。"
 
 #: ../../ENVIRONMENT.md:757
 msgid ""

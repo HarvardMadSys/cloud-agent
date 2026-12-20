@@ -1,6 +1,8 @@
-// The site footer's links and the /team page they lead to. Kept beside the
-// landing page's strings, the other public pages, so they are translated
-// together. The members themselves come from the deployment's site files.
+// The site footer's links, the /team page they lead to, and About in the
+// account menu, which shows the footer's facts on the app's own pages. Kept
+// beside the landing page's strings, the other public pages, so they are
+// translated together. The members themselves come from the deployment's site
+// files.
 
 export const siteFooterEn = {
   // Before "Harvard SEAS · MaDSys", which stay as written in every language
@@ -8,6 +10,9 @@ export const siteFooterEn = {
   'credit.builtAt': 'Built at',
   'footer.terms': 'Terms',
   'footer.team': 'Team',
+  'about.menuItem': 'About',
+  'about.title': 'About {app_name}',
+  'about.close': 'Close',
   'team.title': 'Team',
   'team.eyebrow': 'Our team',
   'team.intro': 'Building better ways to work with coding agents.',

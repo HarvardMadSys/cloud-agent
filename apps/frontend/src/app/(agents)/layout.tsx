@@ -18,7 +18,6 @@ import { useAuth, useT } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { BrandMark } from '@/components/BrandMark';
-import { DeploymentFooter } from '@/components/DeploymentFooter';
 import { AccountMenu } from '@/components/features/agents/sidebar/AccountMenu';
 import {
   useApplePlatform,
@@ -464,9 +463,9 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
           >
             <SidebarFold.Provider value={foldForSandbox}>{children}</SidebarFold.Provider>
           </AgentsShell>
-          {/* Two wrapped lines of credits and build details on a phone, under
-                every page, came out of the conversation's height. */}
-          <DeploymentFooter className="max-md:hidden" />
+          {/* No footer here. A strip of credits and build details under every
+              page took its height from the conversation on short windows and
+              phones; About in the account menu shows them instead. */}
         </div>
       </ProtectedRoute>
     </SessionSwitchWatcher>

@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
+import { AboutDialog } from '@/components/AboutDialog';
 import { useAuth } from '@/components/providers';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
@@ -21,6 +22,7 @@ import {
   GearIcon,
   GlobeIcon,
   HelpIcon,
+  InfoIcon,
   LogOutIcon,
   MailIcon,
   RefreshIcon,
@@ -80,8 +82,9 @@ function accountNames(profile: UserProfile | null, signInLabel: string | undefin
 
 /**
  * The signed-in account and everything about it: who you are, the website's
- * own preferences, help, and signing out. One place for them instead of a row
- * of header links, the way most chat apps keep them in the sidebar's corner.
+ * own preferences, help, About (the deployment's release, Terms and credits),
+ * and signing out. One place for them instead of a row of header links, the
+ * way most chat apps keep them in the sidebar's corner.
  *
  * `sidebar` is the full row at the bottom of the task list; `header` is the
  * avatar alone, for when the task list is hidden and the row with it.
@@ -110,6 +113,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
   const [submenuPosition, setSubmenuPosition] = useState<{ left: number; top: number } | null>(
     null,
   );
+  const [aboutOpen, setAboutOpen] = useState(false);
 
   const { label, signedInAs } = accountNames(profile, state.user?.identity?.label);
   const imageDataUrl = profile?.image_data_url ?? undefined;
@@ -248,6 +252,12 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
             : (current + (key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
     items[next].focus();
   }
+
+  // The dialog hands focus back to the avatar or row the menu opened from.
+  const openAbout = () => {
+    close(false);
+    setAboutOpen(true);
+  };
 
   const handleLogout = async () => {
     close(false);
@@ -398,6 +408,10 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
               {hasHelp
                 ? parentItem('help', <HelpIcon className="h-4 w-4 shrink-0" />, t('nav.help'))
                 : null}
+              <button type="button" role="menuitem" className={ITEM} onClick={openAbout} {...plain}>
+                <InfoIcon className="h-4 w-4 shrink-0 text-muted" />
+                <span className="min-w-0 flex-1 truncate">{t('about.menuItem')}</span>
+              </button>
               <div role="separator" className={SEPARATOR} />
               <a
                 role="menuitem"
@@ -538,6 +552,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
           </>,
           document.body,
         )}
+      <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} returnFocus={trigger} />
     </>
   );
 }

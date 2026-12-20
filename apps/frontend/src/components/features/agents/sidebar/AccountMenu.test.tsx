@@ -165,7 +165,7 @@ describe('account menu', () => {
     expect(within(menu).getByText('ada-lab')).toBeInTheDocument();
   });
 
-  it('holds the account pages, preferences, help and sign-out', async () => {
+  it('holds the account pages, preferences, help, About and sign-out', async () => {
     pathname = '/settings/my-settings';
     renderMenu({ docsUrl: 'https://docs.example/agents' });
     const menu = await openMenu();
@@ -175,7 +175,15 @@ describe('account menu', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['My Settings', 'Appearance', 'Language', 'Help', 'Switch account', 'Log out']);
+    ).toEqual([
+      'My Settings',
+      'Appearance',
+      'Language',
+      'Help',
+      'About',
+      'Switch account',
+      'Log out',
+    ]);
     const settings = within(menu).getByRole('menuitem', { name: 'My Settings' });
     expect(settings).toHaveAttribute('href', '/settings/my-settings');
     expect(settings).toHaveAttribute('aria-current', 'page');
@@ -196,7 +204,7 @@ describe('account menu', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((entry) => entry.textContent),
-    ).toEqual(['My Settings', 'Appearance', 'Language', 'Switch account', 'Log out']);
+    ).toEqual(['My Settings', 'Appearance', 'Language', 'About', 'Switch account', 'Log out']);
     expect(menu.querySelector('a[href=""]')).toBeNull();
   });
 
@@ -383,6 +391,29 @@ describe('account menu', () => {
     submenu('Appearance');
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it("opens About in place of the menu, with the release and Terms, and hands focus back to the menu's button", async () => {
+    renderMenu({ appName: 'Acme Cloud Agent' }, 'header');
+    const trigger = await screen.findByRole('button', { name: 'Account menu: Ada Lovelace' });
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    const menu = screen.getByRole('menu', { name: 'Account menu' });
+    // From Log out, past Switch account, to About above them.
+    for (const key of ['End', 'ArrowUp', 'ArrowUp'])
+      fireEvent.keyDown(document.activeElement!, { key });
+    const about = within(menu).getByRole('menuitem', { name: 'About' });
+    expect(about).toHaveFocus();
+    fireEvent.click(about);
+
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    const dialog = screen.getByRole('dialog', { name: 'About Acme Cloud Agent' });
+    expect(within(dialog).getByText('Version')).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
 
   it('is the avatar alone in the header', async () => {

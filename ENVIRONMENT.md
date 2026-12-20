@@ -718,12 +718,12 @@ environment, for standalone development.
 | `AGENT_WEB_STATUS_URL` | Status page, opened in a new tab from the header. Empty hides the link. |
 | `AGENT_WEB_DOCS_URL` | The deployment's user documentation, opened in a new tab from Help in the account menu and from the My Settings page. Empty hides the link. |
 | `AGENT_WEB_CONTACT_URL` | Where users reach the deployment's operators: an http(s) support page, or `mailto:` and a single address (no `?subject=` or other fields). Shown as Contact us under Help in the account menu. Empty hides the link. |
-| `AGENT_WEB_DEPLOYED_AT` | ISO timestamp with a timezone for the deployment footer. The control-plane deploy script sets the activation time in UTC and records it in `.deployed-at` after successful health checks; redeploying the same release keeps it. When starting Compose by hand, supply the real deployment time. Empty shows `Not available`. |
+| `AGENT_WEB_DEPLOYED_AT` | ISO timestamp with a timezone, shown as the deployment date under About in the account menu and in the footer of the public pages. The control-plane deploy script sets the activation time in UTC and records it in `.deployed-at` after successful health checks; redeploying the same release keeps it. When starting Compose by hand, supply the real deployment time. Empty shows `Not available`. |
 
-The web service also receives `AGENT_DEPLOYMENT_SHA` for the footer, which shows
-the first seven characters with the full commit in a tooltip. Saved URLs and
-booleans are validated before an admin update is committed; the standalone
-fallback validates them when rendering.
+The web service also receives `AGENT_DEPLOYMENT_SHA`. About in the account menu
+and the footer of the public pages show its first seven characters, with the
+full commit in a tooltip. Saved URLs and booleans are validated before an admin
+update is committed; the standalone fallback validates them when rendering.
 
 ### Site content files
 
@@ -738,11 +738,11 @@ restart. Every file is optional:
 |---|---|
 | `terms.en.txt` | Terms of Service in English, plain UTF-8 text; blank lines separate paragraphs. |
 | `terms.zh-CN.txt` | The same in Simplified Chinese. `/terms` shows the reader's language, else English. |
-| `site.yaml` | `source_url`, the GitHub link in the footer, and `members`, the Team page. |
+| `site.yaml` | `source_url`, the GitHub link in About and in the footer, and `members`, the Team page. |
 
 Any Terms file replaces the `AGENT_LOCAL_TERMS_URL` and `AGENT_LOCAL_TERMS_TEXT`
-settings, which Admin then shows read-only. Without `site.yaml` the footer
-hides the Team and GitHub links.
+settings, which Admin then shows read-only. Without `site.yaml` About and the
+footer hide the Team and GitHub links.
 
 ```yaml
 source_url: https://github.com/example/cloud-agent

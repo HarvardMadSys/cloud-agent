@@ -771,6 +771,20 @@ describe('AgentsLayout product navigation', () => {
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   });
 
+  // The credits, Terms and build details are under About in the account menu
+  // (its own tests); a strip of them under every page took the
+  // conversation's height on a short window.
+  it('pins no footer under the pages, with the task list open or folded', () => {
+    renderLayout();
+    expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
+    expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
+    expect(document.querySelector('footer')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse task list' }));
+    expect(screen.getByTestId('account-menu-header')).toBeInTheDocument();
+    expect(document.querySelector('footer')).toBeNull();
+  });
+
   it('omits Status when no status page is configured', () => {
     // An empty `href` resolves to the current document, so rendering the link
     // anyway gave `target="_blank"` a second tab of the page you were on.

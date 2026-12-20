@@ -37,8 +37,8 @@ test.describe('on a phone', () => {
     const brand = await box(page, 'header a[href="/"]');
     const nav = await box(page, 'header nav');
     expect(Math.abs(brand.y + brand.height / 2 - (nav.y + nav.height / 2))).toBeLessThan(2);
-    // The credits and build line stay on larger screens only.
-    await expect(page.locator('footer')).toBeHidden();
+    // No credits and build line under the page: About in the account menu has them.
+    await expect(page.locator('footer')).toHaveCount(0);
     // The run controls fit one row: the view tabs sit beside the workspace toggle.
     const tabs = await box(page, 'nav[aria-label="Run views"]');
     const workspace = await box(page, 'button[aria-controls="job-workspace-pane"]');
@@ -89,11 +89,31 @@ test.describe('on a phone', () => {
   });
 });
 
-test('a desktop window keeps the footer and the activity label', async ({ page }) => {
+test('a desktop window keeps the activity label and shows the build under About, not in a footer', async ({
+  page,
+}) => {
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
-  await expect(page.locator('footer')).toBeVisible();
   await expect(page.getByText('Activity: Standard', { exact: true })).toBeVisible();
+  await expect(page.locator('footer')).toHaveCount(0);
+
+  const account = page.getByRole('button', { name: /^Account menu/ }).first();
+  await account.click();
+  await page
+    .getByRole('menu', { name: 'Account menu', exact: true })
+    .getByRole('menuitem', { name: 'About', exact: true })
+    .click();
+  const about = page.getByRole('dialog', { name: 'About Browser Regression Fixture' });
+  await expect(about).toBeVisible();
+  // The fixture deploys no release, so both facts say they are not known.
+  await expect(about.getByText('Not available')).toHaveCount(2);
+  await expect(about.getByRole('link', { name: 'Terms', exact: true })).toHaveAttribute(
+    'href',
+    '/terms',
+  );
+  await page.keyboard.press('Escape');
+  await expect(about).toHaveCount(0);
+  await expect(account).toBeFocused();
 });
 
 test('a desktop row fits a long title beside a previous-year date and its actions', async ({
