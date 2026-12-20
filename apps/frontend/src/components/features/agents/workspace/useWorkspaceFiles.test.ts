@@ -8,7 +8,7 @@ import {
   type AgentJobDirectoryApi,
   type AgentJobFilesApi,
 } from '@/lib/api/agents';
-import { useWorkspaceFiles } from './useAgentJobs';
+import { useWorkspaceFiles } from './useWorkspaceFiles';
 
 vi.mock('@/lib/api/agents', () => ({ getAgentJobFiles: vi.fn() }));
 

@@ -7,7 +7,7 @@ import type { AgentJobFileEntryApi } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
 
 import type { AgentJob } from '../types';
-import { useWorkspaceFiles, type WorkspaceDirectory } from '../useAgentJobs';
+import { useWorkspaceFiles, type WorkspaceDirectory } from './useWorkspaceFiles';
 import { PANE_RESIZE_EVENT } from '../useResizablePane';
 import {
   FileView,
