@@ -16,11 +16,12 @@
  * meaning — "18.2s" of CPU is a different statement from "18s" — and dropped
  * above it, where a tenth of a gigabyte is noise in a footer.
  */
-function rounded(value: number): number {
+export function rounded(value: number): number {
   return value >= 100 ? Math.round(value) : Math.round(value * 10) / 10;
 }
 
-function trim(value: number): string {
+/** The rounded value as printed: one decimal at most, and no trailing ".0". */
+export function trim(value: number): string {
   const shown = rounded(value);
   return Number.isInteger(shown) ? String(shown) : shown.toFixed(1);
 }
