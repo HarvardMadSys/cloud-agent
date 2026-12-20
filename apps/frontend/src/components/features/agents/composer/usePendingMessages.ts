@@ -13,6 +13,7 @@ import {
   type ThreadQueueApi,
 } from '@/lib/api/pendingMessages';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { useMountedRef } from '@/lib/useMountedRef';
 
 import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '../agentPush';
 import { isActiveJobState } from '../conversationJob';
@@ -142,7 +143,6 @@ export function usePendingMessages({
   const [resuming, setResuming] = useState(false);
   const [canSendNow, setCanSendNow] = useState(false);
 
-  const mounted = useRef(true);
   const threadRef = useRef(threadId);
   const readSeq = useRef(0);
   const appliedSeq = useRef(0);
@@ -160,12 +160,7 @@ export function usePendingMessages({
     onSentRef.current?.(jobId, how);
   }, []);
 
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const mounted = useMountedRef();
 
   const applyRead = useCallback(
     (queue: ThreadQueueApi, seq: number) => {
@@ -211,7 +206,7 @@ export function usePendingMessages({
       if (mounted.current && target === threadRef.current && seq >= appliedSeq.current)
         setRefreshError(getErrorMessage(cause));
     }
-  }, [applyRead]);
+  }, [applyRead, mounted]);
 
   // Another conversation's queue is not this one's.
   useEffect(() => {
@@ -383,7 +378,7 @@ export function usePendingMessages({
         }
       }
     },
-    [announce, refresh, track],
+    [announce, mounted, refresh, track],
   );
 
   const hold = useCallback(
@@ -458,7 +453,7 @@ export function usePendingMessages({
         setInFlight((count) => Math.max(0, count - 1));
       }
     }
-  }, [announce, refresh]);
+  }, [announce, mounted, refresh]);
 
   return {
     messages,

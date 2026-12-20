@@ -1,6 +1,6 @@
 'use client';
 
-import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
+import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import toast from 'react-hot-toast';
 import { JobComposer } from './job-detail/JobComposer';
@@ -22,6 +22,7 @@ import { subagentSteps, subagentTranscript } from './job-detail/subagentTranscri
 import { useT } from '@/components/providers';
 import { submitThreadMessage, type ThreadMessageResultApi } from '@/lib/api/pendingMessages';
 import { APIError, failureText } from '@/lib/utils/errors';
+import { useMountedRef } from '@/lib/useMountedRef';
 
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import type { SelectedSkillApi } from '@/lib/api/skills';
@@ -39,12 +40,13 @@ import {
 } from './conversation/activityOverview';
 import { useAttachments } from './attachments/useAttachments';
 import { codeReviewPrompt } from './conversation/codeReview';
-import { composerCommandMatches } from './composer/composerCommands';
+import { withGoalCommand } from './composer/composerCommands';
 import { hasLostContext, isActiveConversationState, laterTurn, latestJob } from './conversationJob';
 import { isActiveJobState, isSuccessfulState } from './conversationJob';
 import { useFirstRun } from './firstRun';
 import { isGoalRevisionConflict, writeGoal } from './goal/goalApi';
-import { GOAL_COMMAND_PREFIX, type GoalCommandControls } from './goal/useGoalCommand';
+import type { GoalCommandControls } from './goal/useGoalCommand';
+import { mcpBlockedReason } from './mcp/useComposerMcp';
 import { useThreadComposerMcp } from './mcp/useThreadComposerMcp';
 import { useThreadComposerSsh } from './ssh/useComposerSsh';
 import { createRecordedOutputsSelector } from './conversation/recordedTurnOutputs';
@@ -131,13 +133,7 @@ export function JobDetail({
   const { setValue: setFollowUp } = draft;
   const currentDraftScope = useRef(draft.capture().scope);
   currentDraftScope.current = draft.capture().scope;
-  const composerMounted = useRef(true);
-  useEffect(() => {
-    composerMounted.current = true;
-    return () => {
-      composerMounted.current = false;
-    };
-  }, []);
+  const composerMounted = useMountedRef();
   const [presentation, setPresentation] = useTranscriptPresentation(userId, threadId);
   const recordedOutputsSelector = useMemo(() => createRecordedOutputsSelector(), []);
   const recordedOutputs = useMemo(
@@ -168,10 +164,6 @@ export function JobDetail({
   const mcp = useThreadComposerMcp(job.threadId);
   const ssh = useThreadComposerSsh(job.threadId);
   const selectedSkills = chosenSkills ?? inheritedSkills;
-  const mcpBlockedReason =
-    config && !config.mcp_runtimes.includes(job.runtime)
-      ? t('attach.mcpUnsupported', { runtime: job.runtime })
-      : undefined;
   const [submitting, setSubmitting] = useState<'draft' | 'watchPr' | null>(null);
   const sendRequestedRef = useRef(false);
   const watchPrRequestedRef = useRef(false);
@@ -237,18 +229,7 @@ export function JobDetail({
    */
   function insertGoalCommand() {
     setGoalHint(null);
-    setFollowUp((current) => {
-      // Switching menus while typing a command completes its partial token.
-      if (composerCommandMatches(current).some((entry) => entry.name === 'goal')) {
-        return GOAL_COMMAND_PREFIX;
-      }
-      // Already the command: nothing to add, and prefixing again would make
-      // `/goal /goal …` an objective nobody wrote.
-      if (/^\s*\/goal(\s|$)/i.test(current)) return current;
-      // Anything already typed *is* the objective — the row means "make this
-      // message a goal", and an objective is a whole sentence.
-      return current.trim() ? `${GOAL_COMMAND_PREFIX}${current}` : GOAL_COMMAND_PREFIX;
-    });
+    setFollowUp(withGoalCommand);
     followUpBox.current?.focus();
   }
 
@@ -481,9 +462,7 @@ export function JobDetail({
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target instanceof Element ? event.target : null;
       if (
-        event.key !== 'Escape' ||
-        event.repeat ||
-        event.defaultPrevented ||
+        !isFreshEscape(event) ||
         !target?.closest('#job-activity-window') ||
         // A maximized panel restores on Escape; only the floating one closes.
         target.closest('#job-activity-window[data-maximized]') ||
@@ -694,7 +673,7 @@ export function JobDetail({
                 setGoalHint={setGoalHint}
                 selectedSkills={selectedSkills}
                 setChosenSkills={setChosenSkills}
-                mcpBlockedReason={mcpBlockedReason}
+                mcpBlockedReason={mcpBlockedReason(config, job.runtime, t)}
                 submitting={submitting}
                 readingFiles={readingFiles}
                 setReadingFiles={setReadingFiles}

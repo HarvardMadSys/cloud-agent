@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { McpConnectionApi } from '@/lib/api/mcp';
 import { getMcpConnectionCapabilities, listMcpConnections } from '@/lib/api/mcp';
-import { useComposerMcp } from './useComposerMcp';
+import { translate, type Translator } from '@/lib/i18n/translate';
+import { mcpBlockedReason, useComposerMcp } from './useComposerMcp';
 
 vi.mock('@/lib/api/mcp', async (original) => ({
   ...(await original<typeof import('@/lib/api/mcp')>()),
@@ -108,5 +109,25 @@ describe('useComposerMcp', () => {
       error: 'attach.mcpNoTools',
     });
     expect(result.current.bindings).toEqual([]);
+  });
+});
+
+describe('mcpBlockedReason', () => {
+  const english: Translator = (key, vars) => translate('en', key, vars);
+
+  it('says nothing until the configuration has answered', () => {
+    expect(mcpBlockedReason(null, 'pi', english)).toBeUndefined();
+  });
+
+  it('says nothing for a runtime that can be given MCP servers', () => {
+    expect(
+      mcpBlockedReason({ mcp_runtimes: ['claude-code', 'pi'] }, 'pi', english),
+    ).toBeUndefined();
+  });
+
+  it('names a runtime that cannot', () => {
+    expect(mcpBlockedReason({ mcp_runtimes: ['claude-code'] }, 'pi', english)).toBe(
+      'pi cannot be given MCP connections',
+    );
   });
 });

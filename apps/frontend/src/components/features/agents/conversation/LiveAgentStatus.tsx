@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useT } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { useNow } from '@/lib/useNow';
 import type { AgentJob } from '../types';
 import type { LiveNote, LiveTool } from '../trajectory/agentLiveStatus';
 import { toolKind, toolSummary } from './toolSummary';
@@ -39,11 +40,7 @@ export function latestOutputLines(output: string, count = OUTPUT_LINES): string[
 function ActivityTimer({ startedAt }: { startedAt?: string }) {
   const t = useT();
   const [observedAt] = useState(() => Date.now());
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+  const now = useNow(true);
 
   const recordedAt = Date.parse(startedAt ?? '');
   const seconds = Math.max(

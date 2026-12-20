@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useT } from '@/components/providers';
 import { getAgentJobFiles, type AgentJobFilesApi } from '@/lib/api/agents';
+import { useMountedRef } from '@/lib/useMountedRef';
 
 import { filesError } from '../readFailures';
 import type { AgentDiffFile } from '../types';
@@ -47,13 +48,7 @@ function useCopyContents(path: string) {
   const t = useT();
   const [copying, setCopying] = useState(false);
   const [notice, setNotice] = useState<{ path: string; error: boolean; text: string } | null>(null);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const mounted = useMountedRef();
   async function copy(contents: string) {
     setCopying(true);
     setNotice(null);

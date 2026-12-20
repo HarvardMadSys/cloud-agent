@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import type { McpCapabilityKind, McpInvocationApi } from '@/lib/api/mcp';
+import { useNow } from '@/lib/useNow';
 
 /** What a held call does to its capability, as the card's sentence puts it. */
 const INVOCATION_VERBS: Record<McpCapabilityKind, string> = {
@@ -154,11 +154,7 @@ export function McpInvocationCard({
   onDecision: (approve: boolean) => void;
   onAlwaysAllow?: () => void;
 }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), SECOND);
-    return () => clearInterval(timer);
-  }, []);
+  const now = useNow(true);
   const expires = Date.parse(invocation.expires_at ?? '');
   const expired = Number.isFinite(expires) && expires <= now;
   const canDecide = () => !busy && (!Number.isFinite(expires) || expires > Date.now());

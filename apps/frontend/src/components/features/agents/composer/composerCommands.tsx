@@ -123,3 +123,23 @@ export function parseGoalCommand(text: string): GoalCommand | null {
   const objective = match[1].trim();
   return objective ? { kind: 'set', objective } : { kind: 'empty' };
 }
+
+/** The text a chosen Goal row leaves in the box, ready for the objective. */
+export const GOAL_COMMAND_PREFIX = '/goal ';
+
+/**
+ * The box's text once the plus menu's Goal row is chosen: what was typed,
+ * made the goal command.
+ */
+export function withGoalCommand(current: string): string {
+  // Switching menus while typing a command completes its partial token.
+  if (composerCommandMatches(current).some((entry) => entry.name === 'goal')) {
+    return GOAL_COMMAND_PREFIX;
+  }
+  // Already the command: nothing to add, and prefixing again would make
+  // `/goal /goal …` an objective nobody wrote.
+  if (/^\s*\/goal(\s|$)/i.test(current)) return current;
+  // Anything already typed *is* the objective — the row means "make this
+  // message a goal", and an objective is a whole sentence.
+  return current.trim() ? `${GOAL_COMMAND_PREFIX}${current}` : GOAL_COMMAND_PREFIX;
+}

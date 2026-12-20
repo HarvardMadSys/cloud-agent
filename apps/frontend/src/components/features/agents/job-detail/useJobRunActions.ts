@@ -1,6 +1,6 @@
 'use client';
 
-import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
+import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts';
 import { useT } from '@/components/providers';
 import { cancelAgentJob, forkAgentJob, restoreAgentJob } from '@/lib/api/agents';
 import { failure, say } from '@/lib/i18n/translate';
@@ -76,9 +76,7 @@ export function useJobRunActions({
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target instanceof Element ? event.target : null;
       if (
-        event.key !== 'Escape' ||
-        event.repeat ||
-        event.defaultPrevented ||
+        !isFreshEscape(event) ||
         // A field keeps its Escape, except the empty message box: there the
         // key has nothing to edit, and the Stop button's hint names it.
         (target?.closest(KEYBOARD_INPUT_SELECTOR) && !isEmptyMessageBoxEscape(event)) ||

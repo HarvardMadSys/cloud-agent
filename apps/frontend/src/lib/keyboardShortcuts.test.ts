@@ -6,6 +6,7 @@ import {
   chordLabel,
   hasPrimaryModifier,
   isApplePlatform,
+  isFreshEscape,
   matchesShortcut,
   shortcutAriaLabel,
   shortcutLabel,
@@ -102,5 +103,26 @@ describe('app shortcuts', () => {
     expect(chordLabel('Enter', false)).toBe('Ctrl + Enter');
     expect(chordAriaLabel('Enter', true)).toBe('Meta+Enter');
     expect(chordAriaLabel('Enter', false)).toBe('Control+Enter');
+  });
+});
+
+describe('a fresh Escape', () => {
+  it('is an Escape press nothing has used', () => {
+    expect(isFreshEscape(press({ key: 'Escape' }))).toBe(true);
+  });
+
+  it('is not another key', () => {
+    expect(isFreshEscape(press({ key: 'Enter' }))).toBe(false);
+    expect(isFreshEscape(press({ key: 'Esc' }))).toBe(false);
+  });
+
+  it('is not a held key repeating', () => {
+    expect(isFreshEscape(press({ key: 'Escape', repeat: true }))).toBe(false);
+  });
+
+  it('is not one an earlier handler prevented', () => {
+    const event = press({ key: 'Escape' });
+    event.preventDefault();
+    expect(isFreshEscape(event)).toBe(false);
   });
 });

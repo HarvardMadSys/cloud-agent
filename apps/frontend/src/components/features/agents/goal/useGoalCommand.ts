@@ -7,13 +7,11 @@ import { failure, say } from '@/lib/i18n/translate';
 import { isComposerSubmit } from '../composer/composerKeys';
 import {
   composerCommandMatches,
+  GOAL_COMMAND_PREFIX,
   parseContextCommand,
   parseGoalCommand,
   type ComposerCommand,
 } from '../composer/composerCommands';
-
-/** The text a chosen Goal row leaves in the box, ready for the objective. */
-export const GOAL_COMMAND_PREFIX = '/goal ';
 
 /**
  * What the composer has to hand the hook for a command to be usable.

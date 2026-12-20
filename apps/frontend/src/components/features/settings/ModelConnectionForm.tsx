@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { PasswordInput } from '@/components/features/auth/PasswordInput';
 import {
@@ -13,6 +13,7 @@ import {
   type ModelStatus,
 } from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
+import { useMountedRef } from '@/lib/useMountedRef';
 import { ModelIdsField } from './ModelIdsField';
 import type { Operate } from './connectionOps';
 import { useModelSuggestions } from './useModelSuggestions';
@@ -168,13 +169,7 @@ export function ModelConnectionForm({
   const [error, setError] = useState('');
   const [problems, setProblems] = useState<Problems>({});
   const [results, setResults] = useState<Record<string, ModelStatus>>({});
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const mounted = useMountedRef();
 
   const fields: ConnectionFields = {
     name: name.trim(),

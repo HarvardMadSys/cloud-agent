@@ -1,6 +1,6 @@
 'use client';
 
-import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
+import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 
 import { cancelAgentJob, type AgentConfigApi, type AgentJobApi } from '@/lib/api/agents';
@@ -393,14 +393,7 @@ function SideChatContent({
       const ownsFocus =
         target === document.body ||
         target?.closest('[data-side-chat-id]')?.getAttribute('data-side-chat-id') === tab.id;
-      if (
-        event.key !== 'Escape' ||
-        event.repeat ||
-        event.defaultPrevented ||
-        !ownsFocus ||
-        target?.closest(KEYBOARD_INPUT_SELECTOR)
-      )
-        return;
+      if (!isFreshEscape(event) || !ownsFocus || target?.closest(KEYBOARD_INPUT_SELECTOR)) return;
       event.preventDefault();
       void stop();
     };
@@ -423,9 +416,7 @@ function SideChatContent({
       aria-label={t('sideChat.region')}
       onKeyDown={(event) => {
         if (
-          event.key !== 'Escape' ||
-          event.repeat ||
-          event.defaultPrevented ||
+          !isFreshEscape(event) ||
           (event.target instanceof Element && event.target.closest(KEYBOARD_INPUT_SELECTOR))
         )
           return;

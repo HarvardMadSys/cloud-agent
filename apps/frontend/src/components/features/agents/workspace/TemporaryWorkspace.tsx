@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useT } from '@/components/providers';
 import { downloadAgentWorkspace } from '@/lib/api/agents';
 import { saveFile } from '@/lib/saveFile';
+import { useMountedRef } from '@/lib/useMountedRef';
 import { failureText } from '@/lib/utils/errors';
 
 // The one way a temporary workspace's files leave it.
@@ -29,13 +30,7 @@ export function WorkspaceDownloadButton({
   // The error's own words, added to the sentence that says what failed: empty
   // when it has none, and null when nothing failed.
   const [error, setError] = useState<string | null>(null);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const mounted = useMountedRef();
 
   async function download() {
     if (downloading) return;

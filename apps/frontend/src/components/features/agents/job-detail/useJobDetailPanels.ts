@@ -22,7 +22,7 @@ import { opensContext } from '../context/contextPresent';
 import { isEmptyMessageBoxEscape } from './escapeStopsRun';
 import { OTHER_DIALOG } from './narrowSheet';
 import { useKeyboardShortcuts } from '@/components/features/settings/keyboardShortcutPreferences';
-import { KEYBOARD_INPUT_SELECTOR, matchesShortcut } from '@/lib/keyboardShortcuts';
+import { KEYBOARD_INPUT_SELECTOR, isFreshEscape, matchesShortcut } from '@/lib/keyboardShortcuts';
 
 export const WORKSPACE_WIDTH_STORAGE_KEY = 'agents.workspace.width';
 const WORKSPACE_DEFAULT_WIDTH = 560;
@@ -465,7 +465,7 @@ export function useJobDetailPanels({
   useEffect(() => {
     if (!inspector) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.repeat || event.defaultPrevented) return;
+      if (!isFreshEscape(event)) return;
       const target = event.target instanceof Element ? event.target : null;
       if (
         target?.closest(

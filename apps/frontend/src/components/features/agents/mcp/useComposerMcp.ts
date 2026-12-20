@@ -6,7 +6,7 @@ import {
   listMcpConnections,
   type McpConnectionApi,
 } from '@/lib/api/mcp';
-import type { McpBindingInputApi } from '@/lib/api/agents';
+import type { AgentConfigApi, McpBindingInputApi } from '@/lib/api/agents';
 import { getErrorMessage } from '@/lib/utils/errors';
 import type { Translator } from '@/lib/i18n/translate';
 
@@ -54,6 +54,20 @@ function unusable(connection: McpConnectionApi, t: Translator): string | null {
       : t('attach.mcpUnavailable');
   }
   return null;
+}
+
+/**
+ * Why the composer cannot give this runtime MCP servers, or undefined when it
+ * can. Until /config answers, nothing says the runtime cannot take them.
+ */
+export function mcpBlockedReason(
+  config: Pick<AgentConfigApi, 'mcp_runtimes'> | null,
+  runtime: string,
+  t: Translator,
+): string | undefined {
+  return config && !config.mcp_runtimes.includes(runtime)
+    ? t('attach.mcpUnsupported', { runtime })
+    : undefined;
 }
 
 export function useComposerMcp(t: Translator) {
