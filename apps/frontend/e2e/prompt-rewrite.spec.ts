@@ -74,6 +74,9 @@ test('a draft is rewritten on the selected connection after its questions are an
   const draft = page.locator('#new-task-prompt');
   const run = page.getByRole('button', { name: 'Run', exact: true });
   const rewrite = page.getByRole('button', { name: 'Automatic prompt optimization' });
+  // Behind Prompt options, as on the task page: the first screen asks nothing of it.
+  await expect(rewrite).toBeHidden();
+  await page.getByRole('button', { name: 'Prompt options' }).click();
   await expect(rewrite).toBeDisabled();
   await draft.fill('add export');
   await page.getByRole('checkbox', { name: 'Ask clarification questions first' }).check();
@@ -132,6 +135,7 @@ test('Run sends the draft as it is while an optimization runs, and the late resu
   const draft = page.locator('#new-task-prompt');
   const run = page.getByRole('button', { name: 'Run', exact: true });
   await draft.fill('add export');
+  await page.getByRole('button', { name: 'Prompt options' }).click();
   await page.getByRole('button', { name: 'Automatic prompt optimization' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Optimizing…' })).toBeVisible();
   await expect(run).toBeEnabled();

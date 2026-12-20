@@ -40,6 +40,7 @@ const TEXT = {
     load: 'Load models from provider',
     pick: (model: string) => `Add ${model}`,
     model: 'Model',
+    settings: 'Agent, model and reasoning',
     run: 'Run',
     region: 'Personal model connections',
     unavailable: 'unavailable',
@@ -60,6 +61,7 @@ const TEXT = {
     load: '从服务商获取模型',
     pick: (model: string) => `添加 ${model}`,
     model: '模型',
+    settings: 'Agent、模型和推理强度',
     run: '运行',
     region: '个人模型连接',
     unavailable: '不可用',
@@ -263,8 +265,11 @@ for (const locale of ['en', 'zh-CN'] as const) {
         return route.fulfill({ status: 422, json: { detail: 'Fixture captured the choice.' } });
       });
       await page.goto('/?repo=fixture%2Frepository');
+      // The agent and model pickers are in the run settings chip's panel.
+      const settings = page.getByRole('button', { name: text.settings, exact: true });
       const agent = page.getByRole('button', { name: 'Agent', exact: true });
       const model = page.getByRole('button', { name: text.model, exact: true });
+      await settings.click();
       await agent.click();
       await page.getByRole('option', { name: 'Codex', exact: true }).click();
       await model.click();
@@ -288,6 +293,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
       });
 
       // Codex cannot run the Messages-only model: the pick is kept, marked, and holds Run.
+      await settings.click();
       await agent.click();
       await page.getByRole('option', { name: 'Codex', exact: true }).click();
       await expect(model).toContainText(text.unavailable);

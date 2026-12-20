@@ -39,6 +39,10 @@ export const countsEn = {
     'You will no longer be able to view or restore these tasks, and a run in progress is stopped. This cannot be undone. Forked tasks and pushed branches or pull requests are unaffected; a workspace shared with other tasks is kept.',
   'archive.deleteSkippedOne': '1 task preparing a fork is excluded.',
   'archive.deleteSkipped': '{count} tasks preparing a fork are excluded.',
+  'archive.deleteScratchOne':
+    '1 of these tasks has no repository. Its files are only in its workspace and are deleted with it.',
+  'archive.deleteScratch':
+    '{count} of these tasks have no repository. Their files are only in their workspaces and are deleted with them.',
   'archive.andMoreOne': 'And 1 more task',
   'archive.andMore': 'And {count} more tasks',
   'dashboard.timing.executionsOne': '1 execution',

@@ -22,7 +22,6 @@ import {
 } from '../githubReturn';
 import { useComposerConfig } from './useComposerConfig';
 import { useOfferedEffort } from './effort';
-import { EffortPicker } from './EffortPicker';
 import { useAuth, useT } from '@/components/providers';
 import { failure, say } from '@/lib/i18n/translate';
 import { useComposerDraft } from './useComposerDraft';
@@ -30,6 +29,12 @@ import { Picker } from './Picker';
 import { PromptRewrite } from './PromptRewrite';
 import { RepositoryPicker } from './RepositoryPicker';
 import { RunButton } from './RunButton';
+import { TaskRunSettings, type RunSettingsFocus } from './RunSettings';
+import {
+  ComposerOptionsButton,
+  ComposerOptionsPanel,
+  useComposerOptions,
+} from '../job-detail/ComposerOptions';
 import { DeferredCreateRepositoryDialog } from './DeferredCreateRepositoryDialog';
 import { ComposerDialogLoading } from './ComposerDialogLoading';
 import { ComposerPlusMenu } from './ComposerPlusMenu';
@@ -49,7 +54,7 @@ import type { SelectedSkillApi } from '@/lib/api/skills';
 import { validPluginForRuntime } from '@/lib/pluginConfiguration';
 import { readNewTaskDraft } from './newTaskDraft';
 import { canRunInRepository, selectableRepos } from './repositoryChoice';
-import { ComposerModeNotices, PlanBadge, PlanHint } from './SubscriptionMode';
+import { ComposerModeNotices, PlanHint } from './SubscriptionMode';
 import { KeptModelsNotice } from './KeptModelsNotice';
 import { useFocusOnArrival } from './useFocusOnArrival';
 import { useComposerMode } from './useComposerMode';
@@ -60,10 +65,10 @@ import { UserAvatar } from './UserAvatar';
 import { UserHomeInsights } from './UserHomeInsights';
 import { useUserHomeProfile } from './useUserHomeProfile';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
-import { TemporaryWorkspaceNotice } from '../workspace/TemporaryWorkspace';
 
 // New-task composer (the /agents index state). Runtime × model are first-class
-// controls — BYOA × BYOM is the product, not an advanced option.
+// (BYOA × BYOM is the product), so one chip always says which pair runs; the
+// pickers behind it are a choice the defaults have already made.
 //
 // Everything here is read from the backend rather than written into the markup.
 // The previous version showed a repository, a branch, a runtime and a model as
@@ -151,7 +156,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   // Which trip to GitHub is starting: connecting, or adding repository access.
   const [leaving, setLeaving] = useState<'connect' | 'manage' | null>(null);
   const keyboardHintId = useId();
-  const temporaryNoticeId = useId();
   // Someone with no conversation yet is told, in one line, what a task becomes.
   const { newcomer: firstVisit, configRead } = useFirstRun();
   const [branches, setBranches] = useState<string[]>([]);
@@ -161,10 +165,13 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const modes = useComposerMode(config, draft);
   const { mode, runtime, setRuntime } = modes;
   const composerModel = useComposerModel(draft, runtime, mode, modes.switchMode);
-  const { draftFields, requestFields, adoptModels, missingModel, picker, modelControl } =
-    composerModel;
+  const { draftFields, requestFields, adoptModels, missingModel } = composerModel;
   const { model, connectionId } = composerModel.choice;
   const [effort, setEffort] = useState(draft?.effort ?? '');
+  const [settings, setSettings] = useState({ open: false, focus: 'first' as RunSettingsFocus });
+  // A rewrite in flight, or its questions or result waiting, keeps the options open.
+  const [rewriting, setRewriting] = useState(false);
+  const options = useComposerOptions(rewriting);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const attachments = useAttachments(t, config?.attachment_limits);
@@ -539,7 +546,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       // Ask where to run, or point at the empty model, rather than ignore the
       // key. Nothing is sent until both have actually been chosen.
       if (missingRepository && task.trim() && !busy) openRepositoryPicker(true);
-      if (!busy) modelControl.pointIfMissing();
+      else if (missingModel && !busy) setSettings({ open: true, focus: 'model' });
       return;
     }
     // A command is not a message. It runs the thing it names and, when that
@@ -701,19 +708,20 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           disabled={locked}
           aria-label={t('composer.heading')}
           placeholder={t('composer.placeholder')}
-          aria-describedby={modes.describedBy(
-            temporary ? `${temporaryNoticeId} ${keyboardHintId}` : keyboardHintId,
-          )}
+          aria-describedby={modes.describedBy(keyboardHintId)}
           className="block min-h-[88px] w-full resize-y rounded-t-xl border-0 bg-transparent px-4 pb-2 pt-3 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0 disabled:cursor-not-allowed sm:min-h-[104px]"
         />
 
-        <PromptRewrite
-          {...composerModel.rewrite}
-          value={task}
-          disabled={locked || submitting}
-          onApply={setTask}
-          focusDraft={() => taskBox.current?.focus()}
-        />
+        <ComposerOptionsPanel options={options}>
+          <PromptRewrite
+            {...composerModel.rewrite}
+            value={task}
+            disabled={locked || submitting}
+            onApply={setTask}
+            onActiveChange={setRewriting}
+            focusDraft={() => taskBox.current?.focus()}
+          />
+        </ComposerOptionsPanel>
         <EnvironmentPicker
           key={repo}
           repo={temporary ? '' : repo}
@@ -761,8 +769,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               />
             )}
           </div>
-          {/* Said under the picker that chose Start from scratch, so Run asks nothing. */}
-          <TemporaryWorkspaceNotice id={temporaryNoticeId} hidden={!temporary} />
           <div className="flex min-w-0 flex-wrap items-center gap-1">
             <ComposerPlusMenu
               disabled={busy}
@@ -784,35 +790,16 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               onOpenEnvironment={repo ? () => setEnvironmentOpen(true) : undefined}
               environmentSummary={environmentSummary}
             />
+            <ComposerOptionsButton options={options} />
             <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border" />
-            {/* The control names stay in each trigger's accessible name and
-                its menu's heading; the row shows only the choices. */}
-            <Picker
-              compact
-              label={t('composer.agent')}
-              value={runtime}
-              options={modes.agents}
-              optionLabels={modes.agentLabels}
-              optionNotes={modes.agentNotes}
-              onChange={modes.chooseAgent}
-            />
-            <Picker
-              compact
-              label={t('composer.model')}
-              {...picker}
-              // Empty until something resolves for this owner. The model is
-              // never filled in for them: see applyConfig.
-              placeholder={t('composer.chooseModelPlaceholder')}
-              triggerRef={modelControl.attach}
-            />
-            <PlanBadge config={config} modes={modes} onLeft={modelControl.focus} />
-            <EffortPicker
-              label={t('composer.reasoning')}
-              value={effort}
-              offer={effortChoice.offer}
-              connectionId={connectionId}
-              dropped={effortChoice.dropped}
-              onChange={effortChoice.choose}
+            <TaskRunSettings
+              open={settings.open}
+              onOpenChange={(open, focus = 'first') => setSettings({ open, focus })}
+              focus={settings.focus}
+              config={config}
+              modes={modes}
+              model={composerModel}
+              effort={{ value: effort, choice: effortChoice, connectionId }}
             />
             <RunButton
               disabled={!canRun}
@@ -842,7 +829,11 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         </p>
       ) : null}
 
-      <p id={keyboardHintId} className="mt-3 text-center text-xs leading-5 text-muted">
+      {/* Hidden on a touch screen, which has no Enter key; it still describes the box. */}
+      <p
+        id={keyboardHintId}
+        className="mt-3 text-center text-xs leading-5 text-muted [@media(pointer:coarse)]:hidden"
+      >
         {t('composer.keyboardHint')}
       </p>
       <KeptModelsNotice config={config} hidden={modes.mode === 'subscription'} />

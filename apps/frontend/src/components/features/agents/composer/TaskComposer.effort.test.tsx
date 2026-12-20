@@ -16,6 +16,7 @@ import { getUserProfile } from '@/lib/api/userProfile';
 import { TaskComposer } from './TaskComposer';
 import { composerDraftStorageKey } from './useComposerDraft';
 import { agentConfig, providedSource, undeclaredEfforts } from '@/test/connectionConfig';
+import { composerControl, runSettingsChip } from '@/test/runSettings';
 
 // The reasoning control offers Auto and the levels the model's provider
 // declares for the chosen agent (`/config` `model_efforts`), sends only what was
@@ -86,7 +87,7 @@ function baseConfig(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
 }
 
 function choose(label: string, option: string) {
-  fireEvent.click(screen.getByLabelText(label));
+  fireEvent.click(composerControl(label));
   fireEvent.click(screen.getByRole('option', { name: option }));
 }
 
@@ -188,7 +189,7 @@ async function onSharedWithCodex() {
 }
 
 function reasoningOptions(): string[] {
-  fireEvent.click(screen.getByLabelText('Reasoning'));
+  fireEvent.click(composerControl('Reasoning'));
   const options = screen.getAllByRole('option').map((option) => option.textContent ?? '');
   fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
   return options;
@@ -204,9 +205,15 @@ async function submittedBody() {
 describe('TaskComposer reasoning levels', () => {
   it('offers Auto and the declared levels, and starts on Auto', async () => {
     await onSharedWithCodex();
-    expect(screen.getByLabelText('Reasoning')).toHaveAccessibleDescription('Auto');
-    // The control says what its level is; assistive technology names it instead.
-    expect(screen.getByLabelText('Reasoning')).toHaveTextContent(/^Reasoning:\s*Auto$/);
+    expect(composerControl('Reasoning')).toHaveAccessibleDescription('Auto');
+    // A bare level does not say what it is: the chip's sentence ends with it,
+    // and in the panel it sits under its label. Assistive technology names the
+    // control instead.
+    expect(runSettingsChip()).toHaveAccessibleDescription(expect.stringMatching(/ · Auto$/));
+    expect(composerControl('Reasoning')).toHaveTextContent(/^Auto$/);
+    expect(
+      composerControl('Reasoning').closest('[data-run-setting="reasoning"]'),
+    ).toHaveTextContent(/^Reasoning\s*Auto$/);
     expect(reasoningOptions()).toEqual(['Auto', 'High', 'Max']);
     // Auto sends nothing: the provider's default, as before.
     expect(await submittedBody()).not.toHaveProperty('reasoning_effort');
@@ -215,7 +222,7 @@ describe('TaskComposer reasoning levels', () => {
   it('sends the chosen level exactly', async () => {
     await onSharedWithCodex();
     choose('Reasoning', 'Max');
-    expect(screen.getByLabelText('Reasoning')).toHaveAccessibleDescription('Max');
+    expect(composerControl('Reasoning')).toHaveAccessibleDescription('Max');
     expect(await submittedBody()).toMatchObject({
       model: 'shared',
       model_connection_id: CONNECTION,
@@ -252,7 +259,7 @@ describe('TaskComposer reasoning levels', () => {
     expect(
       await screen.findByText('High is not offered for this model; reasoning is back on Auto.'),
     ).toBeVisible();
-    expect(screen.getByLabelText('Reasoning')).toHaveAccessibleDescription('Auto');
+    expect(composerControl('Reasoning')).toHaveAccessibleDescription('Auto');
     expect(await submittedBody()).not.toHaveProperty('reasoning_effort');
   });
 
@@ -264,9 +271,7 @@ describe('TaskComposer reasoning levels', () => {
       chosenModelConnectionId: CONNECTION,
     });
     render(<TaskComposer />);
-    await waitFor(() =>
-      expect(screen.getByLabelText('Reasoning')).toHaveAccessibleDescription('Max'),
-    );
+    await waitFor(() => expect(composerControl('Reasoning')).toHaveAccessibleDescription('Max'));
     expect(savedDraft()).toMatchObject({ effort: 'max' });
   });
 });

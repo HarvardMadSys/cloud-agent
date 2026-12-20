@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useT } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import {
@@ -74,7 +74,6 @@ export function useComposerModel(
     if (sourceMode(pick.connectionId) !== mode) switchMode?.(sourceMode(pick.connectionId));
   };
   const [resolved, setResolved] = useState<ModelChoice>(NO_MODEL);
-  const trigger = useRef<HTMLButtonElement | null>(null);
   // The config's model list is the create endpoint's own predicate;
   // /v1/models answers for the browsing user and offered models whose first
   // agent call then 404ed.
@@ -119,19 +118,6 @@ export function useComposerModel(
     const label = picker.optionLabels[picker.value];
     unavailableHint = t('modelSource.unavailableHint', { label, runtime });
   }
-  const modelControl = useMemo(
-    () => ({
-      attach: (element: HTMLButtonElement | null) => {
-        trigger.current = element;
-      },
-      pointIfMissing: () => {
-        if (missingModel) trigger.current?.focus();
-      },
-      /** For a control that goes away once used, such as the plan's way back. */
-      focus: () => trigger.current?.focus(),
-    }),
-    [missingModel],
-  );
   // What a draft keeps: the pick and its source, never the model shown.
   const draftFields = useMemo(
     () => ({ chosenModel: chosen.model, chosenModelConnectionId: chosen.connectionId ?? '' }),
@@ -151,6 +137,5 @@ export function useComposerModel(
     adoptModels,
     missingModel,
     picker,
-    modelControl,
   };
 }

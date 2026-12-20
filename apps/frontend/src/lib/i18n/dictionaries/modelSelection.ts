@@ -16,6 +16,8 @@ export const modelSelectionEn = {
   'picker.noResults': 'No matching options',
   'composer.model': 'Model',
   'composer.reasoning': 'Reasoning',
+  // The new task's one chip for the three, and the panel it opens
+  'composer.runSettings': 'Agent, model and reasoning',
   'composer.reasoningForTurn': 'Reasoning for this run',
   'composer.modelForTurn': 'Model for this run',
   'effort.auto': 'Auto',

@@ -335,3 +335,87 @@ describe('around the task box', () => {
     expect(screen.queryByRole('button', { name: /^Add kept/ })).toBeNull();
   });
 });
+
+// The agent, model and reasoning level are already chosen for a newcomer, so
+// the first screen says which in one chip rather than asking three questions,
+// and keeps the prompt optimizer behind Prompt options.
+describe('the run settings chip', () => {
+  const chip = () => screen.getByRole('button', { name: 'Agent, model and reasoning' });
+
+  it('says which agent, model and level run, and asks for none of them before typing', async () => {
+    render(<TaskComposer />);
+    await taskBox();
+    await waitFor(() =>
+      expect(chip()).toHaveAccessibleDescription(expect.stringMatching(/^Claude Code · model-a/)),
+    );
+    expect(chip()).toHaveAttribute('aria-expanded', 'false');
+    for (const name of ['Agent', 'Model', 'Reasoning']) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
+    expect(screen.getByRole('button', { name: 'Prompt options' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(screen.queryByRole('button', { name: 'Automatic prompt optimization' })).toBeNull();
+    expect(
+      screen.queryByRole('checkbox', { name: 'Ask clarification questions first' }),
+    ).toBeNull();
+  });
+
+  it('opens the three controls in a panel that keeps their menus, and Escape closes one layer at a time', async () => {
+    render(<TaskComposer />);
+    await taskBox();
+    fireEvent.click(chip());
+    const panel = await screen.findByRole('dialog', { name: 'Agent, model and reasoning' });
+    expect(chip()).toHaveAttribute('aria-expanded', 'true');
+    await waitFor(() => expect(within(panel).getByRole('button', { name: 'Agent' })).toHaveFocus());
+    expect(within(panel).getByRole('button', { name: 'Model' })).toBeVisible();
+
+    // The model menu opens inside the panel, so choosing in it is not a press outside.
+    fireEvent.click(within(panel).getByRole('button', { name: 'Model' }));
+    const menu = within(panel).getByRole('listbox', { name: 'Model' });
+    fireEvent.click(within(menu).getByRole('option', { name: /^model-a/ }));
+    expect(screen.queryByRole('listbox', { name: 'Model' })).toBeNull();
+    expect(panel).toBeInTheDocument();
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Model' }));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('listbox', { name: 'Model' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Agent, model and reasoning' })).toBeVisible();
+
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Agent, model and reasoning' })).toBeNull();
+    expect(chip()).toHaveFocus();
+  });
+
+  it('goes away on a press elsewhere, leaving focus where it went', async () => {
+    render(<TaskComposer />);
+    const box = await taskBox();
+    fireEvent.click(chip());
+    await screen.findByRole('dialog', { name: 'Agent, model and reasoning' });
+    fireEvent.pointerDown(box);
+    box.focus();
+    expect(screen.queryByRole('dialog', { name: 'Agent, model and reasoning' })).toBeNull();
+    expect(box).toHaveFocus();
+  });
+
+  it('opens on the Model control when Run is asked for with no model chosen', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      config({ default_model: null, default_model_connection_id: null }),
+    );
+    render(<TaskComposer />);
+    const box = await taskBox();
+    await waitFor(() =>
+      expect(chip()).toHaveAccessibleDescription(expect.stringContaining('Choose model')),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /^Repository:/ }));
+    const repositories = await screen.findByRole('dialog', { name: 'Repository' });
+    fireEvent.click(within(repositories).getByRole('button', { name: 'owner/repository' }));
+    await screen.findByLabelText('Branch');
+    fireEvent.change(box, { target: { value: 'Fix the login bug' } });
+
+    fireEvent.keyDown(box, { key: 'Enter' });
+    const panel = await screen.findByRole('dialog', { name: 'Agent, model and reasoning' });
+    await waitFor(() => expect(within(panel).getByRole('button', { name: 'Model' })).toHaveFocus());
+  });
+});

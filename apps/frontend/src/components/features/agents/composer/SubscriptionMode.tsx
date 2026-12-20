@@ -48,11 +48,12 @@ function leaveLabel(config: AgentConfigApi | null, t: ReturnType<typeof useT>): 
 }
 
 /**
- * Beside the Model control while the agent runs on the owner's own plan: the
- * plan's name, and the way back to the model connection the composer showed
- * before. Leaving hands focus to the Model control, which then shows that
- * connection's model. Where no agent runs on a model connection there is no
- * way back to offer.
+ * Beside the run settings chip while the agent runs on the owner's own plan:
+ * the plan's name, and the way back to the model connection the composer
+ * showed before. Leaving opens the run settings on the Model control, which
+ * then shows that connection's model. Where no agent runs on a model
+ * connection there is no way back to offer. It keeps its width: on a narrow
+ * row, Run moves to a line of its own instead.
  */
 export function PlanBadge({
   config,

@@ -23,6 +23,7 @@ import {
   ArchiveDeleteDialog,
   ArchiveIcon,
   SESSION_ERROR_KEYS,
+  scratchJobIds,
 } from './ArchiveControls';
 import { ArchiveAutoLoad } from './ArchiveAutoLoad';
 import { ArchiveProjectSection, type ArchiveProject } from './ArchiveProjectSection';
@@ -568,6 +569,7 @@ export function ArchivedTasksView() {
           titles={pendingDelete.sessions.slice(0, 3).map((session) => session.title)}
           busy={busy === 'delete'}
           limitExceeded={pendingDelete.sessions.length > BULK_LIMIT}
+          scratchJobIds={scratchJobIds(pendingDelete.sessions.map((session) => session.job))}
           error={deleteError}
           onCancel={() => setPendingDelete(null)}
           onConfirm={() => void confirmDelete()}

@@ -51,7 +51,11 @@ always on a touch screen. Permanent deletion is only in More's menu, never a
 button of the row, and it opens a confirmation that names the conversation;
 nothing is sent (`POST /v1/agent/sessions/delete`) until the owner confirms
 there. The **Archived** page offers its bulk delete only while its last read
-found archived conversations in scope.
+found archived conversations in scope. When a conversation without a
+repository is among those to delete, the confirmation says that its files are
+only in its workspace and go with it, and for a single conversation it offers
+**Download workspace**. The new-task page does not warn about this; the
+**Start from scratch** choice only says where the files stay.
 
 ### Creating a repository
 
@@ -167,10 +171,19 @@ Before GitHub is connected, **Connect GitHub to use a repository** is offered
 in the repository menu and nowhere else on the page; for a newcomer, the
 **Getting started** checklist under the box is the other way in.
 
+Under the box, one row holds the **+** menu, **Prompt options**, one chip for
+the run settings and **Run**. The chip names the agent, the model and, where
+the model offers it, the reasoning effort (*Claude Code · glm-5.4 · Auto*).
+It opens a panel with the **Agent**, **Model** and **Reasoning** pickers, whose
+menus open inside the panel, so Escape closes one layer at a time. **Run**
+with no model opens the panel on **Model**. Prompt optimization and its
+clarifying questions are behind **Prompt options**, as in a conversation.
+
 [`new-task-first-screen.spec.ts`](../../apps/frontend/e2e/new-task-first-screen.spec.ts)
 measures the first screen in Chromium, with a first visit, no GitHub and new
 models on offer. Sources: [`TaskComposer.tsx`](../../apps/frontend/src/components/features/agents/composer/TaskComposer.tsx),
-[`useFocusOnArrival.ts`](../../apps/frontend/src/components/features/agents/composer/useFocusOnArrival.ts)
+[`useFocusOnArrival.ts`](../../apps/frontend/src/components/features/agents/composer/useFocusOnArrival.ts),
+[`RunSettings.tsx`](../../apps/frontend/src/components/features/agents/composer/RunSettings.tsx)
 and [`KeptModelsNotice.tsx`](../../apps/frontend/src/components/features/agents/composer/KeptModelsNotice.tsx).
 
 ## Conversation view
@@ -553,8 +566,8 @@ owner's enabled connections form one flat list. An owner's own connection
 overrides a provided model of the same name. Where the deployment lets the
 agent run on its owner's own subscription, New task's Model menu lists that
 plan's models after them, in a section of its own; choosing one runs the agent
-on the plan, and a badge beside the control then names the plan with the way
-back ([Bring your own subscription](operations.md#bring-your-own-subscription)).
+on the plan, and a badge beside the run settings chip then names the plan with
+the way back ([Bring your own subscription](operations.md#bring-your-own-subscription)).
 A follow-up keeps its parent's model and connection together, and marks the
 selection unavailable rather than switch to another source with the same model
 name.
@@ -591,8 +604,9 @@ owner chooses **Use this**; **Keep mine** sets the result aside. After
 **Use this**, **Revert** puts the owner's draft back until the prompt is edited
 or sent. With **Ask clarification questions first**, the model returns two to
 four questions, and the optimization uses the answers. Nothing is sent to an
-agent: no job or message is created, and the draft is not stored or logged. In
-a conversation, the control is behind the composer's options button.
+agent: no job or message is created, and the draft is not stored or logged.
+On the new-task page and in a conversation, the control is behind the
+composer's **Prompt options** button.
 
 Run and Send stay enabled while an optimization runs and while its result
 waits, and they send the draft in the box. Sending, editing the draft, or

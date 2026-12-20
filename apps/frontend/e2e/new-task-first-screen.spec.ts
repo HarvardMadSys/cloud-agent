@@ -92,7 +92,7 @@ test('the task box starts in the top third of a laptop window, Run above the fol
   await expect(box).toBeInViewport({ ratio: 1 });
   for (const control of [
     page.getByRole('button', { name: /^Repository:/ }),
-    page.getByRole('button', { name: 'Model', exact: true }),
+    page.getByRole('button', { name: 'Agent, model and reasoning' }),
     page.getByRole('button', { name: /^Run/ }),
   ]) {
     await expect(control).toBeInViewport({ ratio: 1 });
@@ -141,5 +141,31 @@ test.describe('on a phone', () => {
     const box = await arrive(page);
     await expect(box).toBeInViewport({ ratio: 1 });
     await expect(box).not.toBeFocused();
+  });
+
+  // One row says how the task runs and starts it; the keys a touch screen
+  // lacks are not offered, though the box is still described by them.
+  test('the run settings chip shares its row with Run, and no Enter hint shows', async ({
+    page,
+  }) => {
+    const box = await arrive(page);
+    const chip = page.getByRole('button', { name: 'Agent, model and reasoning' });
+    const run = page.getByRole('button', { name: /^Run/ });
+    await expect(chip).toBeInViewport({ ratio: 1 });
+    await expect(run).toBeInViewport({ ratio: 1 });
+    const [chipBox, runBox] = [(await chip.boundingBox())!, (await run.boundingBox())!];
+    expect(Math.abs(chipBox.y + chipBox.height / 2 - (runBox.y + runBox.height / 2))).toBeLessThan(
+      4,
+    );
+    expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(runBox.x);
+    await expect(page.getByText('Enter to run · Shift + Enter for a new line')).toBeHidden();
+    await expect(box).toHaveAccessibleDescription(/Enter to run/);
+
+    await chip.tap();
+    const panel = page.getByRole('dialog', { name: 'Agent, model and reasoning' });
+    await expect(panel).toBeInViewport({ ratio: 1 });
+    for (const name of ['Agent', 'Model']) {
+      await expect(panel.getByRole('button', { name, exact: true })).toBeVisible();
+    }
   });
 });

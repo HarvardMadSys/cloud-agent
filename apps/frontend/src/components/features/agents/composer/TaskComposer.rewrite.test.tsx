@@ -74,7 +74,7 @@ function preview() {
   return screen.queryByRole('region', { name: 'Optimized prompt' });
 }
 
-/** A repository chosen and a draft typed: Run is ready before any optimization. */
+/** A repository chosen, a draft typed, the options open: Run is ready before any optimization. */
 async function readyToRun() {
   fireEvent.click(await screen.findByRole('button', { name: /^Repository:/ }));
   const dialog = await screen.findByRole('dialog', { name: 'Repository' });
@@ -82,6 +82,8 @@ async function readyToRun() {
   await screen.findByLabelText('Branch');
   fireEvent.change(taskBox(), { target: { value: DRAFT } });
   await waitFor(() => expect(runButton()).toBeEnabled());
+  // The optimizer sits behind Prompt options, as on the task page.
+  fireEvent.click(screen.getByRole('button', { name: 'Prompt options' }));
 }
 
 function optimize() {

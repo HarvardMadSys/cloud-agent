@@ -5,8 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { downloadAgentWorkspace } from '@/lib/api/agents';
-import { LOCALES } from '@/lib/i18n/locales';
-import { loadDictionary, translate } from '@/lib/i18n/translate';
+import { translate } from '@/lib/i18n/translate';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 
 import { projectLabel, projectTitle } from '../sidebar/conversations';
@@ -161,16 +160,5 @@ describe('a temporary workspace where a repository would be', () => {
     expect(projectTitle(TEMPORARY_WORKSPACE, t)).toBe('Start from scratch');
     expect(projectLabel('owner/repository', t)).toBe('repository');
     expect(projectTitle('owner/repository', t)).toBe('owner/repository');
-  });
-
-  // The picker's hint is the Start from scratch row's subtitle and, while it is
-  // chosen, the repository trigger's tooltip and description, right above the
-  // line under the picker. Both say where the files stay in the same words.
-  it.each(LOCALES)('%s: the picker hint and the line name the workspace alike', async (locale) => {
-    await loadDictionary(locale);
-    const where = translate(locale, 'temporaryWorkspace.notice').match(/^[^.。]+[.。]/)?.[0];
-
-    expect(where).toBeDefined();
-    expect(translate(locale, 'temporaryWorkspace.optionHint')).toContain(where);
   });
 });

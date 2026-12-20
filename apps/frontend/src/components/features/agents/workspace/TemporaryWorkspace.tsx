@@ -6,28 +6,15 @@ import { downloadAgentWorkspace } from '@/lib/api/agents';
 import { saveFile } from '@/lib/saveFile';
 import { failureText } from '@/lib/utils/errors';
 
-// What a temporary workspace tells its owner, and the one way its files leave.
+// The one way a temporary workspace's files leave it.
 //
 // A temporary workspace has no repository: nothing it does is published, and
-// once its sandbox is gone so are its files. The new-task page says so in one
-// line under the repository picker for as long as Start from scratch is
-// chosen, and each turn's result offers the workspace download.
-//
-// The line used to be a dialog shown once per account and browser at the
-// first Run, which stopped the run to ask for "Got it". As a line it asks for
-// nothing, so it stays for every temporary workspace: the fact holds for each
-// one, and a new browser or a returning owner sees it where the choice is made.
-
-/** Where a temporary workspace's files are, said while one is chosen. */
-export function TemporaryWorkspaceNotice({ id, hidden }: { id: string; hidden: boolean }) {
-  const t = useT();
-  if (hidden) return null;
-  return (
-    <p id={id} className="px-2.5 text-xs leading-5 text-muted">
-      {t('temporaryWorkspace.notice')}
-    </p>
-  );
-}
+// once its sandbox is gone so are its files. Each turn's result offers the
+// workspace download, and so does the confirmation that deletes the task
+// (`ArchiveDeleteDialog`), which is where the files would be lost. The
+// new-task page says where the files stay only in the Start from scratch
+// option's own description: a line under the composer on every such task
+// warned about a delete nobody had asked for.
 
 /** Download the whole workspace; a refusal is said beside the button. */
 export function WorkspaceDownloadButton({
