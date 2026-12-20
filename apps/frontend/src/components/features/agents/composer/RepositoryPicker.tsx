@@ -135,7 +135,7 @@ export function RepositoryPicker({
   const panel = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
-  const menuStyle = useComposerMenuLayout(open, panel);
+  const menuStyle = useComposerMenuLayout(open, panel, { takesFocus: true });
   useTopLayerEscape(open, () => close(), trigger);
   // Read through a ref so a caller's inline handler cannot re-run the effect
   // below on every render, which would refocus the search box mid-typing.

@@ -20,16 +20,32 @@ describe('composerMenuStyle', () => {
     });
   });
 
-  it('covers the composer when neither side has room for a usable panel', () => {
+  it('covers the composer with a panel that takes focus when neither side has room', () => {
     // A 390×480 window: 110px above the box, 20px below it.
-    const style = composerMenuStyle({
-      top: 60,
-      bottom: 472,
-      anchorTop: 178,
-      anchorBottom: 444,
-      wanted: 2000,
-    });
+    const style = composerMenuStyle(
+      {
+        top: 60,
+        bottom: 472,
+        anchorTop: 178,
+        anchorBottom: 444,
+        wanted: 2000,
+      },
+      { takesFocus: true },
+    );
     expect(style).toEqual({ maxHeight: 412, top: '-118px', bottom: 'auto' });
+  });
+
+  // The command list never takes focus: the owner types `/` and goes on
+  // typing in the box. Drawn over the box, it would cover the line with the
+  // caret. A 414×600 touch screen: 105px above the box, 84px below it.
+  it('keeps a list typed through beside the box, shorter, when neither side has room', () => {
+    const room = { top: 69, bottom: 592, anchorTop: 182, anchorBottom: 500, wanted: 135 };
+    expect(composerMenuStyle(room)).toEqual({ maxHeight: 105 });
+    expect(composerMenuStyle(room, { takesFocus: true })).toEqual({
+      maxHeight: 523,
+      top: '-113px',
+      bottom: 'auto',
+    });
   });
 
   it('keeps a short panel above a box with room for all of it', () => {
@@ -38,9 +54,12 @@ describe('composerMenuStyle', () => {
     ).toEqual({ maxHeight: 110 });
   });
 
-  it('covers the composer when a short panel fits neither side', () => {
+  it('covers the composer with a short panel that takes focus and fits neither side', () => {
     expect(
-      composerMenuStyle({ top: 60, bottom: 472, anchorTop: 120, anchorBottom: 444, wanted: 96 }),
+      composerMenuStyle(
+        { top: 60, bottom: 472, anchorTop: 120, anchorBottom: 444, wanted: 96 },
+        { takesFocus: true },
+      ),
     ).toEqual({ maxHeight: 412, top: '-60px', bottom: 'auto' });
   });
 });
