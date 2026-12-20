@@ -45,9 +45,14 @@ _REQUEST_DEADLINE_S = 180.0
 _TOKEN_MARGIN = timedelta(minutes=5)
 #: The services this adapter calls, by their catalog type.
 SERVICES = ("reservation", "compute", "network", "image")
-#: Blazar's refusals of a host it cannot reserve. Its manager raises
-#: ``NotEnoughHostsAvailable`` before the lease is stored.
+#: Blazar's refusals of a resource it cannot reserve, raised before the lease
+#: is stored: ``NotEnoughHostsAvailable`` or ``NotEnoughFloatingIPAvailable``.
 _CAPACITY = re.compile(r"\bnot enough [a-z ]{1,40}? available\b", re.IGNORECASE)
+#: A lease also reserves a public IP: a site can have free hosts and none of
+#: its reservable floating IPs, so this refusal is named apart.
+_FLOATING_IP_SHORTAGE = re.compile(r"\bnot enough floating ips? available\b", re.IGNORECASE)
+#: A floating IP refusal: no other node type can help, so acquire stops early.
+FLOATING_IP_UNAVAILABLE = "floating_ip_unavailable"
 #: Chameleon's usage enforcement refuses a lease or its extension through
 #: Blazar's external service filter, which answers 400 with the portal's own
 #: words; upstream Blazar's lease-length filter answers 400 as well. Each such
@@ -427,6 +432,16 @@ class ChameleonApi:
             diagnostics["provider_reason_code"] = "resource_not_found"
             raise ProviderError(
                 "not_found", "Chameleon resource was not found", diagnostics=diagnostics
+            )
+        if _FLOATING_IP_SHORTAGE.search(message):
+            diagnostics["provider_reason_code"] = FLOATING_IP_UNAVAILABLE
+            raise ProviderError(
+                "capacity_unavailable",
+                "Chameleon has no public (floating) IP free for the lease: the site's "
+                "reservable public IPs are all taken. Free nodes do not help; the server "
+                "tries again later.",
+                retryable=True,
+                diagnostics=diagnostics,
             )
         if _CAPACITY.search(message):
             diagnostics["provider_reason_code"] = "capacity_unavailable"

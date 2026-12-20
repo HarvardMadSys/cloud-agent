@@ -55,7 +55,12 @@ from cloud_agent.ports.external.compute_provider import (
     SshConnection,
     UnsupportedCapability,
 )
-from cloud_agent.providers.compute.chameleon_api import ChameleonApi, Session, json_object
+from cloud_agent.providers.compute.chameleon_api import (
+    FLOATING_IP_UNAVAILABLE,
+    ChameleonApi,
+    Session,
+    json_object,
+)
 from cloud_agent.providers.compute.node_registration import (
     REGISTER_SCRIPT,
     REGISTRATION_TOKEN_PATTERN,
@@ -494,7 +499,13 @@ class ChameleonProvider(ComputeProvider):
                 response = await self._api.call(session, "reservation", "POST", "/leases", body)
                 lease = self._lease_object(json_object(response, "reservation", "POST", "/leases"))
             except ProviderError as exc:
-                if exc.code == "capacity_unavailable" and index + 1 < len(candidates):
+                # Every lease reserves a public IP too: when none is free, no
+                # other node type can be placed, so the next type is not tried.
+                if (
+                    exc.code == "capacity_unavailable"
+                    and exc.diagnostics.get("provider_reason_code") != FLOATING_IP_UNAVAILABLE
+                    and index + 1 < len(candidates)
+                ):
                     continue
                 if exc.code in {"result_unknown", "invalid_response"}:
                     return ProviderReceipt(outcome="unknown", diagnostics=exc.diagnostics)

@@ -88,6 +88,7 @@ _SAFE_PROVIDER_REASONS = {
     "connect_failed",
     "experiment_failed_no_provider_reason",
     "experiment_ready",
+    "floating_ip_unavailable",
     "http_rejected",
     "invalid_create_response",
     "invalid_expiry_timestamp",
