@@ -277,7 +277,7 @@
     {
       "files": ["src/app/(agents)/admin/settings/SandboxArchiveSettings.tsx"],
       "rules": {
-        "complexity": ["error", 23]
+        "complexity": ["error", 17]
       }
     },
     {

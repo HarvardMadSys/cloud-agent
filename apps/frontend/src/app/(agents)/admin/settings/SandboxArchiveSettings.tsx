@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import type { AgentRunnerHost } from '@/lib/api/admin';
 import type {
@@ -73,6 +73,81 @@ function ErrorText({ id, error }: { id: string; error: string | undefined }) {
       {error}
     </p>
   ) : null;
+}
+
+/**
+ * One labelled input of the card, with a note under it and its error. The
+ * input's accessible description names the note; an error is named beside the
+ * note when `keptBesideError` is set, and in its place otherwise.
+ */
+function ArchiveField({
+  id,
+  label,
+  wide = false,
+  type,
+  inputMode,
+  step,
+  value,
+  disabled,
+  autoComplete,
+  spellCheck,
+  placeholder,
+  onChange,
+  note,
+  errorId,
+  error,
+}: {
+  id: string;
+  label: string;
+  /** Spans both columns of the grid. */
+  wide?: boolean;
+  type: 'text' | 'password' | 'number';
+  inputMode?: 'numeric';
+  step?: string;
+  value: string;
+  disabled: boolean;
+  autoComplete?: string;
+  spellCheck?: boolean;
+  placeholder?: string;
+  onChange: (value: string) => void;
+  note?: { id: string; text: ReactNode; keptBesideError: boolean };
+  errorId: string;
+  error: string | undefined;
+}) {
+  let describedBy = note?.id;
+  if (error) describedBy = note?.keptBesideError ? `${note.id} ${errorId}` : errorId;
+  return (
+    <label
+      className={`${wide ? 'sm:col-span-2 ' : ''}text-sm font-medium text-gray-800 dark:text-gray-200`}
+    >
+      {label}
+      <input
+        id={id}
+        type={type}
+        inputMode={inputMode}
+        step={step}
+        value={value}
+        disabled={disabled}
+        autoComplete={autoComplete}
+        spellCheck={spellCheck}
+        aria-label={label}
+        aria-invalid={error !== undefined}
+        aria-describedby={describedBy}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        className={INPUT}
+      />
+      {note && (
+        <span
+          id={note.id}
+          className="mt-1 block text-xs font-normal text-gray-500 dark:text-gray-400"
+        >
+          {note.text}
+        </span>
+      )}
+      <ErrorText id={errorId} error={error} />
+    </label>
+  );
 }
 
 /**
@@ -286,149 +361,110 @@ export default function SandboxArchiveSettingsCard({
             </label>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <label className="sm:col-span-2 text-sm font-medium text-gray-800 dark:text-gray-200">
-                S3 bucket
-                <input
-                  id="archive-setting-s3_uri"
-                  type="text"
-                  value={draft.bucket}
-                  disabled={busy}
-                  aria-label="S3 bucket"
-                  aria-invalid={bucketError !== undefined}
-                  aria-describedby={
-                    bucketError
-                      ? 'archive-destination-description archive-bucket-error'
-                      : 'archive-destination-description'
-                  }
-                  onChange={(event) => set('bucket', event.target.value)}
-                  placeholder="my-archive-bucket"
-                  className={INPUT}
-                />
-                <span
-                  id="archive-destination-description"
-                  className="mt-1 block text-xs font-normal text-gray-500 dark:text-gray-400"
-                >
-                  Archives go to s3://{draft.bucket || '<bucket>'}/{SANDBOX_ARCHIVE_PREFIX}. Choose
-                  the bucket once: it cannot be changed after the first checkpoint or environment
-                  snapshot is stored there, and moving a deployment to another bucket is not
-                  supported.
-                </span>
-                <ErrorText id="archive-bucket-error" error={bucketError} />
-              </label>
+              <ArchiveField
+                id="archive-setting-s3_uri"
+                label="S3 bucket"
+                wide
+                type="text"
+                value={draft.bucket}
+                disabled={busy}
+                onChange={(value) => set('bucket', value)}
+                placeholder="my-archive-bucket"
+                note={{
+                  id: 'archive-destination-description',
+                  keptBesideError: true,
+                  text: (
+                    <>
+                      Archives go to s3://{draft.bucket || '<bucket>'}/{SANDBOX_ARCHIVE_PREFIX}.
+                      Choose the bucket once: it cannot be changed after the first checkpoint or
+                      environment snapshot is stored there, and moving a deployment to another
+                      bucket is not supported.
+                    </>
+                  ),
+                }}
+                errorId="archive-bucket-error"
+                error={bucketError}
+              />
 
-              <label className="text-sm font-medium text-gray-800 dark:text-gray-200">
-                AWS region
-                <input
-                  id="archive-setting-region"
-                  type="text"
-                  value={draft.region}
-                  disabled={busy}
-                  aria-label="AWS region"
-                  aria-invalid={errors.region !== undefined}
-                  aria-describedby={errors.region ? 'archive-region-error' : undefined}
-                  onChange={(event) => set('region', event.target.value)}
-                  placeholder="us-east-1"
-                  className={INPUT}
-                />
-                <ErrorText id="archive-region-error" error={errors.region} />
-              </label>
+              <ArchiveField
+                id="archive-setting-region"
+                label="AWS region"
+                type="text"
+                value={draft.region}
+                disabled={busy}
+                onChange={(value) => set('region', value)}
+                placeholder="us-east-1"
+                errorId="archive-region-error"
+                error={errors.region}
+              />
 
-              <label className="text-sm font-medium text-gray-800 dark:text-gray-200">
-                AWS access key ID
-                <input
-                  id="archive-setting-aws_access_key_id"
-                  type="text"
-                  value={draft.awsAccessKeyId}
-                  disabled={busy}
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-label="AWS access key ID"
-                  aria-invalid={errors.awsAccessKeyId !== undefined}
-                  aria-describedby={
-                    errors.awsAccessKeyId ? 'archive-access-key-error' : 'archive-access-key-hint'
-                  }
-                  onChange={(event) => set('awsAccessKeyId', event.target.value)}
-                  placeholder="AKIAIOSFODNN7EXAMPLE"
-                  className={INPUT}
-                />
-                <span
-                  id="archive-access-key-hint"
-                  className="mt-1 block text-xs font-normal text-gray-500 dark:text-gray-400"
-                >
-                  Use this instead of the bucket owner and KMS key.
-                </span>
-                <ErrorText id="archive-access-key-error" error={errors.awsAccessKeyId} />
-              </label>
+              <ArchiveField
+                id="archive-setting-aws_access_key_id"
+                label="AWS access key ID"
+                type="text"
+                value={draft.awsAccessKeyId}
+                disabled={busy}
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(value) => set('awsAccessKeyId', value)}
+                placeholder="AKIAIOSFODNN7EXAMPLE"
+                note={{
+                  id: 'archive-access-key-hint',
+                  keptBesideError: false,
+                  text: 'Use this instead of the bucket owner and KMS key.',
+                }}
+                errorId="archive-access-key-error"
+                error={errors.awsAccessKeyId}
+              />
 
-              <label className="text-sm font-medium text-gray-800 dark:text-gray-200">
-                AWS secret access key
-                <input
-                  id="archive-setting-aws_secret_access_key"
-                  type="password"
-                  value={draft.awsSecretAccessKey}
-                  disabled={busy}
-                  autoComplete="new-password"
-                  spellCheck={false}
-                  aria-label="AWS secret access key"
-                  aria-invalid={errors.awsSecretAccessKey !== undefined}
-                  aria-describedby={
-                    errors.awsSecretAccessKey
-                      ? 'archive-secret-key-error'
-                      : 'archive-secret-key-hint'
-                  }
-                  onChange={(event) => set('awsSecretAccessKey', event.target.value)}
-                  placeholder={
-                    settings.aws_secret_access_key_configured
-                      ? 'Leave blank to keep the saved secret'
-                      : 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'
-                  }
-                  className={INPUT}
-                />
-                <span
-                  id="archive-secret-key-hint"
-                  className="mt-1 block text-xs font-normal text-gray-500 dark:text-gray-400"
-                >
-                  Write-only. It is not shown again after saving.
-                </span>
-                <ErrorText id="archive-secret-key-error" error={errors.awsSecretAccessKey} />
-              </label>
+              <ArchiveField
+                id="archive-setting-aws_secret_access_key"
+                label="AWS secret access key"
+                type="password"
+                value={draft.awsSecretAccessKey}
+                disabled={busy}
+                autoComplete="new-password"
+                spellCheck={false}
+                onChange={(value) => set('awsSecretAccessKey', value)}
+                placeholder={
+                  settings.aws_secret_access_key_configured
+                    ? 'Leave blank to keep the saved secret'
+                    : 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'
+                }
+                note={{
+                  id: 'archive-secret-key-hint',
+                  keptBesideError: false,
+                  text: 'Write-only. It is not shown again after saving.',
+                }}
+                errorId="archive-secret-key-error"
+                error={errors.awsSecretAccessKey}
+              />
 
-              <label className="text-sm font-medium text-gray-800 dark:text-gray-200">
-                Expected bucket owner
-                <input
-                  id="archive-setting-expected_bucket_owner"
-                  type="text"
-                  inputMode="numeric"
-                  value={draft.expectedBucketOwner}
-                  disabled={busy}
-                  aria-label="Expected bucket owner"
-                  aria-invalid={errors.expectedBucketOwner !== undefined}
-                  aria-describedby={
-                    errors.expectedBucketOwner ? 'archive-bucket-owner-error' : undefined
-                  }
-                  onChange={(event) => set('expectedBucketOwner', event.target.value)}
-                  placeholder="123456789012"
-                  className={INPUT}
-                />
-                <ErrorText id="archive-bucket-owner-error" error={errors.expectedBucketOwner} />
-              </label>
+              <ArchiveField
+                id="archive-setting-expected_bucket_owner"
+                label="Expected bucket owner"
+                type="text"
+                inputMode="numeric"
+                value={draft.expectedBucketOwner}
+                disabled={busy}
+                onChange={(value) => set('expectedBucketOwner', value)}
+                placeholder="123456789012"
+                errorId="archive-bucket-owner-error"
+                error={errors.expectedBucketOwner}
+              />
 
-              <label className="sm:col-span-2 text-sm font-medium text-gray-800 dark:text-gray-200">
-                Customer-managed KMS key ARN
-                <input
-                  id="archive-setting-kms_key_arn"
-                  type="text"
-                  value={draft.kmsKeyArn}
-                  disabled={busy}
-                  aria-label="Customer-managed KMS key ARN"
-                  aria-invalid={errors.kmsKeyArn !== undefined}
-                  aria-describedby={errors.kmsKeyArn ? 'archive-kms-error' : undefined}
-                  onChange={(event) => set('kmsKeyArn', event.target.value)}
-                  placeholder="arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
-                  className={INPUT}
-                />
-                <ErrorText id="archive-kms-error" error={errors.kmsKeyArn} />
-              </label>
+              <ArchiveField
+                id="archive-setting-kms_key_arn"
+                label="Customer-managed KMS key ARN"
+                wide
+                type="text"
+                value={draft.kmsKeyArn}
+                disabled={busy}
+                onChange={(value) => set('kmsKeyArn', value)}
+                placeholder="arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
+                errorId="archive-kms-error"
+                error={errors.kmsKeyArn}
+              />
             </div>
           </div>
         </SettingsSection>
@@ -443,32 +479,29 @@ export default function SandboxArchiveSettingsCard({
             <h3 className="text-base font-semibold text-foreground">Upload limits</h3>
             <div className="grid gap-4 sm:grid-cols-2">
               {numericFields.map(({ key, targetId, label, description }) => (
-                <label key={key} className="text-sm font-medium text-gray-800 dark:text-gray-200">
-                  {label}
-                  <input
-                    id={targetId}
-                    type="number"
-                    inputMode="numeric"
-                    step="1"
-                    value={draft[key]}
-                    disabled={busy}
-                    aria-label={label}
-                    aria-invalid={errors[key] !== undefined}
-                    aria-describedby={`archive-${key}-description${
-                      errors[key] ? ` archive-${key}-error` : ''
-                    }`}
-                    onChange={(event) => set(key, event.target.value)}
-                    className={INPUT}
-                  />
-                  <span
-                    id={`archive-${key}-description`}
-                    className="mt-1 block text-xs font-normal text-gray-500 dark:text-gray-400"
-                  >
-                    {description}{' '}
-                    {formatBytes(draft[key]) && `Current: ${formatBytes(draft[key])}.`}
-                  </span>
-                  <ErrorText id={`archive-${key}-error`} error={errors[key]} />
-                </label>
+                <ArchiveField
+                  key={key}
+                  id={targetId}
+                  label={label}
+                  type="number"
+                  inputMode="numeric"
+                  step="1"
+                  value={draft[key]}
+                  disabled={busy}
+                  onChange={(value) => set(key, value)}
+                  note={{
+                    id: `archive-${key}-description`,
+                    keptBesideError: true,
+                    text: (
+                      <>
+                        {description}{' '}
+                        {formatBytes(draft[key]) && `Current: ${formatBytes(draft[key])}.`}
+                      </>
+                    ),
+                  }}
+                  errorId={`archive-${key}-error`}
+                  error={errors[key]}
+                />
               ))}
             </div>
 
