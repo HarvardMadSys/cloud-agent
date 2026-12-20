@@ -8,6 +8,34 @@ import type { ConversationReader } from './sidebarReadQueue';
 import { useConversationList, type SidebarConversation } from './useConversationList';
 import { useSessionReview } from './useSessionReview';
 import { SessionReviewBadge } from './SessionReviewBadge';
+const STATE_DOTS = {
+  running:
+    'h-3 w-3 animate-spin rounded-full border-[1.5px] border-muted/60 border-t-transparent motion-reduce:animate-none',
+  queued: 'h-1.5 w-1.5 rounded-full bg-muted/60',
+  failed: 'h-1.5 w-1.5 rounded-full bg-status-error',
+  idle: 'h-1.5 w-1.5 rounded-full border border-muted/60',
+} as const;
+
+/**
+ * A row's status: its label and its dot. A chat whose agent is waiting for its
+ * owner's sign-in has not gone wrong: signing in is its next step.
+ */
+function rowStatus(job: SidebarConversation['job']): {
+  label:
+    | (typeof CONVERSATION_STATE_KEYS)[keyof typeof CONVERSATION_STATE_KEYS]
+    | 'conversation.state.signIn';
+  dot: string;
+} {
+  const state = job.conversationState;
+  if (state === 'failed' && job.failureCause === 'subscription_sign_in_required') {
+    return {
+      label: 'conversation.state.signIn',
+      dot: 'h-1.5 w-1.5 rounded-full bg-status-warning',
+    };
+  }
+  return { label: CONVERSATION_STATE_KEYS[state], dot: STATE_DOTS[state] };
+}
+
 export function Highlight({ text, query }: { text: string; query: string }) {
   if (!query) return <>{text}</>;
   const pieces = [];
@@ -98,13 +126,8 @@ export function TaskRow({
   const isActive = key === activeKey;
   const { conversationState } = job;
   const inProgress = conversationState === 'running' || conversationState === 'queued';
-  // A chat whose agent is waiting for its owner's sign-in has not gone wrong:
-  // signing in is its next step.
-  const awaitingSignIn =
-    conversationState === 'failed' && job.failureCause === 'subscription_sign_in_required';
-  const stateLabel = t(
-    awaitingSignIn ? 'conversation.state.signIn' : CONVERSATION_STATE_KEYS[conversationState],
-  );
+  const status = rowStatus(job);
+  const stateLabel = t(status.label);
   const review = useSessionReview(job);
   useEffect(() => {
     if (isActive && !inProgress) onRead(row);
@@ -147,21 +170,7 @@ export function TaskRow({
               !
             </span>
           ) : (
-            <span
-              aria-label={stateLabel}
-              title={stateLabel}
-              className={
-                conversationState === 'running'
-                  ? 'h-3 w-3 animate-spin rounded-full border-[1.5px] border-muted/60 border-t-transparent motion-reduce:animate-none'
-                  : conversationState === 'queued'
-                    ? 'h-1.5 w-1.5 rounded-full bg-muted/60'
-                    : awaitingSignIn
-                      ? 'h-1.5 w-1.5 rounded-full bg-status-warning'
-                      : conversationState === 'failed'
-                        ? 'h-1.5 w-1.5 rounded-full bg-status-error'
-                        : 'h-1.5 w-1.5 rounded-full border border-muted/60'
-              }
-            />
+            <span aria-label={stateLabel} title={stateLabel} className={status.dot} />
           )}
         </span>
         <span className="min-w-0 flex-1 truncate">

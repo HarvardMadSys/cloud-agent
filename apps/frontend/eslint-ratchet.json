@@ -164,7 +164,8 @@
     {
       "files": [
         "src/components/features/agents/mcp/McpAddDialog.tsx",
-        "src/components/features/agents/environment/WorkspaceEnvironment.tsx"
+        "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
+        "src/components/features/agents/sidebar/SidebarRows.tsx"
       ],
       "rules": {
         "complexity": ["error", 27]
@@ -178,7 +179,6 @@
     },
     {
       "files": [
-        "src/components/features/agents/sidebar/SidebarRows.tsx",
         "src/components/features/agents/conversation/TurnFooter.tsx",
         "src/lib/codeHighlight.ts",
         "src/components/features/agents/sidebar/AccountMenu.tsx"
