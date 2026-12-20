@@ -24,7 +24,6 @@ import {
   operationName,
   outcomeLabel,
   partialReasons,
-  runLabel,
   sampleResult,
   selectionFromQuery,
   selectionHref,
@@ -35,6 +34,7 @@ import {
   timelineRows,
   timingRows,
 } from './present';
+import { runLabel } from './runLabel';
 
 function record(overrides: Partial<MeasurementRecord> = {}): MeasurementRecord {
   return {
@@ -252,7 +252,11 @@ describe('outcome and completeness', () => {
     expect(reasons.join('\n')).toMatch(/sandbox_manager:call-1/);
     expect(reasons.join('\n')).toMatch(/sandbox_manager:call-2:sandbox.start/);
     expect(reasons.join('\n')).toMatch(/never reported: Sandbox Manager/);
+    expect(reasons).toContain('Producer that never reported: Sandbox Manager.');
     expect(reasons.join('\n')).toMatch(/2 spans were dropped/);
+    expect(partialReasons(record({ missing_producers: ['sandbox_manager', 'runner'] }))).toContain(
+      'Producers that never reported: Sandbox Manager, runner.',
+    );
   });
 });
 
