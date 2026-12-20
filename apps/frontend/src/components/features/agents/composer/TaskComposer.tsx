@@ -12,6 +12,7 @@ import type {
 import { isComposerSubmit } from './composerKeys';
 import { ConnectSourceControl } from './ConnectSourceControl';
 import { NEW_TASK_PROMPT_ID, useFirstRun } from '../firstRun';
+import { GettingStartedChecklist } from './GettingStartedChecklist';
 import { githubAccessUrl, leaveFor } from '../githubAccess';
 import {
   forgetComposerDraft,
@@ -47,6 +48,7 @@ import { useSkillLibrary } from '../skills/useSkillLibrary';
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { validPluginForRuntime } from '@/lib/pluginConfiguration';
 import { readNewTaskDraft } from './newTaskDraft';
+import { canRunInRepository, selectableRepos } from './repositoryChoice';
 import { ComposerModeNotices, PlanBadge, PlanHint } from './SubscriptionMode';
 import { useComposerMode } from './useComposerMode';
 import { useComposerModel } from './useComposerModel';
@@ -74,21 +76,6 @@ export function TaskComposer({ initialRepo }: { initialRepo?: string }) {
   return (
     <TaskComposerContent key={userId ?? 'anonymous'} userId={userId} initialRepo={initialRepo} />
   );
-}
-
-/**
- * The repositories a task may be sent to now. Choosing one needs a connected
- * GitHub, allowlisted repositories included — `/config` lists those either
- * way — so until then the temporary workspace is the only place to run.
- */
-function selectableRepos(config: AgentConfigApi | null): string[] {
-  return config?.github_connected ? config.repos : [];
-}
-
-/** A refreshed config must still admit this workspace before a task can run. */
-function canRunInRepository(config: AgentConfigApi | null, repo: string, refreshing: boolean) {
-  if (!config || refreshing || config.github_load_status === 'unavailable') return false;
-  return repo === TEMPORARY_WORKSPACE || (config.github_connected && Boolean(repo));
 }
 
 function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; userId?: string }) {
@@ -165,7 +152,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const keyboardHintId = useId();
   const temporaryNoticeId = useId();
   // Someone with no conversation yet is told, in one line, what a task becomes.
-  const firstVisit = useFirstRun().newcomer;
+  const { newcomer: firstVisit, configRead } = useFirstRun();
   const [branches, setBranches] = useState<string[]>([]);
   const [branch, setBranch] = useState(draft?.branch ?? '');
   const [branchOptionsRepo, setBranchOptionsRepo] = useState<string | null>(null);
@@ -218,6 +205,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const applyConfig = useCallback(
     (cfg: AgentConfigApi) => {
       setConfig(cfg);
+      // The Getting started checklist under the box ticks from the same answer.
+      configRead(cfg);
       adoptModels(cfg);
       // A re-read keeps every choice still on offer and drops only the ones that
       // are not. A repository is never filled in: see the effect below. With no
@@ -235,7 +224,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       // None kept: the mode's first agent (`useComposerMode`).
       setRuntime((current) => (current && cfg.runtimes.includes(current) ? current : ''));
     },
-    [adoptModels, setRuntime],
+    [adoptModels, configRead, setRuntime],
   );
 
   // The one place a repository is chosen for the owner: they opened the page
@@ -861,6 +850,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         {t('composer.keyboardHint')}
       </p>
 
+      <GettingStartedChecklist />
       {userId ? (
         <UserHomeInsights
           view={userProfile.view}
@@ -869,7 +859,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           onRetry={userProfile.retry}
         />
       ) : null}
-
       {contextCommand.dialog}
       {pluginsOpen ? (
         <Suspense

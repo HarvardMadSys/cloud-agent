@@ -222,8 +222,9 @@ function AgentsShell({
 
   // One first-run answer for the sidebar and every page, asked for here once
   // rather than by each of them. Keyed by account, so another one starts over.
+  // The phone's open task list hides the page, and any checklist on it.
   return (
-    <FirstRunProvider key={state.user?.id} userId={state.user?.id}>
+    <FirstRunProvider key={state.user?.id} userId={state.user?.id} pageHidden={mobileSidebarOpen}>
       <AgentReadProvider userId={state.user?.id}>
         <AgentChangeStream userId={state.user?.id} />
         <AgentNotifications />
