@@ -965,22 +965,8 @@ class CloudLabProvider(ComputeProvider):
                     if index + 1 < len(candidates):
                         continue
                     raise exc from None
-                if (
-                    exc.code == "request_rejected"
-                    and intent.submissions > 1
-                    and await self._experiments_named(config, intent)
-                ):
-                    # The name is taken: an earlier, unanswered create went
-                    # through after all. Its node holds an older registration
-                    # token than the newest, so only an administrator can
-                    # decide what to keep.
-                    raise ProviderError(
-                        "result_unknown",
-                        "An earlier create of this server went through after it was sent "
-                        "again. Find its experiment in the CloudLab project and resolve "
-                        "the operation with it, or delete it and confirm nothing was created.",
-                        diagnostics=exc.diagnostics,
-                    ) from None
+                if exc.code == "request_rejected" and intent.unanswered_creates:
+                    return await self._refused_after_unanswered(config, intent, exc)
                 raise
             except (KeyError, ValueError):
                 diagnostics = (
@@ -1010,6 +996,30 @@ class CloudLabProvider(ComputeProvider):
                 diagnostics=receipt_diagnostics,
             )
         raise AssertionError("CloudLab acquisition has no hardware candidates")
+
+    async def _refused_after_unanswered(
+        self, config: CloudLabConfig, intent: OperationIntent, refusal: ProviderError
+    ) -> ProviderReceipt:
+        """Read a create refused after an unanswered one; raise when it stands.
+
+        The refusal may be the unanswered create's name, taken after all. While
+        that cannot be read the outcome stays open rather than become a
+        refusal. A create found is an earlier one: its node holds an older
+        registration token than the newest, so an administrator decides.
+        """
+        try:
+            taken = bool(await self._experiments_named(config, intent))
+        except ProviderError as lookup:
+            return ProviderReceipt(outcome="unknown", diagnostics=lookup.diagnostics)
+        if taken:
+            raise ProviderError(
+                "result_unknown",
+                "An earlier create of this server went through after it was sent "
+                "again. Find its experiment in the CloudLab project and resolve "
+                "the operation with it, or delete it and confirm nothing was created.",
+                diagnostics=refusal.diagnostics,
+            ) from None
+        raise refusal
 
     async def recover_acquire(self, intent: OperationIntent) -> AcquisitionResolution:
         """Resolve a previous acquisition without blindly creating another resource."""
@@ -1042,7 +1052,7 @@ class CloudLabProvider(ComputeProvider):
             return AcquisitionResolution(outcome="unknown")
         config = CloudLabConfig.model_validate(validated)
         matches = await self._experiments_named(config, intent)
-        if len(matches) > 1 or (matches and intent.submissions > 1):
+        if len(matches) > 1 or (matches and intent.unanswered_creates > 1):
             raise ProviderError(
                 "result_unknown",
                 "Several CloudLab experiments carry this server's name, or one appeared "

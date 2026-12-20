@@ -108,7 +108,7 @@ def adapter(portal: Portal) -> CloudLabProvider:
     )
 
 
-def intent(*, sent_ago: timedelta = timedelta(minutes=1), submissions: int = 1):
+def intent(*, sent_ago: timedelta = timedelta(minutes=1), unanswered: int = 1):
     now = datetime.now(UTC)
     return OperationIntent(
         operation_id=str(uuid4()),
@@ -123,7 +123,7 @@ def intent(*, sent_ago: timedelta = timedelta(minutes=1), submissions: int = 1):
             ),
         ),
         submitted_at=now - sent_ago,
-        submissions=submissions,
+        unanswered_creates=unanswered,
     )
 
 
@@ -179,16 +179,16 @@ async def test_an_experiment_that_is_not_provably_this_creates_is_never_adopted(
 
 
 @pytest.mark.parametrize(
-    ("experiments", "submissions"),
+    ("experiments", "unanswered"),
     [((experiment(), experiment(id=str(uuid4()))), 1), ((experiment(),), 2)],
 )
 @pytest.mark.asyncio
 async def test_two_matches_or_a_late_one_after_a_second_create_go_to_an_administrator(
-    experiments, submissions
+    experiments, unanswered
 ):
     provider = adapter(Portal(*experiments))
     with pytest.raises(ProviderError) as unknown:
-        await provider.recover_acquire(intent(submissions=submissions))
+        await provider.recover_acquire(intent(unanswered=unanswered))
     assert unknown.value.code == "result_unknown"
 
 
@@ -196,7 +196,7 @@ async def test_two_matches_or_a_late_one_after_a_second_create_go_to_an_administ
 async def test_a_second_create_refused_for_a_late_first_one_goes_to_an_administrator():
     portal = Portal(experiment())
     portal.create_status = 400
-    operation = intent(submissions=2)
+    operation = intent(unanswered=1)
     with pytest.raises(ProviderError) as unknown:
         await adapter(portal).acquire(operation.acquisition, operation)
     assert unknown.value.code == "result_unknown"
@@ -207,7 +207,7 @@ async def test_a_second_create_refused_for_a_late_first_one_goes_to_an_administr
 async def test_a_refused_first_create_stays_an_ordinary_refusal():
     portal = Portal(experiment())
     portal.create_status = 400
-    operation = intent(submissions=1)
+    operation = intent(unanswered=0)
     with pytest.raises(ProviderError) as refused:
         await adapter(portal).acquire(operation.acquisition, operation)
     assert refused.value.code == "request_rejected"
@@ -224,3 +224,23 @@ async def test_a_create_named_after_a_skipped_type_is_found_without_the_skip_lis
     resolution = await adapter(portal).recover_acquire(intent())
     assert resolution.outcome == "pending"
     assert resolution.receipt.resource.config["name"] == "ca-5d0c5bde7f-01"
+
+
+@pytest.mark.asyncio
+async def test_a_refused_second_create_whose_lookup_fails_stays_open():
+    # A failed lookup must not turn a refusal that may be the late create's
+    # name into a definite one, which would let the acquisition be cancelled.
+    portal = Portal(experiment())
+    portal.create_status = 400
+    answer = portal.__call__
+
+    def lookup_fails(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path.endswith("/experiments/"):
+            raise httpx.ReadTimeout("no answer")
+        return answer(request)
+
+    provider = adapter(portal)
+    provider._client = httpx.AsyncClient(transport=httpx.MockTransport(lookup_fails))
+    operation = intent(unanswered=1)
+    receipt = await provider.acquire(operation.acquisition, operation)
+    assert (receipt.outcome, receipt.resource) == ("unknown", None)

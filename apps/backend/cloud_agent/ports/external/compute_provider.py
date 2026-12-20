@@ -80,11 +80,12 @@ class OperationIntent(ComputeValue):
     request_fingerprint: str
     acquisition: AcquireRequest | None = None
     known_external_id: str | None = None
-    #: When the newest create of this acquisition was sent, and how many were
-    #: sent in all; a create is sent again only after an unanswered one is
-    #: known never to have happened.
+    #: When the newest create of this acquisition was sent, and how many of
+    #: its creates went unanswered since one was last answered or refused: a
+    #: create is sent again only after an unanswered one is known never to
+    #: have happened, so more than one means an older one may still land.
     submitted_at: datetime | None = None
-    submissions: int = 0
+    unanswered_creates: int = 0
 
 
 class ResourceRef(ComputeValue):

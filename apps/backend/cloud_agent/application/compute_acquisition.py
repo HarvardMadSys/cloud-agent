@@ -705,10 +705,9 @@ class ComputeAcquisition:
         )
 
     async def _submitting(self, operation: dict[str, Any]) -> None:
-        """Record, before a create is sent, when it went and how many were sent."""
-        count = int((operation.get("result") or {}).get("submissions") or 0) + 1
+        """Record, before a create is sent, when it went."""
         await self.reconciler._checkpoint(
-            operation, "acquiring", {"submitted_at": _now().isoformat(), "submissions": count}
+            operation, "acquiring", {"submitted_at": _now().isoformat()}
         )
 
     async def _answered(
@@ -727,7 +726,10 @@ class ComputeAcquisition:
             and receipt.resource is None
             and provider.capabilities().recovers_unanswered_create
         ):
-            await self.reconciler._checkpoint(operation, "acquiring", {"external_pending": True})
+            count = int((operation.get("result") or {}).get("unanswered_creates") or 0) + 1
+            await self.reconciler._checkpoint(
+                operation, "acquiring", {"external_pending": True, "unanswered_creates": count}
+            )
             raise _create_unconfirmed(receipt.diagnostics)
         return receipt
 
@@ -778,7 +780,12 @@ class ComputeAcquisition:
             if getattr(exc, "code", "credential_unavailable") != "result_unknown":
                 # A definite rejection is safe to retry after credentials or
                 # capacity are repaired. Ambiguous submissions keep the fence.
-                await self.reconciler._checkpoint(operation, "pending", {"external_pending": False})
+                await self.reconciler._checkpoint(
+                    operation,
+                    "pending",
+                    {"external_pending": False},
+                    drop=("unanswered_creates",),
+                )
             raise
 
     async def receipt_observation(
@@ -794,6 +801,8 @@ class ComputeAcquisition:
                     "external_id": receipt.resource.external_id,
                     **provider_receipt_diagnostic_result(receipt, operation),
                 },
+                # The create is identified: none of this acquisition's is unanswered.
+                drop=("unanswered_creates",),
             )
         if receipt.observation is not None:
             return receipt.observation
