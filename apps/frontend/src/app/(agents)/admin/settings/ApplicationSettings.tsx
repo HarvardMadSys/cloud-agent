@@ -12,6 +12,7 @@ import {
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
 import { AdvancedSettings, usePendingEditors } from '../SettingsSection';
+import { accessDenied } from '../shared';
 import { ApplicationSettingGroup, SettingsIcon } from './ApplicationSettingGroup';
 import { applicationCategory, compareCategories, organizeCategory } from './settingsOrganization';
 import { GOVERNING_SETTINGS, inactiveSettingGovernor, settingReader } from './settingsVisibility';
@@ -68,8 +69,7 @@ export function useApplicationSettings({
   /** Whether `cause` says admin access is gone; then nothing is read or shown any more. */
   const revokedBy = useCallback(
     (cause: unknown) => {
-      if (!(cause instanceof APIError && (cause.statusCode === 401 || cause.statusCode === 403)))
-        return false;
+      if (!accessDenied(cause)) return false;
       revoked.current = true;
       request.current?.abort();
       sequence.current += 1;

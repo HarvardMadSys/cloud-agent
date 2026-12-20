@@ -7,10 +7,11 @@ import {
   saveChameleonDefaults,
   type ChameleonDefaults,
 } from '@/lib/api/compute';
-import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { getErrorMessage } from '@/lib/utils/errors';
 
 import { parseStringList } from '../hosts/compute-ui';
 import { SettingsSection } from '../SettingsSection';
+import { accessDenied, RetryAlert } from '../shared';
 
 /** Where the section is, for links that open Settings → Compute at it. */
 const CHAMELEON_DEFAULTS_SECTION = 'compute-setting-chameleon';
@@ -59,7 +60,7 @@ export default function ChameleonSettings({
 
   const fail = useCallback(
     (cause: unknown) => {
-      if (cause instanceof APIError && (cause.statusCode === 401 || cause.statusCode === 403)) {
+      if (accessDenied(cause)) {
         onAccessDenied?.(cause);
         return;
       }
@@ -138,23 +139,7 @@ export default function ChameleonSettings({
         can change per server. An auto-scaling policy takes these for the fields it leaves blank
         when it is saved, then keeps its own values: change them in the policy.
       </p>
-      {error && (
-        <div
-          role="alert"
-          className="mt-6 flex items-center justify-between gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400"
-        >
-          <span>{error}</span>
-          {!draft && (
-            <button
-              type="button"
-              className="shrink-0 font-medium underline"
-              onClick={() => void load()}
-            >
-              Retry
-            </button>
-          )}
-        </div>
-      )}
+      {error && <RetryAlert onRetry={draft ? undefined : () => void load()}>{error}</RetryAlert>}
       {notice && (
         <p role="status" className="mt-6 text-sm text-gray-600 dark:text-gray-300">
           {notice}

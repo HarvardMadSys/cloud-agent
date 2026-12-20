@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { APIError } from '@/lib/utils/errors';
 
+/** Whether a failed admin request says this account has no admin access (401 or 403). */
 export function accessDenied(error: unknown): boolean {
   return error instanceof APIError && (error.statusCode === 401 || error.statusCode === 403);
 }
@@ -17,17 +18,40 @@ export const INPUT = 'ui-input min-h-11 w-full placeholder:text-muted';
 /**
  * What an account without admin access sees instead of an admin page: the
  * admin layout shows it for every Admin page, and a page shows it when its
- * reads are refused, so it names no page in particular.
+ * reads are refused, so by default it names no page in particular. A page
+ * that says what it withholds passes its own `message`.
  */
-export function AdminRequired() {
+export function AdminRequired({
+  message = 'This page is visible to admins only.',
+}: {
+  message?: string;
+}) {
   return (
     <div lang="en" className="flex flex-1 flex-col items-center justify-center gap-3 p-8">
       <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
         Admin access required
       </h1>
-      <p className="text-sm text-gray-500 dark:text-gray-400">
-        This page is visible to admins only.
-      </p>
+      <p className="text-sm text-gray-500 dark:text-gray-400">{message}</p>
+    </div>
+  );
+}
+
+/**
+ * An error, with a Retry button that reads again. Without `onRetry` it shows
+ * no button, as a settings form does once it holds what it read.
+ */
+export function RetryAlert({ children, onRetry }: { children: ReactNode; onRetry?: () => void }) {
+  return (
+    <div
+      role="alert"
+      className="mt-6 flex items-center justify-between gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400"
+    >
+      <span>{children}</span>
+      {onRetry && (
+        <button type="button" onClick={() => onRetry()} className="shrink-0 font-medium underline">
+          Retry
+        </button>
+      )}
     </div>
   );
 }

@@ -7,7 +7,8 @@ import {
 } from '@/lib/api/adminDatabase';
 import { saveFile } from '@/lib/saveFile';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { accessDenied, trackedRequest, type DatabaseAccessProps } from './requests';
+import { accessDenied } from '../shared';
+import { trackedRequest, type DatabaseAccessProps } from './requests';
 
 /** Admin → Database: download a full backup once Settings allow it. */
 export function DatabaseBackup({ trackRequest, onDenied }: DatabaseAccessProps) {

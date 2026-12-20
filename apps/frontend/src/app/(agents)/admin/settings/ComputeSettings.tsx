@@ -11,12 +11,13 @@ import {
   type ComputeCatalog,
   type ComputeConnection,
 } from '@/lib/api/compute';
-import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { getErrorMessage } from '@/lib/utils/errors';
 
 import CloudLabAutoscaling from '../hosts/CloudLabAutoscaling';
 import ComputeSetup from '../hosts/ComputeSetup';
 import SavedConnections from '../hosts/SavedConnections';
 import { ErrorNotice } from '../hosts/compute-ui';
+import { accessDenied } from '../shared';
 import ChameleonSettings from './ChameleonSettings';
 import CloudLabSettings from './CloudLabSettings';
 import SshKeySetting from './SshKeySetting';
@@ -27,9 +28,6 @@ interface ServerSetupData {
   connections: ComputeConnection[];
   activeHost: string | null;
 }
-
-const denied = (cause: unknown) =>
-  cause instanceof APIError && [401, 403].includes(cause.statusCode ?? 0);
 
 /** What every section of the tab chooses from, read once it is first shown. */
 function useServerSetupData(visited: boolean, onAccessDenied: (cause: unknown) => void) {
@@ -49,7 +47,7 @@ function useServerSetupData(visited: boolean, onAccessDenied: (cause: unknown) =
     ]);
     if (current !== generation.current) return;
     const refused = [providers, connections, servers].find(
-      (result) => result.status === 'rejected' && denied(result.reason),
+      (result) => result.status === 'rejected' && accessDenied(result.reason),
     );
     if (refused?.status === 'rejected') {
       onAccessDenied(refused.reason);

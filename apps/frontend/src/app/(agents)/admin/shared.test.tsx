@@ -1,8 +1,15 @@
-import { describe, expect, it } from 'vitest';
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
+import { APIError } from '@/lib/utils/errors';
 
-import { ago, number } from './shared';
+import { accessDenied, AdminRequired, ago, number, RetryAlert } from './shared';
+
+afterEach(cleanup);
 
 describe('list row helpers', () => {
   const now = Date.parse('2026-09-28T12:00:00Z');
@@ -23,5 +30,62 @@ describe('list row helpers', () => {
     expect((1_234_567).toLocaleString()).toBe('1.234.567');
     expect(number(1_234_567)).toBe('1,234,567');
     expect(number(-1_234.5)).toBe('-1,234.5');
+  });
+});
+
+describe('access check', () => {
+  it.each([401, 403])('reads a %i refusal as lost admin access', (status) => {
+    expect(accessDenied(new APIError('FORBIDDEN', 'Admin access required', status))).toBe(true);
+  });
+
+  it.each([undefined, 400, 404, 409, 500])(
+    'reads a %s refusal as an ordinary failure',
+    (status) => {
+      expect(accessDenied(new APIError('ERROR', 'Failed', status))).toBe(false);
+    },
+  );
+
+  it('needs an API error, not only its status', () => {
+    expect(accessDenied({ statusCode: 403 })).toBe(false);
+    expect(accessDenied(Object.assign(new Error('Forbidden'), { statusCode: 403 }))).toBe(false);
+    expect(accessDenied(new Error('Forbidden'))).toBe(false);
+    expect(accessDenied(null)).toBe(false);
+    expect(accessDenied(undefined)).toBe(false);
+  });
+});
+
+describe('admin access required', () => {
+  it('names no page by default, in English', () => {
+    render(<AdminRequired />);
+    const heading = screen.getByRole('heading', { level: 1, name: 'Admin access required' });
+    expect(heading.parentElement).toHaveAttribute('lang', 'en');
+    expect(heading.nextElementSibling).toHaveTextContent(/^This page is visible to admins only\.$/);
+  });
+
+  it("says a page's own sentence in place of the default", () => {
+    render(<AdminRequired message="The audit log is visible to admins only." />);
+    expect(screen.getByRole('heading', { name: 'Admin access required' })).toBeVisible();
+    expect(screen.getByText('The audit log is visible to admins only.')).toBeVisible();
+    expect(screen.queryByText('This page is visible to admins only.')).not.toBeInTheDocument();
+  });
+});
+
+describe('retry alert', () => {
+  it('announces the failure and reads again on Retry', () => {
+    const retry = vi.fn();
+    render(<RetryAlert onRetry={retry}>Could not read the audit log.</RetryAlert>);
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not read the audit log.');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    // A retry starts a read of its own: the click event is not passed on.
+    expect(retry).toHaveBeenCalledWith();
+  });
+
+  it('shows no Retry without a way to read again', () => {
+    render(<RetryAlert>Initial duration must be a whole number from 1 to 168 hours.</RetryAlert>);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Initial duration must be a whole number from 1 to 168 hours.',
+    );
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 });

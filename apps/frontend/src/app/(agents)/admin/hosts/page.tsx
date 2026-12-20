@@ -88,6 +88,7 @@ import {
 } from './format';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
+import { accessDenied, AdminRequired } from '../shared';
 
 // A host heartbeats every 30 seconds, busy or idle, so ten missed heartbeats
 // mean it has gone quiet, not that it is busy.
@@ -226,16 +227,7 @@ export default function AdminHostsPage() {
   // every request and drops the pool rather than showing one account the
   // other's fleet.
   if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) {
-    return (
-      <div lang="en" className="flex flex-1 flex-col items-center justify-center gap-3 p-8">
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
-          Admin access required
-        </h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400">
-          The runner host pool is visible to admins only.
-        </p>
-      </div>
-    );
+    return <AdminRequired message="The runner host pool is visible to admins only." />;
   }
   return <HostsView key={state.user?.id ?? 'admin'} />;
 }
@@ -268,10 +260,6 @@ function sameTarget(a: HistoryTarget | null, b: HistoryTarget | null): boolean {
   return (
     a !== null && b !== null && a.host === b.host && a.epoch === b.epoch && a.range === b.range
   );
-}
-
-function accessDenied(error: unknown): boolean {
-  return error instanceof APIError && (error.statusCode === 401 || error.statusCode === 403);
 }
 
 function panelIdFor(name: string): string {
@@ -1098,16 +1086,7 @@ function HostsView() {
   };
 
   if (denied) {
-    return (
-      <div lang="en" className="flex flex-1 flex-col items-center justify-center gap-3 p-8">
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
-          Admin access required
-        </h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400">
-          Your access to the runner host pool was revoked.
-        </p>
-      </div>
-    );
+    return <AdminRequired message="Your access to the runner host pool was revoked." />;
   }
 
   // Silence blocks new-chat placement on the selected host. Existing retained

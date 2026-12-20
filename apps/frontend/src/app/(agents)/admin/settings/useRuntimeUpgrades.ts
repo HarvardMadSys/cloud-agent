@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { RuntimeUpgradeItem, RuntimeUpgrades } from '@/lib/api/adminRuntimeUpgrades';
 import { getRuntimeUpgrades, requestRuntimeUpgrade } from '@/lib/api/adminRuntimeUpgrades';
-import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { getErrorMessage } from '@/lib/utils/errors';
+
+import { accessDenied } from '../shared';
 
 /** While a server is downloading, the bar is read this often. */
 const DOWNLOADING_POLL_MS = 3_000;
@@ -53,7 +55,7 @@ export function useRuntimeUpgrades({
   }, []);
 
   const fail = useCallback((cause: unknown) => {
-    if (cause instanceof APIError && (cause.statusCode === 401 || cause.statusCode === 403)) {
+    if (accessDenied(cause)) {
       callbacks.current.onAccessDenied(cause);
     } else {
       setError(getErrorMessage(cause));

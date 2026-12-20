@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { getDatabaseTools, setupPgAdmin, type DatabaseTools } from '@/lib/api/adminDatabase';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
-import { accessDenied, trackedRequest, type DatabaseAccessProps } from './requests';
+import { accessDenied } from '../shared';
+import { trackedRequest, type DatabaseAccessProps } from './requests';
 
 export function PgAdminTools({ trackRequest, onDenied }: DatabaseAccessProps) {
   const [tools, setTools] = useState<DatabaseTools | null>(null);
