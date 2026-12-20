@@ -4,7 +4,6 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth, useT } from '@/components/providers';
 import { useKeyboardShortcuts } from '@/components/features/settings/keyboardShortcutPreferences';
-import { matchesShortcut } from '@/lib/keyboardShortcuts';
 import { SettingsSidebar } from '@/components/features/settings/SettingsSidebar';
 import { useSidebarScroll } from './useSidebarScroll';
 import { AccountMenu } from './AccountMenu';
@@ -29,6 +28,7 @@ import { announcePaneResize, useResizablePane } from '../useResizablePane';
 import { useSidebarPreferences, manualOrder } from './sidebarPreferences';
 import { withNewProjects, withNewTasks, withViewOption } from './sidebarManualOrder';
 import { useSidebarReorder } from './useSidebarReorder';
+import { useSearchResults, useSearchShortcut, useSearchState } from './useSidebarSearch';
 import { flatListRows, pinnedListRows, visibleRows } from './sidebarListRows';
 import { SidebarViewMenu } from './SidebarViewMenu';
 import { SearchControls } from './SearchControls';
@@ -120,12 +120,19 @@ export function AgentsSidebar({
   const [deletingBusy, setDeletingBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<Message | null>(null);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const [debounced, setDebounced] = useState('');
-  const [scope, setScope] = useState('all');
-  const [includeArchived, setIncludeArchived] = useState(false);
-  const searching = searchOpen && (query.trim() !== '' || scope !== 'all' || includeArchived);
+  const searchState = useSearchState();
+  const {
+    searchOpen,
+    setSearchOpen,
+    query,
+    setQuery,
+    debounced,
+    scope,
+    setScope,
+    includeArchived,
+    setIncludeArchived,
+    searching,
+  } = searchState;
   const list = useConversationList({
     userId,
     refresh,
@@ -168,22 +175,13 @@ export function AgentsSidebar({
   const current = selectedRow ?? loadedCurrent;
   const activeKey = current?.key ?? null;
   const activeRepo = pathname === '/' ? params.get('repo') : (current?.job.repo ?? null);
-  const search = useConversationList({
-    q: debounced,
-    repo: scope === 'current' ? (activeRepo ?? undefined) : undefined,
-    includeArchived,
-    enabled: active && searching && debounced === query.trim(),
+  const search = useSearchResults(searchState, {
+    active,
+    activeRepo,
     userId,
     refresh,
-    reorder: activityMoved,
+    activityMoved,
   });
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(query.trim()), 250);
-    return () => clearTimeout(timer);
-  }, [query]);
-  useEffect(() => {
-    if (!activeRepo) setScope('all');
-  }, [activeRepo]);
   useEffect(() => {
     announcePaneResize();
   }, [collapsed]);
@@ -283,36 +281,13 @@ export function AgentsSidebar({
     const timer = setInterval(refreshInBackground, pushLive ? PUSH_FALLBACK_POLL_MS : 10000);
     return () => clearInterval(timer);
   }, [active, hasActiveProjects, pushLive, refreshInBackground]);
-  const closeSearch = useCallback(() => {
-    setSearchOpen(false);
-    setQuery('');
-    setDebounced('');
-    setScope('all');
-    setIncludeArchived(false);
-    searchButton.current?.focus();
-  }, []);
-  useEffect(() => {
-    if (!active) return;
-    const keydown = (event: KeyboardEvent) => {
-      if (matchesShortcut(event, shortcuts.search) && !collapsed) {
-        event.preventDefault();
-        if (event.repeat) return;
-        // Search must not pull focus out of a modal, including dialogs that
-        // render through a portal outside the sidebar.
-        if (
-          [...document.querySelectorAll('[aria-modal="true"], dialog[open]')].some(
-            (dialog) => !dialog.closest('[hidden], [aria-hidden="true"]'),
-          )
-        ) {
-          return;
-        }
-        setSearchOpen(true);
-        requestAnimationFrame(() => searchInput.current?.focus());
-      }
-    };
-    document.addEventListener('keydown', keydown);
-    return () => document.removeEventListener('keydown', keydown);
-  }, [active, collapsed, shortcuts.search]);
+  const closeSearch = useSearchShortcut(searchState, {
+    active,
+    collapsed,
+    shortcuts,
+    searchInput,
+    searchButton,
+  });
   const registerRows = useCallback(
     (sourceRows: SidebarConversation[], loadedRefresh: number | null) => {
       const rows = reconcileSidebarPins(sourceRows, pinUpdates, loadedRefresh);
