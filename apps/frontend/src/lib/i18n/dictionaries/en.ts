@@ -718,10 +718,7 @@ export const en = {
   'temporaryWorkspace.optionHint':
     'Start without a repository. Files stay in this conversation’s cloud workspace and are not automatically published.',
   'temporaryWorkspace.notice':
-    'Files stay in this conversation’s cloud workspace and are not automatically saved to GitHub. Download important files before deleting the conversation or its workspace.',
-  'temporaryWorkspace.confirmTitle': 'Before you start',
-  'temporaryWorkspace.acknowledge': 'Got it',
-  'temporaryWorkspace.cancel': 'Cancel',
+    'Files stay in this task’s workspace and are not saved to GitHub. Download them before deleting the task.',
   'temporaryWorkspace.connect': 'Connect GitHub to use a repository',
   'temporaryWorkspace.download': 'Download workspace',
   'temporaryWorkspace.downloading': 'Preparing download…',

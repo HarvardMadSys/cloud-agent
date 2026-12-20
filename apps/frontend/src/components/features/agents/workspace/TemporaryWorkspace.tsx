@@ -1,9 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
-import { useModalDialog } from '@/components/ui/useModalDialog';
 import { downloadAgentWorkspace } from '@/lib/api/agents';
 import { saveFile } from '@/lib/saveFile';
 import { failureText } from '@/lib/utils/errors';
@@ -11,98 +9,23 @@ import { failureText } from '@/lib/utils/errors';
 // What a temporary workspace tells its owner, and the one way its files leave.
 //
 // A temporary workspace has no repository: nothing it does is published, and
-// once its sandbox is gone so are its files. The owner is told once, before the
-// first message of the first one they start, and is asked to say they read it;
-// after that each turn's result offers the workspace download.
-// The acknowledgement is remembered per account, in this browser,
-// like Skip in getting-started: a new browser asks once more, which costs a
-// click.
+// once its sandbox is gone so are its files. The new-task page says so in one
+// line under the repository picker for as long as Start from scratch is
+// chosen, and each turn's result offers the workspace download.
+//
+// The line used to be a dialog shown once per account and browser at the
+// first Run, which stopped the run to ask for "Got it". As a line it asks for
+// nothing, so it stays for every temporary workspace: the fact holds for each
+// one, and a new browser or a returning owner sees it where the choice is made.
 
-const acknowledgedKey = (userId: string) =>
-  `agents.temporaryWorkspace.acknowledged.${encodeURIComponent(userId)}`;
-
-/** Whether this account has been told, in this browser, what a temporary workspace keeps. */
-export function useTemporaryWorkspaceAcknowledgement(userId?: string): {
-  acknowledged: boolean;
-  acknowledge: () => void;
-} {
-  const [acknowledged, setAcknowledged] = useState(false);
-
-  useEffect(() => {
-    if (!userId) return;
-    try {
-      setAcknowledged(window.localStorage.getItem(acknowledgedKey(userId)) === '1');
-    } catch {
-      setAcknowledged(false);
-    }
-  }, [userId]);
-
-  const acknowledge = useCallback(() => {
-    setAcknowledged(true);
-    if (!userId) return;
-    try {
-      window.localStorage.setItem(acknowledgedKey(userId), '1');
-    } catch {
-      // Remembered for this visit only.
-    }
-  }, [userId]);
-
-  return { acknowledged, acknowledge };
-}
-
-/** The first message's one stop: what a temporary workspace keeps, and a way back. */
-export function TemporaryWorkspaceConfirm({
-  onConfirm,
-  onCancel,
-  returnFocus,
-}: {
-  onConfirm: () => void;
-  onCancel: () => void;
-  /** Where the caret goes once the notice closes: the draft it interrupted. */
-  returnFocus?: RefObject<HTMLElement>;
-}) {
+/** Where a temporary workspace's files are, said while one is chosen. */
+export function TemporaryWorkspaceNotice({ id, hidden }: { id: string; hidden: boolean }) {
   const t = useT();
-  const panel = useRef<HTMLDivElement>(null);
-  const titleId = useId();
-  const bodyId = useId();
-  useModalDialog(panel, {
-    onClose: onCancel,
-    initialFocus: 'button[data-acknowledge]',
-    returnFocus,
-  });
-  if (typeof document === 'undefined') return null;
-  return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/25 p-4 dark:bg-black/50">
-      <div
-        ref={panel}
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={bodyId}
-        className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-card dark:border-white/10 dark:bg-gray-900"
-      >
-        <h2 id={titleId} className="text-base font-semibold text-gray-900 dark:text-gray-100">
-          {t('temporaryWorkspace.confirmTitle')}
-        </h2>
-        <p id={bodyId} className="mt-2 text-sm leading-6 text-gray-600 dark:text-gray-300">
-          {t('temporaryWorkspace.notice')}
-        </p>
-        <div className="mt-5 flex justify-end gap-2">
-          <button type="button" onClick={onCancel} className="ui-button px-3 text-xs">
-            {t('temporaryWorkspace.cancel')}
-          </button>
-          <button
-            type="button"
-            data-acknowledge
-            onClick={onConfirm}
-            className="ui-button ui-button-primary px-3 text-xs"
-          >
-            {t('temporaryWorkspace.acknowledge')}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+  if (hidden) return null;
+  return (
+    <p id={id} className="px-2.5 text-xs leading-5 text-muted">
+      {t('temporaryWorkspace.notice')}
+    </p>
   );
 }
 

@@ -262,7 +262,8 @@ function repositoryOptions(dialog: HTMLElement) {
 }
 
 const TEMPORARY_OPTION = 'Start from scratch';
-const ACKNOWLEDGED = 'agents.temporaryWorkspace.acknowledged.alice';
+const TEMPORARY_NOTICE =
+  'Files stay in this task’s workspace and are not saved to GitHub. Download them before deleting the task.';
 
 // Nobody connected, and a deployment App to connect to.
 function disconnected(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
@@ -392,7 +393,6 @@ describe('TaskComposer source-control onboarding', () => {
 
   it('runs a scratch workspace with the global variables and no task variables', async () => {
     account.id = 'alice';
-    localStorage.setItem(ACKNOWLEDGED, '1');
     vi.mocked(getAgentConfig).mockResolvedValue(disconnected());
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'new-job' } as AgentJobApi);
     render(<TaskComposer />);
@@ -623,20 +623,17 @@ describe('TaskComposer source-control onboarding', () => {
     const box = screen.getByRole('textbox', { name: 'What should the agent do?' });
     expect(box).toBeEnabled();
     expect(box).not.toHaveAttribute('placeholder');
+    // What a temporary workspace keeps is said under the picker, and to the box.
+    expect(screen.getByText(TEMPORARY_NOTICE)).toBeInTheDocument();
+    expect(box).toHaveAccessibleDescription(expect.stringContaining(TEMPORARY_NOTICE));
     fireEvent.change(box, { target: { value: 'Plot the survey results' } });
     await waitFor(() => expect(screen.getByRole('button', { name: /^Run/ })).toBeEnabled());
 
-    // The first one waits for its owner to read what a temporary workspace
-    // keeps; the draft stays where it is meanwhile.
+    // Enter starts it: no dialog stops the first run to say the same thing.
     fireEvent.keyDown(box, { key: 'Enter' });
-    const notice = await screen.findByRole('alertdialog', { name: 'Before you start' });
-    expect(notice).toHaveTextContent('not automatically saved to GitHub');
-    expect(within(notice).getByRole('button', { name: 'Got it' })).toHaveFocus();
-    expect(createAgentJob).not.toHaveBeenCalled();
-    expect(box).toHaveValue('Plot the survey results');
-
-    fireEvent.click(within(notice).getByRole('button', { name: 'Got it' }));
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/ajob_1'));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(createAgentJob).toHaveBeenCalledOnce();
     const request = vi.mocked(createAgentJob).mock.calls[0][0];
     expect(request).toMatchObject({
       repo: null,
@@ -647,47 +644,26 @@ describe('TaskComposer source-control onboarding', () => {
     });
     expect(request).not.toHaveProperty('base_ref');
     expect(listEnvironments).not.toHaveBeenCalled();
-    expect(localStorage.getItem(ACKNOWLEDGED)).toBe('1');
   });
 
-  it('asks only once, then starts a temporary workspace straight away', async () => {
-    account.id = 'alice';
-    localStorage.setItem(ACKNOWLEDGED, '1');
-    vi.mocked(getAgentConfig).mockResolvedValue(disconnected());
-    vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_2' } as never);
-
-    render(<TaskComposer />);
-    fireEvent.change(await screen.findByRole('textbox', { name: 'What should the agent do?' }), {
-      target: { value: 'Draft a README' },
-    });
-    await runWhenReady();
-
-    await waitFor(() =>
-      expect(createAgentJob).toHaveBeenCalledWith(expect.objectContaining({ repo: null }), {
-        account: account.id,
-      }),
-    );
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-  });
-
-  it('sends nothing when the notice is cancelled, and hands the caret back to the draft', async () => {
-    account.id = 'alice';
-    vi.mocked(getAgentConfig).mockResolvedValue(disconnected());
+  // The line belongs to the choice: it comes with Start from scratch, every
+  // time, and goes when a repository is chosen instead.
+  it('says what a temporary workspace keeps only while one is chosen', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(config());
 
     render(<TaskComposer />);
     const box = await screen.findByRole('textbox', { name: 'What should the agent do?' });
-    fireEvent.change(box, { target: { value: 'Draft a README' } });
-    await runWhenReady();
-    const notice = await screen.findByRole('alertdialog', { name: 'Before you start' });
+    expect(screen.queryByText(TEMPORARY_NOTICE)).not.toBeInTheDocument();
 
-    fireEvent.click(within(notice).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await repositoryButton());
+    const dialog = await screen.findByRole('dialog', { name: 'Repository' });
+    fireEvent.click(within(dialog).getByRole('button', { name: TEMPORARY_OPTION }));
+    expect(await screen.findByText(TEMPORARY_NOTICE)).toBeInTheDocument();
+    expect(box).toHaveAccessibleDescription(expect.stringContaining(TEMPORARY_NOTICE));
 
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    expect(createAgentJob).not.toHaveBeenCalled();
-    expect(box).toHaveValue('Draft a README');
-    expect(box).toHaveFocus();
-    // Not read, so asked again next time.
-    expect(localStorage.getItem(ACKNOWLEDGED)).toBeNull();
+    await chooseRepository();
+    expect(screen.queryByText(TEMPORARY_NOTICE)).not.toBeInTheDocument();
+    expect(box).not.toHaveAccessibleDescription(expect.stringContaining(TEMPORARY_NOTICE));
   });
 
   // Connecting is for a repository, so the trip back asks where to run the
