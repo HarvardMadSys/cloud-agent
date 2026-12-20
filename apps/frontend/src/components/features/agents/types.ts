@@ -36,7 +36,47 @@ export interface AgentAttempt {
  * Display-only: it is never sent back to the server or to the model.
  */
 export type AgentEvent =
-  | { kind: 'lifecycle'; text: string; attemptNo?: number; sourceEventId?: number }
+  | {
+      kind: 'lifecycle';
+      text: string;
+      /** Event time, ISO, when recorded: times the sandbox setup row. */
+      at?: string | null;
+      /**
+       * Runtime or platform bookkeeping that is not the owner's to act on,
+       * such as a CLI's own debug line or a count of tool errors each call
+       * already shows. Chat lists it only in the Detailed view.
+       */
+      diagnostic?: boolean;
+      /**
+       * Diagnostic reasons recorded with an error the owner reads, such as
+       * Claude Code's `[ede_diagnostic]` line. Only the Detailed view lists them.
+       */
+      diagnosticReasons?: string;
+      attemptNo?: number;
+      sourceEventId?: number;
+    }
+  /**
+   * The model provider refused a request and the agent's CLI is trying again.
+   * Back-to-back notices of one attempt fold into one row (`TranscriptFold`),
+   * which keeps the first notice's id and the latest notice's numbers.
+   */
+  | {
+      kind: 'model_retry';
+      /** The retry this notice announces, from 1, when the CLI numbered it. */
+      attempt?: number;
+      /** How many retries the CLI allows, when it said. */
+      maxRetries?: number;
+      /** How long the CLI waits before this retry, when it said. */
+      delayMs?: number;
+      /** The provider answered 503: unavailable rather than busy. */
+      unavailable?: boolean;
+      /** How many notices the row stands for. */
+      notices?: number;
+      /** Event time of the latest notice, ISO: the countdown runs from it. */
+      at?: string | null;
+      attemptNo?: number;
+      sourceEventId?: number;
+    }
   | {
       kind: 'thinking';
       text: string;

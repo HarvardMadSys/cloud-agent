@@ -215,7 +215,13 @@ def _stream_shared_agent_turn(  # noqa: C901, PLR0912, PLR0915 complexity baseli
                     tail.append(control.redactor.text(raw_line))
                 event_type = str(frame.get("event_type") or "")
                 payload = _relayed_payload(control, frame.get("payload"))
-                if event_type == "tool_result" and payload.get("is_error"):
+                # A call stopped on purpose, such as by the owner's Stop, did
+                # not fail.
+                if (
+                    event_type == "tool_result"
+                    and payload.get("is_error")
+                    and payload.get("native_tool_status") != "cancelled"
+                ):
                     content = str(payload.get("content") or "")
                     tool_errors.append(control.redactor.head(content, 200))
                 if event_type == "error":

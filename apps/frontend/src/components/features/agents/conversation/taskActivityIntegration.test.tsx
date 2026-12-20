@@ -592,7 +592,7 @@ describe('recorded delegation hierarchy', () => {
     ];
     const [activity] = toDisplayJob(job, { events }).events;
     render(<EventRow event={activity} />);
-    expect(screen.getByText('Call interrupted')).toBeInTheDocument();
+    expect(screen.getByText('Cancelled')).toBeInTheDocument();
     expect(screen.getByText('Running')).toBeInTheDocument();
     expect(screen.queryByText('Completed')).not.toBeInTheDocument();
   });

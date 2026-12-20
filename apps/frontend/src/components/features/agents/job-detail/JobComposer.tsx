@@ -112,7 +112,7 @@ export function JobComposer({
   insertGoalCommand,
   onReload,
   todo,
-  hidden = false,
+  view,
 }: {
   job: AgentJob;
   settings: ReturnType<typeof useJobComposerSettings>;
@@ -147,8 +147,12 @@ export function JobComposer({
   onReload?: () => void;
   /** The To-dos strip: the shown turn's recorded task list, summarized above the composer. */
   todo?: ComposerTodosProps;
-  /** Kept mounted, with its draft, while another view replaces the Chat. */
-  hidden?: boolean;
+  /**
+   * What the page shows above it. A subagent's conversation hides it, kept
+   * mounted with its draft. Chat's transcript ends by saying what the agent is
+   * doing; the other views say it above the box.
+   */
+  view: 'chat' | 'trajectory' | 'context' | 'subagent';
 }) {
   const t = useT();
   const apple = useApplePlatform();
@@ -204,10 +208,10 @@ export function JobComposer({
           tint, gradient or blur, so it reads as page rather than a band. */}
       <div
         ref={composerRef}
-        hidden={hidden}
+        hidden={view === 'subagent'}
         className="sticky bottom-0 z-10 -mx-1 mt-3 bg-surface px-1 pb-2 pt-2"
       >
-        <LiveAgentStatus job={job} />
+        <LiveAgentStatus job={job} hidden={view === 'chat'} />
         {/* `/goal` on its own is not an objective. It is consumed
                     rather than sent to the model, and this is where the owner
                     is told what is missing — beside the box the token is still

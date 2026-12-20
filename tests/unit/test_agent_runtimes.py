@@ -22,6 +22,7 @@ from cloud_agent_host.runtimes import (
     ClaudeCodeRuntime,
     CodexRuntime,
     KiloRuntime,
+    NormalizedEvent,
     OpencodeRuntime,
     PiRuntime,
     ReplyPreview,
@@ -139,6 +140,51 @@ def test_claude_tool_result_omits_unstructured_metadata(metadata):
         )
     )
     assert event.payload == {"tool_use_id": "call", "is_error": False, "content": "Tool output"}
+
+
+def _claude_tool_result(*, is_error: bool, content: object) -> NormalizedEvent | None:
+    """A Claude Code tool result line, as the adapter reads it."""
+    block = {"type": "tool_result", "tool_use_id": "call", "is_error": is_error, "content": content}
+    return ClaudeCodeRuntime().parse_event(
+        json.dumps({"type": "user", "message": {"content": [block]}})
+    )
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        # What the owner's Stop leaves on a running call (2.1.353), as text or blocks.
+        "[Request interrupted by user for tool use]",
+        [{"type": "text", "text": "[Request interrupted by user for tool use]"}],
+        "The user doesn't want to take this action right now. STOP what you are doing and "
+        "wait for the user to tell you how to proceed.",
+        "<tool_use_error>Cancelled: Claude ended the conversation</tool_use_error>",
+    ],
+)
+def test_claude_marks_a_call_it_stopped_as_cancelled_not_failed(content):
+    """The CLI answers a stopped call with an error result; the call itself did not fail."""
+    event = _claude_tool_result(is_error=True, content=content)
+
+    assert event is not None
+    assert event.payload["is_error"] is True
+    assert event.payload["native_tool_status"] == "cancelled"
+
+
+@pytest.mark.parametrize(
+    ("is_error", "content"),
+    [
+        (True, "Exit code 1\nnpm ERR! missing script: test"),
+        # Output that only quotes the marker is the call's output, not a stop.
+        (False, "[Request interrupted by user for tool use]"),
+        (True, "grep found: [Request interrupted by user for tool use]"),
+    ],
+)
+def test_claude_leaves_failures_and_outputs_as_they_are(is_error, content):
+    """Only an error result that begins with the CLI's own marker is a cancellation."""
+    event = _claude_tool_result(is_error=is_error, content=content)
+
+    assert event is not None
+    assert "native_tool_status" not in event.payload
 
 
 def test_claude_replayed_user_message_does_not_republish_structured_output():

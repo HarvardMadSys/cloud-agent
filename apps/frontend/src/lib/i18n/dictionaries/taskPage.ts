@@ -58,7 +58,7 @@ export const taskPageEn = {
   'transcript.callWaiting': 'Waiting for result',
   'transcript.callNotRecorded': 'Result not recorded',
   'transcript.callUnknown': 'Pairing unknown',
-  'transcript.callInterrupted': 'Call interrupted',
+  'transcript.callCancelled': 'Cancelled',
   'transcript.callFailed': 'Call failed',
   // A recorded task or delegation card's disclosure of the call as recorded.
   'transcript.callDetails': 'Call details',

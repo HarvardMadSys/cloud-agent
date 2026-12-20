@@ -887,7 +887,7 @@ describe('transcript work details', () => {
       />,
     );
     expect(screen.getByText('Call failed')).toBeVisible();
-    expect(screen.getByText('Call interrupted')).toBeVisible();
+    expect(screen.getByText('Cancelled')).toBeVisible();
     expect(screen.getByText('Pairing unknown')).toBeVisible();
     expect(screen.getByText('Result not recorded')).toBeVisible();
     expect(screen.getByText('Unmatched tool result')).toBeVisible();

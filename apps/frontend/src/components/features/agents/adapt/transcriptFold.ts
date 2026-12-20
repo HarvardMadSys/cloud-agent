@@ -393,6 +393,21 @@ export class TranscriptFold {
     // the CLI's "init" both mean "setting up environment", so they rendered as
     // two identical ticked-off steps.
     const previous = this.rows[this.rows.length - 1];
+    // Retries of one request are one status that changes: the latest notice
+    // takes the row's place and the first notice's id stays the row's
+    // identity, live and on reload, so the reading anchor never moves.
+    if (
+      row.kind === 'model_retry' &&
+      previous?.kind === 'model_retry' &&
+      previous.attemptNo === row.attemptNo
+    ) {
+      this.replace(this.rows.length - 1, {
+        ...row,
+        notices: (previous.notices ?? 1) + 1,
+        sourceEventId: previous.sourceEventId,
+      });
+      return;
+    }
     if (
       row.kind === 'lifecycle' &&
       previous?.kind === 'lifecycle' &&

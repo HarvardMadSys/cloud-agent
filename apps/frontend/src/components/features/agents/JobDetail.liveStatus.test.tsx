@@ -1,0 +1,166 @@
+// @vitest-environment jsdom
+import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { terminalListing } from '@/test/terminals';
+import '@testing-library/jest-dom/vitest';
+
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { AgentJobEventApi } from '@/lib/api/agents';
+import { RUNNING_JOB } from '@/test/agentJobs';
+import { displayEvents } from './adapt/transcriptFold';
+import { JobDetail } from './JobDetail';
+import type { AgentJob } from './types';
+
+// While the agent works, Chat says what it is doing at the end of the
+// transcript, where its next output will appear, and not above the composer.
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => '/ajob_1',
+}));
+
+vi.mock('@/lib/api/agents', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/agents')>()),
+  cancelAgentJob: vi.fn(),
+  getAgentConfig: vi.fn().mockResolvedValue(
+    agentConfig({
+      repos: ['owner/repository'],
+      runtimes: ['claude-code'],
+      ...offering(['qwen-test']),
+      github_connected: true,
+    }),
+  ),
+  getAgentJob: vi.fn().mockRejectedValue(new Error('offline')),
+  getAgentJobGit: vi.fn().mockRejectedValue(new Error('offline')),
+  getAgentJobGitMetadata: vi.fn().mockRejectedValue(new Error('offline')),
+  getAgentTrajectoryTimings: vi.fn().mockRejectedValue(new Error('offline')),
+  getAgentAttemptTelemetry: vi.fn().mockRejectedValue(new Error('offline')),
+  getAgentJobUsage: vi.fn().mockResolvedValue(null),
+  refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
+  getAgentThreadStats: vi.fn().mockResolvedValue(null),
+  getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
+  listAgentTerminals: vi.fn().mockResolvedValue(terminalListing()),
+  getAgentJobFiles: vi.fn().mockResolvedValue({ path: '', kind: 'directory', entries: [] }),
+}));
+
+vi.mock('@/lib/api/questions', () => ({
+  listThreadQuestions: vi.fn().mockResolvedValue({ questions: [] }),
+  answerThreadQuestion: vi.fn(),
+}));
+
+vi.mock('@/lib/api/mcp', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/mcp')>()),
+  listMcpInvocations: vi.fn().mockResolvedValue({ invocations: [] }),
+  getMcpThreadBindings: vi.fn().mockResolvedValue({ bindings: [] }),
+  listMcpConnections: vi.fn().mockResolvedValue({ connections: [] }),
+}));
+
+vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
+  getThreadQueue: vi.fn().mockImplementation(async (threadId: string) => ({
+    thread_id: threadId,
+    pending_messages: [],
+    queue_paused_reason: null,
+    latest_job_id: 'ajob_1',
+    latest_turn_no: 1,
+    latest_job_state: 'running',
+  })),
+}));
+
+vi.mock('@/lib/api/skills', () => ({ listSkills: vi.fn().mockResolvedValue([]) }));
+
+function event(id: number, event_type: string, payload: Record<string, unknown>) {
+  return { id, attempt_id: 1, seq: id, event_type, payload, created_at: null } as AgentJobEventApi;
+}
+
+/** A first turn that has its sandbox and has started answering. */
+const ANSWERING = [
+  event(1, 'lifecycle', { phase: 'started' }),
+  event(2, 'lifecycle', { phase: 'workspace_ready' }),
+  event(3, 'lifecycle', { phase: 'init' }),
+  event(4, 'message', { text: 'Let me look at the tests.' }),
+];
+
+/** Claude Code's notices while the provider refuses the next request. */
+const RETRYING = [1, 2].map((attempt) =>
+  event(4 + attempt, 'lifecycle', {
+    phase: 'api_retry',
+    attempt,
+    max_retries: 15,
+    retry_delay_ms: 2000,
+    error_status: 529,
+  }),
+);
+
+function running(log: AgentJobEventApi[]): AgentJob {
+  return {
+    id: 'ajob_1',
+    threadId: 'ajob_1',
+    turnNo: 1,
+    title: 'Fix the flaky test',
+    prompt: 'Fix the flaky test',
+    state: 'running',
+    conversationState: 'running',
+    repo: 'owner/repository',
+    baseRef: 'dev',
+    baseSha: 'abcdef1',
+    branch: 'agent/ajob_1',
+    runtime: 'claude-code',
+    model: 'qwen-test',
+    modelConnectionId: TEST_CONNECTION,
+    sandbox: 'container',
+    attempts: [{ no: 1, status: 'live' }],
+    currentAttemptNo: 1,
+    events: displayEvents(log, RUNNING_JOB),
+    // What the page reads from the same log: a model request is pending.
+    liveNote: 'Waiting for LLM response',
+    diffFiles: [],
+    diffStat: { add: 0, del: 0 },
+    gates: [],
+  };
+}
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+
+describe("the agent's live status", () => {
+  it('says Thinking… at the end of the transcript, after the last output', () => {
+    render(<JobDetail job={running(ANSWERING)} />);
+
+    const status = screen.getByRole('status', { name: 'Agent status' });
+    expect(status).toHaveTextContent('Thinking…');
+    const activity = screen.getByLabelText('Agent activity');
+    expect(activity.lastElementChild).toContainElement(status);
+    expect(
+      within(activity).getByText('Let me look at the tests.').compareDocumentPosition(status) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.queryByText('Waiting for LLM response')).not.toBeInTheDocument();
+  });
+
+  it('leaves the waiting to the retry row while the request is retried', () => {
+    const { rerender } = render(<JobDetail job={running([...ANSWERING, ...RETRYING])} />);
+
+    expect(screen.queryByRole('status', { name: 'Agent status' })).not.toBeInTheDocument();
+    expect(screen.getByText(/The model provider is busy\. Retrying \(2 of 15\)/)).toBeVisible();
+
+    rerender(
+      <JobDetail
+        job={running([...ANSWERING, ...RETRYING, event(7, 'thinking', { text: 'Reading.' })])}
+      />,
+    );
+    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent('Thinking…');
+    expect(screen.getByText('The model provider was busy. Retried 2 times.')).toBeVisible();
+  });
+
+  it('is said once, above the composer, in the views without a transcript', () => {
+    render(<JobDetail job={running(ANSWERING)} />);
+    fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
+
+    expect(screen.getAllByRole('status', { name: 'Agent status' })).toHaveLength(1);
+    expect(screen.queryByLabelText('Agent activity')).not.toBeInTheDocument();
+  });
+});

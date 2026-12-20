@@ -54,8 +54,8 @@ describe('LiveAgentStatus', () => {
     render(<LiveAgentStatus job={job({ liveNote })} />);
 
     const status = screen.getByRole('status', { name: 'Agent status' });
-    expect(status).toHaveTextContent(liveNote);
-    expect(status).toHaveAttribute('title', liveNote);
+    expect(status).toHaveTextContent('Thinking…');
+    expect(status).toHaveAttribute('title', 'Thinking…');
     expect(status).toHaveAttribute('aria-live', 'polite');
     expect(status).toHaveAttribute('aria-atomic', 'true');
   });

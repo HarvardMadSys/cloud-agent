@@ -588,7 +588,7 @@ describe('Side Chat', () => {
     render(<SideChat {...props()} />);
     await send();
     expect(await screen.findByRole('status', { name: 'Agent status' })).toHaveTextContent(
-      'Waiting for LLM response',
+      'Thinking…',
     );
     await waitFor(() => expect(streamAgentJob).toHaveBeenCalledWith(next.id, expect.anything()));
     const handler = vi.mocked(streamAgentJob).mock.calls.at(-1)![1];
@@ -620,9 +620,7 @@ describe('Side Chat', () => {
       handler.onEvent(toolResult);
     });
     await flushStream();
-    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent(
-      'Waiting for LLM response',
-    );
+    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent('Thinking…');
 
     await act(async () => {
       jobs = jobs.map((job) =>
@@ -633,6 +631,44 @@ describe('Side Chat', () => {
     await waitFor(() =>
       expect(screen.queryByRole('status', { name: 'Agent status' })).not.toBeInTheDocument(),
     );
+  });
+
+  it('says a request being retried in its one row, as Chat does, without a second status', async () => {
+    vi.mocked(streamAgentJob).mockReturnValue(new Promise(() => {}));
+    const retry: AgentThreadEventApi = {
+      id: 18,
+      seq: 18,
+      job_id: next.id,
+      turn_no: next.turn_no!,
+      attempt_id: 12,
+      event_type: 'lifecycle',
+      payload: { phase: 'api_retry', attempt: 1, max_retries: 15, retry_delay_ms: 18000 },
+      created_at: null,
+    };
+    events = [retry];
+    render(<SideChat {...props()} />);
+    await send();
+    expect(
+      await screen.findByText(/^The model provider is busy\. Retrying \(1 of 15\)/),
+    ).toBeVisible();
+    expect(screen.queryByRole('status', { name: 'Agent status' })).not.toBeInTheDocument();
+
+    await waitFor(() => expect(streamAgentJob).toHaveBeenCalledWith(next.id, expect.anything()));
+    const handler = vi.mocked(streamAgentJob).mock.calls.at(-1)![1];
+    const thinking: AgentThreadEventApi = {
+      ...retry,
+      id: 19,
+      seq: 19,
+      event_type: 'thinking',
+      payload: { text: 'Reading the files.' },
+    };
+    await act(async () => {
+      events.push(thinking);
+      handler.onEvent(thinking);
+    });
+    await flushStream();
+    expect(screen.getByText('The model provider was busy. Retried 1 time.')).toBeVisible();
+    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent('Thinking…');
   });
 
   it('stops only the child and preserves an unsent draft when its native context is lost', async () => {

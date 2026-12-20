@@ -173,38 +173,6 @@ describe('toDisplayEvent', () => {
     expect(row).toEqual({ kind: 'lifecycle', text: 'attempt_superseded', sourceEventId: 1 });
   });
 
-  it('shows every provider retry with its reported delay and attempt', () => {
-    for (const [attempt, delay] of [
-      [1, 5000],
-      [2, 10000],
-    ]) {
-      const display = toDisplayEvent(
-        event(attempt, 'lifecycle', {
-          phase: 'api_retry',
-          error_status: 503,
-          attempt,
-          max_retries: 10,
-          retry_delay_ms: delay,
-        }),
-      );
-      const text = `Provider temporarily unavailable. Retrying in ${delay / 1000}s (retry ${attempt} of 10).`;
-      expect(display).toEqual({ kind: 'lifecycle', text, sourceEventId: attempt });
-      expect(lifecyclePhaseLabel(text).milestone).toBe(false);
-    }
-  });
-
-  it.each([
-    [{ retry_delay_ms: 0, attempt: 1 }, 'Retrying now (retry 1).'],
-    [{ retry_delay_ms: 4500 }, 'Retrying in 5s.'],
-    [{ retry_delay_ms: -1, attempt: '2', max_retries: Number.NaN }, 'Retrying model request.'],
-  ])('does not invent missing retry timing or counts: %j', (payload, text) => {
-    expect(toDisplayEvent(event(1, 'lifecycle', { phase: 'api_retry', ...payload }))).toEqual({
-      kind: 'lifecycle',
-      text,
-      sourceEventId: 1,
-    });
-  });
-
   it('says a temporary workspace starts empty rather than that a repository is ready', () => {
     const checkout = (payload: Record<string, unknown>) =>
       toDisplayEvent(event(1, 'lifecycle', { phase: 'checked_out', ...payload }));
@@ -280,6 +248,7 @@ describe('toDisplayEvent', () => {
       {
         kind: 'lifecycle',
         text: 'Some tools encountered errors',
+        diagnostic: true,
         sourceEventId: 1,
       },
     );
@@ -791,7 +760,9 @@ describe('toDisplayJob', () => {
       ],
     }).events;
 
-    expect(rows.map((row) => [row.kind, 'text' in row ? row.text : row.detail])).toEqual([
+    expect(
+      rows.map((row) => [row.kind, 'text' in row ? row.text : 'detail' in row ? row.detail : '']),
+    ).toEqual([
       ['message', 'Let me check.'],
       ['tool_use', 'pwd'],
       ['message', 'All done.'],
