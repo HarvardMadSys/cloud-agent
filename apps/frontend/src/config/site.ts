@@ -190,7 +190,7 @@ export function parseRuntimeSiteConfig(env: EnvSource): RuntimeSiteConfig {
       contactUrl: optionalContact(env, SITE_CONFIG_ENV.contactUrl),
     },
   };
-  const version = optionalName(env, SITE_CONFIG_ENV.version);
+  const version = deploymentVersion(env);
   const rawDate = optionalName(env, SITE_CONFIG_ENV.deployedAt);
   let deployedAt = '';
   if (rawDate) {
@@ -207,6 +207,11 @@ export function parseRuntimeSiteConfig(env: EnvSource): RuntimeSiteConfig {
   }
   if (version || deployedAt) site.deployment = { version, deployedAt };
   return site;
+}
+
+/** The deployment's version (`AGENT_DEPLOYMENT_SHA`), as the footer shows it; '' when unset. */
+export function deploymentVersion(env: EnvSource): string {
+  return optionalName(env, SITE_CONFIG_ENV.version);
 }
 
 /** A label in the reader's locale, else English, else whichever was written. */

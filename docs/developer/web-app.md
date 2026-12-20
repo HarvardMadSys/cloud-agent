@@ -647,6 +647,14 @@ files** in place of the tree and preview.
 - **Watch PR and merge**: a follow-up in which the agent watches checks and
   reviews, pushes fixes to the pull request's branch, and merges once the head
   meets the required checks and reviews. It ends with the turn's timeout.
+- **A new version is available**: an open page keeps running the code it
+  loaded. When the tab is shown, the window is focused, the browser comes back
+  online or the change stream reconnects, the page reads `GET /deployment` from
+  the web server, at most once a minute and never in its first minute. When
+  the answer differs from the `AGENT_DEPLOYMENT_SHA` the page was rendered
+  with, a bar under the header offers **Reload**. A composer's text is saved
+  as it is typed, so a reload keeps it; files attached and not yet sent are
+  not kept. A page rendered without a version never asks.
 
 Watch PR and merge works as the owner through the GitHub relay, with git and
 `gh api` REST calls, so the owner needs a GitHub account that may push to the

@@ -17,4 +17,7 @@ export const siteFooterZh: Record<keyof typeof siteFooterEn, string> = {
   'team.none': '本部署尚未公布团队信息。',
   'team.website': '个人主页',
   'team.photoAlt': '{name} 的照片',
+  'deployment.newVersion': '有新版本可用。',
+  'deployment.reload': '重新加载',
+  'deployment.notNow': '以后再说',
 };

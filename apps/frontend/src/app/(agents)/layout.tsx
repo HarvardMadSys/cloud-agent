@@ -12,6 +12,7 @@ import { AgentsSidebar } from '@/components/features/agents/sidebar/AgentsSideba
 import { SidebarFold } from '@/components/features/agents/sidebar/sidebarFold';
 import { useAgentChangeStream } from '@/components/features/agents/agentPush';
 import { AgentNotifications } from '@/components/features/agents/AgentNotifications';
+import { NewVersionNotice } from '@/components/features/agents/NewVersionNotice';
 import { FirstRunProvider } from '@/components/features/agents/firstRun';
 import { AgentReadProvider } from '@/components/features/agents/AgentReadProvider';
 import { useAuth, useT } from '@/components/providers';
@@ -447,6 +448,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
                 ) : undefined
               }
             />
+            <NewVersionNotice />
             <AgentsShell
               settingsNavigation={
                 onSettings

@@ -32,6 +32,7 @@ import { cache } from 'react';
 import { connection } from 'next/server';
 
 import {
+  deploymentVersion,
   parseRuntimeSiteConfig,
   parseSavedSiteConfig,
   parseSavedPublicAppearance,
@@ -109,3 +110,13 @@ export const readRuntimeSiteConfig = cache(async (): Promise<RuntimeSiteConfig> 
   }
   return parseRuntimeSiteConfig(process.env);
 });
+
+/**
+ * The deployment this server runs now, read per request like the footer's.
+ * An open page compares it with the one that rendered it
+ * (`app/deployment/route.ts`).
+ */
+export async function readDeploymentVersion(): Promise<string> {
+  await connection();
+  return deploymentVersion(process.env);
+}
