@@ -16,6 +16,7 @@ from typing import Any
 import httpx
 import pytest
 
+from cloud_agent.application import model_connection_check
 from cloud_agent.application.model_connection_check import (
     CHECK_MESSAGES,
     CheckStop,
@@ -35,6 +36,18 @@ from cloud_agent.domain.model_connections import (
 
 _KEY = "sk-check-secret-9876543210"
 _BASE = "https://models.example/v1"
+
+
+@pytest.fixture(autouse=True)
+def pauses(monkeypatch) -> list[float]:
+    """The waits a check makes before asking a rate-limiting provider again, not waited."""
+    waited: list[float] = []
+
+    async def pause(seconds: float) -> None:
+        waited.append(seconds)
+
+    monkeypatch.setattr(model_connection_check, "_pause", pause)
+    return waited
 
 
 @pytest.mark.parametrize(
@@ -357,7 +370,8 @@ async def test_the_responses_protocol_is_checked_with_its_own_events():
     ("answers", "status", "category"),
     [
         ([httpx.Response(401, json={"error": f"bad key {_KEY}"})], "failed", "auth"),
-        ([httpx.Response(429, text="slow down")], "failed", "rate_limited"),
+        # Asked again twice before the rate limit is kept (#1685).
+        ([httpx.Response(429, text="slow down") for _ in range(3)], "failed", "rate_limited"),
         ([httpx.Response(503, text=f"upstream said {_KEY}")], "failed", "upstream_error"),
         ([httpx.Response(404, text="no such model")], "unsupported", "endpoint_missing"),
         ([httpx.Response(400, text="tools unsupported")], "unsupported", "request_rejected"),
@@ -407,6 +421,82 @@ async def test_failures_and_unsupported_providers_are_told_apart_and_never_echoe
     assert (result["status"], result["category"]) == (status, category)
     assert result["message"] == CHECK_MESSAGES[category]
     assert _KEY not in json.dumps(result)
+
+
+async def test_a_rate_limited_request_is_asked_again_after_the_wait_the_provider_names(pauses):
+    # A key minted moments ago is often limited for a few seconds only (#1685).
+    upstream = _Upstream(
+        httpx.Response(429, headers={"retry-after": "3"}, text="slow down"),
+        _chat_tool_call,
+        _chat_answer,
+    )
+    result = await _check(upstream)
+
+    assert result["status"] == "supported", result
+    assert len(upstream.requests) == 3
+    assert upstream.requests[0].content == upstream.requests[1].content
+    assert (
+        len(pauses) == 1 and 3.0 <= pauses[0] <= 3.0 + model_connection_check._RATE_LIMIT_JITTER_S
+    )
+
+
+async def test_the_tool_result_request_is_asked_again_too_with_a_doubling_back_off(pauses):
+    upstream = _Upstream(
+        _chat_tool_call,
+        httpx.Response(429, text="slow down"),
+        httpx.Response(429, text="slow down"),
+        _chat_answer,
+    )
+    result = await _check(upstream)
+
+    assert result["status"] == "supported", result
+    assert len(upstream.requests) == 4
+    jitter = model_connection_check._RATE_LIMIT_JITTER_S
+    assert 2.0 <= pauses[0] <= 2.0 + jitter and 4.0 <= pauses[1] <= 4.0 + jitter
+
+
+async def test_a_rate_limit_that_persists_is_kept_after_two_repeats(pauses):
+    upstream = _Upstream(*(httpx.Response(429, text="slow down") for _ in range(4)))
+    result = await _check(upstream)
+
+    assert (result["status"], result["category"], result["http_status"]) == (
+        "failed",
+        "rate_limited",
+        429,
+    )
+    assert len(upstream.requests) == 3 and len(pauses) == 2
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        # Longer than a check waits: asking again would only spend the quota.
+        httpx.Response(429, headers={"retry-after": "120"}, text="slow down"),
+        # Only a rate limit is asked again, whatever else names a wait.
+        httpx.Response(503, headers={"retry-after": "1"}, text="busy"),
+    ],
+)
+async def test_a_refusal_the_check_cannot_wait_out_is_not_asked_again(answer, pauses):
+    upstream = _Upstream(answer, _chat_tool_call, _chat_answer)
+    result = await _check(upstream)
+
+    assert result["status"] == "failed" and len(upstream.requests) == 1 and pauses == []
+
+
+@pytest.mark.parametrize(
+    ("header", "seconds"),
+    [
+        ("7", 7.0),
+        (" 0 ", 0.0),
+        ("Wed, 21 Oct 2015 07:28:00 GMT", 0.0),
+        ("soon", None),
+        ("-1", None),
+        ("", None),
+    ],
+)
+def test_retry_after_is_read_as_seconds_or_a_date(header, seconds):
+    response = httpx.Response(429, headers={"retry-after": header})
+    assert model_connection_check._retry_after(response) == seconds
 
 
 async def test_a_redirect_is_reported_and_never_followed_with_the_key():

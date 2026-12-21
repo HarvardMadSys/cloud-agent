@@ -3174,7 +3174,8 @@ accepted risks.
   provider call.
 - **Network rules.** Verification runs only on the owner's explicit save, with
   at most six provider requests per model and one of the owner's 20 hourly
-  checks. It dials only public IPv4 HTTPS on port 443, through the MCP
+  checks. A request the provider rate limits (429) is asked again at most twice,
+  after the `Retry-After` it sends (up to 10 seconds) or a short back-off. It dials only public IPv4 HTTPS on port 443, through the MCP
   connection policy and the sandbox's protected ranges (including
   `AGENT_EGRESS_PROTECTED_CIDRS`), pinned to the checked addresses, with no
   redirects or proxy, and never echoes or logs an upstream body or key.

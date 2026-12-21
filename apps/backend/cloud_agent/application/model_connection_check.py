@@ -33,6 +33,15 @@ anything else -- only the HTTP status and what was parsed out of the stream.
 A verification spends the owner's own quota upstream, so it runs only when they
 press the button, within an hourly limit every replica reserves from atomically.
 The reservation bounds how many checks run, not how many run at once.
+
+A provider often rate limits a key minted moments before its first save, for a
+few seconds only, and a stored ``rate_limited`` keeps the model from every
+agent on that API until the next save. So a check asks again, at most
+``_RATE_LIMIT_RETRIES`` times per request, after the ``Retry-After`` the
+provider sent or a short doubling back-off, each wait with a random part so
+the checks one save runs side by side do not all ask again at once. A provider
+that asks for longer than ``_MAX_RATE_LIMIT_WAIT_S`` is not asked again; the
+check ends ``rate_limited`` as before, within the same timeout.
 """
 
 from __future__ import annotations
@@ -43,6 +52,7 @@ import json
 import secrets
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -100,6 +110,14 @@ VERIFY_CONCURRENCY = 4
 _CONNECT_TIMEOUT_S = 10.0
 _READ_TIMEOUT_S = 60.0
 _CHECK_TIMEOUT_S = 150.0
+#: How many times one request is asked again after the provider rate limits it.
+_RATE_LIMIT_RETRIES = 2
+#: The wait before the first repeat when the provider names none; it doubles.
+_RATE_LIMIT_BACKOFF_S = 2.0
+#: The longest ``Retry-After`` honoured; a provider asking for more is not asked again.
+_MAX_RATE_LIMIT_WAIT_S = 10.0
+#: Up to this much is added at random to each wait.
+_RATE_LIMIT_JITTER_S = 1.0
 _MAX_MODELS_BYTES = 1024 * 1024
 _MAX_DISCOVERED = 200
 _TOOL_NAME = "cloud_agent_check"
@@ -284,6 +302,39 @@ def _status_category(status: int) -> str | None:
     if status >= 500:
         return "upstream_error"
     return "unexpected_status"
+
+
+def _retry_after(response: httpx.Response) -> float | None:
+    """The seconds a ``Retry-After`` header asks for; ``None`` when absent or unreadable."""
+    value = response.headers.get("retry-after", "").strip()
+    if not value:
+        return None
+    if value.isdigit():
+        return float(value)
+    try:
+        when = parsedate_to_datetime(value)
+    except (TypeError, ValueError, IndexError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return max(0.0, (when - datetime.now(UTC)).total_seconds())
+
+
+def _rate_limit_wait(stop: CheckStop, attempt: int) -> float | None:
+    """How long to wait before asking again after ``stop``; ``None`` keeps the stop."""
+    if stop.category != "rate_limited" or attempt >= _RATE_LIMIT_RETRIES:
+        return None
+    wait = stop.retry_after
+    if wait is None:
+        wait = _RATE_LIMIT_BACKOFF_S * 2**attempt
+    elif wait > _MAX_RATE_LIMIT_WAIT_S:
+        return None
+    return wait + _RATE_LIMIT_JITTER_S * secrets.randbelow(1001) / 1000
+
+
+async def _pause(seconds: float) -> None:
+    """Wait before asking a rate-limited provider again."""
+    await asyncio.sleep(seconds)
 
 
 _CHAT_FINISHED = frozenset({"stop", "tool_calls", "function_call"})
@@ -479,7 +530,11 @@ async def _stream(
         async with client.stream("POST", url, json=wire.chat, headers=headers) as response:
             category = _status_category(response.status_code)
             if category is not None:
-                raise CheckStop(category, http_status=response.status_code)
+                raise CheckStop(
+                    category,
+                    http_status=response.status_code,
+                    retry_after=_retry_after(response) if category == "rate_limited" else None,
+                )
             await _read_events(response, turn, dialect, converter, observe)
     except httpx.ConnectError as exc:
         tls = "CERTIFICATE" in str(exc).upper() or "SSL" in str(exc).upper()
@@ -496,6 +551,28 @@ async def _stream(
     if not turn.finished:
         raise CheckStop("incomplete_stream", http_status=200)
     return turn
+
+
+async def _stream_retrying(
+    client: httpx.AsyncClient,
+    url: str,
+    api_key: str,
+    body: dict[str, Any],
+    dialect: _Dialect,
+    *,
+    model: str,
+) -> StreamedTurn:
+    """``_stream``, asked again after a rate limit that ``_rate_limit_wait`` will wait out."""
+    attempt = 0
+    while True:
+        try:
+            return await _stream(client, url, api_key, body, dialect, model=model)
+        except CheckStop as stop:
+            wait = _rate_limit_wait(stop, attempt)
+            if wait is None:
+                raise
+            await _pause(wait)
+        attempt += 1
 
 
 def _the_call(turn: StreamedTurn, nonce: str) -> StreamedCall:
@@ -621,11 +698,13 @@ async def _run(
     url = dialect.url(base_url)
     model = result.model
     async with _client(transport) as client:
-        turn = await _stream(client, url, api_key, first, dialect, model=model)
+        turn = await _stream_retrying(client, url, api_key, first, dialect, model=model)
         result.streaming = True
         call = _the_call(turn, nonce)
         result.tool_call = True
-        final = await _stream(client, url, api_key, second(turn, call), dialect, model=model)
+        final = await _stream_retrying(
+            client, url, api_key, second(turn, call), dialect, model=model
+        )
         # An answer that asks for another tool has not answered yet.
         if final.calls or nonce not in final.text:
             raise CheckStop("no_final_answer")
@@ -715,7 +794,8 @@ async def verify_model(
     facts (``domain.model_connections.model_paths``). Each API's outcome is
     ``supported``, ``unsupported`` (the provider answered and could not) or
     ``failed`` (it could not be determined) -- a failure is never read as the
-    API existing, nor as it missing.
+    API existing, nor as it missing. A rate-limited request is asked again
+    first, as the module says.
     """
     results = await asyncio.gather(
         *(

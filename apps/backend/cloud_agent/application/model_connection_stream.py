@@ -27,11 +27,19 @@ MAX_STREAM_BYTES = 512 * 1024
 class CheckStop(Exception):
     """The check ended early, for the category named."""
 
-    def __init__(self, category: str, *, http_status: int | None = None) -> None:
-        """Carry the category and, when the upstream answered, its status."""
+    def __init__(
+        self,
+        category: str,
+        *,
+        http_status: int | None = None,
+        retry_after: float | None = None,
+    ) -> None:
+        """Carry the category, the upstream's status and any ``Retry-After`` it sent."""
         super().__init__(category)
         self.category = category
         self.http_status = http_status
+        #: Seconds the upstream asked to wait before asking again, if it said.
+        self.retry_after = retry_after
 
 
 @dataclass
