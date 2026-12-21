@@ -488,6 +488,49 @@ describe('admin Audit log', () => {
         'q=rtx&from=2026-12-20&to=2026-12-01',
       );
     });
+
+    it("clears the form and keeps one account's history", async () => {
+      address.query = 'user=acct-7';
+      render(<AdminAuditLogPage />);
+      await screen.findByText('Nothing recorded matches these filters.');
+      // Nothing in the form to clear; Show everything leaves the account.
+      expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), {
+        target: { value: 'rtx' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+      await waitFor(() =>
+        expect(list).toHaveBeenLastCalledWith(
+          { ...FIRST, user: 'acct-7', q: 'rtx' },
+          expect.anything(),
+        ),
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+      await waitFor(() =>
+        expect(list).toHaveBeenLastCalledWith({ ...FIRST, user: 'acct-7' }, expect.anything()),
+      );
+      expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveValue('');
+      expect(window.location.search).toBe('?user=acct-7');
+      expect(screen.getByRole('link', { name: 'Show everything' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+    });
+
+    it('clears the form and keeps one object', async () => {
+      address.query = 'target_type=sandbox&target_id=asbx_1&category=sandboxes';
+      render(<AdminAuditLogPage />);
+      await screen.findByText('Nothing recorded matches these filters.');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+      const object = { ...FIRST, target: { type: 'sandbox', id: 'asbx_1' } };
+      await waitFor(() => expect(list).toHaveBeenLastCalledWith(object, expect.anything()));
+      expect(new URLSearchParams(window.location.search).toString()).toBe(
+        'target_type=sandbox&target_id=asbx_1',
+      );
+    });
   });
 
   it('marks a request with no news for six hours as stale', async () => {

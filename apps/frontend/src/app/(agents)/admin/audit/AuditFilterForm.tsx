@@ -12,8 +12,7 @@ import {
   actionInCategory,
   actionOptions,
   CATEGORY_FILTERS,
-  isFiltered,
-  NO_FILTERS,
+  clearForm,
   type AuditFilters,
 } from './filters';
 
@@ -49,6 +48,7 @@ export function AuditFilterForm({
     event.preventDefault();
     apply();
   };
+  const cleared = clearForm(filters);
 
   return (
     <div className="flex flex-col gap-4">
@@ -157,12 +157,8 @@ export function AuditFilterForm({
           <button type="submit" className={BUTTON}>
             Apply filters
           </button>
-          {isFiltered(filters) && (
-            <button
-              type="button"
-              className={BUTTON}
-              onClick={() => onChange({ ...NO_FILTERS, everyone: filters.everyone })}
-            >
+          {cleared !== null && (
+            <button type="button" className={BUTTON} onClick={() => onChange(cleared)}>
               Clear filters
             </button>
           )}

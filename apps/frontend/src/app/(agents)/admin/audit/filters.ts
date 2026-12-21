@@ -112,6 +112,17 @@ export function isFiltered(filters: AuditFilters): boolean {
   return queryFromAuditFilters({ ...filters, everyone: false }) !== '';
 }
 
+/**
+ * What Clear filters leaves: the form's fields and the kind emptied, with one
+ * account's or object's history and Include automation kept, or null when
+ * that changes nothing. Show everything is the way out of a history.
+ */
+export function clearForm(filters: AuditFilters): AuditFilters | null {
+  const { user, object, everyone } = filters;
+  const cleared = { ...NO_FILTERS, user, object, everyone };
+  return queryFromAuditFilters(cleared) === queryFromAuditFilters(filters) ? null : cleared;
+}
+
 /** Midnight at the start of a local day, `offset` days on, as an ISO instant. */
 function localDay(value: string, offset = 0): string | null {
   const [year, month, date] = value.split('-').map(Number);

@@ -9,6 +9,7 @@ import {
   actorHistory,
   auditFiltersFromQuery,
   auditQuery,
+  clearForm,
   isFiltered,
   NO_FILTERS,
   queryFromAuditFilters,
@@ -50,6 +51,18 @@ describe('Audit log filters in the address bar', () => {
     expect(isFiltered({ ...NO_FILTERS, everyone: true })).toBe(false);
     expect(isFiltered({ ...NO_FILTERS, to: '2026-12-01' })).toBe(true);
     expect(isFiltered({ ...NO_FILTERS, user: 'acct-7' })).toBe(true);
+  });
+
+  it('clears the form and the kind, but not a history or Include automation', () => {
+    const history = { user: 'acct-7', object: { type: 'sandbox', id: 'asbx_1' }, everyone: true };
+    expect(clearForm({ ...NO_FILTERS, ...history, category: 'sandboxes', q: 'rtx' })).toEqual({
+      ...NO_FILTERS,
+      ...history,
+    });
+    // Nothing to clear: Show everything, not Clear filters, leaves a history.
+    expect(clearForm({ ...NO_FILTERS, ...history })).toBeNull();
+    expect(clearForm({ ...NO_FILTERS, everyone: true })).toBeNull();
+    expect(clearForm({ ...NO_FILTERS, from: '2026-12-01' })).toEqual(NO_FILTERS);
   });
 
   it("links to one actor's actions, with automation shown when the actor is not a person", () => {
