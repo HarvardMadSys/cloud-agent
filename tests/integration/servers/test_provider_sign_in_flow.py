@@ -208,6 +208,9 @@ async def test_a_first_sign_in_creates_a_linked_account_that_waits_for_approval(
     async with _browser(env) as http:
         options = (await http.get("/v1/auth/options")).json()
         assert options["sign_in_provider"] == {"name": "Example Inference"}
+        # The settings the web server renders /login from name it too (#1679).
+        config = (await http.get("/v1/auth/config")).json()
+        assert config["sign_in_provider"] == options["sign_in_provider"]
         # No mail transport is set here, so email sign-up cannot run, yet Continue signs up.
         assert options["signup_enabled"] is False
         assert options["phone_signup_enabled"] is False
@@ -320,6 +323,7 @@ async def test_without_a_provider_nothing_is_offered_and_every_route_refuses(env
     async with _browser(env) as http:
         options = (await http.get("/v1/auth/options")).json()
         assert options.get("sign_in_provider") is None
+        assert (await http.get("/v1/auth/config")).json()["sign_in_provider"] is None
         assert options["provider_signup_enabled"] is False
         started = await http.post("/v1/auth/provider/start", json={"accepted_tos": True})
         assert started.status_code == 404

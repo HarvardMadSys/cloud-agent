@@ -44,6 +44,17 @@ describe('the login page', () => {
     expect(screen.getByLabelText('Password')).toBeInTheDocument();
   });
 
+  it('offers the provider the server read with the form, not a moment after it', () => {
+    vi.mocked(api.getAuthConfig).mockReturnValue(new Promise(() => {}));
+    render(
+      <LoginPage
+        initialConfig={{ signup_enabled: true, sign_in_provider: { name: 'Example Inference' } }}
+      />,
+    );
+    // The options are never read here, yet the line is already under the form (#1679).
+    expect(screen.getByRole('button', { name: 'Continue with Example Inference' })).toBeVisible();
+  });
+
   it('says the sign-in settings could not be read and offers a retry', async () => {
     vi.mocked(api.getAuthConfig)
       .mockRejectedValueOnce(new Error('Cannot load sign-in options.'))

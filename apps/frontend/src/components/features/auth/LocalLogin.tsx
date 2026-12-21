@@ -12,6 +12,7 @@ import {
   loginPhone,
   type AuthOptions,
   type SessionUserApiLike,
+  type SignInProvider,
 } from '@/lib/api/accounts';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
@@ -265,19 +266,38 @@ function AccountChooserLink({ count }: { count: number }) {
   );
 }
 
-/** Continue with the deployment's sign-in provider, if any, ending where a sign-in would. */
-function LoginProviderChoice({ options }: { options: AuthOptions | null }) {
+/**
+ * Continue with the deployment's sign-in provider, if any, ending where a
+ * sign-in would. The sign-in settings the page rendered with name it, so it is
+ * there from the first paint and nothing under it moves when the options
+ * arrive (#1679); only an older server, whose settings do not say, leaves it
+ * to the options.
+ */
+function LoginProviderChoice({
+  provider,
+  options,
+}: {
+  provider: SignInProvider | null | undefined;
+  options: AuthOptions | null;
+}) {
   const params = useSearchParams();
   return (
     <ProviderSignInChoice
-      provider={options?.sign_in_provider}
+      provider={provider === undefined ? options?.sign_in_provider : provider}
       returnTo={params?.get('return_to') ?? '/'}
       existingHint
     />
   );
 }
 
-export function LocalLogin({ signupEnabled }: { signupEnabled: boolean }) {
+export function LocalLogin({
+  signupEnabled,
+  provider,
+}: {
+  signupEnabled: boolean;
+  /** The sign-in settings' provider: null for none, undefined when they do not say. */
+  provider?: SignInProvider | null;
+}) {
   const t = useT();
   const params = useSearchParams();
   const options = useAuthOptions();
@@ -341,7 +361,7 @@ export function LocalLogin({ signupEnabled }: { signupEnabled: boolean }) {
         </p>
       )}
       {/* Under the form and its links: an alternative, not the way in. */}
-      <LoginProviderChoice options={options} />
+      <LoginProviderChoice provider={provider} options={options} />
     </AuthFormFrame>
   );
 }

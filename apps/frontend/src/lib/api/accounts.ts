@@ -5,6 +5,12 @@ import type { SessionUserApi } from './session';
 
 export interface AuthConfig {
   signup_enabled: boolean;
+  /**
+   * The provider the sign-in page offers, as in `AuthOptions`, so the page
+   * renders with it rather than growing a line once the options are read
+   * (#1679). Null when there is none; absent from an older server.
+   */
+  sign_in_provider?: SignInProvider | null;
 }
 export type WaitlistStatus = 'not_applied' | 'pending' | 'approved' | 'rejected' | 'revoked';
 export interface WaitlistEntry {

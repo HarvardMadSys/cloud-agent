@@ -52,9 +52,13 @@ class SignInProviderOffer(BaseModel):
 
 
 class AuthConfigResponse(BaseModel):
-    """Whether this deployment offers sign-up. Public; carries no secret."""
+    """Whether this deployment offers sign-up, and its sign-in provider. Public; no secret."""
 
     signup_enabled: bool
+    #: The provider the sign-in page offers, as in ``AuthOptionsResponse``. It is
+    #: here too so the web server can render the sign-in page with it, instead of
+    #: the page growing a line once the browser reads the options (#1679).
+    sign_in_provider: SignInProviderOffer | None = None
 
 
 class AuthOptionsResponse(BaseModel):
