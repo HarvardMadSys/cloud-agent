@@ -513,3 +513,26 @@ async def test_a_fenced_client_names_its_fence_on_every_workspace_request() -> N
     # The shared client is left as it was: the fence belongs to one request.
     assert seen == ["27", None]
     assert client.with_start_seq(None) is client
+
+
+@pytest.mark.asyncio
+async def test_a_shared_chat_failure_names_the_chat_sandbox_not_the_host_process():
+    """The owner reads these words after a Fork or a kept sign-in fails."""
+
+    def unreachable(request):
+        raise httpx.ConnectError("connection refused", request=request)
+
+    with pytest.raises(SandboxManagerError) as refused:
+        await _broker(unreachable).shared_chat_sandbox_status("athr_origin")
+    assert (refused.value.status_code, refused.value.message) == (
+        503,
+        "The chat's sandbox is not answering. Try again in a moment.",
+    )
+
+    broker = _broker(lambda request: httpx.Response(200, json=["not", "an", "object"]))
+    with pytest.raises(SandboxManagerError) as unreadable:
+        await broker.shared_chat_sandbox_status("athr_origin")
+    assert (unreadable.value.status_code, unreadable.value.message) == (
+        502,
+        "The chat's sandbox gave an answer that could not be read. Try again.",
+    )

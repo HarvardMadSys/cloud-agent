@@ -31,6 +31,7 @@ export const sidebarEn = {
   'sidebar.noMatches': 'No matching tasks. Try another title or repository.',
   'sidebar.loadMore': 'Show more',
   'sidebar.retry': 'Retry',
+  'sidebar.projectsFailed': 'Could not load projects.',
   'sidebar.closeSearch': 'Close search',
   'sidebar.unread': 'Unread result',
   'sidebar.needsReview': 'Needs review',

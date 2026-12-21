@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listAgentConversations, type AgentConversationApi } from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
+import { onRetryReads, readAnswered, readFailed } from '@/lib/api/serverReach';
 import { failureText } from '@/lib/utils/errors';
 import { onAgentRecordsChanged } from '../agentPush';
 import { toDisplayJob } from '../adapt/jobAdapter';
@@ -110,6 +111,10 @@ async function readRows(
  * which can only lift rows to the top: it reads the first page and keeps the
  * rows below it when that page shows nothing else moved. The pinned list, and
  * a list whose last refresh failed, are read in full instead.
+ *
+ * A read the server did not answer shows no error: the list keeps its rows,
+ * or says it is loading until it has some, and reads again when
+ * `serverReach.ts` asks.
  */
 export function useConversationList({
   q = '',
@@ -149,6 +154,8 @@ export function useConversationList({
   dataRef.current = data;
   const [loadMode, setLoadMode] = useState<'foreground' | 'background' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The last read went unanswered: until one is, the list is still loading.
+  const [unanswered, setUnanswered] = useState(false);
   const generation = useRef(0);
   const failedRead = useRef(false);
   const activeRequest = useRef<AbortController | null>(null);
@@ -238,22 +245,30 @@ export function useConversationList({
       failedRead.current = false;
       const query = { q, repo, includeArchived, pinned };
       const current = () => !controller.signal.aborted && generation.current === version;
+      const answered = () => {
+        setUnanswered(false);
+        readAnswered();
+      };
       try {
         if (mode === 'reorder') {
           const reordered = await readReordered(query, previous, controller.signal, readPage);
           if (!current()) return;
           if (reordered) {
             setData({ identity, ...reordered, loadedRefresh: previous.loadedRefresh });
+            answered();
             return;
           }
         }
         const loaded = previous.identity === identity ? previous.rows : [];
         const read = await readRows(query, next, loaded, controller.signal, current, readPage);
         if (read) setData({ identity, ...read, loadedRefresh: refresh });
+        answered();
       } catch (cause) {
         if (current()) {
           failedRead.current = true;
-          setError(failureText(cause, 'Could not load tasks'));
+          const quiet = readFailed(cause);
+          setUnanswered(quiet);
+          if (!quiet) setError(failureText(cause, 'Could not load tasks'));
         }
       } finally {
         if (activeRequest.current === controller) activeRequest.current = null;
@@ -279,10 +294,12 @@ export function useConversationList({
   }, [fetchPage, enabled, refresh, refreshKey, tick]);
   // A failed managed read must not wait for another token change. Each fresh
   // grouped snapshot retries only failed folders, never successful unchanged ones.
-  useEffect(() => {
+  const retryFailed = useCallback(() => {
     if (enabled && failedRead.current && !busy.current)
       void fetchPage(undefined, ++generation.current);
-  }, [retryKey, enabled, fetchPage]);
+  }, [enabled, fetchPage]);
+  useEffect(() => retryFailed(), [retryKey, retryFailed]);
+  useEffect(() => onRetryReads(retryFailed), [retryFailed]);
   const appliedReorder = useRef(reorder);
   useEffect(() => {
     if (reorder === appliedReorder.current) return;
@@ -321,7 +338,7 @@ export function useConversationList({
     cursor,
     loadedRefresh,
     loading: loadMode !== null,
-    showLoading: loadMode === 'foreground',
+    showLoading: loadMode === 'foreground' || (unanswered && loadedRefresh === null),
     error,
     loadMore,
     reload,

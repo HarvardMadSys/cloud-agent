@@ -347,14 +347,16 @@ class SandboxManagerClient:
                     timeout=timeout,
                 )
         except httpx.HTTPError as exc:
+            # The owner can see these words (a Fork, a kept sign-in), so they
+            # name the chat's sandbox, not the host process that runs it.
             raise SandboxManagerError(
-                503, "The shared chat supervisor is temporarily unavailable."
+                503, "The chat's sandbox is not answering. Try again in a moment."
             ) from exc
         return self._reply(
             status_code,
             body,
-            subject="The shared chat supervisor",
-            invalid="The shared chat supervisor returned invalid data.",
+            subject="The chat's sandbox",
+            invalid="The chat's sandbox gave an answer that could not be read. Try again.",
         )
 
     async def require_reachable(self) -> None:
