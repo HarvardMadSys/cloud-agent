@@ -231,6 +231,9 @@ describe('an edit that had nothing to change', () => {
 
     expect(within(skipped).getByText('Skipped')).toHaveClass('text-muted');
     expect(within(skipped).queryByText('Failed')).not.toBeInTheDocument();
+    // Its change reads "no change"; the runtime's answer is left to the inspector.
+    expect(skipped).toHaveTextContent('no change');
+    expect(skipped).not.toHaveTextContent('No changes to make');
     expect(skipped.className).not.toMatch(/rose/);
     expect(within(failed).getByText('Failed')).toBeInTheDocument();
     expect(chips().getByRole('button', { name: 'Errors 1' })).toBeInTheDocument();
