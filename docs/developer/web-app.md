@@ -674,9 +674,9 @@ its last output (`trajectoryClock.ts`). The platform stores no record of a
 request leaving or of a first token, so a model bar's ends are receipt times
 and its tooltip writes its length with `≈`, and with `≥` when its start or
 end is not recorded. Time between records is drawn as it passed. **Compress
-gaps** leaves out idle time longer than a second, such as the wait between
-turns, and marks each place with a break whose tooltip gives the time left
-out; the axis labels past a break go on from the real clock
+gaps** leaves out idle time longer than a second, meaning time in which no
+step is drawn, and marks each place with a break whose tooltip gives the time
+left out; the axis labels past a break go on from the real clock
 (`trajectoryTimeline.ts`, `trajectoryAxis.ts`).
 
 [`trajectory-overview.spec.ts`](../../apps/frontend/e2e/trajectory-overview.spec.ts)

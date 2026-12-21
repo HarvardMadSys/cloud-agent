@@ -4,6 +4,8 @@
 // numbers its card shows. A click anywhere on the picture, or on the heading's
 // button, opens the full card.
 
+import type { Ref } from 'react';
+
 import { useT } from '@/components/providers';
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { TrajectoryLane } from './trajectory';
@@ -60,7 +62,7 @@ function MiniTimeline({ model, onOpen }: { model: TimelineModel; onOpen: () => v
       aria-hidden="true"
       data-overview-mini="true"
       onClick={onOpen}
-      className="relative h-4 min-w-[3rem] flex-1 cursor-pointer overflow-hidden"
+      className="relative h-4 min-w-0 flex-1 cursor-pointer overflow-hidden"
     >
       {lanes.map((lane, row) => (
         <div
@@ -120,11 +122,14 @@ export function OverviewStrip({
   jobs,
   model,
   stepCount,
+  headingRef,
   onOpen,
 }: {
   jobs: AgentJobApi[];
   model: TimelineModel;
   stepCount: number;
+  /** The heading's button, for the card to move focus to it when it folds. */
+  headingRef?: Ref<HTMLButtonElement>;
   onOpen: () => void;
 }) {
   const t = useT();
@@ -136,6 +141,7 @@ export function OverviewStrip({
     >
       <h2 className="shrink-0">
         <button
+          ref={headingRef}
           type="button"
           aria-expanded={false}
           onClick={onOpen}

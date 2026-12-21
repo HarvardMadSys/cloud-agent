@@ -119,6 +119,39 @@ async function totalWidth(marks: Locator) {
   return { total: widths.reduce((sum, width) => sum + width, 0), narrowest: Math.min(...widths) };
 }
 
+type StripWatch = Window & { overviewStripDrawn?: boolean };
+
+/** Runs in the page: notes whether the folded strip is ever added to it. */
+function recordStripDrawn() {
+  const watch = window as StripWatch;
+  watch.overviewStripDrawn = false;
+  const selector = '[data-testid="trajectory-overview-strip"]';
+  new MutationObserver((records) => {
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (node instanceof Element && (node.matches(selector) || node.querySelector(selector))) {
+          watch.overviewStripDrawn = true;
+        }
+      }
+    }
+  }).observe(document, { childList: true, subtree: true });
+}
+
+/** How far the strip's items reach past its padding on the right, in px. */
+async function stripOverflow(page: Page) {
+  return page.getByTestId('trajectory-overview-strip').evaluate((strip) => {
+    const style = getComputedStyle(strip);
+    const inner =
+      strip.getBoundingClientRect().right -
+      Number.parseFloat(style.borderRightWidth) -
+      Number.parseFloat(style.paddingRight);
+    return Math.max(
+      0,
+      ...[...strip.children].map((item) => item.getBoundingClientRect().right - inner),
+    );
+  });
+}
+
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
@@ -159,6 +192,7 @@ test.describe('in a 1046x685 window', () => {
     page,
     request,
   }) => {
+    await page.addInitScript(recordStripDrawn);
     const { events, end } = run();
     await configure(request, { threadEvents: { source: events } });
     await routeTelemetry(page, [attempt(1, end - T0, 15_500)]);
@@ -166,12 +200,17 @@ test.describe('in a 1046x685 window', () => {
 
     const folded = page.getByRole('button', { name: 'Execution overview', expanded: false });
     const open = page.getByRole('button', { name: 'Execution overview', expanded: true });
+    await expect(folded).toBeVisible();
+    expect(await page.evaluate(() => (window as StripWatch).overviewStripDrawn)).toBe(true);
     await folded.click();
     await expect(open).toBeFocused();
     await expect(page.getByRole('button', { name: 'Time', exact: true })).toBeVisible();
 
     await openTrajectory(page);
     await expect(open).toBeVisible();
+    // The stored choice is read before the overview is first drawn: the page
+    // never shows the strip and then swaps it for the card.
+    expect(await page.evaluate(() => (window as StripWatch).overviewStripDrawn)).toBe(false);
     await open.click();
     await expect(folded).toBeFocused();
     expect(
@@ -208,6 +247,43 @@ test.describe('in a 1046x685 window', () => {
     await page.clock.runFor(2000);
     await expect(execution).toHaveText('3m 23s');
     await expect(execution.locator('[data-live-dot]')).toBeVisible();
+  });
+});
+
+test.describe('in a phone-width window', () => {
+  test.use({ viewport: { width: 360, height: 685 } });
+
+  test('the folded strip keeps to its row with a long run that is still going', async ({
+    page,
+    request,
+  }) => {
+    // Over an hour and 241 steps, counting up with its dot: the widest
+    // numbers the strip shows beside its title.
+    const { events } = run({ count: 120 });
+    await configure(request, {
+      threadEvents: { source: events },
+      jobs: {
+        source: {
+          state: 'running',
+          conversation_state: 'running',
+          current_attempt_id: 1,
+          telemetry_attempt_id: 1,
+          started_at: new Date(T0).toISOString(),
+          finished_at: null,
+        },
+      },
+    });
+    await routeTelemetry(page, [attempt(1, null, 15_500)]);
+    await page.clock.install({ time: T0 + 3_725_000 });
+    await openTrajectory(page);
+    await expect(page.locator('[data-live-dot]')).toBeVisible();
+
+    // Each side of the widths where the title and the tool and other-work
+    // numbers are left out.
+    for (const width of [360, 372, 380, 400, 420, 520, 560]) {
+      await page.setViewportSize({ width, height: 685 });
+      expect(await stripOverflow(page), `at ${width}px`).toBeLessThanOrEqual(0.5);
+    }
   });
 });
 

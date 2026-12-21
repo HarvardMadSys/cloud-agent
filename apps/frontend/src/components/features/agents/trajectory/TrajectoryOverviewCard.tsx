@@ -5,7 +5,7 @@
 // choice is remembered (`overviewPreference`), so a reader who keeps it open
 // finds it open on the next task.
 
-import { useEffect, useId, useRef, type ComponentProps } from 'react';
+import { useEffect, useId, useRef, type ComponentProps, type Ref } from 'react';
 
 import { useT } from '@/components/providers';
 import type { AgentJobApi } from '@/lib/api/agents';
@@ -24,7 +24,8 @@ export function TrajectoryOverviewCard({
   overview: ComponentProps<typeof ExecutionOverview>;
 }) {
   const [expanded, setExpanded] = useOverviewExpanded();
-  const rootRef = useRef<HTMLDivElement | null>(null);
+  // The heading button of whichever of the two is shown.
+  const headingRef = useRef<HTMLButtonElement | null>(null);
   const toggled = useRef(false);
   const toggle = (next: boolean): void => {
     toggled.current = true;
@@ -36,16 +37,17 @@ export function TrajectoryOverviewCard({
   useEffect(() => {
     if (!toggled.current) return;
     toggled.current = false;
-    rootRef.current?.querySelector<HTMLElement>('button[aria-expanded]')?.focus();
+    headingRef.current?.focus();
   }, [expanded]);
 
   return (
-    <div ref={rootRef}>
+    <div>
       {expanded ? (
         <ExpandedCard
           jobs={jobs}
           stepCount={stepCount}
           overview={overview}
+          headingRef={headingRef}
           onFold={() => toggle(false)}
         />
       ) : (
@@ -53,6 +55,7 @@ export function TrajectoryOverviewCard({
           jobs={jobs}
           model={overview.model}
           stepCount={stepCount}
+          headingRef={headingRef}
           onOpen={() => toggle(true)}
         />
       )}
@@ -64,11 +67,13 @@ function ExpandedCard({
   jobs,
   stepCount,
   overview,
+  headingRef,
   onFold,
 }: {
   jobs: AgentJobApi[];
   stepCount: number;
   overview: ComponentProps<typeof ExecutionOverview>;
+  headingRef: Ref<HTMLButtonElement>;
   onFold: () => void;
 }) {
   const t = useT();
@@ -78,6 +83,7 @@ function ExpandedCard({
       <div className="flex items-center justify-between gap-3 border-b border-gray-100 py-2 pl-2.5 pr-4 dark:border-white/5">
         <h2>
           <button
+            ref={headingRef}
             type="button"
             aria-expanded={true}
             aria-controls={bodyId}
