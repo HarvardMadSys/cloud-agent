@@ -10,6 +10,7 @@ import type {
 } from '@/lib/api/agents';
 import { recordedResultUrl } from '../conversation/recordedTurnOutputs';
 import type { AgentEvent, AgentHistoryTurn } from '../types';
+import { attachedFiles } from './attachedFiles';
 import { displayEvents } from './transcriptFold';
 import { storedGoalTurn, toDisplayState } from './jobState';
 import { mapThreadMessage } from './threadMessage';
@@ -49,6 +50,7 @@ export function displayHistoryTurn(
   historyLoading = false,
 ): AgentHistoryTurn {
   const goalTurn = storedGoalTurn(job);
+  const attachments = attachedFiles(job);
   return {
     jobId: job.id,
     turnNo: job.turn_no,
@@ -56,6 +58,7 @@ export function displayHistoryTurn(
     // Only the server can prove the native session and host are forkable.
     forkable: job.native_fork_available === true,
     ...(goalTurn ? { goalTurn } : {}),
+    ...(attachments ? { attachments } : {}),
     messages: messages.map(mapThreadMessage),
     events: transcriptEvents(events, job, messages, historyLoading),
     startedAt: job.started_at,

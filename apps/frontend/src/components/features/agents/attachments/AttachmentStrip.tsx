@@ -76,7 +76,7 @@ function previewable(group: Group): boolean {
   );
 }
 
-function FolderIcon() {
+export function FolderIcon() {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -95,7 +95,7 @@ function FolderIcon() {
   );
 }
 
-function FileIcon() {
+export function FileIcon() {
   return (
     <svg
       viewBox="0 0 24 24"

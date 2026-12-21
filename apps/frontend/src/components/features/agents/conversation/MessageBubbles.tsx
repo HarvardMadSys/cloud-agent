@@ -6,7 +6,9 @@ import toast from 'react-hot-toast';
 import { Markdown } from '@/components/ui/Markdown';
 import { useT } from '@/components/providers';
 import type { Translator } from '@/lib/i18n/translate';
+import type { AttachedFile } from '../types';
 import { CopyIcon, RewindIcon } from './messageIcons';
+import { SentAttachments } from './SentAttachments';
 import type { TranscriptPresentation } from './transcriptPresentation';
 
 async function copyMessage(content: string, t: Translator) {
@@ -143,6 +145,7 @@ export function UserMessage({
   busy,
   onRewind,
   badge,
+  attachments,
 }: {
   text: string;
   blockKey?: string;
@@ -150,16 +153,21 @@ export function UserMessage({
   onRewind?: () => void;
   /** A mark over the bubble, such as when a message sent into a running turn arrived. */
   badge?: ReactNode;
+  /** The files the message carried, named over it. */
+  attachments?: AttachedFile[];
 }) {
   const t = useT();
+  // Something over the bubble may be wider than a short message.
+  const above = Boolean(badge) || Boolean(attachments?.length);
   return (
     <div data-block-key={blockKey} className="group my-3 ml-auto w-fit max-w-[88%]">
       {badge ? <div className="mb-1 flex justify-end">{badge}</div> : null}
+      {attachments ? <SentAttachments files={attachments} /> : null}
       {/* Copy rides inside the bubble as an icon, so the bubble is only as tall
-          and as wide as what was sent; a badge wider than a short message does
-          not widen it. */}
+          and as wide as what was sent; a badge or a row of files wider than a
+          short message does not widen it. */}
       <div
-        className={`${badge ? 'ml-auto w-fit max-w-full' : ''} min-w-0 rounded-2xl rounded-tr-md bg-gray-100 py-2 pl-3.5 pr-2 text-sm leading-6 text-gray-900 ring-1 ring-inset ring-gray-900/[0.04] dark:bg-white/[0.07] dark:text-gray-100 dark:ring-white/[0.06]`}
+        className={`${above ? 'ml-auto w-fit max-w-full' : ''} min-w-0 rounded-2xl rounded-tr-md bg-gray-100 py-2 pl-3.5 pr-2 text-sm leading-6 text-gray-900 ring-1 ring-inset ring-gray-900/[0.04] dark:bg-white/[0.07] dark:text-gray-100 dark:ring-white/[0.06]`}
       >
         <MessageContent text={text} presentation="compact" />
       </div>

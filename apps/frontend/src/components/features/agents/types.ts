@@ -184,6 +184,12 @@ export interface AgentThreadMessage {
   midTurn?: boolean;
 }
 
+/** A file the owner attached to a turn's message: its path under the sandbox's `/uploads`. */
+export interface AttachedFile {
+  path: string;
+  sizeBytes: number;
+}
+
 /** One completed turn reconstructed in the same order the agent produced it. */
 export interface AgentHistoryTurn {
   jobId: string;
@@ -196,6 +202,8 @@ export interface AgentHistoryTurn {
   events: AgentEvent[];
   /** How this turn came to exist and what it reported; absent for a person's turn. */
   goalTurn?: GoalTurn;
+  /** The files attached to the turn's prompt; absent for none. */
+  attachments?: AttachedFile[];
   /** When the turn ran, which places the images its tools saved under it. */
   startedAt?: string | null;
   finishedAt?: string | null;
@@ -398,6 +406,8 @@ export interface AgentJob {
   failureCause?: 'repository_too_large' | 'site_misconfigured' | 'subscription_sign_in_required';
   /** How many files the owner attached to this turn's message; absent for none. */
   attachmentCount?: number;
+  /** The files themselves, for the chips under the prompt; absent for none. */
+  attachments?: AttachedFile[];
   /**
    * A transcript page's bounded copy of the turn: its prompt may be cut short,
    * and its files and goal are left out.

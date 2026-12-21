@@ -2,7 +2,8 @@
 // workspace (`composer/ComposerPlusMenu.tsx`); and the files a composer
 // carries: each one's chip while it uploads, the reason when the composer
 // refuses it before sending, and what it says when files dropped on it cannot
-// be read.
+// be read. A sent message names its files in chips too
+// (`conversation/SentAttachments.tsx`).
 
 export const attachmentsEn = {
   'attach.workspace': 'Workspace',
@@ -51,4 +52,6 @@ export const attachmentsEn = {
   'attach.errorTotalTooLarge': 'over the {limit} total, not attached',
   'attach.errorTooMany': 'over {limit} files, not attached',
   'attach.dropFailed': 'Could not read dropped files',
+  'attach.sent': 'Attached files',
+  'attach.sentAt': 'In the sandbox at /uploads/{path}',
 };

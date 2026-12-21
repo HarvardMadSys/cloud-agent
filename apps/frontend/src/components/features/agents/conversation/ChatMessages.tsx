@@ -31,6 +31,7 @@ import {
   setupRun,
   type LifecycleEvent,
 } from './transcriptStatus';
+import { filesSentWith } from './SentAttachments';
 import { TurnActionRow } from './TurnActionRow';
 import { useSteerStep } from '../job-detail/conversationMetrics';
 import { SteerBadge } from '../trajectory/SteerBadge';
@@ -541,7 +542,11 @@ export function HistoryTurn({
   return (
     <section aria-label={`Run ${turn.displayNo}`} data-turn-key={turn.key} className={className}>
       {turn.promptCard !== null ? (
-        <UserMessage text={turn.promptCard} blockKey={`${jobId}:prompt`} />
+        <UserMessage
+          text={turn.promptCard}
+          blockKey={`${jobId}:prompt`}
+          attachments={turn.attachments}
+        />
       ) : null}
       {/* The prompt opens the turn; a message sent into it reads where it arrived. */}
       {turn.messages
@@ -552,6 +557,7 @@ export function HistoryTurn({
             message={message}
             goalTurn={turn.goalTurn}
             presentation={presentation}
+            attachments={filesSentWith(turn, message)}
             blockKey={messageBlockKey(jobId, message.id)}
             busy={busy}
             onRewind={

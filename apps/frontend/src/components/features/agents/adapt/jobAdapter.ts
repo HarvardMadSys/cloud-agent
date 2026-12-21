@@ -22,6 +22,7 @@ import {
   workspaceGitProjection,
   type WorkspaceGitOptions,
 } from '../workspace/workspaceGitMetadata';
+import { attachedFiles } from './attachedFiles';
 import { parsePatch } from './diff';
 import { firstText } from './events';
 import {
@@ -246,10 +247,12 @@ function sameValue(left: unknown, right: unknown): boolean {
  * carried, and whether this record is a transcript page's bounded copy, whose
  * prompt may be cut short and whose files are left out.
  */
-function messageFields(job: AgentJobApi): Pick<AgentJob, 'attachmentCount' | 'threadPreview'> {
-  const count = job.attachments?.length ?? 0;
+function messageFields(
+  job: AgentJobApi,
+): Pick<AgentJob, 'attachmentCount' | 'attachments' | 'threadPreview'> {
+  const attachments = attachedFiles(job);
   return {
-    ...(count > 0 ? { attachmentCount: count } : {}),
+    ...(attachments ? { attachmentCount: attachments.length, attachments } : {}),
     ...(job.thread_preview ? { threadPreview: true } : {}),
   };
 }
