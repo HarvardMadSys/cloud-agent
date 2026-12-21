@@ -35,7 +35,6 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
-import { Select } from '@/components/ui/Select';
 import type {
   AgentHostCapacityHistory,
   AgentRunnerHost,
@@ -44,7 +43,6 @@ import type {
   HostSettingDefinition,
   HostSettingValues,
 } from '@/lib/api/admin';
-import { MAX_HOST_SLOTS, MIN_HOST_SLOTS } from '@/lib/api/admin';
 import {
   forgetAgentRunnerHost,
   getAgentRunnerHostCapacityHistory,
@@ -60,32 +58,19 @@ import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
 import CapacityPanel from './CapacityPanel';
 import ComputeResources from './ComputeResources';
+import HostRow from './HostRow';
 import { ServerDefaultsNote, ServerSettingsPanel } from './HostSettings';
+import { HostTableHead, TableSkeleton } from './HostTableHead';
+import PlacementControl from './PlacementControl';
 import hostStyles from './host-controls.module.css';
 import {
-  type CapacityCell,
   type HostGroupCapacity,
-  concurrencyFacts,
-  cpuCell,
-  executionSlotsCell,
   formatUtcTimestamp,
   groupCapacityFacts,
   liveAgeSeconds,
-  memoryCell,
   monotonicNow,
-  storageCell,
 } from './capacity';
-import {
-  countOf,
-  curveSource,
-  curveSourceHosts,
-  formatAge,
-  hostStatusLabel,
-  placementLabel,
-  serverInventory,
-  UNAVAILABLE_PLACEMENT,
-} from './format';
-import { reasonLabel } from './sandboxCapacity';
+import { countOf, curveSource, curveSourceHosts, formatAge, serverInventory } from './format';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
 import { accessDenied, AdminRequired } from '../shared';
@@ -103,123 +88,6 @@ const REFRESH_MS = 30_000;
 const AGE_TICK_MS = 1_000;
 
 const DEFAULT_EXECUTION_PROFILE = 'untrusted-kata-v1';
-
-const STATUS_STYLES: Record<string, string> = {
-  online:
-    'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 ring-emerald-600/20 dark:ring-emerald-500/25',
-  draining:
-    'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 ring-amber-600/20 dark:ring-amber-500/25',
-  enrolling:
-    'bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400 ring-blue-600/20 dark:ring-blue-500/25',
-  disabled:
-    'bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-400 ring-gray-500/20 dark:ring-white/15',
-};
-
-function StatusBadge({ host }: { host: AgentRunnerHost }) {
-  const style = STATUS_STYLES[host.status] ?? STATUS_STYLES.disabled;
-  return (
-    <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[12px] font-medium ring-1 ring-inset ${style}`}
-    >
-      {hostStatusLabel(host)}
-    </span>
-  );
-}
-
-/**
- * A 0-100 reading as a bar under its number.
- *
- * The chart's own axis, at the size of a table cell. A fleet is read down this
- * column, and "8%" and "82%" are the same shape of text; the bar is what makes
- * the difference visible without reading. It is drawn only for a value that was
- * measured — the same rule the number follows — and `aria-hidden`, because the
- * number beside it is the accessible reading and an unlabelled bar is not.
- */
-function Meter({ value, muted }: { value: number; muted: boolean }) {
-  const width = Math.min(100, Math.max(0, value));
-  return (
-    <span
-      aria-hidden
-      className="mt-1.5 block h-1 w-16 overflow-hidden rounded-full bg-gray-200/80 dark:bg-white/10"
-    >
-      <span
-        className={`block h-full rounded-full ${
-          muted ? 'bg-gray-400 dark:bg-gray-500' : 'bg-crimson/60 dark:bg-crimson-light/60'
-        }`}
-        style={{ width: `${width}%` }}
-      />
-    </span>
-  );
-}
-
-function CapabilityCell({
-  cell,
-  muted = false,
-  meter = null,
-}: {
-  cell: CapacityCell;
-  muted?: boolean;
-  /** The cell's own 0-100 reading, or null when nothing was measured. */
-  meter?: number | null;
-}) {
-  return (
-    <div
-      // A stale observation keeps its number and loses its confidence; the
-      // muted value reinforces the explicit warning under Status.
-      className={muted ? 'text-gray-500 dark:text-gray-400' : 'text-gray-800 dark:text-gray-200'}
-      title={cell.title ?? undefined}
-    >
-      <span className="block whitespace-nowrap tabular-nums">{cell.text}</span>
-      {meter !== null && <Meter value={meter} muted={muted} />}
-      {cell.note !== null && (
-        <span className="mt-0.5 block whitespace-nowrap text-[12px] text-gray-500 dark:text-gray-400">
-          {cell.note}
-        </span>
-      )}
-    </div>
-  );
-}
-
-function RowToggle({
-  open,
-  name,
-  panelId,
-  onClick,
-}: {
-  open: boolean;
-  name: string;
-  panelId: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-expanded={open}
-      aria-label={`${open ? 'Hide details for' : 'Show details for'} ${name}`}
-      aria-controls={panelId}
-      onClick={onClick}
-      className="ui-button ui-button-secondary min-h-9 gap-1.5 px-3 py-1.5 text-xs [@media(pointer:coarse)]:min-h-11"
-    >
-      <svg
-        viewBox="0 0 12 12"
-        aria-hidden
-        className={`h-3 w-3 transition-transform ${open ? 'rotate-90' : ''}`}
-      >
-        <path
-          d="M4 2l4 4-4 4"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.6}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-      {/* The band holds the server's usage history and its runtime settings,
-          so the toggle names neither one. */}
-      <span aria-hidden="true">Details</span>
-    </button>
-  );
-}
 
 export default function AdminHostsPage() {
   const { state } = useAuth();
@@ -274,18 +142,6 @@ const UNMOVED_REASONS: Record<string, (host: string) => string> = {
     `Some sandboxes on ${host} have no checkpoint another server can restore, for example ` +
     'because a checkpoint failed, so they cannot move. The others still move first.',
 };
-
-// What a removal waits for. Unmovable sandboxes hold a moving one until it is removed again.
-function removalProgress(host: AgentRunnerHost): string {
-  const turns = `${countOf(host.slots_used, 'running turn', 'running turns')} left`;
-  if (!host.removal_moves_out) return turns;
-  const progress = `Moving out: ${countOf(host.sandboxes_left ?? 0, 'sandbox', 'sandboxes')}, ${turns}`;
-  const unmovable = host.sandboxes_unmovable ?? 0;
-  if (unmovable === 0) return progress;
-  return host.removal_leaves_unmoved
-    ? `${progress}; ${unmovable} cannot move and stay`
-    : `${progress}; ${unmovable} cannot move, remove again to leave them`;
-}
 
 function HostsView() {
   const [computeInventory, setComputeInventory] = useState<ComputeServerSnapshot | null>(null);
@@ -756,248 +612,33 @@ function HostsView() {
         ) : (
           <div className="mt-4 overflow-x-auto rounded-2xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 shadow-sm">
             <table className={`${hostStyles.table} w-full text-left text-sm`}>
-              <thead className="border-b border-gray-100 bg-gray-50/60 text-xs text-gray-500 dark:border-white/5 dark:bg-white/[0.02] dark:text-gray-400">
-                <tr>
-                  <th className="px-6 py-3 font-medium">Server</th>
-                  <th className="px-3 py-3 font-medium">Status</th>
-                  <th className="px-3 py-3 font-medium whitespace-nowrap">Execution slots</th>
-                  <th className="px-3 py-3 font-medium">CPU</th>
-                  <th className="px-3 py-3 font-medium">Memory</th>
-                  <th className="px-3 py-3 font-medium">Storage</th>
-                  <th className="px-3 py-3 font-medium whitespace-nowrap">Sandboxes</th>
-                  <th className="px-6 py-3 text-right font-medium">Actions</th>
-                </tr>
-              </thead>
+              <HostTableHead className="border-b border-gray-100 bg-gray-50/60 text-xs text-gray-500 dark:border-white/5 dark:bg-white/[0.02] dark:text-gray-400" />
               <tbody className="divide-y divide-gray-100 dark:divide-white/5">
                 {scopedVisible.map(({ name, host, members }) => {
                   if (!host) return null;
                   const facts = groupCapacityFacts(members, elapsedMs);
                   const open = expanded === name;
                   const panelId = panelIdFor(name);
-                  const concurrency = concurrencyFacts(host);
-                  const allocationId = computeInventory?.hosts.find(
-                    (item) => item.host === host.host,
-                  )?.allocation_id;
-                  const autoscalingManaged =
-                    computeInventory?.allocations
-                      .find((allocation) => allocation.id === allocationId)
-                      ?.blocked_reasons.some((reason) => reason.code === 'autoscaling_managed') ??
-                    false;
-                  const sandboxTitle = [
-                    facts.sandboxes.explanation,
-                    ...facts.sandboxes.reasons.map(reasonLabel),
-                  ]
-                    .filter((part): part is string => Boolean(part))
-                    .join(' ');
                   return (
                     <Fragment key={name}>
-                      <tr
-                        className={hostStyles.hostRow}
-                        onClick={(event) => {
-                          // Buttons inside the row keep their own meaning; a
-                          // row click is a convenience for the toggle, not a
-                          // second way to press Remove.
-                          if ((event.target as HTMLElement).closest('button, a, select, input')) {
-                            return;
-                          }
-                          toggleServer(name, facts);
-                        }}
-                      >
-                        <th
-                          scope="row"
-                          aria-label={name}
-                          className="px-6 py-4 font-medium text-gray-900 dark:text-gray-50"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span>{name}</span>
-                            {/* The row header keeps the server's own name:
-                                  the toggle speaks for itself inside it, so a
-                                  reader asking "which machine is this row?"
-                                  is not answered with a button's label. */}
-                            <RowToggle
-                              open={open}
-                              name={name}
-                              panelId={panelId}
-                              onClick={() => toggleServer(name, facts)}
-                            />
-                          </div>
-                        </th>
-                        <td data-label="Status" className="px-3 py-4">
-                          <StatusBadge host={host} />
-                          {host.removal_pending && (
-                            <span className="mt-1 block whitespace-nowrap text-[12px] text-gray-500 dark:text-gray-400">
-                              {removalProgress(host)}
-                            </span>
-                          )}
-                          {facts.stale && (
-                            <span className="mt-1 block whitespace-nowrap text-[12px] font-medium text-amber-700 dark:text-amber-300">
-                              Capacity stale
-                            </span>
-                          )}
-                        </td>
-                        <td data-label="Concurrent turns" className="px-3 py-4">
-                          <CapabilityCell cell={executionSlotsCell(host)} muted={facts.stale} />
-                          {/* The control sits under the number it changes.
-                                It asks for a limit, not a fleet size: the host
-                                starts a process per turn as it claims one, so
-                                the input is bounded only by the protocol's
-                                floor and a typo guard, and no machine capacity
-                                is implied by either.
-
-                                The field is uncontrolled and re-keyed on the
-                                saved value, so a poll landing mid-edit does not
-                                overwrite what the operator is typing, and a
-                                saved change does replace it.
-
-                                Saving is not applying, and the cell's own note
-                                says which happened — "applying 8" until the
-                                host confirms, "not applied" for an offline
-                                host — with the longer reason on hover.
-                                Nothing else is written under the
-                                field: the number is the host's number, and an
-                                operator who wants a different one types it. */}
-                          {autoscalingManaged ? (
-                            <p className="mt-2 max-w-[15rem] text-[12px] text-gray-500 dark:text-gray-400">
-                              Slots are managed from fresh capacity by auto-scaling.
-                            </p>
-                          ) : (
-                            <form
-                              className="mt-2 flex min-w-0 max-w-full flex-wrap items-center gap-2"
-                              onSubmit={(event) => {
-                                event.preventDefault();
-                                const value = Number(
-                                  new FormData(event.currentTarget).get('slots'),
-                                );
-                                if (
-                                  !Number.isInteger(value) ||
-                                  value < MIN_HOST_SLOTS ||
-                                  value > MAX_HOST_SLOTS
-                                ) {
-                                  return;
-                                }
-                                void handleSlots(host.host, value);
-                              }}
-                            >
-                              <input
-                                key={`${host.host}:${concurrency.requested ?? 'default'}`}
-                                name="slots"
-                                type="number"
-                                min={MIN_HOST_SLOTS}
-                                max={MAX_HOST_SLOTS}
-                                step={1}
-                                defaultValue={
-                                  concurrency.requested ?? host.slots_total ?? MIN_HOST_SLOTS
-                                }
-                                aria-label={`Turns at once for ${name}`}
-                                disabled={busy}
-                                className="ui-input min-h-9 w-20 min-w-0 max-w-full px-2.5 py-1.5 tabular-nums [@media(pointer:coarse)]:min-h-11"
-                              />
-                              <button
-                                type="submit"
-                                disabled={busy}
-                                className="ui-button ui-button-secondary min-h-9 px-3 py-1.5 text-xs [@media(pointer:coarse)]:min-h-11"
-                              >
-                                Apply
-                              </button>
-                            </form>
-                          )}
-                          {concurrency.launchError !== null && (
-                            <span
-                              role="alert"
-                              className="mt-1 block max-w-[15rem] text-[12px] text-red-600 dark:text-red-400"
-                            >
-                              {concurrency.launchError}
-                            </span>
-                          )}
-                        </td>
-                        <td data-label="CPU" className="px-3 py-4">
-                          <CapabilityCell
-                            cell={cpuCell(facts.capacity)}
-                            muted={facts.stale}
-                            meter={facts.capacity?.cpu_percent ?? null}
-                          />
-                        </td>
-                        <td data-label="Memory" className="px-3 py-4">
-                          <CapabilityCell
-                            cell={memoryCell(facts.capacity)}
-                            muted={facts.stale}
-                            meter={facts.capacity?.memory_used_percent ?? null}
-                          />
-                        </td>
-                        <td data-label="Storage" className="px-3 py-4">
-                          <CapabilityCell
-                            cell={storageCell(facts.capacity)}
-                            muted={facts.stale}
-                            meter={facts.capacity?.storage_used_percent ?? null}
-                          />
-                          {/* A recommendation, not a refusal: this host takes
-                                untrusted work and gives each new sandbox an
-                                unbounded writable layer on the disk above. */}
-                          {host.untrusted_without_disk_quota && (
-                            <span
-                              role="status"
-                              title="This server runs untrusted sandboxes with no container disk quota, so one sandbox can fill the disk the others write to. Set Container disk above 0 (needs Docker overlay2 on XFS with project quotas)."
-                              className="mt-1 block max-w-[15rem] text-[12px] font-medium text-amber-700 dark:text-amber-300"
-                            >
-                              No container disk quota
-                            </span>
-                          )}
-                        </td>
-                        <td
-                          data-label="Sandboxes"
-                          className="px-3 py-4"
-                          title={sandboxTitle || undefined}
-                        >
-                          <span
-                            className={`block whitespace-nowrap ${
-                              facts.sandboxes.staleOnly
-                                ? 'text-amber-700 dark:text-amber-300'
-                                : 'text-gray-800 dark:text-gray-200'
-                            }`}
-                          >
-                            {facts.sandboxes.text}
-                          </span>
-                          {facts.sandboxes.partial && (
-                            <span className="mt-0.5 block text-[12px] text-amber-700 dark:text-amber-300">
-                              {facts.sandboxes.reasons.length > 0
-                                ? facts.sandboxes.reasons.map(reasonLabel).join(' · ')
-                                : 'Partial coverage'}
-                            </span>
-                          )}
-                        </td>
-                        <td className={`${hostStyles.actions} px-6 py-4`}>
-                          <div className="flex flex-wrap items-center justify-end gap-2">
-                            {/* Draining is not offered as an action of its
-                                own: Remove drains a busy host by itself. Only
-                                a host already held back without a deployment
-                                owning it — a pending removal, or a drain made
-                                through the API — gets the way back. */}
-                            {host.status === 'draining' && !host.drain_fence_active && (
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() =>
-                                  void run(
-                                    () => undrainAgentRunnerHost(host.host),
-                                    `${name} is taking work again.`,
-                                  )
-                                }
-                                className="ui-button ui-button-secondary min-h-9 px-3 py-1.5 text-xs [@media(pointer:coarse)]:min-h-11"
-                              >
-                                {host.removal_pending ? 'Cancel removal' : 'Resume new work'}
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => handleRemoveClick(host)}
-                              className="ui-button min-h-9 border border-status-error/20 px-3 py-1.5 text-xs text-status-error hover:bg-status-error/10 [@media(pointer:coarse)]:min-h-11"
-                            >
-                              {host.removal_pending ? 'Remove now' : 'Remove from pool'}
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
+                      <HostRow
+                        name={name}
+                        host={host}
+                        facts={facts}
+                        open={open}
+                        panelId={panelId}
+                        computeInventory={computeInventory}
+                        busy={busy}
+                        onToggle={() => toggleServer(name, facts)}
+                        onSlots={handleSlots}
+                        onUndrain={() =>
+                          void run(
+                            () => undrainAgentRunnerHost(host.host),
+                            `${name} is taking work again.`,
+                          )
+                        }
+                        onRemove={() => handleRemoveClick(host)}
+                      />
                       {open && openServer && openFacts && (
                         // No second card inside this one: the band is the
                         // detail surface, and the panel draws on it directly
@@ -1134,45 +775,16 @@ function HostsView() {
 
         <ComputeResources
           placementControl={
-            <div className="mb-4 rounded-2xl border border-border bg-surface p-4 shadow-subtle sm:p-5">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <label htmlFor="server-placement" className="text-sm font-semibold text-foreground">
-                  New sandbox location
-                </label>
-                <Select
-                  id="server-placement"
-                  disabled={busy || pool === null}
-                  value={activeHost ? (selectionUnavailable ? '__unavailable__' : activeHost) : ''}
-                  onValueChange={(next) => void handlePin(next || null)}
-                  className="ui-input min-h-11 w-full sm:w-auto sm:min-w-64"
-                  options={[
-                    { value: '', label: 'Automatic — available servers' },
-                    ...(selectionUnavailable ? [UNAVAILABLE_PLACEMENT] : []),
-                    ...availableHosts.map((host) => ({
-                      value: host.host,
-                      label: placementLabel(host.host, servers, computeInventory),
-                    })),
-                  ]}
-                />
-              </div>
-              <p className="mt-3 text-sm leading-6 text-muted">
-                All new sandboxes use this location. Existing sandboxes stay on their current
-                server.
-              </p>
-              {selectionUnavailable && (
-                <div role="alert" className="mt-3 text-sm text-amber-700 dark:text-amber-300">
-                  The selected server cannot accept new chats.
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handlePin(null)}
-                    className="ml-2 underline"
-                  >
-                    Clear unavailable selection
-                  </button>
-                </div>
-              )}
-            </div>
+            <PlacementControl
+              busy={busy}
+              loaded={pool !== null}
+              activeHost={activeHost}
+              selectionUnavailable={selectionUnavailable}
+              availableHosts={availableHosts}
+              servers={servers}
+              computeInventory={computeInventory}
+              onPin={handlePin}
+            />
           }
           onHostsChanged={() => void load(true)}
           onInventory={setComputeInventory}
@@ -1190,46 +802,6 @@ function HostsView() {
           hostNotice={notice}
         />
       </section>
-    </div>
-  );
-}
-
-/** Two placeholder rows in the table's own shape, not a spinner over it. */
-function TableSkeleton() {
-  return (
-    <div className="mt-4 overflow-hidden rounded-2xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 shadow-sm">
-      <table className="min-w-[1120px] w-full text-left text-sm">
-        <thead className="border-b border-gray-100 dark:border-white/5 text-xs text-gray-500 dark:text-gray-400">
-          <tr>
-            <th className="px-6 py-3 font-medium">Server</th>
-            <th className="px-3 py-3 font-medium">Status</th>
-            <th className="px-3 py-3 font-medium whitespace-nowrap">Execution slots</th>
-            <th className="px-3 py-3 font-medium">CPU</th>
-            <th className="px-3 py-3 font-medium">Memory</th>
-            <th className="px-3 py-3 font-medium">Storage</th>
-            <th className="px-3 py-3 font-medium whitespace-nowrap">Sandboxes</th>
-            <th className="px-6 py-3 text-right font-medium">Actions</th>
-          </tr>
-        </thead>
-        <tbody aria-hidden className="divide-y divide-gray-100 dark:divide-white/5">
-          {[0, 1].map((row) => (
-            <tr key={row}>
-              <td className="px-6 py-4">
-                <div className="h-4 w-28 animate-pulse rounded bg-gray-100 dark:bg-white/5" />
-              </td>
-              <td className="px-3 py-4">
-                <div className="h-5 w-16 animate-pulse rounded-full bg-gray-100 dark:bg-white/5" />
-              </td>
-              {[0, 1, 2, 3, 4, 5].map((cell) => (
-                <td key={cell} className="px-3 py-4">
-                  <div className="h-4 w-20 animate-pulse rounded bg-gray-100 dark:bg-white/5" />
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="sr-only">Loading servers</p>
     </div>
   );
 }

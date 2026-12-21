@@ -173,6 +173,12 @@
       }
     },
     {
+      "files": ["src/app/(agents)/admin/hosts/page.tsx"],
+      "rules": {
+        "complexity": ["error", 29]
+      }
+    },
+    {
       "files": [
         "src/lib/codeHighlight.ts",
         "src/components/features/agents/sidebar/AccountMenu.tsx"
@@ -204,7 +210,6 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/hosts/page.tsx",
         "src/app/(agents)/admin/settings/page.tsx",
         "src/components/features/agents/conversation/toolActivity.ts"
       ],
@@ -370,7 +375,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1235
+            "max": 807
           }
         ]
       }
