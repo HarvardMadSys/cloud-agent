@@ -2,17 +2,15 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { conversationHref } from '@/lib/api/adminConversations';
 import {
   deleteAdminSandbox,
-  getAdminSandboxTrajectory,
   type AdminSandbox,
   type AdminSandboxMember,
-  type AdminSandboxTrajectory,
   type AdminSandboxTrajectoryEvent,
 } from '@/lib/api/adminSandboxes';
 import { getErrorMessage } from '@/lib/utils/errors';
@@ -36,10 +34,9 @@ import {
 } from '../../shared';
 
 import { deletionConfirmation, deletionControls } from './deletionRequest';
-import { mergeEvents, mergeRefresh, orderedEvents } from './trajectoryEvents';
-
-const PAGE_SIZE = 200;
-const DELETE_POLL_MS = 3_000;
+import { orderedEvents } from './trajectoryEvents';
+import { useDeletionPoll } from './useDeletionPoll';
+import { useSandboxTrajectory } from './useSandboxTrajectory';
 
 function eventLabel(value: string): string {
   const label = value.trim().replace(/[._-]+/g, ' ');
@@ -72,131 +69,32 @@ export default function AdminSandboxTrajectoryPage() {
 }
 
 function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
-  const [trajectory, setTrajectory] = useState<AdminSandboxTrajectory | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [denied, setDenied] = useState(false);
-  const [revision, setRevision] = useState(0);
-  const moreRequest = useRef<AbortController | null>(null);
-  const actionRequest = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    moreRequest.current?.abort();
-    moreRequest.current = null;
-    setLoadingMore(false);
-    setTrajectory(null);
-    setLoading(true);
-    setLoadError(null);
-    getAdminSandboxTrajectory(sandboxId, { limit: PAGE_SIZE }, controller.signal)
-      .then((next) => {
-        if (controller.signal.aborted) return;
-        setTrajectory({ ...next, events: orderedEvents(next.events) });
-      })
-      .catch((cause: unknown) => {
-        if (controller.signal.aborted) return;
-        if (accessDenied(cause)) {
-          setTrajectory(null);
-          setDenied(true);
-        } else {
-          setLoadError(getErrorMessage(cause));
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [revision, sandboxId]);
-
-  useEffect(
-    () => () => {
-      moreRequest.current?.abort();
-      actionRequest.current?.abort();
-    },
-    [],
-  );
+  const page = useSandboxTrajectory(sandboxId);
+  const {
+    trajectory,
+    setTrajectory,
+    loading,
+    loadingMore,
+    setLoadingMore,
+    deleting,
+    setDeleting,
+    loadError,
+    actionError,
+    setActionError,
+    denied,
+    setDenied,
+    setRevision,
+    moreRequest,
+    actionRequest,
+    loadMore,
+  } = page;
 
   const deletionState = trajectory?.sandbox.deletion_state ?? 'none';
   const deletionRetryExhausted = Boolean(trajectory?.sandbox.deletion_retry_exhausted_at);
   const deletionPending = isDeletionPending(trajectory?.sandbox);
   const deletionComplete = deletionState === 'deleted';
 
-  useEffect(() => {
-    if (!deletionPending || denied) return;
-    let request: AbortController | null = null;
-
-    async function poll() {
-      if (request || document.hidden) return;
-      const controller = new AbortController();
-      request = controller;
-      try {
-        const next = await getAdminSandboxTrajectory(
-          sandboxId,
-          { limit: PAGE_SIZE },
-          controller.signal,
-        );
-        if (controller.signal.aborted) return;
-        setTrajectory((current) => mergeRefresh(current, next));
-        setLoadError(null);
-      } catch (cause) {
-        if (controller.signal.aborted) return;
-        if (accessDenied(cause)) {
-          setTrajectory(null);
-          setDenied(true);
-        } else {
-          setLoadError(`Deletion status refresh failed. ${getErrorMessage(cause)}`);
-        }
-      } finally {
-        if (request === controller) request = null;
-      }
-    }
-
-    const timer = setInterval(() => void poll(), DELETE_POLL_MS);
-    return () => {
-      clearInterval(timer);
-      request?.abort();
-    };
-  }, [deletionPending, denied, sandboxId]);
-
-  async function loadMore() {
-    const cursor = trajectory?.next_cursor;
-    if (!cursor || moreRequest.current) return;
-    const controller = new AbortController();
-    moreRequest.current = controller;
-    setLoadingMore(true);
-    setLoadError(null);
-    try {
-      const next = await getAdminSandboxTrajectory(
-        sandboxId,
-        { limit: PAGE_SIZE, cursor },
-        controller.signal,
-      );
-      if (controller.signal.aborted) return;
-      if (next.next_cursor === cursor) throw new Error('Unable to load the complete trajectory.');
-      setTrajectory((current) => {
-        if (!current) return { ...next, events: orderedEvents(next.events) };
-        return {
-          ...current,
-          events: mergeEvents(current.events, next.events),
-          next_cursor: next.next_cursor,
-        };
-      });
-    } catch (cause) {
-      if (controller.signal.aborted) return;
-      if (accessDenied(cause)) {
-        setTrajectory(null);
-        setDenied(true);
-      } else {
-        setLoadError(getErrorMessage(cause));
-      }
-    } finally {
-      if (!controller.signal.aborted) setLoadingMore(false);
-      if (moreRequest.current === controller) moreRequest.current = null;
-    }
-  }
+  useDeletionPoll(sandboxId, deletionPending, page);
 
   const sandbox = trajectory?.sandbox;
   const serverNow = observedAt(trajectory?.observed_at);
