@@ -4,6 +4,8 @@
 // controls above it, the axis under it with the grid behind the marks, and
 // the breaks a compressed time projection leaves where it took idle time out.
 
+import { Fragment } from 'react';
+
 import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
@@ -126,21 +128,36 @@ export function breakTitle(t: Translator, removedMs: number): string {
   return t('trajectory.gapRemoved', { duration: formatDuration(removedMs) ?? '' });
 }
 
-/** A break across the lanes wherever a compressed projection took idle time out. */
+/**
+ * A break across the lanes wherever a compressed projection took idle time
+ * out. Each is two layers. The dashed line is drawn over the marks and lets
+ * the pointer through, so a mark that meets the break keeps its hover and its
+ * click. The tooltip sits under the marks, where the pointer reaches it
+ * wherever no mark is drawn. Render before the marks.
+ */
 export function BreakMarkers({ model }: { model: TimelineModel }) {
   const t = useT();
   const fullSpan = Math.max(Number.EPSILON, model.end - model.start);
   return (
     <>
-      {model.breaks.map((gap) => (
-        <span
-          key={gap.at}
-          data-timeline-break={gap.removedMs}
-          title={breakTitle(t, gap.removedMs)}
-          className="absolute inset-y-0 z-[5] w-[5px] -translate-x-1/2 border-x border-dashed border-gray-400 bg-white dark:border-gray-500 dark:bg-gray-900"
-          style={{ left: `${((gap.at - model.start) / fullSpan) * 100}%` }}
-        />
-      ))}
+      {model.breaks.map((gap) => {
+        const left = `${((gap.at - model.start) / fullSpan) * 100}%`;
+        return (
+          <Fragment key={gap.at}>
+            <span
+              data-timeline-break={gap.removedMs}
+              title={breakTitle(t, gap.removedMs)}
+              className="absolute inset-y-0 w-[5px] -translate-x-1/2"
+              style={{ left }}
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 z-[5] w-[5px] -translate-x-1/2 border-x border-dashed border-gray-400 bg-white dark:border-gray-500 dark:bg-gray-900"
+              style={{ left }}
+            />
+          </Fragment>
+        );
+      })}
     </>
   );
 }

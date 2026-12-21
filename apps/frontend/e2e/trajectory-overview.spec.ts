@@ -137,6 +137,20 @@ function recordStripDrawn() {
   }).observe(document, { childList: true, subtree: true });
 }
 
+/** What a pointer at a point of the page reaches: an overview mark, or a break's tooltip. */
+async function hitAt(page: Page, x: number, y: number) {
+  return page.evaluate(
+    ([px, py]) => {
+      const node = document.elementFromPoint(px, py);
+      return {
+        span: node?.closest('[data-span-key]')?.getAttribute('aria-label') ?? null,
+        gap: node?.closest('[data-timeline-break]')?.getAttribute('title') ?? null,
+      };
+    },
+    [x, y],
+  );
+}
+
 /** How far the strip's items reach past its padding on the right, in px. */
 async function stripOverflow(page: Page) {
   return page.getByTestId('trajectory-overview-strip').evaluate((strip) => {
@@ -338,5 +352,22 @@ test.describe('in a 1880x1140 window, with the overview open', () => {
     const after = await box(page.getByRole('button', { name: /\(assistant, step 2\)$/ }));
     expect(after.width).toBeGreaterThan(before.width * 2);
     expect(after.x + after.width).toBeLessThan(track.x + track.width);
+
+    // The break between the attempts is drawn over the request that starts
+    // at it, but the request keeps the pointer right up to the break, and the
+    // break's tooltip is there wherever no mark is drawn.
+    const between = await breaks.evaluateAll((nodes) => {
+      const [widest] = [...nodes].sort(
+        (left, right) =>
+          Number(right.getAttribute('data-timeline-break')) -
+          Number(left.getAttribute('data-timeline-break')),
+      );
+      const { x, y, width } = widest.getBoundingClientRect();
+      return { x: x + width / 2, y };
+    });
+    const onMark = await hitAt(page, between.x + 1.5, after.y + after.height / 2);
+    expect(onMark.span).toMatch(/\(assistant, step \d+\)$/);
+    const offMark = await hitAt(page, between.x, between.y + 1);
+    expect(offMark.gap).toMatch(/of idle time left out here$/);
   });
 });
