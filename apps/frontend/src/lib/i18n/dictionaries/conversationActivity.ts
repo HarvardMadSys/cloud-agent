@@ -176,6 +176,7 @@ export const conversationActivityEn = {
   'toolActivity.prompt': 'Prompt',
   'toolActivity.message': 'Message',
   'toolActivity.tasksDone': '{completed} of {total} marked completed',
+  'toolActivity.tasksProgress': '{completed} of {total}',
   'toolActivity.description': 'Description',
   'toolActivity.owner': 'Owner',
   'toolActivity.blockedBy': 'Blocked by',

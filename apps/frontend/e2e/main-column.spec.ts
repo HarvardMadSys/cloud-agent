@@ -357,6 +357,16 @@ test.describe('the status line on the composer', () => {
     await expect(todos).toHaveAttribute('aria-expanded', 'true');
     const pane = page.locator('#job-activity-window');
     await expect(pane).toBeVisible();
+    // The list has one heading with its progress, and one mark per to-do.
+    await expect(pane.getByText('6 of 6', { exact: true })).toBeVisible();
+    await expect(pane.getByText('To-dos', { exact: true })).toHaveCount(0);
+    const chips = pane.getByText('Completed', { exact: true });
+    await expect(chips).toHaveCount(6);
+    expect(
+      await chips.evaluateAll(
+        (nodes) => nodes.filter((node) => node.getBoundingClientRect().width > 1).length,
+      ),
+    ).toBe(0);
   });
 
   test('on a phone keeps the to-dos alone', async ({ page, request }) => {

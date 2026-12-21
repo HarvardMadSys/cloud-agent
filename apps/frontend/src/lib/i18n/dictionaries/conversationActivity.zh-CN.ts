@@ -150,6 +150,7 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'toolActivity.prompt': '提示词',
   'toolActivity.message': '消息',
   'toolActivity.tasksDone': '已标记完成 {completed}/{total}',
+  'toolActivity.tasksProgress': '{completed}/{total}',
   'toolActivity.description': '描述',
   'toolActivity.owner': '负责人',
   'toolActivity.blockedBy': '受阻于',

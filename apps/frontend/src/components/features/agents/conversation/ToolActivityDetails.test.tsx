@@ -63,6 +63,24 @@ describe('ToolActivityDetails', () => {
     expect(within(plan).getByText('In progress')).toBeInTheDocument();
     // A step without a recorded status shows no chip, rather than one saying so.
     expect(within(plan).queryByText('Status not recorded')).not.toBeInTheDocument();
+    // One mark per step says its state, in words only to a screen reader, and
+    // the header gives the progress where it is seen.
+    expect(within(plan).getByText('Completed')).toHaveClass('sr-only');
+    expect(within(plan).getByText('In progress')).toHaveClass('sr-only');
+    expect(within(plan).getByText('1 of 3')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(plan).getByText('1 of 3 marked completed')).toHaveClass('sr-only');
+  });
+
+  it('keeps a chip for a to-do state its mark does not say', () => {
+    render(view('TodoWrite', { todos: [{ content: 'Ship', status: 'blocked' }] }));
+    expect(screen.getByText('Blocked')).not.toHaveClass('sr-only');
+  });
+
+  it('turns a chevron in place of the browser’s triangle on its disclosures', () => {
+    render(view('Task', { description: 'Review API', prompt: 'Inspect.' }));
+    const summary = screen.getByText('Prompt').closest('summary')!;
+    expect(summary).toHaveClass('list-none');
+    expect(summary.querySelector('[data-disclosure-chevron]')).not.toBeNull();
   });
 
   it('shows task IDs, owner and dependencies and reads structured list results', () => {

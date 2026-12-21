@@ -5,6 +5,7 @@ import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { pollWhileVisible } from '@/lib/visiblePolling';
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
+import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import {
   getEnvironmentActionRun,
   getGlobalEnvironment,
@@ -494,7 +495,10 @@ export function WorkspaceEnvironment({
       ) : null}
 
       <details className="rounded-lg border border-border">
-        <summary className="cursor-pointer px-3 py-2 text-sm font-medium hover:bg-surface-hover">
+        <summary
+          className={`${DISCLOSURE_SUMMARY} px-3 py-2 text-sm font-medium hover:bg-surface-hover`}
+        >
+          <DisclosureChevron className="text-muted" />
           {t('environment.configuration')}
         </summary>
         <div className="space-y-4 border-t border-border p-3">
