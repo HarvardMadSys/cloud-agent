@@ -61,9 +61,9 @@ import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import CapacityPanel from './CapacityPanel';
 import ComputeResources from './ComputeResources';
 import { ServerDefaultsNote, ServerSettingsPanel } from './HostSettings';
+import { HostTableHead, TableSkeleton } from './HostTableHead';
 import hostStyles from './host-controls.module.css';
 import {
-  type CapacityCell,
   type HostGroupCapacity,
   concurrencyFacts,
   cpuCell,
@@ -80,11 +80,11 @@ import {
   curveSource,
   curveSourceHosts,
   formatAge,
-  hostStatusLabel,
   placementLabel,
   serverInventory,
   UNAVAILABLE_PLACEMENT,
 } from './format';
+import { CapabilityCell, RowToggle, StatusBadge } from './hostCells';
 import { reasonLabel } from './sandboxCapacity';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
@@ -103,123 +103,6 @@ const REFRESH_MS = 30_000;
 const AGE_TICK_MS = 1_000;
 
 const DEFAULT_EXECUTION_PROFILE = 'untrusted-kata-v1';
-
-const STATUS_STYLES: Record<string, string> = {
-  online:
-    'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 ring-emerald-600/20 dark:ring-emerald-500/25',
-  draining:
-    'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 ring-amber-600/20 dark:ring-amber-500/25',
-  enrolling:
-    'bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400 ring-blue-600/20 dark:ring-blue-500/25',
-  disabled:
-    'bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-400 ring-gray-500/20 dark:ring-white/15',
-};
-
-function StatusBadge({ host }: { host: AgentRunnerHost }) {
-  const style = STATUS_STYLES[host.status] ?? STATUS_STYLES.disabled;
-  return (
-    <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[12px] font-medium ring-1 ring-inset ${style}`}
-    >
-      {hostStatusLabel(host)}
-    </span>
-  );
-}
-
-/**
- * A 0-100 reading as a bar under its number.
- *
- * The chart's own axis, at the size of a table cell. A fleet is read down this
- * column, and "8%" and "82%" are the same shape of text; the bar is what makes
- * the difference visible without reading. It is drawn only for a value that was
- * measured — the same rule the number follows — and `aria-hidden`, because the
- * number beside it is the accessible reading and an unlabelled bar is not.
- */
-function Meter({ value, muted }: { value: number; muted: boolean }) {
-  const width = Math.min(100, Math.max(0, value));
-  return (
-    <span
-      aria-hidden
-      className="mt-1.5 block h-1 w-16 overflow-hidden rounded-full bg-gray-200/80 dark:bg-white/10"
-    >
-      <span
-        className={`block h-full rounded-full ${
-          muted ? 'bg-gray-400 dark:bg-gray-500' : 'bg-crimson/60 dark:bg-crimson-light/60'
-        }`}
-        style={{ width: `${width}%` }}
-      />
-    </span>
-  );
-}
-
-function CapabilityCell({
-  cell,
-  muted = false,
-  meter = null,
-}: {
-  cell: CapacityCell;
-  muted?: boolean;
-  /** The cell's own 0-100 reading, or null when nothing was measured. */
-  meter?: number | null;
-}) {
-  return (
-    <div
-      // A stale observation keeps its number and loses its confidence; the
-      // muted value reinforces the explicit warning under Status.
-      className={muted ? 'text-gray-500 dark:text-gray-400' : 'text-gray-800 dark:text-gray-200'}
-      title={cell.title ?? undefined}
-    >
-      <span className="block whitespace-nowrap tabular-nums">{cell.text}</span>
-      {meter !== null && <Meter value={meter} muted={muted} />}
-      {cell.note !== null && (
-        <span className="mt-0.5 block whitespace-nowrap text-[12px] text-gray-500 dark:text-gray-400">
-          {cell.note}
-        </span>
-      )}
-    </div>
-  );
-}
-
-function RowToggle({
-  open,
-  name,
-  panelId,
-  onClick,
-}: {
-  open: boolean;
-  name: string;
-  panelId: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-expanded={open}
-      aria-label={`${open ? 'Hide details for' : 'Show details for'} ${name}`}
-      aria-controls={panelId}
-      onClick={onClick}
-      className="ui-button ui-button-secondary min-h-9 gap-1.5 px-3 py-1.5 text-xs [@media(pointer:coarse)]:min-h-11"
-    >
-      <svg
-        viewBox="0 0 12 12"
-        aria-hidden
-        className={`h-3 w-3 transition-transform ${open ? 'rotate-90' : ''}`}
-      >
-        <path
-          d="M4 2l4 4-4 4"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.6}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-      {/* The band holds the server's usage history and its runtime settings,
-          so the toggle names neither one. */}
-      <span aria-hidden="true">Details</span>
-    </button>
-  );
-}
 
 export default function AdminHostsPage() {
   const { state } = useAuth();
@@ -756,18 +639,7 @@ function HostsView() {
         ) : (
           <div className="mt-4 overflow-x-auto rounded-2xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 shadow-sm">
             <table className={`${hostStyles.table} w-full text-left text-sm`}>
-              <thead className="border-b border-gray-100 bg-gray-50/60 text-xs text-gray-500 dark:border-white/5 dark:bg-white/[0.02] dark:text-gray-400">
-                <tr>
-                  <th className="px-6 py-3 font-medium">Server</th>
-                  <th className="px-3 py-3 font-medium">Status</th>
-                  <th className="px-3 py-3 font-medium whitespace-nowrap">Execution slots</th>
-                  <th className="px-3 py-3 font-medium">CPU</th>
-                  <th className="px-3 py-3 font-medium">Memory</th>
-                  <th className="px-3 py-3 font-medium">Storage</th>
-                  <th className="px-3 py-3 font-medium whitespace-nowrap">Sandboxes</th>
-                  <th className="px-6 py-3 text-right font-medium">Actions</th>
-                </tr>
-              </thead>
+              <HostTableHead className="border-b border-gray-100 bg-gray-50/60 text-xs text-gray-500 dark:border-white/5 dark:bg-white/[0.02] dark:text-gray-400" />
               <tbody className="divide-y divide-gray-100 dark:divide-white/5">
                 {scopedVisible.map(({ name, host, members }) => {
                   if (!host) return null;
@@ -1190,46 +1062,6 @@ function HostsView() {
           hostNotice={notice}
         />
       </section>
-    </div>
-  );
-}
-
-/** Two placeholder rows in the table's own shape, not a spinner over it. */
-function TableSkeleton() {
-  return (
-    <div className="mt-4 overflow-hidden rounded-2xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 shadow-sm">
-      <table className="min-w-[1120px] w-full text-left text-sm">
-        <thead className="border-b border-gray-100 dark:border-white/5 text-xs text-gray-500 dark:text-gray-400">
-          <tr>
-            <th className="px-6 py-3 font-medium">Server</th>
-            <th className="px-3 py-3 font-medium">Status</th>
-            <th className="px-3 py-3 font-medium whitespace-nowrap">Execution slots</th>
-            <th className="px-3 py-3 font-medium">CPU</th>
-            <th className="px-3 py-3 font-medium">Memory</th>
-            <th className="px-3 py-3 font-medium">Storage</th>
-            <th className="px-3 py-3 font-medium whitespace-nowrap">Sandboxes</th>
-            <th className="px-6 py-3 text-right font-medium">Actions</th>
-          </tr>
-        </thead>
-        <tbody aria-hidden className="divide-y divide-gray-100 dark:divide-white/5">
-          {[0, 1].map((row) => (
-            <tr key={row}>
-              <td className="px-6 py-4">
-                <div className="h-4 w-28 animate-pulse rounded bg-gray-100 dark:bg-white/5" />
-              </td>
-              <td className="px-3 py-4">
-                <div className="h-5 w-16 animate-pulse rounded-full bg-gray-100 dark:bg-white/5" />
-              </td>
-              {[0, 1, 2, 3, 4, 5].map((cell) => (
-                <td key={cell} className="px-3 py-4">
-                  <div className="h-4 w-20 animate-pulse rounded bg-gray-100 dark:bg-white/5" />
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="sr-only">Loading servers</p>
     </div>
   );
 }
