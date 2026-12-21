@@ -270,6 +270,34 @@ class ChatSandboxSpec:
         labels.update(self.labels)
         return labels
 
+    @classmethod
+    def from_labels(cls, labels: dict[str, str]) -> ChatSandboxSpec:
+        """Rebuild a shared group's identity from the labels :meth:`docker_labels` wrote.
+
+        The inverse of :meth:`docker_labels`, so the two cannot drift apart.
+        Of the extra labels a spec carries, only the environment-test run is
+        kept, the one a group needs again to be recognized. Raises ``KeyError``
+        or ``ValueError`` for labels that are missing or malformed, and for a
+        container that is not a shared-live group.
+        """
+        if labels.get(CHAT_SHARED_LABEL) != "true":
+            raise ValueError("not a shared-live sandbox")
+        environment_run = labels.get(ENVIRONMENT_TEST_LABEL) or None
+        return cls(
+            thread_id=labels[CHAT_THREAD_LABEL],
+            sandbox_id=labels[CHAT_SANDBOX_ID_LABEL],
+            generation=int(labels[CHAT_GENERATION_LABEL]),
+            runtime_id=labels[CHAT_RUNTIME_LABEL],
+            runtime_version=labels.get(CHAT_RUNTIME_VERSION_LABEL) or None,
+            sandbox_image_digest=labels.get(CHAT_IMAGE_DIGEST_LABEL) or None,
+            memory_limit=labels[CHAT_MEMORY_LIMIT_LABEL],
+            cpu_limit=labels[CHAT_CPU_LIMIT_LABEL],
+            disk_limit_mib=int(labels.get(CHAT_DISK_LIMIT_LABEL, "0")),
+            stop_timeout_s=int(labels[CHAT_STOP_TIMEOUT_LABEL]),
+            resident_slot_capacity=int(labels[CHAT_RESIDENT_CAPACITY_LABEL]),
+            labels=({ENVIRONMENT_TEST_LABEL: environment_run} if environment_run else {}),
+        )
+
 
 @dataclass(frozen=True)
 class ChatSandboxInspection:
