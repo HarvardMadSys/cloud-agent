@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from fastapi import APIRouter, Depends, Header, HTTPException
 
 from cloud_agent.api._body_limits import HostBodyLimitRoute
-from cloud_agent.api.deps import get_storage
+from cloud_agent.api.deps import bearer_token, get_storage
 from cloud_agent.api.errors import typed_error
 from cloud_agent.application.runtime_upgrades import configured_registry_url
 from cloud_agent.application.sandbox_incidents import record_heartbeat_incidents
@@ -119,9 +119,7 @@ async def authenticate_host(
     every branch.
     """
     job_store = _require_store(store)
-    token = (
-        authorization[7:].strip() if authorization and authorization.startswith("Bearer ") else ""
-    )
+    token = bearer_token(authorization)
     if not token:
         raise _unauthorized("Missing host credential.")
     try:

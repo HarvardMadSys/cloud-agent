@@ -70,6 +70,16 @@ MINTED_CREDENTIAL_PREFIXES: tuple[str, ...] = (
 )
 
 
+def looks_like_host_token(value: str) -> bool:
+    """Whether ``value`` carries the host credential prefix.
+
+    Structural only, and cheap: it decides whether a credential reaches the
+    host parser at all, before the signing key is touched. It proves nothing;
+    :func:`parse_host_token` and the live row's hash do.
+    """
+    return value.startswith(f"{_HOST_TOKEN_PREFIX}.")
+
+
 class InvalidAgentToken(Exception):
     """Raised when a worker token is malformed, mis-signed, or truncated."""
 
