@@ -717,7 +717,7 @@ describe('per-call resources, through both real adapters', () => {
         })}
       />,
     );
-    // One call, recorded twice: the line counts it once, the table lists both records.
+    // One call id, recorded twice: the table lists both records, each with its own row.
     fireEvent.click(screen.getByRole('button', { name: 'Tool call measurements' }));
 
     expect(

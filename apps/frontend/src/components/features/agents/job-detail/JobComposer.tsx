@@ -297,7 +297,7 @@ export function JobComposer({
           // stays clear of the search above them.
           compact={view === 'trajectory'}
         />
-        <SandboxAsleepNote job={job} id={`${noteId}-asleep`} writing={followUp.length > 0} />
+        <SandboxAsleepNote job={job} id={`${noteId}-asleep`} writing={followUp.trim().length > 0} />
         <ComposerStatusLine todo={todo} run={run} attached={!closed} />
         <div
           ref={composerFrame}

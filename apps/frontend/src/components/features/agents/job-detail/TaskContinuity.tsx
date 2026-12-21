@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
 import { useSignedInAccount, useT } from '@/components/providers';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { carryIntoNewTask } from '../composer/newTaskDraft';
@@ -63,8 +64,8 @@ export function ContinueInNewTask({ job }: { job: AgentJob }) {
  * While the chat's sandbox is stopped for inactivity: says that sending starts
  * it again, with its files and the agent's session. Gone once a turn is queued
  * or running. It shows above the message box once the reader starts writing,
- * when it bears on what they are about to send; until then it takes no room
- * and is only the box's description, read out with it.
+ * when it bears on what they are about to send, and stays for the visit; until
+ * then it takes no room and is only the box's description, read out with it.
  */
 export function SandboxAsleepNote({
   job,
@@ -73,13 +74,18 @@ export function SandboxAsleepNote({
 }: {
   job: AgentJob;
   id: string;
-  /** Whether the message box holds a draft. */
+  /** Whether the message box holds a draft with more than spaces in it. */
   writing: boolean;
 }) {
   const t = useT();
+  // Once shown, the note stays for the rest of the visit: hiding it again when
+  // the draft empties would move the transcript each time the owner clears it.
+  const [wrote, setWrote] = useState(writing);
+  if (writing && !wrote) setWrote(true);
   if (job.archivedAt || !sandboxAsleep(job)) return null;
+  const shown = writing || wrote;
   return (
-    <p id={id} className={writing ? 'mb-2 px-1 text-[12px] leading-4 text-muted' : 'sr-only'}>
+    <p id={id} className={shown ? 'mb-2 px-1 text-[12px] leading-4 text-muted' : 'sr-only'}>
       {t('composer.sandboxAsleep')}
     </p>
   );
