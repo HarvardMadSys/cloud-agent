@@ -2,8 +2,12 @@
 
 import type { FormEvent, MutableRefObject } from 'react';
 import toast from 'react-hot-toast';
-import { submitThreadMessage, type ThreadMessageResultApi } from '@/lib/api/pendingMessages';
-import type { Translator } from '@/lib/i18n/translate';
+import {
+  submitThreadMessage,
+  type ThreadMessageRequest,
+  type ThreadMessageResultApi,
+} from '@/lib/api/pendingMessages';
+import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { APIError, failureText } from '@/lib/utils/errors';
 import { withGoalCommand } from '../composer/composerCommands';
 import { composerOverrides } from '../composer/ConversationComposer';
@@ -16,12 +20,33 @@ import {
 import { isGoalRevisionConflict, writeGoal } from '../goal/goalApi';
 import type { GoalCommandControls } from '../goal/useGoalCommand';
 import type { AgentJob } from '../types';
+import {
+  recoveryRequestId,
+  resumeBlocker,
+  retryBlocker,
+  type FollowUpAction,
+  type RecoveryInputs,
+} from './runRecovery';
 import { useConversationQueue, useOutgoingMessage } from './useConversationQueue';
 import type { FollowUpState } from './useFollowUpState';
 import { offersWatchPr } from './watchPrOffer';
 
 /** The composer's `/goal` command, run before a send: true when the draft was one. */
 type GoalCommand = GoalCommandControls['submit'];
+
+/** The key every tab shares for one action at one conversation boundary. */
+function actionRequestId(action: FollowUpAction, threadId: string, latestJobId: string): string {
+  return action === 'watchPr'
+    ? watchPullRequestRequestId(threadId, latestJobId)
+    : recoveryRequestId(action, threadId, latestJobId);
+}
+
+/** What each action says when its message could not be sent. */
+const ACTION_FAILED: Record<FollowUpAction, TranslationKey> = {
+  watchPr: 'watchPr.sendFailed',
+  resume: 'outcome.resumeFailed',
+  retry: 'outcome.retryFailed',
+};
 
 /**
  * What the follow-up composer sends: the draft, as the next turn or into the
@@ -62,8 +87,8 @@ export function useFollowUpSend({
   const { inherited, settings, attachments, mcp, ssh } = followUp;
   const { choice, effort } = settings;
   const { chosenSkills, setChosenSkills, setGoalHint, followUpBox, readingFiles } = followUp;
-  const { submitting, setSubmitting, sendRequestedRef, watchPrRequestedRef } = followUp;
-  const { watchPrAcceptedJobId, setWatchPrAcceptedJobId, setActionError } = followUp;
+  const { submitting, setSubmitting, sendRequestedRef, actionRequestedRef } = followUp;
+  const { actionAcceptedJobId, setActionAcceptedJobId, setActionError } = followUp;
   // The goal this conversation already has, as the page last read it. Every
   // goal write travels with this revision, so an edit made in another tab is
   // refused rather than silently overwritten.
@@ -80,9 +105,19 @@ export function useFollowUpSend({
     submitting,
     mcp,
     ssh,
-    watchPrAcceptedJobId,
+    watchPrAcceptedJobId: actionAcceptedJobId,
     queue,
   });
+  const recoveryInputs: RecoveryInputs = {
+    job,
+    submitting,
+    saving: mcp.saving || ssh.saving,
+    acceptedJobId: actionAcceptedJobId,
+    queue,
+    modelUnavailable: settings.inheritedUnavailable,
+  };
+  const resumeBlocked = resumeBlocker(recoveryInputs);
+  const retryBlocked = retryBlocker(recoveryInputs);
 
   /**
    * The plus menu's Goal row: put `/goal ` in the box and leave the caret after
@@ -140,7 +175,7 @@ export function useFollowUpSend({
   function sendBlocked() {
     return (
       sendRequestedRef.current ||
-      watchPrRequestedRef.current ||
+      actionRequestedRef.current ||
       contextLost ||
       isArchived ||
       attachments.uploading ||
@@ -213,37 +248,69 @@ export function useFollowUpSend({
     if (reason) toast(notDeliveredText(reason, t));
   }
 
-  async function watchPr() {
+  /**
+   * Send an action's own message: Watch PR's, Resume's or Retry's. Unsent
+   * text, uploads and composer selections belong to the owner's next message
+   * and stay in place. The message is an idle-only action bound to the
+   * conversation's newest turn, and the server replays its receipt under the
+   * thread lock, including for another tab viewing a different turn of the
+   * same conversation. Fresh requests refuse atomically if its queue changes.
+   */
+  async function sendAction(
+    action: FollowUpAction,
+    message: Pick<
+      ThreadMessageRequest,
+      'prompt' | 'model' | 'model_connection_id' | 'reasoning_effort'
+    >,
+  ) {
     const latestJobId = queue.latestJobId;
-    if (!canWatchPr || !latestJobId || watchPrRequestedRef.current || sendRequestedRef.current)
-      return;
-    const watchScope = currentDraftScope.current;
-    watchPrRequestedRef.current = true;
-    setSubmitting('watchPr');
+    if (!latestJobId || actionRequestedRef.current || sendRequestedRef.current) return;
+    const actionScope = currentDraftScope.current;
+    actionRequestedRef.current = true;
+    setSubmitting(action);
     setActionError(null);
     try {
-      // This action sends its own message. Unsent text, uploads and composer
-      // selections belong to the owner's next message and stay in place.
-      // The server replays this receipt under the thread lock, including for
-      // another tab viewing a different turn of the same conversation. Fresh
-      // requests refuse atomically if its queue changes.
       const result = await submitThreadMessage(
         threadId,
-        { prompt: watchPrPrompt, require_idle: true, expected_latest_job_id: latestJobId },
-        { requestId: watchPullRequestRequestId(threadId, latestJobId) },
+        { ...message, require_idle: true, expected_latest_job_id: latestJobId },
+        { requestId: actionRequestId(action, threadId, latestJobId) },
       );
-      if (!composerMounted.current || currentDraftScope.current !== watchScope) return;
+      if (!composerMounted.current || currentDraftScope.current !== actionScope) return;
       // Keep the completed source action closed while the next turn loads.
-      if (result.job && !result.pending) setWatchPrAcceptedJobId(job.id);
+      if (result.job && !result.pending) setActionAcceptedJobId(job.id);
       queue.apply(result);
     } catch (cause: unknown) {
-      if (!composerMounted.current || currentDraftScope.current !== watchScope) return;
+      if (!composerMounted.current || currentDraftScope.current !== actionScope) return;
       if (cause instanceof APIError && cause.code === 'conversation_changed') void queue.refresh();
-      setActionError(failureText(cause, t('watchPr.sendFailed')));
+      setActionError(failureText(cause, t(ACTION_FAILED[action])));
     } finally {
-      watchPrRequestedRef.current = false;
+      actionRequestedRef.current = false;
       if (composerMounted.current) setSubmitting(null);
     }
+  }
+
+  async function watchPr() {
+    if (canWatchPr) await sendAction('watchPr', { prompt: watchPrPrompt });
+  }
+
+  /**
+   * Resume and Retry: the next run, on the model and reasoning level the
+   * composer shows for it, as a send of the draft would be.
+   */
+  async function resume() {
+    if (resumeBlocked) return;
+    await sendAction('resume', {
+      prompt: t('outcome.resumePrompt'),
+      ...composerOverrides(inherited, choice, effort),
+    });
+  }
+
+  async function retry() {
+    if (retryBlocked) return;
+    await sendAction('retry', {
+      prompt: job.prompt ?? '',
+      ...composerOverrides(inherited, choice, effort),
+    });
   }
 
   return {
@@ -251,6 +318,10 @@ export function useFollowUpSend({
     outgoing,
     canWatchPr,
     watchPr,
+    /** Ask the agent to continue the stopped run, and why it cannot now. */
+    resume: { run: () => void resume(), blocked: resumeBlocked },
+    /** Send the run's message again as the next run, and why it cannot now. */
+    retry: { run: () => void retry(), blocked: retryBlocked },
     insertGoalCommand,
     applyGoalObjective,
     submitFollowUp,

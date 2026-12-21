@@ -28,7 +28,11 @@ import { ModelConnectionNotice } from '../composer/ModelConnectionNotice';
 import { GoalBar } from '../goal/GoalBar';
 import { hasLiveWork } from '../goal/liveWork';
 import { useOpenThreadContext } from '../context/threadContextData';
-import { useGoalCommand, type GoalCommandControls } from '../goal/useGoalCommand';
+import {
+  useGoalCommand,
+  type ComposerActions,
+  type GoalCommandControls,
+} from '../goal/useGoalCommand';
 import type { useThreadComposerMcp } from '../mcp/useThreadComposerMcp';
 import { useMcpPermissionsDialog } from '../mcp/McpPermissionsDialog';
 import type { ComposerSsh } from '../ssh/useComposerSsh';
@@ -45,9 +49,11 @@ import { composerBox, useComposerRest } from './composerRest';
 import { SkillSelectionDialog } from './LazyPanels';
 import { ContinueInNewTask, SandboxAsleepNote } from './TaskContinuity';
 import type { useJobComposerSettings } from './useJobComposerSettings';
+import { useModelCommand } from './useJobCommandActions';
 import { effortOverride } from '../composer/effort';
 import { EffortPicker } from '../composer/EffortPicker';
 import { PromptRewrite } from '../composer/PromptRewrite';
+import type { FollowUpSubmission } from './runRecovery';
 import type { useJobRunActions } from './useJobRunActions';
 
 /** What the next message runs with, before the model: the thread's harness. */
@@ -119,6 +125,7 @@ export function JobComposer({
   onReload,
   todo,
   view,
+  commands,
 }: {
   job: AgentJob;
   settings: ReturnType<typeof useJobComposerSettings>;
@@ -139,7 +146,7 @@ export function JobComposer({
   setChosenSkills: (skills: SelectedSkillApi[]) => void;
   mcpBlockedReason?: string;
   /** What is being sent: the draft, or Watch PR's own message, which leaves the draft in place. */
-  submitting: 'draft' | 'watchPr' | null;
+  submitting: FollowUpSubmission | null;
   readingFiles: boolean;
   setReadingFiles: (reading: boolean) => void;
   actionError: string | null;
@@ -160,6 +167,8 @@ export function JobComposer({
    * doing; the other views say it above the box.
    */
   view: 'chat' | 'trajectory' | 'context' | 'subagent';
+  /** The commands that act on the task (`useJobCommandActions`); this box adds `/model`. */
+  commands?: ComposerActions;
 }) {
   const t = useT();
   const apple = useApplePlatform();
@@ -197,6 +206,7 @@ export function JobComposer({
   const followUpBoxRef = useDraftTextBox(draft, followUpBox);
   const { setValue: setFollowUp } = draft;
   const openContext = useOpenThreadContext();
+  const modelCommand = useModelCommand(Boolean(modelPicker));
   const goalCommand = useGoalCommand({
     value: followUp,
     setValue: setFollowUp,
@@ -206,6 +216,9 @@ export function JobComposer({
     onError: setActionError,
     // `/context` opens the main Context tab; nothing is sent.
     onContext: openContext,
+    actions: { ...commands, model: modelCommand.action },
+    // A command that cannot act now says why where `/goal` says what it misses.
+    onUnavailable: setGoalHint,
   });
   const [skillsOpen, setSkillsOpen] = useState(false);
   // The dialogs the + menu opens give focus back to the message box: the menu
@@ -237,7 +250,7 @@ export function JobComposer({
         {/* `/goal` on its own is not an objective. It is consumed
                     rather than sent to the model, and this is where the owner
                     is told what is missing — beside the box the token is still
-                    sitting in. */}
+                    sitting in. A command that cannot act now says why here. */}
         {goalHint ? (
           <p className="mb-2 text-[12px] text-gray-500 dark:text-gray-400" role="status">
             {goalHint}
@@ -454,7 +467,12 @@ export function JobComposer({
                           does not replace or clone the sandbox. The model's
                           name is cut short before anything wraps. */}
                       <span className="flex min-w-0">
-                        <Picker compact label={t('composer.modelForTurn')} {...modelPicker} />
+                        <Picker
+                          compact
+                          label={t('composer.modelForTurn')}
+                          {...modelPicker}
+                          triggerRef={modelCommand.triggerRef}
+                        />
                       </span>
                       <span className="flex shrink-0">
                         <EffortPicker

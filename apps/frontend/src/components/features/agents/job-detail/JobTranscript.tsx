@@ -29,6 +29,7 @@ import { isLiveTranscript, showsLiveStatus } from '../conversation/transcriptSta
 import type { AgentEvent, AgentJob } from '../types';
 import { OutgoingMessage, type OutgoingMessageView } from './OutgoingMessage';
 import { OutcomeCard, StoredTurnActions, offersDownload, type OutcomeSignIn } from './RunOutcome';
+import type { RunRecovery } from './runRecovery';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
 /**
@@ -235,6 +236,7 @@ export function JobTranscript({
   signIn,
   inPane,
   laterTurn,
+  recovery,
   outgoing = null,
 }: {
   panels: JobDetailPanels;
@@ -261,6 +263,8 @@ export function JobTranscript({
   inPane?: (event: AgentEvent) => boolean;
   /** The page shows an earlier turn at its own URL: the conversation has a later one. */
   laterTurn: boolean;
+  /** What the shown turn's card offers when it stopped or failed (`runRecovery`). */
+  recovery?: RunRecovery;
   /** A sent message whose turn the page does not show yet, drawn where that turn will start. */
   outgoing?: OutgoingMessageView | null;
 }) {
@@ -507,6 +511,7 @@ export function JobTranscript({
           onWatchPr={onWatchPr}
           signIn={signIn}
           laterTurn={laterTurn}
+          recovery={recovery}
           // The inspector's Run details open on the turn the reader is
           // looking at, which is this one.
           onOpenRun={() => openRun(job.id, job.turnNo)}
