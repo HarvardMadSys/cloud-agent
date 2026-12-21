@@ -280,7 +280,7 @@ describe('describeActor', () => {
       title: '01KQGM0E6VEG598F',
     });
     const gone = { ...other, actor_label: null, actor_deleted: true };
-    expect(describeActor(gone, null).label).toBe('Unnamed user (01KQGM0E…), since deleted');
+    expect(describeActor(gone, null).label).toBe('Unnamed user (01KQGM0E…), since closed');
   });
 
   it('marks access that belongs to no account, and quiets automation', () => {
@@ -335,6 +335,30 @@ describe('accounts', () => {
     expect(describeAuditEntry(entry('agent.local_account.signup', {}, about))).toBe(
       'alice@example.com (01M6DMPE…) signed up',
     );
+  });
+
+  it('words the stored delete and resume as Close and Reopen, old rows included', () => {
+    // The action keys stay as stored; only the sentence names them as the console does.
+    expect(describeAuditEntry(entry('agent.local_account.delete', {}, about))).toBe(
+      'Closed account alice@example.com (01M6DMPE…)',
+    );
+    expect(
+      describeAuditEntry(
+        entry('agent.local_account.delete', {}, { ...about, subject_deleted: true }),
+      ),
+    ).toBe('Closed account alice@example.com (01M6DMPE…)');
+    expect(describeAuditEntry(entry('agent.local_account.resume', {}, about))).toBe(
+      'Reopened account alice@example.com (01M6DMPE…)',
+    );
+    expect(describeAuditEntry(entry('agent.local_account.self_delete', {}, about))).toBe(
+      'alice@example.com (01M6DMPE…) closed its own account',
+    );
+    // Any other row about an account closed since says so.
+    expect(
+      describeAuditEntry(
+        entry('agent.local_account.approve', {}, { ...about, subject_deleted: true }),
+      ),
+    ).toBe('Approved alice@example.com (01M6DMPE…), since closed');
   });
 
   it('calls an account with no recorded name Unnamed user, keeping its short id', () => {

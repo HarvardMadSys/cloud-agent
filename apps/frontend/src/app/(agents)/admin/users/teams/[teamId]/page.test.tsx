@@ -236,7 +236,7 @@ describe('Admin → Teams → one team', () => {
     expect(screen.queryByRole('link', { name: 'Open the owner’s account' })).toBeNull();
   });
 
-  it('sends an administrator to a deleted owner’s account to hand the team over', async () => {
+  it('sends an administrator to a closed owner’s account to hand the team over', async () => {
     const team = detail();
     vi.mocked(getAdminTeam).mockResolvedValue({
       ...team,
@@ -253,7 +253,9 @@ describe('Admin → Teams → one team', () => {
       'href',
       '/admin/users/alice',
     );
-    expect(screen.getByText(/^The owner’s account is deleted\./)).toBeInTheDocument();
+    expect(screen.getByText(/^The owner’s account is closed\./)).toBeInTheDocument();
+    // The owner's row says Closed, as People does.
+    expect(screen.getAllByText('Closed').length).toBeGreaterThan(0);
     // bob is an admin who can still run the team.
     expect(screen.queryByText(/^No team admin can use Agent/)).toBeNull();
   });
@@ -299,7 +301,7 @@ describe('Admin → Teams → one team', () => {
 
     await screen.findByRole('region', { name: 'Members (2)' });
     expect(screen.queryByText(/^The owner/)).toBeNull();
-    for (const label of ['Suspended', 'Deleted', 'Access withdrawn', 'No Agent access'])
+    for (const label of ['Suspended', 'Closed', 'Access withdrawn', 'No Agent access'])
       expect(screen.queryByText(label)).toBeNull();
   });
 

@@ -223,7 +223,7 @@ async def _require_erasable(conn: Any, current: AccountRecord) -> None:
     )
     if current.status != "deleted" or busy or await _cleanup_open(conn, current.id):
         raise AccountTransitionRefused(
-            "Only a deleted account whose work has fully stopped can be erased.",
+            "Only a closed account whose work has fully stopped can be erased.",
             code="erase_blocked",
         )
 

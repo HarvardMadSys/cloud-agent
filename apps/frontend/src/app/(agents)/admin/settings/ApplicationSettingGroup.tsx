@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { SuggestionInput } from '@/components/ui/SuggestionInput';
-import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
+import type { AdminSettingDefinition, AdminSettingValue } from '@/lib/api/adminSettings';
 
 import { useReportPending } from '../SettingsSection';
 import type { ApplicationSettingsState } from './ApplicationSettings';
@@ -27,6 +27,7 @@ import {
 } from './settingRefusals';
 import { CHANGED_SINCE_REVIEW, ReviewChangesDialog, type ReviewRow } from './ReviewChangesDialog';
 import { EditButton, EditingBadge, ReviewFooter } from './ReviewedEditing';
+import { IssuerChangeImpact, unlinkedIssuer } from './IssuerChangeImpact';
 import { SettingHelp } from './SettingHelp';
 import { SettingsIcon } from './SettingsIcon';
 import { secretsToEnterAgain } from './settingSecrets';
@@ -49,6 +50,12 @@ function keySourceNote(key: string, configured: boolean): string {
 }
 
 /** A review's changes as the dialog shows them: each field's current value and the new one. */
+/** For a change of the Issuer, how many accounts it unlinks. */
+function issuerNote(key: string, current: AdminSettingValue, next: AdminSettingValue) {
+  const issuer = unlinkedIssuer(key, current, next);
+  return issuer ? <IssuerChangeImpact issuer={issuer} /> : null;
+}
+
 function reviewRows(review: Review): ReviewRow[] {
   return Object.entries(review.changes).flatMap(([key, value]) => {
     const definition = review.snapshot.definitions.find((field) => field.key === key);
@@ -70,7 +77,7 @@ function reviewRows(review: Review): ReviewRow[] {
             : 'New secret · hidden'
           : valueLabel(key, next) || '(empty) — this setting will be cleared',
         nextHeading: value === null ? 'Default value' : undefined,
-        note: key === WEB_APP_URL ? webAppUrlWarning(next) : null,
+        note: key === WEB_APP_URL ? webAppUrlWarning(next) : issuerNote(key, current, next),
       },
     ];
   });

@@ -1,7 +1,10 @@
 'use client';
 // One administrator decision on one account, at the version the administrator
 // read: the waiting-list review and the account's state (suspend, restore,
-// delete, resume), as HybridInference's approve/reject/update/delete/resume.
+// close, reopen), as HybridInference's approve/reject/update/delete/resume. The
+// console calls the stored `delete` Close account and `resume` Reopen account;
+// erasing a closed account is the only permanent delete. Withdrawing access,
+// suspending, closing and erasing say what they reach before they apply.
 import { useRef, useState } from 'react';
 import { Select } from '@/components/ui/Select';
 import { AccountNotice } from '@/components/features/auth/AccountFrame';
@@ -11,6 +14,8 @@ import { eraseAccount, type ErasureResult } from '@/lib/api/accountAdmin';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { ConfirmBar } from './AccountDetails';
+import { ENDS_ACCESS, ImpactList, useAccountImpact } from './AccountImpact';
+import { ActionComparison } from './ActionComparison';
 import { accountLabel } from './naming';
 import { OwnedTeams } from './OwnedTeams';
 import { TypedConfirmation } from '../TypedConfirmation';
@@ -217,8 +222,10 @@ export function ActionEditor({
           {action && <Explanation action={action} />}
         </>
       )}
+      {!account.erased_at && <ActionComparison />}
       {error && <AccountNotice error>{error}</AccountNotice>}
       <ActionButtons
+        accountId={account.id}
         action={action}
         confirming={confirming}
         offered={actions.length > 0}
@@ -237,8 +244,9 @@ export function ActionEditor({
 }
 
 /**
- * Permanent erasure of a deleted account: its id typed out again confirms it,
- * the phrase the service itself checks.
+ * Permanent erasure of a closed account: what its checks refuse on and what it
+ * settles, counted, then its id typed out again confirms it, the phrase the
+ * service itself checks.
  */
 function ErasePanel({
   account,
@@ -254,6 +262,9 @@ function ErasePanel({
   const [result, setResult] = useState<ErasureResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
+  // Counted again after a refusal or a handover, which change what erasure waits for.
+  const [recount, setRecount] = useState(0);
+  const counted = useAccountImpact(account.id, true, reload + recount);
   async function erase(typed: string) {
     setBusy(true);
     setError(null);
@@ -274,7 +285,12 @@ function ErasePanel({
     <div className="space-y-2 border-t border-border pt-3">
       <p className="text-sm font-medium">{t('adminAccounts.erase.title')}</p>
       {/* Teams are handed over first, outside the confirmation they would otherwise submit. */}
-      <OwnedTeams accountId={account.id} reload={reload} />
+      <OwnedTeams
+        accountId={account.id}
+        reload={reload}
+        onHandedOver={() => setRecount((value) => value + 1)}
+      />
+      <ImpactList impact={counted.impact} error={counted.error} action="erase" />
       <TypedConfirmation
         label={t('adminAccounts.erase.title')}
         consequence={t('adminAccounts.erase.explain')}
@@ -295,8 +311,12 @@ function ErasePanel({
   );
 }
 
-/** Apply, or, for a step that takes something away, ask once more first. */
+/**
+ * Apply, or, for a step that takes something away, ask once more first; one
+ * that ends the account's access also says what that stops.
+ */
 function ActionButtons({
+  accountId,
   action,
   confirming,
   offered,
@@ -307,6 +327,7 @@ function ActionButtons({
   onConfirm,
   onCancel,
 }: {
+  accountId: string;
   action: AccountAction | '';
   confirming: boolean;
   offered: boolean;
@@ -319,11 +340,17 @@ function ActionButtons({
 }) {
   const t = useT();
   const takes = !!action && TAKES_AWAY.has(action);
+  const ends = !!action && ENDS_ACCESS.has(action);
+  const counted = useAccountImpact(accountId, confirming && ends);
   if (action && confirming) {
     return (
       <ConfirmBar
+        details={
+          ends && <ImpactList impact={counted.impact} error={counted.error} action={action} />
+        }
         confirm={busy ? t('adminAccounts.applying') : t(LABELS[action])}
         cancel={t('adminAccounts.confirm.back')}
+        disabled={counted.loading}
         onConfirm={onApply}
         onCancel={() => onConfirm(false)}
       >

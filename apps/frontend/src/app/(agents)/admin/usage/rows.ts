@@ -54,7 +54,7 @@ export type StatusTone = 'info' | 'warning' | 'error' | 'neutral';
  * What People says about an account that cannot run agents now, in its words
  * and its pill's tone there. Null for an account that can, and for an owner
  * with no account here. The account's own state comes first: suspending or
- * deleting an account withdraws its access too.
+ * closing an account withdraws its access too.
  */
 export function accountStatus(
   account: AdminUsageAccount | undefined,

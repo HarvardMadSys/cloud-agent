@@ -1,8 +1,8 @@
 'use client';
-// The teams a deleted account still owns. A team belongs to its members too,
+// The teams a closed account still owns. A team belongs to its members too,
 // so erasing the owner never deletes one that others use: an administrator
 // hands it to one of them first, as the owner's own ownership transfer would.
-// A team the account owns alone is deleted with it.
+// A team the account owns alone is deleted when it is erased.
 import { useCallback, useEffect, useState } from 'react';
 import { AccountNotice } from '@/components/features/auth/AccountFrame';
 import { Select } from '@/components/ui/Select';
@@ -82,7 +82,16 @@ function TeamRow({
   );
 }
 
-export function OwnedTeams({ accountId, reload }: { accountId: string; reload: number }) {
+export function OwnedTeams({
+  accountId,
+  reload,
+  onHandedOver,
+}: {
+  accountId: string;
+  reload: number;
+  /** After a team was handed over, so what erasure waits for is counted again. */
+  onHandedOver?: () => void;
+}) {
   const t = useT();
   const [teams, setTeams] = useState<OwnedTeam[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -109,7 +118,15 @@ export function OwnedTeams({ accountId, reload }: { accountId: string; reload: n
       <p className="text-xs text-muted">{t('adminAccounts.teams.explain')}</p>
       <ul className="space-y-2">
         {teams.map((team) => (
-          <TeamRow key={team.id} accountId={accountId} team={team} onChanged={setTeams} />
+          <TeamRow
+            key={team.id}
+            accountId={accountId}
+            team={team}
+            onChanged={(next) => {
+              setTeams(next);
+              onHandedOver?.();
+            }}
+          />
         ))}
       </ul>
     </div>

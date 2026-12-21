@@ -72,7 +72,7 @@ describe('accountStatus', () => {
       label: 'Suspended',
       tone: 'warning',
     });
-    expect(accountStatus({ status: 'deleted', admission: 'revoked' })?.label).toBe('Deleted');
+    expect(accountStatus({ status: 'deleted', admission: 'revoked' })?.label).toBe('Closed');
     expect(accountStatus({ status: 'active', admission: 'revoked' })).toEqual({
       label: 'Access withdrawn',
       tone: 'error',

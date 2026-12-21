@@ -25,7 +25,7 @@ export const SORTS = [
 
 /**
  * The counts above the table; each one shows the accounts it counts. Withdrawn
- * is access taken from an account that is still active: suspending or deleting
+ * is access taken from an account that is still active: suspending or closing
  * an account withdraws its access too, and those have views of their own.
  */
 export const COUNT_VIEWS: {

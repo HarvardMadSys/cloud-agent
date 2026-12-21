@@ -96,7 +96,7 @@ class TeamsMixin:
             current = await locked_account(conn, account_id)
             if current.status != "deleted" or current.erased_at is not None:
                 raise AccountTransitionRefused(
-                    "Only a deleted account's teams are handed over by an administrator; an "
+                    "Only a closed account's teams are handed over by an administrator; an "
                     "active owner transfers its own teams."
                 )
             team = await conn.fetchrow(

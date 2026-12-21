@@ -211,13 +211,14 @@ function after(from: string, to: string): string {
 /**
  * An account as the page names it: its name when the row was written, with
  * a short id, because an erased account's name can belong to a new account.
- * One with no name recorded is Unnamed user, never its bare id.
+ * One with no name recorded is Unnamed user, never its bare id. `closed` is
+ * the stored `deleted` state, which the console calls closed.
  */
-export function accountName(id: string | null, label: string | null, deleted = false): string {
+export function accountName(id: string | null, label: string | null, closed = false): string {
   if (id === null) return label ?? 'an account';
   const short = id.length > 10 ? `${id.slice(0, 8)}…` : id;
   const name = `${label || 'Unnamed user'} (${short})`;
-  return deleted ? `${name}, since deleted` : name;
+  return closed ? `${name}, since closed` : name;
 }
 
 /** The account a row is about. */
@@ -231,7 +232,11 @@ function sandbox(entry: AdminAuditLogEntry, details: Details): string {
   return entry.target_user_id ? `${subject(entry)}'s sandbox ${id}` : `sandbox ${id}`;
 }
 
-/** Administrators deciding about an account. */
+/**
+ * Administrators deciding about an account. The stored `delete` and `resume`
+ * keep their keys; their rows, older ones included, read as the console now
+ * names them: Close account and Reopen account.
+ */
 const ACCOUNT: Record<string, (who: string) => string> = {
   approve: (who) => `Approved ${who}`,
   reject: (who) => `Rejected ${who}'s application`,
@@ -240,8 +245,8 @@ const ACCOUNT: Record<string, (who: string) => string> = {
   restore: (who) => `Lifted the suspension of ${who}`,
   grant_admin: (who) => `Made ${who} an administrator`,
   revoke_admin: (who) => `Removed ${who}'s administrator access`,
-  delete: (who) => `Deleted ${who}`,
-  resume: (who) => `Restored deleted account ${who}`,
+  delete: (who) => `Closed account ${who}`,
+  resume: (who) => `Reopened account ${who}`,
   annotate: (who) => `Edited the note or suspension message of ${who}`,
   erase: (who) => `Erased ${who} and all of its data`,
   transfer_team: (who) => `Handed ${who}'s team to another member`,
@@ -256,10 +261,10 @@ const ACCOUNT: Record<string, (who: string) => string> = {
   link_provider: (who) => `${who} linked a sign-in provider`,
   unlink_provider: (who) => `${who} unlinked a sign-in provider`,
   reclaim: (who) => `${who} was reclaimed with a password reset`,
-  self_delete: (who) => `${who} deleted its own account`,
+  self_delete: (who) => `${who} closed its own account`,
 };
 
-/** Actions that delete the account themselves; saying so again would be noise. */
+/** Actions that close or erase the account themselves; saying so again would be noise. */
 const DELETING = new Set(['delete', 'erase', 'self_delete']);
 
 const ACCOUNT_SENTENCES: Record<string, Sentence> = Object.fromEntries(

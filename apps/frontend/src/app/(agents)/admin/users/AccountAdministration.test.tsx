@@ -39,7 +39,27 @@ vi.mock('@/lib/api/accountAdmin', () => ({
   createMail: vi.fn(),
   listOwnedTeams: vi.fn(),
   transferOwnedTeam: vi.fn(),
+  getAccountImpact: vi.fn(),
 }));
+
+const NO_IMPACT: admin.AccountImpact = {
+  running_turns: 0,
+  queued_turns: 0,
+  waiting_messages: 0,
+  active_goals: 0,
+  live_sandboxes: 0,
+  resident_chats: 0,
+  environment_runs: 0,
+  environment_actions: 0,
+  sessions: 0,
+  teams_alone: 0,
+  teams_shared: 0,
+  sandboxes: 0,
+  unsettled_environment_runs: 0,
+  retained_archives: 0,
+  team_environments: 0,
+  termination_open: false,
+};
 
 const base: AccountEntry = {
   id: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
@@ -60,6 +80,7 @@ const base: AccountEntry = {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(admin.listOwnedTeams).mockResolvedValue({ teams: [] });
+  vi.mocked(admin.getAccountImpact).mockResolvedValue(NO_IMPACT);
 });
 afterEach(() => {
   cleanup();
@@ -67,7 +88,7 @@ afterEach(() => {
 });
 
 describe('account decisions', () => {
-  it('offers deletion of live accounts and resumption of deleted ones, nothing once erased', () => {
+  it('offers closing live accounts and reopening closed ones, nothing once erased', () => {
     expect(actionsFor(base)).toEqual(['revoke', 'grant_admin', 'suspend', 'delete']);
     expect(actionsFor({ ...base, status: 'suspended' })).toEqual(['restore', 'delete']);
     expect(actionsFor({ ...base, status: 'deleted' })).toEqual(['resume']);
@@ -94,7 +115,7 @@ describe('account decisions', () => {
     // A login-name account is verified by its identity, not by an email.
     expect(actionsFor(login)[0]).toBe('approve');
   });
-  it('erases a deleted account only with its id typed and reports retained archives', async () => {
+  it('erases a closed account only with its id typed and reports retained archives', async () => {
     vi.mocked(admin.eraseAccount).mockResolvedValue({
       account: { ...base, status: 'deleted', erased_at: 'now' },
       deleted: { agent_jobs: 3, agent_threads: 1 },
@@ -203,7 +224,7 @@ describe('account decisions', () => {
     ['an approved account', base],
     ['a pending application', { ...base, waitlist: { ...base.waitlist, status: 'pending' } }],
     ['a suspended account', { ...base, status: 'suspended' }],
-    ['a deleted account', { ...base, status: 'deleted' }],
+    ['a closed account', { ...base, status: 'deleted' }],
   ] as const)('chooses no action for %s until the administrator picks one', (_, account) => {
     render(<ActionEditor account={account} onDone={vi.fn()} onCancel={vi.fn()} />);
     expect(screen.getByRole('combobox', { name: 'Action' })).toHaveTextContent('Choose an action…');
@@ -233,7 +254,7 @@ describe('account decisions', () => {
   });
   it('gives a step that takes something away the red button, named by its verb', () => {
     render(<ActionEditor account={base} onDone={vi.fn()} onCancel={vi.fn()} />);
-    for (const name of ['Withdraw access', 'Suspend account', 'Delete account']) {
+    for (const name of ['Withdraw access', 'Suspend account', 'Close account']) {
       chooseOption(screen.getByRole('combobox', { name: 'Action' }), name);
       expect(screen.getByRole('button', { name })).toHaveClass('ui-button-danger');
     }
@@ -249,6 +270,9 @@ describe('account decisions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Withdraw access' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Withdraw access' })).toBeEnabled(),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Withdraw access' }));
     await waitFor(() => expect(accounts.updateAccount).toHaveBeenCalledWith(base, 'revoke', ''));
     expect(done).toHaveBeenCalled();
@@ -278,7 +302,7 @@ describe('account decisions', () => {
       window.localStorage.clear();
     }
   });
-  it('deletes at the version the administrator read', async () => {
+  it('closes at the version the administrator read', async () => {
     vi.mocked(accounts.updateAccount).mockResolvedValue(base);
     render(
       <ActionEditor
@@ -288,13 +312,17 @@ describe('account decisions', () => {
       />,
     );
     fireEvent.click(screen.getByRole('combobox', { name: 'Action' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Delete account' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Close account' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close account' }));
     expect(accounts.updateAccount).not.toHaveBeenCalled();
     expect(screen.getByRole('alertdialog')).toHaveTextContent(
-      'Delete account for user@example.edu? This applies at once.',
+      'Close account for user@example.edu? This applies at once.',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
+    // Held until what it reaches has been counted.
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Close account' })).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Close account' }));
     await waitFor(() =>
       expect(accounts.updateAccount).toHaveBeenCalledWith(
         { ...base, status: 'suspended' },
@@ -733,10 +761,10 @@ describe('mail to accounts', () => {
     expect(screen.getByRole('button', { name: 'Send me a test' })).toBeDisabled();
     expect(admin.createMail).not.toHaveBeenCalled();
   });
-  it('offers no deleted accounts as an audience', () => {
+  it('offers no closed accounts as an audience', () => {
     render(<MailComposer onSent={vi.fn()} />);
     expect(screen.getByRole('checkbox', { name: 'Active' })).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox', { name: 'Deleted' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Closed' })).not.toBeInTheDocument();
   });
   it('labels a template’s fields in words', () => {
     render(<MailComposer onSent={vi.fn()} />);

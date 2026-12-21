@@ -95,7 +95,7 @@ describe("an account's connected credentials", () => {
 
     // What withdrawing, suspending or deleting the account does to them.
     expect(region).toHaveTextContent(
-      'Withdrawing access, suspending or deleting this account stops its work, and none of these is used after that. They stay stored until the account is erased',
+      'Withdrawing access, suspending or closing this account stops its work, and none of these is used after that. They stay stored until the account is erased',
     );
 
     const key = entry('Lab key');
@@ -162,6 +162,6 @@ describe("an account's connected credentials", () => {
     expect(entry('Codex')).toHaveTextContent('ChatGPT 套餐');
     expect(within(entry('Lab key')).getByText('2026/12/20')).toBeInTheDocument();
     expect(entry('octo')).toHaveTextContent('未记录');
-    expect(region).toHaveTextContent('撤销权限、停用或删除该账号会停止其工作');
+    expect(region).toHaveTextContent('撤销权限、停用或关闭该账号会停止其工作');
   });
 });

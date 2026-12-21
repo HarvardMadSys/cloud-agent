@@ -24,7 +24,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.state.any': '任意状态',
   'adminAccounts.state.active': '正常',
   'adminAccounts.state.suspended': '已停用',
-  'adminAccounts.state.deleted': '已删除',
+  'adminAccounts.state.deleted': '已关闭',
   'adminAccounts.sort.created': '最新创建',
   'adminAccounts.sort.lastLogin': '最近登录',
   'adminAccounts.search': '搜索账号',
@@ -63,7 +63,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.count.approved': '已批准',
   'adminAccounts.count.withdrawn': '已撤销',
   'adminAccounts.count.suspended': '已停用',
-  'adminAccounts.count.deleted': '已删除',
+  'adminAccounts.count.deleted': '已关闭',
   'adminAccounts.dismiss': '关闭',
   'adminAccounts.column.user': '用户',
   'adminAccounts.column.access': '使用权限',
@@ -101,8 +101,8 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.action.restore': '恢复账号',
   'adminAccounts.action.grantAdmin': '设为管理员',
   'adminAccounts.action.revokeAdmin': '取消管理员',
-  'adminAccounts.action.delete': '删除账号',
-  'adminAccounts.action.resume': '恢复已删除的账号',
+  'adminAccounts.action.delete': '关闭账号',
+  'adminAccounts.action.resume': '重新开启账号',
   'adminAccounts.explain.suspend':
     '让该账号退出登录，撤销 Agent 权限并停止其工作。恢复账号不会自动恢复权限。',
   'adminAccounts.explain.revoke': '停止该账号的 Agent 工作。用户仍可登录查看决定并重新申请。',
@@ -110,7 +110,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.explain.revokeAdmin': '取消平台管理权限；Agent 使用权限保留。',
   'adminAccounts.explain.grantAdmin': '授予平台管理权限，包括审批账号和管理基础设施。',
   'adminAccounts.explain.delete':
-    '让该账号在所有设备上退出登录，从每个浏览器移除，停止其工作并保留其数据。账号可以恢复，但 Agent 权限需要重新批准。',
+    '让该账号在所有设备上退出登录，从每个浏览器移除，并停止其工作。其数据会保留，账号可以重新开启，但之后 Agent 权限需要重新批准。关闭后再擦除才会永久删除其数据。',
   'adminAccounts.explain.resume': '允许该账号重新登录。Agent 权限保持撤销，直到再次批准。',
   'adminAccounts.explain.listed':
     '如果它的邮箱在“管理员邮箱地址”中（管理 → 设置 → 账号），此操作会被拒绝：请先从那里移除该地址，或者停用账号。',
@@ -128,7 +128,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
 
   'adminAccounts.erase.title': '彻底擦除',
   'adminAccounts.erase.explain':
-    '删除账号身份及其全部 Agent 数据。只有在其工作已停止、沙箱已删除、每台主机都已清理其环境运行、且其他成员仍在使用的每个团队都已有新 owner 之后才能擦除。此操作无法撤销，擦除后也不能再恢复。',
+    '删除账号身份及其全部 Agent 数据。只有在其工作已停止、沙箱已删除、每台主机都已清理其环境运行、且其他成员仍在使用的每个团队都已有新 owner 之后才能擦除。此操作无法撤销，擦除后账号也不能再重新开启。',
   'adminAccounts.erase.confirm': '输入账号 ID 以确认',
   'adminAccounts.erase.button': '擦除账号',
   'adminAccounts.erase.unrecoverable': '擦除的数据无法恢复。',
@@ -140,7 +140,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.teams.title': '它拥有的团队',
   'adminAccounts.teams.explain':
     '擦除前，把其他成员仍在使用的每个团队交给其中一名成员。原 owner 在账号被擦除前仍是成员；团队中未使用的邀请会被关闭。',
-  'adminAccounts.teams.alone': '没有其他成员：该团队会随账号一起删除。',
+  'adminAccounts.teams.alone': '没有其他成员：账号被擦除时该团队会被删除。',
   'adminAccounts.teams.newOwner': '新 owner',
   'adminAccounts.teams.teamAdmin': '{label}（团队管理员）',
   'adminAccounts.teams.chooseOwner': '选择成员…',
@@ -151,7 +151,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.credentials.description':
     '该账号连接的内容。这里从不显示密钥本身，只显示能区分它们的信息。',
   'adminAccounts.credentials.lifecycle':
-    '撤销权限、停用或删除该账号会停止其工作，之后这些凭据都不会再被使用。它们会一直保存，直到账号被擦除；GitHub 和各服务商那里的授权不会被撤销。',
+    '撤销权限、停用或关闭该账号会停止其工作，之后这些凭据都不会再被使用。它们会一直保存，直到账号被擦除；GitHub 和各服务商那里的授权不会被撤销。',
   'adminAccounts.credentials.loading': '正在加载已连接的凭据…',
   'adminAccounts.credentials.none':
     '没有连接任何内容：没有模型 API 密钥、保存的 agent 登录、GitHub 或 GitLab 连接、MCP 连接或 SSH 服务器。',
@@ -193,7 +193,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.history.failure.invalidCode': '验证码错误',
   'adminAccounts.history.failure.userNotFound': '账号不存在',
   'adminAccounts.history.failure.rateLimited': '尝试次数过多',
-  'adminAccounts.history.failure.accountDeleted': '账号已删除',
+  'adminAccounts.history.failure.accountDeleted': '账号已关闭',
   'adminAccounts.history.failure.accountInactive': '账号已停用',
   'adminAccounts.history.failure.emailUnverified': '邮箱未验证',
   'adminAccounts.history.failure.browserAccountLimit': '浏览器中的账号已达上限',

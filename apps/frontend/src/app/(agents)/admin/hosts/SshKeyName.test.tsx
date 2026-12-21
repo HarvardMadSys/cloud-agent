@@ -76,7 +76,7 @@ describe('a named SSH key', () => {
         })}
       />,
     );
-    expect(container).toHaveTextContent('Added 2h ago by grace (01KQ7GRA…), since deleted');
+    expect(container).toHaveTextContent('Added 2h ago by grace (01KQ7GRA…), since closed');
   });
 
   it('says what is missing instead of a fingerprint, and nothing it does not know', () => {
