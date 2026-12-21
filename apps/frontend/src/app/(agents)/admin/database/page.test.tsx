@@ -386,6 +386,21 @@ describe('Admin Database', () => {
     expect(screen.queryByRole('link', { name: /Open pgAdmin/ })).not.toBeInTheDocument();
   });
 
+  it('names the setting to restore when pgAdmin was set up and its URL cleared (#1720)', async () => {
+    load.mockResolvedValue({
+      enabled: false,
+      available: false,
+      url: null,
+      restore_url: 'http://pgadmin:5050',
+    });
+    render(<AdminDatabasePage />);
+    const status = await screen.findByText(/pgAdmin was set up for this deployment/);
+    expect(status).toHaveTextContent(
+      'Set it to http://pgadmin:5050 under Database tools in Settings',
+    );
+    expect(screen.queryByText(/pgAdmin has not been enabled/)).not.toBeInTheDocument();
+  });
+
   it('rechecks an unavailable service and enables the working launch link', async () => {
     load.mockResolvedValueOnce({ enabled: true, available: false, url: null });
     render(<AdminDatabasePage />);

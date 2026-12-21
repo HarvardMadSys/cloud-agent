@@ -78,6 +78,7 @@ async def test_the_status_checks_health_and_returns_only_the_public_url(database
         "available": True,
         "url": f"{PUBLIC}/",
         "setup_required": False,
+        "restore_url": None,
     }
     assert seen[0].url == "http://pgadmin:5050/misc/ping"
     assert "authorization" not in seen[0].headers
@@ -94,6 +95,7 @@ async def test_an_unconfigured_service_has_no_launch_link(database_api, monkeypa
         "available": False,
         "url": None,
         "setup_required": False,
+        "restore_url": None,
     }
     assert (await client.get(f"{ROOT}/", headers=ADMIN)).status_code == 503
     assert seen == []
@@ -108,6 +110,7 @@ async def test_an_unavailable_service_has_no_launch_link_and_no_private_error_de
         "available": False,
         "url": None,
         "setup_required": False,
+        "restore_url": None,
     }
     proxy = await client.get(f"{ROOT}/", headers=ADMIN)
     assert proxy.status_code == 503
@@ -522,6 +525,7 @@ async def test_first_setup_is_private_once_only_and_audited(database_api, setup_
         "available": False,
         "url": None,
         "setup_required": False,
+        "restore_url": None,
     }
     assert response.headers["cache-control"] == "no-store"
     for name, value in CREDENTIALS.items():
@@ -617,11 +621,13 @@ async def test_first_setup_enables_saved_settings_but_later_resets_remain_author
     # Resetting the runtime URL must not resurrect it from legacy environment values.
     settings.apply_settings(3, initial)
     disabled = await client.get("/admin/agent/database-tools", headers=ADMIN)
+    # #1720: setup is done, so the page names the setting to restore, not "never enabled".
     assert disabled.json() == {
         "enabled": False,
         "available": False,
         "url": None,
         "setup_required": False,
+        "restore_url": "http://pgadmin:5050",
     }
     assert (await client.get(f"{ROOT}/", headers=ADMIN)).status_code == 503
     assert (await client.post(SETUP, headers=ADMIN, json=CREDENTIALS)).status_code == 409

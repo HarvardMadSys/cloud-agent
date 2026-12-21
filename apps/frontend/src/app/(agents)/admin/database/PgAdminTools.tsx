@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { getDatabaseTools, setupPgAdmin, type DatabaseTools } from '@/lib/api/adminDatabase';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
@@ -58,7 +59,17 @@ export function PgAdminTools({ trackRequest, onDenied }: DatabaseAccessProps) {
           {error}
         </p>
       )}
-      {tools?.enabled === false && (
+      {tools?.enabled === false && tools.restore_url && (
+        <p role="status" className="mt-5 text-sm text-amber-700 dark:text-amber-400">
+          pgAdmin was set up for this deployment, but its <strong>Private pgAdmin URL</strong> is
+          empty. Set it to <code>{tools.restore_url}</code> under Database tools in{' '}
+          <Link href="/admin/settings" className="text-accent underline">
+            Settings
+          </Link>{' '}
+          to open pgAdmin here.
+        </p>
+      )}
+      {tools?.enabled === false && !tools.restore_url && (
         <p role="status" className="mt-5 text-sm text-gray-600 dark:text-gray-400">
           pgAdmin has not been enabled for this deployment. Contact your deployment administrator.
         </p>

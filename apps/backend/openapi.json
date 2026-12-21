@@ -13792,6 +13792,17 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "restore_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restore Url"
+          },
           "setup_required": {
             "default": false,
             "title": "Setup Required",

@@ -8,6 +8,8 @@ export interface DatabaseTools {
   available: boolean;
   url: string | null;
   setup_required?: boolean;
+  /** The Private pgAdmin URL to save again, when setup was done and the setting cleared. */
+  restore_url?: string | null;
 }
 
 export async function setupPgAdmin(

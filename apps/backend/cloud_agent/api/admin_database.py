@@ -118,6 +118,9 @@ class DatabaseTools(BaseModel):
     available: bool
     url: str | None = None
     setup_required: bool = False
+    #: The Private pgAdmin URL to save again: setup has been done with the
+    #: deployment's own pgAdmin, and the setting it saved was cleared since.
+    restore_url: str | None = None
 
 
 class PgAdminSetup(BaseModel):
@@ -421,6 +424,21 @@ def _refusal(status_code: int, detail: str) -> JSONResponse:
     )
 
 
+def _restore_url(root: Path | None) -> str | None:
+    """The deployment's own pgAdmin, once set up, while no setting names it.
+
+    Setup saves the Private pgAdmin URL; clearing it afterwards leaves a
+    running pgAdmin that the page would otherwise call never enabled.
+    """
+    if root is None or not (root / "email").exists():
+        return None
+    try:
+        bootstrap = pgadmin_config(bootstrap=True)
+    except HTTPException:
+        return None
+    return str(bootstrap.upstream).rstrip("/") if bootstrap is not None else None
+
+
 @router.get("/database-tools", response_model=DatabaseTools)
 async def database_tools(
     response: Response,
@@ -438,7 +456,7 @@ async def database_tools(
     if config is None:
         if bootstrap is not None and not await pgadmin_available(bootstrap):
             return DatabaseTools(enabled=True, available=False, setup_required=True)
-        return DatabaseTools(enabled=False, available=False)
+        return DatabaseTools(enabled=False, available=False, restore_url=_restore_url(root))
     available = await pgadmin_available(config)
     return DatabaseTools(
         enabled=True,
