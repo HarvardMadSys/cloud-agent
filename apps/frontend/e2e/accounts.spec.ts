@@ -1,5 +1,8 @@
 import { expect, test } from './network-change';
 
+// The fixture names the deployment (AGENT_WEB_APP_NAME in e2e/server.mjs).
+const USE_CASE = 'How will you use Browser Regression Fixture?';
+
 const pending = {
   status: 'pending',
   purpose: 'Research tooling',
@@ -95,7 +98,7 @@ test('signup asks for the Terms, validates the reused password policy and explai
   await expect(terms.getByText('Be kind.', { exact: true })).toBeVisible();
   await terms.getByRole('button', { name: 'Agree', exact: true }).click();
   await expect(terms).toBeHidden();
-  await page.getByLabel('How will you use Cloud Agent?').fill('Research tooling');
+  await page.getByLabel(USE_CASE, { exact: true }).fill('Research tooling');
   await page.getByLabel('Email', { exact: true }).fill('new@example.test');
   await page.getByLabel('Password', { exact: true }).fill('Example123');
   await page.getByLabel('Confirm password', { exact: true }).fill('Different123');

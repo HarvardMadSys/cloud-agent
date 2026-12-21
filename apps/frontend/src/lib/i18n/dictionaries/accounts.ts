@@ -51,7 +51,7 @@ export const accountsEn = {
   'account.resetPassword': 'Reset password',
   'account.verifyEmail': 'Verify email',
   'account.verifyDescription': 'Confirm this email address to finish creating your account.',
-  'account.verifyDone': 'Email verified. Sign in to apply for Cloud Agent access.',
+  'account.verifyDone': 'Email verified. Sign in to apply for {app_name} access.',
   'account.verifyNeedsPassword':
     'Enter the password you chose for this account, or open the link in the email in the browser you signed up or signed in with. Forgot the password? Reset it by email: the reset link works in any browser and verifies this address too.',
   'account.resetDone':
@@ -73,7 +73,7 @@ export const accountsEn = {
   'account.registrationClosed':
     'This deployment does not currently offer local account registration.',
   'account.signout': 'Sign out',
-  'waitlist.title': 'Cloud Agent access',
+  'waitlist.title': '{app_name} access',
   'waitlist.description': 'Your account is ready. Agent access is reviewed separately.',
   'waitlist.status.not_applied': 'Apply for access',
   'waitlist.status.pending': 'Waiting for review',
@@ -81,19 +81,18 @@ export const accountsEn = {
   'waitlist.status.rejected': 'Application declined',
   'waitlist.status.revoked': 'Access withdrawn',
   'waitlist.body.not_applied':
-    'Tell us how you plan to use Cloud Agent. An administrator will review your application.',
+    'Tell us how you plan to use {app_name}. An administrator will review your application.',
   'waitlist.body.pending':
     'Your application has been received. You can sign in here to check its status.',
-  'waitlist.body.approved':
-    'You can now use Cloud Agent. Configure your model connection to begin.',
+  'waitlist.body.approved': 'You can now use {app_name}. Configure your model connection to begin.',
   'waitlist.body.rejected': 'You can update your use case and submit a new application.',
   'waitlist.body.revoked':
     'New Agent work is blocked. You can submit a new application for review.',
-  'waitlist.purpose': 'How will you use Cloud Agent?',
+  'waitlist.purpose': 'How will you use {app_name}?',
   'waitlist.purposeHint': 'Optional · up to 2,000 characters. Do not include secrets.',
   'waitlist.apply': 'Submit application',
   'waitlist.reapply': 'Submit a new application',
   'waitlist.refresh': 'Refresh status',
-  'waitlist.openAgent': 'Open Cloud Agent',
+  'waitlist.openAgent': 'Open {app_name}',
   'waitlist.loadFailed': 'Could not load your application. Try refreshing its status.',
 } as const;

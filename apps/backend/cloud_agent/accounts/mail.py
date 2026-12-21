@@ -19,6 +19,9 @@ Harvard SEAS). What changed:
   from ``AGENT_SMTP_*``); nothing reads Gateway configuration. Delivery runs
   on a worker thread, after the response.
 - Neither a recipient address, a link nor a code is ever logged.
+- The product is named by the deployment's application name
+  (``Admin → Settings → Appearance``), read when each message is rendered, as
+  the web app names it; ``Cloud Agent`` only when none is set.
 
 The notices follow HybridInference's: approval and rejection of an
 application, a new application for administrators, and the security notices
@@ -37,7 +40,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.settings import setting_env
+from cloud_agent.settings import application_name, setting_env
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -56,7 +59,6 @@ ENV_SMTP_SECURITY = "AGENT_SMTP_SECURITY"
 #: included, leaves mail unconfigured rather than falling back to plain SMTP.
 SMTP_SECURITY_MODES = frozenset({"starttls", "tls", "none"})
 
-SITE_NAME = "Cloud Agent"
 _SMTP_TIMEOUT_S = 10.0
 
 MailKind = Literal[
@@ -117,17 +119,17 @@ class AccountMailer(Protocol):
         ...
 
 
-def _verification_lines(link: str, code: str) -> list[str]:
+def _verification_lines(site: str, link: str, code: str) -> list[str]:
     if not code:
         return [
-            f"Welcome to {SITE_NAME}!",
+            f"Welcome to {site}!",
             "Please verify your email address by visiting:",
             link,
             "This link will expire in 24 hours.",
             "If you didn't create an account, you can safely ignore this email.",
         ]
     return [
-        f"Welcome to {SITE_NAME}!",
+        f"Welcome to {site}!",
         "Your verification code is:",
         code,
         "Enter it in the browser you signed up with, or verify your email address by visiting:",
@@ -139,11 +141,11 @@ def _verification_lines(link: str, code: str) -> list[str]:
 
 def _lines(mail: AccountMail) -> tuple[str, list[str]]:
     """The subject and the paragraphs of one message."""
-    link, details = mail.link, mail.details
+    link, details, site = mail.link, mail.details, application_name()
     if mail.kind == "verify_email":
-        return f"Verify your {SITE_NAME} account", _verification_lines(link, mail.code)
+        return f"Verify your {site} account", _verification_lines(site, link, mail.code)
     if mail.kind == "reset_password":
-        return f"Reset your {SITE_NAME} password", [
+        return f"Reset your {site} password", [
             "Someone asked to reset the password for this email address.",
             "To choose a new password, visit:",
             link,
@@ -151,8 +153,8 @@ def _lines(mail: AccountMail) -> tuple[str, list[str]]:
             "If you didn't ask for this, you can safely ignore this email.",
         ]
     if mail.kind == "account_exists":
-        return f"Your {SITE_NAME} account", [
-            f"Someone tried to sign up for {SITE_NAME} with this email address, "
+        return f"Your {site} account", [
+            f"Someone tried to sign up for {site} with this email address, "
             "which already has an account.",
             "If that was you, you can choose a new password here:",
             link,
@@ -160,34 +162,36 @@ def _lines(mail: AccountMail) -> tuple[str, list[str]]:
             "If it wasn't you, you can safely ignore this email.",
         ]
     if mail.kind == "bind_email":
-        return f"Confirm your new {SITE_NAME} email address", [
-            f"Someone asked to use this address to sign in to a {SITE_NAME} account.",
+        return f"Confirm your new {site} email address", [
+            f"Someone asked to use this address to sign in to a {site} account.",
             "To confirm it, visit:",
             link,
             "This link will expire in 24 hours. Until it is followed, the account keeps "
             "its current address.",
             "If you didn't ask for this, you can safely ignore this email.",
         ]
-    return _notice_lines(mail.kind, link, details)
+    return _notice_lines(site, mail.kind, link, details)
 
 
-def _notice_lines(kind: str, link: str, details: Mapping[str, str]) -> tuple[str, list[str]]:
+def _notice_lines(
+    site: str, kind: str, link: str, details: Mapping[str, str]
+) -> tuple[str, list[str]]:
     if kind == "approved":
-        return f"Your {SITE_NAME} account has been approved", [
-            f"Your {SITE_NAME} application has been approved by an administrator.",
+        return f"Your {site} account has been approved", [
+            f"Your {site} application has been approved by an administrator.",
             "You can now sign in and start using Agent:",
             link,
-            f"If you did not register for {SITE_NAME}, please ignore this email.",
+            f"If you did not register for {site}, please ignore this email.",
         ]
     if kind == "rejected":
-        lines = [f"Unfortunately, your {SITE_NAME} application was not approved at this time."]
+        lines = [f"Unfortunately, your {site} application was not approved at this time."]
         if details.get("reason"):
             lines.append(f"Reason: {details['reason']}")
         lines.append("If you believe this was a mistake, please contact the administrator.")
-        return f"Your {SITE_NAME} application update", lines
+        return f"Your {site} application update", lines
     if kind == "new_application":
         lines = [
-            f"A new {SITE_NAME} account is waiting for approval.",
+            f"A new {site} account is waiting for approval.",
             f"Account: {details.get('account', '')}",
         ]
         if details.get("user_name"):
@@ -195,23 +199,23 @@ def _notice_lines(kind: str, link: str, details: Mapping[str, str]) -> tuple[str
         if details.get("purpose"):
             lines.append(f"Use case: {details['purpose']}")
         lines += ["Review it here:", link]
-        return f"New {SITE_NAME} application", lines
+        return f"New {site} application", lines
     if kind == "password_changed":
         verb = "set" if details.get("first_password") == "true" else "changed"
-        return f"Your {SITE_NAME} password was {verb}", [
-            f"The password of your {SITE_NAME} account was just {verb}. Other devices have "
+        return f"Your {site} password was {verb}", [
+            f"The password of your {site} account was just {verb}. Other devices have "
             "been signed out.",
             "If this wasn't you, reset your password at once and contact the administrator.",
         ]
     if kind == "email_changed":
-        return f"Your {SITE_NAME} email address was changed", [
-            f"Your {SITE_NAME} account now signs in with {details.get('new_email', '')} instead "
+        return f"Your {site} email address was changed", [
+            f"Your {site} account now signs in with {details.get('new_email', '')} instead "
             "of this address, which no longer receives its password resets.",
             "If this wasn't you, contact the administrator at once.",
         ]
     if kind == "account_reclaimed":
-        return f"Your {SITE_NAME} account is yours again", [
-            f"Your new password is set. This address joined {SITE_NAME} while email "
+        return f"Your {site} account is yours again", [
+            f"Your new password is set. This address joined {site} while email "
             "verification was off, so anyone could have signed it up; what was entered at "
             "sign-up (the name, the Terms acceptance, the language and the application text) "
             "has been cleared, any phone number or linked sign-in service removed, any agent "
@@ -219,8 +223,8 @@ def _notice_lines(kind: str, link: str, details: Mapping[str, str]) -> tuple[str
             "If you were waiting for Agent access, apply again from the waiting list. Agent "
             "work already in the account stays; if it is not yours, contact the administrator.",
         ]
-    return f"Your {SITE_NAME} account has been deleted", [
-        f"Your {SITE_NAME} account was deleted at your request, and it can no longer sign in.",
+    return f"Your {site} account has been deleted", [
+        f"Your {site} account was deleted at your request, and it can no longer sign in.",
         "If this wasn't you, contact the administrator at once.",
     ]
 

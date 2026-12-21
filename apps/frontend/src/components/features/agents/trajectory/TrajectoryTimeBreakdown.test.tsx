@@ -158,6 +158,15 @@ describe('TrajectoryTimeBreakdown', () => {
     expect(within(row).getAllByText('—')).toHaveLength(2);
   });
 
+  it('says on hover what each total counts, naming the Context numbers that differ', () => {
+    render(<TrajectoryTimeBreakdown jobs={[job()]} />);
+    const tip = (label: string) => screen.getByText(label).parentElement!.getAttribute('title');
+    expect(tip('Recorded execution')).toMatch(/^From each run’s start to its end/);
+    expect(tip('Recorded execution')).toMatch(/Context’s active time is shorter/);
+    expect(tip('Using tools')).toMatch(/Context’s Tool runs times the same calls/);
+    expect(tip('Other work')).toMatch(/^Recorded execution minus the time using tools/);
+  });
+
   it('marks timing derived from messages as approximate', () => {
     const approximate = job();
     approximate.resources!.tool_calls![0].timing_source = 'message';

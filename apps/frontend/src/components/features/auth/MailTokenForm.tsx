@@ -2,6 +2,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useT } from '@/components/providers/LocaleProvider';
+import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { resetPassword, verifyAccountEmail } from '@/lib/api/accounts';
 import { announceSession } from '@/lib/auth/sessionSync';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
@@ -80,6 +81,7 @@ function MissingToken({ purpose }: { purpose: 'reset' | 'verify' }) {
 
 export function MailTokenForm({ purpose }: { purpose: 'reset' | 'verify' }) {
   const t = useT();
+  const { branding } = useSiteConfig();
   const token = useMailToken();
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -130,7 +132,9 @@ export function MailTokenForm({ purpose }: { purpose: 'reset' | 'verify' }) {
       {done ? (
         <>
           <AccountNotice>
-            {purpose === 'reset' ? t('account.resetDone') : t('account.verifyDone')}
+            {purpose === 'reset'
+              ? t('account.resetDone')
+              : t('account.verifyDone', { app_name: branding.appName })}
           </AccountNotice>
           {reclaimed && <AccountNotice>{t('account.resetReclaimed')}</AccountNotice>}
         </>

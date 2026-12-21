@@ -6,6 +6,7 @@ import type { RefObject } from 'react';
 import { ActivityIcon } from '../conversation/ActivityWindow';
 import { SubagentPaneToggle } from '../conversation/SubagentPane';
 import { ThreadActions } from '../conversation/ThreadActions';
+import { SharedWorkspaceBadge } from '../fork/ForkParent';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import {
   TranscriptPresentationControl,
@@ -14,6 +15,7 @@ import {
 } from '../conversation/transcriptPresentation';
 import { isActiveJobState } from '../conversationJob';
 import type { AgentJob } from '../types';
+import type { TranslationKey } from '@/lib/i18n/translate';
 import type { SubagentPaneState } from './JobSubagentPane';
 import type { JobDetailPanels } from './useJobDetailPanels';
 import { shortcutAriaLabel, shortcutLabel } from '@/lib/keyboardShortcuts';
@@ -53,7 +55,7 @@ export function JobDetailHeader({
   panels,
   job,
   title,
-  canForkCurrent,
+  forkBlocked,
   forking,
   onFork,
   onRename,
@@ -70,7 +72,8 @@ export function JobDetailHeader({
   panels: JobDetailPanels;
   job: AgentJob;
   title: string;
-  canForkCurrent: boolean;
+  /** Why Fork cannot fork the shown turn, or null when it can. */
+  forkBlocked: TranslationKey | null;
   forking: boolean;
   onFork: () => void;
   onRename: (title: string) => void;
@@ -123,11 +126,12 @@ export function JobDetailHeader({
               </span>
             )}
             <ForkedFrom source={job.forkedFrom} />
+            <SharedWorkspaceBadge shared={Boolean(job.workspaceShared)} />
           </div>
           <ThreadActions
             key={job.threadId}
             job={{ ...job, title }}
-            canFork={canForkCurrent}
+            forkBlocked={forkBlocked}
             forking={forking}
             onFork={onFork}
             onRename={onRename}

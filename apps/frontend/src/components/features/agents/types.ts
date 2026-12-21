@@ -1,5 +1,10 @@
 import type { SelectedSkillApi } from '@/lib/api/skills';
-import type { GoalPauseReason, GoalReportOutcome, GoalReportParse } from '@/lib/api/agents';
+import type {
+  GoalPauseReason,
+  GoalReportOutcome,
+  GoalReportParse,
+  NativeForkBlockerApi,
+} from '@/lib/api/agents';
 import type { LiveNote, LiveTool } from './trajectory/agentLiveStatus';
 // UI types for the cloud agent sandbox (roadmap: issue #1041).
 //
@@ -184,6 +189,12 @@ export interface AgentThreadMessage {
   midTurn?: boolean;
 }
 
+/** A file the owner attached to a turn's message: its path under the sandbox's `/uploads`. */
+export interface AttachedFile {
+  path: string;
+  sizeBytes: number;
+}
+
 /** One completed turn reconstructed in the same order the agent produced it. */
 export interface AgentHistoryTurn {
   jobId: string;
@@ -192,10 +203,14 @@ export interface AgentHistoryTurn {
   state: AgentJobState;
   /** Only a completed native assistant boundary is a valid fork anchor. */
   forkable: boolean;
+  /** Why the server cannot fork the turn now, when it cannot. */
+  forkUnavailable?: NativeForkBlockerApi;
   messages: AgentThreadMessage[];
   events: AgentEvent[];
   /** How this turn came to exist and what it reported; absent for a person's turn. */
   goalTurn?: GoalTurn;
+  /** The files attached to the turn's prompt; absent for none. */
+  attachments?: AttachedFile[];
   /** When the turn ran, which places the images its tools saved under it. */
   startedAt?: string | null;
   finishedAt?: string | null;
@@ -398,6 +413,8 @@ export interface AgentJob {
   failureCause?: 'repository_too_large' | 'site_misconfigured' | 'subscription_sign_in_required';
   /** How many files the owner attached to this turn's message; absent for none. */
   attachmentCount?: number;
+  /** The files themselves, for the chips under the prompt; absent for none. */
+  attachments?: AttachedFile[];
   /**
    * A transcript page's bounded copy of the turn: its prompt may be cut short,
    * and its files and goal are left out.
@@ -460,6 +477,10 @@ export interface AgentJob {
   workspaceShared?: boolean;
   nativeState?: 'new' | 'ready' | 'fork_preparing' | 'lost';
   nativeForkAvailable?: boolean;
+  /** Why this turn cannot be forked now, when the server says it cannot. */
+  nativeForkUnavailable?: NativeForkBlockerApi;
+  /** On a fork, the turn of the task it was made from that it continues. */
+  forkSourceJobId?: string;
   /** The newest pull request this conversation's agent opened. */
   workspacePrUrl?: string;
   workspaceEpoch?: number;

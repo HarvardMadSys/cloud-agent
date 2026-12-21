@@ -8,14 +8,22 @@ import { useJobRunActions } from './useJobRunActions';
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation }));
 vi.mock('@/components/providers', () => ({ useT: () => (key: string) => key }));
-vi.mock('react-hot-toast', () => ({ default: { success: vi.fn() } }));
+const toasts = vi.hoisted(() => ({
+  loading: vi.fn(() => 'progress'),
+  success: vi.fn(),
+  error: vi.fn(),
+  dismiss: vi.fn(),
+}));
+vi.mock('react-hot-toast', () => ({ default: toasts }));
 vi.mock('@/lib/api/agents', () => ({
   forkAgentJob: vi.fn(),
   cancelAgentJob: vi.fn(),
   restoreAgentJob: vi.fn(),
 }));
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -36,17 +44,23 @@ describe('fork completion and page lifetime', () => {
     const { result, unmount } = renderHook(() =>
       useJobRunActions({ job, userId: 'owner', onError: vi.fn() }),
     );
-    let pending!: Promise<void>;
-    act(() => void result.current.forkFrom(job.id));
-    act(() => {
-      pending = result.current.forkConfirmation.confirm();
-    });
+    act(() => result.current.forkFrom(job.id));
+    expect(forkAgentJob).not.toHaveBeenCalled();
+    act(() => result.current.forkDialog?.confirm());
     expect(forkAgentJob).toHaveBeenCalledWith(job.id);
     if (leave) unmount();
     await act(async () => {
-      finish({ id: 'fork-result' } as Awaited<ReturnType<typeof forkAgentJob>>);
-      await pending;
+      finish({ id: 'fork-result', thread_id: 'fork-chat' } as Awaited<
+        ReturnType<typeof forkAgentJob>
+      >);
     });
+    // The fork is ready either way, and the toast links to it.
+    await vi.waitFor(() =>
+      expect(toasts.success).toHaveBeenCalledWith(expect.any(Function), {
+        id: 'progress',
+        duration: 8000,
+      }),
+    );
     if (leave) expect(navigation.push).not.toHaveBeenCalled();
     else expect(navigation.push).toHaveBeenCalledWith('/fork-result');
   });
@@ -69,11 +83,8 @@ describe('fork completion and page lifetime', () => {
         (props) => useJobRunActions({ ...props, onError }),
         { initialProps: { job, userId: 'owner' } },
       );
-      let pending!: Promise<void>;
-      act(() => void result.current.forkFrom(job.id));
-      act(() => {
-        pending = result.current.forkConfirmation.confirm();
-      });
+      act(() => result.current.forkFrom(job.id));
+      act(() => result.current.forkDialog?.confirm());
       if (action === 'leave') unmount();
       else if (action === 'switch chat') {
         rerender({ job: { ...job, id: 'other-turn', threadId: 'other-chat' }, userId: 'owner' });
@@ -81,8 +92,11 @@ describe('fork completion and page lifetime', () => {
       onError.mockClear();
       await act(async () => {
         fail(new Error('Late Fork failure'));
-        await pending;
       });
+      // The page that asked is gone, so the failure replaces the progress toast.
+      await vi.waitFor(() =>
+        expect(toasts.error).toHaveBeenCalledWith('Late Fork failure', { id: 'progress' }),
+      );
       expect(onError).not.toHaveBeenCalled();
       expect(navigation.push).not.toHaveBeenCalled();
     },

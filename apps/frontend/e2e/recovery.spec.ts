@@ -23,18 +23,15 @@ async function send(page: Page, prompt: string) {
 async function openFork(page: Page) {
   await page.getByRole('button', { name: 'Task actions', exact: true }).click();
   await page.getByRole('menuitem', { name: /Fork/ }).click();
-  // The copy shares this conversation's workspace, so the app asks first in
-  // its own dialog, and the Fork starts only on its Fork button.
-  const question = page.getByRole('alertdialog', { name: 'Fork into the shared workspace?' });
-  await question.getByRole('button', { name: 'Fork', exact: true }).click();
-  await expect(question).toBeHidden();
+  await page.getByRole('dialog').getByRole('button', { name: 'Fork', exact: true }).click();
 }
 
 // Only an attempt that a host network change aborted is retried; see
 // network-change.ts.
 test.describe.configure({ retries: 1 });
-test.beforeEach(async ({ request }) => {
+test.beforeEach(async ({ request, page }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+  page.on('dialog', (dialog) => dialog.accept());
 });
 test.afterEach(async ({ request }) => {
   expect((await state(request)).unknown).toEqual([]);

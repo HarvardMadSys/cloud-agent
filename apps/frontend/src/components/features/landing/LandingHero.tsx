@@ -190,6 +190,7 @@ export function LandingHero({
   actionHint?: ReactNode;
 }) {
   const t = useT();
+  const { branding } = useSiteConfig();
   const calm = usePrefersReducedMotion();
   const { view, player, pause } = useDemoPlayer(calm);
   const { scene, rig, entering, startPose } = useStage(calm);
@@ -264,7 +265,7 @@ export function LandingHero({
         <div
           ref={scene}
           role="group"
-          aria-label={t('landing.demoLabel')}
+          aria-label={t('landing.demoLabel', { app_name: branding.appName })}
           className={`${styles.scene} ${styles.heroScene}`}
           data-entering={entering}
           data-instant={view.instant}

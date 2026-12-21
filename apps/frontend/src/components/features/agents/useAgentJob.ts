@@ -10,6 +10,7 @@ import { useThreadHistory, type ThreadHistoryControl } from './conversation/useT
 import { useAgentReads } from './AgentReadProvider';
 import { announceAgentSessionsChanged, onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { reconnectDelay, StreamRefusedError } from '@/lib/api/reconnect';
+import { onRetryReads, readAnswered, readFailed } from '@/lib/api/serverReach';
 import { isMissing, jobReadError } from './readFailures';
 import type { AgentJob } from './types';
 import { isActiveJobState, isActiveConversationState } from './conversationJob';
@@ -118,6 +119,18 @@ export function useAgentJob(
     setTick((value) => value + 1);
   }, [jobId, reads]);
 
+  // A read the server did not answer leaves the page as it was, without an
+  // error, and still loading: the shell says it is reconnecting, and this
+  // reads again when `serverReach.ts` asks.
+  const unanswered = useRef(false);
+  useEffect(
+    () =>
+      onRetryReads(() => {
+        if (unanswered.current) reload();
+      }),
+    [reload],
+  );
+
   useEffect(
     () =>
       onAgentSessionsChanged((change) => {
@@ -162,6 +175,7 @@ export function useAgentJob(
     };
     // Handed to a newer turn: loading stays on until that turn's read answers.
     let movedOn = false;
+    unanswered.current = false;
     historyRead.current = read;
     setLoading(true);
     const progressive =
@@ -254,15 +268,19 @@ export function useAgentJob(
         setThread(foundThread);
         ownEvents.forEach((event) => seen.current.set(event.id, event));
         setError(null);
+        readAnswered();
       })
       .catch((cause: unknown) => {
         if (cancelled || requestGeneration !== generation.current) return;
+        unanswered.current = readFailed(cause);
+        if (unanswered.current) return;
         if (isMissing(cause)) setApi(null);
         setError(jobReadError(cause));
       })
       .finally(() => {
         if (historyRead.current === read) historyRead.current = null;
-        if (!cancelled && !movedOn && requestGeneration === generation.current) setLoading(false);
+        if (cancelled || movedOn || unanswered.current) return;
+        if (requestGeneration === generation.current) setLoading(false);
       });
 
     return () => {

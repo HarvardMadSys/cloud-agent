@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { useT } from '@/components/providers';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
+import { useReconnecting } from '@/lib/api/serverReach';
 
 import { onAgentRecordsChanged } from './agentPush';
 
@@ -80,12 +81,17 @@ function useNewerDeployment(): boolean {
  * the page: the reader reloads when ready, or closes it for this page. A
  * composer's text is saved as it is typed, so a reload keeps it; files
  * attached and not yet sent are not kept.
+ *
+ * It waits while the shell says it is reconnecting (`ReconnectingNotice.tsx`):
+ * a deployment restarts the control plane, and the offer to reload comes once
+ * the server answers again, not on top of that notice.
  */
 export function NewVersionNotice() {
   const t = useT();
   const newer = useNewerDeployment();
+  const reconnecting = useReconnecting();
   const [closed, setClosed] = useState(false);
-  if (!newer || closed) return null;
+  if (!newer || closed || reconnecting) return null;
   return (
     <div
       role="status"

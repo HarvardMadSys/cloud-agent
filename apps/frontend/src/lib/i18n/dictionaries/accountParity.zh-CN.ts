@@ -40,7 +40,7 @@ export const accountParityZhCN: Record<keyof typeof accountParityEn, string> = {
   'phone.resendIn': '{seconds} 秒后可重新发送',
   'phone.sentHint': '如果该号码可以使用验证码，它已在发送中。',
 
-  'signup.description': '创建账号，并告诉我们你打算如何使用 Cloud Agent。使用权限由管理员审核。',
+  'signup.description': '创建账号，并告诉我们你打算如何使用 {app_name}。使用权限由管理员审核。',
   'signup.credentials': '登录资料',
   'signup.application': '权限申请',
   'signup.name': '名称',

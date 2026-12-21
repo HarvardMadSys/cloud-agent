@@ -8,6 +8,8 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { parseRuntimeSiteConfig } from '@/config/site';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { QUIET_MS, readAnswered, readFailed } from '@/lib/api/serverReach';
+import { APIError } from '@/lib/utils/errors';
 
 import { PUSH_BATCH_MS, receiveHint, receiveSync, resetAgentPush } from './agentPush';
 import { DEPLOYMENT_CHECK_GAP_MS, NewVersionNotice } from './NewVersionNotice';
@@ -152,6 +154,21 @@ describe('NewVersionNotice', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('waits while the shell says it is reconnecting, and offers the reload once the server answers', async () => {
+    mount();
+    served.mockReturnValue(NEWER);
+    act(() => {
+      readFailed(new APIError('SERVICE_UNAVAILABLE', 'HTTP 502: Bad Gateway', 502));
+    });
+    // The web server already runs the new deployment while the API restarts.
+    await focusAfter(Math.max(DEPLOYMENT_CHECK_GAP_MS, QUIET_MS));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    act(() => readAnswered());
+    expect(screen.getByRole('status')).toHaveTextContent('A new version is available.');
   });
 
   it('closes for this page on Not now, without reloading', async () => {

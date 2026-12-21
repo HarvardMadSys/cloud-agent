@@ -2,6 +2,8 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
+import { readAnswered } from '@/lib/api/serverReach';
+import { APIError } from '@/lib/utils/errors';
 import {
   getAgentJob,
   getAgentJobGitMetadata,
@@ -124,5 +126,58 @@ describe('session mutations across active history caches', () => {
     await waitFor(() => expect(result.current.projects[0]?.task_count).toBe(1));
     act(() => announceAgentSessionsChanged({ threadIds: ['thread-older'], archived: false }));
     await waitFor(() => expect(result.current.projects[0].task_count).toBe(2));
+  });
+});
+
+describe('while the server does not answer', () => {
+  const unanswered = () => new APIError('NETWORK_ERROR', 'Failed to fetch');
+
+  it('keeps a turn loading, with no error, until a read is answered', async () => {
+    vi.mocked(getAgentJob).mockRejectedValueOnce(unanswered()).mockResolvedValue(job('first'));
+    const { result } = renderHook(() => useAgentJob('first'));
+    await waitFor(() => expect(getAgentJob).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(result.current.loading).toBe(true);
+    expect(result.current.error).toBeNull();
+
+    act(() => readAnswered());
+    await waitFor(() => expect(result.current.job?.id).toBe('first'));
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toBeNull();
+  });
+
+  it('keeps the turn on screen, with no error, when its refresh goes unanswered', async () => {
+    vi.mocked(getAgentJob).mockResolvedValueOnce(job('first')).mockRejectedValueOnce(unanswered());
+    const { result } = renderHook(() => useAgentJob('first'));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.reload());
+    await waitFor(() => expect(getAgentJob).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(result.current.job?.id).toBe('first');
+    expect(result.current.error).toBeNull();
+  });
+
+  it('keeps the projects loading, with no error, and reads them once a read is answered', async () => {
+    const projects = [
+      { repo: 'owner/repo', task_count: 1, active_count: 0, last_activity_at: null },
+    ];
+    vi.mocked(listAgentProjects)
+      .mockRejectedValueOnce(new APIError('SERVICE_UNAVAILABLE', 'HTTP 502', 502))
+      .mockResolvedValue(projects);
+    const { result } = renderHook(() => useAgentProjects());
+    await act(async () => {});
+    expect(result.current.loading).toBe(true);
+    expect(result.current.error).toBeNull();
+
+    act(() => readAnswered());
+    await waitFor(() => expect(result.current.projects).toHaveLength(1));
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('says in the reader’s words why the projects failed when the server answered', async () => {
+    vi.mocked(listAgentProjects).mockRejectedValue(new APIError('SERVER_ERROR', 'HTTP 500', 500));
+    const { result } = renderHook(() => useAgentProjects());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.error).toEqual({ key: 'sidebar.projectsFailed' });
   });
 });

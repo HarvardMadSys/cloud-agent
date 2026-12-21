@@ -17,8 +17,9 @@ import { subagentLaunches, subagentStatus, type SubagentLaunch } from './activit
 import { SubagentCall } from './SubagentCall';
 import type { InspectTranscriptEvent, ToolUseEvent } from './ToolCallChip';
 import { RichToolActivity, ToolActivity, type ToolActivityItem } from './ToolRun';
-import { AssistantMessage, MessageActionButton, UserMessage } from './MessageBubbles';
+import { AssistantMessage, UserMessage } from './MessageBubbles';
 import { ForkIcon } from './messageIcons';
+import { ForkActionButton } from '../fork/ForkActionButton';
 import { parseToolActivity, recordedAgentStates, recordedTasks } from './toolActivity';
 import { toolNeedsAttention } from './toolSummary';
 import type { TranscriptPresentation } from './transcriptPresentation';
@@ -31,6 +32,7 @@ import {
   setupRun,
   type LifecycleEvent,
 } from './transcriptStatus';
+import { filesSentWith } from './SentAttachments';
 import { TurnActionRow } from './TurnActionRow';
 import { useSteerStep } from '../job-detail/conversationMetrics';
 import { SteerBadge } from '../trajectory/SteerBadge';
@@ -444,10 +446,12 @@ function EventRowView({
         presentation={presentation}
         extraActions={
           onFork ? (
-            <MessageActionButton label={t('transcript.forkHere')} onClick={onFork} disabled={busy}>
-              <ForkIcon />
-              {t('transcript.forkHere')}
-            </MessageActionButton>
+            <ForkActionButton
+              label={t('transcript.forkHere')}
+              icon={<ForkIcon />}
+              busy={busy}
+              onClick={onFork}
+            />
           ) : undefined
         }
       />
@@ -541,7 +545,11 @@ export function HistoryTurn({
   return (
     <section aria-label={`Run ${turn.displayNo}`} data-turn-key={turn.key} className={className}>
       {turn.promptCard !== null ? (
-        <UserMessage text={turn.promptCard} blockKey={`${jobId}:prompt`} />
+        <UserMessage
+          text={turn.promptCard}
+          blockKey={`${jobId}:prompt`}
+          attachments={turn.attachments}
+        />
       ) : null}
       {/* The prompt opens the turn; a message sent into it reads where it arrived. */}
       {turn.messages
@@ -552,6 +560,7 @@ export function HistoryTurn({
             message={message}
             goalTurn={turn.goalTurn}
             presentation={presentation}
+            attachments={filesSentWith(turn, message)}
             blockKey={messageBlockKey(jobId, message.id)}
             busy={busy}
             onRewind={

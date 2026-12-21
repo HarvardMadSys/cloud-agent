@@ -2,10 +2,12 @@
 
 import type { ReactNode } from 'react';
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
+import { useStaleFade } from '../ReconnectingNotice';
 import { SubagentConversation } from '../conversation/SubagentConversation';
 import { SubagentLinks } from '../conversation/SubagentSwitch';
 import type { TranscriptPresentation } from '../conversation/transcriptPresentation';
 import type { AgentJob } from '../types';
+import { useForkedTrajectory, type ForkLineage } from '../fork/useForkLineage';
 import { ContextView, TrajectoryView } from './LazyPanels';
 import type { OpenSubagent } from './useOpenSubagent';
 import type { JobDetailPanels } from './useJobDetailPanels';
@@ -14,6 +16,9 @@ import type { JobDetailPanels } from './useJobDetailPanels';
  * The view of the selected tab, above the composer: Context, the trajectory,
  * the open subagent's conversation, or else the transcript it is given, where
  * each delegating call can open the subagent it started.
+ *
+ * While the server does not answer, the view shows what the task's last reads
+ * returned, so it is dimmed in place. The composer below it is not.
  */
 export function JobMainPane({
   panels,
@@ -23,6 +28,7 @@ export function JobMainPane({
   presentation,
   subagentView,
   transcript,
+  lineage = null,
 }: {
   panels: JobDetailPanels;
   job: AgentJob;
@@ -31,44 +37,58 @@ export function JobMainPane({
   presentation: { mode: TranscriptPresentation };
   subagentView: OpenSubagent;
   transcript: ReactNode;
+  /** Where a fork came from: the trajectory starts with its inherited steps. */
+  lineage?: ForkLineage | null;
 }) {
   const { tab, subagent, setSubagent, inspector, focusJobId, selectStep, openRun } = panels;
   const { trajectoryQuery, setTrajectoryQuery, stepFilter, setStepFilter } = panels;
   const { openSubagent, openSubagentJobId, subagentEvents, subagentOfCall } = subagentView;
   const { trajectorySubagents, shownTrajectorySteps } = subagentView;
-  return tab === 'context' ? (
-    <ContextView job={job} onOpenPoint={panels.openContextPoint} onOpenTurn={openRun} />
-  ) : tab === 'trajectory' ? (
-    <div className="flex-1">
-      <TrajectoryView
-        events={events}
-        jobs={threadJobs}
-        steps={shownTrajectorySteps}
-        query={trajectoryQuery}
-        onQueryChange={setTrajectoryQuery}
-        filter={stepFilter}
-        onFilterChange={setStepFilter}
-        subagents={trajectorySubagents}
-        subagentFilter={
-          openSubagent && subagent ? JSON.stringify([subagent.jobId, subagent.key]) : ''
-        }
-        onSubagentFilterChange={panels.setSubagentFilter}
-        selectedKey={inspector?.kind === 'step' ? inspector.stepKey : null}
-        onSelectStep={selectStep}
-        onOpenRun={openRun}
-        focusJobId={focusJobId}
+  const narrowed = Boolean(openSubagent && subagent);
+  const trajectory = useForkedTrajectory(shownTrajectorySteps, lineage, narrowed);
+  const stale = useStaleFade();
+  const view =
+    tab === 'context' ? (
+      <ContextView job={job} onOpenPoint={panels.openContextPoint} onOpenTurn={openRun} />
+    ) : tab === 'trajectory' ? (
+      <div className="flex-1">
+        <TrajectoryView
+          events={events}
+          jobs={threadJobs}
+          steps={trajectory.steps}
+          inherited={trajectory.inherited}
+          query={trajectoryQuery}
+          onQueryChange={setTrajectoryQuery}
+          filter={stepFilter}
+          onFilterChange={setStepFilter}
+          subagents={trajectorySubagents}
+          subagentFilter={
+            openSubagent && subagent ? JSON.stringify([subagent.jobId, subagent.key]) : ''
+          }
+          onSubagentFilterChange={panels.setSubagentFilter}
+          selectedKey={inspector?.kind === 'step' ? inspector.stepKey : null}
+          onSelectStep={selectStep}
+          onOpenRun={openRun}
+          focusJobId={focusJobId}
+        />
+      </div>
+    ) : openSubagent ? (
+      <SubagentConversation
+        agent={openSubagent}
+        events={subagentEvents}
+        jobId={openSubagentJobId ?? job.id}
+        presentation={presentation.mode}
+        onBack={() => setSubagent(null)}
+        onInspectEvent={events.length > 0 ? panels.inspectTranscriptEvent : undefined}
       />
+    ) : (
+      <SubagentLinks.Provider value={subagentOfCall}>{transcript}</SubagentLinks.Provider>
+    );
+  // Each view but Context fills the height above the composer, as it did as a
+  // child of the column this sits in.
+  return (
+    <div className={`${tab === 'context' ? '' : 'flex flex-1 flex-col'} min-w-0 ${stale}`}>
+      {view}
     </div>
-  ) : openSubagent ? (
-    <SubagentConversation
-      agent={openSubagent}
-      events={subagentEvents}
-      jobId={openSubagentJobId ?? job.id}
-      presentation={presentation.mode}
-      onBack={() => setSubagent(null)}
-      onInspectEvent={events.length > 0 ? panels.inspectTranscriptEvent : undefined}
-    />
-  ) : (
-    <SubagentLinks.Provider value={subagentOfCall}>{transcript}</SubagentLinks.Provider>
   );
 }

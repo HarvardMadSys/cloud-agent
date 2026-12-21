@@ -96,7 +96,7 @@ export function previousLabel(filters: AdminUsageFilters): string {
 }
 
 /**
- * The change from the previous window, as `+18%` or `−5%`.
+ * The change from the previous window, as `+18%` or `−5%`, or `873×` past tenfold.
  *
  * Null when there is nothing to measure against: an unrecorded value on either
  * side, or a previous value of zero, which no percentage describes.
@@ -105,6 +105,8 @@ export function change(current: number | null, previous: number | null): string 
   if (current === null || previous === null || previous <= 0) return null;
   const percent = Math.round(((current - previous) / previous) * 100);
   if (percent === 0) return '0%';
+  // Past tenfold a percentage stops reading as one ("+87,180%"); say how many times.
+  if (current >= previous * 10) return `${Math.round(current / previous).toLocaleString('en-US')}×`;
   return `${percent > 0 ? '+' : '−'}${Math.abs(percent).toLocaleString('en-US')}%`;
 }
 

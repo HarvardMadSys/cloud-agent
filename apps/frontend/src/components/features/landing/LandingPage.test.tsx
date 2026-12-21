@@ -481,6 +481,25 @@ describe('the signed-out home page', () => {
     expect(message()).toHaveTextContent(EXAMPLES[1].prompt, { normalizeWhitespace: false });
   });
 
+  it('names the configured application in the demo workspace and the header', async () => {
+    // free-agent#61: a distribution's own name, never the upstream default.
+    render(
+      <SiteConfigProvider
+        config={{ branding: { ...NEUTRAL_SITE_CONFIG.branding, appName: 'Free Agent' } }}
+      >
+        <LandingPage />
+      </SiteConfigProvider>,
+    );
+    await advance(0);
+    expect(
+      screen.getByRole('group', {
+        name: 'The Free Agent workspace: a task list, the chat with the agent, and the changes it made',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: /Cloud Agent/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('banner')).toHaveTextContent('Free Agent');
+  });
+
   it('names the organization that runs the deployment above the headline', async () => {
     const config = (orgName: string, orgUrl: string) => ({
       branding: { ...NEUTRAL_SITE_CONFIG.branding, orgName, orgUrl },

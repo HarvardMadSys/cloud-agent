@@ -10,6 +10,7 @@ import {
   screen,
   within,
 } from '@testing-library/react';
+import { useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { McpPermissionsDialog, useMcpPermissionsDialog } from './McpPermissionsDialog';
@@ -65,5 +66,39 @@ describe('McpPermissionsDialog', () => {
     const dialog = screen.getByRole('dialog', { name: 'Tool permissions' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect(result.current.dialog).toBeNull();
+  });
+
+  it('gives focus to the box it is told to when it closes, since the menu that opened it is gone', () => {
+    function Composer() {
+      const box = useRef<HTMLTextAreaElement>(null);
+      const [menu, setMenu] = useState(true);
+      const permissions = useMcpPermissionsDialog({ id: 'job-1', threadId: 'thread-1' }, box);
+      return (
+        <>
+          <textarea ref={box} aria-label="Message" />
+          {menu ? (
+            <button
+              type="button"
+              onClick={() => {
+                setMenu(false);
+                permissions.open?.();
+              }}
+            >
+              Tool permissions…
+            </button>
+          ) : null}
+          {permissions.dialog}
+        </>
+      );
+    }
+    render(<Composer />);
+    const item = screen.getByRole('button', { name: 'Tool permissions…' });
+    item.focus();
+    fireEvent.click(item);
+    const dialog = screen.getByRole('dialog', { name: 'Tool permissions' });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus();
   });
 });

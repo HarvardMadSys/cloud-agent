@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ConversationTurnNavigationEntry } from '../conversation/conversationTurnNavigation';
-import { showsTurnRail } from './TranscriptOverlays';
+import { chatColumnPadding, showsTurnRail } from './TranscriptOverlays';
 
 type RailInputs = Parameters<typeof showsTurnRail>[0];
 
@@ -43,5 +43,23 @@ describe('showsTurnRail', () => {
     expect(showsTurnRail(inputs({}, { width: 719 }))).toBe(false);
     expect(showsTurnRail(inputs({}, { readingHeight: 199 }))).toBe(false);
     expect(showsTurnRail(inputs({}, { finePointer: false }))).toBe(false);
+  });
+});
+
+describe('chatColumnPadding', () => {
+  it('keeps 1rem on each side without the rail', () => {
+    expect(chatColumnPadding(false, 800)).toBe('px-4');
+    expect(chatColumnPadding(false, 1600)).toBe('px-4');
+  });
+
+  it('leaves the rail 2.5rem on the right while the column reaches it', () => {
+    expect(chatColumnPadding(true, 720)).toBe('pl-4 pr-10');
+    // At 1440px beside the sidebar Chat is about 1147px: the column is 56rem.
+    expect(chatColumnPadding(true, 1151)).toBe('pl-4 pr-10');
+  });
+
+  it('keeps 1rem on each side once the column has 8rem free beside it, where the rail is', () => {
+    expect(chatColumnPadding(true, 72 * 16)).toBe('px-4');
+    expect(chatColumnPadding(true, 1587)).toBe('px-4');
   });
 });

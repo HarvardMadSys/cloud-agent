@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
 import { useModalDialog } from '@/components/ui/useModalDialog';
@@ -14,15 +14,18 @@ export function McpPermissionsDialog({
   jobId,
   threadId,
   onClose,
+  returnFocus,
 }: {
   jobId: string;
   threadId: string;
   onClose: () => void;
+  /** Where focus goes on close: the menu item that opened it is gone by then. */
+  returnFocus?: RefObject<HTMLElement>;
 }) {
   const t = useT();
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
-  useModalDialog(panel, { onClose, initialFocus: 'button[data-close]' });
+  useModalDialog(panel, { onClose, initialFocus: 'button[data-close]', returnFocus });
 
   if (typeof document === 'undefined') return null;
   return createPortal(
@@ -73,7 +76,10 @@ export function McpPermissionsDialog({
  * The conversation's permissions dialog and what opens it: ``open`` is absent
  * before the conversation has a thread to bind tools to.
  */
-export function useMcpPermissionsDialog(job: { id: string; threadId?: string | null }): {
+export function useMcpPermissionsDialog(
+  job: { id: string; threadId?: string | null },
+  returnFocus?: RefObject<HTMLElement>,
+): {
   open?: () => void;
   dialog: ReactNode;
 } {
@@ -83,7 +89,12 @@ export function useMcpPermissionsDialog(job: { id: string; threadId?: string | n
   return {
     open: () => setShown(true),
     dialog: shown ? (
-      <McpPermissionsDialog jobId={job.id} threadId={threadId} onClose={() => setShown(false)} />
+      <McpPermissionsDialog
+        jobId={job.id}
+        threadId={threadId}
+        onClose={() => setShown(false)}
+        returnFocus={returnFocus}
+      />
     ) : null,
   };
 }

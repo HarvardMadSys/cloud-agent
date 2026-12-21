@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
@@ -88,22 +88,20 @@ describe('Git panel diff length', () => {
     expect(diffRegion('package-lock.json')).toHaveFocus();
   });
 
-  it('starts again from the first 4,000 lines when another file is chosen', () => {
+  it('draws each stacked file from its own first 4,000 lines, and more of one leaves the other as it was', () => {
     render(<GitPanel job={job([LOCKFILE, YARN_LOCK])} active />);
+    expect(drawnRows('package-lock.json')).toHaveLength(4000);
+    expect(drawnRows('yarn.lock')).toHaveLength(4000);
+    expect(screen.getByText(note(4000, 8001))).toBeInTheDocument();
+    expect(screen.getByText(note(4000, 4002))).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: MORE }));
     expect(drawnRows('package-lock.json')).toHaveLength(8000);
-
-    const picker = screen.getByRole('combobox', { name: 'Changed file' });
-    chooseOption(picker, /^yarn\.lock /);
     expect(drawnRows('yarn.lock')).toHaveLength(4000);
-    expect(screen.getByText(note(4000, 4002))).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: `Show the remaining ${count(2)} lines` }),
-    ).toBeInTheDocument();
 
-    chooseOption(picker, /^package-lock\.json /);
-    expect(drawnRows('package-lock.json')).toHaveLength(4000);
-    expect(screen.getByText(note(4000, 8001))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: `Show the remaining ${count(2)} lines` }));
+    expect(drawnRows('yarn.lock')).toHaveLength(4002);
+    expect(drawnRows('package-lock.json')).toHaveLength(8000);
   });
 
   it('keeps the lines asked for while the diff is unchanged, and starts again for a new one', () => {
@@ -118,6 +116,81 @@ describe('Git panel diff length', () => {
     view.rerender(<GitPanel job={job([diff('package-lock.json', 9000)])} active />);
     expect(drawnRows('package-lock.json')).toHaveLength(4000);
     expect(screen.getByText(note(4000, 9000))).toBeInTheDocument();
+  });
+});
+
+describe('Git panel file stack', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    // jsdom lays nothing out, so it has no scrollIntoView of its own.
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
+  it('lists every file for jumping, and a jump brings the file into view and gives its name focus', async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    render(<GitPanel job={job([LOCKFILE, YARN_LOCK])} active />);
+
+    const list = screen.getByRole('navigation', { name: 'Changed files' });
+    fireEvent.click(within(list).getByRole('button', { name: /^yarn\.lock/ }));
+    const yarn = screen.getByRole('heading', { name: 'yarn.lock' });
+    await waitFor(() => expect(yarn).toHaveFocus());
+    expect(scrolled.at(-1)).toContainElement(yarn);
+    expect(scrolled.at(-1)).toContainElement(diffRegion('yarn.lock'));
+
+    const picker = screen.getByRole('combobox', { name: 'Jump to a file' });
+    chooseOption(picker, /^package-lock\.json /);
+    const lockfile = screen.getByRole('heading', { name: 'package-lock.json' });
+    await waitFor(() => expect(lockfile).toHaveFocus());
+    expect(scrolled.at(-1)).toContainElement(lockfile);
+    // A jump, not a choice: the selector offers every file again.
+    expect(picker).toHaveTextContent('Jump to a file');
+  });
+
+  it('draws a file only once its place comes near the visible part of the panel', () => {
+    const observed = new Map<Element, IntersectionObserverCallback>();
+    const roots: (Element | Document | null | undefined)[] = [];
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(
+          private readonly callback: IntersectionObserverCallback,
+          options?: IntersectionObserverInit,
+        ) {
+          roots.push(options?.root);
+        }
+        observe(target: Element) {
+          observed.set(target, this.callback);
+        }
+        disconnect() {}
+      },
+    );
+    render(
+      <div data-testid="scroller" style={{ overflowY: 'auto' }}>
+        <GitPanel job={job([LOCKFILE, YARN_LOCK])} active />
+      </div>,
+    );
+    expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual([
+      'package-lock.json',
+      'yarn.lock',
+    ]);
+    expect(screen.queryByRole('region', { name: /^Diff for / })).not.toBeInTheDocument();
+    // Measured against the panel's own scroll, not the window's.
+    expect(roots).toEqual([screen.getByTestId('scroller'), screen.getByTestId('scroller')]);
+
+    const [lockfile, yarn] = [...observed.keys()];
+    act(() => {
+      observed.get(yarn)!(
+        [{ isIntersecting: true, target: yarn } as unknown as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+    });
+
+    expect(drawnRows('yarn.lock')).toHaveLength(4000);
+    expect(screen.queryByRole('region', { name: 'Diff for package-lock.json' })).toBeNull();
+    expect(lockfile).toContainElement(screen.getByRole('heading', { name: 'package-lock.json' }));
   });
 });
 
@@ -172,7 +245,8 @@ describe('Git panel diff headers', () => {
     );
 
     expect(await screen.findByText('新增')).toBeInTheDocument();
-    chooseOption(screen.getByRole('combobox', { name: '改动的文件' }), /^new\.md /);
+    expect(screen.getByRole('combobox', { name: '跳转到文件' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: '改动的文件' })).toBeInTheDocument();
     expect(screen.getByText('重命名自 old.md')).toBeInTheDocument();
     expect(screen.getByText('没有改动的行。')).toBeInTheDocument();
   });

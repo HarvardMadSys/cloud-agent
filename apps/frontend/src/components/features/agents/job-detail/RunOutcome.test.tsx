@@ -54,6 +54,30 @@ it('says in Chinese that a run failed without a recorded reason, and what to do'
   expect(screen.getByText('请先查看失败详情，再发送后续消息重试。')).toBeInTheDocument();
 });
 
+it('offers a stopped run’s ways on in Chinese, and says Changes is the whole workspace', async () => {
+  const resume = vi.fn();
+  render(
+    <LocaleProvider>
+      <OutcomeCard
+        job={turn('cancelled')}
+        onOpenDiff={vi.fn()}
+        recovery={{
+          resume: { run: resume, blocked: null, busy: false },
+          retry: { run: vi.fn(), blocked: 'recovery.files', busy: false },
+          fork: { runNumber: 1, onFork: vi.fn() },
+        }}
+      />
+    </LocaleProvider>,
+  );
+  expect(
+    await screen.findByText('「查看更改」显示的是这个任务工作区里的所有更改，而不只是这次运行的。'),
+  ).toBeInTheDocument();
+  screen.getByRole('button', { name: '继续' }).click();
+  expect(resume).toHaveBeenCalledOnce();
+  expect(screen.getByRole('button', { name: '重试' })).toHaveAttribute('aria-disabled', 'true');
+  expect(screen.getByRole('button', { name: '从第 1 次运行 Fork' })).toBeInTheDocument();
+});
+
 it('says in Chinese that an earlier turn’s changes are the workspace as it is now', async () => {
   render(
     <LocaleProvider>

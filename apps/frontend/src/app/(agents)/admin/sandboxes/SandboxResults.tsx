@@ -31,7 +31,9 @@ import {
   type SandboxSort,
   type SandboxSortKey,
 } from './inventory';
-import { AccountName } from '../accountNames';
+import { AccountName, useAccountNames } from '../accountNames';
+import type { ServerName } from '@/lib/api/serverNames';
+import { HostName, useServerNames } from '../serverNames';
 
 const FILTER_SELECT = 'ui-input mt-1 block min-h-9 w-full';
 
@@ -112,18 +114,21 @@ export function SandboxResults({
     setSnapshot,
   });
 
+  const servers = useServerNames();
   const hosts = useMemo(
     () => [...new Set(snapshot?.sandboxes.map(({ sandbox }) => sandbox.host) ?? [])].sort(),
     [snapshot],
   );
+  const { hostName, ownerName } = useSandboxNames(snapshot?.sandboxes, servers);
   const visibleSandboxes = useMemo(
     () =>
       selectSandboxes(
         snapshot?.sandboxes ?? [],
         { search, host: hostFilter, activity: activityFilter },
         sort,
+        { host: hostName, owner: ownerName },
       ),
-    [snapshot, search, hostFilter, activityFilter, sort],
+    [snapshot, search, hostFilter, activityFilter, sort, hostName, ownerName],
   );
   const selectedSandboxes = useMemo(
     () => visibleSandboxes.filter(({ sandbox }) => selectedIds.has(sandbox.id)),
@@ -249,10 +254,7 @@ export function SandboxResults({
             className={FILTER_SELECT}
             options={[
               { value: '', label: 'All hosts' },
-              ...(hostFilter && !hosts.includes(hostFilter)
-                ? [{ value: hostFilter, label: hostFilter }]
-                : []),
-              ...hosts.map((host) => ({ value: host, label: host })),
+              ...hostOptions(hosts, servers, hostFilter),
             ]}
           />
         </label>
@@ -372,6 +374,7 @@ export function SandboxResults({
             selectionDisabled={batchBusy}
             onSelect={selectSandbox}
             onSelectAll={selectAllVisible}
+            servers={servers}
           />
         ))}
     </>
@@ -389,7 +392,9 @@ function SandboxesTable({
   selectionDisabled,
   onSelect,
   onSelectAll,
+  servers,
 }: {
+  servers: Map<string, ServerName>;
   sandboxes: SandboxObservation[];
   sort: SandboxSort;
   onSort: (key: SandboxSortKey) => void;
@@ -480,6 +485,7 @@ function SandboxesTable({
               selected={selectedIds.has(observation.sandbox.id)}
               selectionDisabled={selectionDisabled}
               onSelect={onSelect}
+              server={servers.get(observation.sandbox.host)}
             />
           ))}
         </tbody>
@@ -496,6 +502,7 @@ function SandboxRowView({
   selected,
   selectionDisabled,
   onSelect,
+  server,
 }: {
   observation: SandboxObservation;
   autoRefresh: boolean;
@@ -504,6 +511,8 @@ function SandboxRowView({
   selected: boolean;
   selectionDisabled: boolean;
   onSelect: (id: string, checked: boolean) => void;
+  /** The server Admin → Servers shows for this sandbox's host, if one claims it. */
+  server?: ServerName;
 }) {
   const [expanded, setExpanded] = useState(false);
   const { sandbox } = observation;
@@ -562,13 +571,11 @@ function SandboxRowView({
         </th>
         <td className="max-w-40 px-3 py-3 text-xs text-gray-500 dark:text-gray-400">
           <AccountName id={sandbox.user_id} />
-          <Link
-            href="/admin/hosts"
-            className="mt-1 block truncate text-gray-700 hover:underline dark:text-gray-200"
-            title={sandbox.host}
-          >
-            {sandbox.host}
-          </Link>
+          <HostName
+            host={sandbox.host}
+            server={server}
+            className="mt-1 text-gray-700 dark:text-gray-200"
+          />
         </td>
         <td className="whitespace-nowrap px-3 py-3 text-xs">
           <SandboxStatus sandbox={sandbox} />
@@ -658,3 +665,31 @@ function SandboxRowView({
 }
 
 const SandboxRow = memo(SandboxRowView);
+
+/**
+ * The Host filter's choices: each host by its server's name, sorted by what it
+ * shows, with the host id added where two hosts share a server's name.
+ */
+export function hostOptions(hosts: string[], servers: Map<string, ServerName>, chosen = '') {
+  // A host chosen earlier that the list no longer holds stays choosable.
+  const all = chosen && !hosts.includes(chosen) ? [chosen, ...hosts] : hosts;
+  const named = all.map((host) => ({ value: host, name: servers.get(host)?.name ?? host }));
+  const counts = new Map<string, number>();
+  for (const { name } of named) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return named
+    .map(({ value, name }) => ({
+      value,
+      label: (counts.get(name) ?? 0) > 1 && name !== value ? `${name} (${value})` : name,
+    }))
+    .sort((left, right) => left.label.localeCompare(right.label));
+}
+
+/** The names a sandbox search matches besides ids: its host's server and its owner. */
+function useSandboxNames(
+  sandboxes: SandboxObservation[] | undefined,
+  servers: Map<string, ServerName>,
+) {
+  const ownerName = useAccountNames((sandboxes ?? []).map(({ sandbox }) => sandbox.user_id));
+  const hostName = useCallback((host: string) => servers.get(host)?.name, [servers]);
+  return { hostName, ownerName };
+}

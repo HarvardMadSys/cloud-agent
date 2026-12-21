@@ -56,8 +56,9 @@ export const conversationActivityEn = {
   'turnFooter.toolCalls.one': '{count} tool call',
   'turnFooter.toolCalls.other': '{count} tool calls',
   'turnFooter.processDetails': 'Process details',
-  'turnFooter.loadingAttempt': 'Loading attempt measurements…',
-  'turnFooter.attemptUnavailable': 'Attempt measurements unavailable.',
+  // While, and if, the shown run's process details fail to load; Retry follows.
+  'turnFooter.loadingAttempt': 'Loading this run’s details…',
+  'turnFooter.attemptUnavailable': 'Could not load this run’s details.',
 
   'activityWindow.title': 'To-dos & subagents',
   'activityWindow.maximize': 'Maximize to-dos and subagents',

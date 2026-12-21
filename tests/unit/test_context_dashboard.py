@@ -202,6 +202,24 @@ def test_turns_carry_the_kept_attempt_and_platform_context_into_the_next():
     assert tokens.provider.cache_hit == (900 + 1000 + 2000) / (910 + 1010 + 2010)
 
 
+def test_a_fork_counts_its_copied_turn_in_neither_its_requests_nor_its_totals():
+    profile = _profile(_events(("message", _claude("a", 1000, chars=400))))
+    copied = {**_job("j1", 1, prompt_tokens=83), "copied": True}
+    view = assemble_thread_context(
+        thread_id="th",
+        generated_at=T0,
+        jobs=[copied, _job("j2", 2)],
+        attempts=[{"attempt_id": 1, "job_id": "j2", "profile": profile}],
+    )
+    (point,) = view.requests
+    assert dict(zip(view.category_keys, point.categories, strict=True))["user"] == 25
+    tokens = view.tokens
+    assert tokens is not None
+    # The same 25 in Token stats: the copied prompt's 83 belongs to the source.
+    assert {share.key: share.tokens for share in tokens.recorded}["user"] == 25
+    assert (tokens.turns_read, tokens.turns) == (1, 1)
+
+
 def test_a_conversation_without_profiles_says_so_and_has_no_numbers():
     tokens = session_tokens([_job("j1", 1)], {})
     assert tokens.turns_read == 0

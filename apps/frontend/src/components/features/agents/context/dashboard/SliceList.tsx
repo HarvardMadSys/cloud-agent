@@ -5,6 +5,8 @@
 // commit 32982aa). A row may carry no share at all ("not recorded"): it has no
 // arc, and is never drawn as 0%.
 
+import { TERM_CLASS } from '@/components/ui/Term';
+
 export interface SliceRow {
   key: string;
   bg: string;
@@ -13,6 +15,7 @@ export interface SliceRow {
   count: string;
   /** e.g. "34%"; null when the row has no share. */
   pct: string | null;
+  /** What the row counts, on hover; its label is then underlined with dots. */
   tip?: string;
   dim?: boolean;
 }
@@ -45,7 +48,7 @@ export function SliceList({
               aria-hidden="true"
               className={`h-2 w-2 shrink-0 rounded-full ${row.pct === null ? 'border border-dashed border-muted bg-transparent' : row.bg}`}
             />
-            <span className="truncate">{row.label}</span>
+            <span className={row.tip ? `truncate ${TERM_CLASS}` : 'truncate'}>{row.label}</span>
           </span>
           <span className="shrink-0 tabular-nums text-foreground">
             {row.count}

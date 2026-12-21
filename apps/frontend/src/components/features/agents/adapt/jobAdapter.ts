@@ -22,6 +22,7 @@ import {
   workspaceGitProjection,
   type WorkspaceGitOptions,
 } from '../workspace/workspaceGitMetadata';
+import { attachedFiles } from './attachedFiles';
 import { parsePatch } from './diff';
 import { firstText } from './events';
 import {
@@ -246,10 +247,12 @@ function sameValue(left: unknown, right: unknown): boolean {
  * carried, and whether this record is a transcript page's bounded copy, whose
  * prompt may be cut short and whose files are left out.
  */
-function messageFields(job: AgentJobApi): Pick<AgentJob, 'attachmentCount' | 'threadPreview'> {
-  const count = job.attachments?.length ?? 0;
+function messageFields(
+  job: AgentJobApi,
+): Pick<AgentJob, 'attachmentCount' | 'attachments' | 'threadPreview'> {
+  const attachments = attachedFiles(job);
   return {
-    ...(count > 0 ? { attachmentCount: count } : {}),
+    ...(attachments ? { attachmentCount: attachments.length, attachments } : {}),
     ...(job.thread_preview ? { threadPreview: true } : {}),
   };
 }
@@ -345,6 +348,7 @@ function adaptJob(
     ...(job.workspace_shared ? { workspaceShared: true } : {}),
     ...(job.native_state ? { nativeState: job.native_state } : {}),
     ...(job.native_fork_available ? { nativeForkAvailable: true } : {}),
+    ...forkFields(job),
     ...(workspacePrUrl ? { workspacePrUrl } : {}),
     ...(typeof job.workspace_epoch === 'number' ? { workspaceEpoch: job.workspace_epoch } : {}),
     ...(typeof job.duration_ms === 'number' ? { durationMs: job.duration_ms } : {}),
@@ -376,6 +380,14 @@ function adaptJob(
 function forkedFrom(thread: AgentThreadApi | null | undefined): Pick<AgentJob, 'forkedFrom'> {
   const source = thread?.forked_from;
   return source ? { forkedFrom: { jobId: source.job_id, title: source.title } } : {};
+}
+
+/** Where a fork came from, and why the turn cannot be forked, when the server says so. */
+function forkFields(job: AgentJobApi): Pick<AgentJob, 'forkSourceJobId' | 'nativeForkUnavailable'> {
+  return {
+    ...(job.fork_anchor_job_id ? { forkSourceJobId: job.fork_anchor_job_id } : {}),
+    ...(job.native_fork_unavailable ? { nativeForkUnavailable: job.native_fork_unavailable } : {}),
+  };
 }
 
 /** The attempts a job's event log shows, and where its current and telemetry attempts fall. */

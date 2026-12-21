@@ -7,8 +7,10 @@
 //
 // - the elapsed time is every attempt's time from its start to its end, summed
 //   and written by `attemptTotal`, as the trajectory's time breakdown writes
-//   "Recorded execution". The trajectory's breakdown reads the same attempts
-//   from here instead of loading them again;
+//   "Recorded execution". A running attempt counts up each second from the
+//   start its turn's row records (`liveAttempts`). The trajectory's breakdown
+//   reads the same attempts from here instead of loading and counting them
+//   again, so the two show the same second;
 // - the tool calls are the steps of the trajectory's own projection
 //   (`executionSteps`) that start from a tool call's record. The Tools lane
 //   also holds Codex's diff records and results whose call was not stored, so
@@ -42,6 +44,7 @@ import {
 import type { AgentJobApi } from '@/lib/api/agents';
 import { isActiveConversationState, isActiveJobState } from '../conversationJob';
 import { attemptTotal, useAttemptTimings, type AttemptTiming } from '../trajectory/attemptTimings';
+import { useLiveAttempts } from '../trajectory/liveAttempts';
 import type { TrajectoryStep } from '../trajectory/trajectorySteps';
 import { executionSteps } from '../trajectory/trajectoryStepText';
 import type { AgentJob } from '../types';
@@ -70,9 +73,12 @@ export interface ConversationMetrics {
 interface ConversationAttempts {
   /** The turn rows the attempts were read for. */
   jobs: AgentJobApi[];
+  /** Each attempt, a running one with its time so far. */
   attempts: AttemptTiming[];
   /** The trajectory holds steps of turns whose rows are not loaded, so every sum is a floor. */
   partial: boolean;
+  /** Some attempt is running, and the elapsed time counts up each second. */
+  live: boolean;
 }
 
 /** The messages sent into running turns that a count of the steps read. */
@@ -206,14 +212,20 @@ export function ConversationMetricsProvider({
   children: ReactNode;
 }) {
   const live = isActiveJobState(job.state) || isActiveConversationState(job.conversationState);
-  const attempts = useAttemptTimings(jobs);
+  const recorded = useAttemptTimings(jobs);
+  // Read again each second while an attempt runs. Only the components that
+  // read these contexts draw again: `children` is the same element.
+  const { attempts, live: counting } = useLiveAttempts(jobs, recorded);
   const tally = useStepCount(getSteps, live, builtSteps);
   const partial = useMemo(() => holdsUnloadedTurn(tally, jobs), [tally, jobs]);
   const total = attemptTotal(attempts, 'durationMs', partial);
   const elapsed = total === '—' ? null : total;
   const toolCalls = tally?.tools ?? null;
   const value = useMemo(() => ({ elapsed, toolCalls }), [elapsed, toolCalls]);
-  const timing = useMemo(() => ({ jobs, attempts, partial }), [jobs, attempts, partial]);
+  const timing = useMemo(
+    () => ({ jobs, attempts, partial, live: counting }),
+    [jobs, attempts, partial, counting],
+  );
   return (
     <Attempts.Provider value={timing}>
       <Metrics.Provider value={value}>
