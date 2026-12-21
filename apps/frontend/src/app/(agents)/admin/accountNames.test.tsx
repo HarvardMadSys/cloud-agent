@@ -53,12 +53,20 @@ describe('AccountName (#1719)', () => {
     expect(screen.getByText('01GONE')).toBeInTheDocument();
   });
 
-  it('keeps the id when the lookup fails', async () => {
-    vi.mocked(lookupAccounts).mockRejectedValue(new Error('offline'));
-    render(<AccountName id="01BOB" />);
-    await waitFor(() => expect(lookupAccounts).toHaveBeenCalled());
+  it('keeps the id when the lookup fails, and asks again on the next page', async () => {
+    vi.mocked(lookupAccounts).mockClear();
+    vi.mocked(lookupAccounts).mockRejectedValueOnce(new Error('offline'));
+    const first = render(<AccountName id="01BOB" />);
+    await waitFor(() => expect(lookupAccounts).toHaveBeenCalledTimes(1));
     expect(screen.getByText('01BOB')).toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    first.unmount();
+    vi.mocked(lookupAccounts).mockResolvedValueOnce({
+      accounts: [account('01BOB', { email: 'bob@example.edu' })],
+    });
+    render(<AccountName id="01BOB" />);
+    expect(await screen.findByRole('link', { name: 'bob@example.edu' })).toBeInTheDocument();
+    expect(vi.mocked(lookupAccounts).mock.lastCall?.[0]).toEqual(['01BOB']);
   });
 
   it('reads an admin actor as its account', () => {

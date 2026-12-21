@@ -13,7 +13,7 @@ import { accountLabel } from './users/naming';
 /** The most ids one lookup asks for; the server accepts as many. */
 const BATCH = 200;
 
-/** `null`: asked for, and no account has the id (or the lookup failed). */
+/** `null`: asked for, and no account has the id. A failed lookup records nothing. */
 const known = new Map<string, AccountEntry | null>();
 const queued = new Set<string>();
 const listeners = new Set<() => void>();
@@ -41,8 +41,9 @@ async function flush() {
       const found = new Map(accounts.map((account) => [account.id, account]));
       for (const id of chunk) known.set(id, found.get(id) ?? null);
     } catch {
-      // Names are a convenience: the ids stay on the page as they were.
-      for (const id of chunk) known.set(id, null);
+      // Names are a convenience: the ids stay on the page as they were, and
+      // the next page that shows them asks again, so one failed read during
+      // a deploy does not leave them unnamed for the rest of the visit.
     }
   }
   changed();

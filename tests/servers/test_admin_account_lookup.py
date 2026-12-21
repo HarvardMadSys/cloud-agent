@@ -37,11 +37,12 @@ def _record(account_id: str, **fields: object) -> AccountRecord:
 class _Accounts:
     def __init__(self, *records: AccountRecord) -> None:
         self.records = {record.id: record for record in records}
-        self.asked: list[str] = []
+        self.asked: list[list[str]] = []
 
-    async def get_account(self, account_id: str) -> AccountRecord | None:
-        self.asked.append(account_id)
-        return self.records.get(account_id)
+    async def get_accounts(self, account_ids: list[str]) -> list[AccountRecord]:
+        self.asked.append(list(account_ids))
+        # The store answers in no set order; the route keeps the order asked.
+        return [self.records[i] for i in reversed(account_ids) if i in self.records]
 
 
 @pytest.fixture
@@ -72,8 +73,8 @@ async def test_names_the_accounts_behind_ids_and_actors_in_the_order_asked(looku
         ("01ADMIN", None),
     ]
     assert found[1]["identity"]["user_name"] == "Ops Lead"
-    # Each account is read once, and an id with no account is simply left out.
-    assert accounts.asked == ["01USER", "01ADMIN", "01GONE"]
+    # All accounts are read at once, each id once; an id with no account is left out.
+    assert accounts.asked == [["01USER", "01ADMIN", "01GONE"]]
 
 
 async def test_lookup_needs_an_administrator_and_at_least_one_id(lookup):

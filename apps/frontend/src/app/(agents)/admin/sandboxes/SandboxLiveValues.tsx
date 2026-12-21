@@ -95,7 +95,14 @@ export function LiveBatchSandboxManagement(
   return <BatchSandboxManagement {...props} nowMs={nowMs} />;
 }
 
-export function FleetSummary({ sandboxes }: { sandboxes: SandboxObservation[] }) {
+export function FleetSummary({
+  sandboxes,
+  shown = sandboxes,
+}: {
+  sandboxes: SandboxObservation[];
+  /** The rows the list below shows after its search and filters. */
+  shown?: SandboxObservation[];
+}) {
   const running = useMemo(
     () => sandboxes.filter(({ sandbox }) => sandbox.state === 'running'),
     [sandboxes],
@@ -142,7 +149,7 @@ export function FleetSummary({ sandboxes }: { sandboxes: SandboxObservation[] })
   ];
   // The cards count running sandboxes only; beside a list that holds stopped
   // or lost ones too, "Hosts 0" would read as wrong without this line.
-  const others = sandboxes.length - running.length;
+  const others = shown.filter(({ sandbox }) => sandbox.state !== 'running').length;
   return (
     <>
       {others > 0 && (

@@ -343,7 +343,7 @@ export function SandboxResults({
           {stateFilter === 'running' ? 'running sandboxes…' : 'sandboxes…'}
         </p>
       )}
-      {snapshot && <FleetSummary sandboxes={snapshot.sandboxes} />}
+      {snapshot && <FleetSummary sandboxes={snapshot.sandboxes} shown={visibleSandboxes} />}
       <LiveBatchSandboxManagement
         selected={selectedSandboxes}
         onDenied={denyAccess}

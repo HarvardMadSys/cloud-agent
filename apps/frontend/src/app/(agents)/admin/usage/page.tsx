@@ -677,7 +677,7 @@ function RankRow({
   return (
     <li
       className="group relative flex h-9 items-center gap-2 rounded-md px-2 transition-colors hover:bg-gray-100 dark:hover:bg-gray-900"
-      title={[name, detail, reason].filter(Boolean).join('\n')}
+      title={[name, identity !== name ? identity : null, detail, reason].filter(Boolean).join('\n')}
     >
       {identity !== null && !narrowed ? (
         <button

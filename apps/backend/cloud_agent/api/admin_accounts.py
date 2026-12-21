@@ -138,16 +138,17 @@ async def lookup_accounts(
     id; this names them as Admin → Users does. An ``admin:`` actor prefix is
     read as its account, and an id with no account is left out.
     """
-    accounts = local_accounts(request)
-    wanted = list(dict.fromkeys(_actor_account(value) or value for value in ids))
-    found = []
-    for account_id in wanted:
-        if not 0 < len(account_id) <= 64:
-            continue
-        record = await accounts.get_account(account_id)
-        if record is not None:
-            found.append(account_entry(record))
-    return AccountLookupResponse(accounts=found)
+    wanted = [
+        account_id
+        for account_id in dict.fromkeys(_actor_account(value) or value for value in ids)
+        if 0 < len(account_id) <= 64
+    ]
+    records = {record.id: record for record in await local_accounts(request).get_accounts(wanted)}
+    return AccountLookupResponse(
+        accounts=[
+            account_entry(records[account_id]) for account_id in wanted if account_id in records
+        ]
+    )
 
 
 @router.delete("/login-events", response_model=PurgedResponse)
