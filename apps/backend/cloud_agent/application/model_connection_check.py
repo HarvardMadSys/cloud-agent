@@ -418,10 +418,11 @@ class _Pace:
         now = _now()
         until = now + wait
         longer = until - max(now, self._hold_until)
-        if longer > self._hold_left:
+        # Within the clock's slack: a sum of float times is never exact.
+        if longer > self._hold_left + _CLOCK_SLACK_S:
             return False
         if longer > 0:
-            self._hold_left -= longer
+            self._hold_left = max(0.0, self._hold_left - longer)
             self._hold_until = until
         return True
 
