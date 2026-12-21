@@ -34,6 +34,8 @@ import {
 } from './transcriptStatus';
 import { filesSentWith } from './SentAttachments';
 import { TurnActionRow } from './TurnActionRow';
+import { NoReplyNotice } from './NoReplyNotice';
+import { endedWithoutReply } from './turnReply';
 import { useSteerStep } from '../job-detail/conversationMetrics';
 import { SteerBadge } from '../trajectory/SteerBadge';
 
@@ -607,6 +609,8 @@ export function HistoryTurn({
             }
           />
         ))}
+        {/* Says what happened; the newest turn also says how to go on (`JobTranscript`). */}
+        {endedWithoutReply(turn) ? <NoReplyNotice followUp={false} /> : null}
       </div>
       {results}
       <TurnActionRow

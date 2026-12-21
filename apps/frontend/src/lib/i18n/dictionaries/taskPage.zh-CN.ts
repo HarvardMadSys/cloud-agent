@@ -88,6 +88,8 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'transcript.preview': '消息预览。',
   'transcript.loadMore': '加载这条消息的更多内容',
   'transcript.loadMoreFailed': '无法加载消息',
+  'transcript.noReply': 'Agent 已结束，但没有回复。',
+  'transcript.noReplyFollowUp': '发送后续消息即可重试。',
   'transcript.reasoning': '推理',
   'transcript.reasoningLabel': 'Agent 推理',
   'transcript.reasoningSummary': '摘要',
