@@ -26,11 +26,6 @@ class _UsageStorage(Protocol):
     ledger: LedgerRepository
 
 
-def _require_store(store: _UsageStorage | None) -> _UsageStorage:
-    """This surface's capabilities, or 503 when no database is configured."""
-    return require_store(store)
-
-
 router = APIRouter(prefix="/v1/agent", tags=["agent"])
 
 
@@ -66,7 +61,7 @@ async def get_job_usage(
     store: _UsageStorage | None = Depends(get_storage),
 ) -> JobUsageResponse:
     """Read what one owned job's agent reported about its model use."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     # The snapshot read is itself scoped to the caller's own, undeleted job:
     # None covers another owner's job, a missing one, and a deleted
     # conversation alike, and one 404 answers all three.

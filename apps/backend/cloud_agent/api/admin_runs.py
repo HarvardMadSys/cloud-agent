@@ -41,11 +41,6 @@ class _AdminRunsStorage(Protocol):
     admin_runs: AdminRunQueries
 
 
-def _require_store(store: _AdminRunsStorage | None) -> _AdminRunsStorage:
-    """The storage layer, or 503."""
-    return require_store(store)
-
-
 def _no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "no-store"
 
@@ -65,7 +60,7 @@ def get_admin_run_queries(
     store: _AdminRunsStorage | None = Depends(get_storage),
 ) -> AdminRunQueries:
     """Expose only purpose-built projections to the default admin routes."""
-    return _require_store(store).admin_runs
+    return require_store(store).admin_runs
 
 
 async def _run(queries: AdminRunQueries, job_id: str) -> dict[str, Any]:
