@@ -228,7 +228,7 @@
     {
       "files": ["src/app/(agents)/admin/measurements/Timeline.tsx"],
       "rules": {
-        "complexity": ["error", 21]
+        "complexity": ["error", 20]
       }
     },
     {

@@ -17,7 +17,7 @@ import {
   type RequestCompositionApi,
 } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { formatTokenEstimate, formatTokens } from '@/lib/metricFormat';
+import { formatTokens } from '@/lib/metricFormat';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import { ForkParentLink } from '../fork/ForkParent';
 import {
@@ -48,7 +48,7 @@ function Bar({ segments, label }: { segments: BarSegment[]; label: string }) {
       {segments.map((segment) => (
         <span
           key={segment.key}
-          title={`${t(categoryLabel(segment.key))} ${formatTokenEstimate(segment.tokens)}`}
+          title={`${t(categoryLabel(segment.key))} ${formatTokens(segment.tokens)}`}
           className={CATEGORY_COLOR[segment.key] ?? CATEGORY_COLOR.other}
           style={{ width: `${segment.share * 100}%` }}
         />
@@ -339,7 +339,7 @@ export function EntryRow({
             </span>
           ) : null}
         </span>
-        <span className="shrink-0 tabular-nums">{formatTokenEstimate(entry.tokens)}</span>
+        <span className="shrink-0 tabular-nums">{formatTokens(entry.tokens)}</span>
       </div>
       <p className="truncate text-muted">{entry.preview}</p>
       <div className="mt-1 flex flex-wrap gap-2">

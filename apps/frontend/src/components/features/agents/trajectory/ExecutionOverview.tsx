@@ -87,8 +87,8 @@ function capturePointer(element: HTMLElement, pointerId: number): void {
 
 /**
  * A mark's tooltip: its name and kind, and the duration behind its width. A
- * model request's ends are receipt times (≈), and a width whose start or end
- * is not recorded is a floor (≥); one with neither says so with a dash.
+ * model request's ends are receipt times, and a width whose start or end
+ * is not recorded has a line that says so; one with neither has a dash.
  */
 function markTitle(t: Translator, span: TimelineModel['spans'][number]): string {
   const title = t('trajectory.spanTitle', {
@@ -96,8 +96,8 @@ function markTitle(t: Translator, span: TimelineModel['spans'][number]): string 
     kind: stepKind(t, span.kind),
   });
   if (span.durationMs === null) return span.approximate ? `${title} · —` : title;
-  const prefix = `${span.floor ? '≥ ' : ''}${span.approximate ? '≈ ' : ''}`;
-  return `${title} · ${prefix}${formatDuration(span.durationMs)}`;
+  const timed = `${title} · ${formatDuration(span.durationMs)}`;
+  return span.floor ? `${timed}\n${t('trajectory.spanPartial')}` : timed;
 }
 
 /** How strongly a mark is drawn: the open one in full, the ones a filter leaves out faintly. */

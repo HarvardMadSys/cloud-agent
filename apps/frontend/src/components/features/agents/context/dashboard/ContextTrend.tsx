@@ -510,7 +510,7 @@ function TrendTip({
           {keys
             .map((key, k) => ({ key, value: column.cats![k] }))
             .filter((part) => part.value !== 0)
-            .map((part) => `${t(labelOf(part.key))} ≈${sign(part.value)}`)
+            .map((part) => `${t(labelOf(part.key))} ${sign(part.value)}`)
             .join(' · ')}
         </p>
       ) : (

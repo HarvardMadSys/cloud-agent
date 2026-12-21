@@ -654,7 +654,7 @@ describe('ContextView', () => {
     });
     const { onOpenPoint, onOpenTurn } = show();
     const row = await screen.findByRole('button', { name: /Tool results/, expanded: false });
-    expect(row).toHaveTextContent('≈1k');
+    expect(row).toHaveTextContent('1k');
     expect(screen.queryByText('line line line')).not.toBeInTheDocument();
     fireEvent.click(row);
     expect(screen.queryByText('继续 continue')).not.toBeInTheDocument();

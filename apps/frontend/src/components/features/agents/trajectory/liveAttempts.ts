@@ -8,7 +8,7 @@
 // On a conversation page the two read one result of this hook, from
 // `ConversationMetricsProvider`, so they show the same second together. A
 // running turn whose row does not carry the start is left out of the total,
-// which then starts with "≥" as before.
+// and the total's tooltip says that something is left out.
 
 import { useMemo } from 'react';
 

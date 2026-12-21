@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
@@ -100,13 +100,28 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Timing stats ring', () => {
-  it('draws no start-up and wrap-up while a turn is not loaded, and keeps the centre a floor', async () => {
+  it('draws no start-up and wrap-up while a turn is not loaded, and says what the centre leaves out', async () => {
     show(turns(6_000), [OLDER_TURN_STEP]);
-    expect(await screen.findByText('≥ 12s')).toBeInTheDocument();
-    expect(centre()).toHaveTextContent('≥ 12s');
+    expect(await screen.findByText('12s')).toBeInTheDocument();
+    expect(centre()).toHaveTextContent('12s');
+    await waitFor(() =>
+      expect(centre()).toHaveAttribute('title', expect.stringMatching(/leaves out runs/)),
+    );
     expect(screen.queryByText('Start-up and wrap-up')).not.toBeInTheDocument();
     // The shares are of the spans alone.
     expect(screen.getByText('Tool runs').closest('li')).toHaveTextContent('40%');
+  });
+
+  it('says why the centre has no time, not that a total leaves runs out', async () => {
+    const untimed = turns(6_000).map((job) => ({
+      ...job,
+      duration_ms: null,
+      attempt_telemetry: job.attempt_telemetry!.map((row) => ({ ...row, duration_ms: null })),
+    }));
+    show(untimed, [OLDER_TURN_STEP]);
+    await waitFor(() => expect(centre()).toHaveTextContent('—'));
+    expect(centre().getAttribute('title')).toMatch(/Not available: no loaded run has a recorded/);
+    expect(centre().getAttribute('title')).not.toMatch(/leaves out runs/);
   });
 
   it('draws no start-up and wrap-up when the spans are not shorter than Elapsed', async () => {
@@ -121,6 +136,6 @@ describe('Timing stats ring', () => {
     show(turns(6_000));
     expect(await screen.findByText('Start-up and wrap-up')).toBeInTheDocument();
     expect(centre()).toHaveTextContent('12s');
-    expect(centre()).not.toHaveTextContent('≥');
+    expect(centre()).not.toHaveAttribute('title', expect.stringMatching(/leaves out runs/));
   });
 });

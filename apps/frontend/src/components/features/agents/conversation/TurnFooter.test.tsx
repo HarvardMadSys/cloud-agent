@@ -772,7 +772,7 @@ describe('per-call resources, through both real adapters', () => {
     );
 
     expect(screen.getByText(/Process data is incomplete/)).toBeInTheDocument();
-    expect(screen.getByText('≥1')).toBeInTheDocument();
+    expect(screen.getByTitle(/At least this many processes/)).toHaveTextContent(/^1$/);
   });
 
   it('describes non-loss observer incompleteness without blaming the kernel ring', () => {
@@ -929,8 +929,8 @@ describe('per-call resources, through both real adapters', () => {
     );
 
     const shortRow = screen.getByText('Read').closest('tr')!;
-    expect(within(shortRow).getByText('≥15ms')).toBeInTheDocument();
-    expect(within(shortRow).getByTitle(/At least this much/)).toHaveTextContent('≥15ms');
+    expect(within(shortRow).getByText('15ms')).toBeInTheDocument();
+    expect(within(shortRow).getByTitle(/At least this much/)).toHaveTextContent('15ms');
   });
 
   it('treats every charged call as a floor when the census lost events', () => {
@@ -960,8 +960,8 @@ describe('per-call resources, through both real adapters', () => {
     );
 
     const shortRow = screen.getByText('Read').closest('tr')!;
-    expect(within(shortRow).getByText('≥15ms')).toBeInTheDocument();
-    expect(within(shortRow).getByText('≥2.1MB')).toBeInTheDocument();
+    expect(within(shortRow).getByText('15ms')).toBeInTheDocument();
+    expect(within(shortRow).getByText('2.1MB')).toBeInTheDocument();
   });
 
   it('never lets a truncated call list keep exit-accounted numbers', () => {

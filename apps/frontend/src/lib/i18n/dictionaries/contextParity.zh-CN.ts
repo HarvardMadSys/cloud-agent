@@ -34,7 +34,7 @@ export const contextParityZhCN: Record<keyof typeof contextParityEn, string> = {
   'context.events.change': '{from} → {to}',
   'context.events.changeTo': '改为 {to}',
   'context.events.items': '{count} 项',
-  'context.events.estimate': '约 {tokens} token，按 {chars} 个字符估算',
+  'context.events.estimate': '{tokens} token，按 {chars} 个字符估算',
   'context.events.chars': '{chars} 个字符',
   'context.events.unsized': '平台看不到它的大小',
   'context.events.mode.plan_entered': '进入计划模式',
@@ -127,9 +127,9 @@ export const contextParityZhCN: Record<keyof typeof contextParityEn, string> = {
   'contextInsights.composition.recorded': '记录的内容（估算）',
   'contextInsights.composition.recordedNote':
     '存下的每一项内容只算一次：每次运行的提问、平台加入的内容、回答、推理、工具调用和结果、压缩摘要，以及 CLI 注入的文字。按字符数估算。CLI 的系统提示词和工具定义从来不会存下，所以没有对应的类别。这不是计费用量：服务商报告的 token 和缓存命中见上面的历史用量。',
-  'contextInsights.composition.total': '共记录约 {tokens} token',
+  'contextInsights.composition.total': '共记录 {tokens} token',
   'contextInsights.composition.coverage': '{turns} 次运行中已读取 {profiled} 次',
   'contextInsights.composition.truncated': '{count} 次运行的记录被截短，估算偏少',
   'contextInsights.composition.none': '这些任务还没有任何记录。',
-  'contextInsights.row.recorded': '记录约 {tokens}',
+  'contextInsights.row.recorded': '记录 {tokens}',
 };

@@ -89,7 +89,7 @@ describe('retained sandboxes', () => {
         }),
       }),
     ]);
-    expect(summary.text).toBe('≥3 observed · Partial');
+    expect(summary.text).toBe('3 observed · Partial');
     expect(summary.partial).toBe(true);
     expect(summary.reasons).toEqual(['unknown_state']);
   });
@@ -118,7 +118,7 @@ describe('retained sandboxes', () => {
     const summary = summarizeSandboxes([
       host({ capacity: capacity({ inventory: inventory({ namespace: null }) }) }),
     ]);
-    expect(summary.text).toBe('≥10 observed · Partial');
+    expect(summary.text).toBe('10 observed · Partial');
     expect(summary.reasons).toContain('namespace_unset');
   });
 
@@ -139,7 +139,7 @@ describe('retained sandboxes', () => {
         }),
       }),
     ]);
-    expect(summary.text).toBe('≥10 observed · Partial');
+    expect(summary.text).toBe('10 observed · Partial');
     expect(summary.reasons).toEqual(['docker_timeout']);
   });
 
@@ -175,7 +175,7 @@ describe('retained sandboxes', () => {
       host({ host: 'runner-old', status: 'offline', capacity: null }),
     ]);
 
-    expect(summary.text).toBe('≥10 observed · Partial');
+    expect(summary.text).toBe('10 observed · Partial');
     expect(summary.partial).toBe(true);
     expect(summary.reasons).toEqual(['inventory_not_reported']);
   });
@@ -254,7 +254,7 @@ describe('retained sandboxes', () => {
       (member) => member.host === 'runner-d',
     );
 
-    expect(summary.text).toBe('≥10 observed · Partial');
+    expect(summary.text).toBe('10 observed · Partial');
     expect(summary.reasons).toEqual([
       'unknown_state',
       'duplicate_sandbox_id',
@@ -275,7 +275,7 @@ describe('retained sandboxes', () => {
         }),
       }),
     ]);
-    expect(summary.text).toBe('≥10 observed · Partial');
+    expect(summary.text).toBe('10 observed · Partial');
     expect(summary.reasons).toEqual(['unknown_state']);
     expect(summary.explanation).toBeNull();
   });
@@ -308,7 +308,7 @@ describe('one physical server', () => {
 
     const summary = summarizeSandboxes([now, old], (member) => member.host === 'runner-old');
 
-    expect(summary.text).toBe('≥2 observed · Partial');
+    expect(summary.text).toBe('2 observed · Partial');
     expect(summary.partial).toBe(true);
     expect(summary.reasons).toContain('source_stale');
     expect(summary.contributingHosts).toEqual(['runner-now']);
@@ -412,9 +412,9 @@ describe('one physical server', () => {
     expect(none.perSource[0].counts).toBe('Not counted');
 
     const some = summarizeSandboxes([someCounted], () => true);
-    expect(some.text).toBe('≥2 observed');
+    expect(some.text).toBe('2 observed');
     expect(some.text).not.toContain('stopped');
     expect(some.staleOnly).toBe(true);
-    expect(some.perSource[0].counts).toBe('≥2 observed');
+    expect(some.perSource[0].counts).toBe('2 observed');
   });
 });

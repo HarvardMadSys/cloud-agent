@@ -30,10 +30,6 @@ describe('statsText', () => {
     expect(t('turnFooter.toolCalls.one', { count: 1 })).toBe('1 tool call');
   });
 
-  it('keeps the trajectory’s floor mark while a turn has no elapsed time yet', () => {
-    expect(statsText({ elapsed: '≥ 3m', toolCalls: 31 }, t)).toBe('Task ≥ 3m · 31 tool calls');
-  });
-
   it('leaves out a number not known yet, never writing it as 0', () => {
     expect(statsText({ elapsed: null, toolCalls: 4 }, t)).toBe('Task 4 tool calls');
     expect(statsText({ elapsed: '8s', toolCalls: null }, t)).toBe('Task 8s');
@@ -44,7 +40,11 @@ describe('statsText', () => {
 
 describe('ThreadStatsBar', () => {
   beforeEach(() => {
-    vi.mocked(useConversationMetrics).mockReturnValue({ elapsed: '3m 44s', toolCalls: 12 });
+    vi.mocked(useConversationMetrics).mockReturnValue({
+      elapsed: '3m 44s',
+      leftOut: false,
+      toolCalls: 12,
+    });
     vi.mocked(useOpenThreadContext).mockReturnValue(undefined);
   });
 
@@ -64,6 +64,18 @@ describe('ThreadStatsBar', () => {
     expect(region).not.toHaveClass('flex-wrap');
     expect(line).toHaveClass('truncate', 'whitespace-nowrap', 'min-w-0');
     expect(line).toHaveAttribute('title', expect.stringMatching(/Context has the tokens/));
+  });
+
+  it('says on hover that the elapsed time leaves runs out, only while it does', () => {
+    const metrics = { elapsed: '3m', leftOut: true, toolCalls: 31 };
+    vi.mocked(useConversationMetrics).mockReturnValue(metrics);
+    const { rerender } = render(<ThreadStatsBar />);
+    const line = () => screen.getByText('Task 3m · 31 tool calls');
+    expect(line()).toHaveAttribute('title', expect.stringMatching(/leaves out runs/));
+
+    vi.mocked(useConversationMetrics).mockReturnValue({ ...metrics, leftOut: false });
+    rerender(<ThreadStatsBar />);
+    expect(line()).not.toHaveAttribute('title', expect.stringMatching(/leaves out runs/));
   });
 
   it('is not drawn on a phone, where the sticky composer already takes the height', () => {
@@ -95,14 +107,22 @@ describe('ThreadStatsBar', () => {
   it('keeps its line’s height while it has nothing to say, so the composer does not move', () => {
     // It used to be absent until the first figure arrived, and the composer
     // above it moved up by a line when it did.
-    vi.mocked(useConversationMetrics).mockReturnValue({ elapsed: null, toolCalls: null });
+    vi.mocked(useConversationMetrics).mockReturnValue({
+      elapsed: null,
+      leftOut: false,
+      toolCalls: null,
+    });
     const { container, rerender } = render(<ThreadStatsBar />);
     const empty = container.firstElementChild;
     expect(empty).toBeEmptyDOMElement();
     expect(empty).toHaveClass('h-[18px]', 'mt-1.5');
     expect(screen.queryByLabelText('Task totals')).not.toBeInTheDocument();
 
-    vi.mocked(useConversationMetrics).mockReturnValue({ elapsed: '8s', toolCalls: null });
+    vi.mocked(useConversationMetrics).mockReturnValue({
+      elapsed: '8s',
+      leftOut: false,
+      toolCalls: null,
+    });
     rerender(<ThreadStatsBar />);
     expect(container.firstElementChild).toBe(empty);
     expect(empty).toHaveClass('h-[18px]', 'mt-1.5');

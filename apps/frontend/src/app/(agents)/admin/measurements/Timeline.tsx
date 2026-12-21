@@ -134,7 +134,6 @@ function TimelineLine({ row, total }: { row: TimelineRow; total: number }) {
             : (measured.exact ?? undefined)
         }
       >
-        {row.truncated ? '≥ ' : ''}
         {measured.display}
       </td>
       <td className="py-1 pl-2 text-right tabular-nums text-muted">{row.share ?? ''}</td>

@@ -139,21 +139,22 @@ describe('turn resource magnitudes', () => {
 });
 
 describe('per-metric status is independent', () => {
-  it('marks a partial CPU measurement as the lower bound it is', () => {
+  it('writes a partial CPU measurement plain and says what is missing', () => {
     const partial = cpuCell(80_000_000, brief('partial', ['ring_loss']), 'final');
-    expect(partial.text).toBe('\u2265 80 CPU-s');
-    // A complete measurement is not dressed up as a bound.
+    expect(partial.text).toBe('80 CPU-s');
+    expect(partial.title).toBe(reasonSentence('ring_loss'));
+    // A partial metric that names no reason still says that it is partial.
+    expect(cpuCell(80_000_000, brief('partial', []), 'final').title).toBe(UNKNOWN_REASON_SENTENCE);
     expect(cpuCell(80_000_000, AVAILABLE, 'final').text).toBe('80 CPU-s');
   });
 
-  it('never gives a partial memory peak the ">=" form, and keeps a complete peak marked as sampled', () => {
+  it('marks a partial memory peak as observed, and keeps a complete peak marked as sampled', () => {
     const partial = memoryCell(
       1_288_490_189,
       brief('partial', ['missing_thread_baseline']),
       'final',
     );
     expect(partial.text).toBe('1.2 GiB \u00b7 sampled \u00b7 observed');
-    expect(partial.text).not.toContain('\u2265');
     expect(memoryCell(1_288_490_189, AVAILABLE, 'final').text).toBe('1.2 GiB \u00b7 sampled');
   });
 
@@ -354,8 +355,8 @@ describe('detail panel rows', () => {
     expect(byLabel['CPU usage (avg)'].detail).toContain('data reached 2m 10s');
     expect(byLabel['CPU usage (avg)'].value).toBe('—');
     expect(byLabel['Peak memory (sampled)'].value).toBe('1.2 GiB · observed');
-    expect(byLabel['Storage read'].value).toBe('≥ 2 MiB');
-    expect(byLabel['Storage write'].value).toBe('≥ 512 KiB');
+    expect(byLabel['Storage read'].value).toBe('2 MiB');
+    expect(byLabel['Storage write'].value).toBe('512 KiB');
   });
 
   it('withholds average CPU usage when the cumulative CPU counter is partial', () => {
@@ -367,7 +368,6 @@ describe('detail panel rows', () => {
     expect(byLabel['CPU usage (avg)'].detail).toContain(
       'requires a complete execution measurement',
     );
-    expect(byLabel['Peak memory (sampled)'].value).not.toContain('\u2265');
   });
 
   it('keeps measured zero distinct from missing I/O directions', () => {

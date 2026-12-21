@@ -264,7 +264,7 @@ describe('ConversationMetricsProvider', () => {
     expect(getAgentTrajectoryTimings).toHaveBeenCalledTimes(1);
   });
 
-  it('writes the elapsed time as a floor while the steps hold a turn that is not loaded', async () => {
+  it('says what the elapsed time leaves out while the steps hold a turn that is not loaded', async () => {
     // The page loaded the newest turn's row; the events, and so the steps,
     // cover the whole conversation.
     const older = turn('job-1', 1, 100_000);
@@ -280,12 +280,14 @@ describe('ConversationMetricsProvider', () => {
 
     const { rerender } = render(view([newest]));
 
-    expect(await screen.findByText('≥ 2m 4s | 3')).toBeInTheDocument();
+    expect(await screen.findByText('2m 4s | 3')).toBeInTheDocument();
     const recorded = () =>
       screen.getByText('Elapsed', { selector: 'dt' }).parentElement!.querySelector('dd');
-    expect(recorded()).toHaveTextContent('≥ 2m 4s');
-    // What ≥ means is in the number's tooltip.
-    expect(recorded()!.parentElement!.getAttribute('title')).toMatch(/≥ marks a partial total/);
+    expect(recorded()).toHaveTextContent('2m 4s');
+    // What is left out is in the number's tooltip.
+    expect(recorded()!.parentElement!.getAttribute('title')).toMatch(
+      /leaves out runs that are not loaded/,
+    );
 
     // Loading the older turn makes the sum whole.
     rerender(view([older, newest]));
@@ -293,7 +295,7 @@ describe('ConversationMetricsProvider', () => {
     expect(recorded()).toHaveTextContent(/^3m 44s$/);
   });
 
-  it('marks the elapsed time as a floor while a turn has none yet', async () => {
+  it('sums the turns that have an elapsed time while one has none yet', async () => {
     const running = { ...turn('job-2', 2, 0), state: 'running', duration_ms: null };
     running.attempt_telemetry = [{ ...running.attempt_telemetry[0], duration_ms: null }];
     const jobs = [turn('job-1', 1, 180_000), running as AgentJobApi];
@@ -309,7 +311,7 @@ describe('ConversationMetricsProvider', () => {
       </ConversationMetricsProvider>,
     );
 
-    expect(await screen.findByText(/^≥ 3m \| /)).toBeInTheDocument();
+    expect(await screen.findByText(/^3m \| /)).toBeInTheDocument();
   });
 
   it('counts a running turn up each second from its recorded start, as Elapsed does', async () => {

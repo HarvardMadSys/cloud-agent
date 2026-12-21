@@ -28,7 +28,7 @@ import { TERM_CLASS } from '@/components/ui/Term';
 import type { ContextPointApi, LatestContextApi } from '@/lib/api/agents';
 import { relativeTime } from '@/components/features/settings/usagePresent';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { formatTokenEstimate, formatTokens } from '@/lib/metricFormat';
+import { formatTokens } from '@/lib/metricFormat';
 import { DashCard, shareText } from './DashCard';
 import { labelOf, swatchOf } from './palette';
 import { requestLedger, type RequestLedger } from './requestLedger';
@@ -303,7 +303,7 @@ function RecordedTrack({
             />
             {t(labelOf(part.key))}
             <span className="tabular-nums text-foreground">
-              {formatTokenEstimate(part.tokens)}
+              {formatTokens(part.tokens)}
               <span className="ml-1 text-muted">{shareText(part.tokens, coverage.estimate)}</span>
             </span>
           </li>

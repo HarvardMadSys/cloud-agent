@@ -599,7 +599,7 @@ describe('admin measurements page', () => {
     const timeline = screen.getByRole('table', { name: 'Where the time went' });
     const wake = within(timeline).getByText('Sandbox Manager wake').closest('tr')!;
     expect(within(wake).getByText('Failed')).toBeInTheDocument();
-    expect(within(wake).getByText('≥ 900 µs')).toHaveAttribute(
+    expect(within(wake).getByText('900 µs')).toHaveAttribute(
       'title',
       expect.stringMatching(/a floor/),
     );
