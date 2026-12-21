@@ -329,9 +329,7 @@ function PullRequestTurn({ frame, example }: WindowProps) {
               {t('landing.demo.openPr')}
             </span>
             <span className={styles.button}>{t('landing.demo.review')}</span>
-            <span className={`${styles.button} ${styles.watchButton}`}>
-              {t('landing.demo.watchMerge')}
-            </span>
+            <span className={styles.button}>{t('landing.demo.watchMerge')}</span>
           </span>
         </span>
       </div>
@@ -575,9 +573,12 @@ function GitView({ example }: { example: DemoExample }) {
           <b>your-org/web</b>
           <span className={styles.mono}>{example.branch}</span>
         </span>
-        <span className={styles.button}>{t('landing.demo.refresh')}</span>
+        {/* Drawn controls, like the ones below: the panel reads as its branch and its diff. */}
+        <span className={styles.button} aria-hidden="true">
+          {t('landing.demo.refresh')}
+        </span>
       </div>
-      <div className={styles.gitViews}>
+      <div className={styles.gitViews} aria-hidden="true">
         <span data-on="true">{t('landing.demo.diff')}</span>
         <span>{t('landing.demo.review')}</span>
         <span>{t('landing.demo.commits')}</span>
@@ -588,7 +589,7 @@ function GitView({ example }: { example: DemoExample }) {
       <div className={styles.gitCard}>
         <div className={styles.gitCardHead}>
           <span>{t('landing.demo.changedFiles', { count: example.pr.files })}</span>
-          <span className={styles.gitJump}>
+          <span className={styles.gitJump} aria-hidden="true">
             {t('landing.demo.jumpToFile')}
             <ChevronIcon />
           </span>

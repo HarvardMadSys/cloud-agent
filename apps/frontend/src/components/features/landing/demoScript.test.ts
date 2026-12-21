@@ -26,13 +26,13 @@ function askingFrames(index: number): DemoFrame[] {
 
 describe('the home page demo script', () => {
   it.each(EXAMPLES.map((example) => [example.title, example] as const))(
-    '%s plays from a new conversation on the agent last used through every step to a pull request shown only after Create PR',
+    '%s plays from a new conversation on the agent last used through every step to a pull request shown only after it is asked for',
     (_, example) => {
       // It starts a new conversation on the agent last used.
       const start = frameAfter(example, -1, 'kilo');
       expect(start).toEqual(initialFrame('kilo'));
       expect(start.sent).toBe(false);
-      expect(start.status).toBe('none');
+      expect(start.row).toBe('hidden');
 
       // It picks its agent and types the whole prompt before sending.
       const asked = frameAfter(example, 0, 'kilo');
@@ -42,12 +42,7 @@ describe('the home page demo script', () => {
       expect(asked.typed).toBe(example.prompt);
       expect(asked.sent).toBe(false);
 
-      // It finishes every step, its clock counting up, never down, to the time the answer reports.
-      const clocks = stageBeats(example, 1)
-        .map((beat) => beat.patch.clock)
-        .filter((clock): clock is number => clock !== undefined);
-      expect(clocks).toEqual([...clocks].sort((a, b) => a - b));
-      expect(clocks.at(-1)).toBe(example.seconds);
+      // It finishes every step.
       const worked = frameAfter(example, 1, 'kilo');
       expect(worked).toMatchObject({
         sent: true,
@@ -55,8 +50,6 @@ describe('the home page demo script', () => {
         worked: 'done',
         stepsStarted: example.steps.length,
         stepsDone: example.steps.length,
-        clock: example.seconds,
-        status: 'ready',
         dot: 'review',
         row: 'hidden',
       });
@@ -65,15 +58,14 @@ describe('the home page demo script', () => {
         example.steps.flatMap((step) => step.terminal ?? []),
       );
 
-      // It only shows a pull request after Create PR was pressed.
+      // It only shows a pull request after one was asked for.
       let frame = worked;
       for (const beat of stageBeats(example, 2)) {
         frame = { ...frame, ...beat.patch };
-        // The card may say "draft pull request" only once the row says it opened.
-        if (frame.status === 'pr') expect(frame.row).toBe('opened');
-        if (frame.checksPassed) expect(frame.status).toBe('pr');
+        // The checks pass only on a pull request that has opened.
+        if (frame.checksPassed) expect(frame.row).toBe('opened');
       }
-      expect(frame).toMatchObject({ pane: 'changes', answer: true, row: 'opened', status: 'pr' });
+      expect(frame).toMatchObject({ pane: 'changes', answer: true, row: 'opened' });
       expect(frame.checksPassed).toBe(true);
     },
   );

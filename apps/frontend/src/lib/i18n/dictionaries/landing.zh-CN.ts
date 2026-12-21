@@ -45,7 +45,6 @@ export const landingZhCN: Record<keyof typeof landingEn, string> = {
   'landing.freeTitleTail': 'LLM 推理也免费。',
   'landing.freeLede': '你只需要浏览器和代码仓库。沙箱由部署提供；部署提供模型时，推理也一并提供。',
   'landing.closingTitle': '下一个任务，交给 Agent。',
-  // As in English: with break-keep on the line, non-breaking spaces keep each step whole.
   'landing.acknowledgementsTitle': '感谢以下机构的支持',
 
   'landing.learnMemorySaved': '已记下',
@@ -82,7 +81,7 @@ export const landingZhCN: Record<keyof typeof landingEn, string> = {
   'landing.demo.rewriting': '正在改进…',
   'landing.demo.rewriteApplied': '提示词已改进，请检查后再发送。',
   'landing.demo.review': '审查',
-  'landing.demo.changes': '修改',
+  'landing.demo.changes': '更改',
   'landing.demo.files': '文件',
   'landing.demo.terminal': '终端',
   'landing.demo.views': '工作区视图',

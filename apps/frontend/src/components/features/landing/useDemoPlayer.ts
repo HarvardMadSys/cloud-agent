@@ -110,7 +110,7 @@ function createPlayer(
       setView((view) => ({
         ...view,
         fading: true,
-        frame: { ...view.frame, picker: false, status: 'none' },
+        frame: { ...view.frame, picker: false },
         instant: false,
       }));
       await wait(run, FADE_MS);

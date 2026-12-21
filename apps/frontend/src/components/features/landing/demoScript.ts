@@ -257,12 +257,9 @@ export interface DemoFrame {
   worked: 'hidden' | 'running' | 'done';
   stepsStarted: number;
   stepsDone: number;
-  /** Seconds the run clock shows. */
-  clock: number;
   pane: 'files' | 'terminal' | 'changes';
   answer: boolean;
   row: 'hidden' | 'shown' | 'pressed' | 'busy' | 'opened';
-  status: 'none' | 'running' | 'ready' | 'pr';
   checksPassed: boolean;
   dot: 'none' | 'running' | 'review';
   /**
@@ -293,11 +290,9 @@ export function initialFrame(agent: AgentId): DemoFrame {
     worked: 'hidden',
     stepsStarted: 0,
     stepsDone: 0,
-    clock: 0,
     pane: 'files',
     answer: false,
     row: 'hidden',
-    status: 'none',
     checksPassed: false,
     dot: 'none',
     rewrite: 'idle',
@@ -357,23 +352,13 @@ function followWork(example: DemoExample): Beat[] {
         suggestion: false,
       },
     },
-    { wait: 440, patch: { worked: 'running', status: 'running', pane: 'terminal' } },
+    { wait: 440, patch: { worked: 'running', pane: 'terminal' } },
   ];
-  const count = example.steps.length;
   example.steps.forEach((step, index) => {
     beats.push({ wait: 240, patch: { stepsStarted: index + 1 } });
-    beats.push({
-      wait: step.ms,
-      patch: {
-        stepsDone: index + 1,
-        clock: Math.round((example.seconds * (index + 1)) / (count + 1)),
-      },
-    });
+    beats.push({ wait: step.ms, patch: { stepsDone: index + 1 } });
   });
-  beats.push({
-    wait: 380,
-    patch: { worked: 'done', status: 'ready', dot: 'review', clock: example.seconds },
-  });
+  beats.push({ wait: 380, patch: { worked: 'done', dot: 'review' } });
   return beats;
 }
 
@@ -384,7 +369,7 @@ function reviewResult(): Beat[] {
     { wait: 420, patch: { row: 'shown' } },
     { wait: 1150, patch: { row: 'pressed' } },
     { wait: 170, patch: { row: 'busy' } },
-    { wait: 900, patch: { row: 'opened', status: 'pr' } },
+    { wait: 900, patch: { row: 'opened' } },
     { wait: 1400, patch: { checksPassed: true } },
   ];
 }

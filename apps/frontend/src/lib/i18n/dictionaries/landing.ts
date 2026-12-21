@@ -51,7 +51,6 @@ export const landingEn = {
   'landing.freeLede':
     'Bring a browser and a repository. The deployment brings the sandbox and, where it provides models, the inference too.',
   'landing.closingTitle': 'What’s next on your list?',
-  // Non-breaking spaces keep each step whole on a phone: the line breaks only after an arrow.
   'landing.acknowledgementsTitle': 'With thanks for the support of',
 
   // Words the demo's window shares with the app it draws.
