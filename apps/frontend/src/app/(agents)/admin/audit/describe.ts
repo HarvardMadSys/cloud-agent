@@ -130,6 +130,33 @@ export function describeResult(entry: AdminAuditLogEntry): string | null {
 }
 
 /**
+ * How long a request may go without news before the page calls it stale: six
+ * hours. A server operation at work changes far more often: a running one
+ * renews its lease every 20 seconds, and one waiting to be tried again waits
+ * at most ten minutes. One that has not changed in six hours is blocked, waits
+ * for an administrator, or is no longer being worked on.
+ */
+export const STALE_AFTER_HOURS = 6;
+
+/**
+ * A request still in progress that has had no news for
+ * {@link STALE_AFTER_HOURS}: when the news last came, and how long ago, "21 h".
+ * The news is the server operation's last change; a request with none to read
+ * (a sandbox deletion, an operation whose record is gone) counts from the
+ * request itself.
+ */
+export function describeStale(
+  entry: AdminAuditLogEntry,
+  now: number = Date.now(),
+): { since: string; age: string } | null {
+  if (entry.outcome !== 'requested' || entry.result !== null) return null;
+  const since = entry.progress_at ?? entry.created_at;
+  const time = Date.parse(since);
+  if (!Number.isFinite(time) || now - time < STALE_AFTER_HOURS * 3_600_000) return null;
+  return { since, age: after(since, new Date(now).toISOString()) };
+}
+
+/**
  * A measurement Start or Stop, by what it did.
  *
  * ``replayed`` is a retried request id, or a Stop with nothing running (a
@@ -156,8 +183,11 @@ function domain(details: Details): string {
   return details.wildcard === true ? `*.${name}` : name;
 }
 
-/** An action this page has no sentence for, readable rather than dotted. */
-function fallback(action: string): string {
+/**
+ * An action in words rather than dotted, `Runner host drain`: the sentence of
+ * an action this page has none for, and its name in the Action filter.
+ */
+export function actionWords(action: string): string {
   const words = action.replace(/^agent\./, '').replace(/[._]/g, ' ');
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
@@ -387,7 +417,7 @@ export function describeAuditEntry(
     const details = record(entry.details);
     return sentence(details, text(details.host) ?? 'a server', definitions, entry);
   }
-  return FIXED[entry.action] ?? fallback(entry.action);
+  return FIXED[entry.action] ?? actionWords(entry.action);
 }
 
 /** Access that belongs to no account, by what it was. */

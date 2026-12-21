@@ -3,20 +3,22 @@
 // Admin → Audit log: who did what, to whom, with what result — newest first.
 //
 // One sentence per action, who did it and when; the dotted action, the
-// caller's address and the raw details open under it for anyone checking the
-// record itself. By default only people are shown: administrators and access
-// that belongs to no account. Automation, the control plane's own policy and
-// accounts changing themselves are one switch away. `?user=` narrows the page
-// to one account and what it owns; `?target_type=&target_id=` to one object.
+// caller's address and the details open under it for anyone checking the
+// record itself, a change as its fields before and after. By default only
+// people are shown, in every view: administrators and access that belongs to
+// no account. Automation, the control plane's own policy and accounts changing
+// themselves are one switch away. Every filter is in the address bar and
+// applied by the server: `?user=` narrows the page to one account and what it
+// owns, `?target_type=&target_id=` to one object, and the form to an actor,
+// what was acted on, an action, text and a stretch of days. Export writes what
+// the filters match.
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import type {
-  AdminAuditCategory,
   AdminAuditLogEntry,
   AdminAuditLogResponse,
   HostSettingDefinition,
@@ -26,38 +28,30 @@ import { getErrorMessage } from '@/lib/utils/errors';
 
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
-import { accessDenied, AdminRequired, RetryAlert, Time, TimeWithUtc } from '../shared';
+import { accessDenied, AdminRequired, RetryAlert, Time } from '../shared';
+import { useQueryFilters } from '../users/filters';
+import { AuditExport } from './AuditExport';
+import { AuditFilterForm } from './AuditFilterForm';
+import { AuditRowDetails } from './AuditRowDetails';
 import {
   accountName,
   auditOutcome,
   describeActor,
   describeAuditEntry,
   describeResult,
+  describeStale,
   describeWhen,
+  STALE_AFTER_HOURS,
 } from './describe';
-
-const FILTERS: { key: AdminAuditCategory | null; label: string }[] = [
-  { key: null, label: 'All' },
-  { key: 'accounts', label: 'Accounts' },
-  { key: 'settings', label: 'Settings' },
-  { key: 'servers', label: 'Servers' },
-  { key: 'sandboxes', label: 'Sandboxes' },
-  { key: 'measurements', label: 'Measurements' },
-  { key: 'sensitive_access', label: 'Data access' },
-  { key: 'access_control', label: 'Sign-up rules' },
-];
+import {
+  auditFiltersFromQuery,
+  auditQuery,
+  isFiltered,
+  queryFromAuditFilters,
+  type AuditFilters,
+} from './filters';
 
 const AUDIT = '/admin/audit';
-
-/** What the page is narrowed to, read from its address. */
-interface Scope {
-  user: string | null;
-  target: { type: string; id: string } | null;
-}
-
-function historyOf(query: Record<string, string>): string {
-  return `${AUDIT}?${new URLSearchParams(query).toString()}`;
-}
 
 const ADMINS_ONLY = 'The audit log is visible to admins only.';
 
@@ -68,26 +62,13 @@ export default function AdminAuditLogPage() {
   }
   return (
     <Suspense fallback={null}>
-      <ScopedAuditLog userId={state.user?.id ?? null} />
+      <AuditLogView userId={state.user?.id ?? null} />
     </Suspense>
   );
 }
 
-function ScopedAuditLog({ userId }: { userId: string | null }) {
-  const params = useSearchParams();
-  const user = params.get('user');
-  const type = params.get('target_type');
-  const id = params.get('target_id');
-  const scope: Scope = { user, target: type && id ? { type, id } : null };
-  // A new scope is a new list: its own filter, cursor and open row.
-  return <AuditLogView key={`${userId}|${user}|${type}|${id}`} userId={userId} scope={scope} />;
-}
-
-function AuditLogView({ userId, scope }: { userId: string | null; scope: Scope }) {
-  const [category, setCategory] = useState<AdminAuditCategory | null>(null);
-  // One account's history is the whole of it: what administrators did and
-  // what the account did itself.
-  const [everyone, setEveryone] = useState(scope.user !== null);
+function AuditLogView({ userId }: { userId: string | null }) {
+  const [filters, setFilters] = useQueryFilters(auditFiltersFromQuery, queryFromAuditFilters);
   const [entries, setEntries] = useState<AdminAuditLogEntry[] | null>(null);
   const [nextBefore, setNextBefore] = useState<number | null>(null);
   const [failures, setFailures] = useState<AdminAuditLogResponse['write_failures'] | null>(null);
@@ -108,9 +89,10 @@ function AuditLogView({ userId, scope }: { userId: string | null; scope: Scope }
     }
   }, []);
 
-  const { user, target } = scope;
-  const targetType = target?.type ?? null;
-  const targetId = target?.id ?? null;
+  // One request per set of filters: the list, its next page and the export
+  // all ask the server for the same rows.
+  const queryKey = queryFromAuditFilters(filters);
+  const query = useMemo(() => auditQuery(auditFiltersFromQuery(queryKey)), [queryKey]);
   const load = useCallback(
     async (before: number | null) => {
       request.current?.abort();
@@ -128,16 +110,7 @@ function AuditLogView({ userId, scope }: { userId: string | null; scope: Scope }
         setLoadingMore(true);
       }
       try {
-        const page = await listAdminAuditLog(
-          {
-            category,
-            actors: everyone ? 'all' : 'people',
-            user,
-            target: targetType && targetId ? { type: targetType, id: targetId } : null,
-            before,
-          },
-          controller.signal,
-        );
+        const page = await listAdminAuditLog({ ...query, before }, controller.signal);
         if (controller.signal.aborted) return;
         setEntries((current) =>
           before === null ? page.entries : [...(current ?? []), ...page.entries],
@@ -152,7 +125,7 @@ function AuditLogView({ userId, scope }: { userId: string | null; scope: Scope }
         if (!controller.signal.aborted) setLoadingMore(false);
       }
     },
-    [category, everyone, user, targetType, targetId, fail],
+    [query, fail],
   );
 
   useEffect(() => {
@@ -180,20 +153,17 @@ function AuditLogView({ userId, scope }: { userId: string | null; scope: Scope }
         <AdminNavigation current="audit" />
 
         <div className="mt-8 max-w-4xl">
-          <ScopeNotice scope={scope} entries={entries} />
-          <Filters
-            category={category}
-            onCategory={setCategory}
-            everyone={everyone}
-            onEveryone={setEveryone}
-          />
+          <ScopeNotice filters={filters} entries={entries} />
+          <AuditFilterForm filters={filters} onChange={setFilters} />
           {failures && failures.count > 0 && <WriteFailures failures={failures} />}
+          <AuditExport key={queryKey} query={query} definitions={definitions} />
 
           {error && <RetryAlert onRetry={() => void load(null)}>{error}</RetryAlert>}
 
           <Entries
             entries={entries}
             error={error}
+            filtered={isFiltered(filters)}
             userId={userId}
             definitions={definitions}
             open={open}
@@ -216,63 +186,22 @@ function AuditLogView({ userId, scope }: { userId: string | null; scope: Scope }
   );
 }
 
-function Filters({
-  category,
-  onCategory,
-  everyone,
-  onEveryone,
-}: {
-  category: AdminAuditCategory | null;
-  onCategory: (category: AdminAuditCategory | null) => void;
-  everyone: boolean;
-  onEveryone: (everyone: boolean) => void;
-}) {
-  return (
-    <div className="flex flex-col gap-3">
-      <div
-        role="group"
-        aria-label="Show"
-        className="inline-flex flex-wrap gap-1 self-start rounded-xl border border-border bg-surface-muted p-1"
-      >
-        {FILTERS.map((item) => (
-          <button
-            key={item.label}
-            type="button"
-            aria-pressed={item.key === category}
-            onClick={() => onCategory(item.key)}
-            className={`ui-focus-ring min-h-11 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-              item.key === category
-                ? 'bg-surface text-foreground shadow-subtle'
-                : 'text-muted hover:bg-surface-hover hover:text-foreground'
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-      <label className="flex min-h-11 items-center gap-2 text-sm text-muted">
-        <input
-          type="checkbox"
-          checked={everyone}
-          onChange={(event) => onEveryone(event.target.checked)}
-          className="h-4 w-4"
-        />
-        Include automation, the system and accounts changing themselves
-      </label>
-    </div>
-  );
-}
-
 /** What the page is narrowed to, and the way back to all of it. */
-function ScopeNotice({ scope, entries }: { scope: Scope; entries: AdminAuditLogEntry[] | null }) {
-  if (scope.user === null && scope.target === null) return null;
+function ScopeNotice({
+  filters,
+  entries,
+}: {
+  filters: AuditFilters;
+  entries: AdminAuditLogEntry[] | null;
+}) {
+  if (filters.user === null && filters.object === null) return null;
   let about: string;
-  if (scope.user !== null) {
+  if (filters.user !== null) {
     // The newest row about the account names it as the trail knows it.
-    const named = entries?.find((entry) => entry.target_user_id === scope.user);
-    about = accountName(scope.user, named?.subject_label ?? null, named?.subject_deleted);
+    const named = entries?.find((entry) => entry.target_user_id === filters.user);
+    about = accountName(filters.user, named?.subject_label ?? null, named?.subject_deleted);
   } else {
-    about = `${scope.target?.type} ${scope.target?.id}`;
+    about = `${filters.object?.type} ${filters.object?.id}`;
   }
   return (
     <p className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-foreground">
@@ -307,6 +236,7 @@ function WriteFailures({ failures }: { failures: AdminAuditLogResponse['write_fa
 function Entries({
   entries,
   error,
+  filtered,
   userId,
   definitions,
   open,
@@ -314,6 +244,8 @@ function Entries({
 }: {
   entries: AdminAuditLogEntry[] | null;
   error: string | null;
+  /** Whether filters narrow the list, so an empty one says they match nothing. */
+  filtered: boolean;
   userId: string | null;
   definitions: HostSettingDefinition[];
   open: number | null;
@@ -328,7 +260,9 @@ function Entries({
   }
   if (entries.length === 0) {
     return error ? null : (
-      <p className="mt-8 text-sm text-gray-500 dark:text-gray-400">Nothing recorded here yet.</p>
+      <p className="mt-8 text-sm text-gray-500 dark:text-gray-400">
+        {filtered ? 'Nothing recorded matches these filters.' : 'Nothing recorded here yet.'}
+      </p>
     );
   }
   return (
@@ -368,6 +302,7 @@ function AuditRow({
   const actor = describeActor(entry, userId);
   const outcome = auditOutcome(entry);
   const result = describeResult(entry);
+  const stale = describeStale(entry);
   return (
     <li className="first:rounded-t-2xl last:rounded-b-2xl">
       <button
@@ -391,14 +326,27 @@ function AuditRow({
             </span>
           )}
           {describeAuditEntry(entry, definitions)}
-          {result && (
-            <span
-              className={`ml-2 text-xs ${
-                entry.result === 'failed' ? 'text-red-600 dark:text-red-400' : 'text-muted'
-              }`}
-            >
-              · {result}
+          {stale ? (
+            <span className="ml-2 text-xs text-amber-700 dark:text-amber-300">
+              ·{' '}
+              <span
+                title={`No update in more than ${STALE_AFTER_HOURS} hours`}
+                className="font-medium"
+              >
+                Stale
+              </span>
+              : still in progress, no update for <Time value={stale.since}>{stale.age}</Time>
             </span>
+          ) : (
+            result && (
+              <span
+                className={`ml-2 text-xs ${
+                  entry.result === 'failed' ? 'text-red-600 dark:text-red-400' : 'text-muted'
+                }`}
+              >
+                · {result}
+              </span>
+            )
           )}
         </span>
         <Time
@@ -408,74 +356,7 @@ function AuditRow({
           {describeWhen(entry.created_at)}
         </Time>
       </button>
-      {open && <RowDetails entry={entry} />}
+      {open && <AuditRowDetails entry={entry} definitions={definitions} />}
     </li>
-  );
-}
-
-const VALUE = 'text-gray-700 dark:text-gray-300';
-const CODE = `font-mono ${VALUE}`;
-
-function RowDetails({ entry }: { entry: AdminAuditLogEntry }) {
-  const subject = entry.target_user_id;
-  return (
-    <dl className="grid grid-cols-[8rem_1fr] gap-x-4 gap-y-1 px-5 pb-4 text-xs text-gray-500 dark:text-gray-400">
-      <dt>Action</dt>
-      <dd className={CODE}>{entry.action}</dd>
-      <dt>When</dt>
-      <dd className={VALUE}>
-        <TimeWithUtc value={entry.created_at} />
-      </dd>
-      <dt>By</dt>
-      <dd className={CODE}>{entry.actor_id}</dd>
-      <dt>From</dt>
-      <dd className={CODE}>{entry.admin_ip}</dd>
-      {subject && (
-        <>
-          <dt>User</dt>
-          <dd className={VALUE}>
-            <span className="font-mono">{subject}</span>
-            {entry.subject_label && ` · ${entry.subject_label}`}
-            {' · '}
-            <Link href={historyOf({ user: subject })} className="underline">
-              Show only this account
-            </Link>
-          </dd>
-        </>
-      )}
-      <dt>Acted on</dt>
-      <dd className={VALUE}>
-        <span className="font-mono">
-          {entry.target_type} {entry.target_id}
-        </span>
-        {entry.target_type !== 'account' && entry.target_type !== 'unknown' && (
-          <>
-            {' · '}
-            <Link
-              href={historyOf({ target_type: entry.target_type, target_id: entry.target_id })}
-              className="underline"
-            >
-              Show only this
-            </Link>
-          </>
-        )}
-      </dd>
-      {entry.reason && (
-        <>
-          <dt>Reason</dt>
-          <dd className={VALUE}>{entry.reason}</dd>
-        </>
-      )}
-      {entry.details && (
-        <>
-          <dt>Details</dt>
-          <dd>
-            <pre className="overflow-x-auto rounded-md bg-gray-50 px-3 py-2 font-mono text-[12px] text-gray-700 dark:bg-white/5 dark:text-gray-300">
-              {JSON.stringify(entry.details, null, 2)}
-            </pre>
-          </dd>
-        </>
-      )}
-    </dl>
   );
 }

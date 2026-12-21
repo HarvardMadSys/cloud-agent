@@ -593,6 +593,8 @@ export interface AdminAuditLogEntry {
   /** A `requested` row's final result; null while it still runs. */
   result: 'applied' | 'failed' | 'cancelled' | null;
   result_at: string | null;
+  /** For a requested server operation with no result yet, when the operation last changed. */
+  progress_at: string | null;
   /** Why, in the administrator's words. */
   reason: string | null;
   created_at: string;
@@ -612,7 +614,7 @@ export interface AdminAuditLogResponse {
   write_failures: { count: number; latest_at: string | null };
 }
 
-interface AdminAuditLogQuery {
+export interface AdminAuditLogQuery {
   category?: AdminAuditCategory | null;
   /** `people` (the default) or `all`, adding automation, policy and self-service. */
   actors?: 'people' | 'all';
@@ -620,14 +622,38 @@ interface AdminAuditLogQuery {
   user?: string | null;
   /** Only rows that acted on this object. */
   target?: { type: string; id: string } | null;
+  /** Only this exact action. */
+  action?: string | null;
+  /** Text in the actor's id or recorded name. */
+  actor?: string | null;
+  /** Text in what was acted on, or in the affected account's id or name. */
+  targetText?: string | null;
+  /** Text anywhere in the row: action, names, ids, address, reason and details. */
+  q?: string | null;
+  /** ISO instants: rows recorded at or after `since`, and before `until`. */
+  since?: string | null;
+  until?: string | null;
   before?: number | null;
+  /** Rows per page, at most 100; the server's default is 50. */
+  limit?: number | null;
 }
+
+/** The query parameters for the text and time filters, which share one shape. */
+const AUDIT_TEXT_PARAMS = [
+  ['action', 'action'],
+  ['actor', 'actor'],
+  ['targetText', 'target'],
+  ['q', 'q'],
+  ['since', 'since'],
+  ['until', 'until'],
+] as const;
 
 /** Recorded actions, newest first. */
 export async function listAdminAuditLog(
-  { category, actors, user, target, before }: AdminAuditLogQuery = {},
+  filters: AdminAuditLogQuery = {},
   signal?: AbortSignal,
 ): Promise<AdminAuditLogResponse> {
+  const { category, actors, user, target, before, limit } = filters;
   const query = new URLSearchParams();
   if (category) query.set('category', category);
   if (actors === 'all') query.set('actors', 'all');
@@ -636,7 +662,12 @@ export async function listAdminAuditLog(
     query.set('target_type', target.type);
     query.set('target_id', target.id);
   }
+  for (const [field, name] of AUDIT_TEXT_PARAMS) {
+    const value = filters[field];
+    if (value) query.set(name, value);
+  }
   if (before) query.set('before', String(before));
+  if (limit) query.set('limit', String(limit));
   const qs = query.toString();
   const suffix = qs ? `?${qs}` : '';
   return jsonOrThrow<AdminAuditLogResponse>(
