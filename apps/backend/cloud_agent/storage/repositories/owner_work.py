@@ -37,9 +37,10 @@ ACCESS_ENDED_DETAIL = "Agent access ended for this account; resume the goal once
 
 
 #: The owner's groups that may still hold processes, and only those whose every
-#: member is the owner's. ``workspace_id`` is the member chat the sandbox
+#: member is the owner's: the groups whose terminals ending its access kills,
+#: which an account's impact read counts. ``workspace_id`` is the member chat the sandbox
 #: manager addresses the group by.
-_OWNED_LIVE_GROUPS_SQL = f"""
+OWNED_LIVE_GROUPS_SQL = f"""
 SELECT g.id AS sandbox_id, g.host, min(m.thread_id) AS workspace_id
 FROM agent_sandboxes g
 JOIN agent_thread_sandbox_memberships m ON m.sandbox_id = g.id
@@ -105,7 +106,7 @@ class PostgresOwnerWorkRepository:
                 RELEASE_THREADS_RESIDENCIES_SQL,
                 thread_ids,
             )
-            groups = await conn.fetch(_OWNED_LIVE_GROUPS_SQL, user_id)
+            groups = await conn.fetch(OWNED_LIVE_GROUPS_SQL, user_id)
             running = await conn.fetchval(
                 "SELECT count(*) FROM agent_jobs WHERE user_id = $1 AND state = 'running'",
                 user_id,
@@ -119,4 +120,4 @@ class PostgresOwnerWorkRepository:
         }
 
 
-__all__ = ["ACCESS_ENDED_DETAIL", "PostgresOwnerWorkRepository"]
+__all__ = ["ACCESS_ENDED_DETAIL", "OWNED_LIVE_GROUPS_SQL", "PostgresOwnerWorkRepository"]

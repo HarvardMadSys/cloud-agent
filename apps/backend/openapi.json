@@ -351,6 +351,111 @@
         "title": "AccountIdentity",
         "type": "object"
       },
+      "AccountImpactResponse": {
+        "description": "What withdrawing access, suspending, closing or erasing the account would reach, now.\n\nRead before the administrator confirms; nothing is changed or locked. The\nfirst group is what ending its access stops, the second what erasure\nchecks before it runs and what it settles.",
+        "properties": {
+          "active_goals": {
+            "description": "Active goals; ending access pauses them.",
+            "title": "Active Goals",
+            "type": "integer"
+          },
+          "environment_actions": {
+            "description": "Environment actions running; ending access stops them.",
+            "title": "Environment Actions",
+            "type": "integer"
+          },
+          "environment_runs": {
+            "description": "Environment tests and prebuilds queued or running; ending access cancels them.",
+            "title": "Environment Runs",
+            "type": "integer"
+          },
+          "live_sandboxes": {
+            "description": "Running sandboxes whose every chat is the account's; ending access closes their agents and terminals and keeps their files.",
+            "title": "Live Sandboxes",
+            "type": "integer"
+          },
+          "queued_turns": {
+            "description": "Turns waiting to start; ending access cancels them.",
+            "title": "Queued Turns",
+            "type": "integer"
+          },
+          "resident_chats": {
+            "description": "Chats whose agent process is still held in a sandbox.",
+            "title": "Resident Chats",
+            "type": "integer"
+          },
+          "retained_archives": {
+            "description": "Sandbox deletion archives that stay in object storage after erasure.",
+            "title": "Retained Archives",
+            "type": "integer"
+          },
+          "running_turns": {
+            "description": "Turns running now; ending access asks them to stop.",
+            "title": "Running Turns",
+            "type": "integer"
+          },
+          "sandboxes": {
+            "description": "Its sandboxes not yet deleted; erasure waits for them.",
+            "title": "Sandboxes",
+            "type": "integer"
+          },
+          "sessions": {
+            "description": "Live sign-ins; suspending or closing the account ends them, withdrawing access does not.",
+            "title": "Sessions",
+            "type": "integer"
+          },
+          "team_environments": {
+            "description": "Team environments it made, which stay with their teams after erasure.",
+            "title": "Team Environments",
+            "type": "integer"
+          },
+          "teams_alone": {
+            "description": "Active teams it owns with no other active member.",
+            "title": "Teams Alone",
+            "type": "integer"
+          },
+          "teams_shared": {
+            "description": "Active teams it owns that other members use.",
+            "title": "Teams Shared",
+            "type": "integer"
+          },
+          "termination_open": {
+            "description": "Its work is still being stopped after an earlier action; erasure, approval and reopening wait for it.",
+            "title": "Termination Open",
+            "type": "boolean"
+          },
+          "unsettled_environment_runs": {
+            "description": "Environment runs and actions a host has yet to clean up; erasure waits for them.",
+            "title": "Unsettled Environment Runs",
+            "type": "integer"
+          },
+          "waiting_messages": {
+            "description": "Messages waiting in a conversation's queue; ending access pauses the queue.",
+            "title": "Waiting Messages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "running_turns",
+          "queued_turns",
+          "waiting_messages",
+          "active_goals",
+          "live_sandboxes",
+          "resident_chats",
+          "environment_runs",
+          "environment_actions",
+          "sessions",
+          "teams_alone",
+          "teams_shared",
+          "sandboxes",
+          "unsettled_environment_runs",
+          "retained_archives",
+          "team_environments",
+          "termination_open"
+        ],
+        "title": "AccountImpactResponse",
+        "type": "object"
+      },
       "AccountLookupResponse": {
         "description": "The accounts that exist among the ids asked for, so a page can name them.",
         "properties": {
@@ -21749,6 +21854,42 @@
         "title": "ProviderLinkRequest",
         "type": "object"
       },
+      "ProviderLinksResponse": {
+        "description": "The accounts linked to the sign-in provider at one issuer, which changing it unlinks.",
+        "properties": {
+          "accounts": {
+            "title": "Accounts",
+            "type": "integer"
+          },
+          "administrators": {
+            "title": "Administrators",
+            "type": "integer"
+          },
+          "includes_you": {
+            "description": "The administrator asking is one of the accounts.",
+            "title": "Includes You",
+            "type": "boolean"
+          },
+          "issuer": {
+            "title": "Issuer",
+            "type": "string"
+          },
+          "provider_only": {
+            "description": "Accounts with no other way to sign in.",
+            "title": "Provider Only",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "issuer",
+          "accounts",
+          "administrators",
+          "provider_only",
+          "includes_you"
+        ],
+        "title": "ProviderLinksResponse",
+        "type": "object"
+      },
       "ProviderRedirectResponse": {
         "description": "Where to send the browser: the provider's page, with this flow's challenge.",
         "properties": {
@@ -38473,6 +38614,67 @@
         ]
       }
     },
+    "/v1/admin/accounts/provider-links": {
+      "get": {
+        "description": "The accounts linked to the sign-in provider at ``issuer``, read-only.\n\nA link is the issuer and the subject together, so changing the Issuer\nsetting from ``issuer`` leaves these links matching nothing: the review\nof that change shows how many accounts, how many administrators, how many\nhave no other way to sign in, and whether the administrator asking is one.",
+        "operationId": "provider_links_v1_admin_accounts_provider_links_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "issuer",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 1,
+              "title": "Issuer",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderLinksResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Provider Links",
+        "tags": [
+          "admin-accounts"
+        ]
+      }
+    },
     "/v1/admin/accounts/signup-domains": {
       "get": {
         "description": "The signup domain allowlist, and the approval policy that uses it.",
@@ -38899,6 +39101,65 @@
           }
         },
         "summary": "Erase Account",
+        "tags": [
+          "admin-accounts"
+        ]
+      }
+    },
+    "/v1/admin/accounts/{account_id}/impact": {
+      "get": {
+        "description": "What withdrawing access, suspending, closing or erasing the account would reach now.\n\nCounted for the confirmation step, from the rows the termination pass and\nerasure's own checks read. Read-only: nothing is locked, changed or\naudited. 404 for an id no account has.",
+        "operationId": "account_impact_v1_admin_accounts__account_id__impact_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountImpactResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Account Impact",
         "tags": [
           "admin-accounts"
         ]
