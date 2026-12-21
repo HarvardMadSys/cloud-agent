@@ -58,11 +58,6 @@ class _UsageRangeStorage(Protocol):
     owner_usage: OwnerUsageQueries
 
 
-def _require_store(store: _OwnerUsageStorage | None) -> _OwnerUsageStorage:
-    """This surface's capabilities, or 503 when no database is configured."""
-    return require_store(store)
-
-
 def _no_store(response: Response) -> None:
     """Current use and an owner's history must not outlive the read."""
     response.headers["Cache-Control"] = "no-store"
@@ -125,7 +120,7 @@ async def list_owner_containers(
         after = decode_cursor(cursor, OwnerContainerCursor, CONTAINER_CURSOR_SCOPE)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
-    return await _require_store(store).owner_usage.containers(
+    return await require_store(store).owner_usage.containers(
         user["user_id"], cursor=after, limit=limit
     )
 
@@ -137,7 +132,7 @@ async def read_owner_resources(
     store: _OwnerUsageStorage | None = Depends(get_storage),
 ) -> OwnerResourceHistory:
     """Running time and measured CPU and memory per UTC bucket of the range."""
-    usage_store = _require_store(store)
+    usage_store = require_store(store)
     resolved = await resolve_period(usage_store, user["user_id"], period)
     history = await usage_store.owner_usage.resource_history(
         user["user_id"], buckets=buckets(resolved.since, resolved.until, resolved.bucket)
@@ -162,7 +157,7 @@ async def read_owner_tokens(
             bounds or the response would, 503 when it cannot be read in time.
             Neither returns a partial sum.
     """
-    usage_store = _require_store(store)
+    usage_store = require_store(store)
     resolved = await resolve_period(usage_store, user["user_id"], period)
     generated_at = datetime.now(UTC)
     try:

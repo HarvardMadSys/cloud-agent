@@ -26,13 +26,14 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.exceptions import RequestValidationError
 
 from cloud_agent.api._model_relay_charges import Charge, report, write_charge
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import SensitiveRoute, encodable_json_response
 from cloud_agent.api.deps import get_storage, require_store
+from cloud_agent.api.errors import typed_error
 from cloud_agent.application.prompt_rewrite import (
     PromptRewriteError,
     RewriteLimiter,
@@ -180,10 +181,7 @@ async def rewrite_agent_prompt(
             ),
         )
     except PromptRewriteError as exc:
-        raise HTTPException(
-            status_code=exc.status_code,
-            detail={"error": {"type": exc.error_type, "message": str(exc)}},
-        ) from None
+        raise typed_error(exc.status_code, exc.error_type, str(exc)) from None
     return Response(status_code=_CALLER_LEFT) if result is None else result
 
 

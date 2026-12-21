@@ -38,6 +38,7 @@ from cloud_agent.api.deps import (
     get_storage,
     require_store,
 )
+from cloud_agent.api.errors import no_such_thread_error, typed_error
 from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
 from cloud_agent.application import send_now as send_now_delivery
 from cloud_agent.application.follow_ups import (
@@ -125,29 +126,12 @@ class _TurnsStorage(Protocol):
         ...
 
 
-def _require_store(store: _TurnsStorage | None) -> _TurnsStorage:
-    """Return the store or fail with a clear 503 when the DB is absent."""
-    return require_store(store)
-
-
-def _no_such_thread_error(thread_id: str) -> HTTPException:
-    """A conversation this owner does not have, answered like a missing one."""
-    return HTTPException(
-        status_code=404,
-        detail={"error": {"type": "not_found", "message": f"No such task: {thread_id}"}},
-    )
-
-
 def _no_such_message_error() -> HTTPException:
     """A waiting message that is not there any more — deleted, or already sent."""
-    return HTTPException(
-        status_code=404,
-        detail={
-            "error": {
-                "type": "pending_message_not_found",
-                "message": "This message is no longer waiting: it was sent or removed.",
-            }
-        },
+    return typed_error(
+        404,
+        "pending_message_not_found",
+        "This message is no longer waiting: it was sent or removed.",
     )
 
 
@@ -218,7 +202,7 @@ async def _owned_latest_turn(
     """
     latest = await job_store.conversation_queries.latest_turn(thread_id=thread_id)
     if latest is None or latest["user_id"] != user["user_id"] or latest.get("deleted_at"):
-        raise _no_such_thread_error(thread_id)
+        raise no_such_thread_error(thread_id)
     return latest
 
 
@@ -242,7 +226,7 @@ async def get_thread_questions(
     store: _TurnsStorage | None = Depends(get_storage),
 ) -> AgentThreadQuestionsResponse:
     """Read the live attempt's native questions, including after a page reload."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     latest = await _owned_latest_turn(job_store, thread_id, user)
     attempt_id = latest.get("current_attempt_id")
     result = AgentThreadQuestionsResponse(job_id=str(latest["id"]), attempt_id=attempt_id)
@@ -281,7 +265,7 @@ async def answer_thread_question(
     store: _TurnsStorage | None = Depends(get_storage),
 ) -> AgentQuestionAnswerResponse:
     """Answer only the native request belonging to the attempt the owner saw."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     latest = await _owned_latest_turn(job_store, thread_id, user)
     if (
         latest.get("state") != RUNNING
@@ -457,7 +441,7 @@ async def submit_thread_message(
     action creates its turn in that same transaction without entering the
     pending queue.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     latest = await _owned_latest_turn(job_store, thread_id, user)
     fingerprint = (
         request_fingerprint(
@@ -522,7 +506,7 @@ async def submit_thread_message(
     )
     if submitted.get("error") is not None:
         if submitted["error"] == "not_found":
-            raise _no_such_thread_error(thread_id)
+            raise no_such_thread_error(thread_id)
         raise _message_refused(submitted)
     if submitted.get("job_id") is not None:
         # A guarded action created its turn atomically, or a concurrent send
@@ -572,13 +556,13 @@ async def get_thread_queue(
     The page reads this while messages wait: when the newest turn changes to
     one of them, it has been sent.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     latest = await _owned_latest_turn(job_store, thread_id, user)
     state = await job_store.pending_messages.queue_state(
         thread_id=thread_id, user_id=user["user_id"]
     )
     if state is None:
-        raise _no_such_thread_error(thread_id)
+        raise no_such_thread_error(thread_id)
     return AgentThreadQueueResponse(
         thread_id=thread_id,
         pending_messages=[_pending_response(message) for message in state["messages"]],
@@ -612,7 +596,7 @@ async def edit_thread_message(
     message is, which needs the App: 503 ``source_control_unavailable`` while
     it cannot be loaded.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     latest = await _owned_latest_turn(job_store, thread_id, user)
     changes = {
         field: getattr(body, field) for field in body.model_fields_set if field != "revision"
@@ -672,7 +656,7 @@ async def delete_thread_message(
     ``revision_conflict`` carrying the message as it is now. Withdrawing
     needs no GitHub App, so it is not refused while the App cannot be loaded.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     await _owned_latest_turn(job_store, thread_id, user)
     result = await job_store.pending_messages.delete_message(
         thread_id=thread_id, user_id=user["user_id"], message_id=message_id, revision=revision
@@ -813,7 +797,7 @@ async def send_pending_message_now(
     ``not_delivered_reason`` says why. With nothing live, this is an ordinary
     send.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     latest = await _owned_latest_turn(job_store, thread_id, user)
     if latest.get("state") not in TERMINAL_STATES and not mid_turn_input_supported(latest):
         raise _mid_turn_input_unsupported()
@@ -909,14 +893,14 @@ async def resume_thread_queue(
     queue is then settled: on an idle conversation its first message becomes
     the next turn before this returns (``job``).
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     await _owned_latest_turn(job_store, thread_id, user)
     result = await job_store.pending_messages.resume_queue(
         thread_id=thread_id, user_id=user["user_id"]
     )
     if result.get("error") is not None:
         if result["error"] == "not_found":
-            raise _no_such_thread_error(thread_id)
+            raise no_such_thread_error(thread_id)
         raise _message_refused(result)
     logger.info(
         "agent_pending_queue_resumed",
@@ -936,7 +920,7 @@ async def fork_agent_job(
     store: _TurnsStorage | None = Depends(get_storage),
 ) -> AgentJobResponse:
     """Fork one settled native session into the same shared Docker workspace."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     try:
         forked = await fork_settled_turn(
