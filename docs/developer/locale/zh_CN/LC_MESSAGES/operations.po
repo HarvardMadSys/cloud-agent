@@ -308,11 +308,11 @@ msgstr "**Servers**：有多少台服务器在线、哪些不在线，以及最�
 msgid ""
 "**Top token users**: the accounts with the most reported tokens over the "
 "last 7 days, with the Usage page's \"Not final\" note while counts can "
-"still change, linked to Usage for the same week. Each account links to "
-"its page under Users."
+"still change, linked to Usage for the same week. Each account is named as "
+"Users names it and opens Users at that account."
 msgstr ""
 "**Top token users**：过去 7 天内上报 token 数最多的账号；数字仍可能变化时，附上与 Usage 页相同的 \"Not "
-"final\" 说明，链接到同一周的 Usage。每个账号都链接到它在 Users 下的页面。"
+"final\" 说明，链接到同一周的 Usage。每个账号按 Users 中的名称显示，点击后在 Users 中打开该账号。"
 
 #: ../developer/operations.md:63
 msgid ""

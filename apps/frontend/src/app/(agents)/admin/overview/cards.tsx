@@ -8,12 +8,12 @@ import Link from 'next/link';
 import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
 import type { AdminOverview, AdminOverviewTopUsers } from '@/lib/api/adminOverview';
 
+import { AccountName } from '../accountNames';
 import { describeActor, describeAuditEntry, describeWhen, auditOutcome } from '../audit/describe';
 import { State } from '../hosts/ComputeServerList';
 import type { ServerSummary } from '../hosts/serverStatus';
 import { dateTime, number, timeTitle } from '../shared';
 import { compactCount, notFinal, reportedTokens } from '../usage/dashboard';
-import { adminUserHref } from '../userLinks';
 import { Empty, Headline, OverviewCard, type CardRead } from './OverviewCard';
 import {
   AUDIT_HREF,
@@ -32,9 +32,6 @@ import {
 
 /** How many rows a list card shows before its link to the rest. */
 const LIST_ROWS = 5;
-
-const ROW_LINK =
-  'ui-focus-ring min-w-0 truncate rounded text-foreground underline-offset-2 hover:text-accent hover:underline';
 
 interface CardProps<T> {
   read: CardRead<T>;
@@ -241,14 +238,7 @@ function TopUsers({ usage }: { usage: AdminOverviewTopUsers }) {
                   {group.key === null ? (
                     <span className="text-muted">Unknown user</span>
                   ) : (
-                    <Link
-                      href={adminUserHref(group.key)}
-                      prefetch={false}
-                      title={group.key}
-                      className={`${ROW_LINK} font-mono`}
-                    >
-                      {group.key}
-                    </Link>
+                    <AccountName id={group.key} />
                   )}
                 </th>
                 <td className="py-1 text-right tabular-nums text-muted">

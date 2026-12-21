@@ -36,6 +36,8 @@ vi.mock('@/lib/api/adminOverview', () => ({
 vi.mock('@/lib/api/compute', () => ({ getComputeServers: vi.fn() }));
 vi.mock('@/lib/api/admin', () => ({ getAgentRunnerHosts: vi.fn() }));
 
+import { lookupAccounts } from '@/lib/api/accountLookup';
+import type { AccountEntry } from '@/lib/api/accounts';
 import { getAgentRunnerHosts } from '@/lib/api/admin';
 import { getAdminOverview, getAdminOverviewTopUsers } from '@/lib/api/adminOverview';
 import { getComputeServers } from '@/lib/api/compute';
@@ -307,12 +309,17 @@ describe('the admin Overview', () => {
   });
 
   it('ranks the top token users of the last 7 days, says what is not final, and opens Usage for that week', async () => {
+    vi.mocked(lookupAccounts).mockResolvedValueOnce({
+      accounts: [{ id: 'acct-heavy', email: 'heavy@example.edu' } as AccountEntry],
+    });
     render(<AdminOverviewPage />);
     const users = card('Top token users');
-    const heavy = await within(users).findByRole('link', { name: 'acct-heavy' });
+    // Named as People names the account, opening People at it, with the ID on hover.
+    const heavy = await within(users).findByRole('link', { name: 'heavy@example.edu' });
     expect(heavy).toHaveAttribute('href', '/admin/users?q=acct-heavy');
-    expect(within(users).getByRole('row', { name: /acct-heavy/ })).toHaveTextContent(
-      'acct-heavy81M',
+    expect(heavy).toHaveAttribute('title', 'heavy@example.edu · acct-heavy');
+    expect(within(users).getByRole('row', { name: /heavy@example.edu/ })).toHaveTextContent(
+      'heavy@example.edu81M',
     );
     // An unknown user is not a link, and tokens nobody reported are not zero.
     const unknown = within(users).getByRole('row', { name: /Unknown user/ });
@@ -351,7 +358,8 @@ describe('the admin Overview', () => {
     vi.mocked(getAdminOverviewTopUsers).mockResolvedValueOnce(topUsers({}, later));
     fireEvent.click(within(users).getByRole('button', { name: 'Retry' }));
 
-    expect(await within(users).findByRole('link', { name: 'acct-heavy' })).toBeInTheDocument();
+    // No account is named here, so the ID stands for it.
+    expect(await within(users).findByText('acct-heavy')).toBeInTheDocument();
     expect(getAdminOverviewTopUsers).toHaveBeenCalledTimes(2);
     expect(
       within(users).getByRole('link', { name: 'Open Usage: Top token users' }),
@@ -424,9 +432,7 @@ describe('the admin Overview', () => {
       'Could not load: Inventory unavailable',
     );
     expect(within(card('Waiting for approval')).getByText('3')).toBeInTheDocument();
-    expect(
-      await within(card('Top token users')).findByRole('link', { name: 'acct-heavy' }),
-    ).toBeInTheDocument();
+    expect(await within(card('Top token users')).findByText('acct-heavy')).toBeInTheDocument();
 
     fireEvent.click(within(servers).getByRole('button', { name: 'Retry' }));
 

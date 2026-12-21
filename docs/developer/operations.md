@@ -59,8 +59,8 @@ card links to the page where an administrator acts on it:
   that end first, linked to Servers.
 - **Top token users**: the accounts with the most reported tokens over the
   last 7 days, with the Usage page's "Not final" note while counts can still
-  change, linked to Usage for the same week. Each account links to its page
-  under Users.
+  change, linked to Usage for the same week. Each account is named as Users
+  names it and opens Users at that account.
 - **Sensitive actions**: the six latest taken by an administrator or with
   break-glass access, each linked to the Audit log filtered to its account or
   target. The actions are listed once, as `SENSITIVE_ACTIONS` in
