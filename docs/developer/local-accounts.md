@@ -288,7 +288,9 @@ A link is stored as the issuer and the subject together, so changing the
 issuer setting orphans every link: their owners sign in another way and link
 again. The review of an Issuer change says how many accounts it unlinks, how
 many of them are administrators and whether you are one, and how many sign in
-only with the provider and so cannot sign in to link again. Clearing the issuer
+only with the provider and so cannot sign in to link again. **Apply changes**
+waits for that count; if the count fails, the review says so and the change can
+still be applied. Clearing the issuer
 unlinks nothing: provider sign-in is off until it is set, and links made at the
 same issuer match again. The sign-in history records these sign-ins with the method `provider`
 and the identifier `provider:<subject>`.
@@ -535,7 +537,10 @@ termination record that stops its work
 acknowledged, an administrator may reopen the account with **Reopen account**,
 the API's `resume`: it can sign in again, without Agent access. The audit log
 words these rows, older ones included, as closing and reopening; their stored
-actions stay `delete` and `resume`.
+actions stay `delete` and `resume`. An erased account keeps the `deleted` state,
+so the audit log reads its `erased_at` to tell the two apart: beside the name of
+an account closed after a row was written it says _since closed_, and beside one
+erased since, _since erased_.
 
 An administrator may then erase it by typing its account id, shown in the
 dialog, before the red **Erase account** button enables; the erased data cannot
@@ -544,7 +549,8 @@ refused with `erase_blocked` until the account is closed, its termination
 acknowledged, none of its turns queued, running or resident, and every sandbox
 it owns deleted. It is also refused with `host_cleanup_pending`, naming the
 runs and hosts, while a host still has to clean up one of the account's
-environment runs; an offline host does so when it reconnects.
+environment runs, or one of its environment actions is still running; an
+offline host does so when it reconnects.
 
 Teams are settled first. A team the account owns alone is deleted. A team
 other members still use refuses erasure (`team_transfer_required`) until an
@@ -578,23 +584,26 @@ opens this table:
 | Undone by | Approve access again | Restore account, then approve access | Reopen account, then approve access | Nothing: it cannot be undone |
 
 The confirmation of **Withdraw access**, **Suspend account** and **Close
-account** reads `GET /v1/admin/accounts/{id}/impact` when it opens and lists
-what the action stops, counted then: running and queued turns, sandboxes whose
-agents and terminals it closes (their files stay), environment tests, prebuilds
-and actions, waiting messages, active goals, the sessions that suspending or
-closing signs out, and the teams the account owns alone and with other members.
-A count of zero is said in words, such as _No running turns_. The confirm button
-waits for the count; if the count fails, the confirmation says so and the
-action can still be confirmed.
+account** reads `GET /v1/admin/accounts/{id}/impact` each time it opens and
+lists what the action stops, counted then: running and queued turns, sandboxes
+whose agents and terminals it closes (their files stay), environment tests,
+prebuilds and actions, waiting messages, active goals, the sessions that
+suspending or closing signs out, and the teams the account owns alone and with
+other members. A count of zero is said in words, such as _No running turns_. The
+confirm button waits for each count; if the count fails, the confirmation says
+so and the action can still be confirmed.
 
 **Erase account** lists what erasure still waits for, marked: turns not yet
 stopped, a termination pass not yet finished, sandboxes not deleted,
-environment runs waiting for their host to clean up, and teams other members
-use. It also lists what erasure settles: the teams the account owns alone,
-which are deleted, the team environments it made, which stay with their teams,
-and the sandbox archives that stay in the bucket. The counts are read again
-after a team is handed over or an erasure is refused. Both reads write nothing,
-and each action checks again when it applies.
+environment runs waiting for their host to clean up, environment actions still
+running, and teams other members use. It also lists what erasure settles: the
+teams the account owns alone, which are deleted, the team environments it made,
+which stay with their teams, and the sandbox archives that stay in the bucket.
+The counts are read again after a team is handed over or an erasure is refused,
+and every 5 seconds while the account's work is still being stopped (turns,
+the termination pass, running sandboxes, host cleanup or environment actions),
+until nothing of it is left or the panel closes. Both reads write nothing, and
+each action checks again when it applies.
 
 ## Mail to accounts
 
