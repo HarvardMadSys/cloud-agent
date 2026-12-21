@@ -57,6 +57,7 @@ import {
   urlFor,
   windowFor,
 } from './present';
+import { UsageSkeleton } from './UsageSkeleton';
 import { useAccountNames } from '../accountNames';
 
 //: What a Usage selection is, said once as the window control's tooltip.
@@ -109,7 +110,7 @@ export default function AdminUsagePage() {
   }, []);
   if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) return <AdminRequired />;
   return (
-    <Suspense fallback={<UsageSkeleton />}>
+    <Suspense fallback={<UsageSkeleton headline={HEADLINE} />}>
       <UsageView
         key={`${state.user?.id ?? 'admin'}:${panel.version}`}
         initialQuery={panel.query}
@@ -324,7 +325,7 @@ function UsageView({
         )}
 
         {loading && !current ? (
-          <UsageSkeleton />
+          <UsageSkeleton headline={HEADLINE} />
         ) : (
           current && (
             <Dashboard usage={current} previous={before} filters={filters} onNarrow={narrow} />
@@ -778,24 +779,4 @@ function identities(filters: AdminUsageFilters): AdminUsageFilters {
     if (filters[key]) kept[key] = filters[key];
   }
   return kept;
-}
-
-function UsageSkeleton() {
-  return (
-    <div role="status" lang="en" className="mt-8">
-      <span className="sr-only">Loading usage…</span>
-      <div aria-hidden className="animate-pulse">
-        <div className="grid grid-cols-2 gap-x-8 gap-y-6 sm:grid-cols-3 lg:grid-cols-5">
-          {HEADLINE.map((item) => (
-            <div key={item.metric} className="h-16 rounded-md bg-gray-100 dark:bg-white/5" />
-          ))}
-        </div>
-        <div className="mt-10 h-56 rounded-md bg-gray-100 dark:bg-white/5" />
-        <div className="mt-12 grid grid-cols-[repeat(auto-fit,minmax(min(100%,28rem),1fr))] gap-x-12 gap-y-10">
-          <div className="h-48 rounded-md bg-gray-100 dark:bg-white/5" />
-          <div className="h-48 rounded-md bg-gray-100 dark:bg-white/5" />
-        </div>
-      </div>
-    </div>
-  );
 }
