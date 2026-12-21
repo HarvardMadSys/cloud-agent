@@ -3,7 +3,7 @@
 from unittest.mock import AsyncMock
 
 import pytest
-from tests.servers.test_agent_jobs_api import (
+from tests.support.jobs import (
     client as client,
     store as store,
 )

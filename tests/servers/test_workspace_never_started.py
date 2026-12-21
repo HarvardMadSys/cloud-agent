@@ -11,19 +11,27 @@ the workspace is not ready yet, whichever of the chat's turns a request names.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 # Imported pytest fixtures are intentionally named by test parameters.
 # ruff: noqa: F811
-from tests.servers.test_agent_jobs_api import (  # noqa: F401 - shared pytest fixtures
+import pytest
+from httpx import (
     ASGITransport,
     AsyncClient,
-    FakeStorage,
+)
+from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _build_app,
     _create_job,
     _send,
-    pytest,
     store,
 )
+
+if TYPE_CHECKING:
+    from tests.support.fake_storage import (
+        FakeStorage,
+    )
 
 pytestmark = pytest.mark.asyncio
 

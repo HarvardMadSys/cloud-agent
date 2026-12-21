@@ -2,24 +2,35 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import (
+    UTC,
+    datetime,
+    timedelta,
+)
+from typing import TYPE_CHECKING
+from unittest.mock import (
+    AsyncMock,
+)
 
 # Imported pytest fixtures are intentionally named by test parameters.
 # ruff: noqa: F811
-from tests.servers.test_agent_jobs_api import (  # noqa: F401 - shared pytest fixtures
+import pytest
+from tests.support.fake_storage import (
     _OTHER,
     _OWNER,
-    UTC,
-    AsyncClient,
-    AsyncMock,
     FakeStorage,
+)
+from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _create_job,
     client,
-    datetime,
-    pytest,
     store,
 )
+
+if TYPE_CHECKING:
+    from httpx import (
+        AsyncClient,
+    )
 
 pytestmark = pytest.mark.asyncio
 
