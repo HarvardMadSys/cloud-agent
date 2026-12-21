@@ -535,6 +535,40 @@ msgstr ""
 "job，保留查询参数和片段，并改为加载那一轮。后续消息、目标轮次或另一个标签页开始了更新的一轮时，页面也会这样移到那一轮。每次移动都替换浏览器历史记录中的当前条目，所以后退会离开这个对话；重新加载会打开最新一轮，页脚的计数和"
 " **Changes** 也按这一轮读取。"
 
+#: ../developer/web-app.md
+msgid "Opening a task"
+msgstr "打开任务"
+
+#: ../developer/web-app.md
+msgid ""
+"Opening a task from the sidebar, or with **Run**, is a navigation, and "
+"the page on screen would stay until the route's own request had answered."
+" Instead, the click replaces it at once with the task being opened: its "
+"title and repository from the sidebar row, an outline of the transcript, "
+"and a composer that takes no text, so nothing typed goes to the task "
+"being left. After **Run** the outline starts with the message just sent, "
+"and the conversation's first message then takes its place. The page draws"
+" the same outline while the task's first read is under way, without a "
+"title when the address was opened directly (`taskOpening.ts`, "
+"`TaskOpeningView.tsx`)."
+msgstr ""
+"从侧边栏或用 **Run** 打开任务是一次导航，屏幕上的页面本会一直留到路由自身的请求返回。现在点击后会立即换成正在打开的任务：侧边栏那一行给出的标题和仓库、对话记录的轮廓，以及一个不接受输入的输入框，所以输入的内容不会发到正在离开的任务。按下"
+" **Run** 后，轮廓以刚发送的消息开头，随后由对话的第一条消息取代它的位置。任务的首次读取进行期间，页面也显示同样的轮廓；直接打开地址时没有标题（`taskOpening.ts`、`TaskOpeningView.tsx`）。"
+
+#: ../developer/web-app.md
+msgid ""
+"The click starts the task's reads, its turn and the conversation page it "
+"opens on, beside the route's request rather than after it. A mouse "
+"resting on a row for 150 ms reads them ahead; a touch reads on the tap. A"
+" read made ahead answers one opening within 10 seconds, and a change the "
+"owner's change stream reports drops it sooner. While that stream is not "
+"live, as on a deployment without it or while it reconnects, nothing would"
+" drop it, so a read made ahead that has already answered is not used and "
+"the click reads again (`AgentReadScope.prefetch`, `useRowOpening.ts`)."
+msgstr ""
+"点击会与路由的请求同时发出任务的读取（它的轮次，以及打开时所在的对话页），而不是在其之后。鼠标在某一行上停留 150 ms "
+"就会预先读取它们；触摸则在点按时读取。预先读取的结果只供一次打开使用，期限 10 秒；如果所有者的变更流报告了变更，会更早丢弃。变更流未处于实时状态时，比如部署没有变更流，或变更流正在重连，没有什么会丢弃它，所以已经返回的预先读取不会被使用，点击时会重新读取（`AgentReadScope.prefetch`、`useRowOpening.ts`）。"
+
 #: ../developer/web-app.md:189
 msgid "The header's controls"
 msgstr "页头的控件"

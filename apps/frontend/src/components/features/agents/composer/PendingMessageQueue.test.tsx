@@ -770,6 +770,20 @@ describe('usePendingMessages', () => {
 
     expect(result.current.messages.map((row) => row.id)).toContain('apmsg_new');
   });
+
+  it('reads the queue once when a conversation opens, and again when its turn starts or ends', async () => {
+    const { result, rerender } = renderHook(
+      ({ active }) => usePendingMessages({ threadId: 'athr_1', active }),
+      { initialProps: { active: true } },
+    );
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    expect(vi.mocked(getThreadQueue).mock.calls).toEqual([['athr_1']]);
+
+    rerender({ active: false });
+    await waitFor(() => expect(getThreadQueue).toHaveBeenCalledTimes(2));
+    rerender({ active: true });
+    await waitFor(() => expect(getThreadQueue).toHaveBeenCalledTimes(3));
+  });
 });
 
 describe('the queue with the owner change stream', () => {
