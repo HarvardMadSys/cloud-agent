@@ -7,12 +7,14 @@ import {
   change,
   changeReading,
   compactCount,
+  dayRange,
   formatMetric,
   isPartialDay,
   metricDisplay,
   metricValue,
   NEAR_ZERO_BASELINE,
   notFinal,
+  previousDaysLabel,
   previousLabel,
   previousWindow,
   reportedTokens,
@@ -128,6 +130,17 @@ describe('the previous window', () => {
     expect(
       previousLabel({ since: '2026-09-27T00:00:00.000Z', until: '2026-09-28T12:00:00.000Z' }),
     ).toBe('previous window');
+  });
+
+  it('names the UTC days a cost is compared with, which are not a window', () => {
+    expect(previousDaysLabel({ first_day: '2026-08-26', last_day: '2026-09-02' })).toBe(
+      'previous 8 UTC days, Aug 26 – Sep 2',
+    );
+    expect(previousDaysLabel({ first_day: '2026-09-02', last_day: '2026-09-02' })).toBe(
+      'previous UTC day, Sep 2',
+    );
+    expect(dayRange('2026-09-03', '2026-09-10')).toBe('Sep 3 – Sep 10');
+    expect(dayRange('2026-09-03', '2026-09-03')).toBe('Sep 3');
   });
 
   it('measures a change only against a recorded, non-zero value', () => {

@@ -8,7 +8,8 @@ coverage rather than as zero usage. Cost belongs to each owner's provider.
 
 Beside the numbers it names, the response carries the states of the accounts
 its user breakdown ranks, and what the model relay recorded for the
-deployment's provided models over the same UTC days, at their listed prices.
+deployment's provided models over the same UTC days, at their listed prices,
+with as many UTC days before them to compare with.
 """
 
 from __future__ import annotations
@@ -33,12 +34,14 @@ from cloud_agent.usage.admin_usage import (
     MAX_USAGE_RESPONSE_BYTES,
     MAX_USAGE_RUNS,
     AdminUsageAccount,
+    AdminUsagePreviousCost,
     AdminUsageProvidedCost,
     AdminUsageResponse,
     AdminUsageSelection,
     aggregate_prepared,
     breakdown,
     day_buckets,
+    days_before,
     days_breakdown,
     prepare_jobs,
     resolve_usage_window,
@@ -224,34 +227,61 @@ async def _annotate(
     # The relay records requests by account and model only: narrowed by agent
     # or repository, its record would answer for a wider selection.
     if selection.runtime is None and selection.repo is None:
-        first_day, last_day = window_days(since=selection.since, until=selection.until)
+        days = window_days(since=selection.since, until=selection.until)
         rows = await queries.provided_cost(
-            first_day=first_day,
-            last_day=last_day,
+            first_day=days[0],
+            last_day=days[1],
             user_id=selection.user_id,
             model=selection.model,
             user_ids=users,
             models=models,
         )
-        response.provided_cost = _provided_cost(rows, first_day=first_day, last_day=last_day)
+        # The comparison is over whole UTC days too, and none of them this
+        # window's: the previous window would share the day this one starts in.
+        before = days_before(first_day=days[0], last_day=days[1])
+        before_rows = await queries.provided_cost(
+            first_day=before[0],
+            last_day=before[1],
+            user_id=selection.user_id,
+            model=selection.model,
+            user_ids=[],
+            models=[],
+        )
+        response.provided_cost = _provided_cost(rows, days, before_rows, before)
     return len(response.model_dump_json(include={"accounts", "provided_cost"}).encode())
 
 
-def _provided_cost(
-    rows: list[dict[str, Any]], *, first_day: date, last_day: date
-) -> AdminUsageProvidedCost:
-    """Shape the relay's rows: their sum, and the part for each ranked account and model."""
+def _total(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """The relay rows' sum, zero where it recorded nothing."""
     total = next((row for row in rows if row["level"] == "total"), None)
+    return total or {"cost_microusd": 0, "requests": 0, "estimated_requests": 0}
+
+
+def _provided_cost(
+    rows: list[dict[str, Any]],
+    days: tuple[date, date],
+    before_rows: list[dict[str, Any]],
+    before: tuple[date, date],
+) -> AdminUsageProvidedCost:
+    """Shape the relay's rows: their sum, each ranked account's and model's part, the days before."""
+    total = _total(rows)
+    previous = _total(before_rows)
     return AdminUsageProvidedCost(
-        first_day=first_day,
-        last_day=last_day,
-        cost_microusd=int(total["cost_microusd"]) if total else 0,
-        requests=int(total["requests"]) if total else 0,
-        estimated_requests=int(total["estimated_requests"]) if total else 0,
+        first_day=days[0],
+        last_day=days[1],
+        cost_microusd=int(total["cost_microusd"]),
+        requests=int(total["requests"]),
+        estimated_requests=int(total["estimated_requests"]),
         by_user={
             str(row["user_id"]): int(row["cost_microusd"]) for row in rows if row["level"] == "user"
         },
         by_model={
             str(row["model"]): int(row["cost_microusd"]) for row in rows if row["level"] == "model"
         },
+        previous=AdminUsagePreviousCost(
+            first_day=before[0],
+            last_day=before[1],
+            cost_microusd=int(previous["cost_microusd"]),
+            requests=int(previous["requests"]),
+        ),
     )

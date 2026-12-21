@@ -81,6 +81,20 @@ export interface AdminUsageProvidedCost {
   by_user: Record<string, number>;
   /** Each ranked model the relay recorded requests for. */
   by_model: Record<string, number>;
+  /**
+   * The same filters over as many UTC days, ending the day before `first_day`,
+   * for the change beside the cost. The window before this one would share
+   * the day this one starts in.
+   */
+  previous: AdminUsagePreviousCost;
+}
+
+/** The provided models' cost over the whole UTC days `first_day` to `last_day`. */
+export interface AdminUsagePreviousCost {
+  first_day: string;
+  last_day: string;
+  cost_microusd: number;
+  requests: number;
 }
 
 export interface AdminUsage {

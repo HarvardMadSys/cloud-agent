@@ -803,11 +803,16 @@ shows:
 - **Estimated cost.** What the model relay recorded for provided models: each
   request's tokens at the model's listed prices then, added up over the whole
   UTC days the window touches and narrowed by the user and model filters (the
-  response's `provided_cost`). It is not a bill, and a turn on an owner's own
-  connection is not in it. A selection narrowed by agent or repository has no
-  cost, because the relay records neither. The page shows the cost, and a cost
-  column in both rankings, only where the relay recorded a request in the window
-  or in the one before it.
+  response's `provided_cost`). The relay records cost by UTC day, so a window
+  that starts or ends during a day counts all of that day, and the page says
+  "whole UTC days" under the cost. It is not a bill, and a turn on an owner's
+  own connection is not in it. A selection narrowed by agent or repository has
+  no cost, because the relay records neither. The cost's change is from as many
+  whole UTC days just before its own (`provided_cost.previous`): the window
+  before a window that starts during a day ends in that day, so comparing with
+  it would count that day on both sides. The page shows the cost, and a cost
+  column in both rankings, only where the relay recorded a request on either
+  set of days.
 - **Change from the window before.** A percentage, or, when the previous value
   is below a tenth of the current one, the previous value itself (`from 7`): a
   percentage of a near-zero baseline says more about the baseline than about

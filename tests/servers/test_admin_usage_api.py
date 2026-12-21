@@ -377,7 +377,8 @@ async def test_provided_models_cost_is_the_relays_record_over_the_windows_utc_da
         app, f"{PATH}?since=2026-09-08T06:00:00Z&until=2026-09-10T06:00:00Z&user_id=owner-one"
     )
     assert response.status_code == 200
-    kwargs = queries.provided_cost.await_args.kwargs
+    # The first read is the window's; the second, the days before it.
+    kwargs = queries.provided_cost.await_args_list[0].kwargs
     # Whole UTC days: the relay records a day, not an instant.
     assert (kwargs["first_day"], kwargs["last_day"]) == (date(2026, 9, 8), date(2026, 9, 10))
     assert (kwargs["user_id"], kwargs["model"]) == ("owner-one", None)
@@ -391,16 +392,73 @@ async def test_provided_models_cost_is_the_relays_record_over_the_windows_utc_da
         "estimated_requests": 1,
         "by_user": {"owner-one": 1_000_000},
         "by_model": {"model-a": 1_250_000},
+        # The stub answers the days before with the same rows.
+        "previous": {
+            "first_day": "2026-09-05",
+            "last_day": "2026-09-07",
+            "cost_microusd": 1_250_000,
+            "requests": 12,
+        },
     }
 
 
 async def test_a_window_ending_at_midnight_does_not_reach_the_next_day(setup):
     app, queries = setup
     await get(app, f"{PATH}?since=2026-09-03T00:00:00Z&until=2026-09-10T00:00:00Z")
-    kwargs = queries.provided_cost.await_args.kwargs
-    assert (kwargs["first_day"], kwargs["last_day"]) == (date(2026, 9, 3), date(2026, 9, 9))
+    window, before = (call.kwargs for call in queries.provided_cost.await_args_list)
+    assert (window["first_day"], window["last_day"]) == (date(2026, 9, 3), date(2026, 9, 9))
+    # The days before are the previous window's own days here.
+    assert (before["first_day"], before["last_day"]) == (date(2026, 8, 27), date(2026, 9, 2))
     # Nothing recorded is a zero, and still an answer.
     assert (await get(app, PATH)).json()["provided_cost"]["cost_microusd"] == 0
+
+
+def cost_total(cost_microusd: int, requests: int) -> list[dict]:
+    """The relay's record as one total row, the only row a read for no ranked key returns."""
+    return [
+        {
+            "level": "total",
+            "user_id": None,
+            "model": None,
+            "cost_microusd": cost_microusd,
+            "requests": requests,
+            "estimated_requests": 0,
+        }
+    ]
+
+
+async def test_the_cost_is_compared_with_as_many_utc_days_just_before_its_own(setup):
+    """The relay cannot split a day, so the comparison's days never include one of the window's.
+
+    The window before a rolling window starts and ends mid-day too, so its UTC
+    days would share the day this window starts in.
+    """
+    app, queries = setup
+    queries.provided_cost.side_effect = [cost_total(1_250_000, 12), cost_total(1_000_000, 10)]
+    response = await get(
+        app, f"{PATH}?since=2026-09-03T15:00:00Z&until=2026-09-10T15:00:00Z&model=model-a"
+    )
+    assert response.status_code == 200
+    window, before = queries.provided_cost.await_args_list
+    assert (window.kwargs["first_day"], window.kwargs["last_day"]) == (
+        date(2026, 9, 3),
+        date(2026, 9, 10),
+    )
+    # Eight UTC days each, the earlier eight ending the day before Sep 3.
+    assert (before.kwargs["first_day"], before.kwargs["last_day"]) == (
+        date(2026, 8, 26),
+        date(2026, 9, 2),
+    )
+    assert (before.kwargs["user_id"], before.kwargs["model"]) == (None, "model-a")
+    assert (before.kwargs["user_ids"], before.kwargs["models"]) == ([], [])
+    cost = response.json()["provided_cost"]
+    assert cost["cost_microusd"] == 1_250_000
+    assert cost["previous"] == {
+        "first_day": "2026-08-26",
+        "last_day": "2026-09-02",
+        "cost_microusd": 1_000_000,
+        "requests": 10,
+    }
 
 
 @pytest.mark.parametrize("narrowed", ["runtime=codex", "repo=org/repo"])

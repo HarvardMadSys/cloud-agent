@@ -337,14 +337,13 @@ function Dashboard({
   }
   const unfinished = notFinal(summary);
   const cost = usage.provided_cost;
-  const priced = showsCost(cost, previous?.provided_cost ?? null);
+  const priced = showsCost(cost);
   return (
     <>
       <Headline
         summary={summary}
         previous={previous?.summary ?? null}
         cost={cost}
-        previousCost={previous?.provided_cost ?? null}
         filters={filters}
       />
       {unfinished.clauses.length > 0 && (

@@ -68,9 +68,16 @@ test.describe('beside the task list at 1,100px', () => {
     await expect(under(page, 'Turns')).toHaveText('from 7 in the previous 7 days');
     await expect(under(page, 'Estimated cost')).toContainText('from $0.12');
     await expect(under(page, 'Estimated cost')).toContainText('provided models');
+    await expect(under(page, 'Estimated cost')).toContainText('whole UTC days');
+    // The relay records whole UTC days: the cost is compared with the eight
+    // before the eight this week touches, not with the week before.
+    await expect(under(page, 'Estimated cost').getByText('from $0.12')).toHaveAttribute(
+      'title',
+      /^Previous 8 UTC days, [A-Z][a-z]{2} \d+ – [A-Z][a-z]{2} \d+: \$0\.12 \(\+[\d,]+%\)$/,
+    );
     await expect(page.locator('dt', { hasText: /^Estimated cost$/ })).toHaveAttribute(
       'title',
-      /^Provided models only: .* An estimate, not a bill\./,
+      /^Provided models only: .* The relay records cost by whole UTC day, so this covers .*, which can start before the window and end after it\. An estimate, not a bill\./,
     );
   });
 

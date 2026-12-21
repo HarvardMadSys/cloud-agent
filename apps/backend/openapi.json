@@ -3766,6 +3766,40 @@
         "title": "AdminUsageGroup",
         "type": "object"
       },
+      "AdminUsagePreviousCost": {
+        "additionalProperties": false,
+        "description": "The provided models' cost over as many whole UTC days, ending the day before.\n\nThe comparison for :class:`AdminUsageProvidedCost`. The window before a\nwindow that starts mid-day ends in the day this one starts in, so its UTC\ndays would count that day on both sides.",
+        "properties": {
+          "cost_microusd": {
+            "minimum": 0.0,
+            "title": "Cost Microusd",
+            "type": "integer"
+          },
+          "first_day": {
+            "format": "date",
+            "title": "First Day",
+            "type": "string"
+          },
+          "last_day": {
+            "format": "date",
+            "title": "Last Day",
+            "type": "string"
+          },
+          "requests": {
+            "minimum": 0.0,
+            "title": "Requests",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "first_day",
+          "last_day",
+          "cost_microusd",
+          "requests"
+        ],
+        "title": "AdminUsagePreviousCost",
+        "type": "object"
+      },
       "AdminUsageProvidedCost": {
         "additionalProperties": false,
         "description": "What the deployment's provided models cost, as the model relay recorded it.\n\nThe relay records each request a provided connection served, per account,\nmodel and UTC day, with its tokens at the model's listed prices then. So\nthis covers whole UTC days, from the one the window starts in to the one\nit ends in, and only the account and model filters narrow it. It is\narithmetic on listed prices, not the provider's bill. A turn on an owner's\nown connection is billed by that owner's provider and is not in it.",
@@ -3804,6 +3838,9 @@
             "title": "Last Day",
             "type": "string"
           },
+          "previous": {
+            "$ref": "#/components/schemas/AdminUsagePreviousCost"
+          },
           "requests": {
             "minimum": 0.0,
             "title": "Requests",
@@ -3815,7 +3852,8 @@
           "last_day",
           "cost_microusd",
           "requests",
-          "estimated_requests"
+          "estimated_requests",
+          "previous"
         ],
         "title": "AdminUsageProvidedCost",
         "type": "object"

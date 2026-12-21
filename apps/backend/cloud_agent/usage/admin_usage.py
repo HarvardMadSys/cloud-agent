@@ -153,6 +153,22 @@ class AdminUsageAccount(BaseModel):
     admission: AccountAdmission
 
 
+class AdminUsagePreviousCost(BaseModel):
+    """The provided models' cost over as many whole UTC days, ending the day before.
+
+    The comparison for :class:`AdminUsageProvidedCost`. The window before a
+    window that starts mid-day ends in the day this one starts in, so its UTC
+    days would count that day on both sides.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    first_day: date
+    last_day: date
+    cost_microusd: int = Field(ge=0)
+    requests: int = Field(ge=0)
+
+
 class AdminUsageProvidedCost(BaseModel):
     """What the deployment's provided models cost, as the model relay recorded it.
 
@@ -176,6 +192,8 @@ class AdminUsageProvidedCost(BaseModel):
     by_user: dict[str, int] = Field(default_factory=dict)
     #: Micro-dollars for each model the model breakdown ranks that the relay recorded.
     by_model: dict[str, int] = Field(default_factory=dict)
+    #: The same filters over the UTC days just before, for the change beside the cost.
+    previous: AdminUsagePreviousCost
 
 
 class AdminUsageResponse(BaseModel):
@@ -243,6 +261,12 @@ def resolve_usage_window(
 def window_days(*, since: datetime, until: datetime) -> tuple[date, date]:
     """The first and last UTC day ``[since, until)`` touches, as :func:`day_buckets` has them."""
     return _day_start(since).date(), _day_start(until - timedelta(microseconds=1)).date()
+
+
+def days_before(*, first_day: date, last_day: date) -> tuple[date, date]:
+    """As many UTC days as ``[first_day, last_day]``, ending the day before ``first_day``."""
+    count = (last_day - first_day).days + 1
+    return first_day - timedelta(days=count), first_day - timedelta(days=1)
 
 
 def _day_start(value: datetime) -> datetime:

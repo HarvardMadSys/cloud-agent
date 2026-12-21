@@ -21,6 +21,7 @@ import type {
   AdminUsageAggregate,
   AdminUsageBreakdown,
   AdminUsageFilters,
+  AdminUsageProvidedCost,
 } from '@/lib/api/adminUsage';
 import type { AgentAccessApi } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
@@ -512,7 +513,7 @@ describe('admin usage page', () => {
   });
 
   it('estimates what provided models cost, and says it is an estimate of those alone', async () => {
-    const cost = (microusd: number) => ({
+    const cost = (microusd: number, before: number): AdminUsageProvidedCost => ({
       first_day: '2026-09-03',
       last_day: '2026-09-10',
       cost_microusd: microusd,
@@ -520,19 +521,33 @@ describe('admin usage page', () => {
       estimated_requests: 0,
       by_user: { 'owner-one': 1_000_000 },
       by_model: { 'model-a': microusd },
+      previous: {
+        first_day: '2026-08-26',
+        last_day: '2026-09-02',
+        cost_microusd: before,
+        requests: 10,
+      },
     });
-    answer(usage({ provided_cost: cost(1_250_000) }), usage({ provided_cost: cost(1_000_000) }));
+    // The previous window's own record ends on Sep 3, a day this one counts
+    // too: the change is from the eight UTC days before Sep 3 instead.
+    answer(
+      usage({ provided_cost: cost(1_250_000, 1_000_000) }),
+      usage({ provided_cost: cost(1_200_000, 0) }),
+    );
     render(<AdminUsagePageComponent />);
     await loaded();
-    await waitFor(() =>
-      expect(headline('Estimated cost').nextElementSibling).toHaveTextContent('+25%'),
+    const reading = within(headline('Estimated cost').nextElementSibling as HTMLElement).getByText(
+      '+25%',
     );
+    expect(reading).toHaveAttribute('title', 'Previous 8 UTC days, Aug 26 – Sep 2: $1.00');
+    expect(reading).toHaveTextContent('+25% from the previous 8 UTC days, Aug 26 – Sep 2');
     expect(headline('Estimated cost')).toHaveTextContent('$1.25');
     expect(headline('Estimated cost').nextElementSibling).toHaveTextContent('provided models');
+    expect(headline('Estimated cost').nextElementSibling).toHaveTextContent('whole UTC days');
     expect(screen.getByText('Estimated cost')).toHaveAttribute(
       'title',
       expect.stringMatching(
-        /^Provided models only: .* UTC days Sep 3 – Sep 10\. An estimate, not a bill\./,
+        /^Provided models only: .* The relay records cost by whole UTC day, so this covers Sep 3 – Sep 10, which can start before the window and end after it\. An estimate, not a bill\./,
       ),
     );
     const users = screen.getByRole('region', { name: 'Users' });
@@ -554,6 +569,12 @@ describe('admin usage page', () => {
           estimated_requests: 0,
           by_user: {},
           by_model: {},
+          previous: {
+            first_day: '2026-08-26',
+            last_day: '2026-09-02',
+            cost_microusd: 0,
+            requests: 0,
+          },
         },
       }),
     );

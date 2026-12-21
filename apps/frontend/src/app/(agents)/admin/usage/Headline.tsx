@@ -2,7 +2,8 @@
 
 // The Usage page's headline numbers: turns, input and output tokens, and the
 // provided models' estimated cost where the deployment has any, each with its
-// change from the window before.
+// change from the window before. The relay records cost by whole UTC day, so
+// the cost's change is from as many whole UTC days before its own.
 
 import type {
   AdminUsageAggregate,
@@ -15,10 +16,11 @@ import { number } from '../shared';
 import {
   cachedShare,
   changeReading,
+  dayRange,
   metricDisplay,
   metricValue,
+  previousDaysLabel,
   previousLabel,
-  shortDay,
   type ChangeReading,
   type UsageMetric,
 } from './dashboard';
@@ -40,10 +42,11 @@ export const HEADLINE: { metric: UsageMetric; label: string; hint: string }[] = 
 /** What the provided models' cost counts, said on its headline and its column. */
 export function costHint(cost: AdminUsageProvidedCost): string {
   const estimated = cost.estimated_requests;
-  const days = `${shortDay(cost.first_day)} – ${shortDay(cost.last_day)}`;
+  const days = dayRange(cost.first_day, cost.last_day);
   const requests = `${number(estimated)} request${estimated === 1 ? ' was' : 's were'}`;
   return [
-    `Provided models only: their requests at the prices their provider lists, as the model relay recorded them on the UTC days ${days}.`,
+    'Provided models only: their requests at the prices their provider lists, as the model relay recorded them.',
+    `The relay records cost by whole UTC day, so this covers ${days}, which can start before the window and end after it.`,
     'An estimate, not a bill. Owners’ own connections are billed by their providers and are not included.',
     ...(estimated > 0
       ? [`${requests} recorded by estimate: the provider’s answer named no usage.`]
@@ -51,25 +54,23 @@ export function costHint(cost: AdminUsageProvidedCost): string {
   ].join(' ');
 }
 
-/** Whether the headline shows a cost: only where the relay recorded provided-model requests. */
-export function showsCost(
-  cost: AdminUsageProvidedCost | null,
-  previous: AdminUsageProvidedCost | null,
-): cost is AdminUsageProvidedCost {
-  return cost !== null && (cost.requests > 0 || (previous?.requests ?? 0) > 0);
+/**
+ * Whether the headline shows a cost: only where the relay recorded
+ * provided-model requests, on its days or the days it is compared with.
+ */
+export function showsCost(cost: AdminUsageProvidedCost | null): cost is AdminUsageProvidedCost {
+  return cost !== null && (cost.requests > 0 || cost.previous.requests > 0);
 }
 
 export function Headline({
   summary,
   previous,
   cost,
-  previousCost,
   filters,
 }: {
   summary: AdminUsageAggregate;
   previous: AdminUsageAggregate | null;
   cost: AdminUsageProvidedCost | null;
-  previousCost: AdminUsageProvidedCost | null;
   filters: AdminUsageFilters;
 }) {
   const earlier = previousLabel(filters);
@@ -92,31 +93,27 @@ export function Headline({
             }
             before={previous ? metricDisplay(previous, metric).display : null}
             earlier={earlier}
-            note={cached === null ? null : `${Math.round(cached * 100)}% cached`}
+            notes={cached === null ? [] : [`${Math.round(cached * 100)}% cached`]}
           />
         );
       })}
-      {showsCost(cost, previousCost) && (
+      {showsCost(cost) && (
         <Tile
           label="Estimated cost"
           hint={costHint(cost)}
           display={formatUsd(cost.cost_microusd)}
           exact={formatUsd(cost.cost_microusd, { precise: true })}
-          change={
-            previousCost
-              ? changeReading(cost.cost_microusd, previousCost.cost_microusd, formatUsd)
-              : null
-          }
-          before={previousCost ? formatUsd(previousCost.cost_microusd) : null}
-          earlier={earlier}
-          note="provided models"
+          change={changeReading(cost.cost_microusd, cost.previous.cost_microusd, formatUsd)}
+          before={formatUsd(cost.previous.cost_microusd)}
+          earlier={previousDaysLabel(cost.previous)}
+          notes={['provided models', 'whole UTC days']}
         />
       )}
     </dl>
   );
 }
 
-/** One headline number, its change from the window before, and a note beside the change. */
+/** One headline number, its change from the window before, and notes beside the change. */
 function Tile({
   label,
   hint,
@@ -125,7 +122,7 @@ function Tile({
   change,
   before,
   earlier,
-  note,
+  notes,
 }: {
   label: string;
   hint: string;
@@ -134,7 +131,7 @@ function Tile({
   change: ChangeReading | null;
   before: string | null;
   earlier: string;
-  note: string | null;
+  notes: string[];
 }) {
   const percent = change?.absolute && change.percent ? ` (${change.percent})` : '';
   return (
@@ -148,7 +145,7 @@ function Tile({
       >
         {display}
       </dd>
-      {/* The note goes under the change where the two do not fit on one line. */}
+      {/* A note goes under the change where the two do not fit on one line. */}
       <dd className="mt-0.5 flex min-h-4 flex-wrap gap-x-2 text-xs leading-4 tabular-nums text-gray-500 dark:text-gray-400">
         {change && before !== null && (
           <span className="whitespace-nowrap" title={`${capitalize(earlier)}: ${before}${percent}`}>
@@ -158,7 +155,11 @@ function Tile({
             </span>
           </span>
         )}
-        {note !== null && <span className="whitespace-nowrap">{note}</span>}
+        {notes.map((note) => (
+          <span key={note} className="whitespace-nowrap">
+            {note}
+          </span>
+        ))}
       </dd>
     </div>
   );

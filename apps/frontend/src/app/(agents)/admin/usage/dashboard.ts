@@ -95,6 +95,22 @@ export function previousLabel(filters: AdminUsageFilters): string {
   return days === 1 ? 'previous day' : `previous ${days} days`;
 }
 
+/** UTC calendar days as a tooltip names them: `Sep 3 – Sep 10`, or `Sep 3` alone. */
+export function dayRange(firstDay: string, lastDay: string): string {
+  return firstDay === lastDay ? shortDay(firstDay) : `${shortDay(firstDay)} – ${shortDay(lastDay)}`;
+}
+
+/**
+ * How a tooltip names the UTC days a cost is compared with:
+ * `previous 8 UTC days, Aug 26 – Sep 2`. The relay records cost by whole
+ * UTC day, so the comparison is days rather than the previous window.
+ */
+export function previousDaysLabel(days: { first_day: string; last_day: string }): string {
+  const count = Math.round((Date.parse(days.last_day) - Date.parse(days.first_day)) / DAY_MS) + 1;
+  const noun = count === 1 ? 'UTC day' : `${count} UTC days`;
+  return `previous ${noun}, ${dayRange(days.first_day, days.last_day)}`;
+}
+
 /**
  * The change from the previous window, as `+18%` or `−5%`, or `873×` past tenfold.
  *
