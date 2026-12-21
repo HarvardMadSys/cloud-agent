@@ -144,11 +144,6 @@ class _WorkspaceStorage(Protocol):
         ...
 
 
-def _require_store(store: _WorkspaceStorage | None) -> _WorkspaceStorage:
-    """Return the store or fail with a clear 503 when the DB is absent."""
-    return require_store(store)
-
-
 def _terminal_sandbox_manager_http_error(exc: SandboxManagerError) -> HTTPException:
     """Preserve terminal errors while presenting a missing workspace as a conflict."""
     if _workspace_not_materialized(exc):
@@ -223,7 +218,7 @@ async def _terminal_owner_workspace(
     who left the team, or the team itself gone, is answered 409, and may only
     close the terminal.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     if recheck_team_access and job.get("environment_binding_id"):
         try:
@@ -331,7 +326,7 @@ async def _terminal_control(
     the call is sent once more. The manager refused it before touching the
     terminal, so nothing is written twice.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     route = await job_store.sandbox.terminal_control_route(job_id=job_id, user_id=user["user_id"])
     if route is None:
         raise _no_such_job(job_id)
@@ -428,7 +423,7 @@ async def get_agent_job_workspace_file(
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> Response:
     """Browse the chat's retained workspace through its owning host sandbox manager."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     try:
         safe_path = normalize_workspace_path(path)
@@ -512,7 +507,7 @@ async def download_agent_job_workspace(
     archive completely before answering, so a workspace over its download limit
     is refused with 413 instead of arriving truncated.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     await _require_workspace_entitlement(
         job=job, user=user, store=job_store, app_credentials=app_credentials
@@ -611,7 +606,7 @@ async def get_agent_job_workspace_image(
     A file preview is bounded for text; a full-page screenshot is usually past
     that bound, so an image has its own, larger one.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     try:
         safe_path = normalize_workspace_path(path)
@@ -638,7 +633,7 @@ async def list_agent_job_artifact_images(
     ``since`` is a Unix time; the newest images come first. This is how a turn
     shows the screenshots its tools saved without the agent having to say so.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     sandbox_manager = await _workspace_sandbox_manager(job_store, job, user, app_credentials)
     try:
@@ -658,7 +653,7 @@ async def write_agent_job_workspace_file(
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> AgentWorkspaceResponse:
     """Save one text file directly into the retained chat workspace."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     try:
         safe_path = normalize_workspace_path(path)
@@ -722,7 +717,7 @@ async def _create_terminal(
                 measure.name_request(TERMINAL_CREATE)
                 measure.mark(TERMINAL_CREATE)
             async with terminal_open_fence(
-                _require_store(store), str(user["user_id"]), sandbox_manager, _workspace_id(job)
+                require_store(store), str(user["user_id"]), sandbox_manager, _workspace_id(job)
             ) as opened:
                 try:
                     payload = await measured_call(
@@ -744,14 +739,14 @@ async def _create_terminal(
                 measure.outcome = "completed"
             answer = measured_body(AgentTerminalSessionResponse, measure, payload)
             record_measurement(
-                store=_require_store(store),
+                store=require_store(store),
                 job=job,
                 measure=measure,
             )
             return answer, (measure.interaction_id if measure is not None else None)
         except BaseException:
             record_measurement(
-                store=_require_store(store),
+                store=require_store(store),
                 job=job,
                 measure=measure,
                 failure="failed",
@@ -819,7 +814,7 @@ async def keep_agent_job_sign_in(
         return AgentKeptSignInResponse(kept=False)
     try:
         kept = await keep_terminal_sign_in(
-            _require_store(store),
+            require_store(store),
             sandbox_manager,
             user_id=str(user["user_id"]),
             job_id=job_id,
@@ -876,14 +871,14 @@ async def list_agent_job_terminals(
             # before asking.
             response = measured_response(AgentTerminalSessionListResponse, measure, payload)
             record_measurement(
-                store=_require_store(store),
+                store=require_store(store),
                 job=job,
                 measure=measure,
             )
             return response
         except BaseException:
             record_measurement(
-                store=_require_store(store),
+                store=require_store(store),
                 job=job,
                 measure=measure,
                 failure="failed",
@@ -981,14 +976,14 @@ async def _attach_terminal_stream(
             # terminal byte stream.  Persist now so an hour-long SSE does not
             # turn one short attach into a late, rejected delivery.
             record_measurement(
-                store=_require_store(store),
+                store=require_store(store),
                 job=job,
                 measure=measure,
             )
             return upstream, headers
         except BaseException:
             record_measurement(
-                store=_require_store(store),
+                store=require_store(store),
                 job=job,
                 measure=measure,
                 failure="failed",
@@ -1234,7 +1229,7 @@ async def _agent_job_git_workspace(
     app_credentials: Any | None,
     metadata_only: bool,
 ) -> AgentGitWorkspaceMetadataResponse | AgentGitWorkspaceResponse:
-    job_store = _require_store(store)
+    job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     await _require_workspace_entitlement(
         job=job, user=user, store=job_store, app_credentials=app_credentials
