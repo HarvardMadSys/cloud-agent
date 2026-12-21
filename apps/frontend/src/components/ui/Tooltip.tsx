@@ -81,13 +81,26 @@ function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
   else if (ref) (ref as MutableRefObject<T | null>).current = value;
 }
 
+/** Which side of its control a tooltip prefers, where it fits. */
+export type TooltipSide = 'above' | 'below';
+
 /**
- * On the side of the control with more room, so below a header button and
- * above a composer's, and kept inside the viewport. Measured from where the
- * tooltip lands at (0, 0), so a transformed ancestor, such as a modal dialog
- * it is rendered in, does not offset it.
+ * Whether the tooltip goes below its control: on the `side` asked for when it
+ * fits there, else on the side with more room, so below a header button and
+ * above a composer's.
  */
-function place(trigger: HTMLElement | null, tip: HTMLElement | null) {
+function placeBelow(roomAbove: number, roomBelow: number, needed: number, side?: TooltipSide) {
+  if (side === 'below' && roomBelow >= needed) return true;
+  if (side === 'above' && roomAbove >= needed) return false;
+  return roomBelow >= roomAbove;
+}
+
+/**
+ * Beside the control, on the side `placeBelow` chooses, and kept inside the
+ * viewport. Measured from where the tooltip lands at (0, 0), so a transformed
+ * ancestor, such as a modal dialog it is rendered in, does not offset it.
+ */
+function place(trigger: HTMLElement | null, tip: HTMLElement | null, side?: TooltipSide) {
   if (!trigger || !tip) return;
   const anchor = trigger.getBoundingClientRect();
   const viewport = window.visualViewport;
@@ -98,7 +111,12 @@ function place(trigger: HTMLElement | null, tip: HTMLElement | null) {
   tip.style.left = '0px';
   tip.style.top = '0px';
   const origin = tip.getBoundingClientRect();
-  const below = top0 + height - anchor.bottom >= anchor.top - top0;
+  const below = placeBelow(
+    anchor.top - top0,
+    top0 + height - anchor.bottom,
+    origin.height + GAP_PX + MARGIN_PX,
+    side,
+  );
   const top = below ? anchor.bottom + GAP_PX : anchor.top - GAP_PX - origin.height;
   const centred = anchor.left + anchor.width / 2 - origin.width / 2;
   const left = Math.max(
@@ -167,7 +185,20 @@ function useTooltipState() {
  *   `aria-haspopup` and `aria-expanded`) hides it until the pointer or focus
  *   comes back.
  */
-export function Tooltip({ content, children }: { content: string; children: ReactElement }) {
+export function Tooltip({
+  content,
+  side,
+  children,
+}: {
+  content: string;
+  /**
+   * The side to show on when it fits, away from controls on the other side,
+   * such as the row above a composer's lower row. By default, the side with
+   * more room.
+   */
+  side?: TooltipSide;
+  children: ReactElement;
+}) {
   const id = useId();
   const child = Children.only(children) as ReactElement<TriggerProps>;
   const props = child.props;
@@ -212,7 +243,7 @@ export function Tooltip({ content, children }: { content: string; children: Reac
 
   useLayoutEffect(() => {
     if (!visible) return undefined;
-    const follow = () => place(trigger.current, tip.current);
+    const follow = () => place(trigger.current, tip.current, side);
     follow();
     window.addEventListener('resize', follow);
     window.addEventListener('scroll', follow, true);
@@ -220,7 +251,7 @@ export function Tooltip({ content, children }: { content: string; children: Reac
       window.removeEventListener('resize', follow);
       window.removeEventListener('scroll', follow, true);
     };
-  }, [visible, content]);
+  }, [visible, content, side]);
 
   const hideUnlessHeld = () => {
     if (!self.hovering && !self.focused) self.hide();

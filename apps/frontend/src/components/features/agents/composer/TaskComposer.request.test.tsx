@@ -17,6 +17,7 @@ import { getUserProfile } from '@/lib/api/userProfile';
 import { agentConfig } from '@/test/connectionConfig';
 import { composerControl } from '@/test/runSettings';
 
+import { keysHintStorageKey } from './keysHint';
 import { TaskComposer } from './TaskComposer';
 
 // The exact create request a new task sends, byte for byte, for each kind of
@@ -472,5 +473,15 @@ describe('TaskComposer create request', () => {
     ],
   ])('sends exactly this for %s', async (_case, choices, expected) => {
     expect(await sentBody(choices)).toBe(expected);
+  });
+
+  // The keys hint under the box goes once a few tasks have started from it.
+  it('counts each task it starts, a goal’s too, toward the keys hint', async () => {
+    await sentBody({ where: 'scratch' });
+    expect(localStorage.getItem(keysHintStorageKey('alice'))).toBe('1');
+    cleanup();
+    vi.mocked(createAgentJob).mockClear();
+    await sentBody({ where: 'scratch', goal: true });
+    expect(localStorage.getItem(keysHintStorageKey('alice'))).toBe('2');
   });
 });

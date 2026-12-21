@@ -333,11 +333,12 @@ test.describe('in a 1046x685 window', () => {
     const restingRows = await rowsInSight(page);
     expect(restingRows).toBeGreaterThanOrEqual(8);
 
-    // Focus opens it, and keeps the caret in the box.
+    // Focus opens it, and keeps the caret in the box. Open, it adds its row
+    // of controls; its box is one line either way until something is written.
     await followUp(page).click();
     await expect(page.locator('.ui-composer-controls')).toBeVisible();
     await expect(followUp(page)).toBeFocused();
-    expect(await rowsInSight(page)).toBeLessThanOrEqual(restingRows - 2);
+    expect(await rowsInSight(page)).toBeLessThanOrEqual(restingRows - 1);
     await page.keyboard.type('x');
     await page.keyboard.press('Backspace');
 

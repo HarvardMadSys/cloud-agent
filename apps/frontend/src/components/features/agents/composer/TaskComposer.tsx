@@ -69,6 +69,8 @@ import { useEnvironmentStatus } from './useEnvironmentStatus';
 import { EnvironmentPicker, type EnvironmentSelection } from '../environment/EnvironmentPicker';
 import { UserHomeInsights } from './UserHomeInsights';
 import { useUserHomeProfile } from './useUserHomeProfile';
+import { AUTO_GROW_CLASS, useAutoGrow } from './useAutoGrow';
+import { useKeysHint } from './keysHint';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { useAgentReads } from '../AgentReadProvider';
@@ -133,6 +135,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   // Drops whose folders are still being walked; their files are not attached yet.
   const [readingDrops, setReadingDrops] = useState(0);
   const taskBox = useRef<HTMLTextAreaElement>(null);
+  const composerFrame = useRef<HTMLDivElement>(null);
+  useAutoGrow(taskBox, task);
+  const keysHint = useKeysHint(userId);
   const [config, setConfig] = useState<AgentConfigApi | null>(null);
   // Empty until the owner picks one. A task changes a real repository, so
   // where it runs is never a default — see RepositoryPicker. The one exception
@@ -432,6 +437,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       createAgentJob(requestBody(objective, { objective }), { account: userId }),
     );
     draftStore.acknowledge(snapshot);
+    keysHint.counted();
     openCreated(job, objective);
   }
 
@@ -445,6 +451,12 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     reads.prefetch(job.id, { opening: true });
     openCreatedTask(job, sent, { firstMessage });
     router.push(`/${job.id}`);
+  }
+
+  /** A home suggestion's opening words, on a line of their own after the draft. */
+  function insertSuggestion(words: string) {
+    setTask((current) => (current.trim() ? `${current.trimEnd()}\n${words}` : words));
+    taskBox.current?.focus();
   }
 
   async function run() {
@@ -466,6 +478,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         createAgentJob(requestBody(task.trim()), { account: userId }),
       );
       draftStore.acknowledge(snapshot);
+      keysHint.counted();
       openCreated(job, task.trim(), true);
     } catch (cause: unknown) {
       setError(say(t, failure(cause, 'composer.startFailed')));
@@ -495,6 +508,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       />
 
       <div
+        ref={composerFrame}
         aria-disabled={locked || undefined}
         // Dropping onto the composer is the other way in, and the only one that
         // takes files and folders in a single gesture — a file input can offer
@@ -537,7 +551,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
 
         <textarea
           ref={taskBox}
-          rows={4}
+          rows={1}
           value={task}
           onPaste={(event) => {
             if (locked || busy) return;
@@ -571,19 +585,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           aria-label={t('composer.heading')}
           placeholder={t('composer.placeholder')}
           aria-describedby={modes.describedBy(keyboardHintId)}
-          className="block min-h-[88px] w-full resize-y rounded-t-xl border-0 bg-transparent px-4 pb-2 pt-3 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0 disabled:cursor-not-allowed sm:min-h-[104px]"
+          className={`block w-full rounded-t-xl border-0 bg-transparent px-4 pb-2 pt-3 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0 disabled:cursor-not-allowed ${AUTO_GROW_CLASS}`}
         />
 
-        <ComposerOptionsPanel options={options}>
-          <PromptRewrite
-            {...composerModel.rewrite}
-            value={task}
-            disabled={locked || submitting}
-            onApply={setTask}
-            onActiveChange={setRewriting}
-            focusDraft={() => taskBox.current?.focus()}
-          />
-        </ComposerOptionsPanel>
         <EnvironmentPicker
           key={repo}
           repo={temporary ? '' : repo}
@@ -632,7 +636,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
             )}
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-1">
+            {/* Their tooltips go below: above is the row with the project. */}
             <ComposerPlusMenu
+              tooltipSide="below"
               disabled={busy}
               onOpen={goalCommand.dismiss}
               onFiles={attachments.add}
@@ -652,7 +658,17 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               onOpenEnvironment={repo ? () => setEnvironmentOpen(true) : undefined}
               environmentSummary={environmentSummary}
             />
-            <ComposerOptionsButton options={options} />
+            <ComposerOptionsButton options={options} tooltipSide="below" />
+            <ComposerOptionsPanel options={options} keepClear={composerFrame}>
+              <PromptRewrite
+                {...composerModel.rewrite}
+                value={task}
+                disabled={locked || submitting}
+                onApply={setTask}
+                onActiveChange={setRewriting}
+                focusDraft={() => taskBox.current?.focus()}
+              />
+            </ComposerOptionsPanel>
             <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border" />
             <TaskRunSettings
               open={settings.open}
@@ -691,9 +707,11 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         </p>
       ) : null}
 
-      {/* Hidden on a touch screen, which has no Enter key; it still describes the box. */}
+      {/* Hidden on a touch screen, which has no Enter key, and once the keys are
+          learned (keysHint.ts); it still describes the box. */}
       <p
         id={keyboardHintId}
+        hidden={!keysHint.shown}
         className="mt-3 text-center text-xs leading-5 text-muted [@media(pointer:coarse)]:hidden"
       >
         {t('composer.keyboardHint')}
@@ -707,6 +725,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           loading={userProfile.loading}
           error={userProfile.error}
           onRetry={userProfile.retry}
+          onUse={insertSuggestion}
+          disabled={locked}
         />
       ) : null}
       {contextCommand.dialog}

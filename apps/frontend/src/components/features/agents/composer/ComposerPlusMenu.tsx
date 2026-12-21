@@ -7,12 +7,12 @@ import { GoalIcon } from '../goal/GoalIcon';
 import { McpSubmenu } from '../mcp/McpSubmenu';
 import { SshSubmenu } from '../ssh/SshSubmenu';
 import type { ComposerSsh } from '../ssh/useComposerSsh';
-import { useComposerMenuLayout } from './useComposerMenuLayout';
 import type { McpChoice } from '../mcp/useComposerMcp';
+import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { menuRowClass } from '@/components/ui/menuStyles';
-import { Tooltip } from '@/components/ui/Tooltip';
+import { Tooltip, type TooltipSide } from '@/components/ui/Tooltip';
 import {
-  COMPOSER_MENU_SURFACE,
+  COMPOSER_POPOVER_SURFACE,
   COMPOSER_MENU_HEADING,
   COMPOSER_MENU_ROW,
   COMPOSER_MENU_DETAIL,
@@ -37,6 +37,15 @@ import {
 // what reads as one action. Files are the common case and get the click;
 // a folder is dropped onto the composer, which takes files and folders in the
 // same gesture.
+//
+// The menu is a fixed-width popover on its button (`useAnchoredPopover`):
+// below it when the menu fits there, else on the side with more room, kept
+// inside the window, and scrolling when the window is too short for it. It
+// spanned the composer's width once, and on a laptop screen its last rows
+// could only be reached by scrolling the menu.
+
+/** The menu's width, and where it starts to scroll. */
+const MENU_PLACEMENT = { gap: 6, width: 280, maxHeight: 480 } as const;
 
 function PlusIcon() {
   return (
@@ -169,6 +178,7 @@ export function ComposerPlusMenu({
   environmentSummary,
   onOpen,
   disabled = false,
+  tooltipSide,
 }: {
   onFiles?: (files: File[]) => void;
   onOpenSkills: () => void;
@@ -196,6 +206,8 @@ export function ComposerPlusMenu({
   environmentSummary?: string;
   onOpen?: () => void;
   disabled?: boolean;
+  /** Where the button's tooltip goes when it fits: away from the controls beside it. */
+  tooltipSide?: TooltipSide;
 }) {
   const t = useT();
   const id = useId();
@@ -208,7 +220,7 @@ export function ComposerPlusMenu({
   const filePicker = useRef<HTMLInputElement>(null);
   const wasSubmenu = useRef<'mcp' | 'ssh' | null>(null);
   const openAtEnd = useRef(false);
-  const menuStyle = useComposerMenuLayout(open, menu, { takesFocus: true });
+  const menuStyle = useAnchoredPopover(open, trigger, menu, MENU_PLACEMENT);
 
   useEffect(() => {
     if (!open) {
@@ -271,7 +283,7 @@ export function ComposerPlusMenu({
 
   return (
     <>
-      <Tooltip content={t('attach.open')}>
+      <Tooltip content={t('attach.open')} side={tooltipSide}>
         <button
           ref={trigger}
           type="button"
@@ -323,7 +335,7 @@ export function ComposerPlusMenu({
           aria-label={t(
             submenu === 'ssh' ? 'attach.ssh' : submenu === 'mcp' ? 'attach.mcp' : 'attach.open',
           )}
-          className={COMPOSER_MENU_SURFACE}
+          className={COMPOSER_POPOVER_SURFACE}
           style={menuStyle}
           onBlur={(event) => {
             if (

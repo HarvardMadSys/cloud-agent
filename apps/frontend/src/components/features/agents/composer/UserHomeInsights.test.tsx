@@ -36,6 +36,7 @@ function panel(overrides: Partial<ComponentProps<typeof UserHomeInsights>> = {})
         loading={false}
         error={false}
         onRetry={vi.fn()}
+        onUse={vi.fn()}
         {...overrides}
       />
     </LocaleProvider>
@@ -49,18 +50,24 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('homepage user insights', () => {
-  it('presents each suggestion with its reason and a concrete next action, and no avatar guide', () => {
-    render(panel());
+  // One line each: a chip with the suggestion's title, its reason and next
+  // action as the chip's tooltip, which starts that part of the request in
+  // the task box. They were cards of two grey paragraphs below the fold.
+  it('presents each suggestion as a chip that starts it in the task box, and no avatar guide', () => {
+    const onUse = vi.fn();
+    render(panel({ onUse }));
 
     const region = screen.getByRole('region', { name: 'Suggestions for your next request' });
-    const suggestion = within(region)
-      .getByRole('heading', { name: view.suggestions[0].title })
-      .closest('li')!;
-    expect(
-      within(suggestion).getByRole('heading', { name: view.suggestions[0].title }),
-    ).toBeVisible();
-    expect(within(suggestion).getByText(view.suggestions[0].reason)).toBeVisible();
-    expect(within(suggestion).getByText(view.suggestions[0].action)).toBeVisible();
+    const chip = within(region).getByRole('button', { name: view.suggestions[0].title });
+    expect(chip).toBeVisible();
+    expect(chip).toHaveAccessibleDescription(
+      `${view.suggestions[0].reason} ${view.suggestions[0].action}`,
+    );
+    // Not drawn on the page: only in the chip's tooltip.
+    expect(within(region).queryByText(view.suggestions[0].reason, { exact: false })).toBeNull();
+    // The page does not know this one: its title starts the line.
+    fireEvent.click(chip);
+    expect(onUse).toHaveBeenCalledWith('Include a validation command: ');
     // Suggestions are not memory: nothing here links to or depends on memory settings.
     expect(within(region).queryByRole('link')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry suggestions' })).not.toBeInTheDocument();
@@ -86,7 +93,7 @@ describe('homepage user insights', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
 
     rendered.rerender(panel({ onRetry }));
-    expect(screen.getByText(view.suggestions[0].action)).toBeVisible();
+    expect(screen.getByRole('button', { name: view.suggestions[0].title })).toBeVisible();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry suggestions' })).not.toBeInTheDocument();
 
@@ -95,8 +102,17 @@ describe('homepage user insights', () => {
       screen.getByText('Suggestions will appear when your activity provides enough context.'),
     ).toBeVisible();
     expect(
-      screen.queryByRole('heading', { name: view.suggestions[0].title }),
+      screen.queryByRole('button', { name: view.suggestions[0].title }),
     ).not.toBeInTheDocument();
+  });
+
+  it('offers no chip while the task box takes nothing', () => {
+    const onUse = vi.fn();
+    render(panel({ onUse, disabled: true }));
+    const chip = screen.getByRole('button', { name: view.suggestions[0].title });
+    expect(chip).toBeDisabled();
+    fireEvent.click(chip);
+    expect(onUse).not.toHaveBeenCalled();
   });
 });
 
@@ -122,29 +138,63 @@ describe('the suggestions the server makes, in Chinese', () => {
     ],
   };
 
-  it('gives each one its title, its count and its next step in Chinese', () => {
+  it('gives each one its title, its count, its next step and its opening words in Chinese', () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    render(panel({ view: known }));
+    const onUse = vi.fn();
+    render(panel({ view: known, onUse }));
 
     const region = screen.getByRole('region', { name: '下一次请求的改进建议' });
-    const card = (title: string) =>
-      within(region).getByRole('heading', { name: title }).closest('li')?.textContent;
-    expect(card('把成功标准说清楚')).toBe(
-      '把成功标准说清楚' +
-        '最近 1 个修改请求没有写清成功标准。' +
-        '在下一个修改请求里写明预期行为，以及一个边界情况。',
+    const success = within(region).getByRole('button', { name: '把成功标准说清楚' });
+    expect(success).toHaveAccessibleDescription(
+      '最近 1 个修改请求没有写清成功标准。' + '在下一个修改请求里写明预期行为，以及一个边界情况。',
     );
-    expect(card('明确审查范围')).toBe(
-      '明确审查范围' +
-        '你在最近 3 条消息中请求了审查或审计。' +
-        '写明要审查的文件或 PR，以及希望审查关注的风险。',
+    const scope = within(region).getByRole('button', { name: '明确审查范围' });
+    expect(scope).toHaveAccessibleDescription(
+      '你在最近 3 条消息中请求了审查或审计。' + '写明要审查的文件或 PR，以及希望审查关注的风险。',
     );
+    fireEvent.click(success);
+    fireEvent.click(scope);
+    expect(onUse.mock.calls).toEqual([['预期行为：'], ['审查范围：']]);
+  });
+
+  it('gives each one it knows its own opening words in English', () => {
+    const onUse = vi.fn();
+    render(
+      panel({
+        onUse,
+        view: {
+          ...view,
+          suggestions: ['acceptance-checks', 'verification', 'reproduction', 'review-scope'].map(
+            (id) => ({ id, title: id, reason: '', action: '', count: 2 }),
+          ),
+        },
+      }),
+    );
+    for (const name of [
+      'Make success explicit',
+      'Ask for verification',
+      'Include a failure reproduction',
+      'Give reviews a clear scope',
+    ]) {
+      fireEvent.click(screen.getByRole('button', { name }));
+    }
+    expect(onUse.mock.calls).toEqual([
+      ['Expected behavior: '],
+      ['Verify with: '],
+      ['Steps to reproduce: '],
+      ['Review scope: '],
+    ]);
   });
 
   it('keeps the server’s words for one it does not know', () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    render(panel());
-    expect(screen.getByRole('heading', { name: view.suggestions[0].title })).toBeVisible();
-    expect(screen.getByText(view.suggestions[0].reason)).toBeVisible();
+    const onUse = vi.fn();
+    render(panel({ onUse }));
+    const chip = screen.getByRole('button', { name: view.suggestions[0].title });
+    expect(chip).toHaveAccessibleDescription(
+      `${view.suggestions[0].reason}${view.suggestions[0].action}`,
+    );
+    fireEvent.click(chip);
+    expect(onUse).toHaveBeenCalledWith(`${view.suggestions[0].title}：`);
   });
 });

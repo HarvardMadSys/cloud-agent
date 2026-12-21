@@ -556,9 +556,9 @@ describe('TaskComposer source-control onboarding', () => {
     expect(
       box.compareDocumentPosition(suggestions) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(within(suggestions).getByText(profile.suggestions[0].title)).toBeInTheDocument();
-    expect(within(suggestions).getByText(profile.suggestions[0].reason)).toBeInTheDocument();
-    expect(within(suggestions).getByText(profile.suggestions[0].action)).toBeInTheDocument();
+    const chip = within(suggestions).getByRole('button', { name: profile.suggestions[0].title });
+    const { reason, action } = profile.suggestions[0];
+    expect(chip).toHaveAccessibleDescription(`${reason} ${action}`);
     expect(within(suggestions).queryByText('How your avatar is generated')).toBeNull();
     expect(getInsights).toHaveBeenCalledTimes(1);
     rendered.unmount();

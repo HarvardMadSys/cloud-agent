@@ -21,11 +21,15 @@ export interface ComposerRest {
   onBlur: (event: FocusEvent<HTMLElement>) => void;
 }
 
-/** The box's lines and classes, and the display of the controls under it, resting or open. */
+/**
+ * The box's first lines and classes, and the display of the controls under
+ * it, resting or open. Either way the box starts at one line and grows with
+ * what is written (`useAutoGrow`).
+ */
 export function composerBox(resting: boolean) {
   return resting
-    ? { rows: 1, className: 'min-h-0 resize-none rounded-2xl py-2', controls: 'hidden' }
-    : { rows: 2, className: 'min-h-14 resize-y rounded-t-2xl pb-1 pt-3', controls: 'flex' };
+    ? { rows: 1, className: 'rounded-2xl py-2', controls: 'hidden' }
+    : { rows: 1, className: 'rounded-t-2xl pb-1 pt-3', controls: 'flex' };
 }
 
 /**

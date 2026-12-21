@@ -139,8 +139,13 @@ describe('useComposerRest', () => {
 });
 
 describe('composerBox', () => {
-  it('is one row with no controls while resting, and two rows with them open', () => {
+  // Open, it starts at one line too and grows with the draft (useAutoGrow.ts).
+  it('is one row with no controls while resting, and one row with them open', () => {
     expect(composerBox(true)).toMatchObject({ rows: 1, controls: 'hidden' });
-    expect(composerBox(false)).toMatchObject({ rows: 2, controls: 'flex' });
+    expect(composerBox(false)).toMatchObject({ rows: 1, controls: 'flex' });
+    // Neither has the browser's resize grip or a fixed least height.
+    for (const resting of [true, false]) {
+      expect(composerBox(resting).className).not.toMatch(/resize-y|min-h-/);
+    }
   });
 });

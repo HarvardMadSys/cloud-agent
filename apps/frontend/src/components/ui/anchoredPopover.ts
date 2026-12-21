@@ -23,6 +23,23 @@ export interface AnchoredPopoverOptions {
   /** Fixed popup width; by default at least the trigger's, up to `maxWidth`. */
   width?: number;
   maxWidth?: number;
+  /**
+   * A box around the trigger that the popup opens above or below, never over,
+   * such as the composer a control sits in. The popup still lines up with the
+   * trigger's left edge, and follows the box as it grows.
+   */
+  keepClear?: RefObject<HTMLElement | null>;
+}
+
+/** The part of the page on screen, which a pinch zoom makes smaller than the window. */
+function visibleArea() {
+  const viewport = window.visualViewport;
+  return {
+    left0: viewport?.offsetLeft ?? 0,
+    top0: viewport?.offsetTop ?? 0,
+    viewportWidth: viewport?.width ?? window.innerWidth,
+    viewportHeight: viewport?.height ?? window.innerHeight,
+  };
 }
 
 /** Write a placement to the live element before React's next commit. */
@@ -62,6 +79,7 @@ export function useAnchoredPopover(
     preferredHeight = 240,
     width,
     maxWidth = 384,
+    keepClear,
   }: AnchoredPopoverOptions = {},
 ): CSSProperties {
   const [style, setStyle] = useState<CSSProperties>(UNPLACED);
@@ -95,11 +113,8 @@ export function useAnchoredPopover(
       const element = popoverRef.current;
       if (!trigger || !element) return;
       const rect = trigger.getBoundingClientRect();
-      const viewport = window.visualViewport;
-      const left0 = viewport?.offsetLeft ?? 0;
-      const top0 = viewport?.offsetTop ?? 0;
-      const viewportWidth = viewport?.width ?? window.innerWidth;
-      const viewportHeight = viewport?.height ?? window.innerHeight;
+      const clear = keepClear?.current?.getBoundingClientRect() ?? rect;
+      const { left0, top0, viewportWidth, viewportHeight } = visibleArea();
       const base = origin();
 
       const widest = Math.max(0, viewportWidth - margin * 2);
@@ -114,8 +129,8 @@ export function useAnchoredPopover(
         Math.min(rect.left, left0 + viewportWidth - actual - margin),
       );
 
-      const below = Math.max(0, top0 + viewportHeight - rect.bottom - gap - margin);
-      const above = Math.max(0, rect.top - top0 - gap - margin);
+      const below = Math.max(0, top0 + viewportHeight - clear.bottom - gap - margin);
+      const above = Math.max(0, clear.top - top0 - gap - margin);
       const placeBelow = below >= preferredHeight || below >= above;
       const height = Math.min(maxHeight, placeBelow ? below : above);
       // Measure the natural height against the available one. Always position
@@ -123,8 +138,8 @@ export function useAnchoredPopover(
       // where a `bottom` would mix in a stale height.
       const natural = element.offsetHeight || height;
       const intendedTop = placeBelow
-        ? rect.bottom + gap
-        : rect.top - gap - Math.min(natural, height);
+        ? clear.bottom + gap
+        : clear.top - gap - Math.min(natural, height);
       // The first placement is made while the panel is still hidden, so the
       // corrected position and visibility commit together before any paint.
       const next: CSSProperties = {
@@ -157,6 +172,7 @@ export function useAnchoredPopover(
       typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => place());
     if (popoverRef.current) observer?.observe(popoverRef.current);
     if (triggerRef.current) observer?.observe(triggerRef.current);
+    if (keepClear?.current) observer?.observe(keepClear.current);
     window.addEventListener('resize', place);
     window.addEventListener('scroll', onScroll, true);
     window.visualViewport?.addEventListener('resize', place);
@@ -168,7 +184,18 @@ export function useAnchoredPopover(
       window.visualViewport?.removeEventListener('resize', place);
       window.visualViewport?.removeEventListener('scroll', place);
     };
-  }, [open, triggerRef, popoverRef, gap, margin, maxHeight, preferredHeight, width, maxWidth]);
+  }, [
+    open,
+    triggerRef,
+    popoverRef,
+    gap,
+    margin,
+    maxHeight,
+    preferredHeight,
+    width,
+    maxWidth,
+    keepClear,
+  ]);
 
   return style;
 }
