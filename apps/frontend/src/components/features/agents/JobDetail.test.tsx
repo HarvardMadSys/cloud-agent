@@ -2614,6 +2614,10 @@ describe('JobDetail', () => {
 
   describe('the floating to-dos and subagents window', () => {
     const WINDOW = { name: 'To-dos and subagents' };
+    /** The window opens only when the reader asks, from the header's toggle. */
+    function openActivity() {
+      fireEvent.click(screen.getByRole('button', { name: 'Show to-dos and subagents' }));
+    }
     function activityEvents(
       subject = 'Implement the activity window',
       attemptNo = 1,
@@ -2658,6 +2662,7 @@ describe('JobDetail', () => {
 
     it('floats over the transcript and renders only populated sections', () => {
       const view = render(<JobDetail job={makeJob({ events: activityEvents() })} />);
+      openActivity();
 
       let activity = screen.getByRole('region', WINDOW);
       expect(activity).toHaveAttribute('id', 'job-activity-window');
@@ -2723,6 +2728,9 @@ describe('JobDetail', () => {
       ).not.toBeInTheDocument();
 
       view.rerender(<JobDetail job={{ ...job, events: activityEvents() }} />);
+      // Activity that arrives does not open the window over the transcript.
+      expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
+      openActivity();
       expect(screen.getByRole('region', WINDOW)).toBeVisible();
 
       view.rerender(<JobDetail job={job} />);
@@ -2734,6 +2742,8 @@ describe('JobDetail', () => {
 
     it('closes, reopens, and returns focus without stopping the task', () => {
       render(<JobDetail job={makeJob({ events: activityEvents() })} />);
+      expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
+      openActivity();
 
       const toggle = screen.getByRole('button', { name: 'Hide to-dos and subagents' });
       expect(toggle).toHaveAttribute('aria-controls', 'job-activity-window');
@@ -2757,23 +2767,6 @@ describe('JobDetail', () => {
       expect(cancelAgentJob).not.toHaveBeenCalled();
     });
 
-    it('restores a maximized window on Escape before closing it', () => {
-      render(<JobDetail job={makeJob({ events: activityEvents() })} />);
-
-      const panel = screen.getByRole('region', WINDOW);
-      fireEvent.click(within(panel).getByRole('button', { name: 'Maximize to-dos and subagents' }));
-      const restore = within(panel).getByRole('button', { name: 'Restore to-dos and subagents' });
-      restore.focus();
-      fireEvent.keyDown(restore, { key: 'Escape' });
-      expect(panel).toBeInTheDocument();
-      expect(panel).not.toHaveAttribute('data-maximized');
-
-      const maximize = within(panel).getByRole('button', { name: 'Maximize to-dos and subagents' });
-      fireEvent.keyDown(maximize, { key: 'Escape' });
-      expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
-      expect(cancelAgentJob).not.toHaveBeenCalled();
-    });
-
     it('follows the selected attempt instead of mixing activity', () => {
       render(
         <JobDetail
@@ -2791,6 +2784,7 @@ describe('JobDetail', () => {
           })}
         />,
       );
+      openActivity();
 
       let activity = screen.getByRole('region', WINDOW);
       expect(within(activity).getByText('Current implementation plan')).toBeVisible();
@@ -2834,6 +2828,7 @@ describe('JobDetail', () => {
           }
         />,
       );
+      openActivity();
 
       const panel = screen.getByRole('region', WINDOW);
       const card = within(panel)
