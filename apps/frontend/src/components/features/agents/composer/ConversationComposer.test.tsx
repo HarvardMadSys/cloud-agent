@@ -93,3 +93,25 @@ it('shows the supplied localized send label and omits steering when it is unsupp
   expect(screen.getByRole('button', { name: '发送' })).toHaveAccessibleDescription('发送消息');
   expect(screen.queryByRole('button', { name: '立即引导' })).not.toBeInTheDocument();
 });
+
+it('names both sends and their keys during a run, so the choice shows before sending', () => {
+  render(
+    <ComposerMessageActions
+      label="Queue"
+      title="Send after the current run finishes"
+      busy={false}
+      disabled={false}
+      steerLabel="Steer now"
+      onSteer={() => {}}
+      labelled
+    />,
+  );
+  const queue = screen.getByRole('button', { name: 'Queue' });
+  expect(queue).toHaveTextContent('Queue⏎');
+  expect(screen.getByRole('button', { name: 'Steer now' })).toHaveTextContent(/Steer now(Ctrl )?⏎/);
+});
+
+it('stays a round arrow between runs', () => {
+  render(<ComposerMessageActions label="Send" title="Send" busy={false} disabled={false} />);
+  expect(screen.getByRole('button', { name: 'Send' })).toHaveTextContent('');
+});

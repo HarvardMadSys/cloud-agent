@@ -218,6 +218,21 @@ describe('PendingMessageQueue', () => {
     expect(within(region).getByText(/^Not sent · Model 'gone' is not available/)).toBeVisible();
   });
 
+  it('names each message’s actions in words, shown without hovering', async () => {
+    render(<Harness />);
+    const card = (await screen.findAllByRole('listitem'))[0];
+    const actions = within(card).getByRole('button', {
+      name: 'Edit queued message',
+    }).parentElement!;
+    expect(actions).not.toHaveClass('opacity-0');
+    expect(within(card).getByRole('button', { name: 'Edit queued message' })).toHaveTextContent(
+      'Edit',
+    );
+    expect(within(card).getByRole('button', { name: 'Delete queued message' })).toHaveTextContent(
+      'Delete',
+    );
+  });
+
   it('adds nothing to its folded line while every message waits', async () => {
     render(<Harness compact />);
     const region = await screen.findByRole('region', { name: 'Queued messages' });

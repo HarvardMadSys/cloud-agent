@@ -492,6 +492,7 @@ export function JobComposer({
                     label={t(isActive ? 'composer.queue' : 'composer.send')}
                     title={t(isActive ? 'composer.queueHint' : 'composer.sendHint')}
                     steerLabel={t('composer.steer')}
+                    labelled={isActive}
                     steerTitle={t('composer.steerHint', { keys: chordLabel('Enter', apple) })}
                     onSteer={
                       canSteer && attachments.entries.length === 0
