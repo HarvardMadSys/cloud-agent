@@ -419,7 +419,8 @@ describe('ContextView', () => {
     expect(
       within(latest).getByText('The window size was not reported, so no share is shown.'),
     ).toBeInTheDocument();
-    expect(within(latest).queryByText(/%$/)).not.toBeInTheDocument();
+    // The shares listed under it are of the request's estimate, not of a window.
+    expect(within(latest).getByText('2k').closest('p')).not.toHaveTextContent('%');
     expect(within(await fact('Live occupancy')).getByText('Not collected')).toBeInTheDocument();
     expect(
       within(await fact('Model requests')).getByText(
@@ -439,8 +440,9 @@ describe('ContextView', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('MCP servers: github (connected)')).toBeInTheDocument();
     expect(screen.getByText('2 named')).toBeInTheDocument();
-    // Named by the CLI as not exposed, and listed by the browser as not recorded.
-    expect(screen.getAllByText('System prompt')).toHaveLength(2);
+    // Named by the CLI as not exposed, and listed by the browser and the window
+    // card as not recorded.
+    expect(screen.getAllByText('System prompt')).toHaveLength(3);
     expect(screen.getByText('Not exposed by this CLI')).toBeInTheDocument();
     expect(screen.queryByText(/in context, per the CLI/)).not.toBeInTheDocument();
     expect(screen.getByText(/It is not the assembled request/)).toBeInTheDocument();

@@ -54,6 +54,7 @@ export const contextRequestZhCN: Record<keyof typeof contextRequestEn, string> =
   'contextRequest.entry.hide': '收起内容',
   'contextRequest.entry.more': '加载更多',
   'contextRequest.entry.loading': '正在加载…',
+  'contextRequest.entry.gap': '读到的文字没有接上上面文字的结尾。点击“加载更多”重试。',
   'contextRequest.entry.of': '{total} 个字符中的 {shown} 个',
   'contextRequest.entry.storedClipped': '这是平台存储的截短预览。',
   'contextRequest.category.system_prompt': '系统提示词',

@@ -88,10 +88,13 @@ export function DetailRow({
   label,
   children,
   tone = 'default',
+  tip,
 }: {
   label: string;
   children: ReactNode;
   tone?: 'default' | 'muted' | 'error';
+  /** What the value counts, on hover over its label. */
+  tip?: string;
 }) {
   const value =
     tone === 'error'
@@ -101,7 +104,9 @@ export function DetailRow({
         : 'text-gray-800 dark:text-gray-200';
   return (
     <>
-      <dt className="text-gray-500 dark:text-gray-400">{label}</dt>
+      <dt className="text-gray-500 dark:text-gray-400" title={tip}>
+        {label}
+      </dt>
       <dd className={`min-w-0 [overflow-wrap:anywhere] ${value}`}>{children}</dd>
     </>
   );

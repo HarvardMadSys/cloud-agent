@@ -15,6 +15,7 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import type { AgentJob } from '../types';
 import { isActiveJobState } from '../conversationJob';
 import { usageSourceKey } from '../composer/providedModels';
+import { reportedInput } from './reportedInput';
 import {
   isOlderUsage,
   onAgentRecordsChanged,
@@ -44,9 +45,11 @@ function count(value: number): string {
 
 function runtimeTotals(runtime: AgentJobUsageApi['runtime'] | undefined): DisplayTotals | null {
   if (!runtime) return null;
+  const input = reportedInput(runtime);
   return {
     calls: null,
-    tokens_in: runtime.normalized_input_tokens ?? null,
+    // Input tokens with the cache, as every screen counts them; none without.
+    tokens_in: input?.withCache ? input.tokens : null,
     tokens_out: runtime.output_tokens,
     cache_read: runtime.cache_read_tokens,
     cache_write: runtime.cache_write_tokens ?? null,
@@ -67,7 +70,7 @@ function UsageSummary({
 }) {
   const t = useT();
   // Each count's words hold the count, so a language puts it where it reads.
-  const values: Array<{ value: number; key: TranslationKey }> = [];
+  const values: Array<{ value: number; key: TranslationKey; tip?: TranslationKey }> = [];
   if (known(totals.calls)) {
     values.push({
       value: totals.calls,
@@ -78,7 +81,11 @@ function UsageSummary({
     });
   }
   if (known(totals.tokens_in))
-    values.push({ value: totals.tokens_in, key: 'conversationPage.inputTokens' });
+    values.push({
+      value: totals.tokens_in,
+      key: 'conversationPage.inputTokens',
+      tip: 'metric.inputTokensCount',
+    });
   if (known(totals.tokens_out))
     values.push({ value: totals.tokens_out, key: 'conversationPage.outputTokens' });
   if (values.length === 0) return null;
@@ -87,7 +94,7 @@ function UsageSummary({
       {values.map((item, index) => (
         <span key={item.key}>
           {index > 0 ? ' · ' : ''}
-          <span title={t(item.key, { count: count(item.value) })}>
+          <span title={t(item.tip ?? item.key, { count: count(item.value) })}>
             {t(item.key, { count: formatTokens(item.value) })}
           </span>
         </span>

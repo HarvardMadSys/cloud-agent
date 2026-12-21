@@ -11,6 +11,7 @@ import {
   getThreadContextTiming,
   type AgentThreadStatsApi,
   type ContextPointApi,
+  type MeasuredPrefixApi,
   type RequestCompositionApi,
   type ThreadContextApi,
   type ThreadTimingApi,
@@ -207,6 +208,24 @@ function composition(eventId: number): RequestCompositionApi {
   };
 }
 
+/** The request meter's measurement: a 1k system prompt and 2k of tool schemas. */
+const PREFIX: MeasuredPrefixApi = {
+  source: 'member_request_meter',
+  token_basis: 'chars_cjk_v1',
+  event_id: 7,
+  protocol: 'anthropic_messages',
+  mode: 'passthrough',
+  system_chars: 4000,
+  system_tokens: 1000,
+  system_parts: 1,
+  tool_count: 3,
+  tool_chars: 8000,
+  tool_tokens: 2000,
+  tools: [],
+  tools_omitted: 0,
+  other_prefixes: 0,
+};
+
 function Harness({
   jobId = 'j',
   conversationKey = 'k',
@@ -292,6 +311,13 @@ describe('ContextDashboard', () => {
       ),
     ).toBeInTheDocument();
     expect(getThreadContextTiming).toHaveBeenCalledTimes(1);
+    // What active time and tool runs count, and the Trajectory numbers they differ from.
+    expect(within(timing).getByText('Tool runs').closest('li')!.title).toMatch(
+      /The Trajectory’s Using tools times the same calls in the sandbox/,
+    );
+    expect(within(timing).getByText('active').closest('[title]')!.getAttribute('title')).toMatch(
+      /^From each execution’s first recorded event to its last/,
+    );
   });
 
   it('compares active time with the Trajectory’s Recorded execution, which every screen shows', async () => {
@@ -374,9 +400,142 @@ describe('ContextDashboard', () => {
     await vi.waitFor(() => expect(pending.has(102)).toBe(true));
     await act(async () => pending.get(103)?.(composition(103)));
     // Request 4's reply arrives after request 3 was chosen: not shown.
-    expect(within(browser).queryByText(/Observed 4k/)).not.toBeInTheDocument();
+    expect(within(browser).queryByText(/of 4k observed/)).not.toBeInTheDocument();
     await act(async () => pending.get(102)?.(composition(102)));
-    expect(within(browser).queryByText(/Observed 3k/)).toBeInTheDocument();
+    expect(within(browser).queryByText(/of 3k observed/)).toBeInTheDocument();
+  });
+
+  it('draws the window card and the browser from one read and one ledger of the request', async () => {
+    vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) => ({
+      ...composition(eventId),
+      prefix: PREFIX,
+      platform: [{ key: 'skill', tokens: 50 }],
+    }));
+    show();
+    const latest = card('Latest observed request');
+    const browser = card('Context browser');
+    // Request 4: the measured prefix (3k), the platform's skills (50) and the
+    // stored items (406), one total in both cards.
+    const sentence = '≈3.5k recorded of 4k observed.';
+    expect(await within(latest).findByText(sentence)).toBeInTheDocument();
+    expect(within(browser).getByText(sentence)).toBeInTheDocument();
+    expect(vi.mocked(getRequestComposition).mock.calls.filter(([, id]) => id === 103)).toHaveLength(
+      1,
+    );
+    // The window card's bar lists the parts the browser lists.
+    for (const label of ['System prompt', 'Tool schemas', 'Skills', 'Tool results']) {
+      expect(within(latest).getByText(label)).toBeInTheDocument();
+      expect(within(browser).getAllByText(label).length).toBeGreaterThan(0);
+    }
+    expect(within(latest).queryByText('not recorded')).not.toBeInTheDocument();
+    // What the platform added has a size and no items to search.
+    fireEvent.click(within(browser).getByRole('button', { name: /Skills/ }));
+    expect(within(browser).getByText(/of this is text the platform added/)).toBeInTheDocument();
+    expect(within(browser).queryByRole('searchbox')).not.toBeInTheDocument();
+  });
+
+  it('reads the newest turn’s request again with each read of the view', async () => {
+    // The request meter's measurement reaches the attempt after its requests are listed.
+    let measured = false;
+    vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) => ({
+      ...composition(eventId),
+      prefix: measured ? PREFIX : null,
+    }));
+    const { rerender } = show();
+    expect(
+      await within(card('Latest observed request')).findByText('≈406 recorded of 4k observed.'),
+    ).toBeInTheDocument();
+    expect(within(card('Latest observed request')).getAllByText('not recorded')).toHaveLength(2);
+
+    measured = true;
+    rerender(
+      <LocaleProvider>
+        <Harness data={{ ...view(), generated_at: '2026-10-29T12:00:05Z' }} />
+      </LocaleProvider>,
+    );
+    const latest = card('Latest observed request');
+    expect(await within(latest).findByText('≈3.4k recorded of 4k observed.')).toBeInTheDocument();
+    expect(within(latest).queryByText('not recorded')).not.toBeInTheDocument();
+  });
+
+  it('keeps an earlier turn’s request through a new read of the view, but never a missing one', async () => {
+    let stored = false;
+    vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) =>
+      eventId === 101 && !stored ? null : composition(eventId),
+    );
+    const reads = (eventId: number) =>
+      vi.mocked(getRequestComposition).mock.calls.filter(([, id]) => id === eventId).length;
+    const { rerender } = show();
+    const chart = () => screen.getByRole('group', { name: /Context chart\. Columns: 4\./ });
+    fireEvent.keyDown(chart(), { key: 'ArrowLeft' });
+    fireEvent.keyDown(chart(), { key: 'ArrowLeft' });
+    // Request 2, of run 1, before its events could be read.
+    expect(
+      await within(card('Selected request')).findByText(
+        'No recorded composition for this request.',
+      ),
+    ).toBeInTheDocument();
+
+    // Not kept: shown again, it is read again.
+    stored = true;
+    fireEvent.keyDown(chart(), { key: 'ArrowRight' });
+    fireEvent.keyDown(chart(), { key: 'ArrowLeft' });
+    expect(
+      await within(card('Selected request')).findByText('≈206 recorded of 2k observed.'),
+    ).toBeInTheDocument();
+
+    // Run 1 is over: a new read of the view does not read its requests again.
+    const before = [reads(100), reads(101)];
+    await act(async () => {
+      rerender(
+        <LocaleProvider>
+          <Harness data={{ ...view(), generated_at: '2026-10-29T12:00:05Z' }} />
+        </LocaleProvider>,
+      );
+    });
+    expect([reads(100), reads(101)]).toEqual(before);
+    expect(
+      within(card('Selected request')).getByText('≈206 recorded of 2k observed.'),
+    ).toBeVisible();
+  });
+
+  it('names the system prompt and tool schemas in the window card when nothing measured them', async () => {
+    show();
+    const latest = card('Latest observed request');
+    expect(await within(latest).findByText('≈406 recorded of 4k observed.')).toBeInTheDocument();
+    expect(within(latest).getByText('System prompt')).toBeInTheDocument();
+    expect(within(latest).getByText('Tool schemas')).toBeInTheDocument();
+    expect(within(latest).getAllByText('not recorded')).toHaveLength(2);
+  });
+
+  it('gives a read with nothing recorded the browser’s sentence, not a missing read’s', async () => {
+    vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) => {
+      const read = composition(eventId);
+      return {
+        ...read,
+        reconstructed: {
+          ...read.reconstructed,
+          categories: read.reconstructed.categories.map((category) => ({
+            ...category,
+            entries: 0,
+            chars: 0,
+            tokens: 0,
+          })),
+          entries: [],
+          entries_total: 0,
+          estimated_tokens: 0,
+        },
+      };
+    });
+    show();
+    const latest = card('Latest observed request');
+    const sentence = '≈0 recorded of 4k observed.';
+    expect(await within(latest).findByText(sentence)).toBeInTheDocument();
+    expect(within(card('Context browser')).getByText(sentence)).toBeInTheDocument();
+    expect(
+      within(latest).queryByText('No recorded composition for this request.'),
+    ).not.toBeInTheDocument();
+    expect(within(latest).getAllByText('not recorded')).toHaveLength(2);
   });
 
   it('shows the window share only for a reported window', async () => {

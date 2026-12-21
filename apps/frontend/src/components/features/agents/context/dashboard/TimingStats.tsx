@@ -30,7 +30,7 @@ const LABEL: Record<TimingKind, TranslationKey> = {
 };
 
 const TIP: Partial<Record<TimingKind, TranslationKey>> = {
-  tools: 'dashboard.timing.toolsTip',
+  tools: 'metric.toolRuns',
   unsplit: 'dashboard.timing.unsplitTip',
 };
 
@@ -105,6 +105,7 @@ export function TimingStats({
           segments={segments}
           centerTop={formatDuration(timing.active_ms) ?? '—'}
           centerSub={t('dashboard.timing.active')}
+          centerTip={t('metric.activeTime')}
           hoverKey={hover}
           onHoverKey={setHover}
         />

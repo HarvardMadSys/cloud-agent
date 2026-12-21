@@ -25,11 +25,26 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
               label, so a tool time is never read as a warning. */}
           <dl className="mt-2 grid grid-cols-3 gap-3 text-[12px]">
             {[
-              { label: t('trajectory.time.execution'), value: execution, swatch: null },
-              { label: t('trajectory.time.tools'), value: tools, swatch: TIME_SWATCH.tools },
-              { label: t('trajectory.time.other'), value: other, swatch: TIME_SWATCH.other },
-            ].map(({ label, value, swatch }) => (
-              <div key={label}>
+              {
+                label: t('trajectory.time.execution'),
+                tip: t('metric.recordedExecution'),
+                value: execution,
+                swatch: null,
+              },
+              {
+                label: t('trajectory.time.tools'),
+                tip: t('metric.usingTools'),
+                value: tools,
+                swatch: TIME_SWATCH.tools,
+              },
+              {
+                label: t('trajectory.time.other'),
+                tip: t('metric.otherWork'),
+                value: other,
+                swatch: TIME_SWATCH.other,
+              },
+            ].map(({ label, tip, value, swatch }) => (
+              <div key={label} title={tip}>
                 <dt className="flex items-center gap-1.5 text-gray-500 dark:text-gray-400">
                   {swatch ? (
                     <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${swatch}`} />

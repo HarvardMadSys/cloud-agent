@@ -126,6 +126,16 @@ describe('the execution overview strip', () => {
     expect(within(strip()).getByText('2 steps')).toBeInTheDocument();
   });
 
+  it('says on hover what each number counts, as the opened card does', () => {
+    renderView();
+
+    const tip = (label: string) =>
+      within(strip()).getByText(label).parentElement!.getAttribute('title');
+    expect(tip('Recorded execution')).toMatch(/^Recorded execution: 1m 46s\nFrom each run’s start/);
+    expect(tip('Using tools')).toMatch(/^Using tools: 16s\n.*Context’s Tool runs times the same/);
+    expect(tip('Other work')).toMatch(/^Other work: 1m 30s\nRecorded execution minus/);
+  });
+
   it('opens on its button, remembers that, and gives focus to the button that folds it', () => {
     renderView();
 
