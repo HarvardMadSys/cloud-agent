@@ -91,8 +91,9 @@ async function openRun(page: Page, wide: boolean): Promise<Locator> {
     await expect(boxes).toHaveCount(3);
     await expect(page.getByRole('region', { name: 'To-dos and subagents' })).toHaveCount(0);
   } else {
-    // The subagents open their window over the transcript; a reader closes it.
-    await page.getByRole('button', { name: 'Close to-dos and subagents' }).click();
+    // On a phone the subagents live in the window, which stays closed until asked.
+    await expect(page.getByRole('button', { name: 'Show to-dos and subagents' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'To-dos and subagents' })).toHaveCount(0);
   }
   const calls = page.getByRole('list', { name: 'Tool calls' });
   await expect(calls).toBeVisible();
@@ -237,7 +238,8 @@ test('on a phone a subagent’s calls sit under the call that started it', async
   expect((await request.post('/__fixture/config', { data: config })).ok()).toBe(true);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/source');
-  await page.getByRole('button', { name: 'Close to-dos and subagents' }).click();
+  // The window stays closed until asked, so nothing covers the transcript.
+  await expect(page.getByRole('region', { name: 'To-dos and subagents' })).toHaveCount(0);
 
   const subagent = page.getByRole('group', { name: `Subagent: ${CALLS[0].subject}` });
   await expect(subagent.locator('[data-block-key]').first()).toContainText('4 calls');
