@@ -952,13 +952,22 @@ an Escape while it is open never stops the run. Step and run details open the
 same way
 ([`narrowSheet.tsx`](../../apps/frontend/src/components/features/agents/job-detail/narrowSheet.tsx)).
 
+The Git tab shows every changed file one after another in its own scroll,
+each under its name and line counts, which stay at the top while that file is
+read. A file's diff, or its preview, is drawn only as it comes near the visible
+part of the pane, so a change of hundreds of files draws a few at first
+([`ChangedFilesStack.tsx`](../../apps/frontend/src/components/features/agents/job-detail/ChangedFilesStack.tsx)).
+
 In a conversation without a repository, nothing is on GitHub, so the Git tab
 leads with **Preview**: each changed file as the Files tab shows it, under a
 line saying the files stay in the task's workspace and **Download workspace**.
 When a file cannot be read, for example because the retained workspace is gone,
-its preview says so and offers **Retry** and **Show the diff**. **Diff** is the
-next view, and there is no **Review** view, since no pull request can come from
-it.
+its preview says so and offers **Retry** and **Show the diff**, which opens
+**Diff** at that file. **Diff** is the next view, and there is no **Review**
+view, since no pull request can come from it. The workspace's Git ignores
+Python bytecode, tool caches, `.venv` and `node_modules`, so they are not
+listed or counted as changes
+([Temporary workspaces](operations.md#temporary-workspaces)).
 
 Git's diffs, and a turn's recorded diffs, show only the hunks. Git's header
 lines (`---` and `+++`, file modes, similarity, renames, copies and binary
@@ -971,9 +980,11 @@ lines to show
 ### Workspace pane keyboard
 
 In the workspace, Git, file and terminal tab strips, Left/Right, Home and End
-select a view. A narrow Git pane picks the changed file from a selector so the
-diff keeps the full width. Opening a file in a narrow pane focuses its
-preview, and **Back** or Escape returns to that file in the list.
+select a view. A wide Git pane lists the changed files beside them, and a
+narrow one has a **Jump to a file** selector that stays at the top, so the
+diffs keep the full width. Choosing a file in either brings it to the top of
+the pane and moves focus to its name. Opening a file in a narrow pane focuses
+its preview, and **Back** or Escape returns to that file in the list.
 
 ### Checking it in a browser
 

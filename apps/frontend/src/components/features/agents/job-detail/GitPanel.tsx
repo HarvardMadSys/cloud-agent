@@ -1,11 +1,10 @@
 'use client';
 
 import { useT } from '@/components/providers';
-import { Select } from '@/components/ui/Select';
 import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
-import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ownerFailureMessage } from '../adapt/jobState';
 import { toDiffFileDetails } from '../adapt/diff';
 import type { AgentDiffFile, AgentJob } from '../types';
@@ -14,6 +13,7 @@ import { DiffFileFacts } from '../workspace/DiffFileFacts';
 import { diffDisplay } from '../workspace/diffDisplay';
 import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
 import { loadWorkspaceGit } from '../workspace/workspaceGitCache';
+import { ChangedFilesStack } from './ChangedFilesStack';
 import { ReviewButton, WatchPullRequestButton } from './RunOutcome';
 
 /** Rows drawn at once, as in the file preview: a lockfile's diff runs to tens of thousands. */
@@ -34,13 +34,19 @@ const REPOSITORY_VIEWS: GitView[] = ['diff', 'review', 'commits'];
 // review, and the changed files read better as files than as a diff.
 const SCRATCH_VIEWS: GitView[] = ['preview', 'diff', 'commits'];
 
+/** About how tall a file's diff is drawn: a row for each line, up to the first rows drawn. */
+const diffHeight = (file: AgentDiffFile) =>
+  `${(Math.min(file.lines.length, MAX_DIFF_LINES) * 1.22).toFixed(2)}rem`;
+/** How tall a text file's preview is drawn, at most. */
+const previewHeight = () => 'min(28rem, 60vh)';
+
 function DiffLinesView({ file }: { file: AgentDiffFile }) {
   const t = useT();
   const region = useRef<HTMLPreElement>(null);
   // Git's header lines are left out: what they said shows as labels above.
   const { lines, facts } = diffDisplay(file);
-  // Rows the owner has asked to see, MAX_DIFF_LINES more at a time. Another
-  // file, or a new diff of this one, starts again from its first rows.
+  // Rows the owner has asked to see, MAX_DIFF_LINES more at a time. A new
+  // diff of the file starts again from its first rows.
   const [drawn, setDrawn] = useState({ file, rows: MAX_DIFF_LINES });
   const current = drawn.file === file;
   if (!current) setDrawn({ file, rows: MAX_DIFF_LINES });
@@ -58,7 +64,7 @@ function DiffLinesView({ file }: { file: AgentDiffFile }) {
           tabIndex={0}
           role="region"
           aria-label={t('gitPanel.diffFor', { path: file.path })}
-          className="ui-focus-ring max-h-[34rem] overflow-auto font-mono text-xs leading-relaxed"
+          className="ui-focus-ring overflow-x-auto font-mono text-xs leading-relaxed"
         >
           <code>
             {shown.map((line, index) => (
@@ -96,9 +102,8 @@ function DiffLinesView({ file }: { file: AgentDiffFile }) {
   );
 }
 
-// The selected file's lines, drawn again only when another file or diff is
-// shown, or more of it is asked for — not for a refresh, a view switch, or the
-// page around the panel.
+// A file's lines, drawn again only when its diff changes or more of it is
+// asked for: not for a refresh, a view switch, or the page around the panel.
 const DiffLines = memo(DiffLinesView);
 
 /**
@@ -133,78 +138,6 @@ function GitHeading({
         {live?.available ? live.branch || 'detached HEAD' : job.branch}
       </p>
     </div>
-  );
-}
-
-/**
- * The changed files beside what is shown of the selected one: a list when the
- * panel is wide, a selector above it when narrow.
- */
-function ChangedFiles({
-  files,
-  selected,
-  label,
-  onSelect,
-  children,
-}: {
-  files: AgentDiffFile[];
-  selected: AgentDiffFile;
-  /** How many files changed, in words. */
-  label: string;
-  onSelect: (path: string) => void;
-  children: (file: AgentDiffFile) => ReactNode;
-}) {
-  const t = useT();
-  return (
-    <section className="agent-git-diff overflow-hidden rounded-xl border border-gray-200 dark:border-white/10">
-      <div className="agent-git-file-list border-b border-gray-200 dark:border-white/10 bg-gray-50/60 dark:bg-gray-900/60">
-        <div className="flex items-center px-3 py-2.5 text-xs text-gray-500 dark:text-gray-400">
-          <span>{label}</span>
-          <span className="ml-auto font-mono">{t('jobPage.changes')}</span>
-        </div>
-        <div className="max-h-[34rem] overflow-auto border-t border-gray-200 dark:border-white/10">
-          {files.map((file) => (
-            <button
-              key={file.path}
-              type="button"
-              onClick={() => onSelect(file.path)}
-              aria-pressed={selected.path === file.path}
-              title={file.path}
-              className={`ui-focus-ring flex w-full items-center gap-3 border-b border-gray-100 dark:border-white/5 px-3 py-2.5 text-left text-xs last:border-b-0 ${
-                selected.path === file.path
-                  ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-50'
-                  : 'text-gray-600 dark:text-gray-400 hover:bg-white dark:hover:bg-white/10'
-              }`}
-            >
-              <span className="min-w-0 flex-1 truncate font-mono">{file.path}</span>
-              <span className="shrink-0 font-mono">
-                <span className="text-emerald-600 dark:text-emerald-400">+{file.add}</span>{' '}
-                <span className="text-red-500 dark:text-red-400">−{file.del}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="min-w-0 bg-white dark:bg-gray-900">
-        <label className="agent-git-file-picker border-b border-border bg-surface-muted px-3 py-2 text-xs text-muted">
-          <span>{label}</span>
-          <Select
-            aria-label={t('gitPanel.changedFile')}
-            value={selected.path}
-            onValueChange={onSelect}
-            className="ui-input mt-1 block w-full min-w-0 py-2 font-mono text-xs"
-            options={files.map((file) => ({
-              value: file.path,
-              label: `${file.path} (+${file.add} −${file.del})`,
-            }))}
-          />
-        </label>
-        <div className="agent-git-selected-path border-b border-gray-100 dark:border-white/5 px-4 py-2.5 font-mono text-xs text-gray-600 dark:text-gray-400">
-          {selected.path}
-        </div>
-        {children(selected)}
-      </div>
-    </section>
   );
 }
 
@@ -309,8 +242,9 @@ export function GitPanel({
     () => (live?.available ? toDiffFileDetails(live.patch) : (job.diffFileDetails ?? [])),
     [job.diffFileDetails, live],
   );
-  const [selectedPath, setSelectedPath] = useState(files[0]?.path ?? '');
-  const selected = files.find((file) => file.path === selectedPath) ?? files[0];
+  // The file the stack brings into view next: one chosen from its list, or
+  // the one whose preview offered its diff.
+  const [reveal, setReveal] = useState<{ path: string } | null>(null);
   const stat = useMemo(
     () =>
       files.reduce((total, file) => ({ add: total.add + file.add, del: total.del + file.del }), {
@@ -323,12 +257,6 @@ export function GitPanel({
   const changedFiles = t(files.length === 1 ? 'gitPanel.files.one' : 'gitPanel.files.other', {
     count: files.length,
   });
-
-  useEffect(() => {
-    if (files.length && !files.some((file) => file.path === selectedPath)) {
-      setSelectedPath(files[0].path);
-    }
-  }, [files, selectedPath]);
 
   return (
     <div className="agent-git-workspace min-w-0 space-y-4" aria-label={t('gitPanel.region')}>
@@ -479,11 +407,12 @@ export function GitPanel({
             )}
           </section>
         ) : files.length ? (
-          <ChangedFiles
+          <ChangedFilesStack
             files={files}
-            selected={selected}
             label={changedFiles}
-            onSelect={setSelectedPath}
+            reveal={reveal}
+            onReveal={(path) => setReveal({ path })}
+            height={(file) => (view === 'preview' ? previewHeight() : diffHeight(file))}
           >
             {(file) =>
               view === 'preview' ? (
@@ -493,13 +422,16 @@ export function GitPanel({
                   active={active}
                   version={`${refreshKey}:${live?.revision ?? job.workspaceGitRevision ?? ''}`}
                   onOpenFile={onOpenFile}
-                  onShowDiff={() => setView('diff')}
+                  onShowDiff={() => {
+                    setView('diff');
+                    setReveal({ path: file.path });
+                  }}
                 />
               ) : (
                 <DiffLines file={file} />
               )
             }
-          </ChangedFiles>
+          </ChangedFilesStack>
         ) : (
           <div className="rounded-xl border border-dashed border-gray-200 dark:border-white/10 px-5 py-12 text-center text-sm text-muted">
             {t('gitPanel.noChanges')}

@@ -15,9 +15,8 @@ import {
 } from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
-import { saveFile } from '@/lib/saveFile';
 import { ForkMenuItem } from '../fork/ForkMenuItem';
-import { toSessionLog } from '../trajectory/trajectory';
+import { DownloadIcon, saveTaskLog } from '../trajectory/taskLog';
 import type { AgentJob } from '../types';
 
 /** Conversation actions, with Escape reserved for dismissing their own overlays. */
@@ -155,10 +154,7 @@ export function ThreadActions({
     setError(null);
     try {
       const events = await listAllAgentThreadEvents(job.id, { signal: controller.signal });
-      saveFile(
-        new Blob([toSessionLog(events)], { type: 'application/x-ndjson' }),
-        `task-log-${job.threadId}.ndjson`,
-      );
+      saveTaskLog(events, `task-log-${job.threadId}.ndjson`, t);
       // Dismissed while the log was read: focus stays where the owner moved it.
       if (openRef.current) close();
     } catch (cause) {
@@ -263,6 +259,8 @@ export function ThreadActions({
             onClick={() => void downloadSessionLog()}
           >
             {t(downloading ? 'taskActions.downloadingLog' : 'taskActions.downloadLog')}
+            {/* After the words, so they line up with the other items, which have no icon. */}
+            <DownloadIcon className="ml-auto h-3.5 w-3.5 text-muted" />
           </button>
           {error && (
             <p role="alert" className="px-3 py-2 text-xs text-status-error">

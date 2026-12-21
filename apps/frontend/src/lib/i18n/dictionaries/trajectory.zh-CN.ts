@@ -59,7 +59,7 @@ export const trajectoryZhCN: Record<keyof typeof trajectoryEn, string> = {
   'trajectory.allAgents': '全部 Agent',
   'trajectory.inRange': '{count}/{total} · 清除',
   'trajectory.matching': '{count}/{total}',
-  'trajectory.sessionLog': '任务日志',
+  'trajectory.downloadLogTitle': '将此任务的所有事件保存为 .ndjson 文件',
   'trajectory.runDetails': '运行详情 ›',
   'trajectory.delegated': '↳ 子 Agent',
   'trajectory.delegatedTitle': '来自被委派 Agent 的活动记录',
@@ -281,7 +281,7 @@ export const trajectoryZhCN: Record<keyof typeof trajectoryEn, string> = {
   'runDetails.attemptIdEvents.one': '尝试 ID {id} · {count} 个事件',
   'runDetails.attemptIdEvents.other': '尝试 ID {id} · {count} 个事件',
   'runDetails.exportNote':
-    '此导出只包含第 {number} 次运行。轨迹列表上的“任务日志”按钮会导出整个任务。',
+    '此导出只包含第 {number} 次运行。轨迹列表上方的“下载日志”按钮会导出整个任务。',
   'runDetails.runtime': '运行时',
   'runDetails.reasoning': '推理强度',
   'runDetails.attempts': '尝试',

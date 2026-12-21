@@ -144,12 +144,21 @@ export function ChangedFilePreview({
   const [markdownView, setMarkdownView] = useState<MarkdownView>('preview');
   const node = read && 'node' in read ? read.node : null;
   const shown = !deleted && node?.kind === 'file' && node.status !== 'deleted' ? node : null;
+  // The Changes panel stacks one preview per file. Text is as tall as it runs,
+  // up to the box's limit; a picture, or the message that stands in for one,
+  // takes its size from the box; a message in place of the file is as tall as
+  // its words.
+  const height = !shown
+    ? ''
+    : !shown.binary && shown.content != null
+      ? 'max-h-[min(28rem,60vh)]'
+      : 'h-[min(28rem,60vh)]';
   return (
     <div
       role="region"
       aria-label={t('workspaceFiles.previewAlt', { name: file.path })}
       tabIndex={0}
-      className="ui-focus-ring h-[28rem] max-h-[60vh] overflow-auto bg-surface -outline-offset-2"
+      className={`ui-focus-ring overflow-auto bg-surface -outline-offset-2 ${height}`}
     >
       {notice ? (
         <p
