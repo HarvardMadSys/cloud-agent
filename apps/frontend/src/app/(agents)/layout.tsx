@@ -2,10 +2,11 @@
 
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
+import NotFound from '@/app/not-found';
 import { WaitlistPanel } from '@/components/features/auth/WaitlistPanel';
 
 import { usePathname, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ProtectedRoute } from '@/components/features/auth/ProtectedRoute';
 import { SessionSwitchWatcher } from '@/components/features/auth/SessionSwitchWatcher';
 import { AgentsSidebar } from '@/components/features/agents/sidebar/AgentsSidebar';
@@ -16,6 +17,7 @@ import { AgentNotifications } from '@/components/features/agents/AgentNotificati
 import { NewVersionNotice } from '@/components/features/agents/NewVersionNotice';
 import { FirstRunProvider } from '@/components/features/agents/firstRun';
 import { AgentReadProvider } from '@/components/features/agents/AgentReadProvider';
+import { isUnknownTaskAddress } from '@/components/features/agents/taskAddress';
 import { useAuth, useT } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
@@ -53,6 +55,17 @@ const NAV_ITEM =
   'ui-focus-ring inline-flex min-h-7 shrink-0 items-center rounded-md px-2 py-1 text-muted transition-colors hover:bg-surface-hover/70 hover:text-foreground sm:px-2.5 [@media(pointer:coarse)]:min-h-11';
 const NAV_ITEM_CURRENT =
   'ui-focus-ring inline-flex min-h-7 shrink-0 items-center rounded-md bg-surface-raised px-2 py-1 text-foreground shadow-xs ring-1 ring-border/80 transition-colors sm:px-2.5 [@media(pointer:coarse)]:min-h-11';
+
+/**
+ * What a visitor without a session sees instead of being sent to sign in: the
+ * home page at the root, and "page not found" at an address no task can have,
+ * so a mistyped link does not ask for a sign-in that leads nowhere (#1677).
+ * Every other address is a task or a page that needs one.
+ */
+function signedOutView(pathname: string): ReactNode {
+  if (pathname === '/') return <LandingPage />;
+  return isUnknownTaskAddress(pathname) ? <NotFound /> : undefined;
+}
 
 /**
  * The place of a header control that shows only while the task list is
@@ -502,7 +515,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
 
   return (
     <SessionSwitchWatcher>
-      <ProtectedRoute signedOut={pathname === '/' ? <LandingPage /> : undefined}>
+      <ProtectedRoute signedOut={signedOutView(pathname ?? '')}>
         {/* About is held here, not in the account menu that opens it: that
             menu unmounts with the task list, and the list's link handler
             would close the phone's drawer on a link tapped in About. */}
