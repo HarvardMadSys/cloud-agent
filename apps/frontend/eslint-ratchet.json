@@ -335,12 +335,6 @@
       }
     },
     {
-      "files": ["src/components/features/agents/conversation/SideChat.tsx"],
-      "rules": {
-        "complexity": ["error", 45]
-      }
-    },
-    {
       "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
       "rules": {
         "complexity": ["error", 69]

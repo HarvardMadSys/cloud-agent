@@ -5,28 +5,14 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { AgentConfigApi, AgentJobApi } from '@/lib/api/agents';
 import { useT } from '@/components/providers/LocaleProvider';
-import { Tooltip } from '@/components/ui/Tooltip';
-import { latestAttempt, latestJob, ownerRunNote } from '../conversationJob';
-import { AttachmentStrip } from '../attachments/AttachmentStrip';
+import { latestAttempt, latestJob } from '../conversationJob';
 import { useAttachments } from '../attachments/useAttachments';
 import { readSideChatDraft, sideChatDraftKey, storeSideChatDraft } from './sideChatDraft';
-import { ComposerTextarea, ComposerSendButton } from '../composer/ConversationComposer';
-import { HistoryTurn } from './ChatMessages';
-import { ThreadHistoryButton } from './ThreadHistoryButton';
-import { LiveAgentStatus } from './LiveAgentStatus';
-import { showsLiveStatus } from './transcriptStatus';
 import { describeConversationTurns } from './conversationTurnNavigation';
 import { useOfferedEffort } from '../composer/effort';
-import { EffortPicker } from '../composer/EffortPicker';
-import {
-  choiceLabel,
-  isModelUnavailable,
-  turnChoice,
-  turnModelPicker,
-} from '../composer/modelSource';
+import { isModelUnavailable, turnChoice, turnModelPicker } from '../composer/modelSource';
 import { NativeQuestionPrompt } from './NativeQuestionPrompt';
 import { PendingMessageQueue } from '../composer/PendingMessageQueue';
-import { Picker } from '../composer/Picker';
 import { BackToBottom } from './TurnNavigator';
 import type { AgentJob } from '../types';
 import { useAgentJob } from '../useAgentJob';
@@ -36,7 +22,10 @@ import { usePendingMessages } from '../composer/usePendingMessages';
 import { sideChatFailure, useSideChatSession, type SideChatSource } from './useSideChatSession';
 import { usePageVisible } from './usePageVisible';
 import { useSideChatSend } from './useSideChatSend';
-import { liveTurnOf, sideChatBusy, sideChatReview, sideChatTurnState } from './sideChatState';
+import { liveTurnOf, sideChatReview, sideChatTurnState } from './sideChatState';
+import { SideChatComposer } from './SideChatComposer';
+import { SideChatNotices } from './SideChatNotices';
+import { SideChatTranscript } from './SideChatTranscript';
 import type { SideChatTab } from '../workspace/useWorkspaceTabs';
 
 interface SideChatProps {
@@ -285,7 +274,6 @@ function SideChatContent({
     window.addEventListener('agents:side-chat-drafts-cleared', clear);
     return () => window.removeEventListener('agents:side-chat-drafts-cleared', clear);
   }, [resetAttachments, userId]);
-  const failure = error ?? loadError ?? actionError;
   return (
     <section
       aria-label={t('sideChat.region')}
@@ -315,26 +303,13 @@ function SideChatContent({
         tabIndex={0}
         className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-none [overflow-anchor:none] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson/40"
       >
-        <div className="flex-1 px-5 pt-3">
-          <ThreadHistoryButton history={history} />
-          {active &&
-            turns.map((turn) => (
-              <HistoryTurn key={turn.key} turn={turn} busy={false} live={turn === liveTurn} />
-            ))}
-          {turns.length && current && ownerRunNote(current) ? (
-            <p className="py-2 text-xs text-gray-500 dark:text-gray-400">
-              {ownerRunNote(current!)}
-            </p>
-          ) : null}
-          {/* What the agent is doing now, where its next output will appear. */}
-          {active && current ? (
-            <LiveAgentStatus
-              job={current}
-              inline
-              hidden={liveTurn !== undefined && !showsLiveStatus(true, liveTurn.events)}
-            />
-          ) : null}
-        </div>
+        <SideChatTranscript
+          history={history}
+          active={active}
+          turns={turns}
+          liveTurn={liveTurn}
+          current={current}
+        />
         <div ref={scroll.composerRef} className="sticky bottom-0 bg-white p-3 dark:bg-gray-900">
           {scroll.awayFromBottom ? (
             <div className="mb-2 flex justify-end">
@@ -355,125 +330,47 @@ function SideChatContent({
               </button>
             </div>
           ) : null}
-          <form
-            onSubmit={(event) => void send(event)}
-            className="rounded-xl border border-gray-200 bg-white focus-within:border-crimson/30 dark:border-white/10 dark:bg-gray-900"
-          >
-            <AttachmentStrip
-              entries={attachments.entries}
-              onRemove={attachments.remove}
-              disabled={unavailable || submitting}
-            />
-            <ComposerTextarea
-              aria-label={t('sideChat.message')}
-              placeholder={t('sideChat.message')}
-              rows={2}
-              value={draft}
-              disabled={unavailable || !userId}
-              onChange={(event) => setDraft(event.target.value)}
-              onPaste={(event) => {
-                if (!ready || unavailable || !userId || submission.current) return;
-                attachments.onPaste(event);
-              }}
-              className="w-full resize-none rounded-t-xl border-0 bg-transparent px-4 pt-3 text-sm leading-relaxed text-gray-900 placeholder:text-muted focus:outline-none focus:ring-0 dark:text-gray-50"
-            />
-            <div className="flex flex-wrap items-center gap-0.5 px-2.5 pb-1.5">
-              {picker ? (
-                <>
-                  <Picker
-                    label={t('sideChat.model')}
-                    {...picker}
-                    onChange={(value) => {
-                      pickedModel.current = true;
-                      picker.onChange(value);
-                    }}
-                  />
-                  <EffortPicker
-                    compact={false}
-                    label={t('sideChat.effort')}
-                    value={effort}
-                    offer={effortChoice.offer}
-                    connectionId={model.connectionId}
-                    dropped={effortChoice.dropped}
-                    onChange={(value) => {
-                      pickedEffort.current = true;
-                      effortChoice.choose(value);
-                    }}
-                  />
-                </>
-              ) : (
-                <span className="min-w-0 flex-1 truncate text-xs text-gray-500 dark:text-gray-400">
-                  {choiceLabel(config, model, t, { runtime, unavailable: modelUnavailable })}
-                </span>
-              )}
-              {running ? <span className="text-xs text-muted">{t('sideChat.queued')}</span> : null}
-              <div className="ml-auto flex shrink-0 items-center gap-1">
-                {running ? (
-                  <Tooltip content={t('sideChat.stop')}>
-                    <button
-                      type="button"
-                      aria-label={t('sideChat.stop')}
-                      disabled={stopping}
-                      onClick={() => void stop()}
-                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gray-900 text-white disabled:opacity-40 dark:bg-gray-100 dark:text-gray-900"
-                    >
-                      <span className="h-2.5 w-2.5 rounded-sm bg-current" />
-                    </button>
-                  </Tooltip>
-                ) : null}
-                <ComposerSendButton
-                  label={t('sideChat.send')}
-                  title={t('sideChat.sendHint')}
-                  busy={sideChatBusy(submitting, active, status)}
-                  disabled={
-                    !ready ||
-                    unavailable ||
-                    modelUnavailable ||
-                    !draft.trim() ||
-                    submitting ||
-                    attachments.uploading
-                  }
-                />
-              </div>
-            </div>
-          </form>
-          {status === 'waiting' ? (
-            <p role="status" className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-              {t('sideChat.waiting')}
-            </p>
-          ) : null}
-          {unavailable ? (
-            <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-              {current?.archivedAt ? t('sideChat.archived') : t('sideChat.lost')}
-            </p>
-          ) : null}
-          {unavailable && (draft || attachments.entries.length) ? (
-            <button
-              type="button"
-              onClick={() => {
-                setDraft('');
-                resetAttachments();
-              }}
-              className="mt-2 text-xs underline"
-            >
-              {t('sideChat.discard')}
-            </button>
-          ) : null}
-          {failure ? (
-            <div role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">
-              {failure.startsWith('sideChat.') ? t(failure as Parameters<typeof t>[0]) : failure}
-              {recoverable ? (
-                <button type="button" onClick={() => void restart()} className="ml-2 underline">
-                  {t('sideChat.restart')}
-                </button>
-              ) : null}
-              {error || loadError ? (
-                <button type="button" onClick={error ? retry : reload} className="ml-2 underline">
-                  {t('sideChat.retry')}
-                </button>
-              ) : null}
-            </div>
-          ) : null}
+          <SideChatComposer
+            send={send}
+            attachments={attachments}
+            draft={draft}
+            setDraft={setDraft}
+            userId={userId}
+            ready={ready}
+            unavailable={unavailable}
+            submitting={submitting}
+            submission={submission}
+            picker={picker}
+            pickedModel={pickedModel}
+            pickedEffort={pickedEffort}
+            model={model}
+            effort={effort}
+            effortChoice={effortChoice}
+            config={config}
+            runtime={runtime}
+            modelUnavailable={modelUnavailable}
+            running={running}
+            stopping={stopping}
+            stop={stop}
+            active={active}
+            status={status}
+          />
+          <SideChatNotices
+            status={status}
+            unavailable={unavailable}
+            current={current}
+            draft={draft}
+            setDraft={setDraft}
+            attachments={attachments}
+            resetAttachments={resetAttachments}
+            error={error}
+            loadError={loadError}
+            actionError={actionError}
+            recoverable={recoverable}
+            restart={restart}
+            retry={retry}
+            reload={reload}
+          />
         </div>
       </div>
     </section>
