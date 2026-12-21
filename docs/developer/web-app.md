@@ -246,9 +246,11 @@ models (see [Models and the composer picker](#models-and-the-composer-picker)).
 **Improve prompt** and its clarifying questions are behind **Prompt options**,
 as in a conversation.
 
-The **+** menu is a popover 280px wide on its button: below it when there is
-room, else above, kept inside the window, and scrolling when the window is too
-short for all of it. **Prompt options** opens a popover lined up with its
+The **+** menu is a popover 280px wide on its button: below it when all its
+rows fit there, else on the side with more room, kept inside the window, and
+scrolling when the window is too short for all of it. Its **MCP servers** list
+has a search field from six servers on; with none, **Add MCP server** is its
+main action. **Prompt options** opens a popover lined up with its
 button, above or below the composer rather than over it, so the draft stays in
 view and nothing under it moves. In a window too short for it on either side of
 the composer, it opens against its button, over part of the composer. Their
