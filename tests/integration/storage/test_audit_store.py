@@ -230,13 +230,18 @@ async def test_the_oldest_row_of_an_action_says_who_added_each_target(
 ) -> None:
     """Who added each compute account and SSH key: its first ``connection.create`` row."""
     created = "agent.compute.connection.create"
+    updated = "agent.compute.connection.update"
     for action, actor_id, key in (
+        # Older than key-1's create row: only the action filter skips it.
+        (updated, "admin-token", "key-1"),
         (created, "admin:u-1", "key-1"),
-        ("agent.compute.connection.update", "admin-token", "key-1"),
+        (updated, "admin-token", "key-1"),
         (created, "admin-token", "key-2"),
         # Never written for one connection twice; the first stays the answer.
         (created, "admin:u-2", "key-2"),
         (created, "admin:u-3", "key-3"),
+        # No create row at all, as when its audit write failed.
+        (updated, "admin:u-4", "key-4"),
     ):
         await _record(
             store,
@@ -247,7 +252,9 @@ async def test_the_oldest_row_of_an_action_says_who_added_each_target(
         )
 
     first = await log.first_actions(
-        action=created, target_type="compute_connection", target_ids=["key-1", "key-2", "key-9"]
+        action=created,
+        target_type="compute_connection",
+        target_ids=["key-1", "key-2", "key-4", "key-9"],
     )
 
     assert {key: (row["actor_id"], row["actor_type"]) for key, row in first.items()} == {
