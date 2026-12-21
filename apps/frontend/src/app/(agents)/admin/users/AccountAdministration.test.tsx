@@ -318,14 +318,25 @@ describe('sign-in history', () => {
         </LocaleProvider>,
       );
       fireEvent.click(screen.getByRole('button', { name: 'Show sign-in history' }));
-      expect(
-        await screen.findByText(/^12\/10\/2026, .+ · Phone code · Signed in · 192\.0\.2\.2$/),
-      ).toBeVisible();
+      // The local time, its zone named, and UTC on hover.
+      const english = await screen.findByText(
+        /^Dec 10, 2026, .+ · Phone code · Signed in · 192\.0\.2\.2$/,
+      );
+      expect(english).toBeVisible();
+      expect(english).toHaveAttribute(
+        'title',
+        expect.stringMatching(/\nDec 10, 2026, 12:00:00\sPM UTC$/),
+      );
 
       fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
-      expect(
-        screen.getByText(/^2026\/12\/10 .+ · 手机验证码 · 登录成功 · 192\.0\.2\.2$/),
-      ).toBeVisible();
+      const chinese = screen.getByText(
+        /^2026年12月10日 .+ · 手机验证码 · 登录成功 · 192\.0\.2\.2$/,
+      );
+      expect(chinese).toBeVisible();
+      expect(chinese).toHaveAttribute(
+        'title',
+        expect.stringMatching(/\n2026年12月10日 UTC 12:00:00$/),
+      );
     } finally {
       vi.restoreAllMocks();
       window.localStorage.clear();

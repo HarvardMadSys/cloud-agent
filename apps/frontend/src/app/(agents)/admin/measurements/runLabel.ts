@@ -1,6 +1,6 @@
 import type { ProfilingRun } from '@/lib/api/adminMeasurements';
 
-import { shortTime } from './present';
+import { dateTime } from '../shared';
 
 /**
  * A measurement run -- one switch-on to switch-off -- as a reader picks it:
@@ -12,5 +12,5 @@ import { shortTime } from './present';
  */
 export function runLabel(run: Pick<ProfilingRun, 'created_at' | 'target'>): string {
   const host = run.target?.host;
-  return `${shortTime(run.created_at)} · ${host ? host : 'all hosts'}`;
+  return `${dateTime(run.created_at, { form: 'short' })} · ${host ? host : 'all hosts'}`;
 }

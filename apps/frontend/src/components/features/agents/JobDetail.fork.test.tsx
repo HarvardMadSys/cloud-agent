@@ -558,3 +558,27 @@ describe('a fork', () => {
     expect(screen.queryByRole('note', { name: 'Shared workspace' })).not.toBeInTheDocument();
   });
 });
+
+describe('the copy’s header', () => {
+  it('says which task it was forked from and links back to it', () => {
+    render(
+      <JobDetail
+        job={makeJob({ forkedFrom: { jobId: 'ajob_source', title: 'Original task' } })}
+        userId="owner"
+      />,
+    );
+
+    const header = screen.getByRole('banner');
+    expect(header).toHaveTextContent('Forked from Original task');
+    expect(within(header).getByRole('link', { name: 'Original task' })).toHaveAttribute(
+      'href',
+      '/ajob_source',
+    );
+  });
+
+  it('says nothing for a task that is no copy', () => {
+    render(<JobDetail job={makeJob()} userId="owner" />);
+
+    expect(screen.getByRole('banner')).not.toHaveTextContent('Forked from');
+  });
+});

@@ -1,5 +1,6 @@
 import { type APIRequestContext, type Page } from '@playwright/test';
 import { expect, test } from './network-change';
+import { signedInState } from './session';
 
 async function configure(request: APIRequestContext, settings: Record<string, boolean>) {
   expect((await request.post('/__fixture/config', { data: settings })).ok()).toBe(true);
@@ -51,7 +52,8 @@ test('a fresh browser restores cloud read receipts without marking other chats r
     .poll(async () => (await state(request)).readReceipts)
     .toEqual([{ thread_id: 'thread-source', job_id: 'source', turn_no: 1, attempt_id: null }]);
 
-  const fresh = await browser.newContext({ baseURL });
+  // Another browser of the same signed-in owner, holding its own session cookie.
+  const fresh = await browser.newContext({ baseURL, storageState: signedInState(baseURL!) });
   try {
     const newPage = await fresh.newPage();
     await newPage.goto('/');

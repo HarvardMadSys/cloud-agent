@@ -60,6 +60,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_attempt
 from cloud_agent.schemas import (
+    AgentForkRequest,
     AgentJobResponse,
     AgentPendingMessageSendNow,
     AgentPendingMessageUpdate,
@@ -915,11 +916,17 @@ async def resume_thread_queue(
 @router.post("/jobs/{job_id}/fork", response_model=AgentJobResponse, status_code=201)
 async def fork_agent_job(
     job_id: str,
+    body: AgentForkRequest | None = None,
     idempotency_key: str | None = Header(None, alias="Idempotency-Key", max_length=256),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _TurnsStorage | None = Depends(get_storage),
 ) -> AgentJobResponse:
-    """Fork one settled native session into the same shared Docker workspace."""
+    """Fork one settled native session into the same shared Docker workspace.
+
+    With ``side_chat`` the child is a side chat of this conversation, which
+    the owner's lists leave out. A replay of an ``Idempotency-Key`` returns
+    the child that key made, as it was made.
+    """
     job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     try:
@@ -929,6 +936,7 @@ async def fork_agent_job(
             job_id=job_id,
             user_id=user["user_id"],
             idempotency_key=idempotency_key,
+            side_chat=body is not None and body.side_chat,
         )
     except ForkHostFailed as exc:
         raise _sandbox_manager_http_error(exc.failure) from exc.failure

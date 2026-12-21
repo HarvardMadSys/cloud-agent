@@ -6,7 +6,12 @@ from typing import Any
 
 from cloud_agent.api._job_views import _iso, _job_response
 from cloud_agent.domain.thread_history import THREAD_PAGE_BYTES, entry_key, history_cursor
-from cloud_agent.schemas import AgentJobResponse, AgentThreadMessageResponse, AgentThreadResponse
+from cloud_agent.schemas import (
+    AgentJobResponse,
+    AgentThreadForkSource,
+    AgentThreadMessageResponse,
+    AgentThreadResponse,
+)
 
 
 def message_response(message: dict[str, Any], offset: int = 0) -> AgentThreadMessageResponse:
@@ -60,8 +65,20 @@ def thread_response(thread: dict[str, Any]) -> AgentThreadResponse:
         updated_at=_iso(thread["updated_at"]),
         archived_at=_iso(thread.get("archived_at")),
         current_job_id=thread.get("current_job_id"),
+        forked_from=_fork_source(thread),
     )
     return _fill_page(response, thread)
+
+
+def _fork_source(thread: dict[str, Any]) -> AgentThreadForkSource | None:
+    """The conversation this one was copied from, when the read found it."""
+    if not thread.get("forked_from_job_id"):
+        return None
+    return AgentThreadForkSource(
+        job_id=thread["forked_from_job_id"],
+        thread_id=thread["forked_from_thread_id"],
+        title=thread["forked_from_title"],
+    )
 
 
 def _fill_page(response: AgentThreadResponse, thread: dict[str, Any]) -> AgentThreadResponse:

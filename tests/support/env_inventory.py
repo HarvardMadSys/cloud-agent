@@ -678,6 +678,12 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "tooling",
+        "The time zone the web unit tests pin while they check the admin pages' local "
+        "times (apps/frontend/src/test/timeZone.ts); the web app never reads it.",
+        names=("TZ",),
+    ),
+    Family(
+        "tooling",
         "The local development stack (deploy/local).",
         names=("PGHOST", "PGUSER", "PGPASSWORD", "PGDATABASE"),
         prefixes=("LOCAL_",),
@@ -691,7 +697,8 @@ FAMILIES: tuple[Family, ...] = (
         names=(
             "CLOUD_AGENT_TEST_API_KEY_FILE",
             "CLOUD_AGENT_TEST_PROXY",
-            "CLOUD_AGENT_E2E_PORT",
+            "CLOUD_AGENT_E2E_PORTS",
+            "CLOUD_AGENT_E2E_WORKERS",
             "CLOUD_AGENT_E2E_SKIP_BUILD",
             "CI",
             "CI_LOG_DIR",

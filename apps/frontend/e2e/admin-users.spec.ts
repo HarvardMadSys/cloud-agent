@@ -2,8 +2,9 @@ import { type Page } from '@playwright/test';
 import { expect, test } from './network-change';
 
 // Admin → Users in the production build: the old Accounts address lands on it,
-// it is the first admin section, its quick views write the address bar, and
-// on a phone the table scrolls inside its card rather than the page.
+// it is the first admin section, its quick views write the address bar, an
+// account opens at an address of its own with what it connected, and on a
+// phone the table scrolls inside its card rather than the page.
 
 const lead = {
   id: '01LEAD',
@@ -21,6 +22,7 @@ const lead = {
   },
   created_at: '2026-10-20T00:00:00Z',
   last_login_at: '2026-11-02T00:00:00Z',
+  last_active_at: '2026-11-19T12:00:00Z',
   identity: { label: 'lead@example.test', user_name: 'Grace Hopper', identity_verified: true },
   teams: [
     { id: 'team-lab', name: 'Compiler lab', role: 'owner' },
@@ -39,9 +41,45 @@ const applicant = {
     reviewed_at: null,
   },
   last_login_at: null,
+  last_active_at: null,
   identity: { label: 'applicant@example.test', user_name: null, identity_verified: true },
   teams: [],
 };
+
+// What the lead connected: a long Base URL and a key fingerprint, which must
+// wrap rather than widen the page.
+const leadCredentials = [
+  {
+    kind: 'model_key',
+    id: 'mconn_1',
+    name: 'Compiler lab key',
+    provider: 'https://inference.compiler-lab.example/openai/deployments/long-path/v1',
+    identifier: null,
+    enabled: true,
+    added_at: '2026-11-03T12:00:00Z',
+    last_used_at: '2026-11-18T12:00:00Z',
+  },
+  {
+    kind: 'kept_sign_in',
+    id: 'codex',
+    name: 'Codex',
+    provider: 'ChatGPT',
+    identifier: null,
+    enabled: true,
+    added_at: '2026-11-10T12:00:00Z',
+    last_used_at: null,
+  },
+  {
+    kind: 'ssh_server',
+    id: '5d1f0000-0000-4000-8000-000000000001',
+    name: 'build-box',
+    provider: 'deploy@203.0.113.5:22',
+    identifier: 'SHA256:q1w2e3r4t5y6u7i8o9p0a1s2d3f4g5h6j7k8l9z0x1c',
+    enabled: true,
+    added_at: '2026-11-12T12:00:00Z',
+    last_used_at: null,
+  },
+];
 
 async function asAdministrator(page: Page, listed: URL[]) {
   await page.route('**/api/v1/session/me', (route) =>
@@ -75,6 +113,10 @@ async function asAdministrator(page: Page, listed: URL[]) {
       },
     });
   });
+  await page.route('**/api/v1/admin/accounts/01LEAD', (route) => route.fulfill({ json: lead }));
+  await page.route('**/api/v1/admin/accounts/01LEAD/credentials', (route) =>
+    route.fulfill({ json: { credentials: leadCredentials } }),
+  );
 }
 
 test.beforeEach(async ({ request }) => {
@@ -109,8 +151,75 @@ test('Users is the first admin section, and its filter survives a reload', async
   ).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('an account opens at an address of its own from its name', async ({ page }) => {
+  await asAdministrator(page, []);
+  await page.goto('/admin/users');
+  await page.getByRole('link', { name: 'Grace Hopper' }).click();
+  await expect(page).toHaveURL(/\/admin\/users\/01LEAD$/);
+  await expect(page.getByText('lead@example.test · 01LEAD')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Review lead@example.test' })).toBeVisible();
+  // A reload, as a shared link would, opens the same account.
+  await page.reload();
+  await expect(page.getByText('Last active', { exact: true })).toBeVisible();
+  await expect(page.getByText('11/19/2026')).toBeVisible();
+  await page.getByRole('link', { name: 'Back to users' }).click();
+  await expect(page).toHaveURL(/\/admin\/users$/);
+});
+
+test("an account's page goes back to the view it was opened from", async ({ page }) => {
+  await asAdministrator(page, []);
+  await page.goto('/admin/users?q=Grace');
+  await page.getByRole('link', { name: 'Grace Hopper' }).click();
+  await expect(page).toHaveURL(/\/admin\/users\/01LEAD\?from=q%3DGrace$/);
+  // The definition of Last active is text on the page, for touch and keyboard too.
+  await expect(page.getByText(/^Last active: When this account last signed in/)).toBeVisible();
+  await page.reload();
+  await page.getByRole('link', { name: 'Back to users' }).click();
+  await expect(page).toHaveURL(/\/admin\/users\?q=Grace$/);
+  await expect(page.getByRole('searchbox')).toHaveValue('Grace');
+});
+
+test("an account's page lists what it connected, without widening the page", async ({ page }) => {
+  await asAdministrator(page, []);
+  await page.goto('/admin/users/01LEAD');
+  const connected = page.getByRole('region', { name: 'Connected credentials' });
+  await expect(connected.getByRole('heading', { name: 'Model API keys (1)' })).toBeVisible();
+  await expect(connected.getByText('Compiler lab key')).toBeVisible();
+  await expect(connected.getByText('ChatGPT plan')).toBeVisible();
+  await expect(connected.getByText(/^SHA256:q1w2e3/)).toBeVisible();
+  await expect(connected).toContainText('stops its work, and none of these is used after that');
+  const overflow = await page.evaluate(() => {
+    const workspace = document.getElementById('agents-workspace')!;
+    return {
+      page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      workspace: workspace.scrollWidth - workspace.clientWidth,
+    };
+  });
+  expect(overflow.page).toBeLessThanOrEqual(0);
+  expect(overflow.workspace).toBeLessThanOrEqual(0);
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("an account's connected credentials wrap inside the phone's width", async ({ page }) => {
+    await asAdministrator(page, []);
+    await page.goto('/admin/users/01LEAD');
+    const connected = page.getByRole('region', { name: 'Connected credentials' });
+    await expect(connected.getByText('Compiler lab key')).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+    // The long Base URL and the fingerprint wrap inside the card.
+    const card = (await connected.boundingBox())!;
+    for (const text of [/^https:\/\/inference\.compiler-lab/, /^SHA256:q1w2e3/]) {
+      const line = (await connected.getByText(text).boundingBox())!;
+      expect(line.x).toBeGreaterThanOrEqual(card.x);
+      expect(line.x + line.width).toBeLessThanOrEqual(card.x + card.width);
+    }
+    expect(card.x + card.width).toBeLessThanOrEqual(390);
+  });
 
   test('the table scrolls inside its card, not the page', async ({ page }) => {
     await asAdministrator(page, []);

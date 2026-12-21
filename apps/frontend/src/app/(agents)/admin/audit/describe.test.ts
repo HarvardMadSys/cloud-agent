@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
+import { inTimeZone } from '@/test/timeZone';
 
 import actions from './actions.json';
 import {
@@ -175,6 +176,11 @@ describe('describeAuditEntry', () => {
     ).toBe('Set gpu-2 to 6 turns at once (was its own)');
     expect(
       describeAuditEntry(
+        entry('agent.runner_host.set_slots', { host: 'gpu-2', old_slots: 6, new_slots: 1 }),
+      ),
+    ).toBe('Set gpu-2 to 1 turn at once (was 6)');
+    expect(
+      describeAuditEntry(
         entry('agent.runner_host.set_active', { old_host: null, new_host: 'gpu-2' }),
       ),
     ).toBe('Sent new sandboxes to gpu-2');
@@ -187,6 +193,15 @@ describe('describeAuditEntry', () => {
     expect(describeAuditEntry(entry('agent.compute.chameleon_defaults.set'))).toBe(
       'Changed Chameleon defaults',
     );
+  });
+
+  it('counts the days of a sign-in history purge in the right number', () => {
+    expect(
+      describeAuditEntry(entry('agent.local_login_events.purge', { older_than_days: 1 })),
+    ).toBe("Purged everyone's sign-in history older than 1 day");
+    expect(
+      describeAuditEntry(entry('agent.local_login_events.purge', { older_than_days: 30 })),
+    ).toBe("Purged everyone's sign-in history older than 30 days");
   });
 
   it('reads a refused start and an unknown action', () => {
@@ -487,6 +502,8 @@ describe('every declared action', () => {
 });
 
 describe('describeWhen', () => {
+  inTimeZone('America/New_York');
+
   it('is relative for the last day, then a date', () => {
     const now = Date.parse('2026-10-09T12:00:00Z');
     expect(describeWhen('2026-10-09T11:59:30Z', now)).toBe('Just now');
@@ -496,11 +513,14 @@ describe('describeWhen', () => {
     expect(describeWhen('2026-10-01T09:00:00Z', now)).not.toMatch(/ago/);
   });
 
-  it('counts days in UTC, as every admin page does, so Yesterday is only the day before', () => {
+  it("counts the viewer's local days, as the exact time on hover does, so Yesterday is only the day before", () => {
+    // 8:00 on October 9 in New York.
     const now = Date.parse('2026-10-09T12:00:00Z');
-    expect(describeWhen('2026-10-08T00:30:00Z', now)).toBe('Yesterday');
-    // Under two days old, but two days back.
+    // 0:30 on October 8 there.
+    expect(describeWhen('2026-10-08T04:30:00Z', now)).toBe('Yesterday');
+    // Under two days old, but two days back there: 23:30 on October 7, which
+    // is October 8 in UTC.
+    expect(describeWhen('2026-10-08T03:30:00Z', now)).toBe('Oct 7');
     expect(describeWhen('2026-10-07T13:00:00Z', now)).toBe('Oct 7');
-    expect(describeWhen('2026-10-07T23:30:00Z', Date.parse('2026-10-09T00:30:00Z'))).toBe('Oct 7');
   });
 });

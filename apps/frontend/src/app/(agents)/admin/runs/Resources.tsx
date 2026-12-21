@@ -7,6 +7,7 @@ import type { AgentAttemptTelemetryApi, AttemptResourcesApi } from '@/lib/api/ag
 import { getAdminAttemptResources } from '@/lib/api/adminRuns';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { countOf } from '../hosts/format';
 import { turnSummaryRows } from './presentTurnResources';
 import { accessDenied, BUTTON, CARD, ErrorNotice } from '../shared';
 
@@ -86,6 +87,11 @@ export function Resources({
   );
 }
 
+/** The process events the observer lost, after its state, when it lost any. */
+function eventsLost(count: number | null | undefined): string {
+  return count ? ` · ${countOf(count, 'event', 'events')} lost` : '';
+}
+
 /** The turn's measurements, with caveats attached to their values. */
 function TurnResourceSummary({ telemetry }: { telemetry: AgentAttemptTelemetryApi }) {
   const summary = telemetry.resources?.turn_summary ?? null;
@@ -140,9 +146,7 @@ function ResourceReadings({ resources }: { resources: AttemptResourcesApi }) {
           <p>
             Process observer: {resources.process_observer} ·{' '}
             {observerPartial ? 'Incomplete' : 'Complete'}
-            {(resources.process_events_lost ?? 0) > 0
-              ? ` · ${resources.process_events_lost} events lost`
-              : ''}
+            {eventsLost(resources.process_events_lost)}
           </p>
         ) : (
           <p>Process observation unavailable.</p>

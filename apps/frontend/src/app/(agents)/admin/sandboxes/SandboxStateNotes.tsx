@@ -1,6 +1,6 @@
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 
-import { dateTime } from '../shared';
+import { Time } from '../shared';
 
 import { deletedRemains } from './sandboxConfirmations';
 
@@ -24,7 +24,7 @@ export function SandboxStateNotes({
         <strong className="font-medium text-gray-900 dark:text-gray-100">
           {sandbox.state.replaceAll('_', ' ')}
         </strong>
-        {' · '}Reviewed {dateTime(observedAt)}
+        {' · '}Reviewed <Time value={observedAt} />
       </p>
       {sandbox.state === 'stopping' && (
         <p role="status" className="mt-2 text-sm text-amber-700 dark:text-amber-400">

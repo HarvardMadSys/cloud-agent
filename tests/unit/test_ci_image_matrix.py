@@ -154,6 +154,38 @@ def test_the_kata_job_runs_on_its_own_classification() -> None:
     )
 
 
+def _compose_inputs() -> list[str]:
+    """The repository files `Compose resolves` renders, starts or runs."""
+    from tests.external.test_upload_edge_limits import CASES
+
+    text = "\n".join(str(entry.get("run", "")) for entry in workflow()["jobs"]["compose"]["steps"])
+    paths = set(re.findall(r"(?:deploy|tests/external)/[\w./-]+\.(?:ya?ml|conf|py)", text))
+    paths |= {source for source, _, _ in CASES}
+    # What the upload test imports, and what every `uv run` resolves.
+    paths |= {"apps/backend/cloud_agent/attachments/models.py", "pyproject.toml", "uv.lock"}
+    assert all((REPO_ROOT / path).is_file() for path in paths), sorted(paths)
+    return sorted(paths)
+
+
+def test_compose_skips_only_a_change_whose_image_inputs_are_all_web_app() -> None:
+    """The web app is none of the job's inputs, so a change to it alone checks nothing new there.
+
+    A change to any input, beside a web app change or alone, still runs it.
+    """
+    jobs = workflow()["jobs"]
+    assert jobs["compose"]["if"] == jobs["mcp"]["if"]
+    web_only = _classify_paths(["apps/frontend/src/app/page.tsx", "docs/developer/web-app.md"])
+    assert (web_only["docker"], web_only["image_scope"]) == ("true", "web")
+    inputs = _compose_inputs()
+    assert "deploy/host/docker-compose.sandbox.yml" in inputs
+    assert "tests/external/test_retained_command_limits.py" in inputs
+    for path in inputs:
+        for change in ([path], ["apps/frontend/src/app/page.tsx", path]):
+            selected = _classify_paths(change)
+            assert selected["docker"] == "true", change
+            assert selected["image_scope"] != "web", change
+
+
 def test_unresolved_scopes_fail_open_to_all_images() -> None:
     assert image_matrix("") == image_matrix("unknown") == cells()
 

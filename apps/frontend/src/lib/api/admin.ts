@@ -272,6 +272,8 @@ export interface HostSettingDefinition {
   env: string;
   label: string;
   description: string;
+  /** The guide section that explains it, as `page.md#section`. */
+  guide?: string;
   unit: HostSettingUnit;
   /** The built-in value when neither an admin nor the host's `.env` sets it. */
   default: number;
@@ -595,6 +597,12 @@ export interface AdminAuditLogEntry {
   reason: string | null;
   created_at: string;
 }
+
+/** Who acted, as an audit row records it: what the Audit log names the actor by. */
+export type AdminAuditActor = Pick<
+  AdminAuditLogEntry,
+  'actor_id' | 'actor_type' | 'actor_account_id' | 'actor_label' | 'actor_deleted'
+>;
 
 export interface AdminAuditLogResponse {
   entries: AdminAuditLogEntry[];

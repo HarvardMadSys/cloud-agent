@@ -54,6 +54,27 @@ class AuditLogQueries(Protocol):
         """
         ...
 
+    async def first_actions(
+        self, *, action: str, target_type: str, target_ids: Sequence[str]
+    ) -> dict[str, dict[str, Any]]:
+        """Return the oldest row of ``action`` on each of these targets.
+
+        Answers "who added this" for a record that does not keep it itself:
+        the compute pages name who added each account and SSH key from its
+        ``agent.compute.connection.create`` row.
+
+        Args:
+            action: The exact action, such as ``agent.compute.connection.create``.
+            target_type: What the action acts on, such as ``compute_connection``.
+            target_ids: The targets to look up. Empty reads nothing.
+
+        Returns:
+            One row per target that has one, by target id, with the columns
+            :meth:`list_admin_actions` returns. A target without a row (its
+            write failed) is absent.
+        """
+        ...
+
     async def write_failures_since(self, since: datetime) -> tuple[int, datetime | None]:
         """How many audit writes failed since ``since``, and when the latest did."""
         ...

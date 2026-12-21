@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo, type ComponentProps } from 'react';
-import { ago, dateTime } from '../shared';
+import { useMemo, type ComponentProps, type ReactNode } from 'react';
+import { countOf } from '../hosts/format';
+import { ago, Time, timeTitle } from '../shared';
 import {
   finiteMetric,
   formatBytes,
@@ -73,7 +74,7 @@ export function SandboxAgeCell({
   return (
     <td
       className="whitespace-nowrap px-3 py-3 text-xs text-gray-500 dark:text-gray-400"
-      title={dateTime(value)}
+      title={timeTitle(value)}
     >
       {stale ? display.slice(0, -2) : display}
       {stale && <span className="mt-1 block text-amber-700 dark:text-amber-400">Stale</span>}
@@ -170,7 +171,8 @@ export function FleetSummary({
             </dd>
             {coverage !== undefined && (
               <dd className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {coverage} / {summary.sandboxCount} sandboxes · fresh samples only
+                {coverage} / {countOf(summary.sandboxCount, 'sandbox', 'sandboxes')} · fresh samples
+                only
               </dd>
             )}
           </div>
@@ -246,7 +248,7 @@ export function SandboxDetails({
   const freshness = sampleFreshness(sandbox, observedAtMs, nowMs);
   const observedNow = serverNow(observation, nowMs);
   const cpuWindow = finiteMetric(usage?.cpu_window_seconds);
-  const stats = [
+  const stats: [string, ReactNode][] = [
     [
       'Network received',
       `${formatBytes(usage?.net_rx_bytes)} total · ${formatRate(usage?.net_rx_bytes_per_second)}`,
@@ -276,14 +278,14 @@ export function SandboxDetails({
         ? `${formatDuration(freshness.ageSeconds)}${freshness.stale ? ' · Stale' : ' · Fresh'}`
         : 'Unavailable',
     ],
-    ['Sampled at', dateTime(usage?.sampled_at)],
-    ['Received at', dateTime(usage?.received_at)],
+    ['Sampled at', <Time key="sampled" value={usage?.sampled_at} />],
+    ['Received at', <Time key="received" value={usage?.received_at} />],
     ['Sandbox age', sandboxAge(sandbox.created_at, observedNow)],
     ['Sessions / capacity', `${sandbox.member_count} / ${sandbox.resident_slot_capacity}`],
     ['Terminals', terminalCount(observation, observedNow)],
     ['Active operations', sandbox.active_operation_count],
-    ['Idle timeout', dateTime(sandbox.idle_deadline)],
-    ['Last activity', dateTime(sandbox.last_activity_at)],
+    ['Idle timeout', <Time key="idle" value={sandbox.idle_deadline} />],
+    ['Last activity', <Time key="last-activity" value={sandbox.last_activity_at} />],
     ['Execution profile', sandbox.execution_profile],
     [
       'Configured limits',

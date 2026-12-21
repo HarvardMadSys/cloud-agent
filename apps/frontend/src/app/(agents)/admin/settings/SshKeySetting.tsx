@@ -8,6 +8,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 
 import { primaryClass } from '../hosts/compute-ui';
 import SshKeyFacts from '../hosts/SshKeyFacts';
+import SshKeyName from '../hosts/SshKeyName';
 
 /**
  * The one saved SSH key every machine signs in with: CloudLab, Chameleon and
@@ -86,7 +87,12 @@ export default function SshKeySetting({
             : 'Add or generate one under Accounts & SSH keys below, or let Server setup add one.'}
         </span>
       </label>
-      {chosen && <SshKeyFacts connection={chosen} />}
+      {chosen && (
+        <div className="space-y-3">
+          <SshKeyName sshKey={chosen} />
+          <SshKeyFacts connection={chosen} />
+        </div>
+      )}
       {error && (
         <p role="alert" className="text-sm text-red-700 dark:text-red-300">
           {error}

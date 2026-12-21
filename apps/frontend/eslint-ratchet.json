@@ -38,7 +38,8 @@
         "src/components/features/agents/mcp/McpSessionPanel.tsx",
         "src/components/features/agents/sidebar/ArchiveProjectSection.tsx",
         "src/components/features/agents/skills/SkillsSection.tsx",
-        "src/components/features/agents/trajectory/trajectory.ts"
+        "src/components/features/agents/trajectory/trajectory.ts",
+        "src/app/(agents)/admin/conversations/\\[threadId\\]/page.tsx"
       ],
       "rules": {
         "complexity": ["error", 16]
@@ -60,10 +61,10 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/conversations/\\[threadId\\]/page.tsx",
         "src/app/(agents)/admin/conversations/filters.ts",
         "src/app/(agents)/admin/hosts/CapacityChart.tsx",
         "src/app/(agents)/admin/hosts/ComputeServerList.tsx",
+        "src/app/(agents)/admin/runs/Resources.tsx",
         "src/components/features/teams/TeamDetails.tsx",
         "src/components/features/agents/sidebar/AddWorkspace.tsx"
       ],
@@ -75,8 +76,7 @@
       "files": [
         "src/app/(agents)/admin/measurements/present.ts",
         "src/lib/workspaceLink.ts",
-        "src/lib/api/client.ts",
-        "src/components/features/agents/job-detail/GitPanel.tsx"
+        "src/lib/api/client.ts"
       ],
       "rules": {
         "complexity": ["error", 19]
@@ -85,7 +85,6 @@
     {
       "files": [
         "src/app/(agents)/admin/hosts/HostSettings.tsx",
-        "src/app/(agents)/admin/runs/Resources.tsx",
         "src/components/features/agents/conversation/recordedTurnOutputs.ts",
         "src/components/features/agents/sidebar/useConversationReadState.ts",
         "src/components/features/teams/JoinTeamView.tsx",
@@ -121,7 +120,8 @@
     {
       "files": [
         "src/components/features/agents/composer/ComposerPlusMenu.tsx",
-        "src/components/features/agents/conversation/ToolActivityDetails.tsx"
+        "src/components/features/agents/conversation/ToolActivityDetails.tsx",
+        "src/components/features/agents/trajectory/TrajectoryView.tsx"
       ],
       "rules": {
         "complexity": ["error", 23]
@@ -165,10 +165,7 @@
       }
     },
     {
-      "files": [
-        "src/components/features/agents/conversation/TurnFooter.tsx",
-        "src/components/features/agents/trajectory/TrajectoryView.tsx"
-      ],
+      "files": ["src/components/features/agents/conversation/TurnFooter.tsx"],
       "rules": {
         "complexity": ["error", 28]
       }
@@ -207,10 +204,13 @@
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/settings/page.tsx",
-        "src/components/features/agents/conversation/toolActivity.ts"
-      ],
+      "files": ["src/app/(agents)/admin/settings/page.tsx"],
+      "rules": {
+        "complexity": ["error", 32]
+      }
+    },
+    {
+      "files": ["src/components/features/agents/conversation/toolActivity.ts"],
       "rules": {
         "complexity": ["error", 34]
       }
@@ -320,7 +320,7 @@
         "max-lines": [
           "error",
           {
-            "max": 807
+            "max": 801
           }
         ]
       }

@@ -154,8 +154,10 @@ function SideChatContent({
     setStopping(false);
   }, [running]);
 
-  // A refresh/return can find turns submitted through the child's ordinary
-  // project-list entry. Follow that same conversation, never the source's.
+  // A refresh/return can find turns submitted to the child elsewhere: the
+  // task lists leave a side chat out, but its own page (opened from a
+  // notification, say) still takes messages. Follow that same conversation,
+  // never the source's.
   useEffect(() => {
     if (!ready || !session) return;
     const latest = latestJob(threadJobs);

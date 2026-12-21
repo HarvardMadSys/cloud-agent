@@ -35,6 +35,8 @@ export const accountAdminEn = {
   'adminAccounts.refresh': 'Refresh',
   'adminAccounts.loading': 'Loading accounts…',
   'adminAccounts.empty': 'No accounts in this view.',
+  'adminAccounts.loadingAccount': 'Loading account…',
+  'adminAccounts.missing': 'There is no account with this id.',
   'adminAccounts.previous': 'Previous',
   'adminAccounts.next': 'Next',
   'adminAccounts.page': '{from}–{to} of {total}',
@@ -54,6 +56,7 @@ export const accountAdminEn = {
   'adminAccounts.count.all': 'All',
   'adminAccounts.count.waiting': 'Waiting',
   'adminAccounts.count.approved': 'Approved',
+  'adminAccounts.count.withdrawn': 'Withdrawn',
   'adminAccounts.count.suspended': 'Suspended',
   'adminAccounts.count.deleted': 'Deleted',
   'adminAccounts.dismiss': 'Dismiss',
@@ -62,6 +65,11 @@ export const accountAdminEn = {
   'adminAccounts.column.account': 'Account',
   'adminAccounts.column.teams': 'Teams',
   'adminAccounts.column.lastSignIn': 'Last sign-in',
+  'adminAccounts.column.lastActive': 'Last active',
+  'adminAccounts.lastActiveHint':
+    'When this account last signed in, sent a message that started a run, or made a change the audit log records. A goal’s automatic runs and viewing pages do not count.',
+  'adminAccounts.lastActiveNote': 'Last active: {hint}',
+  'adminAccounts.neverActive': 'Never',
   'adminAccounts.column.joined': 'Joined',
   'adminAccounts.fact.email': 'Email',
   'adminAccounts.fact.username': 'Username',
@@ -136,6 +144,34 @@ export const accountAdminEn = {
   'adminAccounts.teams.newOwner': 'New owner',
   'adminAccounts.teams.teamAdmin': '{label} (team admin)',
   'adminAccounts.teams.handOver': 'Hand over',
+
+  'adminAccounts.credentials.title': 'Connected credentials',
+  'adminAccounts.credentials.description':
+    'What this account has connected. The secrets themselves are never shown, only what tells each one apart.',
+  'adminAccounts.credentials.lifecycle':
+    'Withdrawing access, suspending or deleting this account stops its work, and none of these is used after that. They stay stored until the account is erased, and nothing is revoked at GitHub or any provider.',
+  'adminAccounts.credentials.loading': 'Loading connected credentials…',
+  'adminAccounts.credentials.none':
+    'Nothing connected: no model API keys, kept agent sign-ins, GitHub or GitLab connection, MCP connections or SSH servers.',
+  'adminAccounts.credentials.kind.model_key': 'Model API keys',
+  'adminAccounts.credentials.kind.kept_sign_in': 'Kept agent sign-ins',
+  'adminAccounts.credentials.kind.github': 'GitHub',
+  'adminAccounts.credentials.kind.gitlab': 'GitLab',
+  'adminAccounts.credentials.kind.mcp': 'MCP connections',
+  'adminAccounts.credentials.kind.ssh_server': 'SSH servers',
+  'adminAccounts.credentials.plan': '{account} plan',
+  'adminAccounts.credentials.added': 'Added',
+  'adminAccounts.credentials.stored': 'Stored',
+  'adminAccounts.credentials.storedHint':
+    'When the current copy of this sign-in was stored. It is stored again each time the agent refreshes it.',
+  'adminAccounts.credentials.lastUsed': 'Last used',
+  'adminAccounts.credentials.lastUsedHint':
+    'When the newest run on it started. Nothing records when a GitHub, GitLab, MCP or SSH credential was last used.',
+  'adminAccounts.credentials.noRun': 'No run yet',
+  'adminAccounts.credentials.notRecorded': 'Not recorded',
+  'adminAccounts.credentials.off': 'Off',
+  'adminAccounts.credentials.offHint':
+    'Not used while off: the account turned it off, or this deployment no longer keeps sign-ins for this agent.',
 
   'adminAccounts.notes.note': 'Administrator note (never shown to the account)',
   'adminAccounts.notes.message': 'Message shown when a suspended account signs in',

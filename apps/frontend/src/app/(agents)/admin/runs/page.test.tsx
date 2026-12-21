@@ -23,6 +23,7 @@ import type {
 } from '@/lib/api/agents';
 import type { AdminRun, AdminRunDetail, TurnResourceSummaryApi } from '@/lib/api/adminRuns';
 import { APIError } from '@/lib/utils/errors';
+import { inTimeZone } from '@/test/timeZone';
 
 const auth = vi.hoisted(() => ({ access: undefined as AgentAccessApi | undefined, id: 'admin-1' }));
 const route = vi.hoisted(() => ({ jobId: 'job-1' }));
@@ -287,6 +288,9 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+// The page says local times, with the zone named; these tests view it from New York.
+inTimeZone('America/New_York');
+
 describe('admin run observation', () => {
   it('shows the startup as one line that opens its breakdown', async () => {
     vi.mocked(listMeasurements).mockResolvedValue({
@@ -341,6 +345,13 @@ describe('admin run observation', () => {
     const value = (label: string) =>
       within(facts).getByText(label, { selector: 'dt' }).nextElementSibling;
     expect(value('Server')).toHaveTextContent('host-a');
+    expect(value('Started')).toHaveTextContent('Sep 10, 2026, 4:00:00 AM EDT');
+    expect(value('Finished')).toHaveTextContent('Sep 10, 2026, 4:02:00 AM EDT');
+    expect(within(value('Started') as HTMLElement).getByText(/EDT$/)).toHaveAttribute(
+      'title',
+      expect.stringMatching(/\nSep 10, 2026, 8:00:00\sAM UTC$/),
+    );
+    // The facts print UTC as text too, for those who cannot hover.
     expect(value('Started')).toHaveTextContent('Sep 10, 2026, 8:00:00 AM UTC');
     expect(value('Finished')).toHaveTextContent('Sep 10, 2026, 8:02:00 AM UTC');
     // The turn names its session as the admin list does.
@@ -429,6 +440,18 @@ describe('admin run observation', () => {
     ).toBeVisible();
   });
 
+  it('heads a turn with its session title, or its number, and gives its ID once', async () => {
+    render(<AdminRunPage />);
+    expect(await screen.findByRole('heading', { name: 'Inspect parser' })).toBeInTheDocument();
+    expect(screen.getAllByText('job-1')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Copy turn ID' })).toBeInTheDocument();
+    cleanup();
+    vi.mocked(getAdminRun).mockResolvedValue(detail({ run: run({ title: null }) }));
+    render(<AdminRunPage />);
+    expect(await screen.findByRole('heading', { name: 'Turn 2' })).toBeInTheDocument();
+    expect(screen.getAllByText('job-1')).toHaveLength(1);
+  });
+
   it('explains a queued turn without assuming why it has not started', async () => {
     vi.mocked(getAdminRun).mockResolvedValue(
       detail({ run: run({ state: 'queued' }), attempts: [] }),
@@ -493,7 +516,7 @@ describe('admin run observation', () => {
     const view = render(<AdminRunPage />);
     await screen.findByText('host-b');
     const note = screen.getByText(
-      'Restarted once: the run on host-a stopped responding (Sep 10, 2026, 8:02:00 AM UTC).',
+      'Restarted once: the run on host-a stopped responding (Sep 10, 2026, 4:02:00 AM EDT).',
     );
     expect(note).toBeVisible();
     // Which sections cover which runs is on hover, not another paragraph.

@@ -298,8 +298,13 @@ export function usePendingMessages({
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [refresh]);
 
-  // A turn starting or ending is when the queue moves; read it then too.
+  // A turn starting or ending is when the queue moves; read it then too. Not
+  // when the page opens: the reset above has just read it, and a second read
+  // asked at the same moment answers the same.
+  const readActive = useRef(active);
   useEffect(() => {
+    if (readActive.current === active) return;
+    readActive.current = active;
     if (threadId) void refresh();
   }, [active, refresh, threadId]);
 

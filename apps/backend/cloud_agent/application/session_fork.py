@@ -421,12 +421,14 @@ async def _prepared_operation(
     job_id: str,
     user_id: str,
     idempotency_key: str | None,
+    side_chat: bool,
 ) -> dict[str, Any]:
     """The store's operation for this Fork, or its refusal in the owner's words."""
     operation = await job_store.session_fork.prepare_session_fork(
         source_job_id=job_id,
         user_id=user_id,
         idempotency_key=idempotency_key or f"generated:{secrets.token_urlsafe(24)}",
+        side_chat=side_chat,
     )
     if operation is None:
         raise Refused("not_found", "not_found", f"No such agent job: {job_id}")
@@ -450,11 +452,14 @@ async def fork_settled_turn(
     job_id: str,
     user_id: str,
     idempotency_key: str | None,
+    side_chat: bool = False,
 ) -> dict[str, Any]:
     """Fork the owner's settled turn ``job`` (``job_id``) into the same shared workspace.
 
     Returns the child job as the store finalized it. A retry with the same
-    idempotency key returns the same child.
+    idempotency key returns the same child. ``side_chat`` makes the child a
+    side chat of ``job``'s conversation: the owner's lists leave it out, and
+    archiving or deleting that conversation does the same to it.
 
     Raises:
         Refused: an ineligible anchor, a store refusal, a failed operation,
@@ -465,7 +470,11 @@ async def fork_settled_turn(
     """
     refuse_ineligible_anchor(job)
     operation = await _prepared_operation(
-        job_store, job_id=job_id, user_id=user_id, idempotency_key=idempotency_key
+        job_store,
+        job_id=job_id,
+        user_id=user_id,
+        idempotency_key=idempotency_key,
+        side_chat=side_chat,
     )
     operation_id = str(operation["id"])
     if operation["state"] == "preparing":
@@ -490,6 +499,9 @@ async def fork_settled_turn(
             "thread_id": forked.get("thread_id"),
             "source_job_id": job_id,
             "sandbox_clone": False,
+            # Whether the child is a side chat, as it was made: a replay of
+            # the key returns that child whatever this request asked for.
+            "side_chat": operation.get("target_side_chat_of") is not None,
             "workspace_shared": True,
             "fork_operation_id": operation_id,
         },

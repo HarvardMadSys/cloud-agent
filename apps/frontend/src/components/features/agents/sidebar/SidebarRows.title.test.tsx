@@ -122,3 +122,24 @@ it('takes the mark from a conversation whose title a Fork copied, and only from 
   for (const source of ['fallback', 'generated', 'manual', null, undefined] as const)
     expect(row(source)).toBe(false);
 });
+
+it('lets a screen reader hear the mark when the copied title lost its "(fork)"', () => {
+  // A source title near the 160-character limit is cut before the suffix fits.
+  const long = 'x'.repeat(160);
+  render(
+    <TaskRow
+      {...ACTIONS}
+      row={{
+        key: 'job-4',
+        job: { ...JOB, id: 'job-4', threadId: 'job-4', title: long },
+        jobIds: ['job-4'],
+        lastActivityAt: null,
+        archived: false,
+        forked: true,
+      }}
+    />,
+  );
+
+  const copy = screen.getByRole('link', { name: `${long} (Fork)` });
+  expect(within(copy).getByText('Fork')).not.toHaveAttribute('aria-hidden');
+});

@@ -177,6 +177,7 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'toolCall.change': '修改文件',
   'toolCall.lines': '第 {start}–{end} 行',
   'toolCall.fromLine': '从第 {start} 行起',
+  'toolCall.noChange': '无改动',
   'toolCall.addedLines': '新增行数：{count}',
   'toolCall.changedLines': '新增行数：{added}，删除行数：{removed}',
   'toolCall.diff': '对 {path} 的改动',

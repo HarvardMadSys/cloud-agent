@@ -23,6 +23,7 @@ import type {
 import { getAdminConversation, getAdminConversations } from '@/lib/api/adminConversations';
 import { getAdminRuns } from '@/lib/api/adminRuns';
 import { APIError } from '@/lib/utils/errors';
+import { inTimeZone } from '@/test/timeZone';
 
 const context = vi.hoisted(() => ({ admin: true, user: 'admin', query: '', threadId: 'thread-1' }));
 vi.mock('@/components/providers', () => ({
@@ -187,6 +188,39 @@ describe('session navigation', () => {
     expect(screen.getByText('None (Scratch)')).toBeInTheDocument();
   });
 
+  it('heads a session with its title and its ID once, which a button copies', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    render(<Detail />);
+    expect(await screen.findByRole('heading', { name: 'Fix login' })).toBeInTheDocument();
+    expect(screen.getAllByText('thread-1')).toHaveLength(1);
+    expect(screen.queryByText(/titles taken from the owner/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy session ID' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('thread-1'));
+    expect(await screen.findByText('session ID copied')).toHaveAttribute('role', 'status');
+    vi.unstubAllGlobals();
+  });
+
+  it('names a session whose title came from its prompt by its repository, not its ID twice', async () => {
+    vi.mocked(getAdminConversation).mockResolvedValue({
+      ...detail(),
+      conversation: conversation({ title: null }),
+    });
+    render(<Detail />);
+    expect(await screen.findByRole('heading', { name: 'Session in org/repo' })).toBeInTheDocument();
+    expect(screen.getAllByText('thread-1')).toHaveLength(1);
+    expect(
+      screen.getByText("Admin pages do not show titles taken from the owner's prompt."),
+    ).toBeInTheDocument();
+    cleanup();
+    vi.mocked(getAdminConversation).mockResolvedValue({
+      ...detail(),
+      conversation: conversation({ title: null, repo: null }),
+    });
+    render(<SessionDetail />);
+    expect(await screen.findByRole('heading', { name: 'Scratch session' })).toBeInTheDocument();
+  });
+
   it('preserves usage filters, a fixed window, and pagination in session links', async () => {
     context.query = new URLSearchParams({
       since,
@@ -201,9 +235,13 @@ describe('session navigation', () => {
       .mockResolvedValue(page([conversation({ thread_id: 'thread-2', title: 'Second chat' })]));
     render(<List />);
     const link = await screen.findByRole('link', { name: 'Fix login' });
-    // A linked window is no preset, so the toolbar names its days.
+    // A linked window is no preset, so the toolbar names its days, in UTC as
+    // Usage's are, and its exact ends on hover.
     expect(screen.getByLabelText('Turn created')).toHaveTextContent('Custom');
-    expect(screen.getByText('Sep 10 – Sep 17')).toBeInTheDocument();
+    expect(screen.getByText('Sep 10 – Sep 17 UTC')).toHaveAttribute(
+      'title',
+      expect.stringMatching(/\nSep 10, 2026, 8:00:00\sAM UTC – Sep 17, 2026, 8:00:00\sAM UTC$/),
+    );
     // No control shows the identities the link arrived with, so they are stated.
     expect(
       screen.getByText('User: owner · Repository: org/repo · Agent: claude-code · Model: model-a'),
@@ -341,6 +379,21 @@ describe('session turns', () => {
       'href',
       `/admin/activity?${context.query}`,
     );
+  });
+
+  describe('in New York', () => {
+    inTimeZone('America/New_York');
+
+    it("prints the session's times in local time and in UTC, with no hover needed", async () => {
+      render(<Detail />);
+      await screen.findByRole('heading', { name: 'Fix login' });
+      const value = (label: string) =>
+        screen.getByText(label, { selector: 'dt' }).nextElementSibling;
+      expect(value('Created')).toHaveTextContent('Sep 10, 2026, 4:00:00 AM EDT');
+      expect(value('Created')).toHaveTextContent('Sep 10, 2026, 8:00:00 AM UTC');
+      expect(value('Last activity')).toHaveTextContent('Sep 17, 2026, 4:00:00 AM EDT');
+      expect(value('Last activity')).toHaveTextContent('Sep 17, 2026, 8:00:00 AM UTC');
+    });
   });
 
   it('opens a session at its /admin/sessions address with the entire history, not the list default window', async () => {

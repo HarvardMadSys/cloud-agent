@@ -11,6 +11,7 @@ import { useSessionReview } from './useSessionReview';
 import { SessionReviewBadge } from './SessionReviewBadge';
 import { PinIcon, TaskRowMenu } from './TaskRowMenu';
 import { useRowLongPress } from './useRowLongPress';
+import { useRowOpening } from './useRowOpening';
 export function Highlight({ text, query }: { text: string; query: string }) {
   if (!query) return <>{text}</>;
   const pieces = [];
@@ -69,15 +70,32 @@ function rowEndPadding(pinned: boolean): string {
 }
 
 /**
- * A copied conversation's mark, before its title, where truncation cannot hide
- * it. The title, which ends in "(fork)", is what the row's name already says.
+ * Whether a copied conversation's title still says it is a copy. A source
+ * title near the 160-character limit loses the "(fork)" suffix when it is
+ * copied, and then only the mark says so.
  */
-function ForkMark({ forked }: { forked?: boolean }) {
+function titleSaysFork(title: string): boolean {
+  return title.endsWith('(fork)');
+}
+
+/** The title a row is named by: a copy whose title lost its suffix says so. */
+function rowTitle(row: SidebarConversation, t: ReturnType<typeof useT>): string {
+  const { title } = row.job;
+  return row.forked && !titleSaysFork(title) ? t('sidebar.forkedTitle', { title }) : title;
+}
+
+/**
+ * A copied conversation's mark, before its title, where truncation cannot hide
+ * it. Screen readers take the row's name from the link's `aria-label`, which
+ * `rowTitle` gives "(Fork)" when the title lost its suffix; the mark is hidden
+ * from them when the title already ends in "(fork)".
+ */
+function ForkMark({ forked, title }: { forked?: boolean; title: string }) {
   const t = useT();
   if (!forked) return null;
   return (
     <span
-      aria-hidden="true"
+      aria-hidden={titleSaysFork(title) ? 'true' : undefined}
       className="mr-1 rounded border border-border px-1 text-xs font-normal text-muted"
     >
       {t('sidebar.fork')}
@@ -133,6 +151,7 @@ export function TaskRow({
   const press = useRowLongPress(() => {
     if (!menuDisabled) setMenuOpen(true);
   });
+  const opening = useRowOpening(row, isActive);
   useEffect(() => {
     if (isActive && !inProgress) onRead(row);
   }, [isActive, inProgress, row, onRead]);
@@ -153,13 +172,17 @@ export function TaskRow({
         // JavaScript, for a request to the web server per row in view.
         prefetch={false}
         {...press.handlers}
+        onPointerEnter={opening.onPointerEnter}
+        onPointerLeave={opening.onPointerLeave}
         onClick={(event) => {
-          if (!press.claimClick(event)) onRead(row);
+          if (press.claimClick(event)) return;
+          onRead(row);
+          opening.open(event);
         }}
         aria-label={
           flat
-            ? `${job.title} · ${projectTitle(job.repo, t)}${row.archived ? ` · ${t('sidebar.archived')}` : ''}`
-            : job.title
+            ? `${rowTitle(row, t)} · ${projectTitle(job.repo, t)}${row.archived ? ` · ${t('sidebar.archived')}` : ''}`
+            : rowTitle(row, t)
         }
         aria-current={isActive ? 'page' : undefined}
         aria-describedby={review ? undefined : statusId}
@@ -184,7 +207,7 @@ export function TaskRow({
           )}
         </span>
         <span className="min-w-0 flex-1 truncate">
-          <ForkMark forked={row.forked} />
+          <ForkMark forked={row.forked} title={job.title} />
           <Highlight text={job.title} query={query} />
           <SessionReviewBadge review={review} className="block truncate text-[12px]" />
           {flat && (

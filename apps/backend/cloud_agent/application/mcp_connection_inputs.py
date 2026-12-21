@@ -237,6 +237,17 @@ def static_credential(
     return ciphertext, config
 
 
+def render_secret_hint(stored: Any) -> str | None:
+    """A stored two-and-two hint as ``ab****yz``, or ``None`` when there is none.
+
+    Rendering it is what lets somebody recognise *which* credential is stored;
+    the page never holds a usable value.
+    """
+    if not isinstance(stored, str) or len(stored) < 4:
+        return None
+    return f"{stored[:2]}{'*' * 4}{stored[-2:]}"
+
+
 def optional_static_credential(
     *,
     secret: str | None,
@@ -481,6 +492,7 @@ __all__ = [
     "parse_location",
     "parse_transport",
     "prepare_import_draft",
+    "render_secret_hint",
     "sealed_launch_spec",
     "static_credential",
     "store_static_secret",

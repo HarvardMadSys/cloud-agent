@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { Select } from '@/components/ui/Select';
 import type { ComputeAllocation, ComputeCatalog, ComputeServerSnapshot } from '@/lib/api/compute';
 
-import { absoluteTime, elapsedSince, inputClass, neverCreated, remainingTime } from './compute-ui';
+import { timeTitle } from '../shared';
+import { elapsedSince, inputClass, neverCreated, remainingTime } from './compute-ui';
 import { hostStatusLabel } from './format';
 
 type InventoryHost = ComputeServerSnapshot['hosts'][number];
@@ -128,7 +129,7 @@ function ServerRow({
           {lease && (
             <>
               <span aria-hidden="true">·</span>
-              <span title={absoluteTime(lease.expiresAt)}>
+              <span title={timeTitle(lease.expiresAt)}>
                 {remainingTime(lease.expiresAt).replace(' remaining', ' left')}
               </span>
               {lease.nodes > 1 && <span>· {lease.nodes} nodes</span>}

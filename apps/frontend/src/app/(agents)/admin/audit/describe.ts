@@ -4,8 +4,9 @@
 // `hosts/format.ts`). The raw action and its details stay one click away on the
 // page; this is the line that has to make sense without them.
 
-import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
+import type { AdminAuditActor, AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
 
+import { countOf } from '../hosts/format';
 import { formatSettingValue } from '../hosts/settings';
 import { agentName } from '../settings/AgentVersions';
 
@@ -289,7 +290,7 @@ const SENTENCES: Record<string, Sentence> = {
   ...PROVIDED_SENTENCES,
   'agent.local_login_events.purge': (details, _host, _definitions, entry) => {
     const days = count(details.older_than_days);
-    const age = days === null ? '' : ` older than ${days} days`;
+    const age = days === null ? '' : ` older than ${countOf(days, 'day', 'days')}`;
     return entry.target_user_id
       ? `Purged ${subject(entry)}'s sign-in history${age}`
       : `Purged everyone's sign-in history${age}`;
@@ -359,7 +360,7 @@ const SENTENCES: Record<string, Sentence> = {
     const previous = count(details.old_slots);
     return next === null
       ? `Put ${host} back on its own number of turns at once`
-      : `Set ${host} to ${next} turns at once (was ${previous ?? 'its own'})`;
+      : `Set ${host} to ${countOf(next, 'turn', 'turns')} at once (was ${previous ?? 'its own'})`;
   },
   'agent.runner_host.drain': (_details, host) => `Paused new work on ${host}`,
   'agent.runner_host.undrain': (_details, host) => `Resumed new work on ${host}`,
@@ -418,7 +419,7 @@ interface AuditActor {
  * account (always marked), an automation, or the account itself.
  */
 export function describeActor(
-  entry: AdminAuditLogEntry,
+  entry: AdminAuditActor,
   currentUserId: string | null | undefined,
 ): AuditActor {
   const raw = entry.actor_id ?? '';
@@ -450,7 +451,7 @@ export function hasSentence(action: string): boolean {
 
 /**
  * "2 min ago", "3 h ago", "Yesterday" or a date, with the exact time kept for
- * the title. Days are UTC days, as on every admin page.
+ * the title. Days are the viewer's local days, as the exact time on hover is.
  */
 export function describeWhen(iso: string, now: number = Date.now()): string {
   const time = new Date(iso).getTime();
@@ -459,10 +460,8 @@ export function describeWhen(iso: string, now: number = Date.now()): string {
   if (seconds < 3_600) return `${Math.floor(seconds / 60)} min ago`;
   if (seconds < 86_400) return `${Math.floor(seconds / 3_600)} h ago`;
   // The day before today's, not anything under two days old.
-  if (Math.floor(now / 86_400_000) - Math.floor(time / 86_400_000) === 1) return 'Yesterday';
-  return new Date(iso).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (new Date(time).toDateString() === yesterday.toDateString()) return 'Yesterday';
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }

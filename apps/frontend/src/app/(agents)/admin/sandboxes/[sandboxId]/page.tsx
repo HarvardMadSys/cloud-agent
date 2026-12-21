@@ -14,9 +14,10 @@ import type {
 } from '@/lib/api/adminSandboxes';
 
 import { AdminNavigation } from '../../AdminNavigation';
+import { countOf } from '../../hosts/format';
 import { formatBytes } from '../present';
 import { discardDescription, isDeletionPending, observedAt } from '../sandboxActions';
-import { AdminRequired, BUTTON, CARD, dateTime, ErrorNotice, number } from '../../shared';
+import { AdminRequired, BUTTON, CARD, ErrorNotice, number, Time, TimeWithUtc } from '../../shared';
 
 import { deletionControls, deletionRequest } from './deletionRequest';
 import { orderedEvents } from './trajectoryEvents';
@@ -165,7 +166,14 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
                 role="status"
                 className="mt-5 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700 dark:border-white/10 dark:bg-white/5 dark:text-gray-200"
               >
-                Sandbox deleted{sandbox.deleted_at ? ` ${dateTime(sandbox.deleted_at)}` : ''}.{' '}
+                Sandbox deleted
+                {sandbox.deleted_at && (
+                  <>
+                    {' '}
+                    <Time value={sandbox.deleted_at} />
+                  </>
+                )}
+                .{' '}
                 {sandbox.deletion_discard
                   ? 'The retained container was removed without an S3 archive. Workspace files and native session history on the host are gone.'
                   : 'Its workspace files and native session history were archived and verified in S3 before the retained container was removed.'}{' '}
@@ -182,7 +190,9 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
                 className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-300"
               >
                 {sandbox.deletion_requested_at && (
-                  <>Deletion requested {dateTime(sandbox.deletion_requested_at)}. </>
+                  <>
+                    Deletion requested <Time value={sandbox.deletion_requested_at} />.{' '}
+                  </>
                 )}
                 {sandbox.deletion_discard
                   ? 'Deleting the retained container without an S3 archive. Workspace files will not be uploaded.'
@@ -227,13 +237,21 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
                 ],
                 ['Container', sandbox.container_name],
                 ['Members', String(memberCount)],
-                ['Created', dateTime(sandbox.created_at)],
-                ['Last activity', dateTime(sandbox.last_activity_at)],
+                ['Created', <TimeWithUtc key="created" value={sandbox.created_at} />],
+                [
+                  'Last activity',
+                  <TimeWithUtc key="last-activity" value={sandbox.last_activity_at} />,
+                ],
                 [
                   'Latest checkpoint',
-                  checkpoint
-                    ? `${formatBytes(checkpoint.size_bytes)}, ${dateTime(checkpoint.captured_at)}`
-                    : 'None',
+                  checkpoint ? (
+                    <>
+                      {formatBytes(checkpoint.size_bytes)},{' '}
+                      <TimeWithUtc value={checkpoint.captured_at} />
+                    </>
+                  ) : (
+                    'None'
+                  ),
                 ],
               ].map(([label, value]) => (
                 <div key={String(label)} className="min-w-0">
@@ -329,7 +347,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
                   </p>
                 </div>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Observed {dateTime(trajectory.observed_at)}
+                  Observed <Time value={trajectory.observed_at} />
                 </p>
               </div>
               {events.length ? (
@@ -403,8 +421,9 @@ function Members({
       </h3>
       {truncated && (
         <p className="mt-2 text-sm text-amber-700 dark:text-amber-300" role="status">
-          Showing {members.length} of {totalCount} historical member sessions. The complete count is
-          retained even though this view is limited.
+          Showing {members.length} of{' '}
+          {countOf(totalCount, 'historical member session', 'historical member sessions')}. The
+          complete count is retained even though this view is limited.
         </p>
       )}
       {members.length ? (
@@ -448,12 +467,10 @@ function TrajectoryEvent({ event }: { event: AdminSandboxTrajectoryEvent }) {
         <h4 className="font-medium text-gray-900 dark:text-gray-100">
           {eventLabel(event.event_type)}
         </h4>
-        <time
-          dateTime={event.created_at}
+        <Time
+          value={event.created_at}
           className="text-xs tabular-nums text-gray-500 dark:text-gray-400"
-        >
-          {dateTime(event.created_at)}
-        </time>
+        />
       </div>
       {(event.from_state || event.to_state) && (
         <p className="mt-1 text-sm text-gray-700 dark:text-gray-200">

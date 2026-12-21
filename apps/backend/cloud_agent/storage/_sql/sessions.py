@@ -46,7 +46,7 @@ WITH latest AS (
         LIMIT 1
     ) j
     {MCP_BINDING_JOIN}
-    WHERE t.user_id = $1 AND t.deleted_at IS NULL
+    WHERE t.user_id = $1 AND t.deleted_at IS NULL AND t.side_chat_of IS NULL
       AND (($2 AND t.archived_at IS NOT NULL) OR (NOT $2 AND t.archived_at IS NULL))
       AND ($3::text IS NULL OR STRPOS(LOWER(t.title), LOWER($3)) > 0)
       {repo_filter}

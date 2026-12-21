@@ -225,6 +225,33 @@ describe('application settings', () => {
     expect(write).not.toHaveBeenCalled();
   });
 
+  it('describes a field by its summary and links the guide section beside it', async () => {
+    read.mockResolvedValue(
+      snapshot({
+        definitions: snapshot().definitions.map((definition) =>
+          definition.key === 'title'
+            ? { ...definition, guide: 'operations.md#editing-settings' }
+            : definition,
+        ),
+      }),
+    );
+    render(<ApplicationSettings />);
+
+    const link = await screen.findByRole('link', {
+      name: 'Learn more about Product name (opens in a new tab)',
+    });
+    expect(link).toHaveAttribute(
+      'href',
+      'https://doc.agent.hybridinference.org/operations.html#editing-settings',
+    );
+    expect(link).toHaveAttribute('target', '_blank');
+    // The link is not part of the field's description, and a field without a guide has none.
+    expect(screen.getByLabelText('Product name')).toHaveAccessibleDescription(
+      'Name shown in the app.',
+    );
+    expect(screen.getAllByRole('link', { name: /^Learn more/ })).toHaveLength(1);
+  });
+
   it('reviews both old and new values and writes a group only after confirmation', async () => {
     const current = snapshot();
     write.mockResolvedValue(

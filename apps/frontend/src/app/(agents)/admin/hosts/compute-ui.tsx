@@ -10,6 +10,8 @@ import type {
 } from '@/lib/api/compute';
 import { Select } from '@/components/ui/Select';
 
+import { Time } from '../shared';
+
 export const inputClass =
   'ui-input min-h-11 w-full disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-status-error';
 export const buttonClass = 'ui-button ui-button-secondary min-h-11';
@@ -293,14 +295,6 @@ export function ProviderFields({
   );
 }
 
-export function absoluteTime(value: string | null | undefined): string {
-  if (!value) return 'Not observed';
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return 'Unknown';
-  // In the console's English, not the browser's language: the page around it is English.
-  return date.toLocaleString('en-US', { timeZoneName: 'short' });
-}
-
 /** An absent provider resource that never existed: no identity or node was ever recorded. */
 export function neverCreated(allocation: ComputeAllocation): boolean {
   return (
@@ -337,15 +331,19 @@ export function OperationDetails({ operation }: { operation: ComputeOperation })
       <p>Current step: {operation.step}</p>
       {IN_PROGRESS.has(operation.state) && (
         <p>
-          Started {elapsedSince(operation.created_at)} ago ({absoluteTime(operation.created_at)})
+          Started {elapsedSince(operation.created_at)} ago (<Time value={operation.created_at} />)
         </p>
       )}
       {operation.message && <p>{operation.message}</p>}
       {typeof operation.result?.target_expires_at === 'string' && (
-        <p>Requested expiry: {absoluteTime(operation.result.target_expires_at)}</p>
+        <p>
+          Requested expiry: <Time value={operation.result.target_expires_at} />
+        </p>
       )}
       {typeof operation.result?.actual_expires_at === 'string' && (
-        <p>Observed expiry: {absoluteTime(operation.result.actual_expires_at)}</p>
+        <p>
+          Observed expiry: <Time value={operation.result.actual_expires_at} />
+        </p>
       )}
       {Boolean(operation.result?.checks) && typeof operation.result?.checks === 'object' && (
         <ul className="list-inside list-disc">
@@ -359,7 +357,9 @@ export function OperationDetails({ operation }: { operation: ComputeOperation })
         </ul>
       )}
       <Reasons reasons={operation.blocked_reasons} />
-      <p className="text-xs text-muted">Last update: {absoluteTime(operation.updated_at)}</p>
+      <p className="text-xs text-muted">
+        Last update: <Time value={operation.updated_at} fallback="Not observed" />
+      </p>
       <p className="border-t border-border pt-3 text-xs text-muted">
         You can close this panel. The operation will continue.
       </p>

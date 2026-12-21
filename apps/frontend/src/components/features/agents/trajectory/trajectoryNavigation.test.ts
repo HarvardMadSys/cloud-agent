@@ -96,7 +96,7 @@ describe('step filters', () => {
       expect.stringContaining('release profile'),
       'Now add the dependency',
     ]);
-    expect(filterCounts(steps)).toEqual({ errors: 2, tools: 3, model: 2, user: 3 });
+    expect(filterCounts(steps)).toEqual({ errors: 2, tools: 3, model: 2, user: 3, other: 0 });
     expect(applyStepFilter(steps, null)).toBe(steps);
   });
 });

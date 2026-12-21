@@ -1,5 +1,7 @@
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 
+import { timeTitle } from '../shared';
+
 /** The sandbox's newest incident within a day, so a sandbox in trouble stands out. */
 export function SandboxIncidentBadge({ sandbox }: { sandbox: AdminSandbox }) {
   if (!sandbox.last_incident) return null;
@@ -7,7 +9,7 @@ export function SandboxIncidentBadge({ sandbox }: { sandbox: AdminSandbox }) {
   return (
     <span
       className="mt-1 block truncate text-xs text-red-700 dark:text-red-400"
-      title={sandbox.last_incident_at ?? undefined}
+      title={timeTitle(sandbox.last_incident_at)}
     >
       Incident: {kind}
     </span>

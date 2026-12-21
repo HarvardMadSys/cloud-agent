@@ -47,12 +47,12 @@ const job: AgentJob = {
   gates: [],
 };
 
-function header(title = 'Fix the issue') {
+function header(title = 'Fix the issue', shown: AgentJob = job) {
   return (
     <LocaleProvider>
       <JobDetailHeader
         panels={panels}
-        job={job}
+        job={shown}
         title={title}
         forkBlocked="fork.blocked.workspace"
         forking={false}
@@ -106,4 +106,29 @@ it('shows the whole title on one line, cut by the width it has, with the title a
   // Tailwind's `truncate`: one line, hidden overflow and an ellipsis, so the
   // width decides where the title is cut rather than a character count.
   expect(heading).toHaveClass('truncate');
+});
+
+// A workspace whose Git lists generated files can change thousands of them.
+it('rounds a count of thousands of changes, and gives the exact count as its description', async () => {
+  const many = { ...job, diffFiles: Array.from({ length: 2464 }, (_, index) => `log/${index}`) };
+  render(header('Fix the issue', many));
+
+  const changes = screen.getByRole('button', { name: /^Changes\s*2\.4K\+$/ });
+  expect(changes).toHaveAccessibleDescription('2,464 changed files');
+
+  cleanup();
+  localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+  render(header('Fix the issue', many));
+
+  expect(
+    await screen.findByRole('button', { name: /^更改\s*2400\+$/ }),
+  ).toHaveAccessibleDescription('2,464 个改动文件');
+});
+
+it('gives a count under a thousand as it is', () => {
+  render(header());
+
+  expect(screen.getByRole('button', { name: /^Changes\s*1$/ })).toHaveAccessibleDescription(
+    '1 changed file',
+  );
 });

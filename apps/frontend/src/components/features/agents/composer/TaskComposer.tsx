@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createAgentJob } from '@/lib/api/agents';
 import type {
   AgentConfigApi,
+  AgentJobApi,
   AgentPluginInputApi,
   CreateAgentJobRequest,
   GoalInputApi,
@@ -70,6 +71,8 @@ import { UserHomeInsights } from './UserHomeInsights';
 import { useUserHomeProfile } from './useUserHomeProfile';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { useMountedRef } from '@/lib/useMountedRef';
+import { useAgentReads } from '../AgentReadProvider';
+import { openCreatedTask } from '../taskOpening';
 
 // New-task composer (the /agents index state). Runtime × model are first-class
 // (BYOA × BYOM is the product), so one chip always says which pair runs; the
@@ -92,6 +95,7 @@ export function TaskComposer({ initialRepo }: { initialRepo?: string }) {
 
 function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; userId?: string }) {
   const router = useRouter();
+  const reads = useAgentReads();
   const t = useT();
   const userProfile = useUserHomeProfile(userId);
   // A create made before New task was opened again can land while it shows
@@ -428,7 +432,19 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       createAgentJob(requestBody(objective, { objective }), { account: userId }),
     );
     draftStore.acknowledge(snapshot);
-    if (mounted.current) router.push(`/${job.id}`);
+    openCreated(job, objective);
+  }
+
+  /**
+   * Go to the task just created from `sent`. Its page reads it beside the
+   * route's own request, and shows its title, and with `firstMessage` the
+   * message, until the conversation has loaded (`openCreatedTask`).
+   */
+  function openCreated(job: AgentJobApi, sent: string, firstMessage = false) {
+    if (!mounted.current) return;
+    reads.prefetch(job.id, { opening: true });
+    openCreatedTask(job, sent, { firstMessage });
+    router.push(`/${job.id}`);
   }
 
   async function run() {
@@ -450,7 +466,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         createAgentJob(requestBody(task.trim()), { account: userId }),
       );
       draftStore.acknowledge(snapshot);
-      if (mounted.current) router.push(`/${job.id}`);
+      openCreated(job, task.trim(), true);
     } catch (cause: unknown) {
       setError(say(t, failure(cause, 'composer.startFailed')));
       setSubmitting(false);

@@ -26,6 +26,7 @@ import {
 import type { AgentAccessApi } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
+import { inTimeZone } from '@/test/timeZone';
 
 const auth = vi.hoisted(() => ({
   id: 'admin-one',
@@ -175,6 +176,17 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+// The page says local times, with the zone named; these tests view it from New York.
+inTimeZone('America/New_York');
+
+/** The note that the sandbox is deleted, and when, read as the one sentence it is. */
+function deletedNote(_: string, element: Element | null): boolean {
+  return (
+    element?.getAttribute('role') === 'status' &&
+    /^Sandbox deleted Oct 10, 2026, 6:02:00\sAM EDT\./.test(element.textContent ?? '')
+  );
+}
+
 describe('admin sandbox trajectory', () => {
   it.each<AgentAccessApi | undefined>([
     undefined,
@@ -222,7 +234,23 @@ describe('admin sandbox trajectory', () => {
     expect(rows[1]).toHaveTextContent('Sandbox stopped');
     expect(rows[1]).toHaveTextContent('running → stopped');
     expect(rows[1]).toHaveTextContent('Source: host');
-    expect(rows[0].querySelector('time')).toHaveTextContent('Oct 10, 2026, 9:00:00 AM UTC');
+    expect(rows[0].querySelector('time')).toHaveTextContent('Oct 10, 2026, 5:00:00 AM EDT');
+    expect(rows[0].querySelector('time')).toHaveAttribute(
+      'title',
+      expect.stringMatching(/\nOct 10, 2026, 9:00:00\sAM UTC$/),
+    );
+  });
+
+  it('prints when the sandbox was created and last active in local time and in UTC, with no hover needed', async () => {
+    vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(trajectory());
+    render(<AdminSandboxTrajectoryPage />);
+
+    const created = (await screen.findByText('Created', { selector: 'dt' })).nextElementSibling;
+    expect(created).toHaveTextContent('Oct 10, 2026, 5:00:00 AM EDT');
+    expect(created).toHaveTextContent('Oct 10, 2026, 9:00:00 AM UTC');
+    const active = screen.getByText('Last activity', { selector: 'dt' }).nextElementSibling;
+    expect(active).toHaveTextContent('Oct 10, 2026, 5:59:00 AM EDT');
+    expect(active).toHaveTextContent('Oct 10, 2026, 9:59:00 AM UTC');
   });
 
   it('shows the latest restorable checkpoint, or none', async () => {
@@ -245,7 +273,8 @@ describe('admin sandbox trajectory', () => {
 
     const label = await screen.findByText('Latest checkpoint');
     expect(label.nextElementSibling).toHaveTextContent('12 MiB');
-    expect(label.nextElementSibling).toHaveTextContent('Oct 10, 2026');
+    expect(label.nextElementSibling).toHaveTextContent('Oct 10, 2026, 5:05:00 AM EDT');
+    expect(label.nextElementSibling).toHaveTextContent('Oct 10, 2026, 9:05:00 AM UTC');
     cleanup();
 
     vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(trajectory());
@@ -281,9 +310,7 @@ describe('admin sandbox trajectory', () => {
     );
     render(<AdminSandboxTrajectoryPage />);
 
-    expect(
-      await screen.findByText(/Sandbox deleted Oct 10, 2026, 10:02:00 AM UTC/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(deletedNote)).toBeInTheDocument();
     expect(screen.getByText('s3://sandbox-archives/sandbox-one.tar.gz')).toHaveProperty(
       'tagName',
       'CODE',
@@ -370,9 +397,7 @@ describe('admin sandbox trajectory', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Load more events' }));
     await waitFor(() => expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(2));
     await act(async () => vi.advanceTimersByTimeAsync(3_000));
-    expect(
-      await screen.findByText(/Sandbox deleted Oct 10, 2026, 10:02:00 AM UTC/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(deletedNote)).toBeInTheDocument();
 
     await act(async () => {
       resolveOlder(
@@ -386,7 +411,7 @@ describe('admin sandbox trajectory', () => {
       await olderPage;
     });
 
-    expect(screen.getByText(/Sandbox deleted Oct 10, 2026, 10:02:00 AM UTC/)).toBeInTheDocument();
+    expect(screen.getByText(deletedNote)).toBeInTheDocument();
     expect(screen.queryByText(/Archiving to S3/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sandbox deleted' })).toBeDisabled();
   });
@@ -438,9 +463,12 @@ describe('admin sandbox trajectory', () => {
       await screen.findByText(/The retained container will be deleted only/),
     ).toHaveTextContent(/deleted only after the upload is verified/i);
     await act(async () => vi.advanceTimersByTimeAsync(3_000));
-    expect(
-      await screen.findByText(/Sandbox deleted Oct 10, 2026, 10:02:00 AM UTC/),
-    ).toHaveTextContent(/archived and verified in S3/i);
+    const note = await screen.findByText(deletedNote);
+    expect(note).toHaveTextContent(/archived and verified in S3/i);
+    expect(within(note).getByText(/^Oct 10, 2026, 6:02:00\sAM EDT$/)).toHaveAttribute(
+      'title',
+      expect.stringMatching(/\nOct 10, 2026, 10:02:00\sAM UTC$/),
+    );
     expect(screen.getByText(/Chat history and lifecycle history remain/)).toBeInTheDocument();
     expect(screen.getByText('s3://sandbox-archives/sandbox-one.tar.gz')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sandbox deleted' })).toBeDisabled();

@@ -1,23 +1,55 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef } from 'react';
+import { Fragment, useEffect, useId, useRef } from 'react';
 import { useDocumentTitle } from '@/components/DocumentTitle';
 import { AdminQueueNotice } from './AdminQueueNotice';
 import { AdminSetupNotice } from './AdminSetupNotice';
 
-const SECTIONS = [
-  { key: 'users', label: 'Users', href: '/admin/users' },
-  { key: 'servers', label: 'Servers', href: '/admin/hosts' },
-  { key: 'sandboxes', label: 'Sandboxes', href: '/admin/sandboxes' },
-  { key: 'activity', label: 'Activity', href: '/admin/activity' },
-  { key: 'usage', label: 'Usage', href: '/admin/usage' },
-  { key: 'measurements', label: 'Measurements', href: '/admin/measurements' },
-  { key: 'database', label: 'Database', href: '/admin/database' },
-  { key: 'audit', label: 'Audit log', href: '/admin/audit' },
-  { key: 'settings', label: 'Settings', href: '/admin/settings' },
-] as const;
+/** One admin section: what marks it current, its name in the strip, and its address. */
+interface AdminSection {
+  key: string;
+  label: string;
+  href: string;
+}
 
+/**
+ * The admin sections in the order the strip lists them, in groups: what an
+ * administrator governs (accounts, usage and the audit log), the servers the
+ * work runs on, the diagnostics, then Settings. A named group shows its name
+ * above its sections; the others show their sections alone.
+ */
+const GROUPS: { name?: string; sections: AdminSection[] }[] = [
+  {
+    sections: [
+      { key: 'users', label: 'Users', href: '/admin/users' },
+      { key: 'usage', label: 'Usage', href: '/admin/usage' },
+      { key: 'audit', label: 'Audit log', href: '/admin/audit' },
+    ],
+  },
+  {
+    name: 'Infrastructure',
+    sections: [
+      // The address predates the name; `/admin/servers` redirects here.
+      { key: 'servers', label: 'Servers', href: '/admin/hosts' },
+      { key: 'sandboxes', label: 'Sandboxes', href: '/admin/sandboxes' },
+    ],
+  },
+  {
+    name: 'Diagnostics',
+    sections: [
+      { key: 'activity', label: 'Activity', href: '/admin/activity' },
+      { key: 'measurements', label: 'Measurements', href: '/admin/measurements' },
+      { key: 'database', label: 'Database', href: '/admin/database' },
+    ],
+  },
+  { sections: [{ key: 'settings', label: 'Settings', href: '/admin/settings' }] },
+];
+
+/**
+ * The strip of admin sections, with the section a page belongs to marked.
+ * `notFound` marks none: it is an admin address that matches no page.
+ */
 export function AdminNavigation({
   current,
 }: {
@@ -31,11 +63,13 @@ export function AdminNavigation({
     | 'measurements'
     | 'settings'
     | 'database'
-    | 'audit';
+    | 'audit'
+    | 'notFound';
 }) {
   const section = current === 'runs' ? 'activity' : current;
   // Every admin page shows this strip once, so the tab names the section it marks.
   useDocumentTitle({ key: `pageTitle.admin.${section}` });
+  const groupId = useId();
   const selected = useRef<HTMLAnchorElement>(null);
   const navigation = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -44,8 +78,11 @@ export function AdminNavigation({
       const link = selected.current;
       if (!element || !link) return;
       const strip = element.getBoundingClientRect();
-      const item = link.getBoundingClientRect();
       const inset = 8;
+      // The section's whole group, its name too, where the strip has room for it.
+      const group = link.closest<HTMLElement>('[role="group"]');
+      const fits = group && group.offsetWidth <= strip.width - 2 * inset;
+      const item = (fits ? group : link).getBoundingClientRect();
       // Move only this strip so a resize never resets the workspace's vertical
       // scroll position while an administrator is reading further down a page.
       if (item.left < strip.left + inset) {
@@ -76,24 +113,51 @@ export function AdminNavigation({
         ref={navigation}
         lang="en"
         aria-label="Admin sections"
-        className="mt-3 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-border"
+        className="mt-3 flex items-end overflow-x-auto overflow-y-hidden border-b border-border"
       >
-        {SECTIONS.map((item) => {
-          const active = section === item.key;
+        {GROUPS.map((group, index) => {
+          const nameId = `${groupId}-${index}`;
           return (
-            <Link
-              key={item.key}
-              href={item.href}
-              ref={active ? selected : undefined}
-              aria-current={active ? 'page' : undefined}
-              className={`ui-focus-ring -mb-px inline-flex min-h-8 shrink-0 items-center border-b-2 px-2.5 py-1.5 text-[13px] font-medium transition-colors focus-visible:-outline-offset-2 [@media(pointer:coarse)]:min-h-11 ${
-                active
-                  ? 'border-accent text-foreground'
-                  : 'border-transparent text-muted hover:text-foreground'
-              }`}
-            >
-              {item.label}
-            </Link>
+            <Fragment key={group.sections[0].key}>
+              {/* A rule between groups, beside the sections rather than their names. */}
+              {index > 0 && (
+                <span aria-hidden className="mx-1.5 mb-2 h-4 w-px shrink-0 bg-border" />
+              )}
+              <div
+                role={group.name ? 'group' : undefined}
+                aria-labelledby={group.name ? nameId : undefined}
+                className="flex shrink-0 flex-col"
+              >
+                {group.name && (
+                  <span
+                    id={nameId}
+                    className="px-2.5 text-[12px] font-medium uppercase tracking-wide text-muted"
+                  >
+                    {group.name}
+                  </span>
+                )}
+                <div className="flex gap-1">
+                  {group.sections.map((item) => {
+                    const active = section === item.key;
+                    return (
+                      <Link
+                        key={item.key}
+                        href={item.href}
+                        ref={active ? selected : undefined}
+                        aria-current={active ? 'page' : undefined}
+                        className={`ui-focus-ring -mb-px inline-flex min-h-8 shrink-0 items-center border-b-2 px-2.5 py-1.5 text-[13px] font-medium transition-colors focus-visible:-outline-offset-2 [@media(pointer:coarse)]:min-h-11 ${
+                          active
+                            ? 'border-accent text-foreground'
+                            : 'border-transparent text-muted hover:text-foreground'
+                        }`}
+                      >
+                        {item.label}
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            </Fragment>
           );
         })}
       </nav>

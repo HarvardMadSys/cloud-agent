@@ -1,0 +1,80 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { AgentJobApi } from '@/lib/api/agents';
+import {
+  openCreatedTask,
+  openTask,
+  resetTaskOpenings,
+  useShownTaskOpening,
+  type TaskOpening,
+} from './taskOpening';
+
+beforeEach(resetTaskOpenings);
+afterEach(cleanup);
+
+function page(jobId: string, settled: boolean) {
+  return renderHook((props: { settled: boolean }) => useShownTaskOpening(jobId, props.settled), {
+    initialProps: { settled },
+  });
+}
+
+describe('the task being opened', () => {
+  it('replaces the conversation a page leaves, from the click on', () => {
+    const source = page('job-a', true);
+    expect(source.result.current).toBeNull();
+    act(() => openTask({ jobId: 'job-b', title: 'Other task', repo: 'owner/repo' }));
+    expect(source.result.current).toMatchObject({ jobId: 'job-b', title: 'Other task' });
+    // A second click before the route answered: the newer task is the one shown.
+    act(() => openTask({ jobId: 'job-c', title: 'Third task' }));
+    expect(source.result.current?.title).toBe('Third task');
+  });
+
+  it('names the page it led to until that page has read the task, and is then forgotten', () => {
+    act(() => openTask({ jobId: 'job-b', title: 'Other task' }));
+    const destination = page('job-b', false);
+    expect(destination.result.current?.title).toBe('Other task');
+    destination.rerender({ settled: true });
+    expect(destination.result.current).toBeNull();
+    // The next page to open this task, by any other way, knows nothing of it.
+    const later = page('job-b', false);
+    expect(later.result.current).toBeNull();
+  });
+
+  it('is not shown by a page it did not lead to', () => {
+    act(() => openTask({ jobId: 'job-b', title: 'Other task' }));
+    // The reader went somewhere else before the route answered, and came to
+    // another task by a link that says nothing.
+    const elsewhere = page('job-d', false);
+    expect(elsewhere.result.current).toBeNull();
+  });
+
+  it('is forgotten when the page it led to could not read the task', () => {
+    act(() => openTask({ jobId: 'job-b', title: 'Other task' }));
+    const destination = page('job-b', true);
+    expect(destination.result.current).toBeNull();
+    expect(page('job-b', false).result.current).toBeNull();
+  });
+});
+
+describe('a task just created', () => {
+  const created = { id: 'job-new', title: null, repo: 'owner/repo' } as unknown as AgentJobApi;
+
+  function shown(): TaskOpening | null {
+    return page('job-new', false).result.current;
+  }
+
+  it('is named by the first line of what was sent until it has a title, and draws it when asked', () => {
+    openCreatedTask(created, 'Fix the flaky test\nIt fails on CI', { firstMessage: true });
+    expect(shown()).toMatchObject({
+      title: 'Fix the flaky test',
+      repo: 'owner/repo',
+      prompt: 'Fix the flaky test\nIt fails on CI',
+    });
+  });
+
+  it('keeps a title the creation answered with, and draws no message unless asked', () => {
+    openCreatedTask({ ...created, title: 'Flaky test' }, 'Fix the flaky test');
+    expect(shown()).toMatchObject({ title: 'Flaky test', prompt: undefined });
+  });
+});

@@ -674,6 +674,63 @@ async def test_administrators_search_annotate_mail_outcomes_and_erase(env):
         assert (await _admin(http, env, applicant, "resume")).status_code == 409
 
 
+async def test_an_account_has_an_address_of_its_own_with_its_last_activity(env):
+    """Admin → Users: one account as the list shows it, and access withdrawn counted apart."""
+    storage = env.state.storage
+    member = await make_account(storage, "member@example.edu", admission="approved")
+    async with _client(env) as http:
+        assert (await _login(http, "member@example.edu")).status_code == 200
+        # The member's own session is no administrator's.
+        assert (await http.get(f"/v1/admin/accounts/{member}")).status_code == 403
+        one = await http.get(f"/v1/admin/accounts/{member}", headers=_ADMIN)
+        assert one.status_code == 200, one.text
+        account = one.json()
+        assert (account["id"], account["teams"]) == (member, [])
+        # Signing in is all it has done.
+        assert account["last_active_at"] == account["last_login_at"] is not None
+        listed = await http.get("/v1/admin/accounts", params={"q": member}, headers=_ADMIN)
+        assert listed.json()["accounts"] == [account]
+        assert (await _admin(http, env, member, "revoke")).status_code == 200
+        counts = (await http.get("/v1/admin/accounts", headers=_ADMIN)).json()["counts"]
+        assert counts["admission:revoked,status:active"] == 1
+        missing = await http.get("/v1/admin/accounts/01NOSUCHACCOUNT", headers=_ADMIN)
+        assert missing.status_code == 404
+        assert missing.json()["detail"]["error"]["type"] == "not_found"
+
+
+async def test_an_account_page_lists_what_it_connected_and_suspension_keeps_it(env, monkeypatch):
+    """Admin → Users → an account's page: its credentials, for administrators only, never a key."""
+    from tests.support.model_connections import TEST_API_KEY, use_test_cipher, verified_connection
+
+    use_test_cipher(monkeypatch)
+    storage = env.state.storage
+    member = await make_account(storage, "keys@example.edu", admission="approved")
+    await verified_connection(storage, member, name="Lab key")
+    path = f"/v1/admin/accounts/{member}/credentials"
+    async with _client(env) as http:
+        assert (await _login(http, "keys@example.edu")).status_code == 200
+        assert (await http.get(path)).status_code == 403
+        listed = await http.get(path, headers=_ADMIN)
+        assert listed.status_code == 200, listed.text
+        assert listed.headers["cache-control"] == "no-store"
+        [key] = listed.json()["credentials"]
+        assert (key["kind"], key["name"], key["provider"], key["identifier"]) == (
+            "model_key",
+            "Lab key",
+            "https://provider.example/v1",
+            None,
+        )
+        assert (key["enabled"], key["last_used_at"]) == (True, None)
+        assert TEST_API_KEY not in listed.text
+        # Suspension stops the account's work; what it connected stays stored.
+        assert (await _admin(http, env, member, "suspend")).status_code == 200
+        kept = await http.get(path, headers=_ADMIN)
+        assert kept.json() == listed.json()
+        missing = await http.get("/v1/admin/accounts/01NOSUCHACCOUNT/credentials", headers=_ADMIN)
+        assert missing.status_code == 404
+        assert missing.json()["detail"]["error"]["type"] == "not_found"
+
+
 async def test_administrator_mail_previews_tests_and_sends_to_its_audience(env):
     storage = env.state.storage
     mailer = env.state.account_mailer

@@ -48,6 +48,7 @@ function scope() {
     getAgentJobThread: vi.fn(),
     getUsage: vi.fn(),
     setUsage: vi.fn(),
+    prefetch: vi.fn(),
     invalidate: vi.fn(),
   } satisfies AgentReadScope;
 }

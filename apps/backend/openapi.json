@@ -151,6 +151,18 @@
             "title": "Is Admin",
             "type": "boolean"
           },
+          "last_active_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Active At"
+          },
           "last_login_at": {
             "anyOf": [
               {
@@ -4324,6 +4336,18 @@
         "title": "AgentConversationListResponse",
         "type": "object"
       },
+      "AgentForkRequest": {
+        "description": "What a Fork is for; the body may be left out for an ordinary Fork.",
+        "properties": {
+          "side_chat": {
+            "default": false,
+            "title": "Side Chat",
+            "type": "boolean"
+          }
+        },
+        "title": "AgentForkRequest",
+        "type": "object"
+      },
       "AgentGitChange": {
         "description": "One worktree status row.",
         "properties": {
@@ -7975,6 +7999,30 @@
         "title": "AgentThreadEventsResponse",
         "type": "object"
       },
+      "AgentThreadForkSource": {
+        "description": "The conversation a Fork, an Edit & rewind or a side chat was copied from.",
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "thread_id",
+          "title"
+        ],
+        "title": "AgentThreadForkSource",
+        "type": "object"
+      },
       "AgentThreadMessageCreate": {
         "additionalProperties": false,
         "description": "A message for a conversation: the next turn now, or queued behind the running one.\n\nA follow-up without ``runtime`` or ``goal``. The harness is the thread's and\ncannot change, and a goal has its own routes; a request that still sends\neither is refused rather than having the field quietly dropped.",
@@ -8429,6 +8477,16 @@
               }
             ],
             "title": "Current Job Id"
+          },
+          "forked_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentThreadForkSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "jobs": {
             "items": {
@@ -9493,8 +9551,18 @@
         "type": "object"
       },
       "AuthConfigResponse": {
-        "description": "Whether this deployment offers sign-up. Public; carries no secret.",
+        "description": "Whether this deployment offers sign-up, and its sign-in provider. Public; no secret.",
         "properties": {
+          "sign_in_provider": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInProviderOffer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "signup_enabled": {
             "title": "Signup Enabled",
             "type": "boolean"
@@ -11571,6 +11639,107 @@
         "description": "An explicit action whose current state is checked under the operation lock.",
         "properties": {},
         "title": "ComputeOperationAction",
+        "type": "object"
+      },
+      "ConnectedCredential": {
+        "additionalProperties": false,
+        "description": "One thing an account connected that holds a credential; never the credential.\n\n``kind`` says what it is: a model API key (``model_key``), a vendor sign-in\nkept for the account's chats (``kept_sign_in``), a GitHub or GitLab\nconnection, an MCP connection (``mcp``) or an SSH server's platform key\n(``ssh_server``).",
+        "properties": {
+          "added_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Added At"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "identifier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identifier"
+          },
+          "kind": {
+            "enum": [
+              "model_key",
+              "kept_sign_in",
+              "github",
+              "gitlab",
+              "mcp",
+              "ssh_server"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name"
+        ],
+        "title": "ConnectedCredential",
+        "type": "object"
+      },
+      "ConnectedCredentialsResponse": {
+        "description": "What one account has connected, by kind, oldest first.",
+        "properties": {
+          "credentials": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectedCredential"
+            },
+            "title": "Credentials",
+            "type": "array"
+          }
+        },
+        "required": [
+          "credentials"
+        ],
+        "title": "ConnectedCredentialsResponse",
         "type": "object"
       },
       "ConnectionView": {
@@ -16933,6 +17102,11 @@
             "title": "Env",
             "type": "string"
           },
+          "guide": {
+            "description": "The guide section that explains the setting, as page.md#section under docs/developer, which the admin pages link to as Learn more.",
+            "title": "Guide",
+            "type": "string"
+          },
           "key": {
             "title": "Key",
             "type": "string"
@@ -16976,6 +17150,7 @@
           "env",
           "label",
           "description",
+          "guide",
           "unit",
           "default",
           "minimum",
@@ -21361,6 +21536,22 @@
           }
         },
         "title": "RebuildInput",
+        "type": "object"
+      },
+      "RecheckModelRequest": {
+        "additionalProperties": false,
+        "description": "One listed model id to verify again.",
+        "properties": {
+          "model": {
+            "maxLength": 256,
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "title": "RecheckModelRequest",
         "type": "object"
       },
       "ReconstructedComposition": {
@@ -37741,6 +37932,63 @@
       }
     },
     "/v1/admin/accounts/{account_id}": {
+      "get": {
+        "description": "One account as the list shows it, for its own page; 404 for an id no account has.",
+        "operationId": "read_account_v1_admin_accounts__account_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Account",
+        "tags": [
+          "admin-accounts"
+        ]
+      },
       "patch": {
         "description": "Apply one action at the version the administrator read.\n\nWhat the administrator address list would grant back is refused in the\naction's own transaction (``listed_admin_address``; see\n:func:`cloud_agent.domain.accounts.refuse_undone_by_admin_list`).",
         "operationId": "change_account_v1_admin_accounts__account_id__patch",
@@ -37804,6 +38052,65 @@
           }
         },
         "summary": "Change Account",
+        "tags": [
+          "admin-accounts"
+        ]
+      }
+    },
+    "/v1/admin/accounts/{account_id}/credentials": {
+      "get": {
+        "description": "What the account has connected that holds a credential, never the credential.\n\nIts model keys, the vendor sign-ins kept for its chats, its GitHub and\nGitLab connections, its MCP connections and its SSH servers. Read-only:\nnothing here uses, changes or revokes one. 404 for an id no account has.",
+        "operationId": "account_credentials_v1_admin_accounts__account_id__credentials_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectedCredentialsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Account Credentials",
         "tags": [
           "admin-accounts"
         ]
@@ -41581,7 +41888,7 @@
     },
     "/v1/agent/jobs/{job_id}/fork": {
       "post": {
-        "description": "Fork one settled native session into the same shared Docker workspace.",
+        "description": "Fork one settled native session into the same shared Docker workspace.\n\nWith ``side_chat`` the child is a side chat of this conversation, which\nthe owner's lists leave out. A replay of an ``Idempotency-Key`` returns\nthe child that key made, as it was made.",
         "operationId": "fork_agent_job_v1_agent_jobs__job_id__fork_post",
         "parameters": [
           {
@@ -41627,6 +41934,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AgentForkRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "content": {
@@ -46320,6 +46644,87 @@
           }
         },
         "summary": "Add Model",
+        "tags": [
+          "model-connections"
+        ]
+      }
+    },
+    "/v1/agent/model-connections/{connection_id}/recheck": {
+      "post": {
+        "description": "Verify one saved model again, with the saved key at the saved Base URL.\n\nFor a model whose check could not finish when it was saved: the provider\nrate limited it, did not answer in time, failed (5xx) or broke off its\nstream, which says nothing about the API and keeps it from the agents\nthat need it. It\nspends one of the owner's hourly checks (429 past them) and runs the\nmodel's three native checks and the two listings, as a save does for one\nmodel, within a save's deadline (504). An API whose check still cannot\nfinish keeps the outcome it had; any other result replaces it, so a\nre-check can also find that an API stopped working. The model's facts are\nwritten only while the connection is still as it was read (404 once\ndeleted, 409 once changed) and only when an agent can still use the model\n(422 ``model_connection_verification_failed`` with its status otherwise,\nand nothing written). No other model's facts change, nothing else is\nwritten and no process is closed: a later turn is planned on the new facts.",
+        "operationId": "recheck_v1_agent_model_connections__connection_id__recheck_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecheckModelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelConnectionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such connection of the owner's, or the model is not on it."
+          },
+          "409": {
+            "description": "The connection changed meanwhile; nothing was written."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationRefusalBody"
+                }
+              }
+            },
+            "description": "A model has no agent that can use it; nothing was saved."
+          },
+          "429": {
+            "description": "The owner's hourly checks cannot cover the models to verify."
+          },
+          "504": {
+            "description": "Verification outlasted the save's bound; nothing was saved."
+          }
+        },
+        "summary": "Recheck",
         "tags": [
           "model-connections"
         ]

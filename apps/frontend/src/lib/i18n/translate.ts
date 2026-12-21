@@ -21,7 +21,6 @@ const IMPORTERS: Record<Locale, () => Promise<Dictionary>> = {
 
 const loaded = new Map<Locale, Dictionary>([['en', en]]);
 const loading = new Map<Locale, Promise<Dictionary>>();
-
 /** Whether `translate` can answer in `locale` now, rather than in English. */
 export function isDictionaryLoaded(locale: Locale): boolean {
   return loaded.has(locale);
@@ -56,15 +55,22 @@ const PLACEHOLDER = /\{(\w+)\}/g;
 /**
  * Look up `key` in `locale` and substitute `{placeholders}`.
  *
- * A language whose dictionary has not loaded yet answers in English, as it
- * does for a key it lacks.
+ * A language whose dictionary has not loaded yet answers from `sent`, the
+ * strings of it the server sent with the page (#1678), and otherwise in
+ * English, as it does for a key it lacks. `sent` is the caller's to hold
+ * (`LocaleProvider` keeps it per page), never shared between requests here.
  *
  * A placeholder with no matching variable is left in the output verbatim rather
  * than blanked. `Show {count} more` is a visible bug worth fixing; `Show  more`
  * reads like a design choice and survives to production.
  */
-export function translate(locale: Locale, key: TranslationKey, vars?: TranslationVars): string {
-  const template = loaded.get(locale)?.[key] ?? en[key] ?? key;
+export function translate(
+  locale: Locale,
+  key: TranslationKey,
+  vars?: TranslationVars,
+  sent?: Partial<Dictionary>,
+): string {
+  const template = loaded.get(locale)?.[key] ?? sent?.[key] ?? en[key] ?? key;
   if (!vars) return template;
   return template.replace(PLACEHOLDER, (match, name: string) =>
     name in vars ? String(vars[name]) : match,

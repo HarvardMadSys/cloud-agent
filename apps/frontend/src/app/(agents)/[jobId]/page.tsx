@@ -11,6 +11,8 @@ import { ThreadHistoryButton } from '@/components/features/agents/conversation/T
 import { JobDetail } from '@/components/features/agents/JobDetail';
 import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/sidebar/sidebarFold';
 import { showTurn } from '@/components/features/agents/conversation/turnAddress';
+import { TaskOpeningView } from '@/components/features/agents/job-detail/TaskOpeningView';
+import { useShownTaskOpening } from '@/components/features/agents/taskOpening';
 import { useAgentJob } from '@/components/features/agents/useAgentJob';
 
 export default function AgentJobPage() {
@@ -33,7 +35,11 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
   const { job, events, threadJobs, history, loading, error, reload } = useAgentJob(jobId, {
     onNewerTurn: showTurn,
   });
-  useDocumentTitle(job?.title || { key: 'pageTitle.chat' });
+  const firstRead = loading && !job;
+  // The task being opened, from the sidebar or after Run, in place of this
+  // page's conversation: see `useShownTaskOpening`.
+  const opening = useShownTaskOpening(jobId, !firstRead);
+  useDocumentTitle(opening?.title || job?.title || { key: 'pageTitle.chat' });
   useEffect(() => {
     if (!userId || !job || job.id !== jobId || loading || error) return;
     markConversationRead(
@@ -43,15 +49,10 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
   }, [job, jobId, loading, error, userId]);
   useFoldSidebarWhenSandboxStarts(job);
 
-  // Keep the conversation visible while fetching its next turn. This also
+  // Keep the conversation visible while fetching its next turn: only a task's
+  // first read, or a move to another task, draws the outline. This also
   // requires keeping the route mounted when submitting a follow-up.
-  if (loading && !job) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <p className="text-sm text-gray-500 dark:text-gray-400">{t('jobPage.loading')}</p>
-      </div>
-    );
-  }
+  if (opening || firstRead) return <TaskOpeningView opening={opening} />;
 
   if (error && (!job || job.id !== jobId)) {
     return (

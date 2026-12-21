@@ -95,6 +95,20 @@ export const trajectoryEn = {
   'trajectory.actor.workspace': 'workspace',
   'trajectory.generatingText': 'Generating…',
   'trajectory.noText': '(no text recorded)',
+  // A task-list call's row, in place of its arguments as JSON.
+  'trajectory.task.created': 'Added to-do · {subject}',
+  'trajectory.task.createdNumbered': 'Added to-do #{id} · {subject}',
+  'trajectory.task.movedTo': 'To-do #{id} → {status}',
+  'trajectory.task.updated': 'Updated to-do #{id}',
+  'trajectory.task.list.one': 'Wrote {count} to-do · {done} done',
+  'trajectory.task.list.other': 'Wrote {count} to-dos · {done} done',
+  'trajectory.task.status.pending': 'Pending',
+  'trajectory.task.status.inProgress': 'In progress',
+  'trajectory.task.status.completed': 'Done',
+  'trajectory.task.status.deleted': 'Removed',
+  // An assistant step that wrote no text and only made calls.
+  'trajectory.callsOnly.one': 'Called a tool',
+  'trajectory.callsOnly.other': 'Called {count} tools',
   'trajectory.noOutput': '(no output)',
   'trajectory.failed': 'Failed',
   'trajectory.generating': 'Generating',
@@ -110,6 +124,10 @@ export const trajectoryEn = {
   'trajectory.filter.tools': 'Tools',
   'trajectory.filter.model': 'Model',
   'trajectory.filter.user': 'User/Steer',
+  'trajectory.filter.other': 'Other',
+  // The Other chip's tooltip, which says what it holds.
+  'trajectory.filter.otherTitle':
+    'Run outcomes and runtime events: every step that is not a tool call, a model step or a message from you',
   'trajectory.noFilterMatch': 'No step matches this filter.',
   // What `c` copies, in the `stepDetails.copied` frame.
   'trajectory.stepRecords': 'Step records',

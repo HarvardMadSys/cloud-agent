@@ -16,6 +16,7 @@ export const conversationPageEn = {
   'conversationPage.reportedByAgent': 'Reported by agent.',
   'conversationPage.reportedByAgentTitle':
     'Only model calls the agent can tie to this run are counted; Codex subagent work that continues after the run is not.',
+  'conversationPage.forkedFrom': 'Forked from',
   'conversationPage.forkFailed': 'Could not fork the task',
   // Forks: the confirmation, the progress and its result, why a Fork control
   // is unavailable, and where a fork came from.
