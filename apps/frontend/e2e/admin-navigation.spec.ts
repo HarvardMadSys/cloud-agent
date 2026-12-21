@@ -77,6 +77,8 @@ const usage = {
   ],
   by_user: ranked(USERS),
   by_model: ranked(MODELS),
+  accounts: {},
+  provided_cost: null,
 };
 
 const sessions = {

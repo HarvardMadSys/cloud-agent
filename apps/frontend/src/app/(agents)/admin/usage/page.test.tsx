@@ -56,8 +56,10 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(useSyncExternalStore(search.subscribe, search.read)),
 }));
 vi.mock('@/lib/api/adminUsage', () => ({ getAdminUsage: vi.fn() }));
+vi.mock('@/lib/saveFile', () => ({ saveFile: vi.fn() }));
 
 import { getAdminUsage } from '@/lib/api/adminUsage';
+import { saveFile } from '@/lib/saveFile';
 import AdminUsagePageComponent from './page';
 import { chooseOption } from '@/components/ui/__tests__/select';
 
@@ -157,6 +159,8 @@ function usage(overrides: Partial<AdminUsage> = {}): AdminUsage {
       reporting(8_086, { run_count: 1 }),
       22,
     ),
+    accounts: {},
+    provided_cost: null,
     ...overrides,
   };
 }
@@ -467,5 +471,120 @@ describe('admin usage page', () => {
     expect(String(replace.mock.calls.at(-1)?.[2])).not.toContain('host=x');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     replace.mockRestore();
+  });
+
+  it('marks an account that can no longer run agents, in People’s words, and links to it', async () => {
+    vi.mocked(getAdminUsage).mockResolvedValue(
+      usage({ accounts: { 'owner-one': { status: 'suspended', admission: 'revoked' } } }),
+    );
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    const users = screen.getByRole('region', { name: 'Users' });
+    const suspended = within(users).getByText('Suspended');
+    expect(suspended.closest('li')).toHaveAttribute(
+      'title',
+      expect.stringMatching(/^owner-one\nSuspended\n3 turns/),
+    );
+    expect(
+      within(users).getByRole('link', { name: 'Open the account of owner-one' }),
+    ).toHaveAttribute('href', '/admin/users?q=owner-one');
+    // An owner with no account here has neither a status nor a link to one.
+    expect(within(users).getAllByRole('listitem')[1]).not.toHaveTextContent('Suspended');
+    expect(
+      within(users).queryByRole('link', { name: 'Open the account of owner-two' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('reads a change from a near-zero baseline as the value before', async () => {
+    answer(usage(), usage({ summary: reporting(700) }));
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    await waitFor(() =>
+      expect(headline('Input tokens').nextElementSibling).toHaveTextContent('from 700'),
+    );
+    const reading = within(headline('Input tokens').nextElementSibling as HTMLElement).getByText(
+      'from 700',
+    );
+    expect(reading).toHaveAttribute('title', 'Previous 7 days: 700 (+5,627%)');
+    expect(reading).toHaveTextContent('from 700 in the previous 7 days');
+    // The same number of turns is still a percentage.
+    expect(headline('Turns').nextElementSibling).toHaveTextContent('0%');
+  });
+
+  it('estimates what provided models cost, and says it is an estimate of those alone', async () => {
+    const cost = (microusd: number) => ({
+      first_day: '2026-09-03',
+      last_day: '2026-09-10',
+      cost_microusd: microusd,
+      requests: 12,
+      estimated_requests: 0,
+      by_user: { 'owner-one': 1_000_000 },
+      by_model: { 'model-a': microusd },
+    });
+    answer(usage({ provided_cost: cost(1_250_000) }), usage({ provided_cost: cost(1_000_000) }));
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    await waitFor(() =>
+      expect(headline('Estimated cost').nextElementSibling).toHaveTextContent('+25%'),
+    );
+    expect(headline('Estimated cost')).toHaveTextContent('$1.25');
+    expect(headline('Estimated cost').nextElementSibling).toHaveTextContent('provided models');
+    expect(screen.getByText('Estimated cost')).toHaveAttribute(
+      'title',
+      expect.stringMatching(
+        /^Provided models only: .* UTC days Sep 3 – Sep 10\. An estimate, not a bill\./,
+      ),
+    );
+    const users = screen.getByRole('region', { name: 'Users' });
+    expect(within(users).getByText('Est. cost')).toBeInTheDocument();
+    const [first, second] = within(users).getAllByRole('listitem');
+    expect(first).toHaveTextContent('$1.0000');
+    // Nothing the relay recorded for this owner: no cost to show.
+    expect(second).toHaveTextContent('—');
+  });
+
+  it('shows no cost where the deployment recorded no provided-model request', async () => {
+    vi.mocked(getAdminUsage).mockResolvedValue(
+      usage({
+        provided_cost: {
+          first_day: '2026-09-03',
+          last_day: '2026-09-10',
+          cost_microusd: 0,
+          requests: 0,
+          estimated_requests: 0,
+          by_user: {},
+          by_model: {},
+        },
+      }),
+    );
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    expect(screen.queryByText('Estimated cost')).not.toBeInTheDocument();
+    expect(screen.queryByText('Est. cost')).not.toBeInTheDocument();
+  });
+
+  it('downloads each ranking as CSV, and says when the file holds only the rows shown', async () => {
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    const [selection] = reads();
+    // Every user is ranked: the file is the whole list.
+    fireEvent.click(screen.getByRole('button', { name: 'Download users as CSV' }));
+    const [blob, name] = vi.mocked(saveFile).mock.calls[0];
+    expect(name).toBe(
+      `usage-users-${selection.since!.slice(0, 10)}-to-${selection.until!.slice(0, 10)}.csv`,
+    );
+    expect((await blob.text()).split('\r\n').slice(0, 2)).toEqual([
+      'User,Account status,Turns,Tokens,Input tokens,Output tokens,Share of selection (%)',
+      'owner-one,,3,30413,30000,413,75',
+    ]);
+    // Twenty-two models were combined after the first two: the file has the rows shown.
+    const models = screen.getByRole('button', { name: 'Download shown models as CSV' });
+    expect(models).toHaveAttribute(
+      'title',
+      expect.stringContaining('Other adding up the other 20'),
+    );
+    fireEvent.click(models);
+    const text = await vi.mocked(saveFile).mock.calls[1][0].text();
+    expect(text.trim().split('\r\n').at(-1)).toMatch(/^Other · 20 models,1,8499,8086,413,/);
   });
 });

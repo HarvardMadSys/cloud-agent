@@ -59,7 +59,7 @@ The code behind §6 and §7 (paths under `apps/backend/`):
 | `cloud_agent/mcp/`, `api/mcp_connections.py`, `api/mcp_relay.py` | Per-user MCP connections, hosting, authorization and the MCP relay |
 | `cloud_agent/source_control/`, `api/github_relay.py` | The GitHub relay, its policy, and the GitHub and GitLab credentials behind it |
 | `cloud_agent/api/model_relay.py`, `api/admin_operator_models.py`, `domain/operator_models.py` | The model relay and the models a deployment provides |
-| `cloud_agent/usage/` | What agents reported about their model calls, for the Usage pages; no cost or quota ([usage](docs/developer/operations.md#usage)) |
+| `cloud_agent/usage/` | What agents reported about their model calls, for the Usage pages; no quota, and cost only as the model relay recorded it for provided models ([usage](docs/developer/operations.md#usage)) |
 | `cloud_agent_shared/egress.py`, `cloud_agent_host/network/network_guard.py` | The sandbox network's host rules, and the helper that installs and verifies them |
 
 ## 3. Quality gates
@@ -213,8 +213,9 @@ included. The model relay records the tokens and listed-price cost of each
 provided-model request but limits nobody's use; it bounds only what it holds at
 once. The Usage pages show the tokens
 agents reported for calls attributable to a turn (`runtime_reported`), which
-may undercount the provider's bill. If a task seems to need a budget field,
-stop: having none is a settled decision.
+may undercount the provider's bill; the admin Usage page adds the relay's
+recorded cost of provided models as an estimate. If a task seems to need a
+budget field, stop: having none is a settled decision.
 
 **MCP.** The control plane resolves MCP servers per user, and sandboxes reach
 them through its MCP-only relay with a separate scoped credential. A member's

@@ -762,7 +762,9 @@ detail all show the tokens each turn's agent reported about its own model calls
 `"runtime"`). They are not a provider bill, and these pages hold no pricing,
 quota or billing. Several accounts using keys of one provider account share that
 account's allowance. The model relay keeps its own record of provided-model use
-([Provided models](#provided-models)).
+([Provided models](#provided-models)), which the admin Usage page shows beside
+the reported tokens as an estimated cost
+([The admin Usage page](#the-admin-usage-page)).
 
 Each attempt's events are reduced into an `agent_attempt_thread_stats` rollup
 (reducer version 3), stored with the state of its reduction, so a later read
@@ -788,6 +790,33 @@ turn, or comes from a subagent spawned during it. Calls from a subagent after it
 turn ended, or spawned in an earlier turn or process, notifications replayed on
 resume, and malformed reports count nowhere, so a provider can bill more than the
 totals show. The pages say so where the numbers appear.
+
+### The admin Usage page
+
+**Admin → Usage** reads `GET /admin/agent/usage`. Beside the reported tokens it
+shows:
+
+- **Account status.** A ranked user whose account can no longer run agents
+  carries the status People shows for it: Suspended, Deleted, Access withdrawn,
+  Waiting for review or Declined (the response's `accounts`). The person icon on
+  the row opens the account in People.
+- **Estimated cost.** What the model relay recorded for provided models: each
+  request's tokens at the model's listed prices then, added up over the whole
+  UTC days the window touches and narrowed by the user and model filters (the
+  response's `provided_cost`). It is not a bill, and a turn on an owner's own
+  connection is not in it. A selection narrowed by agent or repository has no
+  cost, because the relay records neither. The page shows the cost, and a cost
+  column in both rankings, only where the relay recorded a request in the window
+  or in the one before it.
+- **Change from the window before.** A percentage, or, when the previous value
+  is below a tenth of the current one, the previous value itself (`from 7`): a
+  percentage of a near-zero baseline says more about the baseline than about
+  the change.
+- **CSV.** Each ranking downloads as CSV with a header row and the numbers it
+  shows, unshortened. The response ranks the 20 largest users and models and
+  adds up the rest as Other; when it did, the button says it downloads the
+  shown rows (**Download shown users as CSV**), and the file has those rows and
+  Other.
 
 ## Operation measurements
 
@@ -3910,7 +3939,9 @@ not serve records nothing.
 **Nothing limits use here.** There is no budget, quota or cap on spending, per
 owner or per model. The provider's own budget and limits on the key bound
 spending, so set them there, knowing that one owner's heavy use spends them for
-everyone. The recorded cost is arithmetic on listed prices, not a bill.
+everyone. The recorded cost is arithmetic on listed prices, not a bill. Admin →
+Usage shows it as an estimated cost
+([The admin Usage page](#the-admin-usage-page)).
 
 **What the relay holds at once is bounded.** Every turn's requests pass through
 the one `model-relay` process, so what a single sandbox can make it hold is

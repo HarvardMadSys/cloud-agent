@@ -1653,8 +1653,10 @@ msgid ""
 "`\"runtime\"`). They are not a provider bill, and these pages hold no "
 "pricing, quota or billing. Several accounts using keys of one provider "
 "account share that account's allowance. The model relay keeps its own "
-"record of provided-model use ([Provided models](#provided-models))."
-msgstr "所有者的用量页、管理端用量页（`/admin/agent/usage`）、对话 Context 标签页里一次运行的用量行（`/v1/agent/jobs/{id}/usage`）、同一标签页里的 Token stats（`/v1/agent/jobs/{id}/thread/stats`）以及管理端运行详情，显示的都是每轮 agent 自己报告的模型调用 token 数（`source: \"runtime_reported\"`；按任务读取时 `runtime.source` 为 `\"runtime\"`）。这些数字不是服务商账单，这些页面也不涉及价格、配额或计费。多个账号如果使用同一服务商账户下的密钥，会共享该账户的额度。模型中继对部署提供的模型另有自己的用量记录（[部署提供的模型](#provided-models)）。"
+"record of provided-model use ([Provided models](#provided-models)), which"
+" the admin Usage page shows beside the reported tokens as an estimated "
+"cost ([The admin Usage page](#the-admin-usage-page))."
+msgstr "所有者的用量页、管理端用量页（`/admin/agent/usage`）、对话 Context 标签页里一次运行的用量行（`/v1/agent/jobs/{id}/usage`）、同一标签页里的 Token stats（`/v1/agent/jobs/{id}/thread/stats`）以及管理端运行详情，显示的都是每轮 agent 自己报告的模型调用 token 数（`source: \"runtime_reported\"`；按任务读取时 `runtime.source` 为 `\"runtime\"`）。这些数字不是服务商账单，这些页面也不涉及价格、配额或计费。多个账号如果使用同一服务商账户下的密钥，会共享该账户的额度。模型中继对部署提供的模型另有自己的用量记录（[部署提供的模型](#provided-models)），管理端用量页把它作为估算费用显示在报告的 token 数旁边（[管理端 Usage 页面](#the-admin-usage-page)）。"
 
 #: ../developer/operations.md:736
 msgid ""
@@ -1750,6 +1752,64 @@ msgstr ""
 "**不计入的部分**。Codex 每次模型调用都会报告其线程的累计总数。只有当通知指明了正在运行的那一轮，或来自该轮期间启动的子 agent "
 "时，这次调用才计入该轮。子 agent 在其所属轮次结束后的调用、在更早的轮次或进程中启动的子 "
 "agent、续接时重放的通知以及格式错误的报告都不计入任何地方，所以服务商的账单可能高于这些总数。页面上显示数字的地方都注明了这一点。"
+
+#: ../developer/operations.md:763
+msgid "The admin Usage page"
+msgstr "管理端 Usage 页面"
+
+#: ../developer/operations.md:765
+msgid ""
+"**Admin → Usage** reads `GET /admin/agent/usage`. Beside the reported "
+"tokens it shows:"
+msgstr "**Admin → Usage** 读取 `GET /admin/agent/usage`。除了报告的 token 数，它还显示："
+
+#: ../developer/operations.md:768
+msgid ""
+"**Account status.** A ranked user whose account can no longer run agents "
+"carries the status People shows for it: Suspended, Deleted, Access "
+"withdrawn, Waiting for review or Declined (the response's `accounts`). "
+"The person icon on the row opens the account in People."
+msgstr ""
+"**账号状态**。排名中的用户如果其账号已不能再运行 agent，会带上 People "
+"页为它显示的状态：Suspended、Deleted、Access withdrawn、Waiting for review 或 "
+"Declined（响应中的 `accounts`）。行上的人像图标会在 People 中打开该账号。"
+
+#: ../developer/operations.md:772
+msgid ""
+"**Estimated cost.** What the model relay recorded for provided models: "
+"each request's tokens at the model's listed prices then, added up over "
+"the whole UTC days the window touches and narrowed by the user and model "
+"filters (the response's `provided_cost`). It is not a bill, and a turn on"
+" an owner's own connection is not in it. A selection narrowed by agent or"
+" repository has no cost, because the relay records neither. The page "
+"shows the cost, and a cost column in both rankings, only where the relay "
+"recorded a request in the window or in the one before it."
+msgstr ""
+"**估算费用**。即模型中继为部署提供的模型记录的费用：每个请求的 token 按模型当时的标价计算，在窗口涉及的完整 UTC "
+"日内累加，并按用户和模型筛选条件缩小范围（响应中的 `provided_cost`）。它不是账单，所有者自己的连接上的轮次也不在其中。按 "
+"agent 或仓库缩小的选择没有费用，因为中继不记录这两者。只有当中继在该窗口或上一个窗口内记录过请求时，页面才显示费用，两个排名中也才有费用列。"
+
+#: ../developer/operations.md:780
+msgid ""
+"**Change from the window before.** A percentage, or, when the previous "
+"value is below a tenth of the current one, the previous value itself "
+"(`from 7`): a percentage of a near-zero baseline says more about the "
+"baseline than about the change."
+msgstr ""
+"**与上一个窗口相比的变化**。显示为百分比；当上一个值低于当前值的十分之一时，改为显示上一个值本身（`from "
+"7`）：基数接近零时，百分比反映的是基数有多小，而不是变化有多大。"
+
+#: ../developer/operations.md:784
+msgid ""
+"**CSV.** Each ranking downloads as CSV with a header row and the numbers "
+"it shows, unshortened. The response ranks the 20 largest users and models"
+" and adds up the rest as Other; when it did, the button says it downloads"
+" the shown rows (**Download shown users as CSV**), and the file has those"
+" rows and Other."
+msgstr ""
+"**CSV**。每个排名都可以下载为 CSV，带标题行，数字与列表显示的一致，且不缩写。响应只列出用量最大的 20 个用户和模型，其余合计为 "
+"Other；出现这种情况时，按钮会说明下载的是显示的行（**Download shown users as CSV**），文件包含这些行和 "
+"Other。"
 
 #: ../developer/operations.md:761
 msgid "Operation measurements"
@@ -8247,14 +8307,17 @@ msgstr ""
 " token；图像、音频和视频分别计 85、200 和 1,000 个 "
 "token），用量表会单独统计这些请求。服务商没有处理的请求不记录任何内容。"
 
-#: ../developer/operations.md:3794
+#: ../developer/operations.md:3850
 msgid ""
 "**Nothing limits use here.** There is no budget, quota or cap on "
 "spending, per owner or per model. The provider's own budget and limits on"
 " the key bound spending, so set them there, knowing that one owner's "
 "heavy use spends them for everyone. The recorded cost is arithmetic on "
-"listed prices, not a bill."
-msgstr "**这里不限制用量**。花费没有预算、配额或上限，既不按所有者，也不按模型。花费由服务商对该密钥设置的预算和限制约束，所以请在服务商那里设置，并清楚一个所有者的大量使用会消耗所有人的额度。记录的费用只是按列表价格算出的数字，不是账单。"
+"listed prices, not a bill. Admin → Usage shows it as an estimated cost "
+"([The admin Usage page](#the-admin-usage-page))."
+msgstr ""
+"**这里不限制用量**。花费没有预算、配额或上限，既不按所有者，也不按模型。花费由服务商对该密钥设置的预算和限制约束，所以请在服务商那里设置，并清楚一个所有者的大量使用会消耗所有人的额度。记录的费用只是按列表价格算出的数字，不是账单。Admin"
+" → Usage 把它显示为估算费用（[管理端 Usage 页面](#the-admin-usage-page)）。"
 
 #: ../developer/operations.md:3799
 msgid ""
