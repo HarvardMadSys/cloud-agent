@@ -97,6 +97,13 @@ function stateNote(step: TrajectoryStep, t: Translator) {
  * outcome row has its run's status (`OUTCOME_STATUS`), so only a failed run's
  * row is red; a run that recovered from tool errors is not.
  */
+/** A row's duration, which gives way in a narrow list only while the inspector narrows it. */
+function durationTone(inspectorOpen: boolean): string {
+  return `shrink-0 tabular-nums text-muted ${
+    inspectorOpen ? 'hidden [@container(min-width:36rem)]:inline' : ''
+  }`;
+}
+
 function rowTone(step: TrajectoryStep, open: boolean): string {
   if (step.status !== 'failed') {
     return `hover:bg-gray-50 dark:hover:bg-white/5 ${open ? 'bg-gray-50 dark:bg-gray-950' : ''}`;
@@ -439,13 +446,7 @@ export function TrajectoryView({
                   ) : null}
                   {stateNote(step, t)}
                   {step.timing.durationMs !== null ? (
-                    <span
-                      data-step-duration
-                      className={`shrink-0 tabular-nums text-muted ${
-                        // Only while the inspector narrows the list.
-                        selectedKey === null ? '' : 'hidden [@container(min-width:36rem)]:inline'
-                      }`}
-                    >
+                    <span data-step-duration className={durationTone(selectedKey !== null)}>
                       {formatDuration(step.timing.durationMs)}
                     </span>
                   ) : null}
