@@ -69,6 +69,7 @@ function sensitive(id: number, over: Partial<AdminAuditLogEntry> = {}): AdminAud
     outcome: 'applied',
     result: null,
     result_at: null,
+    progress_at: null,
     reason: null,
     created_at: iso(NOW - 2 * HOUR),
     ...over,
