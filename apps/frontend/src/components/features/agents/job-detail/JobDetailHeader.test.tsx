@@ -107,7 +107,7 @@ it('says the run’s state and time in one pill, and offers Stop until the run h
   const pill = screen.getByRole('group', { name: 'Run status' });
   expect(pill).toHaveTextContent(/^Finishing·1m 1[56]s$/);
   // A pulse while live, which reduced motion turns off.
-  expect(pill.firstElementChild).toHaveClass('animate-pulse', 'motion-reduce:animate-none');
+  expect(pill.firstElementChild).toHaveClass('ui-pulse', 'motion-reduce:animate-none');
   // Stop is a secondary button with a square for its icon, and keeps its Esc hint.
   const stop = screen.getByRole('button', { name: 'Stop' });
   expect(stop).toHaveClass('ui-button-secondary');
@@ -119,7 +119,7 @@ it('says the run’s state and time in one pill, and offers Stop until the run h
   rerender(header(undefined, { ...job, state: 'needs_review', startedAt, finishedAt }, 'done'));
   expect(screen.getByRole('group', { name: 'Run status' })).toHaveTextContent(/^Done·2m 3s$/);
   expect(screen.getByRole('group', { name: 'Run status' }).firstElementChild).not.toHaveClass(
-    'animate-pulse',
+    'ui-pulse',
   );
   expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
 });

@@ -292,6 +292,29 @@ describe('Tooltip', () => {
     expect(options).toHaveAccessibleName('Prompt options');
   });
 
+  it('draws a shortcut in a keycap after the name, and leaves the keys to aria-keyshortcuts', () => {
+    render(
+      <Tooltip content="Search tasks" shortcut="⌘K">
+        <button type="button" aria-label="Search tasks" aria-keyshortcuts="Meta+K">
+          <svg aria-hidden="true" />
+        </button>
+      </Tooltip>,
+    );
+    const button = screen.getByRole('button', { name: 'Search tasks' });
+    // The name is read once, and the keys come from aria-keyshortcuts.
+    expect(button).not.toHaveAttribute('aria-describedby');
+    expect(button).toHaveAccessibleDescription('');
+    expect(button).toHaveAttribute('aria-keyshortcuts', 'Meta+K');
+
+    hover(button);
+    wait(TOOLTIP_DELAY_MS);
+    const tip = shownTooltip();
+    expect(tip).toHaveAttribute('aria-hidden', 'true');
+    expect(tip?.querySelector('kbd')?.textContent).toBe('⌘K');
+    // No parentheses or plus signs around it, as "Search tasks (⌘ + K)" had.
+    expect(tip?.textContent).toBe('Search tasks ⌘K');
+  });
+
   it('keeps the control’s own ref and handlers', () => {
     const ref = createRef<HTMLButtonElement>();
     const onClick = vi.fn();

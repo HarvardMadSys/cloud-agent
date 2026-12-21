@@ -25,6 +25,8 @@
     --ui-duration-fast: 160ms;
     --ui-duration-enter: 240ms;
     --ui-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    /* The faintest a live state's pulse gets (`ui-pulse`). */
+    --ui-pulse-dim: 0.7;
     /* Elevation, lowest first. `card` is the floating level: menus, popovers
        and dialogs. Each theme defines its own, because a shadow must darken
        the ground it falls on. */
@@ -432,6 +434,20 @@
     }
     to {
       opacity: 1;
+    }
+  }
+
+  /* A live run's state, in the sidebar row's icon and the header's pill. It
+     fades to --ui-pulse-dim and back, where Tailwind's animate-pulse went to
+     half, which took the light theme's blue to 2.3:1 on the sidebar. Reduced
+     motion stops it (below). */
+  .ui-pulse {
+    animation: ui-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  @keyframes ui-pulse {
+    50% {
+      opacity: var(--ui-pulse-dim);
     }
   }
 

@@ -4,6 +4,7 @@ import { useT } from '@/components/providers';
 
 import { isSuccessfulState } from '../conversationJob';
 import { useRowRun, type ShownRun } from '../shownRun';
+import { TONE_TEXT } from '../stateTones';
 import { activityLabel } from './relativeTime';
 
 type RowStatus = 'queued' | 'running' | 'failed' | 'signIn' | 'stopped' | 'done' | 'idle';
@@ -53,7 +54,7 @@ function stroke(path: string, className: string) {
 }
 
 /** A ring with something inside it, drawn thinner so the inside stays legible. */
-function ring(inside: React.ReactNode, className = 'text-muted') {
+function ring(inside: React.ReactNode, className = TONE_TEXT.quiet) {
   return (
     <svg className={`h-3 w-3 ${className}`} viewBox="0 0 12 12" fill="none" aria-hidden="true">
       <circle cx="6" cy="6" r="4.75" stroke="currentColor" strokeWidth={1.3} />
@@ -63,21 +64,29 @@ function ring(inside: React.ReactNode, className = 'text-muted') {
 }
 
 /**
- * The shape for each state at rest; the spinner has its own element. None is
- * a plain dot or square: the row's unread mark is a dot, and a grey square
- * for a stopped run read as one.
+ * The shape and colour of each state: green for done, amber for stopped, red
+ * for failed and blue for running, whose glyph pulses (`PULSE`); queued and
+ * idle stay grey. The colours are the header pill's (`stateTones`). None is a
+ * plain dot or square: the row's unread mark is a dot, and a grey square for
+ * a stopped run read as one. Done and stopped were both grey, and told apart
+ * only by a small check or ring.
  */
-const GLYPHS: Record<Exclude<RowStatus, 'running'>, React.ReactNode> = {
-  done: stroke('M2.5 6.5 5 9l4.5-5.5', 'text-muted'),
-  failed: stroke('m3.5 3.5 5 5m0-5-5 5', 'text-status-error'),
+const GLYPHS: Record<RowStatus, React.ReactNode> = {
+  done: stroke('M2.5 6.5 5 9l4.5-5.5', TONE_TEXT.success),
+  failed: stroke('m3.5 3.5 5 5m0-5-5 5', TONE_TEXT.error),
+  // A dot in a ring, like the header's pulsing dot for a live run.
+  running: ring(<circle cx="6" cy="6" r="2.1" fill="currentColor" />, TONE_TEXT.live),
   // An exclamation mark in an amber ring: the agent waits for its owner to
   // sign in to their plan, which is the next step, not a failure.
   signIn: ring(
     <path d="M6 3.5v3M6 8.4v.1" stroke="currentColor" strokeWidth={1.3} strokeLinecap="round" />,
-    'text-status-warning',
+    TONE_TEXT.warning,
   ),
   // A stop button: a square inside a ring.
-  stopped: ring(<rect x="4.1" y="4.1" width="3.8" height="3.8" rx="0.6" fill="currentColor" />),
+  stopped: ring(
+    <rect x="4.1" y="4.1" width="3.8" height="3.8" rx="0.6" fill="currentColor" />,
+    TONE_TEXT.warning,
+  ),
   // A clock: waiting for a host to start the turn.
   queued: ring(
     <path
@@ -88,18 +97,24 @@ const GLYPHS: Record<Exclude<RowStatus, 'running'>, React.ReactNode> = {
       strokeLinejoin="round"
     />,
   ),
-  idle: stroke('M3.5 6h5', 'text-muted'),
+  idle: stroke('M3.5 6h5', TONE_TEXT.quiet),
 };
 
 /**
- * The state icon at the start of a sidebar row: a spinner while running, a
- * clock while queued, a check when done, a stop button when stopped, a red
- * cross when failed, an amber exclamation mark while waiting for a sign-in
- * and a dash when idle. Its label, also its tooltip, names
- * the state and when the conversation last moved ("Stopped · 14h ago"); `id`
- * lets the row's link take it as its description. The row of the conversation
- * the task page shows reads the page's turn (`shownRun`), so the two show a
- * run's end together.
+ * A running conversation's glyph pulses, no fainter than 70% so its blue keeps
+ * 3:1 on the sidebar, except where the reader asked for reduced motion.
+ */
+const PULSE = 'ui-pulse motion-reduce:animate-none';
+
+/**
+ * The state icon at the start of a sidebar row: a pulsing blue dot in a ring
+ * while running, a clock while queued, a green check when done, an amber stop
+ * button when stopped, a red cross when failed, an amber exclamation mark
+ * while waiting for a sign-in and a dash when idle. Its label, also its
+ * tooltip, names the state and when the conversation last moved
+ * ("Stopped · 14h ago"); `id` lets the row's link take it as its description.
+ * The row of the conversation the task page shows reads the page's turn
+ * (`shownRun`), so the two show a run's end together.
  */
 export function ConversationStatusIcon({
   job,
@@ -116,19 +131,14 @@ export function ConversationStatusIcon({
   const state = t(ROW_STATUS_KEYS[status]);
   const time = activityLabel(since, Date.now(), t, 'ago');
   const label = time ? t('sidebar.statusAt', { state, time }) : state;
-  if (status === 'running') {
-    return (
-      <span
-        id={id}
-        role="img"
-        aria-label={label}
-        title={label}
-        className="h-3 w-3 animate-spin rounded-full border-[1.5px] border-muted/60 border-t-transparent motion-reduce:animate-none"
-      />
-    );
-  }
   return (
-    <span id={id} role="img" aria-label={label} title={label} className={SLOT}>
+    <span
+      id={id}
+      role="img"
+      aria-label={label}
+      title={label}
+      className={status === 'running' ? `${SLOT} ${PULSE}` : SLOT}
+    >
       {GLYPHS[status]}
     </span>
   );

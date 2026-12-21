@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { Tooltip } from '@/components/ui/Tooltip';
+import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
 import type { SidebarPreferences } from './sidebarPreferences';
 
 export function SidebarViewMenu({
@@ -44,7 +45,7 @@ export function SidebarViewMenu({
           aria-haspopup="menu"
           aria-expanded={open}
           aria-controls={open ? id : undefined}
-          className="ui-focus-ring rounded-md p-1 text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
+          className={SIDEBAR_ICON_BUTTON}
           onClick={() => setOpen((current) => !current)}
           onKeyDown={popup.triggerKeyDown}
         >

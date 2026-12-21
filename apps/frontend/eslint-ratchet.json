@@ -52,7 +52,8 @@
         "src/components/features/agents/conversation/useNativeQuestions.ts",
         "src/components/features/agents/workspace/TerminalWorkspace.tsx",
         "src/components/features/agents/conversation/conversationTurnNavigation.ts",
-        "src/lib/pluginConfiguration.ts"
+        "src/lib/pluginConfiguration.ts",
+        "src/components/features/agents/sidebar/SidebarRows.tsx"
       ],
       "rules": {
         "complexity": ["error", 17]
@@ -109,8 +110,7 @@
     {
       "files": [
         "src/components/features/agents/environment/EnvironmentPicker.tsx",
-        "src/lib/api/agents/events.ts",
-        "src/components/features/agents/sidebar/SidebarRows.tsx"
+        "src/lib/api/agents/events.ts"
       ],
       "rules": {
         "complexity": ["error", 22]

@@ -76,8 +76,8 @@ test('a hovered icon button names itself after half a second, beside it and on s
   await runningTask(page, request);
   const workspace = page.getByRole('button', { name: 'Open workspace', exact: true });
 
-  expect(await hoverDelay(page, workspace, 'Open workspace (Ctrl + J)')).toBeGreaterThan(450);
-  const tip = tooltip(page, 'Open workspace (Ctrl + J)');
+  expect(await hoverDelay(page, workspace, 'Open workspace Ctrl+J')).toBeGreaterThan(450);
+  const tip = tooltip(page, 'Open workspace Ctrl+J');
   const [button, box] = [await workspace.boundingBox(), await tip.boundingBox()];
   // Below the header button, and moved in from the window's right edge.
   expect(box!.y).toBeGreaterThanOrEqual(button!.y + button!.height);
@@ -109,7 +109,7 @@ test('Escape hides the tooltip and keeps the run; the next Escape stops it', asy
   const stops = await runningTask(page, request);
   const workspace = page.getByRole('button', { name: 'Open workspace', exact: true });
   await workspace.hover();
-  const tip = tooltip(page, 'Open workspace (Ctrl + J)');
+  const tip = tooltip(page, 'Open workspace Ctrl+J');
   await expect(tip).toBeVisible();
 
   await page.keyboard.press('Escape');

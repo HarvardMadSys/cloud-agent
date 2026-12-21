@@ -184,10 +184,17 @@ function useTooltipState() {
  * - Pressing, clicking, Escape, or the control's popup opening (its
  *   `aria-haspopup` and `aria-expanded`) hides it until the pointer or focus
  *   comes back.
+ *
+ * A control with a keyboard shortcut passes it as `shortcut`, written as
+ * `shortcutKeys` writes it ("⌘K"), and the tooltip draws it in a keycap after
+ * the name. It is not part of the description: the control's own
+ * `aria-keyshortcuts` gives the keys, so a tooltip that only adds them to the
+ * name stays hidden from assistive technology, and the name is read once.
  */
 export function Tooltip({
   content,
   side,
+  shortcut,
   children,
 }: {
   content: string;
@@ -197,6 +204,7 @@ export function Tooltip({
    * more room.
    */
   side?: TooltipSide;
+  shortcut?: string;
   children: ReactElement;
 }) {
   const id = useId();
@@ -251,7 +259,7 @@ export function Tooltip({
       window.removeEventListener('resize', follow);
       window.removeEventListener('scroll', follow, true);
     };
-  }, [visible, content, side]);
+  }, [visible, content, side, shortcut]);
 
   const hideUnlessHeld = () => {
     if (!self.hovering && !self.focused) self.hide();
@@ -323,6 +331,14 @@ export function Tooltip({
             className="fixed left-0 top-0 z-[110] w-max max-w-[min(18rem,calc(100vw-1rem))] rounded-md bg-foreground px-2 py-1 text-xs leading-snug text-surface shadow-lg"
           >
             {content}
+            {shortcut ? (
+              <>
+                {' '}
+                <kbd className="ml-0.5 rounded bg-surface/15 px-1 font-sans ring-1 ring-inset ring-surface/30">
+                  {shortcut}
+                </kbd>
+              </>
+            ) : null}
           </div>,
           layer.container,
         )}

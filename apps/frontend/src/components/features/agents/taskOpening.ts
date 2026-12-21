@@ -67,6 +67,15 @@ export function settleTaskOpening(which: number): void {
   if (current?.seq === which) publish(null);
 }
 
+/** The task being opened, from `openTask` until its page has read it, or null. */
+export function useTaskOpening(): TaskOpening | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => current,
+    () => null,
+  );
+}
+
 /** For tests: forget every opening. */
 export function resetTaskOpenings(): void {
   seq = 0;
@@ -87,11 +96,7 @@ export function resetTaskOpenings(): void {
  * opening counter at mount tells the two apart.
  */
 export function useShownTaskOpening(jobId: string, settled: boolean): TaskOpening | null {
-  const opening = useSyncExternalStore(
-    subscribe,
-    () => current,
-    () => null,
-  );
+  const opening = useTaskOpening();
   const [mount] = useState(() => ({ seq, jobId }));
   const leaving = opening !== null && opening.seq > mount.seq;
   const arrived = opening !== null && !leaving && opening.jobId === mount.jobId;

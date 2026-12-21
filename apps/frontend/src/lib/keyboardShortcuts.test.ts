@@ -9,6 +9,7 @@ import {
   isFreshEscape,
   matchesShortcut,
   shortcutAriaLabel,
+  shortcutKeys,
   shortcutLabel,
   trajectoryKeyAction,
 } from './keyboardShortcuts';
@@ -104,6 +105,13 @@ describe('app shortcuts', () => {
     expect(chordLabel('Enter', false)).toBe('Ctrl + Enter');
     expect(chordAriaLabel('Enter', true)).toBe('Meta+Enter');
     expect(chordAriaLabel('Enter', false)).toBe('Control+Enter');
+  });
+
+  it('are written short for a tooltip’s keycap, without spaces', () => {
+    expect(shortcutKeys(DEFAULT_KEYBOARD_SHORTCUTS.search!, true)).toBe('⌘K');
+    expect(shortcutKeys({ key: 'b', shift: true }, true)).toBe('⇧⌘B');
+    expect(shortcutKeys(DEFAULT_KEYBOARD_SHORTCUTS.search!, false)).toBe('Ctrl+K');
+    expect(shortcutKeys({ key: 'b', shift: true }, false)).toBe('Ctrl+Shift+B');
   });
 });
 

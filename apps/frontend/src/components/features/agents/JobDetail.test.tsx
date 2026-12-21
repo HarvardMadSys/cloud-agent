@@ -3116,7 +3116,7 @@ describe('JobDetail', () => {
     );
     const toggle = screen.getByRole('button', { name: 'Open workspace' });
     expect(toggle).toHaveAttribute('aria-keyshortcuts', 'Control+Shift+E');
-    expect(toggle).toHaveAccessibleDescription('Open workspace (Ctrl + Shift + E)');
+    expect(toggle).toHaveAccessibleDescription('');
     expect(fireEvent.keyDown(window, { key: 'j', ctrlKey: true })).toBe(true);
     fireEvent.keyDown(window, { key: 'E', ctrlKey: true, shiftKey: true });
     expect(screen.getByRole('region', { name: 'Task workspace' })).toBeInTheDocument();

@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { useId, useRef, type KeyboardEvent } from 'react';
 import { useT } from '@/components/providers';
 import {
   MENU_ACTIONS,
@@ -11,23 +11,7 @@ import {
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { ArchiveIcon } from './ArchiveControls';
 
-/**
- * Where a row shows More alone: in the narrow drawer and on a touch screen.
- * The same conditions as the row's `max-md:` and `[@media(pointer:coarse)]:`
- * classes, which hide its Pin and Archive there.
- */
-const COMPACT_ROWS = 'not all and (min-width: 768px), (pointer: coarse)';
-function subscribeCompactRows(onChange: () => void) {
-  if (typeof window.matchMedia !== 'function') return () => {};
-  const query = window.matchMedia(COMPACT_ROWS);
-  query.addEventListener('change', onChange);
-  return () => query.removeEventListener('change', onChange);
-}
-export function compactRows(): boolean {
-  return typeof window.matchMedia === 'function' && window.matchMedia(COMPACT_ROWS).matches;
-}
-
-/** The pin on a row's Pin button and on its menu item; filled while pinned. */
+/** The pin on a row's Pin menu item; filled while pinned. */
 export function PinIcon({ filled }: { filled: boolean }) {
   return (
     <svg
@@ -48,13 +32,11 @@ export function PinIcon({ filled }: { filled: boolean }) {
 }
 
 /**
- * A row's More menu. Permanent deletion lives here rather than beside Pin and
- * Archive, so it is never one click from a hover or one tap on a phone, and
- * choosing it only opens the confirmation.
- *
- * Where the row shows More alone (`COMPACT_ROWS`), the menu also holds Pin
- * and Archive, so they take no room from the title. A long press on the row
- * opens it there too; the row owns `open` for that.
+ * A row's More menu, which holds all of its actions: Pin (or Unpin), Archive
+ * and permanent deletion. They are not buttons of the row, so they take no
+ * room from the title. Deletion is never one click from a hover or one tap on
+ * a phone, and choosing it only opens the confirmation. A long press on the
+ * row opens the menu on a touch screen; the row owns `open` for that.
  *
  * The menu is drawn inside the row, so a key it handles stops there: the row
  * reorders on Alt + an arrow, and search results move focus on the arrows.
@@ -85,7 +67,6 @@ export function TaskRowMenu({
   onDelete: () => void;
 }) {
   const t = useT();
-  const compact = useSyncExternalStore(subscribeCompactRows, compactRows, () => false);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const menuId = useId();
@@ -94,14 +75,8 @@ export function TaskRowMenu({
     onOpenChange: setOpen,
     triggerRef: trigger,
     menuRef: menu,
-    // Three touch-sized rows where Pin and Archive are in the menu, else one.
-    placement: {
-      gap: 4,
-      width: 208,
-      maxWidth: 260,
-      preferredHeight: compact ? 152 : 64,
-      maxHeight: 200,
-    },
+    // Three rows, touch-sized on a touch screen.
+    placement: { gap: 4, width: 208, maxWidth: 260, preferredHeight: 152, maxHeight: 200 },
   });
   const contain = (handle: (event: KeyboardEvent<HTMLElement>) => void) =>
     function handled(event: KeyboardEvent<HTMLElement>) {
@@ -148,32 +123,28 @@ export function TaskRowMenu({
           className={`${MENU_ACTIONS} ${MENU_POSITIONED}`}
           onKeyDown={contain(popup.onKeyDown)}
         >
-          {compact ? (
-            <>
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                disabled={pinDisabled}
-                className={MENU_ROW}
-                onClick={choose(onPin)}
-              >
-                <PinIcon filled={pinned} />
-                {t(pinned ? 'sidebar.unpinTask' : 'sidebar.pinTask')}
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                tabIndex={-1}
-                disabled={archiveDisabled}
-                className={MENU_ROW}
-                onClick={choose(onArchive)}
-              >
-                <ArchiveIcon name="archive" />
-                {t('sidebar.archiveTask')}
-              </button>
-            </>
-          ) : null}
+          <button
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            disabled={pinDisabled}
+            className={MENU_ROW}
+            onClick={choose(onPin)}
+          >
+            <PinIcon filled={pinned} />
+            {t(pinned ? 'sidebar.unpinTask' : 'sidebar.pinTask')}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            disabled={archiveDisabled}
+            className={MENU_ROW}
+            onClick={choose(onArchive)}
+          >
+            <ArchiveIcon name="archive" />
+            {t('sidebar.archiveTask')}
+          </button>
           <button
             type="button"
             role="menuitem"

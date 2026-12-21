@@ -23,8 +23,9 @@ latest turn. A completed turn shows an unread dot until it is opened. Read
 receipts are saved to the account, and open tabs sync them on focus, on
 reconnection and every 30 seconds while visible.
 
-Each row starts with an icon for the conversation's state: a spinner while it
-runs, a clock while it is queued, a check when its latest turn is done, a stop
+Each row starts with an icon for the conversation's state: a blue dot in a
+ring that pulses while it runs (and holds still under reduced motion), a clock
+while it is queued, a green check when its latest turn is done, an amber stop
 button (a square in a ring) when it was stopped, a red cross when it failed
 and a dash when it is idle. No state is drawn as a plain dot or square, which
 would read as the unread dot. The icon's label names the state and when the
@@ -34,7 +35,7 @@ description (`ConversationStatusIcon.tsx`). The row of the conversation the
 task page shows reads the page's turn while the list has no later one, so the
 row's icon and the page show a run's end at the same time (`shownRun.ts`).
 Once the list has read that turn's end, its reading wins, so a page whose
-stream stalled does not keep the row spinning.
+stream stalled does not keep the row marked as running.
 
 A run starting leaves the sidebar as the reader left it. An owner who turns on
 **Fold the task list when a run starts** (**My settings → Task list**, off by
@@ -64,11 +65,12 @@ and `true` elsewhere in that area (`app/(agents)/layout.tsx`).
 
 ### Deleting a conversation
 
-A row's actions are Pin, Archive and More. With a mouse they appear on hover
-or focus, in place of the row's time. On a touch screen and in the narrow
-drawer (below 768px) only More shows, always, so the title keeps the rest of
-the row; its menu then also holds Pin (or Unpin) and Archive, and a long press
-on the row opens it. Permanent deletion is only in More's menu, never a
+A row has one action button, More, whose menu holds Pin (or Unpin), Archive
+and permanent deletion. With a mouse, More appears on hover or focus over the
+row's time and unread dot, which keep their places hidden, so the title keeps
+its width and fades out where it runs under More. On a touch screen and in the
+narrow drawer (below 768px) More always shows, touch-sized, beside the title,
+and a long press on the row opens its menu. Permanent deletion is never a
 button of the row, and it opens a confirmation that names the conversation;
 nothing is sent (`POST /v1/agent/sessions/delete`) until the owner confirms
 there. The **Archived** page offers its bulk delete only while its last read
@@ -293,7 +295,10 @@ no text, so nothing typed goes to the task being left. After **Run** the
 outline starts with the message just sent, and the conversation's first message
 then takes its place. The page draws the same outline while the task's first
 read is under way, without a title when the address was opened directly
-(`taskOpening.ts`, `TaskOpeningView.tsx`).
+(`taskOpening.ts`, `TaskOpeningView.tsx`). Until the address reaches the
+opened task or goes somewhere else, the sidebar marks the row being opened
+rather than the one the reader left. After a second click, the first click's
+page arriving late keeps the second row marked (`useActiveRowKey.ts`).
 
 The click starts the task's reads, its turn and the conversation page it opens
 on, beside the route's request rather than after it. A mouse resting on a row
@@ -322,10 +327,12 @@ The title row ends with one status pill for the shown turn's run
 **Awaiting reply**, **Thinking**, **Running tool**, **Finishing**, **Stopping**, **Done**, **Stopped** or
 **Failed**, followed by the run's time: from the message being sent while it
 is queued, from its start while it runs, and from its start to its end once
-it has ended. Its dot pulses while the run is live, except under reduced
-motion. Below 900px, where the title can wrap, the pill keeps one width
-whatever it says, so the title does not move as the run goes from one state
-to the next. Below 42rem it shows the time while the run is live and the state
+it has ended. Its dot has the colour of the sidebar row's icon (blue while
+the run is under way, green when done, amber when stopped, red when failed,
+grey while queued or stopping; `stateTones.ts`) and pulses while the run is
+live, except under reduced motion. Below 900px, where the title can wrap,
+the pill keeps one width whatever it says, so the title does not move as the
+run goes from one state to the next. Below 42rem it shows the time while the run is live and the state
 once it has ended, and the rest is its tooltip and accessible text. The pill,
 the status line in the transcript and the message box, and the sidebar row's
 icon all read one state, derived from the turn's row and its records
@@ -1529,12 +1536,14 @@ files** in place of the tree and preview.
 ## Smaller features
 
 - **Tooltips**: the icon-only buttons of the task header, the composers and the
-  sidebar's header show their name in a tooltip, with the shortcut when there
-  is one. **Steer now** and Send say what they do in theirs. A tooltip shows
+  sidebar's header show their name in a tooltip, with the shortcut in a keycap
+  when there is one ("⌘K" on a Mac, "Ctrl+K" elsewhere). **Steer now** and Send
+  say what they do in theirs. A tooltip shows
   after half a second of hover and at once on keyboard focus, never on touch,
   and Escape hides it without stopping the run. The button's own label stays
   its name; a tooltip that says more than the name is also its description for
-  screen readers
+  screen readers. The keycap is not part of it, since the button's
+  `aria-keyshortcuts` gives the keys
   ([`Tooltip.tsx`](../../apps/frontend/src/components/ui/Tooltip.tsx)).
 - **Notifications** (**My settings → Notifications**): browser notifications
   for agent questions and finished turns, per account, while the app is open.

@@ -204,11 +204,12 @@ it('keeps the arrow keys in a search result’s menu, away from the result list'
     name: 'More actions for Task a',
   });
   more.focus();
-  fireEvent.keyDown(more, { key: 'ArrowDown' });
+  fireEvent.keyDown(more, { key: 'ArrowUp' });
   const remove = screen.getByRole('menuitem', { name: 'Permanently delete…' });
   expect(remove).toHaveFocus();
+  // The menu's arrow wraps to its first item; the result list does not take it.
   fireEvent.keyDown(remove, { key: 'ArrowDown' });
-  expect(remove).toHaveFocus();
+  expect(screen.getByRole('menuitem', { name: 'Pin task' })).toHaveFocus();
   fireEvent.click(remove);
   const dialog = await screen.findByRole('dialog', { name: 'Permanently delete this task?' });
   expect(within(dialog).getByText('Task: Task a')).toBeVisible();

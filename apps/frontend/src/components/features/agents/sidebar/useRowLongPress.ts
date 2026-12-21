@@ -1,5 +1,4 @@
 import { useEffect, useRef, type MouseEvent, type PointerEvent, type TouchEvent } from 'react';
-import { compactRows } from './TaskRowMenu';
 
 /** How long a finger rests on a row before its menu opens. */
 export const LONG_PRESS_MS = 500;
@@ -9,11 +8,21 @@ const CLICK_WINDOW_MS = 400;
 const MOVE_TOLERANCE_PX = 10;
 
 /**
+ * Where a row shows More at all times: in the narrow drawer and on a touch
+ * screen. The same conditions as the row's `max-md:` and
+ * `[@media(pointer:coarse)]:` classes.
+ */
+const COMPACT_ROWS = 'not all and (min-width: 768px), (pointer: coarse)';
+function compactRows(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia(COMPACT_ROWS).matches;
+}
+
+/**
  * A long press on a sidebar row with a finger or a pen opens the row's menu,
- * the touch counterpart of the actions a mouse finds on hover. It is armed
- * only where the row shows More alone (`compactRows`): on a wide screen a
- * touch or pen press behaves as it always did, since the menu there holds
- * only deletion and Pin and Archive are on the row.
+ * the touch counterpart of the More a mouse finds on hover. It is armed only
+ * where the row shows More at all times (`compactRows`): on a wide screen
+ * with a fine pointer, a touch or pen press behaves as it always did, and More
+ * shows on hover and keyboard focus.
  *
  * The press replaces the browser's own long-press menu for the link (Android
  * reports it as `contextmenu`), and lifting the finger neither opens the

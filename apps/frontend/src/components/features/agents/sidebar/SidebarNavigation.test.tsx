@@ -19,6 +19,7 @@ import type { AgentConversationApi, AgentJobApi, AgentSessionListOptions } from 
 import type { AgentProjectApi } from '@/lib/api/agents/threads';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { jobRow } from '@/test/agentJobs';
+import { chooseRowAction } from '@/test/sidebarRows';
 const api = vi.hoisted(() => ({
   list: vi.fn(),
   projects: vi.fn(),
@@ -41,7 +42,6 @@ const api = vi.hoisted(() => ({
 }));
 // The account menu loads the profile and has its own tests.
 vi.mock('./AccountMenu', () => ({ AccountMenu: () => <div data-testid="account-menu" /> }));
-
 vi.mock('next/navigation', () => ({
   usePathname: () => api.pathname,
   useSearchParams: () => new URLSearchParams(api.params),
@@ -491,7 +491,7 @@ describe('sidebar navigation interactions', () => {
         expect(screen.queryAllByText('Loading…')).toHaveLength(0);
       };
 
-      fireEvent.click(screen.getByRole('button', { name: 'Archive Task a' }));
+      chooseRowAction('Task a', 'Archive task');
       await waitFor(() => expect(api.replace).toHaveBeenCalledWith('/'));
       expect(refreshes.length).toBeGreaterThan(0);
       expectSteady();
@@ -706,7 +706,7 @@ describe('sidebar navigation interactions', () => {
     const preferences = JSON.parse(localStorage.getItem(sidebarPreferencesKey('alice'))!);
     expect(preferences.addedProjects).toEqual(['owner/empty']);
   });
-  it('shows a spinner while running and clears completion unread dots when opened', async () => {
+  it('marks a running chat as running and clears completion unread dots when opened', async () => {
     const running = conversation('a');
     Object.assign(running.job, { state: 'running', conversation_state: 'running' });
     api.list.mockResolvedValue({ conversations: [running, base[1]], next_cursor: null });
@@ -975,7 +975,7 @@ describe('sidebar navigation interactions', () => {
     expect(screen.queryByRole('textbox', { name: 'Search tasks' })).not.toBeInTheDocument();
     const search = screen.getByRole('button', { name: 'Search tasks' });
     expect(search).toHaveAttribute('aria-keyshortcuts', 'Meta+K');
-    expect(search).toHaveAccessibleDescription('Search tasks (⌘ + K)');
+    expect(search).toHaveAccessibleDescription('');
 
     expect(fireEvent.keyDown(composer, { key: 'k', metaKey: true })).toBe(false);
     await waitFor(() =>
@@ -1097,7 +1097,7 @@ describe('sidebar navigation interactions', () => {
     );
     render(<AgentsSidebar />);
     await screen.findByText('Task a');
-    fireEvent.click(screen.getByRole('button', { name: 'Archive Task a' }));
+    chooseRowAction('Task a', 'Archive task');
     await waitFor(() => expect(screen.queryByText('Task a')).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Search tasks' }));
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Task a' } });
@@ -1192,7 +1192,7 @@ describe('sidebar navigation interactions', () => {
       </>,
     );
     await screen.findByText('Task old');
-    fireEvent.click(screen.getByRole('button', { name: 'Archive Task old' }));
+    chooseRowAction('Task old', 'Archive task');
     await waitFor(() => expect(screen.queryByText('Task old')).not.toBeInTheDocument());
     rerender(
       <>
