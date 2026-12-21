@@ -7,19 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.chat_sandbox_models import (
-    CHAT_CPU_LIMIT_LABEL,
-    CHAT_DISK_LIMIT_LABEL,
-    CHAT_GENERATION_LABEL,
-    CHAT_IMAGE_DIGEST_LABEL,
-    CHAT_MEMORY_LIMIT_LABEL,
     CHAT_PROBE_LABEL,
-    CHAT_RESIDENT_CAPACITY_LABEL,
-    CHAT_RUNTIME_LABEL,
-    CHAT_RUNTIME_VERSION_LABEL,
-    CHAT_SANDBOX_ID_LABEL,
-    CHAT_SHARED_LABEL,
-    CHAT_STOP_TIMEOUT_LABEL,
-    CHAT_THREAD_LABEL,
     ENVIRONMENT_TEST_LABEL,
     ChatSandboxInspection,
     ChatSandboxSpec,
@@ -96,27 +84,8 @@ class KnownGuardedGroup:
 
 def sandbox_spec_from_inspection(inspection: ChatSandboxInspection) -> ChatSandboxSpec:
     """Rebuild immutable sandbox identity from Docker-owned labels."""
-    labels = inspection.labels
     try:
-        if labels.get(CHAT_SHARED_LABEL) != "true":
-            raise ValueError("not a shared-live sandbox")
-        environment_run = labels.get(ENVIRONMENT_TEST_LABEL) or None
-        return ChatSandboxSpec(
-            thread_id=labels[CHAT_THREAD_LABEL],
-            sandbox_id=labels[CHAT_SANDBOX_ID_LABEL],
-            generation=int(labels[CHAT_GENERATION_LABEL]),
-            runtime_id=labels[CHAT_RUNTIME_LABEL],
-            runtime_version=labels.get(CHAT_RUNTIME_VERSION_LABEL) or None,
-            sandbox_image_digest=labels.get(CHAT_IMAGE_DIGEST_LABEL) or None,
-            memory_limit=labels[CHAT_MEMORY_LIMIT_LABEL],
-            cpu_limit=labels[CHAT_CPU_LIMIT_LABEL],
-            disk_limit_mib=int(labels.get(CHAT_DISK_LIMIT_LABEL, "0")),
-            stop_timeout_s=int(labels[CHAT_STOP_TIMEOUT_LABEL]),
-            resident_slot_capacity=int(labels[CHAT_RESIDENT_CAPACITY_LABEL]),
-            labels=(
-                {ENVIRONMENT_TEST_LABEL: environment_run} if environment_run is not None else {}
-            ),
-        )
+        return ChatSandboxSpec.from_labels(inspection.labels)
     except (KeyError, TypeError, ValueError) as exc:
         raise SandboxError(
             f"shared container {inspection.name!r} has incomplete identity labels"

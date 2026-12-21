@@ -606,6 +606,27 @@
   }
 }
 
+/* The Trajectory's overview folded to one line. Beside the inspector or the
+   workspace the column is narrow, so the strip keeps its picture and the
+   elapsed time and drops the tool and other-work numbers first, which the
+   full card still shows; narrower still, its heading keeps only the chevron,
+   with the title left for screen readers. The title goes while the small
+   lanes still have room beside a long elapsed time and step count, and the
+   lanes take whatever width is left, so the row never runs past its border. */
+.trajectory-overview-strip {
+  container: overview-strip / inline-size;
+}
+@container overview-strip (width < 30rem) {
+  .trajectory-strip-detail {
+    display: none;
+  }
+}
+@container overview-strip (width < 22rem) {
+  .trajectory-strip-title {
+    @apply sr-only;
+  }
+}
+
 /* The home page's small swaps: a card replaced by another fades in. */
 @keyframes landing-fade {
   from {

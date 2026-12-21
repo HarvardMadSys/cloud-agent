@@ -7,12 +7,16 @@
 // lifecycle phase) has no key and reads as recorded in every language.
 
 import { translate, type Translator } from '@/lib/i18n/translate';
+
+import { toolCallRowText } from '../conversation/toolCallReading';
 import { outcomeDetail } from './runOutcome';
+import { stepReading } from './toolStepReading';
 import type { StepKind, TrajectoryStep } from './trajectorySteps';
 
 /** A name the projection gives a step, rather than one its records carry. */
 export type StepLabel =
   | 'user'
+  | 'steer'
   | 'assistant'
   | 'thinking'
   | 'subagent'
@@ -81,5 +85,8 @@ export function filterSteps(
 }
 
 export function stepSearchText(step: TrajectoryStep, t: Translator): string {
-  return `${stepLabel(t, step)} ${stepDetail(t, step)} ${stepKind(t, step.kind)} ${step.result?.text ?? step.outputPreview ?? ''}`.toLowerCase();
+  // A call the row reads, such as `$ command`, is found by what its row shows.
+  const reading = stepReading(step);
+  const shown = reading ? toolCallRowText(t, reading) : '';
+  return `${stepLabel(t, step)} ${stepDetail(t, step)} ${shown} ${stepKind(t, step.kind)} ${step.result?.text ?? step.outputPreview ?? ''}`.toLowerCase();
 }

@@ -64,11 +64,14 @@ function attemptLine(t: Translator, locale: Locale, event: LoginEvent): string {
 export function ConfirmBar({
   children,
   confirm,
+  cancel,
   onConfirm,
   onCancel,
 }: {
   children: ReactNode;
   confirm: string;
+  /** The way back; "Keep them" when left out. */
+  cancel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -80,7 +83,7 @@ export function ConfirmBar({
         {confirm}
       </button>
       <button className="ui-button ui-button-secondary" onClick={onCancel}>
-        {t('adminAccounts.confirm.keep')}
+        {cancel ?? t('adminAccounts.confirm.keep')}
       </button>
     </div>
   );

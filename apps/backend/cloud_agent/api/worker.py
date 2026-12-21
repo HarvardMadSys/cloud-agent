@@ -203,11 +203,6 @@ class _WorkerStorage(ClaimStorage, Protocol):
     source_control: SourceControlPort
 
 
-def _require_store(store: _WorkerStorage | None) -> _WorkerStorage:
-    """Return the store or fail with a clear 503 when the DB is absent."""
-    return require_store(store)
-
-
 #: Cheap structural check before touching the signing key: host credentials
 #: carry their own token prefix, so unrelated credentials never reach the host
 #: parser at all.
@@ -388,7 +383,7 @@ async def worker_claim(
     closes the change that announced that turn, and when a host woken for a
     turn any host may take finds nothing, the next waiting host is woken.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     from cloud_agent.settings import setting_env
 
     if not (setting_env(ENV_SANDBOX_MANAGER_TOKEN) or "").strip():
@@ -497,7 +492,7 @@ async def worker_heartbeat(
     store: _WorkerStorage | None = Depends(get_storage),
 ) -> WorkerHeartbeatResponse:
     """Renew the attempt's lease and learn about pending cancellation."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
     beat = await job_store.attempt_commands.heartbeat(
@@ -546,7 +541,7 @@ async def worker_record_measurement(
     store: _WorkerStorage | None = Depends(get_storage),
 ) -> WorkerMeasurementResponse:
     """Store one finished measurement without requiring a still-live lease."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
     if (
@@ -633,7 +628,7 @@ async def worker_list_attachments(
     simply overwrites the same paths. A file attached again by a later turn is
     listed once, as its newest upload.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
     try:
@@ -664,7 +659,7 @@ async def worker_read_attachment(
     The thread from the worker token's own job is what scopes the read, so a
     host holding a token for one conversation cannot fetch another's files.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
     try:
@@ -699,7 +694,7 @@ async def worker_report_continuity(
     Observability, deliberately fenced like every other worker write: a
     superseded attempt must not be able to relabel how the live one ran.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
     recorded = await job_store.attempt_commands.record_continuity_mode(
@@ -733,7 +728,7 @@ async def worker_reserve_thread_sandbox(
     store: _WorkerStorage | None = Depends(get_storage),
 ) -> WorkerThreadSandbox:
     """Reserve immutable one-chat/one-container identity before Docker create."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
@@ -777,7 +772,7 @@ async def worker_report_environment_snapshot(
     every other worker write: only the attempt holding the job's live lease,
     on a host still enrolled, is heard.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
     try:
@@ -808,7 +803,7 @@ async def worker_mark_thread_sandbox_running(
     store: _WorkerStorage | None = Depends(get_storage),
 ) -> WorkerThreadSandbox:
     """Confirm the exact retained container reached RUNNING."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
@@ -843,7 +838,7 @@ async def worker_establish_shared_sandbox_residency(
     store: _WorkerStorage | None = Depends(get_storage),
 ) -> HostResidencyEstablishResponse:
     """Bind a member residency to its connection's key before the supervisor opens a CLI."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
@@ -926,7 +921,7 @@ async def worker_record_thread_sandbox_process(
     store: _WorkerStorage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
     """Fence and record a replacement Agent CLI process generation."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
@@ -955,7 +950,7 @@ async def worker_admit_thread_sandbox_turn(
     store: _WorkerStorage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
     """Persist at-most-once admission before the prompt reaches the CLI."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
@@ -984,7 +979,7 @@ async def worker_settle_thread_sandbox(
     store: _WorkerStorage | None = Depends(get_storage),
 ) -> WorkerThreadSandbox:
     """Persist the native context boundary before arming idle deactivation."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
@@ -1017,7 +1012,7 @@ async def worker_abandon_thread_sandbox(
     store: _WorkerStorage | None = Depends(get_storage),
 ) -> WorkerThreadSandbox:
     """Release a failed activation; ambiguous admission becomes LOST."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
@@ -1058,7 +1053,7 @@ async def worker_report_resources(
     describes an attempt that is already closed, so a retried post is the same
     report said twice rather than a second report to add.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
     recorded = await job_store.attempt_commands.record_attempt_resources(
@@ -1097,7 +1092,7 @@ async def worker_report_turn_resources(
     attempt, a lease, or a job, so a snapshot can never be filed against
     anything but the caller's own fenced attempt.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
     result = await job_store.attempt_commands.record_attempt_turn_summary(
@@ -1123,7 +1118,7 @@ async def worker_suspend_terminals(
     store: _WorkerStorage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
     """Fence terminal writes, then freeze retained PTYs for a protected phase."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
     job = await job_store.conversation_queries.get_job(job_id)
@@ -1156,7 +1151,7 @@ async def worker_resume_terminals(
     store: _WorkerStorage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
     """Resume retained PTYs, then atomically publish workspace readiness."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
     job = await job_store.conversation_queries.get_job(job_id)
@@ -1234,7 +1229,7 @@ async def worker_release(
     prevent. A caller that is refused has lost nothing — the lease was always
     the backstop, and it still is.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
     released = await job_store.attempt_commands.release_claim(
@@ -1321,7 +1316,7 @@ async def worker_finish(
     loaded right now (issue #47). Only sending the next waiting message and the
     next goal round wait for it.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     claims = _worker_claims(authorization)
     _match_job(claims, job_id)
     job = await job_store.conversation_queries.get_job(job_id)

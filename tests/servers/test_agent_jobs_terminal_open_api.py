@@ -25,11 +25,13 @@ from starlette.requests import Request
 
 # Imported pytest fixtures are intentionally named by test parameters.
 # ruff: noqa: F811
-from tests.servers.test_agent_jobs_api import (  # noqa: F401 - shared pytest fixtures
+from tests.support.fake_storage import (
     _OTHER,
     _OWNER,
     _TERM_LIMITS,
     FakeStorage,
+)
+from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _attach_shared_workspace,
     _build_app,

@@ -3,18 +3,28 @@ import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useMemo, useState } from 'react';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { OVERVIEW_EXPANDED_STORAGE_KEY } from './overviewPreference';
 import { TrajectoryView } from './TrajectoryView';
+import type { StepFilter } from './trajectoryNavigation';
 import { buildTrajectorySteps, type StoredEvent, type TurnContext } from './trajectorySteps';
+
+// The overview opens folded to its strip until a reader opens it, and the
+// choice is kept. These tests read the full card, as a reader who opened it
+// sees it; `TrajectoryOverviewCard.test.tsx` covers the strip.
+beforeEach(() => {
+  localStorage.setItem(OVERVIEW_EXPANDED_STORAGE_KEY, '1');
+});
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  localStorage.clear();
 });
 
 /** A pointer event built from a mouse event, for a jsdom without PointerEvent. */
@@ -55,6 +65,15 @@ const EVENTS = [
   event({ id: 3, event_type: 'message', payload: { text: 'the build passes' } }),
 ];
 
+/** A prompt, a call, a message sent into the turn after it, and the answer. */
+const STEERED = [
+  event({ id: 1, event_type: 'input', payload: { text: 'Fix the build' } }),
+  event({ id: 2, event_type: 'tool_use', payload: { id: 't1', name: 'Bash', input: 'make' } }),
+  event({ id: 3, event_type: 'tool_result', payload: { tool_use_id: 't1', content: 'built' } }),
+  event({ id: 4, event_type: 'user_message', payload: { text: 'Also run the linter' } }),
+  event({ id: 5, payload: { text: 'The build and the linter pass.' } }),
+];
+
 /** Query and selection live in the page, so the test drives them the same way. */
 function Harness({
   events,
@@ -71,6 +90,7 @@ function Harness({
   onSelectStep?: (key: string) => void;
 }) {
   const [query, setQuery] = useState(initialQuery);
+  const [filter, setFilter] = useState<StepFilter | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   // Memoized the way the page memoizes them: a query change must not rebuild
   // the steps, or an effect that depends on them would hide the difference
@@ -82,6 +102,8 @@ function Harness({
       steps={steps}
       query={query}
       onQueryChange={setQuery}
+      filter={filter}
+      onFilterChange={setFilter}
       selectedKey={selected}
       onSelectStep={(key) => {
         setSelected(key);
@@ -148,6 +170,26 @@ describe('TrajectoryView', () => {
     expect(screen.getByTestId('trajectory-overview-toolbar')).toHaveClass('sticky', 'top-0');
     fireEvent.change(screen.getByLabelText('Search steps'), { target: { value: 'control plane' } });
     expect(screen.getByText('Shell')).toBeInTheDocument();
+    expect(screen.getByText('1 of 4')).toBeInTheDocument();
+  });
+
+  it('lists a message sent into the turn as the user, marked with the step it arrived during', () => {
+    render(<Harness events={STEERED} />);
+
+    expect(screen.getByText('4 steps')).toBeInTheDocument();
+    const row = screen.getByText('Also run the linter').closest('button')!;
+    expect(within(row).getByText('user')).toBeInTheDocument();
+    expect(within(row).getByText('Steer · during step 2')).toHaveAttribute(
+      'title',
+      "Sent while the turn ran. It arrived during step 2 of the turn's trajectory.",
+    );
+    expect(screen.queryByText('runtime')).not.toBeInTheDocument();
+    expect(screen.queryByText('user_message')).not.toBeInTheDocument();
+    // The prompt is the user too, and no steer.
+    const prompt = screen.getByText('Fix the build').closest('button')!;
+    expect(prompt.querySelector('[data-steer-badge]')).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Search steps'), { target: { value: 'steer' } });
     expect(screen.getByText('1 of 4')).toBeInTheDocument();
   });
 
@@ -284,6 +326,8 @@ describe('TrajectoryView', () => {
     const props = {
       query: '',
       onQueryChange: vi.fn(),
+      filter: null,
+      onFilterChange: vi.fn(),
       selectedKey: steps[0].key,
       onSelectStep: vi.fn(),
       onOpenRun: vi.fn(),
@@ -323,7 +367,10 @@ const MANY = Array.from({ length: 8 }, (_, index) =>
   event({ id: index + 1, payload: { text: `step ${index + 1}` } }),
 );
 
-/** A call with a recorded duration, answered a moment after it finished. */
+/**
+ * A call with a recorded duration, answered a moment after it finished, and a
+ * second call with no result: the last mark is an instant.
+ */
 const TIMED_REPLY = [
   event({
     id: 1,
@@ -340,6 +387,12 @@ const TIMED_REPLY = [
   event({
     id: 3,
     payload: { text: 'the build passes' },
+    created_at: '2026-08-19T10:00:16.000Z',
+  }),
+  event({
+    id: 4,
+    event_type: 'tool_use',
+    payload: { id: 't2', name: 'Bash', input: { command: 'cargo test' } },
     created_at: '2026-08-19T10:00:16.000Z',
   }),
 ];
@@ -495,12 +548,12 @@ describe('TrajectoryView overview', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Time' }));
 
-    // The reply follows the call with no recorded duration, so once the idle
-    // time is compressed it sits exactly at the end of the domain, where a mark
-    // drawn rightward from that point is clipped away entirely.
-    const reply = screen.getByRole('button', { name: 'Assistant message (assistant, step 2)' });
-    expect(reply).toHaveAttribute('data-edge-anchored', 'true');
-    expect(reply.style.transform).toBe('translateX(-100%)');
+    // The second call has no result, so it is an instant at exactly the end
+    // of the domain, where a mark drawn rightward from that point is clipped
+    // away entirely.
+    const waiting = screen.getByRole('button', { name: 'Bash (tool, step 3)' });
+    expect(waiting).toHaveAttribute('data-edge-anchored', 'true');
+    expect(waiting.style.transform).toBe('translateX(-100%)');
   });
 
   it('pans from the window at pointer-down, and does not pull an unchanged selection back when a step arrives', () => {
@@ -657,8 +710,11 @@ describe('TrajectoryView in Chinese', () => {
     expect(within(trajectory).getByRole('heading', { name: '执行概览' })).toBeInTheDocument();
     expect(within(trajectory).getByText(/^\d+ 步$/)).toBeInTheDocument();
     expect(screen.getByRole('group', { name: '概览排列方式' })).toHaveTextContent('步骤时间');
-    // The lanes, and who each step came from.
-    expect(screen.getByText('模型')).toBeInTheDocument();
+    // The lanes, and who each step came from. Model is also a chip's name.
+    expect(screen.getAllByText('模型')).toHaveLength(2);
+    expect(screen.getByRole('group', { name: '只显示' })).toHaveTextContent(
+      '错误 0工具 1模型 1用户/引导 0',
+    );
     const toolRow = screen.getByText('Compiling hybridinference').closest('button')!;
     expect(within(toolRow).getByText('工具')).toBeInTheDocument();
     expect(screen.getByRole('searchbox', { name: '搜索步骤' })).toHaveAttribute(
@@ -679,6 +735,23 @@ describe('TrajectoryView in Chinese', () => {
       target: { value: 'nothing like this' },
     });
     expect(screen.getByText('没有与“nothing like this”匹配的步骤。')).toBeInTheDocument();
+  });
+
+  it('marks a message sent into the turn in Chinese', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        <Harness events={STEERED} />
+      </LocaleProvider>,
+    );
+
+    const row = (await screen.findByText('Also run the linter')).closest('button')!;
+    expect(within(row).getByText('用户')).toBeInTheDocument();
+    expect(within(row).getByText('引导 · 第 2 步期间')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索步骤' }), {
+      target: { value: '引导消息' },
+    });
+    expect(screen.getByText('1/4')).toBeInTheDocument();
   });
 
   /** One step of every name the projection gives, and two the records give. */
@@ -768,10 +841,14 @@ describe('TrajectoryView: how a run ended', () => {
     expect(within(row).queryByText('Failed')).toBeNull();
     expect(mark).not.toHaveClass('bg-rose-400');
     expect(mark).toHaveClass('bg-gray-300');
+    // The row has no red edge or tint, and Errors does not count it.
+    expect(row.className).not.toMatch(/rose/);
+    expect(screen.getByRole('button', { name: 'Errors 1' })).toBeInTheDocument();
     // The call that failed still says so, in red.
     const call = rowAndMark('Exit code 1');
     expect(within(call.row).getByText('Failed')).toHaveClass('text-rose-600');
     expect(call.mark).toHaveClass('bg-rose-400');
+    expect(call.row).toHaveClass('bg-rose-50/70');
   });
 
   it('keeps a failed run red, and names the failure once', () => {
@@ -780,6 +857,7 @@ describe('TrajectoryView: how a run ended', () => {
     expect(within(row).getAllByText('Failed')).toHaveLength(1);
     expect(within(row).getByText('Failed')).toHaveClass('text-rose-600');
     expect(mark).toHaveClass('bg-rose-400');
+    expect(row).toHaveClass('bg-rose-50/70');
   });
 
   it('ends a stopped run in grey', () => {
@@ -788,6 +866,7 @@ describe('TrajectoryView: how a run ended', () => {
     expect(within(row).getByText('Stopped by you')).toHaveClass('text-gray-800');
     expect(within(row).queryByText('Failed')).toBeNull();
     expect(mark).not.toHaveClass('bg-rose-400');
+    expect(row.className).not.toMatch(/rose/);
   });
 
   it('says the outcome in Chinese, and finds it by those words', async () => {

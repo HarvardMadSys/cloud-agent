@@ -168,7 +168,7 @@ async def test_the_manifest_names_this_deployment_and_asks_for_no_webhook():
         "url": _WEB,
         "redirect_url": f"{_WEB}/admin/settings/github-app",
         "callback_urls": [f"{_WEB}/connected?provider=github"],
-        "request_oauth_on_install": False,
+        "request_oauth_on_install": True,
         "setup_on_update": False,
         "public": True,
         "hook_attributes": {"url": _WEB, "active": False},

@@ -6,17 +6,25 @@ still holds for these turns: what refuses them is what they ran on.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 # Imported pytest fixtures are intentionally named by test parameters.
 # ruff: noqa: F811
-from tests.servers.test_agent_jobs_api import (  # noqa: F401 - shared pytest fixtures
-    AsyncClient,
-    FakeStorage,
+import pytest
+from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _create_job,
     client,
-    pytest,
     store,
 )
+
+if TYPE_CHECKING:
+    from httpx import (
+        AsyncClient,
+    )
+    from tests.support.fake_storage import (
+        FakeStorage,
+    )
 
 pytestmark = pytest.mark.asyncio
 

@@ -280,6 +280,44 @@ describe('describeConversationTurns', () => {
     expect(fallback.lastResponse).toBe('Checked the docs too');
   });
 
+  it('draws a message sent into the newest turn once, where its log placed it', () => {
+    // A settled turn whose log has no reply draws its stored copy above its
+    // activity. That copy holds the message sent into the turn, which the log
+    // also shows where the turn took it.
+    const prompt = message(7, 'user', 'Current task', 'ajob_1');
+    const sentInto = { ...message(8, 'user', 'also check the docs', 'ajob_1'), midTurn: true };
+    const steer: AgentEvent = {
+      kind: 'user_message',
+      text: 'also check the docs',
+      attemptNo: 1,
+      sourceEventId: 9,
+    };
+    const stored = {
+      historyTurns: [earlier],
+      historyIncludesPrompt: true,
+      state: 'cancelled' as const,
+      turnNo: 3,
+      threadMessages: [prompt, sentInto],
+    };
+    const inLog = describeCurrentTurn(makeJob({ ...stored, events: [steer] }));
+    expect(inLog.messages.map((row) => row.id)).toEqual([7]);
+    expect(inLog.events.map((row) => row.kind)).toEqual(['user_message']);
+    // Without that row in the log, the stored copy is the only place it shows.
+    const copyOnly = describeCurrentTurn(makeJob({ ...stored, events: [] }));
+    expect(copyOnly.messages.map((row) => row.id)).toEqual([7, 8]);
+
+    // The flat shape lists every turn's messages; only this turn's copy goes.
+    const older = { ...message(2, 'user', 'and the tests', 'ajob_0'), midTurn: true };
+    const flat = describeCurrentTurn(
+      makeJob({
+        state: 'cancelled',
+        threadMessages: [message(1, 'user', 'Earlier question', 'ajob_0'), older, prompt, sentInto],
+        events: [steer],
+      }),
+    );
+    expect(flat.messages.map((row) => row.id)).toEqual([1, 2, 7]);
+  });
+
   it('keeps what a failed run produced, and says it failed', () => {
     const job = makeJob({
       state: 'failed',

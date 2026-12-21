@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import SensitiveRoute
 from cloud_agent.api.deps import get_storage, require_store
+from cloud_agent.api.errors import typed_error
 from cloud_agent.memory.agent_memory import (
     MEMORY_CONTENT_LIMIT,
     AgentMemoryConflict,
@@ -81,10 +82,6 @@ class MemoryVersion(BaseModel):
     expected_version: int = Field(ge=0)
 
 
-def _refused(status: int, kind: str, message: str) -> HTTPException:
-    return HTTPException(status, {"error": {"type": kind, "message": message}})
-
-
 def _content(content: str) -> str:
     try:
         return normalize_memory(content)
@@ -95,16 +92,16 @@ def _content(content: str) -> str:
 def _failure(exc: ValueError) -> HTTPException:
     """Answer with a typed reason and fixed text; never echo memory or submitted content."""
     if isinstance(exc, AgentMemoryNotFound):
-        return _refused(404, "memory_not_found", "Memory not found.")
+        return typed_error(404, "memory_not_found", "Memory not found.")
     if isinstance(exc, AgentMemoryConflict):
-        return _refused(409, "memory_changed", "Memory changed. Refresh and try again.")
+        return typed_error(409, "memory_changed", "Memory changed. Refresh and try again.")
     if isinstance(exc, AgentMemoryFull):
-        return _refused(
+        return typed_error(
             409,
             "memory_scope_full",
             "This scope is full of memories you wrote. Remove one before adding another.",
         )
-    return _refused(422, "memory_invalid", _INVALID_MESSAGE)
+    return typed_error(422, "memory_invalid", _INVALID_MESSAGE)
 
 
 @router.get("", response_model=AgentMemoryScopeView)

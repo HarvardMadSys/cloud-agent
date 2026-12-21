@@ -132,16 +132,23 @@ export function settleSteps(
   }
 }
 
-/** Number the steps a reader sees, within each turn. */
+/**
+ * Number the steps a reader sees, within each turn, and give each message sent
+ * into a turn the number of the agent's step it arrived during: the last step
+ * before it that is not a user's.
+ */
 export function numberSteps(steps: TrajectoryStep[]): void {
   // Display numbers are a property of the whole turn, so they do not shift
   // when the reader searches; selection never uses them.
   const perTurn = new Map<string, number>();
+  const lastAgentStep = new Map<string, number>();
   for (const step of steps) {
     if (step.diagnostic) continue;
     const turn = `${step.turnNo}:${step.jobId}`;
     const next = (perTurn.get(turn) ?? 0) + 1;
     perTurn.set(turn, next);
     step.stepNo = next;
+    if (step.steer) step.steer.duringStep = lastAgentStep.get(turn) ?? null;
+    else if (step.kind !== 'user') lastAgentStep.set(turn, next);
   }
 }

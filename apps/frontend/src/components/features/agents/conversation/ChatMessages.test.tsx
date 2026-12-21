@@ -257,12 +257,16 @@ describe('grouped tool calls', () => {
       'Read · Call 4',
       'Bash · Call 5',
     ]);
-    expect(details).toHaveTextContent('"command": "pwd"');
-    expect(details).toHaveTextContent('"file_path": "README.md"');
+    // A command reads as the command it ran and a read as its file and lines;
+    // a call with no such reading shows its arguments as recorded.
+    const inputs = Array.from(details.querySelectorAll('pre'), (pre) => pre.textContent);
+    expect(inputs).toContain('pwd');
+    expect(inputs).toContain('npm test');
+    expect(details).toHaveTextContent('Read · Call 2(README.md)');
+    expect(details).toHaveTextContent('Read · Call 4(src/router.ts)from line 20');
     expect(details).toHaveTextContent('"pattern": "src/**/*.ts"');
-    expect(details).toHaveTextContent('"offset": 20');
-    expect(details).toHaveTextContent('"command": "npm test"');
-    expect(details).toHaveTextContent('"timeout": 0');
+    expect(details).not.toHaveTextContent('"command"');
+    expect(details).not.toHaveTextContent('"file_path"');
     for (const event of events) {
       if (event.kind === 'tool_use')
         expect(within(details).getByText(event.output![0])).toBeVisible();

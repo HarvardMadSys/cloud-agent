@@ -3,7 +3,7 @@
 from unittest.mock import AsyncMock
 
 import pytest
-from tests.servers.test_agent_jobs_api import (
+from tests.support.jobs import (
     _api_key_secret as _api_key_secret,
     _create_job,
     client as client,

@@ -8,13 +8,12 @@ fixtures, so they exercise the same routes the composer and the runner call.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from tests.servers.test_agent_jobs_api import (
-    FakeStorage,
+from tests.support.jobs import (
     _api_key_secret as _api_key_secret,
     _attach_shared_workspace,
     _build_app,
@@ -28,6 +27,11 @@ from tests.support.owners import on_connection
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent_shared.git.temporary_workspace import TEMPORARY_WORKSPACE_BASE_SHA
+
+if TYPE_CHECKING:
+    from tests.support.fake_storage import (
+        FakeStorage,
+    )
 
 _TEMPORARY = on_connection({"repo": None, "task_prompt": "write a script", "model": "glm-5.1"})
 

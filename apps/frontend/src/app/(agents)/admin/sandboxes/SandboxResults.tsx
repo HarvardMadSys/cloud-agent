@@ -31,6 +31,7 @@ import {
   type SandboxSort,
   type SandboxSortKey,
 } from './inventory';
+import { AccountName } from '../accountNames';
 
 const FILTER_SELECT = 'ui-input mt-1 block min-h-9 w-full';
 
@@ -342,7 +343,7 @@ export function SandboxResults({
           {stateFilter === 'running' ? 'running sandboxes…' : 'sandboxes…'}
         </p>
       )}
-      {snapshot && <FleetSummary sandboxes={snapshot.sandboxes} />}
+      {snapshot && <FleetSummary sandboxes={snapshot.sandboxes} shown={visibleSandboxes} />}
       <LiveBatchSandboxManagement
         selected={selectedSandboxes}
         onDenied={denyAccess}
@@ -560,9 +561,7 @@ function SandboxRowView({
           <SandboxIncidentBadge sandbox={sandbox} />
         </th>
         <td className="max-w-40 px-3 py-3 text-xs text-gray-500 dark:text-gray-400">
-          <span className="block truncate font-mono" title={sandbox.user_id}>
-            {sandbox.user_id}
-          </span>
+          <AccountName id={sandbox.user_id} />
           <Link
             href="/admin/hosts"
             className="mt-1 block truncate text-gray-700 hover:underline dark:text-gray-200"

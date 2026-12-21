@@ -85,6 +85,8 @@ export const taskPageEn = {
   'transcript.agentNotice': 'Message sent to agent',
   'transcript.waitingResult': 'Still running. The result appears here when the call ends.',
   'transcript.resultMoreLines': '… +{count} lines',
+  // A command's result shows its last lines; this opens the ones before them.
+  'transcript.resultEarlierLines': '… +{count} earlier lines',
   'transcript.resultFewerLines': 'Show fewer lines',
   'transcript.sending': 'Sending…',
   'transcript.sendFailed': 'Could not send the message.',

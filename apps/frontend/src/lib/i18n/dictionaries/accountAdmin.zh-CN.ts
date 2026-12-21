@@ -107,6 +107,10 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.reasonLabel': '向申请人显示的理由（可选）',
   'adminAccounts.applying': '正在执行…',
   'adminAccounts.close': '关闭',
+  'adminAccounts.chooseAction': '选择操作',
+  'adminAccounts.apply': '执行',
+  'adminAccounts.confirmAction': '确定对 {label} 执行“{action}”吗？操作会立即生效。',
+  'adminAccounts.confirm.back': '返回',
   'adminAccounts.stale': '你审核期间该账号已被修改。请关闭此表单并刷新列表，然后再做决定。',
 
   'adminAccounts.erase.title': '彻底擦除',

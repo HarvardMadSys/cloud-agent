@@ -69,7 +69,69 @@ describe('toTrajectory', () => {
     ]);
 
     expect(rows.map((row) => row.lane)).toEqual(['model', 'tools', 'other']);
-    expect(rows.map((row) => row.actor)).toEqual(['assistant', 'assistant', 'runtime']);
+    // A phase on no list reads as the system's, never as the model's or the runtime's.
+    expect(rows.map((row) => row.actor)).toEqual(['assistant', 'assistant', 'system']);
+  });
+
+  it('names a lifecycle row by its phase: the workspace, the agent session, or the system', () => {
+    const rows = toTrajectory(
+      ['workspace_preparing', 'checked_out', 'workspace_ready', 'init', 'result', 'new_phase'].map(
+        (phase, index) => event({ id: index + 1, event_type: 'lifecycle', payload: { phase } }),
+      ),
+    );
+
+    expect(rows.map((row) => row.actor)).toEqual([
+      'workspace',
+      'workspace',
+      'workspace',
+      'runtime',
+      'runtime',
+      'system',
+    ]);
+    expect(rows.every((row) => row.lane === 'other')).toBe(true);
+  });
+
+  it('previews a lifecycle row by its facts, not its JSON, and never repeats the answer', () => {
+    const [ready, result, init] = toTrajectory([
+      event({ id: 1, event_type: 'lifecycle', payload: { phase: 'workspace_ready' } }),
+      event({
+        id: 2,
+        event_type: 'lifecycle',
+        payload: { phase: 'result', text: 'Hey! How can I help you today?', num_turns: 1 },
+      }),
+      event({
+        id: 3,
+        event_type: 'lifecycle',
+        payload: { phase: 'init', model: 'claude-test', harness: { tools: ['Bash'] } },
+      }),
+    ]);
+
+    expect(ready.detail).toBe('');
+    // The answer is the assistant's row; the platform's row does not say it again.
+    expect(result.detail).toBe('num_turns: 1');
+    // The harness report has its own tabs, so only the scalar facts preview here.
+    expect(init.detail).toBe('model: claude-test');
+  });
+
+  it("leads a lifecycle row with its phase's own text, except a result's answer", () => {
+    const [summary, injection, archive] = toTrajectory([
+      event({
+        id: 1,
+        event_type: 'lifecycle',
+        payload: { phase: 'compaction_summary', text: 'Fixed the parser', chars: 16 },
+      }),
+      event({
+        id: 2,
+        event_type: 'lifecycle',
+        payload: { phase: 'context_injection', text: 'Skill body', source: 'skill' },
+      }),
+      event({ id: 3, event_type: 'lifecycle', payload: { phase: 'initial_archive' } }),
+    ]);
+
+    expect(summary.detail).toBe('Fixed the parser · chars: 16');
+    expect(injection.detail).toBe('Skill body · source: skill');
+    // Capturing a new chat's prepared workspace is the platform's work.
+    expect(archive.actor).toBe('workspace');
   });
 
   it('marks a failed call from either the result flag or a non-zero exit', () => {

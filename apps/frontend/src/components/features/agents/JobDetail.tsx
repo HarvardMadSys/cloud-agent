@@ -50,6 +50,7 @@ export function JobDetail({
   userId,
   events = EMPTY_STORED_EVENTS,
   threadJobs = EMPTY_THREAD_JOBS,
+  eventsLoading = false,
   onReload,
 }: {
   job: AgentJob;
@@ -58,11 +59,13 @@ export function JobDetail({
   events?: (AgentJobEventApi | AgentThreadEventApi)[];
   /** The conversation's turn rows, so Run details can describe a past turn. */
   threadJobs?: AgentJobApi[];
+  /** The page is still reading the conversation's events, so a step link waits for them. */
+  eventsLoading?: boolean;
   onReload?: () => void;
 }) {
   const t = useT();
   const threadId = job.threadId;
-  const panels = useJobDetailPanels({ job, userId, events, threadJobs });
+  const panels = useJobDetailPanels({ job, userId, events, threadJobs, eventsLoading });
   const {
     tab,
     setWorkspaceOpen,

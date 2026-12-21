@@ -397,6 +397,12 @@ class AdminAccountsResponse(BaseModel):
     counts: dict[str, int] = Field(default_factory=dict)
 
 
+class AccountLookupResponse(BaseModel):
+    """The accounts that exist among the ids asked for, so a page can name them."""
+
+    accounts: list[AccountEntry]
+
+
 class AccountActionRequest(_Request):
     """One administrator action, at the version the administrator read."""
 

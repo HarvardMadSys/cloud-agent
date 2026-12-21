@@ -4,7 +4,7 @@ import { terminalListing } from '@/test/terminals';
 import { soleTurnConversationState } from '@/test/conversationState';
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { getAgentConfig } from '@/lib/api/agents';
@@ -159,4 +159,39 @@ it('stays on its turn when a queue read trails it', async () => {
 
   await waitFor(() => expect(getThreadQueue).toHaveBeenCalledWith('thread'));
   expect(window.location.pathname).toBe('/job-2');
+});
+
+it('draws a message sent into the newest turn once, in place, when the turn kept its stored copy', async () => {
+  // A turn cancelled before it replied has no reply in its log, so the page
+  // also draws its stored copy, which holds the message sent into it.
+  vi.mocked(getThreadQueue).mockResolvedValue(queue(1));
+  const job = turn(1, {
+    state: 'cancelled',
+    historyTurns: [],
+    historyIncludesPrompt: true,
+    threadMessages: [
+      { id: 7, role: 'user', content: 'Write the parser', jobId: 'job-1', createdAt: null },
+      {
+        id: 8,
+        role: 'user',
+        content: 'Handle empty input too',
+        jobId: 'job-1',
+        createdAt: null,
+        midTurn: true,
+      },
+    ],
+    events: [
+      { kind: 'tool_use', tool: 'Bash', detail: 'ls', attemptNo: 1, sourceEventId: 4 },
+      { kind: 'user_message', text: 'Handle empty input too', attemptNo: 1, sourceEventId: 5 },
+    ],
+  });
+  render(<JobDetail job={job} userId="alice" />);
+
+  await waitFor(() => expect(getThreadQueue).toHaveBeenCalledWith('thread'));
+  expect(screen.getAllByText('Write the parser')).toHaveLength(1);
+  expect(screen.getAllByText('Handle empty input too')).toHaveLength(1);
+  // The one left is the log's row, among the turn's activity.
+  const activity = screen.getByLabelText('Agent activity');
+  expect(within(activity).getByText('Handle empty input too')).toBeInTheDocument();
+  expect(document.querySelectorAll('[data-steer-badge]')).toHaveLength(1);
 });

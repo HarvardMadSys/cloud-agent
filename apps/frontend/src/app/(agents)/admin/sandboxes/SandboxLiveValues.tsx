@@ -95,7 +95,14 @@ export function LiveBatchSandboxManagement(
   return <BatchSandboxManagement {...props} nowMs={nowMs} />;
 }
 
-export function FleetSummary({ sandboxes }: { sandboxes: SandboxObservation[] }) {
+export function FleetSummary({
+  sandboxes,
+  shown = sandboxes,
+}: {
+  sandboxes: SandboxObservation[];
+  /** The rows the list below shows after its search and filters. */
+  shown?: SandboxObservation[];
+}) {
   const running = useMemo(
     () => sandboxes.filter(({ sandbox }) => sandbox.state === 'running'),
     [sandboxes],
@@ -140,25 +147,36 @@ export function FleetSummary({ sandboxes }: { sandboxes: SandboxObservation[] })
       coverage: summary.memoryCoverage,
     },
   ];
+  // The cards count running sandboxes only; beside a list that holds stopped
+  // or lost ones too, "Hosts 0" would read as wrong without this line.
+  const others = shown.filter(({ sandbox }) => sandbox.state !== 'running').length;
   return (
-    <dl
-      aria-label="Sandbox fleet summary"
-      className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6"
-    >
-      {cards.map(({ label, value, coverage }) => (
-        <div key={label} className="ui-card p-4">
-          <dt className="text-xs text-muted">{label}</dt>
-          <dd className="mt-1 text-lg font-semibold tabular-nums text-gray-900 dark:text-gray-100">
-            {value}
-          </dd>
-          {coverage !== undefined && (
-            <dd className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {coverage} / {summary.sandboxCount} sandboxes · fresh samples only
+    <>
+      {others > 0 && (
+        <p className="mt-5 text-xs text-muted">
+          These figures count running sandboxes only; the list below also shows {others}{' '}
+          {others === 1 ? 'sandbox that is' : 'sandboxes that are'} not running.
+        </p>
+      )}
+      <dl
+        aria-label="Sandbox fleet summary"
+        className={`${others > 0 ? 'mt-2' : 'mt-5'} grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6`}
+      >
+        {cards.map(({ label, value, coverage }) => (
+          <div key={label} className="ui-card p-4">
+            <dt className="text-xs text-muted">{label}</dt>
+            <dd className="mt-1 text-lg font-semibold tabular-nums text-gray-900 dark:text-gray-100">
+              {value}
             </dd>
-          )}
-        </div>
-      ))}
-    </dl>
+            {coverage !== undefined && (
+              <dd className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                {coverage} / {summary.sandboxCount} sandboxes · fresh samples only
+              </dd>
+            )}
+          </div>
+        ))}
+      </dl>
+    </>
   );
 }
 

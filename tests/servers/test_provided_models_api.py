@@ -6,9 +6,10 @@ from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from tests.servers.test_agent_jobs_api import (  # noqa: F401 -- autouse fixtures
-    _OWNER,
+from tests.support.fake_storage import (
     FakeStorage,
+)
+from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _build_app,
     _FakeOwners,

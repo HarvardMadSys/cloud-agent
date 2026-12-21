@@ -9,17 +9,31 @@
 // Selecting a row no longer opens an inline panel: the detail goes to the
 // right-hand inspector, so the list keeps its place while a step is read.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
 import { useT } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import type { TrajectoryStep } from './trajectorySteps';
 import { executionSteps, filterSteps, stepDetail, stepLabel } from './trajectoryStepText';
-import { preview, toSessionLog } from './trajectory';
+import { rowResultText, rowShowsResult, stepReading } from './toolStepReading';
+import { ToolCallRowText } from '../conversation/ToolCallReadingView';
+import { toSessionLog } from './trajectory';
 import { formatDuration } from '@/lib/metricFormat';
-import { ExecutionOverview } from './ExecutionOverview';
-import { TrajectoryTimeBreakdown } from './TrajectoryTimeBreakdown';
+import { copyText } from './StepDetailParts';
+import { StepFilterChips } from './TrajectoryFilters';
+import { TrajectoryKeysDialog } from './TrajectoryKeysDialog';
+import {
+  applyStepFilter,
+  emptyListNote,
+  filterCounts,
+  stepCopyText,
+  type StepFilter,
+} from './trajectoryNavigation';
+import { useStickyHeight } from './useStickyHeight';
+import { useTrajectoryKeys } from './useTrajectoryKeys';
+import { SteerBadge } from './SteerBadge';
+import { TrajectoryOverviewCard } from './TrajectoryOverviewCard';
 import {
   deriveTimeline,
   focusKeys,
@@ -40,6 +54,7 @@ const ACTOR_TONE: Record<TrajectoryStep['actor'], string> = {
   context: 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
   system: 'bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-400',
   runtime: 'bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-400',
+  workspace: 'bg-slate-50 dark:bg-slate-500/10 text-slate-600 dark:text-slate-400',
 };
 
 const STATUS_TONE: Partial<Record<TrajectoryStep['status'], string>> = {
@@ -69,6 +84,21 @@ function stateNote(step: TrajectoryStep, t: Translator) {
   );
 }
 
+/**
+ * A row's background. A failed step keeps a red left edge and a light red
+ * tint, selected or not, so it stands out from a scan of the list. A run's
+ * outcome row has its run's status (`OUTCOME_STATUS`), so only a failed run's
+ * row is red; a run that recovered from tool errors is not.
+ */
+function rowTone(step: TrajectoryStep, open: boolean): string {
+  if (step.status !== 'failed') {
+    return `hover:bg-gray-50 dark:hover:bg-white/5 ${open ? 'bg-gray-50 dark:bg-gray-950' : ''}`;
+  }
+  return `shadow-[inset_3px_0_0_0_theme(colors.rose.500)] hover:bg-rose-100/70 dark:hover:bg-rose-500/15 ${
+    open ? 'bg-rose-100 dark:bg-rose-500/20' : 'bg-rose-50/70 dark:bg-rose-500/[0.07]'
+  }`;
+}
+
 /** A step key as a selector, with or without the CSS API the browser may lack. */
 function escapeKey(key: string): string {
   return typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
@@ -81,6 +111,8 @@ export function TrajectoryView({
   steps: allSteps,
   query,
   onQueryChange,
+  filter,
+  onFilterChange,
   selectedKey,
   onSelectStep,
   onOpenRun,
@@ -94,6 +126,9 @@ export function TrajectoryView({
   steps: TrajectoryStep[];
   query: string;
   onQueryChange: (value: string) => void;
+  /** The filter chip that is on, which the page holds so the inspector can name it. */
+  filter: StepFilter | null;
+  onFilterChange: (filter: StepFilter | null) => void;
   selectedKey: string | null;
   onSelectStep: (key: string) => void;
   onOpenRun: (jobId: string, turnNo: number) => void;
@@ -108,14 +143,22 @@ export function TrajectoryView({
 }) {
   const t = useT();
   const [mode, setMode] = useState<TimelineMode>('steps');
+  const [compressed, setCompressed] = useState(false);
   const [range, setRange] = useState<DomainRange | null>(null);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const [toolbarRef, toolbarHeight] = useStickyHeight();
   const steps = useMemo(() => executionSteps(allSteps), [allSteps]);
-  const visible = useMemo(() => filterSteps(steps, query, t), [steps, query, t]);
-  const model = useMemo(() => deriveTimeline(steps, mode), [steps, mode]);
+  const visible = useMemo(
+    () => applyStepFilter(filterSteps(steps, query, t), filter),
+    [steps, query, t, filter],
+  );
+  const counts = useMemo(() => filterCounts(steps), [steps]);
+  const model = useMemo(() => deriveTimeline(steps, mode, compressed), [steps, mode, compressed]);
   const timed = useMemo(() => hasRecordedTiming(steps), [steps]);
   const searchMatchKeys = useMemo(
-    () => (query.trim() === '' ? null : new Set(visible.map((step) => step.key))),
-    [query, visible],
+    () =>
+      query.trim() === '' && filter === null ? null : new Set(visible.map((step) => step.key)),
+    [query, filter, visible],
   );
   const focused = useMemo(() => (range === null ? null : focusKeys(model, range)), [model, range]);
 
@@ -169,6 +212,15 @@ export function TrajectoryView({
     scrolledRange.current = range;
   }, [focused, range, steps, visible]);
 
+  useTrajectoryKeys({
+    all: steps,
+    listed: visible,
+    selectedKey,
+    onSelectStep,
+    onCopyStep: (step) => void copyText(stepCopyText(step), t('trajectory.stepRecords'), t),
+    onHelp: () => setKeysOpen(true),
+  });
+
   function download() {
     saveFile(new Blob([toSessionLog(events)], { type: 'application/x-ndjson' }), 'task-log.ndjson');
   }
@@ -182,55 +234,47 @@ export function TrajectoryView({
   }
 
   return (
-    <section aria-label={t('trajectory.region')} className="space-y-3">
+    <section
+      aria-label={t('trajectory.region')}
+      className="space-y-3"
+      style={{ '--trajectory-header': `${toolbarHeight ?? 320}px` } as CSSProperties}
+    >
       <div
+        ref={toolbarRef}
         className="sticky top-0 z-10 space-y-2 bg-white pb-2 dark:bg-gray-900"
         data-testid="trajectory-overview-toolbar"
       >
-        <div className="rounded-xl border border-gray-200 bg-white shadow-[0_1px_2px_rgba(17,24,39,0.025)] dark:border-white/10 dark:bg-gray-900">
-          <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 dark:border-white/5">
-            <h2 className="flex items-center gap-2 text-[12px] font-medium text-gray-700 dark:text-gray-200">
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.25"
-                strokeLinecap="round"
-                className="h-3.5 w-3.5 text-muted"
-              >
-                <path d="M2.5 2.5v11h11M5.5 5h3M9.5 8h3M5.5 11h2" />
-              </svg>
-              {t('trajectory.overview')}
-            </h2>
-            <span className="rounded-md bg-gray-50 px-2 py-0.5 text-[12px] tabular-nums text-gray-500 dark:bg-white/5 dark:text-gray-400">
-              {t(steps.length === 1 ? 'trajectory.steps.one' : 'trajectory.steps.other', {
-                count: steps.length,
-              })}
-            </span>
-          </div>
-          <div className="px-4 pb-3 pt-3.5">
-            <ExecutionOverview
-              model={model}
-              mode={mode}
-              onModeChange={(next) => {
-                if (next === mode) return;
-                setMode(next);
-                // The two projections count different things — operations and
-                // milliseconds — so an interval chosen in one means nothing in
-                // the other and must not survive the switch.
-                setRange(null);
-              }}
-              timed={timed}
-              range={range}
-              onRangeChange={setRange}
-              selectedKey={selectedKey}
-              searchMatchKeys={searchMatchKeys}
-              onSelect={onSelectStep}
-            />
-          </div>
-          <TrajectoryTimeBreakdown jobs={jobs} />
-        </div>
+        <TrajectoryOverviewCard
+          jobs={jobs}
+          stepCount={steps.length}
+          overview={{
+            model,
+            mode,
+            onModeChange: (next) => {
+              if (next === mode) return;
+              setMode(next);
+              // The two projections count different things — operations and
+              // milliseconds — so an interval chosen in one means nothing in
+              // the other and must not survive the switch.
+              setRange(null);
+            },
+            compressed,
+            onCompressedChange: (next) => {
+              setCompressed(next);
+              // Compressing moves every span after a gap, so an interval
+              // chosen before it no longer covers the same steps.
+              setRange(null);
+            },
+            timed,
+            range,
+            onRangeChange: setRange,
+            selectedKey,
+            searchMatchKeys,
+            onSelect: onSelectStep,
+            laneFilter: filter,
+            onLaneFilter: onFilterChange,
+          }}
+        />
 
         <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
           <input
@@ -275,7 +319,14 @@ export function TrajectoryView({
             {t('trajectory.sessionLog')}
           </button>
         </div>
+        <StepFilterChips
+          filter={filter}
+          counts={counts}
+          onChange={onFilterChange}
+          onShowKeys={() => setKeysOpen(true)}
+        />
       </div>
+      <TrajectoryKeysDialog open={keysOpen} onClose={() => setKeysOpen(false)} />
 
       <div className="overflow-hidden rounded-lg border border-gray-200 dark:border-white/10">
         {visible.map((step, index) => {
@@ -283,6 +334,7 @@ export function TrajectoryView({
           const startsTurn = index === 0 || visible[index - 1].turnNo !== step.turnNo;
           const labelTone = STATUS_TONE[step.status] ?? 'text-gray-800 dark:text-gray-200';
           const outside = focused !== null && !focused.has(step.key);
+          const reading = stepReading(step);
           return (
             <div
               key={step.key}
@@ -317,9 +369,7 @@ export function TrajectoryView({
                 data-delegation-parent-key={step.delegationParentKey}
                 onClick={() => onSelectStep(step.key)}
                 aria-current={open ? 'true' : undefined}
-                className={`relative flex w-full scroll-mt-80 items-baseline gap-2 py-1.5 pl-5 pr-3 text-left text-[12px] transition-colors hover:bg-gray-50 dark:hover:bg-white/5 ${
-                  open ? 'bg-gray-50 dark:bg-gray-950' : ''
-                }`}
+                className={`relative flex w-full scroll-mb-52 scroll-mt-[calc(var(--trajectory-header)+0.5rem)] items-baseline gap-2 py-1.5 pl-5 pr-3 text-left text-[12px] transition-colors ${rowTone(step, open)}`}
               >
                 {step.kind === 'assistant' ? (
                   <span
@@ -334,6 +384,7 @@ export function TrajectoryView({
                     {t(`trajectory.actor.${step.actor}`)}
                   </span>
                 </span>
+                <SteerBadge steer={step.steer} shrinks />
                 {step.delegationParentKey ? (
                   <span
                     className="shrink-0 text-[12px] text-violet-700 dark:text-violet-300"
@@ -353,7 +404,8 @@ export function TrajectoryView({
                 <span
                   className={`min-w-0 flex-1 truncate ${step.kind === 'tool' || step.kind === 'event' ? 'font-mono text-gray-500 dark:text-gray-400' : 'text-gray-700 dark:text-gray-300'}`}
                 >
-                  {stepDetail(t, step) ||
+                  {reading ? <ToolCallRowText reading={reading} /> : null}
+                  {(reading ? '' : stepDetail(t, step)) ||
                     (step.kind === 'assistant'
                       ? step.toolKeys?.length
                         ? ''
@@ -362,13 +414,13 @@ export function TrajectoryView({
                         ? t('trajectory.noText')
                         : '')}
                 </span>
-                {step.kind === 'tool' && (step.result || step.outputPreview) ? (
+                {rowShowsResult(step, reading) ? (
                   <>
                     <span aria-hidden="true" className="text-muted">
                       →
                     </span>
                     <span className="min-w-0 flex-1 truncate font-mono text-gray-500 dark:text-gray-400">
-                      {preview(step.result?.text ?? step.outputPreview) || t('trajectory.noOutput')}
+                      {rowResultText(step, reading) || t('trajectory.noOutput')}
                     </span>
                   </>
                 ) : null}
@@ -384,11 +436,7 @@ export function TrajectoryView({
         })}
         {visible.length === 0 ? (
           <p className="px-3 py-6 text-center text-[12px] text-gray-500 dark:text-gray-400">
-            {steps.length === 0 && subagentFilter
-              ? t('trajectory.noSubagentSteps')
-              : steps.length === 0
-                ? t('trajectory.noSteps')
-                : t('trajectory.noMatch', { query })}
+            {emptyListNote(t, { total: steps.length, subagentFilter, query })}
           </p>
         ) : null}
       </div>

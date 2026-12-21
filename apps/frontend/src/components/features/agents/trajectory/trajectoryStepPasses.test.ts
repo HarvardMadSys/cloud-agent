@@ -281,4 +281,34 @@ describe('numberSteps', () => {
     numberSteps(steps);
     expect(steps.map((numbered) => numbered.stepNo)).toEqual([1, 0, 2, 1, 1, 3]);
   });
+
+  it("gives a message sent into a turn the number of the agent's last step before it", () => {
+    const steer = (key: string, over: Partial<TrajectoryStep> = {}) =>
+      step(key, { kind: 'user', steer: { duringStep: null }, ...over });
+    const steps = [
+      step('prompt', { kind: 'user' }),
+      steer('before-any-step'),
+      step('call', { kind: 'tool' }),
+      step('log', { diagnostic: true }),
+      steer('during-call'),
+      steer('right-after'),
+      step('other-job', { jobId: 'job-2', kind: 'tool' }),
+      steer('other-turn', { turnNo: 2 }),
+      step('answer', { kind: 'assistant' }),
+      steer('after-answer'),
+    ];
+    numberSteps(steps);
+    expect(steps.map(({ stepNo, steer }) => [stepNo, steer?.duringStep])).toEqual([
+      [1, undefined],
+      [2, null],
+      [3, undefined],
+      [0, undefined],
+      [4, 3],
+      [5, 3],
+      [1, undefined],
+      [1, null],
+      [6, undefined],
+      [7, 6],
+    ]);
+  });
 });

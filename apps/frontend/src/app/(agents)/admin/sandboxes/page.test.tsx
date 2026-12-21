@@ -312,6 +312,12 @@ describe('running sandbox inventory', () => {
     expect(screen.getByRole('heading', { name: 'All sandboxes (1)' })).toBeInTheDocument();
     expect(screen.getByRole('table')).toHaveTextContent('stopped');
     expect(statValue('Running sandboxes')).toHaveTextContent('0');
+    // #1722: the cards count running sandboxes only, and say so beside a list that holds others.
+    expect(
+      screen.getByText(
+        'These figures count running sandboxes only; the list below also shows 1 sandbox that is not running.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('clears private inventory and stops fleet polling if a sandbox detail read loses admin access', async () => {

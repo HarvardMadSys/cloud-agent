@@ -10,6 +10,7 @@ import {
   matchesShortcut,
   shortcutAriaLabel,
   shortcutLabel,
+  trajectoryKeyAction,
 } from './keyboardShortcuts';
 import { onPlatform } from './platformTestSupport';
 
@@ -124,5 +125,30 @@ describe('a fresh Escape', () => {
     const event = press({ key: 'Escape' });
     event.preventDefault();
     expect(isFreshEscape(event)).toBe(false);
+  });
+});
+
+describe('the Trajectory’s keys', () => {
+  it('name an action for each bare key', () => {
+    expect(trajectoryKeyAction(press({ key: 'j' }))).toBe('nextStep');
+    expect(trajectoryKeyAction(press({ key: 'k' }))).toBe('previousStep');
+    expect(trajectoryKeyAction(press({ key: ']' }))).toBe('nextRun');
+    expect(trajectoryKeyAction(press({ key: '[' }))).toBe('previousRun');
+    expect(trajectoryKeyAction(press({ key: 'e' }))).toBe('nextError');
+    expect(trajectoryKeyAction(press({ key: 'c' }))).toBe('copyStep');
+    expect(trajectoryKeyAction(press({ key: '?', shiftKey: true }))).toBe('help');
+  });
+
+  it('leave chords, Shift on a letter, a key in use and IME input to others', () => {
+    // Control+J and Command+J are the workspace's chord.
+    expect(trajectoryKeyAction(press({ key: 'j', ctrlKey: true }))).toBeNull();
+    expect(trajectoryKeyAction(press({ key: 'j', metaKey: true }))).toBeNull();
+    expect(trajectoryKeyAction(press({ key: 'e', altKey: true }))).toBeNull();
+    expect(trajectoryKeyAction(press({ key: 'J', shiftKey: true }))).toBeNull();
+    expect(trajectoryKeyAction(press({ key: 'Escape' }))).toBeNull();
+    expect(trajectoryKeyAction(press({ key: 'j', isComposing: true }))).toBeNull();
+    const used = press({ key: 'j' });
+    used.preventDefault();
+    expect(trajectoryKeyAction(used)).toBeNull();
   });
 });
