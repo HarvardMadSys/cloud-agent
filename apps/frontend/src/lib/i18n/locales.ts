@@ -57,6 +57,59 @@ export function negotiateLocale(preferred: readonly string[]): Locale {
   return DEFAULT_LOCALE;
 }
 
+/**
+ * A copy of the stored choice (`LOCALE_STORAGE_KEY`) that the browser sends
+ * with every request, so the server can render a signed-out page in the
+ * language this browser will show (#1678). `LocaleProvider` keeps it equal to
+ * the stored choice, and removes it when there is none: the server then
+ * negotiates from `Accept-Language`, as the browser does from its own list.
+ */
+export const LOCALE_COOKIE = 'agents_locale';
+
+/** A year: a choice of language lasts until it is changed. */
+const LOCALE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
+
+/** Keep the cookie equal to the stored choice: set it to `locale`, or remove it for none. */
+export function writeLocaleCookie(locale: Locale | null): void {
+  try {
+    const secure = window.location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = locale
+      ? `${LOCALE_COOKIE}=${locale}; Path=/; Max-Age=${LOCALE_COOKIE_MAX_AGE}; SameSite=Lax${secure}`
+      : `${LOCALE_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax${secure}`;
+  } catch {
+    // Without it a signed-out page renders in the negotiated language first.
+  }
+}
+
+/**
+ * The language tags of an `Accept-Language` header, most preferred first, as
+ * `navigator.languages` lists them. A tag refused with `q=0` is left out.
+ */
+export function acceptedLanguages(header: string | null | undefined): string[] {
+  if (!header) return [];
+  return header
+    .split(',')
+    .map((part, index) => {
+      const [tag = '', ...params] = part.trim().split(';');
+      const q = params.map((param) => param.trim()).find((param) => param.startsWith('q='));
+      const weight = q === undefined ? 1 : Number.parseFloat(q.slice(2));
+      return { tag: tag.trim(), weight: Number.isFinite(weight) ? weight : 0, index };
+    })
+    .filter(({ tag, weight }) => tag && tag !== '*' && weight > 0)
+    .sort((a, b) => b.weight - a.weight || a.index - b.index)
+    .map(({ tag }) => tag);
+}
+
+/**
+ * The language a request's page will be shown in, as the server can tell: the
+ * browser's stored choice, sent as `LOCALE_COOKIE`, else the nearest to the
+ * languages it accepts. `LocaleProvider` picks the same way from storage and
+ * `navigator.languages`, so the two agree unless the choice predates the cookie.
+ */
+export function requestLocale(cookie: string | undefined, acceptLanguage: string | null): Locale {
+  return isLocale(cookie) ? cookie : negotiateLocale(acceptedLanguages(acceptLanguage));
+}
+
 export function readStoredLocale(storage?: Pick<Storage, 'getItem'>): Locale | null {
   try {
     const store = storage ?? window.localStorage;

@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { signedInState } from './e2e/session';
 import { browserTestBaseURL, parseBrowserTestPorts } from './scripts/browser-test-ports.mjs';
 
 // One worker per port: each port is an API fixture of its own, and the specs'
@@ -31,6 +32,10 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     serviceWorkers: 'block',
+    // The fixture's browser is signed in, and holds the cookie that says so
+    // (e2e/session.ts); a spec of the signed-out pages takes it away. A
+    // cookie is kept per host, not per port, so it holds for every fixture.
+    storageState: signedInState(browserTestBaseURL(ports[0])),
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {

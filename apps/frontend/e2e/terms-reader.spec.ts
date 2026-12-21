@@ -1,5 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './network-change';
+import { NO_SESSION } from './session';
 
 // Placeholder Terms, long enough to scroll: the deployment's own wording is
 // configuration, not part of this repository.
@@ -45,6 +46,9 @@ async function serve(page: Page, sent: unknown[]) {
 
 const fitsWidth = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+
+// Sign-up comes before a session: its browser holds no session cookie.
+test.use({ storageState: NO_SESSION });
 
 test.beforeEach(async ({ request }) => {
   await request.post('/__fixture/reset');

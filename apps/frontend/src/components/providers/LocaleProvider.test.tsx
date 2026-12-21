@@ -1,8 +1,15 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LOCALE_STORAGE_KEY, markLocaleChoice, writeStoredLocale } from '@/lib/i18n/locales';
+import {
+  LOCALE_COOKIE,
+  LOCALE_STORAGE_KEY,
+  markLocaleChoice,
+  writeStoredLocale,
+  type Locale,
+} from '@/lib/i18n/locales';
+import type { Dictionary } from '@/lib/i18n/translate';
 
 const auth = vi.hoisted(() => ({ user: null as Record<string, unknown> | null }));
 const api = vi.hoisted(() => ({ saveAccountLocale: vi.fn() }));
@@ -44,11 +51,18 @@ afterEach(() => {
   vi.doUnmock('@/lib/i18n/dictionaries/zh-CN');
   api.saveAccountLocale.mockReset();
   window.localStorage.clear();
+  document.cookie = `${LOCALE_COOKIE}=; Path=/; Max-Age=0`;
   document.documentElement.lang = '';
   auth.user = null;
 });
 
-async function mount() {
+/** What the server rendered the page with, for a request without a session cookie. */
+interface ServerRender {
+  initialLocale?: Locale;
+  strings?: Partial<Dictionary>;
+}
+
+async function mount(server: ServerRender = {}) {
   const { LocaleProvider, useLocale } = await import('./LocaleProvider');
   const { AccountLocaleSync } = await import('./AccountLocaleSync');
   const { loadDictionary } = await import('@/lib/i18n/translate');
@@ -57,6 +71,7 @@ async function mount() {
     return (
       <main data-locale={locale} data-requested={requestedLocale} data-settling={settling}>
         <h1>{t('settings.title')}</h1>
+        <p data-testid="unseeded">{t('nav.agents')}</p>
         <button type="button" onClick={() => setLocale('zh-CN')}>
           简体中文
         </button>
@@ -68,7 +83,7 @@ async function mount() {
   }
   // The account sync does nothing until someone signs in.
   const tree = () => (
-    <LocaleProvider>
+    <LocaleProvider {...server}>
       <AccountLocaleSync />
       <Probe />
     </LocaleProvider>
@@ -100,6 +115,12 @@ function expectShown(locale: string, requested: string, heading: string, lang: s
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(heading);
   expect(document.documentElement).toHaveAttribute('lang', lang);
 }
+
+const localeCookie = () =>
+  document.cookie
+    .split('; ')
+    .find((part) => part.startsWith(`${LOCALE_COOKIE}=`))
+    ?.slice(LOCALE_COOKIE.length + 1);
 
 const expectSettling = (settling: boolean) =>
   expect(screen.getByRole('main')).toHaveAttribute('data-settling', String(settling));
@@ -208,5 +229,76 @@ describe('a sign-in while the Chinese dictionary loads', () => {
     await page.deliver();
     expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
     expect(api.saveAccountLocale).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a page the server rendered in its language', () => {
+  it('opens in Chinese at once with the strings sent, and in full once the chunk is in', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    const page = await mount({ initialLocale: 'zh-CN', strings: { 'settings.title': '我的设置' } });
+    // What the server rendered, unheld: no English first, no spinner.
+    expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
+    expectSettling(false);
+    // A string the server did not send reads in English, as it did on the server.
+    expect(screen.getByTestId('unseeded')).toHaveTextContent('Tasks');
+
+    await page.deliver();
+    expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
+    expect(screen.getByTestId('unseeded')).toHaveTextContent('任务');
+    expectSettling(false);
+  });
+
+  it('keeps the strings it was sent to itself, as each request on a server needs', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    const { LocaleProvider, useT } = await import('./LocaleProvider');
+    function Title() {
+      return <h1>{useT()('settings.title')}</h1>;
+    }
+    // Two pages in one module, as two requests are on one server: only the one
+    // the strings were sent with reads them.
+    render(
+      <>
+        <LocaleProvider initialLocale="zh-CN" strings={{ 'settings.title': '我的设置' }}>
+          <section aria-label="sent">
+            <Title />
+          </section>
+        </LocaleProvider>
+        <LocaleProvider initialLocale="zh-CN">
+          <section aria-label="not sent">
+            <Title />
+          </section>
+        </LocaleProvider>
+      </>,
+    );
+    const title = (name: string) =>
+      within(screen.getByRole('region', { name })).getByRole('heading');
+    expect(title('sent')).toHaveTextContent('我的设置');
+    expect(title('not sent')).toHaveTextContent('My settings');
+  });
+
+  it('opens in English and changes in place when the browser chose Chinese before the cookie', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    const page = await mount({ initialLocale: 'en' });
+    expectShown('en', 'zh-CN', 'My settings', 'en');
+    expectSettling(false);
+    // The server reads the cookie from now on.
+    expect(localeCookie()).toBe('zh-CN');
+
+    await page.deliver();
+    expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
+  });
+
+  it('keeps the cookie the server reads equal to the stored choice', async () => {
+    // A cookie with no stored choice behind it is removed, so the server
+    // negotiates from Accept-Language as the browser does from its own list.
+    document.cookie = `${LOCALE_COOKIE}=zh-CN; Path=/`;
+    const page = await mount();
+    expect(localeCookie()).toBeUndefined();
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+    expect(localeCookie()).toBe('zh-CN');
+    await page.deliver();
+    fireEvent.click(screen.getByRole('button', { name: 'English' }));
+    expect(localeCookie()).toBe('en');
   });
 });

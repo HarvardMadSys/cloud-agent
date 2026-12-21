@@ -1,4 +1,5 @@
 import { expect, test } from './network-change';
+import { NO_SESSION } from './session';
 
 // The fixture names the deployment (AGENT_WEB_APP_NAME in e2e/server.mjs).
 const USE_CASE = 'How will you use Browser Regression Fixture?';
@@ -11,6 +12,9 @@ const pending = {
   submitted_at: '2026-10-28T00:00:00Z',
   reviewed_at: null,
 };
+
+// These pages come before a session: their browser holds no session cookie.
+test.use({ storageState: NO_SESSION });
 
 test.beforeEach(async ({ request, page }) => {
   await request.post('/__fixture/reset');
