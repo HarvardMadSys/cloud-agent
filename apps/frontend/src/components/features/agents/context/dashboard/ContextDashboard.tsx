@@ -100,8 +100,8 @@ export function ContextDashboard({
   const { timing, loading } = useThreadTiming(jobId, conversationKey, settled);
   const keys = view.category_keys;
   const point = view.requests.find((p) => p.index === selected) ?? view.requests.at(-1) ?? null;
-  const compositions = useCompositionCache(conversationKey);
-  const composition = useComposition(jobId, compositions, point?.event_id ?? null);
+  const compositions = useCompositionCache(conversationKey, view);
+  const composition = useComposition(jobId, compositions, point);
   const top = (
     <div className={layout === 'narrow' ? 'grid gap-3' : 'grid grid-cols-2 gap-3'}>
       <TokenStats tokens={view.tokens} stats={stats} status={statsStatus} />

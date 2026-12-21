@@ -78,7 +78,7 @@ export function ContextBrowser({
   const [base, setBase] = useState<Base>('step');
   const point = points.find((p) => p.index === selected) ?? points.at(-1) ?? null;
   const previous = point ? basePoint(points, point, base) : null;
-  const before = useComposition(jobId, compositions, previous?.event_id ?? null);
+  const before = useComposition(jobId, compositions, previous);
   const at = point ? points.findIndex((p) => p.index === point.index) : -1;
   const nav = (
     <BrowserNav

@@ -208,6 +208,24 @@ function composition(eventId: number): RequestCompositionApi {
   };
 }
 
+/** The request meter's measurement: a 1k system prompt and 2k of tool schemas. */
+const PREFIX: MeasuredPrefixApi = {
+  source: 'member_request_meter',
+  token_basis: 'chars_cjk_v1',
+  event_id: 7,
+  protocol: 'anthropic_messages',
+  mode: 'passthrough',
+  system_chars: 4000,
+  system_tokens: 1000,
+  system_parts: 1,
+  tool_count: 3,
+  tool_chars: 8000,
+  tool_tokens: 2000,
+  tools: [],
+  tools_omitted: 0,
+  other_prefixes: 0,
+};
+
 function Harness({
   jobId = 'j',
   conversationKey = 'k',
@@ -388,25 +406,9 @@ describe('ContextDashboard', () => {
   });
 
   it('draws the window card and the browser from one read and one ledger of the request', async () => {
-    const prefix: MeasuredPrefixApi = {
-      source: 'member_request_meter',
-      token_basis: 'chars_cjk_v1',
-      event_id: 7,
-      protocol: 'anthropic_messages',
-      mode: 'passthrough',
-      system_chars: 4000,
-      system_tokens: 1000,
-      system_parts: 1,
-      tool_count: 3,
-      tool_chars: 8000,
-      tool_tokens: 2000,
-      tools: [],
-      tools_omitted: 0,
-      other_prefixes: 0,
-    };
     vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) => ({
       ...composition(eventId),
-      prefix,
+      prefix: PREFIX,
       platform: [{ key: 'skill', tokens: 50 }],
     }));
     show();
@@ -430,6 +432,71 @@ describe('ContextDashboard', () => {
     fireEvent.click(within(browser).getByRole('button', { name: /Skills/ }));
     expect(within(browser).getByText(/of this is text the platform added/)).toBeInTheDocument();
     expect(within(browser).queryByRole('searchbox')).not.toBeInTheDocument();
+  });
+
+  it('reads the newest turn’s request again with each read of the view', async () => {
+    // The request meter's measurement reaches the attempt after its requests are listed.
+    let measured = false;
+    vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) => ({
+      ...composition(eventId),
+      prefix: measured ? PREFIX : null,
+    }));
+    const { rerender } = show();
+    expect(
+      await within(card('Latest observed request')).findByText('≈406 recorded of 4k observed.'),
+    ).toBeInTheDocument();
+    expect(within(card('Latest observed request')).getAllByText('not recorded')).toHaveLength(2);
+
+    measured = true;
+    rerender(
+      <LocaleProvider>
+        <Harness data={{ ...view(), generated_at: '2026-10-29T12:00:05Z' }} />
+      </LocaleProvider>,
+    );
+    const latest = card('Latest observed request');
+    expect(await within(latest).findByText('≈3.4k recorded of 4k observed.')).toBeInTheDocument();
+    expect(within(latest).queryByText('not recorded')).not.toBeInTheDocument();
+  });
+
+  it('keeps an earlier turn’s request through a new read of the view, but never a missing one', async () => {
+    let stored = false;
+    vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) =>
+      eventId === 101 && !stored ? null : composition(eventId),
+    );
+    const reads = (eventId: number) =>
+      vi.mocked(getRequestComposition).mock.calls.filter(([, id]) => id === eventId).length;
+    const { rerender } = show();
+    const chart = () => screen.getByRole('group', { name: /Context chart\. Columns: 4\./ });
+    fireEvent.keyDown(chart(), { key: 'ArrowLeft' });
+    fireEvent.keyDown(chart(), { key: 'ArrowLeft' });
+    // Request 2, of run 1, before its events could be read.
+    expect(
+      await within(card('Selected request')).findByText(
+        'No recorded composition for this request.',
+      ),
+    ).toBeInTheDocument();
+
+    // Not kept: shown again, it is read again.
+    stored = true;
+    fireEvent.keyDown(chart(), { key: 'ArrowRight' });
+    fireEvent.keyDown(chart(), { key: 'ArrowLeft' });
+    expect(
+      await within(card('Selected request')).findByText('≈206 recorded of 2k observed.'),
+    ).toBeInTheDocument();
+
+    // Run 1 is over: a new read of the view does not read its requests again.
+    const before = [reads(100), reads(101)];
+    await act(async () => {
+      rerender(
+        <LocaleProvider>
+          <Harness data={{ ...view(), generated_at: '2026-10-29T12:00:05Z' }} />
+        </LocaleProvider>,
+      );
+    });
+    expect([reads(100), reads(101)]).toEqual(before);
+    expect(
+      within(card('Selected request')).getByText('≈206 recorded of 2k observed.'),
+    ).toBeVisible();
   });
 
   it('names the system prompt and tool schemas in the window card when nothing measured them', async () => {
