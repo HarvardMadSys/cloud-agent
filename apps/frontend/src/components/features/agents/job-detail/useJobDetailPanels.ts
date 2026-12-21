@@ -45,6 +45,11 @@ const SUBAGENT_PANE_WIDTH_STORAGE_KEY = 'agents.subagents.width';
 const SUBAGENT_PANE_DEFAULT_WIDTH = 420;
 const SUBAGENT_PANE_MIN_WIDTH = 320;
 const SUBAGENT_PANE_MAX_WIDTH = 1200;
+// The To-dos and subagents pane holds a list and summary cards.
+const ACTIVITY_PANE_WIDTH_STORAGE_KEY = 'agents.activity.width';
+const ACTIVITY_PANE_DEFAULT_WIDTH = 360;
+const ACTIVITY_PANE_MIN_WIDTH = 300;
+const ACTIVITY_PANE_MAX_WIDTH = 640;
 
 /** The conversation's main views: its chat, its trajectory of steps, and its context. */
 type ConversationView = 'chat' | 'trajectory' | 'context';
@@ -130,9 +135,6 @@ export function useJobDetailPanels({
   );
   const workspaceTriggerRef = useRef<HTMLElement | null>(null);
   const focusWorkspaceRef = useRef(false);
-  // The Tasks and subagents window opens only when the reader asks: opened on
-  // its own it covered the agent's output. The To-dos strip says when tasks arrive.
-  const [activityOpen, setActivityOpen] = useState(false);
   const [wideLayout, setWideLayout] = useState(false);
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
@@ -142,6 +144,9 @@ export function useJobDetailPanels({
     query.addEventListener('change', sync);
     return () => query.removeEventListener('change', sync);
   }, []);
+  // The To-dos and subagents pane opens only when the reader asks, and every
+  // task starts with it closed: opened on its own it covered the agent's output.
+  const [activityOpen, setActivityOpen] = useState(false);
   const activityToggleRef = useRef<HTMLButtonElement>(null);
   const workspaceTabs = useWorkspaceTabs(userId, job, threadJobs);
   const workspaceTab = workspaceTabs.selected;
@@ -243,17 +248,28 @@ export function useJobDetailPanels({
     maxViewportFraction: 0.6,
     siblingMinWidth: TRANSCRIPT_MIN_WIDTH,
   });
+  const activityPane = useResizablePane({
+    storageKey: ACTIVITY_PANE_WIDTH_STORAGE_KEY,
+    defaultWidth: ACTIVITY_PANE_DEFAULT_WIDTH,
+    minWidth: ACTIVITY_PANE_MIN_WIDTH,
+    maxWidth: ACTIVITY_PANE_MAX_WIDTH,
+    side: 'end',
+    maxViewportFraction: 0.5,
+    siblingMinWidth: TRANSCRIPT_MIN_WIDTH,
+  });
   // Measure every pane against the space remaining after the task sidebar.
   const { containerRef: workspaceContainerRef } = workspacePane;
   const { containerRef: inspectorContainerRef } = inspectorPane;
   const { containerRef: subagentContainerRef } = subagentPane;
+  const { containerRef: activityContainerRef } = activityPane;
   const layoutContainerRef = useCallback(
     (node: HTMLElement | null) => {
       workspaceContainerRef(node);
       inspectorContainerRef(node);
       subagentContainerRef(node);
+      activityContainerRef(node);
     },
-    [inspectorContainerRef, subagentContainerRef, workspaceContainerRef],
+    [activityContainerRef, inspectorContainerRef, subagentContainerRef, workspaceContainerRef],
   );
 
   // Every Markdown link in the transcript and every retained workspace panel
@@ -546,6 +562,7 @@ export function useJobDetailPanels({
     subagentsOpen,
     setSubagentsOpen,
     subagentPane,
+    activityPane,
     activityOpen,
     setActivityOpen,
     activityToggleRef,

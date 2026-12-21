@@ -15,10 +15,10 @@ import { runRecovery } from './job-detail/runRecovery';
 import { useSignInAgain } from './job-detail/useSignInAgain';
 import { useTerminalWorkspaceReady } from './job-detail/terminalWorkspaceReady';
 import {
-  JobActivityWindow,
-  useActivityWindow,
-  useActivityWindowEscape,
-} from './job-detail/JobActivityWindow';
+  JobActivityPane,
+  useActivityPane,
+  useActivityPaneEscape,
+} from './job-detail/JobActivityPane';
 import { JobMainPane } from './job-detail/JobMainPane';
 import {
   BackToBottomOverlay,
@@ -178,6 +178,8 @@ export function JobDetail({
     selectAttempt,
   } = conversation;
   const activityOverview = useMemo(() => turnActivityOverview(visibleEvents), [visibleEvents]);
+  const activity = useActivityPane({ panels, overview: activityOverview });
+  const { hasActivity, activityVisible, toggleActivity } = activity;
   const subagentPane = useSubagentPane({
     panels,
     overview: activityOverview,
@@ -185,9 +187,8 @@ export function JobDetail({
     threadJobs,
     jobId: currentTurn.jobId,
     holdReading: scroll.holdReading,
+    activityVisible,
   });
-  const activity = useActivityWindow({ panels, subagentPane });
-  const { hasActivity, activityVisible, toggleActivity } = activity;
   const subagentView = useOpenSubagent({
     panels,
     currentTurn,
@@ -197,7 +198,7 @@ export function JobDetail({
     t,
   });
   const { openSubagent, showingSubagent } = subagentView;
-  useActivityWindowEscape(activity, panels);
+  useActivityPaneEscape(activity);
   const send = useFollowUpSend({
     job,
     threadId,
@@ -237,7 +238,6 @@ export function JobDetail({
   const showRail = showsTurnRail({
     tab,
     showingSubagent,
-    activityVisible,
     navigationEntries,
     scroll,
   });
@@ -389,16 +389,6 @@ export function JobDetail({
             </div>
           </div>
 
-          <JobActivityWindow
-            activity={activity}
-            panels={panels}
-            subagentPane={subagentPane}
-            currentTurn={currentTurn}
-            attemptNo={attemptNo}
-            openSubagent={openSubagent}
-            composerHeight={composerHeight}
-          />
-
           {/* Above the transcript, below its composer and the page header:
               the design's order is body, rail preview, composer, header. */}
           {showRail ? (
@@ -419,6 +409,14 @@ export function JobDetail({
             />
           ) : null}
         </div>
+
+        <JobActivityPane
+          activity={activity}
+          panels={panels}
+          currentTurn={currentTurn}
+          attemptNo={attemptNo}
+          openSubagent={openSubagent}
+        />
 
         <JobSubagentPane
           state={subagentPane}

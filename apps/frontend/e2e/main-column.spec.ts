@@ -156,17 +156,51 @@ async function routeContext(page: Page) {
 
 /** How far anything in the transcript's column reaches past its right edge, in px. */
 async function overflowPastColumn(page: Page) {
-  return page
-    .getByRole('region', { name: 'Task progress', exact: true })
-    .evaluate((column) => {
-      const edge = column.getBoundingClientRect().right;
-      let reach = column.scrollWidth - column.clientWidth;
-      for (const node of column.querySelectorAll('*')) {
-        const rect = node.getBoundingClientRect();
-        if (rect.width > 0) reach = Math.max(reach, rect.right - edge);
-      }
-      return reach;
-    });
+  return page.getByRole('region', { name: 'Task progress', exact: true }).evaluate((column) => {
+    const edge = column.getBoundingClientRect().right;
+    let reach = column.scrollWidth - column.clientWidth;
+    for (const node of column.querySelectorAll('*')) {
+      const rect = node.getBoundingClientRect();
+      if (rect.width > 0) reach = Math.max(reach, rect.right - edge);
+    }
+    return reach;
+  });
+}
+
+/** A settled run that recorded a plan of six steps, all done, and a reply. */
+function plannedRun() {
+  const plan = [
+    'Read the logger module',
+    'Add a JSON formatter',
+    'Wire the formatter into setup',
+    'Add tests for the formatter',
+    'Update the README',
+    'Run the test suite',
+  ];
+  const payloads: [string, Record<string, unknown>][] = [
+    ['lifecycle', { phase: 'turn_started' }],
+    [
+      'tool_use',
+      {
+        id: 'plan-1',
+        name: 'update_plan',
+        input: { plan: plan.map((step) => ({ step, status: 'completed' })) },
+      },
+    ],
+    ['tool_result', { tool_use_id: 'plan-1', content: 'Plan updated' }],
+    ['message', { text: 'Structured logging is in place. All 48 tests pass.' }],
+    ['lifecycle', { phase: 'turn_completed' }],
+  ];
+  return payloads.map(([event_type, payload], index) => ({
+    id: index + 1,
+    seq: index + 1,
+    attempt_id: 1,
+    job_id: 'source',
+    turn_no: 1,
+    event_type,
+    payload,
+    created_at: new Date(T0 + index * 2000).toISOString(),
+  }));
 }
 
 test.beforeEach(async ({ request }) => {
@@ -216,3 +250,63 @@ for (const width of [1084, 1024]) {
     });
   });
 }
+
+test.describe('the to-dos and subagents pane', () => {
+  test('beside the conversation it opens when asked, narrows the column, and starts closed on the next load', async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width: 1084, height: 685 });
+    await configure(request, { threadEvents: { source: plannedRun() } });
+    await page.goto('/source');
+    const column = page.getByRole('region', { name: 'Task progress', exact: true });
+    await expect(column).toContainText('All 48 tests pass.');
+    // Nothing opens over the reply when the task loads.
+    const pane = page.locator('#job-activity-window');
+    await expect(pane).toHaveCount(0);
+    const wide = await box(column);
+
+    await page.getByRole('button', { name: 'Show to-dos and subagents' }).click();
+    await expect(pane).toBeVisible();
+    await expect(pane).toHaveAttribute('role', 'region');
+    const narrow = await box(column);
+    const beside = await box(pane);
+    expect(narrow.width).toBeLessThan(wide.width - 250);
+    expect(narrow.x + narrow.width).toBeLessThanOrEqual(beside.x);
+    expect(await overflowPastColumn(page)).toBeLessThanOrEqual(0.5);
+
+    await page.getByRole('button', { name: 'Close to-dos and subagents' }).click();
+    await expect(pane).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Show to-dos and subagents' })).toBeFocused();
+
+    // Each load starts with it closed, whatever the reader left it as.
+    await page.getByRole('button', { name: 'Show to-dos and subagents' }).click();
+    await expect(pane).toBeVisible();
+    await page.reload();
+    await expect(column).toContainText('All 48 tests pass.');
+    await expect(pane).toHaveCount(0);
+  });
+
+  test('on a phone it is a sheet for this visit only', async ({ page, request }) => {
+    await page.setViewportSize({ width: 404, height: 685 });
+    await configure(request, { threadEvents: { source: plannedRun() } });
+    await page.goto('/source');
+    await expect(page.getByText('All 48 tests pass.')).toBeVisible();
+    const sheet = page.getByRole('dialog', { name: 'To-dos and subagents' });
+    await expect(sheet).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Show to-dos and subagents' }).click();
+    await expect(sheet).toBeVisible();
+    const found = await box(sheet);
+    expect(found.x).toBeGreaterThanOrEqual(0);
+    expect(found.x + found.width).toBeLessThanOrEqual(404.5);
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Show to-dos and subagents' }).click();
+    await expect(sheet).toBeVisible();
+    await page.reload();
+    await expect(page.getByText('All 48 tests pass.')).toBeVisible();
+    await expect(sheet).toHaveCount(0);
+  });
+});
