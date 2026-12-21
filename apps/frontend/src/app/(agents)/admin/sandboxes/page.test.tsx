@@ -162,6 +162,15 @@ describe('running sandbox inventory', () => {
     const link = await screen.findByRole('link', { name: 'pot' });
     expect(link).toHaveAttribute('href', '/admin/hosts?server=alloc-pot');
     expect(link).toHaveAttribute('title', 'pot · host-one');
+    // The search finds a sandbox by the server name the table shows.
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search sandboxes' }), {
+      target: { value: 'pot' },
+    });
+    expect(await screen.findByText('Fix login')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search sandboxes' }), {
+      target: { value: 'kettle' },
+    });
+    await waitFor(() => expect(screen.queryByText('Fix login')).not.toBeInTheDocument());
   });
 
   it('selects and changes only visible rows after filtering out a previously selected sandbox', async () => {

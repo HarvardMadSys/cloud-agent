@@ -23,6 +23,7 @@ import { orderedEvents } from './trajectoryEvents';
 import { useDeletionPoll } from './useDeletionPoll';
 import { useSandboxTrajectory } from './useSandboxTrajectory';
 import { AccountName } from '../../accountNames';
+import { HostName, useServerNames } from '../../serverNames';
 
 function eventLabel(value: string): string {
   const label = value.trim().replace(/[._-]+/g, ' ');
@@ -56,6 +57,7 @@ export default function AdminSandboxTrajectoryPage() {
 
 function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
   const page = useSandboxTrajectory(sandboxId);
+  const servers = useServerNames();
   const {
     trajectory,
     loading,
@@ -213,7 +215,10 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
               {[
                 ['Owner', <AccountName key="owner" id={sandbox.user_id} />],
                 ['Repository', sandbox.repo ?? 'None (Scratch)'],
-                ['Host', sandbox.host],
+                [
+                  'Host',
+                  <HostName key="host" host={sandbox.host} server={servers.get(sandbox.host)} />,
+                ],
                 [
                   'Runtime',
                   sandbox.runtime_version
