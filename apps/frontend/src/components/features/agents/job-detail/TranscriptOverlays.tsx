@@ -25,10 +25,33 @@ const BACK_TO_BOTTOM_INSET = 16;
  * the row above the composer. It is 56rem, and where Chat has more room it
  * grows up to 74rem while that leaves 8rem on each side. A percentage here is
  * of Chat's width, not the window's, so the sidebar and the panes beside Chat
- * hold it back too. At 74rem the text inside the column's 1rem padding is as
- * wide as Context's cards (72rem).
+ * hold it back too. At 74rem the room inside the column's 1rem padding has
+ * the edges of Context's cards (72rem), which code blocks fill and prose stops
+ * short of (CHAT_PROSE_MEASURE).
  */
 export const CHAT_COLUMN_MAX_WIDTH = 'max-w-[clamp(56rem,100%_-_16rem,74rem)]';
+
+// From this width of Chat (72rem: a 56rem column and 8rem on each side), the
+// column has at least 8rem free on its right (CHAT_COLUMN_MAX_WIDTH). The
+// rail, 2rem wide and 0.75rem from Chat's edge, then sits beside the column.
+const RAIL_BESIDE_COLUMN_FROM = 72 * 16;
+
+/**
+ * The Chat column's side padding. Where the column reaches the rail, it keeps
+ * 2.5rem on the right so the text does not run under the marks; once the rail
+ * is in the margin beside it, both sides take the usual 1rem.
+ */
+export function chatColumnPadding(showRail: boolean, chatWidth: number): string {
+  return showRail && chatWidth < RAIL_BESIDE_COLUMN_FROM ? 'pl-4 pr-10' : 'px-4';
+}
+
+/**
+ * How far a reply's prose runs in Chat, as `--prose-measure`, which Markdown's
+ * paragraphs, lists, headings and quotes stop at: 54rem, the text width of a
+ * 56rem column. Lines of prose get no longer in a wider column, which gives
+ * its extra room to code, tables and tool calls.
+ */
+export const CHAT_PROSE_MEASURE = '[--prose-measure:54rem]';
 
 /**
  * Whether the turn rail shows: in Chat's own transcript, with no Tasks and
@@ -120,7 +143,7 @@ export function BackToBottomOverlay({
       }}
     >
       <div
-        className={`mx-auto flex w-full ${CHAT_COLUMN_MAX_WIDTH} flex-col items-center gap-2 ${showRail ? 'pl-4 pr-10' : 'px-4'}`}
+        className={`mx-auto flex w-full ${CHAT_COLUMN_MAX_WIDTH} flex-col items-center gap-2 ${chatColumnPadding(showRail, scroll.viewport.width)}`}
       >
         {/* One live region for both answers: where a jump landed, and
           when it could not land at all. It is always in the DOM, since

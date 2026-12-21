@@ -23,6 +23,8 @@ import { JobMainPane } from './job-detail/JobMainPane';
 import {
   BackToBottomOverlay,
   CHAT_COLUMN_MAX_WIDTH,
+  CHAT_PROSE_MEASURE,
+  chatColumnPadding,
   showsTurnRail,
   TurnRailOverlay,
 } from './job-detail/TranscriptOverlays';
@@ -280,16 +282,18 @@ export function JobDetail({
             tabIndex={0}
             className="flex min-w-0 flex-1 flex-col overflow-y-auto overscroll-y-none [overflow-anchor:none] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson/40"
           >
-            {/* The rail is an overlay, so the text gives back the width it
-                occupies rather than running underneath the marks. The
+            {/* The rail is an overlay, so where the column reaches it the
+                text gives back the width it occupies rather than running
+                underneath the marks (chatColumnPadding). The
                 trajectory is a wide table of steps, so it keeps the width the
                 inspector is not holding instead of a reading column. Chat's
-                column grows on a wide screen (CHAT_COLUMN_MAX_WIDTH). */}
+                column grows on a wide screen (CHAT_COLUMN_MAX_WIDTH), and its
+                prose keeps the measure it had (CHAT_PROSE_MEASURE). */}
             <div
               className={`flex w-full flex-1 flex-col pb-4 pt-4 ${
                 tab !== 'chat'
                   ? 'px-4'
-                  : `mx-auto ${CHAT_COLUMN_MAX_WIDTH} ${showRail ? 'pl-4 pr-10' : 'px-4'}`
+                  : `mx-auto ${CHAT_COLUMN_MAX_WIDTH} ${CHAT_PROSE_MEASURE} ${chatColumnPadding(showRail, scroll.viewport.width)}`
               }`}
             >
               <JobMainPane
