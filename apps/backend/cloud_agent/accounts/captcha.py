@@ -25,6 +25,15 @@ def site_key() -> str:
     return text_setting("accounts.turnstile_site_key").strip()
 
 
+def _secret_key() -> str:
+    return text_setting("accounts.turnstile_secret_key").strip()
+
+
+def captcha_checked() -> bool:
+    """Whether sign-up and phone codes are checked: a secret key is saved."""
+    return bool(_secret_key())
+
+
 async def verify_captcha(
     token: str | None,
     remote_ip: str | None,
@@ -32,7 +41,7 @@ async def verify_captcha(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> bool:
     """Whether a Turnstile token is valid, or captcha is not configured."""
-    secret = text_setting("accounts.turnstile_secret_key").strip()
+    secret = _secret_key()
     if not secret:
         return True
     if not token:
@@ -59,4 +68,4 @@ async def verify_captcha(
     return bool(isinstance(payload, dict) and payload.get("success"))
 
 
-__all__ = ["VERIFY_URL", "site_key", "verify_captcha"]
+__all__ = ["VERIFY_URL", "captcha_checked", "site_key", "verify_captcha"]

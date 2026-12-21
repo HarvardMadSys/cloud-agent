@@ -1,8 +1,9 @@
-"""The admin Overview's two counts against real Postgres.
+"""The admin Overview's counts against real Postgres.
 
 Each count must agree with the list the Overview links to: applications with
-the Users page's Waiting count, and failed turns with the admin runs list for
-``state=failed`` over the same window.
+the Users page's Waiting count, failed turns with the admin runs list for
+``state=failed`` over the same window, and the shared token's entries with the
+Audit log's rows for that actor.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from tests.support.local_accounts import (
 
 from cloud_agent.accounts import config
 from cloud_agent.schemas.admin_observability import RunFilters
+from cloud_agent.storage.repositories.admin.overview import SHARED_TOKEN_ACTOR
 
 if TYPE_CHECKING:
     import asyncpg
@@ -98,3 +100,40 @@ async def test_failed_turns_are_those_the_runs_list_shows_for_the_window(
         filters=RunFilters(state="failed"), since=since, until=until, cursor=None, limit=50
     )
     assert {run.id for run in listed.runs} == {job["id"] for job in inside}
+
+
+async def test_shared_token_entries_are_counted_from_the_window_start(
+    pool: asyncpg.Pool, storage: Storage
+) -> None:
+    since = NOW - timedelta(days=7)
+    assert await storage.admin_overview.shared_token_actions(since=since) == (0, None)
+
+    rows = [
+        # The shared token, inside the window, the first at its very start.
+        ("admin-token", since),
+        ("admin-token", NOW - timedelta(hours=3)),
+        # The shared token before the window, and other actors inside it.
+        ("admin-token", since - timedelta(seconds=1)),
+        ("deployment-bootstrap", NOW - timedelta(hours=1)),
+        ("admin:u-1", NOW - timedelta(hours=1)),
+        ("operator:alice", NOW - timedelta(hours=1)),
+    ]
+    async with pool.acquire() as conn:
+        for actor, created in rows:
+            await conn.execute(
+                "INSERT INTO agent_admin_audit_log "
+                "(action, actor_id, admin_ip, success, target_type, target_id, outcome, "
+                "created_at) "
+                "VALUES ('agent.settings.update', $1, '203.0.113.9', TRUE, 'setting', "
+                "'application', 'applied', $2)",
+                actor,
+                created,
+            )
+
+    assert await storage.admin_overview.shared_token_actions(since=since) == (
+        2,
+        NOW - timedelta(hours=3),
+    )
+    # The rows the Audit log lists for that actor.
+    listed = await storage.audit_log.list_admin_actions(limit=10)
+    assert sum(1 for row in listed if row["actor_id"] == SHARED_TOKEN_ACTOR) == 3
