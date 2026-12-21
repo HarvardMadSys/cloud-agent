@@ -455,28 +455,6 @@
           }
         ]
       }
-    },
-    {
-      "files": ["src/lib/i18n/dictionaries/en.ts"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 1123
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/lib/i18n/dictionaries/zh-CN.ts"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 1037
-          }
-        ]
-      }
     }
   ]
 }
