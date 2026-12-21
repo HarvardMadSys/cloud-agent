@@ -13,7 +13,8 @@ import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
 import { AdvancedSettings, usePendingEditors } from '../SettingsSection';
 import { accessDenied } from '../shared';
-import { ApplicationSettingGroup, SettingsIcon } from './ApplicationSettingGroup';
+import { ApplicationSettingGroup } from './ApplicationSettingGroup';
+import { SettingsIcon } from './SettingsIcon';
 import {
   applicationCategory,
   categoryTabKey,

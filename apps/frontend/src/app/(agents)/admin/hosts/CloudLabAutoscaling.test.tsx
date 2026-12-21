@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as api from '@/lib/api/compute';
@@ -13,6 +14,7 @@ import type {
 } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
 import { renewalPolicy } from '@/test/compute';
+import { applyChanges, startEditing } from '@/test/reviewedSettings';
 
 import CloudLabAutoscaling from './CloudLabAutoscaling';
 import { chooseOption } from '@/components/ui/__tests__/select';
@@ -246,6 +248,25 @@ function autoscaling(over: Partial<CloudLabAutoscalingSnapshot> = {}): CloudLabA
   };
 }
 
+const CARD = 'Auto-scaling';
+
+/** Renders the form and opens it with Edit once the policy is read: it is read-only until then. */
+async function renderEditing(form: ReactElement) {
+  const view = render(form);
+  await screen.findByRole('button', { name: `Edit ${CARD}` });
+  startEditing(CARD);
+  return view;
+}
+
+const reviewButton = () => screen.getByRole('button', { name: `Review ${CARD} changes` });
+
+/** Review changes, then Apply changes if the draft passes its checks and the review opens. */
+function save() {
+  fireEvent.click(reviewButton());
+  const review = screen.queryByRole('dialog', { name: 'Review changes' });
+  if (review) applyChanges(review);
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason: unknown) => void;
@@ -289,13 +310,15 @@ describe('CloudLab auto-scaling panel', () => {
   });
 
   it('saves the preferred list in order independently of current free inventory', async () => {
-    render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
+    await renderEditing(
+      <CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />,
+    );
 
     const preferences = await screen.findByLabelText('Preferred node types (top to bottom)');
     fireEvent.change(preferences, {
       target: { value: 'c6525-25g, r650\nr6615\nc6525-25g' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Save auto-scaling' }));
+    save();
 
     await waitFor(() => expect(api.updateCloudLabAutoscaling).toHaveBeenCalledTimes(1));
     expect(
@@ -316,7 +339,9 @@ describe('CloudLab auto-scaling panel', () => {
     };
     vi.mocked(api.getCloudLabAutoscaling).mockResolvedValue(current);
 
-    render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
+    await renderEditing(
+      <CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />,
+    );
 
     expect(await screen.findByText('c6620 · 54 free of 132')).toBeInTheDocument();
     expect(screen.getByText('c6525-25g · 0 free of 144')).toBeInTheDocument();
@@ -339,20 +364,23 @@ describe('CloudLab auto-scaling panel', () => {
     );
 
     // The pinned binding is what is saved.
-    fireEvent.click(screen.getByRole('button', { name: 'Save auto-scaling' }));
+    save();
     await waitFor(() => expect(api.updateCloudLabAutoscaling).toHaveBeenCalledTimes(1));
     expect(
       vi.mocked(api.updateCloudLabAutoscaling).mock.calls[0][0].policy.configuration.bindings,
     ).toEqual({ hardware: 'c6620', phystype: 'legacy', dataMount: '/mydata' });
     expect(await screen.findByRole('status')).toHaveTextContent('settings saved');
 
+    // Saved, the form is read-only again until Edit.
+    expect(screen.getByRole('button', { name: 'Use ordered preferences' })).toBeDisabled();
+    startEditing(CARD);
     fireEvent.click(screen.getByRole('button', { name: 'Use ordered preferences' }));
     expect(JSON.parse(bindings.value)).toEqual({ phystype: 'legacy', dataMount: '/mydata' });
     expect(screen.getByRole('button', { name: 'Use c6620' })).toHaveAttribute(
       'aria-pressed',
       'false',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Save auto-scaling' }));
+    save();
 
     await waitFor(() => expect(api.updateCloudLabAutoscaling).toHaveBeenCalledTimes(2));
     expect(
@@ -380,7 +408,7 @@ describe('CloudLab auto-scaling panel', () => {
       })),
     };
 
-    render(
+    await renderEditing(
       <CloudLabAutoscaling catalog={customized} connections={connections} activeHost={null} />,
     );
 
@@ -388,12 +416,12 @@ describe('CloudLab auto-scaling panel', () => {
       'r650\nc6620',
     );
     expect(screen.getByLabelText('Node type profile parameter')).toHaveValue('hardware');
-    expect(screen.getByRole('button', { name: 'Save auto-scaling' })).toBeDisabled();
+    expect(reviewButton()).toBeDisabled();
 
     fireEvent.change(screen.getByLabelText('CloudLab project'), {
       target: { value: 'UPDATED-PROJECT' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Save auto-scaling' }));
+    save();
 
     await waitFor(() => expect(api.updateCloudLabAutoscaling).toHaveBeenCalledTimes(1));
     expect(
@@ -421,7 +449,7 @@ describe('CloudLab auto-scaling panel', () => {
         activeHost={null}
       />
     );
-    const view = render(form(['r650']));
+    const view = await renderEditing(form(['r650']));
     const preferences = () => screen.getByLabelText('Preferred node types (top to bottom)');
     await waitFor(() => expect(preferences()).toHaveValue('r650'));
 
@@ -429,7 +457,7 @@ describe('CloudLab auto-scaling panel', () => {
     view.rerender(form(['c6620', 'r650']));
 
     await waitFor(() => expect(preferences()).toHaveValue('c6620\nr650'));
-    expect(screen.getByRole('button', { name: 'Save auto-scaling' })).toBeDisabled();
+    expect(reviewButton()).toBeDisabled();
   });
 
   it('preserves an explicitly empty preferred list instead of replacing it with catalog defaults', async () => {
@@ -437,13 +465,15 @@ describe('CloudLab auto-scaling panel', () => {
     current.policy.configuration.node_types = [];
     vi.mocked(api.getCloudLabAutoscaling).mockResolvedValue(current);
 
-    render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
+    await renderEditing(
+      <CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />,
+    );
 
     expect(await screen.findByLabelText('Preferred node types (top to bottom)')).toHaveValue('');
     fireEvent.change(screen.getByLabelText('CloudLab project'), {
       target: { value: 'UPDATED-PROJECT' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Save auto-scaling' }));
+    save();
 
     await waitFor(() => expect(api.updateCloudLabAutoscaling).toHaveBeenCalledTimes(1));
     expect(
@@ -460,14 +490,16 @@ describe('CloudLab auto-scaling panel', () => {
       ),
     );
 
-    render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
+    await renderEditing(
+      <CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />,
+    );
 
     expect(
       await screen.findByText(/Preferred-node availability is temporarily unavailable/),
     ).toBeInTheDocument();
     const project = screen.getByLabelText('CloudLab project');
     fireEvent.change(project, { target: { value: 'EDITED-WITHOUT-AVAILABILITY' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save auto-scaling' }));
+    save();
 
     await waitFor(() => expect(api.updateCloudLabAutoscaling).toHaveBeenCalledTimes(1));
     expect(api.getCloudLabAutoscaling).toHaveBeenCalledTimes(1);
@@ -503,16 +535,17 @@ describe('CloudLab auto-scaling panel', () => {
     };
     vi.mocked(api.getCloudLabAutoscaling).mockResolvedValue(empty);
 
-    render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
+    await renderEditing(
+      <CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />,
+    );
 
     const sustain = await screen.findByLabelText('Scale-up sustain (seconds)');
     const storagePath = screen.getByLabelText('Sandbox storage path (optional)');
     expect(storagePath).not.toBeRequired();
     fireEvent.change(storagePath, { target: { value: '   ' } });
     fireEvent.change(sustain, { target: { value: '180' } });
-    const save = screen.getByRole('button', { name: 'Save auto-scaling' });
-    expect(save).toBeEnabled();
-    fireEvent.click(save);
+    expect(reviewButton()).toBeEnabled();
+    save();
 
     await waitFor(() => expect(api.updateCloudLabAutoscaling).toHaveBeenCalledTimes(1));
     const request = vi.mocked(api.updateCloudLabAutoscaling).mock.calls[0][0];
@@ -531,13 +564,14 @@ describe('CloudLab auto-scaling panel', () => {
   });
 
   it('serializes a cleared optional storage path as null', async () => {
-    render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
+    await renderEditing(
+      <CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />,
+    );
 
     const storagePath = await screen.findByLabelText('Sandbox storage path (optional)');
     fireEvent.change(storagePath, { target: { value: '   ' } });
-    const save = screen.getByRole('button', { name: 'Save auto-scaling' });
-    expect(save).toBeEnabled();
-    fireEvent.click(save);
+    expect(reviewButton()).toBeEnabled();
+    save();
 
     await waitFor(() => expect(api.updateCloudLabAutoscaling).toHaveBeenCalledTimes(1));
     expect(
@@ -555,7 +589,9 @@ describe('CloudLab auto-scaling panel', () => {
     };
     vi.mocked(api.getCloudLabAutoscaling).mockResolvedValue(withoutRenewal);
 
-    render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
+    await renderEditing(
+      <CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />,
+    );
 
     const enabled = await screen.findByRole('checkbox', {
       name: /Request renewal automatically/,
@@ -563,7 +599,7 @@ describe('CloudLab auto-scaling panel', () => {
     expect(enabled).not.toBeChecked();
     expect(screen.queryByLabelText(/Move to a new node/)).not.toBeInTheDocument();
     fireEvent.click(enabled);
-    expect(screen.getByRole('button', { name: 'Save auto-scaling' })).toBeDisabled();
+    expect(reviewButton()).toBeDisabled();
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Enter a reason before enabling automatic lease renewal.',
     );
@@ -589,7 +625,7 @@ describe('CloudLab auto-scaling panel', () => {
     // The policy's default: two hours.
     expect(moveOut).toHaveValue(120);
     fireEvent.change(moveOut, { target: { value: '90' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save auto-scaling' }));
+    save();
 
     await waitFor(() => expect(api.updateCloudLabAutoscaling).toHaveBeenCalledTimes(1));
     expect(
@@ -607,7 +643,9 @@ describe('CloudLab auto-scaling panel', () => {
   });
 
   it('blocks unordered lease-renewal timing', async () => {
-    render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
+    await renderEditing(
+      <CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />,
+    );
 
     const horizon = await screen.findByLabelText('Extend ahead of now (minutes)');
     fireEvent.change(horizon, { target: { value: '60' } });
@@ -615,7 +653,7 @@ describe('CloudLab auto-scaling panel', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'horizon > renewal lead > stop new sandboxes ≥ stop new turns',
     );
-    expect(screen.getByRole('button', { name: 'Save auto-scaling' })).toBeDisabled();
+    expect(reviewButton()).toBeDisabled();
     expect(api.updateCloudLabAutoscaling).not.toHaveBeenCalled();
   });
 
@@ -624,7 +662,9 @@ describe('CloudLab auto-scaling panel', () => {
     withoutCapacity.policy.deployment_profiles = ['profile-a'];
     vi.mocked(api.getCloudLabAutoscaling).mockResolvedValue(withoutCapacity);
 
-    render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost="host-a" />);
+    await renderEditing(
+      <CloudLabAutoscaling catalog={catalog} connections={connections} activeHost="host-a" />,
+    );
 
     const enabled = await screen.findByRole('checkbox', {
       name: /Enable CloudLab auto-scaling/,
@@ -646,7 +686,7 @@ describe('CloudLab auto-scaling panel', () => {
         : connection,
     );
 
-    render(
+    await renderEditing(
       <CloudLabAutoscaling catalog={catalog} connections={degradedConnections} activeHost={null} />,
     );
 
@@ -658,9 +698,8 @@ describe('CloudLab auto-scaling panel', () => {
       'r6615\nc6620\nr650\nr6525\nc6525-100g\nc6525-25g',
     );
     fireEvent.click(enabled);
-    const save = screen.getByRole('button', { name: 'Save auto-scaling' });
-    expect(save).toBeEnabled();
-    fireEvent.click(save);
+    expect(reviewButton()).toBeEnabled();
+    save();
 
     await waitFor(() => expect(api.updateCloudLabAutoscaling).toHaveBeenCalledTimes(1));
     const { revision, ...policy } = active.policy;
@@ -685,7 +724,7 @@ describe('CloudLab auto-scaling panel', () => {
         : connection,
     );
 
-    render(
+    await renderEditing(
       <CloudLabAutoscaling catalog={catalog} connections={degradedConnections} activeHost={null} />,
     );
 
@@ -694,21 +733,30 @@ describe('CloudLab auto-scaling panel', () => {
     });
     fireEvent.click(screen.getByRole('checkbox', { name: /Enable CloudLab auto-scaling/ }));
 
-    const save = screen.getByRole('button', { name: 'Save auto-scaling' });
-    expect(save).toBeDisabled();
+    const review = reviewButton();
+    expect(review).toBeDisabled();
     expect(screen.getByText('Select a verified CloudLab account connection.')).toBeInTheDocument();
-    fireEvent.click(save);
+    fireEvent.click(review);
     expect(api.updateCloudLabAutoscaling).not.toHaveBeenCalled();
   });
 
   it('saves a revisioned reference-only policy and forces host-key registration', async () => {
-    render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
+    await renderEditing(
+      <CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />,
+    );
 
     fireEvent.change(await screen.findByLabelText('Project group (optional)'), {
       target: { value: 'systems' },
     });
     fireEvent.click(screen.getByRole('checkbox', { name: /Enable CloudLab auto-scaling/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save auto-scaling' }));
+    expect(screen.getByText('2 unsaved changes')).toBeInTheDocument();
+    fireEvent.click(reviewButton());
+    const review = screen.getByRole('dialog', { name: 'Review changes' });
+    expect(review).toHaveTextContent('2 changes');
+    expect(review).toHaveTextContent(/Auto-scalingCurrent valueOffNew valueOn/);
+    expect(review).toHaveTextContent(/Project groupCurrent valueresearchNew valuesystems/);
+    expect(api.updateCloudLabAutoscaling).not.toHaveBeenCalled();
+    applyChanges(review);
 
     await waitFor(() => expect(api.updateCloudLabAutoscaling).toHaveBeenCalledTimes(1));
     const request = vi.mocked(api.updateCloudLabAutoscaling).mock.calls[0][0];
@@ -741,12 +789,18 @@ describe('CloudLab auto-scaling panel', () => {
       .mockResolvedValueOnce(autoscaling())
       .mockResolvedValueOnce(latest);
 
-    render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
+    await renderEditing(
+      <CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />,
+    );
     const project = await screen.findByLabelText('CloudLab project');
     fireEvent.change(project, { target: { value: 'MY-DRAFT' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save auto-scaling' }));
+    save();
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('another tab');
+    // The review says why; back to editing, the draft is kept.
+    const review = screen.getByRole('dialog', { name: 'Review changes' });
+    expect(await within(review).findByRole('alert')).toHaveTextContent('another tab');
+    fireEvent.click(within(review).getByRole('button', { name: 'Back to editing' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('another tab');
     expect(project).toHaveValue('MY-DRAFT');
     expect(screen.getByText(/Your draft is preserved/)).toBeInTheDocument();
 
@@ -779,15 +833,14 @@ describe('CloudLab auto-scaling panel', () => {
     vi.mocked(api.getCloudLabAutoscaling).mockResolvedValue(empty);
 
     const keyless = { ...catalog, ssh_connection_id: null };
-    const { rerender } = render(
+    const { rerender } = await renderEditing(
       <CloudLabAutoscaling catalog={keyless} connections={connections} activeHost={null} />,
     );
 
     fireEvent.change(await screen.findByLabelText('Profile parameters (JSON object)'), {
       target: { value: '{"phystype":"m510"}' },
     });
-    const save = screen.getByRole('button', { name: 'Save auto-scaling' });
-    expect(save).toBeDisabled();
+    expect(reviewButton()).toBeDisabled();
     expect(screen.getByText('Select a verified CloudLab account connection.')).toBeInTheDocument();
     const noKey = 'Choose the SSH key every server signs in with, under SSH key above.';
     expect(screen.getByText(noKey)).toBeInTheDocument();
@@ -810,8 +863,8 @@ describe('CloudLab auto-scaling panel', () => {
     fireEvent.change(screen.getByLabelText('CloudLab SSH user'), {
       target: { value: 'operator' },
     });
-    expect(save).toBeEnabled();
-    fireEvent.click(save);
+    expect(reviewButton()).toBeEnabled();
+    save();
 
     await waitFor(() => expect(api.updateCloudLabAutoscaling).toHaveBeenCalledTimes(1));
     expect(vi.mocked(api.updateCloudLabAutoscaling).mock.calls[0][0]).toMatchObject({
@@ -833,12 +886,14 @@ describe('CloudLab auto-scaling panel', () => {
     const write = deferred<CloudLabAutoscalingSnapshot>();
     vi.mocked(api.updateCloudLabAutoscaling).mockReturnValue(write.promise);
 
-    render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
+    await renderEditing(
+      <CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />,
+    );
 
     const project = await screen.findByLabelText('CloudLab project');
     const bindings = screen.getByLabelText('Profile parameters (JSON object)');
     fireEvent.change(project, { target: { value: 'EDITED-BEFORE-SAVE' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save auto-scaling' }));
+    save();
 
     await waitFor(() => expect(api.updateCloudLabAutoscaling).toHaveBeenCalledTimes(1));
     expect(project).toBeDisabled();
@@ -857,9 +912,13 @@ describe('CloudLab auto-scaling panel', () => {
       await write.promise;
     });
 
-    expect(project).toBeEnabled();
+    // Saved, the form shows the saved policy, read-only until Edit.
+    expect(project).toBeDisabled();
     expect(project).toHaveValue('EDITED-BEFORE-SAVE');
     expect(screen.getByText('Revision 4')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Edit ${CARD}` })).toHaveFocus();
+    startEditing(CARD);
+    expect(project).toBeEnabled();
   });
 
   it('ignores a poll started before a successful save', async () => {
@@ -870,14 +929,16 @@ describe('CloudLab auto-scaling panel', () => {
       .mockResolvedValueOnce(initial)
       .mockReturnValueOnce(stalePoll.promise);
 
-    render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
+    await renderEditing(
+      <CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />,
+    );
 
     const project = await screen.findByLabelText('CloudLab project');
     fireEvent.change(project, { target: { value: 'SAVED-PROJECT' } });
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
     expect(api.getCloudLabAutoscaling).toHaveBeenCalledTimes(2);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save auto-scaling' }));
+    save();
     expect(await screen.findByRole('status')).toHaveTextContent('settings saved');
     expect(project).toHaveValue('SAVED-PROJECT');
     expect(screen.getByText('Revision 4')).toBeInTheDocument();
@@ -900,7 +961,9 @@ describe('CloudLab auto-scaling panel', () => {
       .mockResolvedValueOnce(initial)
       .mockReturnValueOnce(stalePoll.promise);
 
-    render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
+    await renderEditing(
+      <CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />,
+    );
 
     const project = await screen.findByLabelText('CloudLab project');
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
@@ -939,7 +1002,7 @@ describe('Chameleon auto-scaling', () => {
     const emptied = autoscaling({ profile_reservations: [] });
     emptied.members = emptied.members.map((member) => ({ ...member, state: 'released' }));
     vi.mocked(api.getCloudLabAutoscaling).mockResolvedValue(emptied);
-    render(
+    await renderEditing(
       <CloudLabAutoscaling
         catalog={chameleonCatalog}
         connections={chameleonConnections}
@@ -960,7 +1023,17 @@ describe('Chameleon auto-scaling', () => {
       target: { value: '12' },
     });
     fireEvent.change(screen.getByLabelText('Image'), { target: { value: 'CC-Ubuntu22.04' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save auto-scaling' }));
+    fireEvent.click(reviewButton());
+    const review = screen.getByRole('dialog', { name: 'Review changes' });
+    expect(review).toHaveTextContent(/ProviderCurrent valueCloudLabNew valueChameleon/);
+    expect(review).toHaveTextContent("The old provider's settings do not carry over.");
+    expect(review).toHaveTextContent(
+      /Verified accountCurrent valueFAST CloudLabNew valueTACC lease account/,
+    );
+    expect(review).toHaveTextContent(/ImageCurrent value\(empty\)New valueCC-Ubuntu22.04/);
+    // CloudLab's own settings are not compared against a Chameleon pool.
+    expect(review).not.toHaveTextContent('CloudLab project');
+    applyChanges(review);
 
     await waitFor(() => expect(api.updateCloudLabAutoscaling).toHaveBeenCalledTimes(1));
     const { policy } = vi.mocked(api.updateCloudLabAutoscaling).mock.calls[0][0];
@@ -975,7 +1048,7 @@ describe('Chameleon auto-scaling', () => {
   });
 
   it('keeps the provider while the pool still has members', async () => {
-    render(
+    await renderEditing(
       <CloudLabAutoscaling
         catalog={chameleonCatalog}
         connections={chameleonConnections}
@@ -1004,7 +1077,7 @@ describe('Chameleon auto-scaling', () => {
       },
     };
     vi.mocked(api.getCloudLabAutoscaling).mockResolvedValue(saved);
-    render(
+    await renderEditing(
       <CloudLabAutoscaling
         catalog={chameleonCatalog}
         connections={chameleonConnections}

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRunnerHost } from '@/lib/api/admin';
@@ -48,8 +48,8 @@ function groupNames(menu: HTMLElement): (string | null | undefined)[] {
 afterEach(cleanup);
 
 describe('a vendor release no image carries', () => {
-  it('is offered for install before any server holds it', () => {
-    const onUpdate = vi.fn();
+  it('is offered for install before any server holds it, after a review', async () => {
+    const onUpdate = vi.fn().mockResolvedValue({ saved: true });
     render(
       <AgentVersions
         menu={[['codex', ['0.145.0']]]}
@@ -68,7 +68,12 @@ describe('a vendor release no image carries', () => {
     expect(menu).toHaveTextContent('Not installed');
     expect(groupNames(menu)).toEqual(['Download from Meta']);
     fireEvent.click(screen.getByRole('button', { name: `Install ${MUSE}` }));
+    const dialog = screen.getByRole('dialog', { name: 'Review changes' });
+    expect(dialog).toHaveTextContent(/Muse CodeCurrent valueNot installedNew value1.4.25-R9361.1/);
+    expect(onUpdate).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply changes' }));
     expect(onUpdate).toHaveBeenCalledWith('muse', MUSE);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     // No server holds it, so the servers' inventory has no row for it.
     expect(screen.queryByRole('cell', { name: 'Muse Code' })).not.toBeInTheDocument();
   });

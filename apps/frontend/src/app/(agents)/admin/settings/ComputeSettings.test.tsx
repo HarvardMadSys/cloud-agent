@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/compute';
 import type { ComputeCatalog, ComputeConnection } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
+import { reviewAndApply, startEditing } from '@/test/reviewedSettings';
 
 import ComputeSettings from './ComputeSettings';
 
@@ -149,12 +150,12 @@ describe('Settings → Compute', () => {
     renderTab();
     await screen.findByRole('heading', { name: 'Chameleon defaults' });
     const section = within(document.getElementById('compute-setting-chameleon')!);
-    fireEvent.change(await section.findByDisplayValue('CC-Ubuntu24.04'), {
-      target: { value: 'CC-Ubuntu22.04' },
-    });
+    const image = await section.findByDisplayValue('CC-Ubuntu24.04');
+    startEditing('Chameleon defaults');
+    fireEvent.change(image, { target: { value: 'CC-Ubuntu22.04' } });
     expect(api.getComputeProviders).toHaveBeenCalledOnce();
 
-    fireEvent.click(section.getByRole('button', { name: 'Save defaults' }));
+    reviewAndApply('Chameleon defaults');
 
     // Auto-scaling's form takes a new pool's node types from the catalog.
     await waitFor(() => expect(api.getComputeProviders).toHaveBeenCalledTimes(2));

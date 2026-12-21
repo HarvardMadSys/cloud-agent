@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   getChameleonDefaults,
@@ -12,6 +12,9 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { parseStringList } from '../hosts/compute-ui';
 import { SettingsSection } from '../SettingsSection';
 import { accessDenied, RetryAlert } from '../shared';
+import type { ReviewOutcome } from './ReviewChangesDialog';
+import { CardHeading, OpenReview, ReviewFooter, useReview } from './ReviewedEditing';
+import { changedRows, type ReviewField } from './reviewRows';
 
 /** Where the section is, for links that open Settings → Compute at it. */
 const CHAMELEON_DEFAULTS_SECTION = 'compute-setting-chameleon';
@@ -29,6 +32,14 @@ const RESOURCES: { key: ResourceKey; label: string; hint: string }[] = [
     label: 'Floating IP network',
     hint: 'Where each lease reserves its public address.',
   },
+];
+
+/** The defaults in the order the card shows them, as the review names them. */
+const FIELDS: ReviewField<ChameleonDefaults>[] = [
+  { key: 'duration', label: 'Initial duration (hours)' },
+  { key: 'node_types', label: 'Preferred node types (top to bottom)' },
+  ...RESOURCES.map(({ key, label }) => ({ key, label })),
+  { key: 'ssh_username', label: 'Chameleon SSH user' },
 ];
 
 const inputClass = 'ui-input min-h-11 w-full';
@@ -57,6 +68,9 @@ export default function ChameleonSettings({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const review = useReview<ChameleonDefaults>();
 
   const fail = useCallback(
     (cause: unknown) => {
@@ -98,8 +112,16 @@ export default function ChameleonSettings({
     return () => controller.abort();
   }, [load]);
 
-  async function submit() {
-    if (!draft || busy) return;
+  function cancel() {
+    if (saved) show(saved);
+    setError(null);
+    setEditing(false);
+    requestAnimationFrame(() => editButton.current?.focus());
+  }
+
+  /** Checks the draft, then opens its review. */
+  function prepare() {
+    if (!draft || !saved || busy) return;
     if (
       !Number.isInteger(draft.duration) ||
       draft.duration < 1 ||
@@ -112,27 +134,55 @@ export default function ChameleonSettings({
       );
       return;
     }
+    setError(null);
+    review.open(changedRows(FIELDS, saved, draft), draft);
+  }
+
+  async function save(defaults: ChameleonDefaults): Promise<ReviewOutcome> {
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      show((await saveChameleonDefaults(draft)).defaults);
+      show((await saveChameleonDefaults(defaults)).defaults);
       setNotice(
         'Chameleon defaults saved. New servers and new auto-scaling policies start from them; a saved policy keeps its own values.',
       );
       onSaved?.();
+      return { saved: true };
     } catch (cause) {
       fail(cause);
+      return accessDenied(cause)
+        ? { saved: false }
+        : { saved: false, refusal: getErrorMessage(cause) };
     } finally {
       setBusy(false);
     }
   }
 
-  const changed = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
+  const changes = draft && saved ? changedRows(FIELDS, saved, draft) : [];
 
   return (
     <div id={CHAMELEON_DEFAULTS_SECTION} className="mt-10 scroll-mt-6">
-      <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-50">Chameleon defaults</h2>
+      <CardHeading
+        editing={editing}
+        canEdit={draft !== null}
+        busy={busy}
+        editLabel="Edit Chameleon defaults"
+        editButton={editButton}
+        onEdit={() => {
+          setEditing(true);
+          requestAnimationFrame(() =>
+            document
+              .getElementById(CHAMELEON_DEFAULTS_SECTION)
+              ?.querySelector<HTMLElement>('form input')
+              ?.focus(),
+          );
+        }}
+      >
+        <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-50">
+          Chameleon defaults
+        </h2>
+      </CardHeading>
       <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
         Set up Chameleon once for every new Chameleon server: its node types, image, networks and
         SSH access. Add server uses these and does not ask for them again; only the initial duration
@@ -155,10 +205,14 @@ export default function ChameleonSettings({
           className="mt-8 space-y-8"
           onSubmit={(event) => {
             event.preventDefault();
-            void submit();
+            prepare();
           }}
         >
-          <fieldset disabled={busy} className="space-y-8">
+          {/* Read-only until Edit: the fields show the saved defaults. */}
+          <fieldset
+            disabled={busy || !editing}
+            className={`space-y-8 ${editing ? '' : 'ui-settings-view'}`}
+          >
             <DefaultsFields
               draft={draft}
               nodeTypes={nodeTypes}
@@ -171,18 +225,29 @@ export default function ChameleonSettings({
                 );
               }}
             />
-            <div className="flex items-center justify-end">
-              <button
-                type="submit"
-                disabled={!changed || busy}
-                className="ui-button ui-button-primary min-h-11 px-5"
-              >
-                {busy ? 'Saving…' : 'Save defaults'}
-              </button>
-            </div>
           </fieldset>
+          {editing && (
+            <ReviewFooter
+              subject="Chameleon defaults"
+              changed={changes.length}
+              busy={busy}
+              onCancel={cancel}
+              onReview={(button) => {
+                review.returnFocus.current = button;
+              }}
+              className="border-t border-border pt-4"
+            />
+          )}
         </form>
       )}
+      <OpenReview
+        review={review}
+        busy={busy}
+        description="New Chameleon servers, and auto-scaling policies saved from now on, start from these defaults. Check the values before applying."
+        save={save}
+        onSaved={() => setEditing(false)}
+        focusAfter={editButton}
+      />
     </div>
   );
 }

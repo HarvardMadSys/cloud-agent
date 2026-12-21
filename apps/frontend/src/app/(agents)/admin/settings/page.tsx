@@ -29,6 +29,8 @@ import {
 } from './ApplicationSettings';
 import GitHubAppSetupCard, { GITHUB_APP_CATEGORY } from './GitHubAppSetupCard';
 import { ProvidedModelsPanel } from './ProvidedModels';
+import type { ReviewOutcome } from './ReviewChangesDialog';
+import SandboxDefaults from './SandboxDefaults';
 import ComputeSettings from './ComputeSettings';
 import SandboxArchiveSettingsCard from './SandboxArchiveSettings';
 import { SettingsSearch } from './SettingsSearchPanel';
@@ -44,7 +46,7 @@ import {
 } from './settingsSearchIndex';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
-import { GlobalSettingsCard, type NamedHost } from '../hosts/HostSettings';
+import type { NamedHost } from '../hosts/HostSettings';
 import { runtimeMenu, serverInventory } from '../hosts/format';
 import { accessDenied, AdminRequired } from '../shared';
 
@@ -207,9 +209,10 @@ function SettingsView() {
   // A failed read of the Sandbox and Agent versions settings. Retry reads again.
   const [loadError, setLoadError] = useState<string | null>(null);
   // Why the server refused each setting's, card's or agent's last save, shown
-  // on its tab until its own next save. Reading again, or saving something
-  // else, does not answer it; only a refused bucket change goes when the
-  // archive settings are read at another revision.
+  // on its tab until its own next save or until Cancel discards the draft it
+  // answered. Reading again, or saving something else, does not answer it;
+  // only a refused bucket change goes when the archive settings are read at
+  // another revision.
   const [refusals, setRefusals] = useState<Record<string, Refusal>>({});
   // What the last save did, shown on the tab it was made on.
   const [notice, setNotice] = useState<TabMessage | null>(null);
@@ -380,6 +383,19 @@ function SettingsView() {
     };
   }, [load]);
 
+  /**
+   * Stops saying why `subject`'s last save was refused, once it is saved
+   * again or its draft is discarded.
+   */
+  const forgetRefusal = (subject: string) =>
+    setRefusals(({ [subject]: _answered, ...others }) => others);
+
+  /**
+   * Save one reviewed change made on `tab`. The outcome goes back to the
+   * review that asked, which closes once saved and says a refusal otherwise;
+   * the tab also keeps saying the refusal until the next save of `item`, or
+   * until Cancel discards the draft it answered.
+   */
   const save = async <Result,>(
     tab: SaveTab,
     item: string,
@@ -388,27 +404,27 @@ function SettingsView() {
     message: string | null,
     // Finds a refused bucket change, which the archive card says itself.
     bucketRefused?: (cause: unknown) => ArchiveBucketRefusal | null,
-  ) => {
-    if (writing.current || revoked.current) return;
+  ): Promise<ReviewOutcome> => {
+    if (writing.current || revoked.current) return { saved: false };
     writing.current = true;
     setBusy(true);
     const subject = saveSubject(tab, item);
-    setRefusals(({ [subject]: _answered, ...others }) => others);
+    forgetRefusal(subject);
     setNotice(null);
     // A poll started before a save must never restore the old value afterwards.
     request.current?.abort();
     sequence.current += 1;
     try {
       const next = await action();
-      if (!mounted.current) return;
+      if (!mounted.current) return { saved: false };
       apply(next);
       setNotice(message === null ? null : { tab, message });
+      return { saved: true };
     } catch (cause) {
-      if (mounted.current && !revokedBy(cause))
-        setRefusals((current) => ({
-          ...current,
-          [subject]: refusalOf(tab, cause, bucketRefused),
-        }));
+      if (!mounted.current || revokedBy(cause)) return { saved: false };
+      const refusal = refusalOf(tab, cause, bucketRefused);
+      setRefusals((current) => ({ ...current, [subject]: refusal }));
+      return { saved: false, refusal: refusal.message };
     } finally {
       writing.current = false;
       if (mounted.current) setBusy(false);
@@ -484,7 +500,7 @@ function SettingsView() {
       <section className={ADMIN_PAGE}>
         <AdminPageHeader
           section="Settings"
-          description="Configure the workspace, its integrations, and the servers its agents run on. Each change is reviewed before it is saved, and applies to the whole deployment."
+          description="Configure the workspace, its integrations, and the servers its agents run on. Each setting change is reviewed before it is saved, and applies to the whole deployment. Accounts, SSH keys, Server setup, provided models and the GitHub App are saved when you add or change them."
         />
         <AdminNavigation current="settings" />
         {/* Search comes first on narrow screens; on wide ones it heads the content. */}
@@ -600,7 +616,7 @@ function SettingsView() {
                   selected={pool.runtime_versions ?? {}}
                   busy={busy}
                   onChange={(runtime, version) =>
-                    void save(
+                    save(
                       'versions',
                       runtime,
                       () => setAgentRuntimeVersion(runtime, version || null),
@@ -618,10 +634,10 @@ function SettingsView() {
                   registryWaitingOn={updates.waitingOn}
                   updateBusy={updates.busy}
                   updateError={updates.error}
-                  onUpdate={(runtime, version) => void updates.update(runtime, version)}
+                  onUpdate={updates.update}
                   releases={releases}
                   onRollback={(runtime, version) =>
-                    void save(
+                    save(
                       'versions',
                       runtime,
                       () => setAgentRuntimeVersion(runtime, version),
@@ -655,22 +671,26 @@ function SettingsView() {
               />
               {pool &&
                 (definitions.length > 0 ? (
-                  <GlobalSettingsCard
-                    title="Sandbox defaults"
+                  <SandboxDefaults
                     definitions={definitions}
                     values={pool.host_settings}
                     servers={servers}
                     busy={busy}
                     // No notice: each setting's own line says how far a saved
                     // value has reached, and keeps saying it as servers take it up.
-                    onChange={(key, value) =>
-                      void save(
+                    // A refusal stays until the same section is saved again or
+                    // its edit is cancelled.
+                    onSave={(changes, section) =>
+                      save(
                         'sandbox',
-                        key,
-                        () => setAgentHostSettings({ [key]: value }),
+                        `defaults:${section}`,
+                        () => setAgentHostSettings(changes),
                         setPool,
                         null,
                       )
+                    }
+                    onDiscard={(section) =>
+                      forgetRefusal(saveSubject('sandbox', `defaults:${section}`))
                     }
                   />
                 ) : (
@@ -685,8 +705,9 @@ function SettingsView() {
                   hosts={servers.map(({ host }) => host)}
                   busy={busy}
                   refusal={bucketRefusalIn(refusals)}
+                  focusEditOnMount={archiveEditorReset > 0}
                   onSave={(update) =>
-                    void save(
+                    save(
                       'sandbox',
                       'archive',
                       () => updateSandboxArchiveSettings(update),
@@ -705,6 +726,7 @@ function SettingsView() {
                       (cause) => archiveBucketRefusal(cause, update),
                     )
                   }
+                  onDiscard={() => forgetRefusal(ARCHIVE_SAVE)}
                 />
               )}
             </div>

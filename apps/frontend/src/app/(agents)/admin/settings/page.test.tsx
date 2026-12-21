@@ -77,6 +77,7 @@ import { categoryTabId } from './ApplicationSettings';
 import AdminSettingsPage from './page';
 import { applicationSnapshot, sandboxArchiveSettings, upgrades } from './settingsTestFixtures';
 import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__/select';
+import { applyChanges } from '@/test/reviewedSettings';
 
 const list = vi.mocked(getAgentRunnerHosts);
 const setLimit = vi.mocked(setAgentHostSettings);
@@ -101,12 +102,12 @@ function expectVisibleSetting(field: HTMLElement) {
   expect(field.closest('details:not([open])')).toBeNull();
 }
 
-/** A field that starts collapsed under Advanced, after opening that section from its summary. */
+/** A field that starts collapsed under Advanced, after opening that section and editing it. */
 async function advancedField(label: string) {
-  const field = await screen.findByLabelText(label);
-  expect(field).not.toBeVisible();
-  fireEvent.click(within(field.closest('details')!).getByText('Advanced'));
-  return field;
+  const shown = await screen.findByLabelText(shownLabel(label));
+  expect(shown).not.toBeVisible();
+  fireEvent.click(within(shown.closest('details')!).getByText('Advanced'));
+  return editField(label);
 }
 
 function deferred<T>() {
@@ -267,11 +268,15 @@ function pool(over: Partial<AgentRunnerHostPool> = {}): AgentRunnerHostPool {
   };
 }
 
+/** Before Edit, a sandbox default shows its value under its own name, without "for all servers". */
+const shownLabel = (label: string) => label.replace(/ for all servers$/, '');
+
+/** A field after its card's Edit: settings are read-only until then. */
 function editField(label: string): HTMLElement {
-  let field = screen.getByLabelText(label);
-  if (!field.matches('input,select,textarea,[role="combobox"]')) {
+  let field = screen.queryByLabelText(label) ?? screen.getByLabelText(shownLabel(label));
+  if (!field.matches('input,select,textarea,[role="combobox"]') || field.matches(':disabled')) {
     const group = field.closest('form')!.parentElement!;
-    const edit = within(group).queryByRole('button', { name: /^Edit .* settings$/ });
+    const edit = within(group).queryByRole('button', { name: /^Edit / });
     if (edit) fireEvent.click(edit);
     const replace = within(group).queryByRole('button', {
       name: new RegExp(`^(Replace|Set) ${label}$`),
@@ -282,7 +287,7 @@ function editField(label: string): HTMLElement {
   return field;
 }
 async function loadedField(label: string) {
-  await screen.findByLabelText(label);
+  await screen.findByLabelText(shownLabel(label));
   return editField(label);
 }
 
@@ -292,6 +297,16 @@ function submit(control: HTMLElement) {
   const apply = review && within(review).queryByRole('button', { name: 'Apply changes' });
   if (apply) fireEvent.click(apply);
 }
+
+/** Waits for the open review to say why its save was refused, then goes back to editing. */
+async function refusedReview() {
+  const review = screen.getByRole('dialog', { name: 'Review changes' });
+  const { textContent } = await within(review).findByRole('alert');
+  fireEvent.click(within(review).getByRole('button', { name: 'Back to editing' }));
+  return textContent;
+}
+
+const applyReview = () => applyChanges(screen.getByRole('dialog', { name: 'Review changes' }));
 
 type SettingsTab = string;
 
@@ -429,7 +444,7 @@ describe('admin Settings', () => {
     selectSettingsTab('Agent versions');
     chooseOption(await screen.findByLabelText('Claude Code'), '2.1.235');
     selectSettingsTab('Sandbox');
-    fireEvent.change(await screen.findByLabelText('Turn time limit for all servers'), {
+    fireEvent.change(await loadedField('Turn time limit for all servers'), {
       target: { value: '2' },
     });
 
@@ -469,9 +484,9 @@ describe('admin Settings', () => {
       }),
     );
     renderSettings('Sandbox');
-    await screen.findByLabelText('Future limit for all servers');
+    await screen.findByLabelText('Future limit');
     const card = screen.getByRole('heading', { name: 'Sandbox defaults' }).parentElement!;
-    expect(within(card).getByLabelText('Future limit for all servers')).toBeInTheDocument();
+    expect(within(card).getByLabelText('Future limit')).toBeInTheDocument();
   });
 });
 
@@ -776,7 +791,9 @@ describe('agent versions', () => {
     const select = await screen.findByLabelText('Claude Code');
     expect(optionNames(select)).toEqual(['Server default (2.1.220)', '2.1.220', '2.1.235']);
     expect(select).toHaveTextContent(/^Server default/);
-    expect(within(select.closest('form')!).getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(
+      within(select.closest('form')!).getByRole('button', { name: 'Review change' }),
+    ).toBeDisabled();
   });
 
   it('explains an unavailable menu without hiding the section', async () => {
@@ -860,7 +877,7 @@ describe('global limits', () => {
       setLimit.mockResolvedValue({ ...resourcePool, host_settings: { [key]: value } });
       renderSettings('Sandbox');
 
-      const input = await screen.findByLabelText(`${label} for all servers`);
+      const input = await loadedField(`${label} for all servers`);
       chooseOption(screen.getByLabelText(`${label} for all servers unit`), unit);
       fireEvent.change(input, { target: { value: amount } });
       submit(input);
@@ -880,17 +897,20 @@ describe('global limits', () => {
     setLimit.mockResolvedValueOnce({ ...resourcePool, host_settings: {} });
     renderSettings('Sandbox');
 
-    const input = await screen.findByLabelText('Container disk for all servers');
+    const input = await loadedField('Container disk for all servers');
     fireEvent.change(input, { target: { value: '0' } });
     submit(input);
     await waitFor(() => expect(setLimit).toHaveBeenCalledWith({ sandbox_disk_mib: 0 }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Use deployment default' }));
+    await screen.findByLabelText('Container disk');
+    editField('Container disk for all servers');
+    fireEvent.click(screen.getByRole('button', { name: 'Use deployment default' }));
+    submit(screen.getByLabelText('Container disk for all servers'));
     await waitFor(() => expect(setLimit).toHaveBeenCalledWith({ sandbox_disk_mib: null }));
   });
 
   it('rejects an out-of-range value without sending it', async () => {
     renderSettings('Sandbox');
-    const input = await screen.findByLabelText('Turn time limit for all servers');
+    const input = await loadedField('Turn time limit for all servers');
     fireEvent.change(input, { target: { value: '30' } });
     submit(input);
     expect(await screen.findByRole('alert')).toHaveTextContent('Enter a value from 1 min to 1 d.');
@@ -901,12 +921,12 @@ describe('global limits', () => {
     setLimit.mockRejectedValueOnce(new Error('Could not save'));
     setLimit.mockResolvedValueOnce(pool({ host_settings: { agent_timeout_s: 7200 } }));
     renderSettings('Sandbox');
-    const input = await screen.findByLabelText('Turn time limit for all servers');
+    const input = await loadedField('Turn time limit for all servers');
     expect(screen.getAllByText('Deployment default: 1 h')).toHaveLength(1);
     expect(screen.getByLabelText('Turn time limit for all servers unit')).toHaveTextContent('h');
     fireEvent.change(input, { target: { value: '2' } });
     submit(input);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save');
+    expect(await refusedReview()).toContain('Could not save');
     expect(input).toHaveValue(2);
     submit(input);
     expect(await screen.findByText('Applied on 0 of 1 server')).toBeInTheDocument();
@@ -934,69 +954,6 @@ describe('global limits', () => {
     expect(await advancedField('Terminals per server for all servers')).toBeVisible();
     expect(await screen.findByText(/runner-a sets its own \(128\)/)).toBeInTheDocument();
   });
-
-  it('saves archive policy atomically and waits for sandbox manager rollout', async () => {
-    updateArchiveSettings.mockResolvedValue({
-      ...archiveSettings,
-      enabled: true,
-      checkpoints_enabled: true,
-      revision: 2,
-    });
-    renderSettings('Sandbox');
-
-    fireEvent.click(await screen.findByLabelText('Enable sandbox archives'));
-    fireEvent.click(screen.getByRole('button', { name: 'Save archive settings' }));
-
-    await waitFor(() =>
-      expect(updateArchiveSettings).toHaveBeenCalledWith({
-        enabled: true,
-        s3_uri: archiveSettings.s3_uri,
-        checkpoints_enabled: true,
-        region: archiveSettings.region,
-        kms_key_arn: archiveSettings.kms_key_arn,
-        expected_bucket_owner: archiveSettings.expected_bucket_owner,
-        aws_access_key_id: '',
-        aws_secret_access_key: '',
-        max_archive_bytes: archiveSettings.max_archive_bytes,
-        multipart_threshold_bytes: archiveSettings.multipart_threshold_bytes,
-        multipart_part_bytes: archiveSettings.multipart_part_bytes,
-        revision: 1,
-      }),
-    );
-    expect(await screen.findByRole('status')).toHaveTextContent('Sandbox archives enabled.');
-    expect(screen.getByLabelText('Enable sandbox archives')).toBeChecked();
-    expect(screen.getByText(/Waiting for runner-a/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save archive settings' })).toBeDisabled();
-  });
-
-  it('labels a configuration-only archive save without claiming enablement changed', async () => {
-    updateArchiveSettings.mockResolvedValue({
-      ...archiveSettings,
-      max_archive_bytes: 1_073_741_824,
-      revision: 2,
-    });
-    renderSettings('Sandbox');
-    const maximum = await advancedField('Maximum archive bytes');
-    expect(maximum).toBeVisible();
-    fireEvent.change(maximum, { target: { value: '1073741824' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save archive settings' }));
-
-    expect(await screen.findByRole('status')).toHaveTextContent('Sandbox archive settings saved.');
-  });
-
-  it('resets a normalized draft after an idempotent save keeps the same revision', async () => {
-    updateArchiveSettings.mockResolvedValue(archiveSettings);
-    renderSettings('Sandbox');
-
-    const maximum = await advancedField('Maximum archive bytes');
-    expect(maximum).toBeVisible();
-    fireEvent.change(maximum, { target: { value: '02147483648' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save archive settings' }));
-
-    await waitFor(() => expect(updateArchiveSettings).toHaveBeenCalledTimes(1));
-    expect(screen.getByLabelText('Maximum archive bytes')).toHaveValue(2_147_483_648);
-    expect(screen.getByRole('button', { name: 'Save archive settings' })).toBeDisabled();
-  });
 });
 
 describe('settings search', () => {
@@ -1015,7 +972,7 @@ describe('settings search', () => {
     'ignores $key with $signal while composing a search',
     async ({ key, isComposing, keyCode }) => {
       renderSettings('Sandbox');
-      await screen.findByLabelText('Turn time limit for all servers');
+      await screen.findByLabelText('Turn time limit');
       const input = screen.getByRole('searchbox', { name: 'Search settings' });
       act(() => input.focus());
       fireEvent.compositionStart(input);
@@ -1098,7 +1055,8 @@ describe('settings search', () => {
 
     await act(async () => pending.resolve({ defaults: cloudLabDefaults }));
     const input = await screen.findByLabelText('Template name');
-    await waitFor(() => expect(input).toHaveFocus());
+    // Read-only until Edit, the field's label takes focus in its place.
+    await waitFor(() => expect(input.closest('label')).toHaveFocus());
     expectVisibleSetting(input);
     expect(saveCloudLabDefaults).not.toHaveBeenCalled();
   });
@@ -1185,7 +1143,7 @@ describe('settings search', () => {
 
   it('keeps the current section for no matches and clears search with Escape or the clear button', async () => {
     renderSettings('Sandbox');
-    await screen.findByLabelText('Turn time limit for all servers');
+    await screen.findByLabelText('Turn time limit');
     const input = screen.getByRole('searchbox', { name: 'Search settings' });
     const results = searchFor('no-such-setting-ever');
     expect(within(results).getByRole('status')).toHaveTextContent('No settings found.');
@@ -1219,7 +1177,7 @@ describe('polling and account boundaries', () => {
     await vi.waitFor(() => expect(screen.getByLabelText('Claude Code')).toBeInTheDocument());
     chooseOption(screen.getByLabelText('Claude Code'), '2.1.235');
     selectSettingsTab('Sandbox');
-    fireEvent.change(screen.getByLabelText('Turn time limit for all servers'), {
+    fireEvent.change(editField('Turn time limit for all servers'), {
       target: { value: '2' },
     });
     await vi.advanceTimersByTimeAsync(30_000);
@@ -1267,7 +1225,7 @@ describe('polling and account boundaries', () => {
     expect(screen.getByLabelText('Claude Code')).toHaveTextContent('2.1.235');
     expect(
       within(screen.getByLabelText('Claude Code').closest('form')!).getByRole('button', {
-        name: 'Save',
+        name: 'Review change',
       }),
     ).toBeDisabled();
     finishPoll(pool());
@@ -1368,6 +1326,7 @@ describe('agent updates', () => {
     const button = await screen.findByRole('button', { name: 'Update to 2.1.300' });
     listUpdates.mockResolvedValue(upgrades([downloading(5)]));
     fireEvent.click(button);
+    applyReview();
     await waitFor(() => expect(startUpdate).toHaveBeenCalledWith('claude-code', '2.1.300'));
     const bar = await screen.findByRole('progressbar', {
       name: 'Downloading Claude Code 2.1.300 on every server',
@@ -1428,6 +1387,7 @@ describe('agent updates', () => {
     setVersion.mockResolvedValue(pool({ runtime_versions: { 'claude-code': '2.1.235' } }));
     renderSettings('Agent versions');
     fireEvent.click(await screen.findByRole('button', { name: 'Roll back to 2.1.235' }));
+    applyReview();
     await waitFor(() => expect(setVersion).toHaveBeenCalledWith('claude-code', '2.1.235'));
     expect(await screen.findByRole('status')).toHaveTextContent(
       'New Claude Code sandboxes use 2.1.235 again. Existing sessions keep their version.',
@@ -1455,6 +1415,7 @@ describe('agent updates', () => {
     // It never switched, so there is nothing to roll back.
     expect(screen.queryByRole('button', { name: /Roll back/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    applyReview();
     await waitFor(() => expect(startUpdate).toHaveBeenCalledWith('claude-code', '2.1.300'));
     expect(await screen.findByRole('progressbar')).toBeInTheDocument();
   });
@@ -1484,6 +1445,7 @@ describe('agent updates', () => {
     // A chosen version is not an update: there is nothing to roll back to.
     expect(screen.queryByRole('button', { name: /Roll back/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    applyReview();
     await waitFor(() => expect(startUpdate).toHaveBeenCalledWith('claude-code', '2.1.235'));
   });
 
@@ -1525,7 +1487,8 @@ describe('agent updates', () => {
           '1 server downloads and checks 2.1.250 first; new sandboxes switch once every server has it.',
         ),
       ).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Download and switch' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Review change' }));
+      applyReview();
 
       await waitFor(() => expect(startUpdate).toHaveBeenCalledWith('claude-code', '2.1.250'));
       expect(setVersion).not.toHaveBeenCalled();

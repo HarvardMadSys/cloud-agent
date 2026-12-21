@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/api/compute', () => ({ setComputeSshKey: vi.fn() }));
@@ -33,7 +33,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('the SSH key every server signs in with', () => {
-  it('shows the key named now with the public half to install, and saves another', async () => {
+  it('shows the key named now with the public half to install, and saves another after review', async () => {
     const saved = vi.fn();
     render(<SshKeySetting current="key-a" keys={keys} onSaved={saved} />);
     const picker = screen.getByLabelText('SSH key every server signs in with');
@@ -44,13 +44,22 @@ describe('the SSH key every server signs in with', () => {
       /^Lab keySHA256:labKey$/,
     );
     expect(screen.getByText('ssh-ed25519 AAAAlab')).toBeInTheDocument();
-    const save = screen.getByRole('button', { name: 'Save SSH key' });
-    expect(save).toBeDisabled();
+    const reviewButton = screen.getByRole('button', { name: 'Review change' });
+    expect(reviewButton).toBeDisabled();
 
     chooseOption(picker, 'Spare key');
-    fireEvent.click(save);
+    fireEvent.click(reviewButton);
+    const dialog = screen.getByRole('dialog', { name: 'Review changes' });
+    expect(dialog).toHaveTextContent('SSH key every server signs in with');
+    expect(dialog).toHaveTextContent(/Current value\s*Lab key/);
+    expect(dialog).toHaveTextContent(/New value\s*Spare key/);
+    expect(dialog).toHaveTextContent('Servers already added keep the key they were added with.');
+    expect(setComputeSshKey).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply changes' }));
     await waitFor(() => expect(setComputeSshKey).toHaveBeenCalledWith('key-b'));
     expect(saved).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(await screen.findByRole('status')).toHaveTextContent(
       'Every server now signs in with Spare key.',
     );
@@ -66,13 +75,20 @@ describe('the SSH key every server signs in with', () => {
         'Add or generate one under Accounts & SSH keys below, or let Server setup add one.',
       ),
     ).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Save SSH key' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Review change' })).toBeDisabled();
 
     vi.mocked(setComputeSshKey).mockRejectedValueOnce(new Error('Choose a saved SSH key.'));
     rerender(<SshKeySetting current={null} keys={keys} onSaved={vi.fn()} />);
     chooseOption(screen.getByLabelText('SSH key every server signs in with'), 'Lab key');
-    fireEvent.click(screen.getByRole('button', { name: 'Save SSH key' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Choose a saved SSH key.');
+    fireEvent.click(screen.getByRole('button', { name: 'Review change' }));
+    const dialog = screen.getByRole('dialog', { name: 'Review changes' });
+    expect(dialog).toHaveTextContent(/Current value\s*None/);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply changes' }));
+    // The refusal stays in the review, and under the picker once back to editing.
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Choose a saved SSH key.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose a saved SSH key.');
     expect(screen.getByLabelText('SSH key every server signs in with')).toHaveTextContent(
       'Lab key',
     );

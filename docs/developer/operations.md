@@ -64,6 +64,22 @@ replacement keeps the saved value. Each field's **More actions** menu offers
 **Restore default…** or **Clear secret…**. The **Administrator setup required**
 prompt links to required or partly configured fields.
 
+The other settings cards work the same way: each section of **Sandbox
+defaults**, **Sandbox archives**, **CloudLab defaults**, **Chameleon defaults**
+and **Auto-scaling**. A row that holds one choice has no **Edit**: choose an
+agent's version under **Agent versions**, or the **SSH key** every server signs
+in with, then **Review change**. **Update**, **Install**, **Try again** and
+**Roll back** open the same review. When the server refuses a save, the review
+stays open and says why; **Back to editing** keeps the drafts. Accounts and SSH
+keys, **Server setup**, provided models and the GitHub App are saved when you
+add or change them, without a review.
+
+The control plane builds sign-in callbacks and emailed links from **Web app
+URL**, never from the address a request came to. When it names another origin
+than the one the console is open at, the field and the review say so. Saving is
+still allowed, because the console may be open at another address of the same
+app.
+
 Each field has a one-line summary, and **Learn more** opens, in a new tab, the
 section of these guides that explains the setting. The setting's definition
 names that section as its `guide` (`page.md#section` under `docs/developer`),

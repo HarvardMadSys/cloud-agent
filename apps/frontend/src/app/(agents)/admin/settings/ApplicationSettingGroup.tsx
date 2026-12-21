@@ -1,9 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 
-import { useModalDialog } from '@/components/ui/useModalDialog';
 import { Select } from '@/components/ui/Select';
 import {
   MENU_ACTIONS,
@@ -27,9 +25,13 @@ import {
   type Refused,
   type Review,
 } from './settingRefusals';
+import { CHANGED_SINCE_REVIEW, ReviewChangesDialog, type ReviewRow } from './ReviewChangesDialog';
+import { EditButton, EditingBadge, ReviewFooter } from './ReviewedEditing';
 import { SettingHelp } from './SettingHelp';
+import { SettingsIcon } from './SettingsIcon';
 import { secretsToEnterAgain } from './settingSecrets';
 import { namedOptions, parseValue, valueLabel } from './settingValues';
+import { WEB_APP_URL, webAppUrlWarning } from './webAppUrl';
 
 const INPUT_CLASS =
   'ui-input min-h-11 w-full disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-status-error';
@@ -46,50 +48,32 @@ function keySourceNote(key: string, configured: boolean): string {
     : '';
 }
 
-export function SettingsIcon({
-  kind,
-  className = 'h-4 w-4',
-}: {
-  kind: 'lock' | 'link' | 'settings' | 'review';
-  className?: string;
-}) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-    >
-      {kind === 'lock' ? (
-        <>
-          <rect x="5" y="10" width="14" height="11" rx="2.5" />
-          <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2" />
-        </>
-      ) : kind === 'link' ? (
-        <>
-          <path
-            d="m10 13 4-4m-5 7-1 1a4.25 4.25 0 0 1-6-6l4-4a4.25 4.25 0 0 1 6 0m0 10a4.25 4.25 0 0 0 6 0l4-4a4.25 4.25 0 0 0-6-6l-1 1"
-            transform="translate(1 0) scale(.92)"
-          />
-        </>
-      ) : kind === 'review' ? (
-        <>
-          <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z" />
-          <path d="M14 3v6h6m-12 6 2.5 2.5L16 12" />
-        </>
-      ) : (
-        <>
-          <path d="M4 7h6m4 0h6M4 17h10m4 0h2" />
-          <circle cx="12" cy="7" r="2" />
-          <circle cx="16" cy="17" r="2" />
-        </>
-      )}
-    </svg>
-  );
+/** A review's changes as the dialog shows them: each field's current value and the new one. */
+function reviewRows(review: Review): ReviewRow[] {
+  return Object.entries(review.changes).flatMap(([key, value]) => {
+    const definition = review.snapshot.definitions.find((field) => field.key === key);
+    if (!definition) return [];
+    const current = review.snapshot.values[key] ?? definition.default;
+    const next = value === null ? definition.default : value;
+    return [
+      {
+        key,
+        label: definition.label,
+        current: definition.secret
+          ? review.snapshot.secret_configured[key]
+            ? 'Configured · hidden'
+            : 'Not configured'
+          : valueLabel(key, current) || '(empty)',
+        next: definition.secret
+          ? value === null
+            ? 'Not configured — secret will be cleared'
+            : 'New secret · hidden'
+          : valueLabel(key, next) || '(empty) — this setting will be cleared',
+        nextHeading: value === null ? 'Default value' : undefined,
+        note: key === WEB_APP_URL ? webAppUrlWarning(next) : null,
+      },
+    ];
+  });
 }
 
 function ReviewChanges({
@@ -108,146 +92,27 @@ function ReviewChanges({
   onConfirm: () => void;
   returnFocus: React.RefObject<HTMLElement>;
 }) {
-  const panel = useRef<HTMLDivElement>(null);
-  const id = useId();
-  const title = review.reset
-    ? review.reset.secret
-      ? 'Clear saved secret?'
-      : 'Restore default value?'
-    : 'Review changes';
   // A newer read means settings were saved since the review opened.
   const stale = !!settings.snapshot && settings.snapshot.revision !== review.snapshot.revision;
-  useModalDialog(panel, {
-    busy: settings.busy,
-    onClose,
-    initialFocus: '[data-cancel]',
-    returnFocus,
-  });
-  // Outside the page's English root, so it says it is English itself.
-  return createPortal(
-    <div
-      lang="en"
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
-    >
-      <div
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={`${id}-title`}
-        aria-describedby={`${id}-description`}
-        className="ui-card max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto rounded-2xl p-0 shadow-2xl"
-      >
-        <div className="flex items-center gap-3 px-5 pt-5 sm:px-6 sm:pt-6">
-          <span
-            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${review.reset ? 'bg-status-error/10 text-status-error' : 'bg-surface-muted text-foreground'}`}
-          >
-            <SettingsIcon kind={review.reset ? 'lock' : 'review'} className="h-5 w-5" />
-          </span>
-          <h2 id={`${id}-title`} className="text-lg font-semibold tracking-tight text-foreground">
-            {title}
-          </h2>
-          {!review.reset && (
-            <span className="ml-auto shrink-0 rounded-full bg-surface-muted px-2.5 py-1 text-xs text-muted">
-              {Object.keys(review.changes).length}{' '}
-              {Object.keys(review.changes).length === 1 ? 'change' : 'changes'}
-            </span>
-          )}
-        </div>
-        <p id={`${id}-description`} className="mt-3 px-5 text-sm leading-6 text-muted sm:px-6">
-          {review.reset?.secret
-            ? 'This removes the saved credential. Features that use it may stop working until a new credential is configured.'
-            : 'These changes apply across the deployment after settings synchronize. Check the values before applying.'}
-        </p>
-        <div className="mx-5 my-5 divide-y divide-border sm:mx-6 sm:my-6">
-          {Object.entries(review.changes).map(([key, value]) => {
-            const definition = review.snapshot.definitions.find((field) => field.key === key);
-            if (!definition) return null;
-            const current = review.snapshot.values[key] ?? definition.default;
-            const next = value === null ? definition.default : value;
-            return (
-              <div key={key} className="py-4 first:pt-0 last:pb-0">
-                <p className="text-sm font-medium text-foreground">{definition.label}</p>
-                <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-stretch">
-                  <div className="min-w-0 rounded-xl bg-surface-muted/80 p-3.5">
-                    <dt className="mb-2 text-xs font-medium text-muted">Current value</dt>
-                    <dd className="whitespace-pre-wrap break-words text-[13px] leading-6 text-muted [overflow-wrap:anywhere]">
-                      {definition.secret
-                        ? review.snapshot.secret_configured[key]
-                          ? 'Configured · hidden'
-                          : 'Not configured'
-                        : valueLabel(key, current) || '(empty)'}
-                    </dd>
-                  </div>
-                  <span aria-hidden="true" className="hidden items-center px-1 text-muted sm:flex">
-                    <svg
-                      viewBox="0 0 20 20"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      className="h-4 w-4"
-                    >
-                      <path d="M4 10h12m-5-5 5 5-5 5" />
-                    </svg>
-                  </span>
-                  <div
-                    className={`min-w-0 rounded-xl border p-3.5 ${review.reset ? 'border-status-error/20 bg-status-error/5' : 'border-border-strong bg-surface'}`}
-                  >
-                    <dt className="mb-2 text-xs font-medium text-muted">
-                      {value === null ? 'Default value' : 'New value'}
-                    </dt>
-                    <dd className="whitespace-pre-wrap break-words text-[13px] font-medium leading-6 text-foreground [overflow-wrap:anywhere]">
-                      {definition.secret
-                        ? value === null
-                          ? 'Not configured — secret will be cleared'
-                          : 'New secret · hidden'
-                        : valueLabel(key, next) || '(empty) — this setting will be cleared'}
-                    </dd>
-                  </div>
-                </dl>
-              </div>
-            );
-          })}
-        </div>
-        {stale ? (
-          <p role="alert" className="mx-5 mb-5 text-sm text-status-error sm:mx-6">
-            Settings changed after this review. Go back to editing to see the current values, then
-            review the changes again.
-          </p>
-        ) : (
-          refusal && (
-            <p role="alert" className="mx-5 mb-5 text-sm text-status-error sm:mx-6">
-              {refusal}
-            </p>
-          )
-        )}
-        <div className="flex flex-wrap justify-end gap-2 border-t border-border bg-surface-muted/50 px-5 py-4 sm:px-6">
-          <button
-            data-cancel
-            type="button"
-            disabled={settings.busy}
-            onClick={onClose}
-            className={BUTTON_CLASS}
-          >
-            {review.reset ? 'Cancel' : 'Back to editing'}
-          </button>
-          <button
-            type="button"
-            disabled={settings.busy || stale}
-            onClick={onConfirm}
-            className={`ui-button min-h-11 ${review.reset ? 'bg-status-error text-white hover:opacity-90' : 'ui-button-primary'}`}
-          >
-            {settings.busy
-              ? 'Applying…'
-              : review.reset?.secret
-                ? 'Clear secret'
-                : review.reset
-                  ? 'Restore default'
-                  : 'Apply changes'}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+  const reset = review.reset;
+  return (
+    <ReviewChangesDialog
+      rows={reviewRows(review)}
+      busy={settings.busy}
+      onClose={onClose}
+      onConfirm={onConfirm}
+      returnFocus={returnFocus}
+      reset={!!reset}
+      title={reset ? (reset.secret ? 'Clear saved secret?' : 'Restore default value?') : undefined}
+      description={
+        reset?.secret
+          ? 'This removes the saved credential. Features that use it may stop working until a new credential is configured.'
+          : 'These changes apply across the deployment after settings synchronize. Check the values before applying.'
+      }
+      confirmLabel={reset ? (reset.secret ? 'Clear secret' : 'Restore default') : undefined}
+      stale={stale ? CHANGED_SINCE_REVIEW : null}
+      refusal={refusal}
+    />
   );
 }
 
@@ -324,9 +189,32 @@ export function FieldActionsMenu({
   );
 }
 
-/** The field's help, when it has any, and its error, when it has one. */
-function describedBy(id: string, help: string, error: string | undefined): string | undefined {
-  return [help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(' ') || undefined;
+/** What the page warns about a field's value, if anything: a Web app URL on another origin. */
+function fieldWarning(key: string, value: string): string | null {
+  return key === WEB_APP_URL ? webAppUrlWarning(value) : null;
+}
+
+function FieldWarning({ id, warning }: { id: string; warning: string | null }) {
+  if (!warning) return null;
+  return (
+    <p id={`${id}-warning`} className="mt-2 break-words text-xs leading-5 text-status-warning">
+      {warning}
+    </p>
+  );
+}
+
+/** The field's help, warning and error, each when it has one. */
+function describedBy(
+  id: string,
+  help: string,
+  error: string | undefined,
+  warning: string | null = null,
+): string | undefined {
+  return (
+    [help && `${id}-help`, warning && `${id}-warning`, error && `${id}-error`]
+      .filter(Boolean)
+      .join(' ') || undefined
+  );
 }
 
 /** A dropdown's options: named choices, or the server's own with any unlisted value kept. */
@@ -504,19 +392,13 @@ export function ApplicationSettingGroup({
           <h4 id={groupId} className="text-sm font-semibold text-foreground">
             {title}
           </h4>
-          {editing && (
-            <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[12px] font-medium text-accent">
-              Editing
-            </span>
-          )}
+          {editing && <EditingBadge />}
         </div>
-        <button
-          ref={editButton}
-          type="button"
-          aria-label={`Edit ${title} settings`}
+        <EditButton
+          buttonRef={editButton}
+          label={`Edit ${title} settings`}
           disabled={busy || editing || shown.every((field) => field.read_only)}
           hidden={editing}
-          className={`ui-button ui-button-ghost min-h-9 shrink-0 gap-1.5 px-2.5 text-xs hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${editing ? 'hidden' : ''}`}
           onClick={() => {
             setEditing(true);
             requestAnimationFrame(() =>
@@ -527,19 +409,7 @@ export function ApplicationSettingGroup({
                 ?.focus(),
             );
           }}
-        >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 20 20"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            className="h-4 w-4"
-          >
-            <path d="m12.5 4.5 3 3M4 16l3.5-.5L16 7a2.1 2.1 0 0 0-3-3l-8.5 8.5L4 16Z" />
-          </svg>
-          Edit
-        </button>
+        />
       </div>
       <form
         ref={form}
@@ -561,6 +431,8 @@ export function ApplicationSettingGroup({
           const error = fieldErrors[key];
           // A setting with nothing to add to its label shows no help line.
           const help = `${field.description}${keySourceNote(key, configured)}`.trim();
+          // Said beside the value as saved, and as typed while editing.
+          const warning = fieldWarning(key, value);
           const change = (next: string) => {
             setDrafts((previous) => {
               const updated = { ...previous };
@@ -579,7 +451,7 @@ export function ApplicationSettingGroup({
             value,
             disabled: busy,
             'aria-invalid': !!error,
-            'aria-describedby': describedBy(id, help, error),
+            'aria-describedby': describedBy(id, help, error, warning),
             className: INPUT_CLASS,
           };
           const selectProps = { ...fieldProps, onValueChange: change };
@@ -622,7 +494,7 @@ export function ApplicationSettingGroup({
                         id={id}
                         tabIndex={-1}
                         aria-labelledby={`${id}-label`}
-                        aria-describedby={describedBy(id, help, error)}
+                        aria-describedby={describedBy(id, help, error, warning)}
                         className={`ui-focus-ring whitespace-pre-wrap break-words rounded-lg text-[13px] leading-6 text-foreground [overflow-wrap:anywhere] ${field.secret ? 'py-1' : 'bg-surface-muted/70 px-3 py-2 font-mono'}`}
                       >
                         {field.secret ? (
@@ -722,6 +594,7 @@ export function ApplicationSettingGroup({
                     Multiple lines
                   </label>
                 )}
+                <FieldWarning id={id} warning={warning} />
                 {error && (
                   <p
                     id={`${id}-error`}
@@ -745,33 +618,15 @@ export function ApplicationSettingGroup({
           </p>
         ))}
         {editing && (
-          <div className="flex flex-wrap items-center justify-end gap-2 rounded-b-xl border-t border-border bg-surface-muted/60 px-4 py-3 sm:px-5">
-            <span className="mr-auto text-xs text-muted">
-              {changed.length
-                ? `${changed.length} unsaved ${changed.length === 1 ? 'change' : 'changes'}`
-                : 'No changes yet'}
-            </span>
-            <button
-              type="button"
-              disabled={busy}
-              className={BUTTON_CLASS}
-              onClick={cancel}
-              aria-label={`Cancel editing ${title}`}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={busy || !changed.length}
-              className="ui-button ui-button-primary min-h-11"
-              aria-label={`Review ${title} changes`}
-              onClick={(event) => {
-                returnFocus.current = event.currentTarget;
-              }}
-            >
-              Review changes
-            </button>
-          </div>
+          <ReviewFooter
+            subject={title}
+            changed={changed.length}
+            busy={busy}
+            onCancel={cancel}
+            onReview={(button) => {
+              returnFocus.current = button;
+            }}
+          />
         )}
       </form>
       {review && (

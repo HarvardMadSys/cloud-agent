@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 
 import {
   getCloudLabAutoscaling,
@@ -13,6 +13,8 @@ import {
 } from '@/lib/api/compute';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
+import { ReviewChangesDialog, type ReviewOutcome } from '../settings/ReviewChangesDialog';
+import { EditButton, EditingBadge, useReview } from '../settings/ReviewedEditing';
 import type { AutoscalingProviderId } from './autoscaling-ui';
 import {
   asDraft,
@@ -22,8 +24,10 @@ import {
   providerNodeTypeDefaults,
   saveError,
   signature,
+  type AutoscalingRequest,
   type Draft,
 } from './autoscalingPolicy';
+import { autoscalingReviewRows } from './autoscalingReview';
 import AutoscalingCredentials from './AutoscalingCredentials';
 import AutoscalingLeaseRenewal, { type RenewalLeadField } from './AutoscalingLeaseRenewal';
 import AutoscalingPoolSize from './AutoscalingPoolSize';
@@ -34,6 +38,43 @@ import AutoscalingStatus from './AutoscalingStatus';
 import ChameleonLeaseSettings from './ChameleonLeaseSettings';
 import CloudLabExperimentSettings from './CloudLabExperimentSettings';
 import { buttonClass, ErrorNotice } from './compute-ui';
+
+/** The card's title and Edit; the form stays read-only until Edit. */
+function AutoscalingHeader({
+  editing,
+  canEdit,
+  editButton,
+  onEdit,
+}: {
+  editing: boolean;
+  canEdit: boolean;
+  editButton: RefObject<HTMLButtonElement>;
+  onEdit: () => void;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-50">Auto-scaling</h2>
+          {editing && <EditingBadge />}
+        </div>
+        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+          Grow and shrink a pool of cloud servers with demand, using a verified account from
+          Accounts & SSH keys and the SSH key above.
+        </p>
+      </div>
+      {canEdit && (
+        <EditButton
+          buttonRef={editButton}
+          label="Edit Auto-scaling"
+          disabled={editing}
+          hidden={editing}
+          onClick={onEdit}
+        />
+      )}
+    </div>
+  );
+}
 
 export default function CloudLabAutoscaling({
   catalog,
@@ -52,9 +93,15 @@ export default function CloudLabAutoscaling({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [conflict, setConflict] = useState(false);
+  const [editing, setEditing] = useState(false);
   const mounted = useRef(true);
   const draftRef = useRef<Draft | null>(null);
+  /** The saved policy the draft was made from, and its signature. */
+  const savedDraft = useRef<Draft | null>(null);
   const baseline = useRef<string | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const review = useReview<AutoscalingRequest>();
   const loadGeneration = useRef(0);
   const savingRef = useRef(false);
 
@@ -74,6 +121,7 @@ export default function CloudLabAutoscaling({
       if (replaceDraft || current === null || unchanged) {
         const nextDraft = asDraft(next.policy, nodeTypeDefaults);
         draftRef.current = nextDraft;
+        savedDraft.current = nextDraft;
         baseline.current = signature(nextDraft);
         setDraft(nextDraft);
         setConflict(false);
@@ -177,17 +225,42 @@ export default function CloudLabAutoscaling({
     [catalog.deployment_profiles, draft?.policy.deployment_profiles],
   );
 
+  const header = (canEdit: boolean) => (
+    <AutoscalingHeader
+      editing={editing}
+      canEdit={canEdit}
+      editButton={editButton}
+      onEdit={() => {
+        setEditing(true);
+        setSaved(false);
+        // The fieldset enables its fields once this render commits.
+        requestAnimationFrame(() =>
+          form.current
+            ?.querySelector<HTMLElement>('input:enabled, textarea:enabled, button:enabled')
+            ?.focus(),
+        );
+      }}
+    />
+  );
   if (loading && !draft) {
-    return <p role="status">Loading auto-scaling settings…</p>;
+    return (
+      <>
+        {header(false)}
+        <p role="status">Loading auto-scaling settings…</p>
+      </>
+    );
   }
   if (!draft || !snapshot) {
     return (
-      <div>
-        <ErrorNotice error={error ?? 'Auto-scaling settings are unavailable.'} />
-        <button className={buttonClass} type="button" onClick={() => void load(true)}>
-          Try again
-        </button>
-      </div>
+      <>
+        {header(false)}
+        <div>
+          <ErrorNotice error={error ?? 'Auto-scaling settings are unavailable.'} />
+          <button className={buttonClass} type="button" onClick={() => void load(true)}>
+            Try again
+          </button>
+        </div>
+      </>
     );
   }
 
@@ -216,143 +289,196 @@ export default function CloudLabAutoscaling({
     activeHost,
     nodeTypeDefaults,
   });
-  const dirty = signature(draft) !== baseline.current;
+  const names = { catalog, connections };
+  const changes = autoscalingReviewRows(savedDraft.current, draft, names);
 
-  async function submit() {
-    if (savingRef.current) return;
+  /** Checks the draft, then opens its review with the request Apply sends. */
+  function prepare() {
+    setSaved(false);
+    setConflict(false);
+    const refused = saveError(policy, saveBlockers, enableBlockers);
+    let request: AutoscalingRequest;
+    try {
+      if (refused !== null) throw new Error(refused);
+      request = autoscalingWrite({
+        policy,
+        nodeTypesDraft,
+        bindingsDraft,
+        providerId,
+        configurationStarted,
+        isPausing,
+        nodeTypeBinding,
+      });
+    } catch (nextError) {
+      setError(getErrorMessage(nextError));
+      return;
+    }
+    setError(null);
+    review.open(changes, request);
+  }
+
+  async function apply(request: AutoscalingRequest): Promise<ReviewOutcome> {
+    if (savingRef.current) return { saved: false };
     savingRef.current = true;
     loadGeneration.current += 1;
     setSaving(true);
-    setSaved(false);
     setError(null);
-    setConflict(false);
     try {
-      const refused = saveError(policy, saveBlockers, enableBlockers);
-      if (refused !== null) throw new Error(refused);
-      const next = await updateCloudLabAutoscaling(
-        autoscalingWrite({
-          policy,
-          nodeTypesDraft,
-          bindingsDraft,
-          providerId,
-          configurationStarted,
-          isPausing,
-          nodeTypeBinding,
-        }),
-      );
-      if (!mounted.current) return;
+      const next = await updateCloudLabAutoscaling(request);
+      if (!mounted.current) return { saved: false };
       acceptSnapshot(next, true);
       setSaved(true);
+      return { saved: true };
     } catch (nextError) {
       if (nextError instanceof APIError && nextError.statusCode === 409) {
         setConflict(nextError.code === 'revision_conflict');
       }
-      setError(getErrorMessage(nextError));
+      const message = getErrorMessage(nextError);
+      setError(message);
+      return { saved: false, refusal: message };
     } finally {
       savingRef.current = false;
       if (mounted.current) setSaving(false);
     }
   }
 
+  /** Discards the draft for the policy the server has now. */
+  function cancel() {
+    if (snapshot) acceptSnapshot(snapshot, true);
+    setError(null);
+    setEditing(false);
+    requestAnimationFrame(() => editButton.current?.focus());
+  }
+
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        void submit();
-      }}
-    >
-      <fieldset className="m-0 min-w-0 space-y-6 border-0 p-0" disabled={saving}>
-        <div className="rounded-xl border border-border bg-surface p-4 text-sm leading-6">
-          <p>
-            Manual servers stay independent from this pool. Turning auto-scaling off only pauses new
-            decisions; it does not release experiments or leases, or change manually allocated
-            servers.
-          </p>
-          <p className="mt-2 text-muted">
-            Auto-scaled CloudLab and Chameleon nodes use first-boot host-key registration. Each
-            concurrent Host needs its own deployment profile. Lease rotation is not available for
-            auto-scaled members in this version.
-          </p>
-        </div>
+    <>
+      {header(true)}
+      <form
+        ref={form}
+        onSubmit={(event) => {
+          event.preventDefault();
+          prepare();
+        }}
+      >
+        {/* Read-only until Edit: the fields show the saved policy. */}
+        <fieldset
+          className={`m-0 min-w-0 space-y-6 border-0 p-0 ${editing ? '' : 'ui-settings-view'}`}
+          disabled={saving || !editing}
+        >
+          <div className="rounded-xl border border-border bg-surface p-4 text-sm leading-6">
+            <p>
+              Manual servers stay independent from this pool. Turning auto-scaling off only pauses
+              new decisions; it does not release experiments or leases, or change manually allocated
+              servers.
+            </p>
+            <p className="mt-2 text-muted">
+              Auto-scaled CloudLab and Chameleon nodes use first-boot host-key registration. Each
+              concurrent Host needs its own deployment profile. Lease rotation is not available for
+              auto-scaled members in this version.
+            </p>
+          </div>
 
-        <AutoscalingStatus
-          snapshot={snapshot}
-          counts={counts}
-          slots={slots}
-          blockedReasons={blockedReasons}
-        />
+          <AutoscalingStatus
+            snapshot={snapshot}
+            counts={counts}
+            slots={slots}
+            blockedReasons={blockedReasons}
+          />
 
-        <AutoscalingPoolSize
-          policy={policy}
-          providerLabel={providerLabel}
-          enableBlockers={enableBlockers}
-          changePolicy={changePolicy}
-        />
+          <AutoscalingPoolSize
+            policy={policy}
+            providerLabel={providerLabel}
+            enableBlockers={enableBlockers}
+            changePolicy={changePolicy}
+          />
 
-        <AutoscalingCredentials
-          catalog={catalog}
-          snapshot={snapshot}
-          policy={policy}
-          providerId={providerId}
-          providerLabel={providerLabel}
-          providerLocked={providerLocked}
-          configurationStarted={configurationStarted}
-          isPausing={isPausing}
-          accountConnections={accountConnections}
-          ssh={ssh}
-          profileChoices={profileChoices}
-          requiredProfiles={requiredProfiles}
-          changePolicy={changePolicy}
-          changeProvider={changeProvider}
-        />
-
-        {policy.provider_id === 'chameleon' ? (
-          <ChameleonLeaseSettings
+          <AutoscalingCredentials
             catalog={catalog}
-            configuration={policy.configuration}
-            nodeTypes={nodeTypesDraft}
-            onConfiguration={changeConfiguration}
-            onNodeTypes={(value) => changeDraftText('nodeTypes', value)}
+            snapshot={snapshot}
+            policy={policy}
+            providerId={providerId}
+            providerLabel={providerLabel}
+            providerLocked={providerLocked}
+            configurationStarted={configurationStarted}
+            isPausing={isPausing}
+            accountConnections={accountConnections}
+            ssh={ssh}
+            profileChoices={profileChoices}
+            requiredProfiles={requiredProfiles}
+            changePolicy={changePolicy}
+            changeProvider={changeProvider}
           />
-        ) : (
-          <CloudLabExperimentSettings
-            configuration={policy.configuration}
-            required={configurationStarted && !isPausing}
-            nodeTypes={nodeTypesDraft}
-            bindings={bindingsDraft}
-            nodeTypeBinding={nodeTypeBinding}
-            onConfiguration={changeConfiguration}
-            onNodeTypes={(value) => changeDraftText('nodeTypes', value)}
-            onBindings={(value) => changeDraftText('bindings', value)}
-            onError={setError}
+
+          {policy.provider_id === 'chameleon' ? (
+            <ChameleonLeaseSettings
+              catalog={catalog}
+              configuration={policy.configuration}
+              nodeTypes={nodeTypesDraft}
+              onConfiguration={changeConfiguration}
+              onNodeTypes={(value) => changeDraftText('nodeTypes', value)}
+            />
+          ) : (
+            <CloudLabExperimentSettings
+              configuration={policy.configuration}
+              required={configurationStarted && !isPausing}
+              nodeTypes={nodeTypesDraft}
+              bindings={bindingsDraft}
+              nodeTypeBinding={nodeTypeBinding}
+              onConfiguration={changeConfiguration}
+              onNodeTypes={(value) => changeDraftText('nodeTypes', value)}
+              onBindings={(value) => changeDraftText('bindings', value)}
+              onError={setError}
+            />
+          )}
+
+          <AutoscalingLeaseRenewal
+            policy={policy}
+            providerId={providerId}
+            providerLabel={providerLabel}
+            renewalError={renewalError}
+            changeRenewalPolicy={changeRenewalPolicy}
+            changeRenewalMinutes={changeRenewalMinutes}
           />
-        )}
 
-        <AutoscalingLeaseRenewal
-          policy={policy}
-          providerId={providerId}
-          providerLabel={providerLabel}
-          renewalError={renewalError}
-          changeRenewalPolicy={changeRenewalPolicy}
-          changeRenewalMinutes={changeRenewalMinutes}
+          <AutoscalingScaleTiming policy={policy} changePolicy={changePolicy} />
+
+          <AutoscalingSlotSizing policy={policy} />
+
+          <AutoscalingSaveControls
+            revision={policy.revision}
+            error={error}
+            conflict={conflict}
+            saved={saved}
+            editing={editing}
+            changed={changes.length}
+            busy={saving}
+            enabled={policy.enabled}
+            saveBlockers={saveBlockers}
+            enableBlockers={enableBlockers}
+            onCancel={cancel}
+            onReview={(button) => {
+              review.returnFocus.current = button;
+            }}
+            load={load}
+          />
+        </fieldset>
+      </form>
+      {review.review && (
+        <ReviewChangesDialog
+          rows={review.review.rows}
+          busy={saving || review.applying}
+          refusal={review.refusal}
+          description="The pool follows the new settings from its next decision. Servers it already added keep running. Check the values before applying."
+          onClose={review.close}
+          onConfirm={() =>
+            void review.apply(apply, {
+              onSaved: () => setEditing(false),
+              focusAfter: editButton.current,
+            })
+          }
+          returnFocus={review.returnFocus}
         />
-
-        <AutoscalingScaleTiming policy={policy} changePolicy={changePolicy} />
-
-        <AutoscalingSlotSizing policy={policy} />
-
-        <AutoscalingSaveControls
-          policy={policy}
-          error={error}
-          conflict={conflict}
-          saved={saved}
-          saving={saving}
-          dirty={dirty}
-          saveBlockers={saveBlockers}
-          enableBlockers={enableBlockers}
-          load={load}
-        />
-      </fieldset>
-    </form>
+      )}
+    </>
   );
 }

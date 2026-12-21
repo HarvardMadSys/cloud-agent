@@ -71,16 +71,20 @@ function useServerSetupData(visited: boolean, onAccessDenied: (cause: unknown) =
 function Section({
   id,
   title,
+  label = title,
   description,
   children,
 }: {
   id: string;
+  /** The heading; without one, the content brings its own. */
   title?: string;
+  /** The section's name, when the content brings its own heading. */
+  label?: string;
   description?: string;
   children: ReactNode;
 }) {
   return (
-    <section id={id} aria-label={title} className="ui-card mt-6 scroll-mt-6 space-y-4 p-4 sm:p-6">
+    <section id={id} aria-label={label} className="ui-card mt-6 scroll-mt-6 space-y-4 p-4 sm:p-6">
       {title && (
         <div>
           <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-50">{title}</h2>
@@ -213,11 +217,7 @@ export default function ComputeSettings({
             }
           />
           {catalog && (
-            <Section
-              id="compute-setting-autoscaling"
-              title="Auto-scaling"
-              description="Grow and shrink a pool of cloud servers with demand, using a verified account from Accounts & SSH keys and the SSH key above."
-            >
+            <Section id="compute-setting-autoscaling" label="Auto-scaling">
               <CloudLabAutoscaling
                 catalog={catalog}
                 connections={connections}

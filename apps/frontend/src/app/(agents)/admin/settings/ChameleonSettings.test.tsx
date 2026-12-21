@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/api/compute', () => ({
@@ -11,6 +11,7 @@ vi.mock('@/lib/api/compute', () => ({
 
 import { getChameleonDefaults, saveChameleonDefaults } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
+import { applyChanges, reviewAndApply, reviewChanges, startEditing } from '@/test/reviewedSettings';
 
 import ChameleonSettings from './ChameleonSettings';
 
@@ -28,7 +29,8 @@ const defaults = {
 };
 
 const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
-const save = () => screen.getByRole('button', { name: 'Save defaults' });
+const CARD = 'Chameleon defaults';
+const reviewButton = () => screen.getByRole('button', { name: `Review ${CARD} changes` });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -38,7 +40,7 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('Chameleon defaults', () => {
-  it('shows the saved defaults and saves only a change', async () => {
+  it('shows the saved defaults and saves only a change, after its review', async () => {
     saveDefaults.mockImplementation(async (sent) => ({ defaults: sent }));
     const onSaved = vi.fn();
     render(<ChameleonSettings onSaved={onSaved} />);
@@ -47,14 +49,23 @@ describe('Chameleon defaults', () => {
     expect(field('Chameleon preferred node types (top to bottom)').value).toBe(
       'compute_zen3\ncompute_cascadelake_r',
     );
-    expect(save()).toBeDisabled();
+    expect(field('Chameleon image')).toBeDisabled();
+    startEditing(CARD);
+    expect(reviewButton()).toBeDisabled();
 
     fireEvent.change(field('Chameleon initial duration (hours)'), { target: { value: '48' } });
     fireEvent.change(field('Chameleon preferred node types (top to bottom)'), {
       target: { value: 'compute_icelake_r650, compute_zen3\ncompute_zen3' },
     });
     fireEvent.change(field('Chameleon image'), { target: { value: 'CC-Ubuntu22.04' } });
-    fireEvent.click(save());
+    const dialog = reviewChanges(CARD);
+    expect(dialog).toHaveTextContent('3 changes');
+    expect(dialog).toHaveTextContent(/Initial duration \(hours\)Current value24New value48/);
+    expect(dialog).toHaveTextContent(
+      /Preferred node types \(top to bottom\)Current valuecompute_zen3, compute_cascadelake_rNew valuecompute_icelake_r650, compute_zen3/,
+    );
+    expect(dialog).toHaveTextContent(/ImageCurrent valueCC-Ubuntu24.04New valueCC-Ubuntu22.04/);
+    applyChanges(dialog);
 
     await waitFor(() =>
       expect(saveDefaults).toHaveBeenCalledWith({
@@ -65,7 +76,10 @@ describe('Chameleon defaults', () => {
       }),
     );
     expect(await screen.findByRole('status')).toHaveTextContent('Chameleon defaults saved.');
-    expect(save()).toBeDisabled();
+    expect(field('Chameleon image')).toBeDisabled();
+    expect(
+      screen.queryByRole('button', { name: `Review ${CARD} changes` }),
+    ).not.toBeInTheDocument();
     // So the page reads the catalog again, and the forms that start from it see the change.
     expect(onSaved).toHaveBeenCalledOnce();
   });
@@ -75,9 +89,11 @@ describe('Chameleon defaults', () => {
     await screen.findByDisplayValue('CC-Ubuntu24.04');
     expect(field('Chameleon initial duration (hours)')).toHaveAttribute('max', '72');
 
+    startEditing(CARD);
     fireEvent.change(field('Chameleon initial duration (hours)'), { target: { value: '73' } });
-    fireEvent.submit(save().closest('form')!);
+    fireEvent.submit(reviewButton().closest('form')!);
     expect(await screen.findByRole('alert')).toHaveTextContent('from 1 to 72 hours');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(saveDefaults).not.toHaveBeenCalled();
   });
 
@@ -86,9 +102,11 @@ describe('Chameleon defaults', () => {
     await screen.findByDisplayValue('CC-Ubuntu24.04');
     expect(field('Chameleon initial duration (hours)')).not.toHaveAttribute('max');
 
+    startEditing(CARD);
     fireEvent.change(field('Chameleon initial duration (hours)'), { target: { value: '0' } });
-    fireEvent.submit(save().closest('form')!);
+    fireEvent.submit(reviewButton().closest('form')!);
     expect(await screen.findByRole('alert')).toHaveTextContent('at least 1');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(saveDefaults).not.toHaveBeenCalled();
   });
 
@@ -98,12 +116,15 @@ describe('Chameleon defaults', () => {
     render(<ChameleonSettings onSaved={onSaved} />);
     await screen.findByDisplayValue('CC-Ubuntu24.04');
 
+    startEditing(CARD);
     fireEvent.change(field('Chameleon network'), { target: { value: 'sharednet2' } });
-    fireEvent.click(save());
+    const dialog = reviewAndApply(CARD);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Image is invalid.');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Image is invalid.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Image is invalid.');
     expect(field('Chameleon network').value).toBe('sharednet2');
-    expect(save()).toBeEnabled();
+    expect(reviewButton()).toBeEnabled();
     expect(onSaved).not.toHaveBeenCalled();
   });
 
