@@ -21,6 +21,19 @@ const IMPORTERS: Record<Locale, () => Promise<Dictionary>> = {
 
 const loaded = new Map<Locale, Dictionary>([['en', en]]);
 const loading = new Map<Locale, Promise<Dictionary>>();
+// Strings of a language the server sent with the page (`seedDictionary`).
+const seeded = new Map<Locale, Partial<Dictionary>>();
+
+/**
+ * Strings of `locale` that the server sent with the page, so the parts of it
+ * the server rendered in that language read the same once the browser renders
+ * them, before the language's own chunk is in (#1678). Only `translate` reads
+ * them: `locale` does not count as loaded, and its chunk still loads.
+ */
+export function seedDictionary(locale: Locale, strings: Partial<Dictionary>): void {
+  if (loaded.has(locale)) return;
+  seeded.set(locale, { ...seeded.get(locale), ...strings });
+}
 
 /** Whether `translate` can answer in `locale` now, rather than in English. */
 export function isDictionaryLoaded(locale: Locale): boolean {
@@ -56,15 +69,16 @@ const PLACEHOLDER = /\{(\w+)\}/g;
 /**
  * Look up `key` in `locale` and substitute `{placeholders}`.
  *
- * A language whose dictionary has not loaded yet answers in English, as it
- * does for a key it lacks.
+ * A language whose dictionary has not loaded yet answers with the strings the
+ * server sent for it, if any, and otherwise in English, as it does for a key
+ * it lacks.
  *
  * A placeholder with no matching variable is left in the output verbatim rather
  * than blanked. `Show {count} more` is a visible bug worth fixing; `Show  more`
  * reads like a design choice and survives to production.
  */
 export function translate(locale: Locale, key: TranslationKey, vars?: TranslationVars): string {
-  const template = loaded.get(locale)?.[key] ?? en[key] ?? key;
+  const template = loaded.get(locale)?.[key] ?? seeded.get(locale)?.[key] ?? en[key] ?? key;
   if (!vars) return template;
   return template.replace(PLACEHOLDER, (match, name: string) =>
     name in vars ? String(vars[name]) : match,

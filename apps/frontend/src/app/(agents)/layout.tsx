@@ -45,10 +45,18 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { useSidebarMotion } from './sidebarMotion';
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from './sidebarStorage';
 
-// The signed-out home page, loaded only for a visitor who will see it.
+// The signed-out home page, loaded only for a visitor who will see it. It is
+// rendered on the server too: a request without a session cookie gets the page
+// in its HTML, and the browser hydrates it once this chunk is in, rather than
+// painting nothing until then (#1678). Its product demo stays in the browser
+// (`LandingDemo`). The loader is written out in the call, not shared with
+// `loadLandingPage`, so that Next can name the chunk the server render used and
+// preload it with the page.
 const loadLandingPage = () =>
   import('@/components/features/landing/LandingPage').then((module) => module.LandingPage);
-const LandingPage = dynamic(loadLandingPage, { ssr: false });
+const LandingPage = dynamic(() =>
+  import('@/components/features/landing/LandingPage').then((module) => module.LandingPage),
+);
 
 // The sections sit in one segmented track; the current one is the raised tab.
 const NAV_ITEM =

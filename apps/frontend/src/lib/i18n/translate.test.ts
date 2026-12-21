@@ -61,6 +61,26 @@ describe('loadDictionary', () => {
   });
 });
 
+describe('seedDictionary', () => {
+  it('answers with the strings the server sent until the dictionary itself is in', async () => {
+    const { isDictionaryLoaded, loadDictionary, seedDictionary, translate } =
+      await freshTranslate();
+    seedDictionary('zh-CN', { 'settings.title': '我的设置' });
+    expect(translate('zh-CN', 'settings.title')).toBe('我的设置');
+    // A string the server did not send is English until then.
+    expect(translate('zh-CN', 'settings.usage.showMore', { count: 7 })).toBe('Show 7 more');
+    // English is untouched, and the language still counts as not loaded.
+    expect(translate('en', 'settings.title')).toBe('My settings');
+    expect(isDictionaryLoaded('zh-CN')).toBe(false);
+
+    await loadDictionary('zh-CN');
+    expect(translate('zh-CN', 'settings.usage.showMore', { count: 7 })).toBe('再显示 7 个');
+    // Once it is in, the dictionary answers, and later seeds change nothing.
+    seedDictionary('zh-CN', { 'settings.title': 'stale' });
+    expect(translate('zh-CN', 'settings.title')).toBe('我的设置');
+  });
+});
+
 describe('failure', () => {
   it("says an error's own words, and the page's when it has none", async () => {
     const { failure } = await freshTranslate();

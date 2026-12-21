@@ -4,10 +4,14 @@ import { en } from './dictionaries/en';
 import {
   DEFAULT_LOCALE,
   LOCALES,
+  LOCALE_COOKIE,
   LOCALE_STORAGE_KEY,
+  acceptedLanguages,
   isLocale,
   negotiateLocale,
   readStoredLocale,
+  requestLocale,
+  writeLocaleCookie,
   writeStoredLocale,
   type Locale,
 } from './locales';
@@ -64,6 +68,46 @@ describe('stored locale', () => {
 
   it('ignores an unrecognised value', () => {
     expect(readStoredLocale(storage({ [LOCALE_STORAGE_KEY]: 'klingon' }))).toBeNull();
+  });
+});
+
+describe('the language a request asks for', () => {
+  it('lists Accept-Language tags by weight, keeping the order of equal ones', () => {
+    expect(acceptedLanguages('fr-CH, fr;q=0.9, en;q=0.8, de;q=0.7, *;q=0.5')).toEqual([
+      'fr-CH',
+      'fr',
+      'en',
+      'de',
+    ]);
+    expect(acceptedLanguages('en;q=0.4, zh-CN;q=0.9, ja')).toEqual(['ja', 'zh-CN', 'en']);
+    // A refused tag is not a preference; a malformed weight counts as refused.
+    expect(acceptedLanguages('zh;q=0, en;q=abc, de')).toEqual(['de']);
+    expect(acceptedLanguages(null)).toEqual([]);
+    expect(acceptedLanguages('')).toEqual([]);
+  });
+
+  it('takes the stored choice the browser sent, else negotiates as the browser does', () => {
+    expect(requestLocale('zh-CN', 'en-US,en;q=0.9')).toBe('zh-CN');
+    expect(requestLocale('en', 'zh-CN,zh;q=0.9')).toBe('en');
+    expect(requestLocale(undefined, 'zh-TW,zh;q=0.9,en;q=0.8')).toBe('zh-CN');
+    expect(requestLocale(undefined, 'fr-FR,en;q=0.5,zh;q=0.4')).toBe('en');
+    // A cookie that names no shipped language is ignored, not trusted.
+    expect(requestLocale('xx', 'zh-CN')).toBe('zh-CN');
+    expect(requestLocale(undefined, null)).toBe(DEFAULT_LOCALE);
+  });
+
+  it('keeps the cookie the server reads equal to the stored choice', () => {
+    const cookie = () =>
+      document.cookie
+        .split('; ')
+        .find((part) => part.startsWith(`${LOCALE_COOKIE}=`))
+        ?.slice(LOCALE_COOKIE.length + 1);
+    writeLocaleCookie('zh-CN');
+    expect(cookie()).toBe('zh-CN');
+    writeLocaleCookie('en');
+    expect(cookie()).toBe('en');
+    writeLocaleCookie(null);
+    expect(cookie()).toBeUndefined();
   });
 });
 
