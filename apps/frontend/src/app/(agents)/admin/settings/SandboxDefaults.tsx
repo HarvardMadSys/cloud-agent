@@ -108,17 +108,20 @@ export default function SandboxDefaults({
   servers,
   busy,
   onSave,
+  onDiscard,
 }: {
   definitions: HostSettingDefinition[];
   values: HostSettingValues;
   servers: NamedHost[];
   busy: boolean;
   onSave: OnSave;
+  /** Told when Cancel discards the drafts of the section titled `section`. */
+  onDiscard?: (section: string) => void;
 }) {
   const [advancedPending, reportPending] = usePendingEditors();
   const sections = organizeSettings(definitions);
   const advanced = sections.filter((section) => section.advanced);
-  const shared = { values, servers, busy, onSave };
+  const shared = { values, servers, busy, onSave, onDiscard };
   return (
     <div className="ui-card mt-6 p-4 sm:p-6">
       <h2 className="text-lg font-semibold tracking-tight text-foreground">Sandbox defaults</h2>
@@ -162,6 +165,7 @@ function SectionEditor({
   servers,
   busy,
   onSave,
+  onDiscard,
   onPendingChange,
 }: {
   section: SettingsSectionOf;
@@ -169,6 +173,7 @@ function SectionEditor({
   servers: NamedHost[];
   busy: boolean;
   onSave: OnSave;
+  onDiscard?: (section: string) => void;
   /** Told while the section holds an unsaved change or an error, which must stay in view. */
   onPendingChange?: ReportPending;
 }) {
@@ -206,6 +211,7 @@ function SectionEditor({
   };
   const cancel = () => {
     close();
+    onDiscard?.(section.title);
     requestAnimationFrame(() => editButton.current?.focus());
   };
   const prepare = () => {

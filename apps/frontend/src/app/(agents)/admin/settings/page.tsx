@@ -209,9 +209,10 @@ function SettingsView() {
   // A failed read of the Sandbox and Agent versions settings. Retry reads again.
   const [loadError, setLoadError] = useState<string | null>(null);
   // Why the server refused each setting's, card's or agent's last save, shown
-  // on its tab until its own next save. Reading again, or saving something
-  // else, does not answer it; only a refused bucket change goes when the
-  // archive settings are read at another revision.
+  // on its tab until its own next save or until Cancel discards the draft it
+  // answered. Reading again, or saving something else, does not answer it;
+  // only a refused bucket change goes when the archive settings are read at
+  // another revision.
   const [refusals, setRefusals] = useState<Record<string, Refusal>>({});
   // What the last save did, shown on the tab it was made on.
   const [notice, setNotice] = useState<TabMessage | null>(null);
@@ -383,9 +384,17 @@ function SettingsView() {
   }, [load]);
 
   /**
+   * Stops saying why `subject`'s last save was refused, once it is saved
+   * again or its draft is discarded.
+   */
+  const forgetRefusal = (subject: string) =>
+    setRefusals(({ [subject]: _answered, ...others }) => others);
+
+  /**
    * Save one reviewed change made on `tab`. The outcome goes back to the
    * review that asked, which closes once saved and says a refusal otherwise;
-   * the tab also keeps saying the refusal until the next save of `item`.
+   * the tab also keeps saying the refusal until the next save of `item`, or
+   * until Cancel discards the draft it answered.
    */
   const save = async <Result,>(
     tab: SaveTab,
@@ -400,7 +409,7 @@ function SettingsView() {
     writing.current = true;
     setBusy(true);
     const subject = saveSubject(tab, item);
-    setRefusals(({ [subject]: _answered, ...others }) => others);
+    forgetRefusal(subject);
     setNotice(null);
     // A poll started before a save must never restore the old value afterwards.
     request.current?.abort();
@@ -669,7 +678,8 @@ function SettingsView() {
                     busy={busy}
                     // No notice: each setting's own line says how far a saved
                     // value has reached, and keeps saying it as servers take it up.
-                    // A refusal stays until the next save of the same section.
+                    // A refusal stays until the same section is saved again or
+                    // its edit is cancelled.
                     onSave={(changes, section) =>
                       save(
                         'sandbox',
@@ -678,6 +688,9 @@ function SettingsView() {
                         setPool,
                         null,
                       )
+                    }
+                    onDiscard={(section) =>
+                      forgetRefusal(saveSubject('sandbox', `defaults:${section}`))
                     }
                   />
                 ) : (
@@ -713,6 +726,7 @@ function SettingsView() {
                       (cause) => archiveBucketRefusal(cause, update),
                     )
                   }
+                  onDiscard={() => forgetRefusal(ARCHIVE_SAVE)}
                 />
               )}
             </div>

@@ -201,6 +201,7 @@ export default function SandboxArchiveSettingsCard({
   refusal = null,
   focusEditOnMount = false,
   onSave,
+  onDiscard,
 }: {
   settings: SandboxArchiveSettings;
   hosts?: AgentRunnerHost[];
@@ -213,6 +214,8 @@ export default function SandboxArchiveSettingsCard({
    */
   focusEditOnMount?: boolean;
   onSave: (update: SandboxArchiveSettingsUpdate) => Promise<ReviewOutcome>;
+  /** Told when the draft is discarded, which a refusal of its save no longer answers. */
+  onDiscard?: () => void;
 }) {
   const [editor, setEditor] = useState<EditorState>(() => {
     const saved = initialDraft(settings);
@@ -255,6 +258,7 @@ export default function SandboxArchiveSettingsCard({
     const saved = initialDraft(settings);
     setEditor({ draft: saved, saved, revision: settings.revision });
     setErrors({});
+    onDiscard?.();
   };
   const cancel = () => {
     loadLatest();

@@ -204,6 +204,28 @@ describe('a refused archive bucket change', () => {
     expect(field).toHaveAttribute('aria-invalid', 'false');
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   });
+
+  it('goes from the tab when Cancel discards the draft it answered, as a refused bucket does', async () => {
+    write.mockRejectedValueOnce(new APIError('UNKNOWN_ERROR', 'Service unavailable', 503));
+    write.mockRejectedValueOnce(LOCKED);
+    render(<AdminSettingsPage />);
+    const field = await saveBucket('other-archives');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Service unavailable');
+
+    fireEvent.click(screen.getByRole('button', { name: `Cancel editing ${CARD}` }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(field).toHaveValue('example-archives');
+
+    // A refused bucket goes with its draft too: the next edit starts without it.
+    await saveBucket('other-archives');
+    await screen.findByText(REFUSAL);
+    fireEvent.click(screen.getByRole('button', { name: `Cancel editing ${CARD}` }));
+    startEditing(CARD);
+    fireEvent.change(field, { target: { value: 'other-archives' } });
+    expect(screen.queryByText(REFUSAL)).not.toBeInTheDocument();
+    expect(field).toHaveAttribute('aria-invalid', 'false');
+    expect(write).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('saving the archive card', () => {

@@ -298,6 +298,22 @@ describe('a refused Sandbox save', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   });
 
+  it('goes when Cancel discards the draft it answered, not when another section is cancelled', async () => {
+    openSandbox();
+    await refuseSave();
+
+    fireEvent.click(screen.getByText('Advanced'));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Terminal and storage limits' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Cancel editing Terminal and storage limits' }),
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(REFUSED);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel editing Session resources' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(setLimit).toHaveBeenCalledOnce();
+  });
+
   it('is not said beside the notice of a save on Agent versions, which that tab keeps', async () => {
     list.mockReset().mockResolvedValue(versionsPool());
     openSandbox();
