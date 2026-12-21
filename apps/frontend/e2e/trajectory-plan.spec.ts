@@ -155,6 +155,41 @@ test.describe('a finished run', () => {
     await expect(newSteps(page)).toHaveCount(0);
   });
 
+  test('folding the section being read leaves its header at the top', async ({ page }) => {
+    await openTrajectory(page);
+    await page.keyboard.press('Shift+O');
+    await expect(row(page, 4, 11)).toBeAttached();
+    await row(page, 3, 6).evaluate((node) => node.scrollIntoView({ block: 'start' }));
+    await expect(header(page, 3)).not.toBeInViewport();
+    await page.keyboard.press('o');
+    await expect(row(page, 3, 6)).toHaveCount(0);
+    await expect(header(page, 3)).toBeInViewport();
+  });
+
+  test('a link and the search reach steps in folded sections', async ({ page }) => {
+    await page.goto('/source#run-1/step-tool:1:c3-7');
+    await expect(row(page, 3, 7)).toHaveAttribute('aria-current', 'true');
+    await expect(row(page, 3, 7)).toBeInViewport();
+    await expect(header(page, 2)).toHaveAttribute('aria-expanded', 'false');
+
+    // The inspector takes focus once it is loaded, and the key works from there.
+    await expect(page.getByRole('button', { name: 'Close details' })).toBeFocused();
+    await page.keyboard.press('/');
+    const search = page.getByRole('searchbox', { name: 'Search steps' });
+    await expect(search).toBeFocused();
+    await page.keyboard.type('part 1.4');
+    await expect(row(page, 1, 4)).toBeVisible();
+    await page.getByRole('button', { name: 'Close details' }).click();
+    await expect(page.getByRole('button', { name: 'Close details' })).toHaveCount(0);
+    await expect(page.locator('[data-step-key][aria-current="true"]')).toHaveCount(0);
+    const before = await top(header(page, 1));
+    await search.fill('');
+    // Nothing is selected now, so the header at the top stays, with its section open.
+    await expect(row(page, 1, 0)).toBeAttached();
+    await expect(header(page, 1)).toHaveAttribute('aria-expanded', 'true');
+    expect(await top(header(page, 1))).toBeCloseTo(before, 0);
+  });
+
   test('a bar and an interval on the overview open the section they reach', async ({ page }) => {
     await page.addInitScript(() =>
       localStorage.setItem('agents.trajectory.overview.expanded', '1'),
@@ -179,6 +214,29 @@ test.describe('a finished run', () => {
     await expect(row(page, 2, 6)).toHaveAttribute('aria-current', 'true');
     await expect(row(page, 2, 6)).toBeInViewport();
     await expect(header(page, 1)).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('1, 2 and 3 switch the views from any of them, but not in the message box', async ({
+    page,
+  }) => {
+    await openTrajectory(page);
+    // The list of keys fits a laptop window without scrolling.
+    await page.keyboard.press('?');
+    const keys = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    await expect(keys).toBeVisible();
+    expect(await keys.evaluate((node) => node.scrollHeight - node.clientHeight)).toBe(0);
+    await page.keyboard.press('Escape');
+    await expect(keys).toHaveCount(0);
+    const current = page.getByRole('navigation', { name: 'Run views' }).locator('[aria-current]');
+    await page.keyboard.press('3');
+    await expect(current).toHaveText(/context/i);
+    await page.keyboard.press('1');
+    await expect(current).toHaveText(/chat/i);
+    await page.keyboard.press('2');
+    await expect(current).toHaveText(/trajectory/i);
+    await page.getByRole('textbox').first().focus();
+    await page.keyboard.type('1');
+    await expect(current).toHaveText(/trajectory/i);
   });
 });
 
@@ -225,5 +283,25 @@ test.describe('a live run', () => {
     await expect(header(page, 3)).toHaveAttribute('aria-expanded', 'true');
     await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
     await expect(newSteps(page)).toHaveCount(0);
+  });
+
+  test('new steps under a folded section open it when the reader goes to them', async ({
+    page,
+    request,
+  }) => {
+    await openTrajectory(page);
+    await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
+    await page.keyboard.press('Shift+O');
+    await expect(row(page, 1, 0)).toBeAttached();
+    await wheel(page, -1500);
+    await expect(row(page, 1, 3)).toBeAttached();
+    await row(page, 3, 0).evaluate((node) => node.closest('[data-section]')?.scrollIntoView());
+    await header(page, 3).click();
+    await expect(row(page, 3, 0)).toHaveCount(0);
+    await wheel(page, -600);
+    await emit(request, command(3, 30));
+    await expect(newSteps(page)).toHaveText(/1 new step$/);
+    await newSteps(page).click();
+    await expect(row(page, 3, 30)).toBeInViewport();
   });
 });

@@ -199,6 +199,18 @@ describe('a finished run with to-dos', () => {
     expect(row('test')).toBeNull();
   });
 
+  it('keeps the selected step’s section open when the filter goes', () => {
+    render(<Harness />);
+    press('f');
+    press('e');
+    fireEvent.click(row('lint')!);
+    press('f');
+    press('e');
+    expect(row('test')).not.toBeNull();
+    expect(row('lint')).toHaveAttribute('aria-current', 'true');
+    expect(row('gen')).toBeNull();
+  });
+
   it('keeps today’s list for one subagent’s steps', () => {
     render(<Harness subagentFilter="agent" />);
     expect(row('gen')).not.toBeNull();
@@ -218,5 +230,61 @@ describe('a live run with to-dos', () => {
     rerender(<Harness state="succeeded" events={[...PLAN, ...END]} />);
     expect(row('test')).not.toBeNull();
     expect(screen.getByRole('region', { name: 'Run outcome' })).toBeInTheDocument();
+  });
+});
+
+describe('the keys', () => {
+  it('open and fold one section and all of them', () => {
+    render(<Harness />);
+    press('O', { shiftKey: true });
+    expect(row('gen')).not.toBeNull();
+    expect(row('test')).not.toBeNull();
+    fireEvent.click(row('test')!);
+    press('o');
+    expect(row('test')).toBeNull();
+    expect(row('gen')).not.toBeNull();
+    press('o');
+    expect(row('test')).not.toBeNull();
+    press('O', { shiftKey: true });
+    expect(row('gen')).toBeNull();
+  });
+
+  it('move focus from a row they fold to its section’s header', () => {
+    render(<Harness />);
+    fireEvent.click(header(/^#1/));
+    (row('gen') as HTMLElement).focus();
+    fireEvent.keyDown(row('gen')!, { key: 'o' });
+    expect(row('gen')).toBeNull();
+    expect(header(/^#1/)).toHaveFocus();
+  });
+
+  it('focus the search with / and set a filter with f and its letter', () => {
+    render(<Harness />);
+    const chip = (name: RegExp) =>
+      within(screen.getByRole('group', { name: 'Show only' })).getByRole('button', { name });
+    for (const [key, name] of [
+      ['e', /^Errors/],
+      ['t', /^Tools/],
+      ['m', /^Assistant/],
+    ] as const) {
+      press('f');
+      press(key);
+      expect(chip(name)).toHaveAttribute('aria-pressed', 'true');
+      press('f');
+      press(key);
+      expect(chip(name)).toHaveAttribute('aria-pressed', 'false');
+    }
+    press('/');
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+    // In the field they are letters.
+    fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'O', shiftKey: true });
+    expect(row('gen')).toBeNull();
+  });
+
+  it('read a letter after f that names no filter as itself', () => {
+    render(<Harness />);
+    press('f');
+    press('j');
+    expect(document.querySelector('[aria-current="true"]')).not.toBeNull();
   });
 });

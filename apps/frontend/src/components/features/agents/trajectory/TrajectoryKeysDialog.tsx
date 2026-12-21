@@ -7,6 +7,7 @@ import { useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useT } from '@/components/providers';
+import { KeyCaps } from '@/components/ui/KeyCaps';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { TRAJECTORY_KEYS, TRAJECTORY_KEY_LABELS } from '@/lib/keyboardShortcuts';
 
@@ -35,23 +36,23 @@ function KeysPanel({ onClose }: { onClose: () => void }) {
           {t('trajectory.keys.title')}
         </h2>
         <p className="mt-1 text-xs leading-5 text-muted">{t('trajectory.keys.note')}</p>
-        <dl className="mt-4 space-y-2 text-sm">
+        <dl className="mt-3 space-y-1 text-sm">
           {TRAJECTORY_KEYS.map(({ action, key }) => (
             <div key={action} className="flex items-center justify-between gap-3">
               <dt className="text-foreground">{t(TRAJECTORY_KEY_LABELS[action])}</dt>
-              <dd className="shrink-0 rounded border border-border bg-surface-muted px-1.5 py-0.5 text-foreground">
-                <kbd className="font-mono text-xs">{key}</kbd>
+              <dd className="shrink-0">
+                <KeyCaps keys={key} />
               </dd>
             </div>
           ))}
           <div className="flex items-center justify-between gap-3">
             <dt className="text-foreground">{t('trajectory.keys.escape')}</dt>
-            <dd className="shrink-0 rounded border border-border bg-surface-muted px-1.5 py-0.5 text-foreground">
-              <kbd className="font-mono text-xs">Esc</kbd>
+            <dd className="shrink-0">
+              <KeyCaps keys="Esc" />
             </dd>
           </div>
         </dl>
-        <div className="mt-5 flex justify-end">
+        <div className="mt-4 flex justify-end">
           <button
             type="button"
             data-close

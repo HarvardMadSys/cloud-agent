@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { useAuth, useT } from '@/components/providers';
+import { KeyCaps } from '@/components/ui/KeyCaps';
 import {
   DEFAULT_KEYBOARD_SHORTCUTS,
   SHORTCUT_ACTIONS,
@@ -210,8 +211,8 @@ export function KeyboardShortcutsSettings() {
           {TRAJECTORY_KEYS.map(({ action, key }) => (
             <div key={action} className="flex items-start justify-between gap-3">
               <dt className="leading-5 text-muted">{t(TRAJECTORY_KEY_LABELS[action])}</dt>
-              <dd className="shrink-0 rounded border border-border bg-surface-muted px-1.5 py-0.5 text-foreground">
-                <kbd className="font-mono">{key}</kbd>
+              <dd className="shrink-0">
+                <KeyCaps keys={key} />
               </dd>
             </div>
           ))}

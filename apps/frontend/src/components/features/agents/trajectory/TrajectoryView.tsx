@@ -126,6 +126,7 @@ export function TrajectoryView({
   const [range, setRange] = useState<DomainRange | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
   const [toolbarRef, toolbarHeight] = useStickyHeight();
+  const searchRef = useRef<HTMLInputElement>(null);
   const steps = useMemo(() => executionSteps(allSteps), [allSteps]);
   const visible = useMemo(
     () => applyStepFilter(filterSteps(steps, query, t), filter),
@@ -168,7 +169,11 @@ export function TrajectoryView({
     topKey: planView.topKey,
   });
   const { bringIntoView } = scroll;
-  const { toggle } = useSectionToggles(planView, selectedKey, scroll.holdSection);
+  const { toggle, toggleCurrent, toggleAll } = useSectionToggles(
+    planView,
+    selectedKey,
+    scroll.holdSection,
+  );
   const divider = inherited ? <TrajectoryForkDivider inherited={inherited} /> : null;
   const model = useMemo(() => deriveTimeline(steps, mode, compressed), [steps, mode, compressed]);
   const timed = useMemo(() => hasRecordedTiming(steps), [steps]);
@@ -243,11 +248,19 @@ export function TrajectoryView({
     if (first) folds.reveal(first.key);
   }
 
+  const toggleFilter = (next: StepFilter) => onFilterChange(filter === next ? null : next);
   useTrajectoryKeys({
     all: steps,
     listed: visible,
     selectedKey,
     onSelectStep: select,
+    onSearch: () => {
+      searchRef.current?.focus();
+      searchRef.current?.select();
+    },
+    onToggleFilter: toggleFilter,
+    onToggleSection: toggleCurrent,
+    onToggleSections: toggleAll,
     onCopyStep: (step) => void copyText(stepCopyText(step), t('trajectory.stepRecords'), t),
     onHelp: () => setKeysOpen(true),
   });
@@ -319,6 +332,7 @@ export function TrajectoryView({
         />
 
         <TrajectoryToolbar
+          searchRef={searchRef}
           query={query}
           onQueryChange={onQueryChange}
           filter={filter}
