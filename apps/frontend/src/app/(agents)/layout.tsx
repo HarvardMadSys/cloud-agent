@@ -15,6 +15,7 @@ import { useSidebarFoldPreference } from '@/components/features/agents/sidebar/s
 import { useAgentChangeStream } from '@/components/features/agents/agentPush';
 import { AgentNotifications } from '@/components/features/agents/AgentNotifications';
 import { NewVersionNotice } from '@/components/features/agents/NewVersionNotice';
+import { ReconnectingNotice } from '@/components/features/agents/ReconnectingNotice';
 import { FirstRunProvider } from '@/components/features/agents/firstRun';
 import { AgentReadProvider } from '@/components/features/agents/AgentReadProvider';
 import { isUnknownTaskAddress } from '@/components/features/agents/taskAddress';
@@ -40,6 +41,7 @@ import {
   type ShortcutBinding,
 } from '@/lib/keyboardShortcuts';
 import { quietPointerFocus } from '@/lib/pointerFocus';
+import { useReconnecting } from '@/lib/api/serverReach';
 import { Tooltip } from '@/components/ui/Tooltip';
 
 import { useSidebarMotion } from './sidebarMotion';
@@ -282,6 +284,12 @@ function SidebarToggleButton({
   );
 }
 
+/**
+ * The task list and the page while the server does not answer: what they show
+ * is the last that was read, so it is dimmed, in place (`ReconnectingNotice`).
+ */
+const FADES = 'transition-opacity duration-300';
+
 /** The owner's change stream, held once per tab for every list and page in it. */
 function AgentChangeStream({ userId }: { userId: string | undefined }) {
   useAgentChangeStream(userId);
@@ -307,6 +315,7 @@ function AgentsShell({
   settingsNavigation?: { backHref: string };
 }) {
   const { state } = useAuth();
+  const stale = useReconnecting() ? 'opacity-60' : '';
 
   // Current admission decides access; without it the account applies or waits.
   if (!hasAgentPermission(state.user?.agent_access, 'agent.use') && state.user) {
@@ -327,7 +336,7 @@ function AgentsShell({
           <div
             ref={sidebarFrame}
             {...quietPointerFocus}
-            className={`flex min-h-0 shrink-0 ${mobileSidebarOpen ? 'max-md:w-full max-md:[&>aside]:!w-full max-md:[&>[role=separator]]:hidden' : ''}`}
+            className={`flex min-h-0 shrink-0 ${FADES} ${stale} ${mobileSidebarOpen ? 'max-md:w-full max-md:[&>aside]:!w-full max-md:[&>[role=separator]]:hidden' : ''}`}
             onClick={(event) => {
               if (mobileSidebarOpen && (event.target as HTMLElement).closest('a[href]'))
                 onSidebarNavigate();
@@ -343,7 +352,7 @@ function AgentsShell({
             id="agents-workspace"
             hidden={mobileSidebarOpen}
             tabIndex={-1}
-            className="min-w-0 flex-1 overflow-y-auto bg-surface outline-none"
+            className={`min-w-0 flex-1 overflow-y-auto bg-surface outline-none ${FADES} ${stale}`}
           >
             {children}
           </main>
@@ -544,6 +553,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
                 ) : undefined
               }
             />
+            <ReconnectingNotice />
             <NewVersionNotice />
             <AgentsShell
               settingsNavigation={

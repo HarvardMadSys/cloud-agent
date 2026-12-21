@@ -48,6 +48,7 @@
       "files": [
         "src/app/(agents)/admin/database/PgAdminTools.tsx",
         "src/components/features/agents/conversation/NativeQuestionPrompt.tsx",
+        "src/components/features/agents/conversation/useNativeQuestions.ts",
         "src/components/features/agents/workspace/TerminalWorkspace.tsx",
         "src/app/(agents)/admin/conversations/page.tsx",
         "src/components/features/agents/conversation/conversationTurnNavigation.ts",
@@ -86,7 +87,6 @@
         "src/app/(agents)/admin/runs/Resources.tsx",
         "src/components/features/agents/conversation/recordedTurnOutputs.ts",
         "src/components/features/agents/sidebar/useConversationReadState.ts",
-        "src/components/features/agents/conversation/useNativeQuestions.ts",
         "src/components/features/teams/JoinTeamView.tsx",
         "src/components/features/agents/environment/EnvironmentManager.tsx",
         "src/lib/api/agents/terminals.ts"

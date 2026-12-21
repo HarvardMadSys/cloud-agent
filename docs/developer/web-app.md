@@ -1302,7 +1302,19 @@ files** in place of the tree and preview.
   the answer differs from the `AGENT_DEPLOYMENT_SHA` the page was rendered
   with, a bar under the header offers **Reload**. A composer's text is saved
   as it is typed, so a reload keeps it; files attached and not yet sent are
-  not kept. A page rendered without a version never asks.
+  not kept. A page rendered without a version never asks. While the page says
+  it is reconnecting, the bar waits until the server answers.
+- **Reconnecting**: a deploy or a restart can leave the API unanswered for a
+  while: the browser gets no response, or the edge answers 502, 503 or 504
+  with a page of its own. The task list, its projects, the open task, its
+  question check, its waiting messages and a run's details then keep what
+  they show and show no error of their own. They read again together after
+  waits that double from 1 second to 15 seconds while the page is visible, and
+  at once when any of them is answered. After 5 seconds without an answer, one
+  **Reconnecting…** notice appears over the top of the page and the task list
+  and the page are dimmed in place; neither moves anything on the page
+  ([`serverReach.ts`](../../apps/frontend/src/lib/api/serverReach.ts)). An
+  error the server answers with is still shown where it happened.
 
 Watch PR and merge works as the owner through the GitHub relay, with git and
 `gh api` REST calls, so the owner needs a GitHub account that may push to the

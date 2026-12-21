@@ -22,6 +22,7 @@ import {
   type PendingMessageApi,
   type ThreadQueueApi,
 } from '@/lib/api/pendingMessages';
+import { readAnswered } from '@/lib/api/serverReach';
 import { APIError } from '@/lib/utils/errors';
 
 import {
@@ -572,6 +573,27 @@ describe('usePendingMessages', () => {
     expect(
       screen.queryByText('Refresh failed — showing the last successful read.'),
     ).not.toBeInTheDocument();
+  });
+
+  it('keeps waiting messages without a notice while the server does not answer, and reads once it does', async () => {
+    let queue!: ReturnType<typeof usePendingMessages>;
+    render(
+      <Harness
+        onQueue={(value) => {
+          queue = value;
+        }}
+      />,
+    );
+    await screen.findByText('A: add a regression test');
+    vi.mocked(getThreadQueue).mockRejectedValueOnce(new APIError('NETWORK_ERROR', 'Failed'));
+    await act(async () => queue.refresh());
+    expect(screen.getByText('A: add a regression test')).toBeInTheDocument();
+    expect(queue.refreshError).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+
+    const reads = vi.mocked(getThreadQueue).mock.calls.length;
+    act(() => readAnswered());
+    await waitFor(() => expect(getThreadQueue).toHaveBeenCalledTimes(reads + 1));
   });
 
   it('does not poll a hidden tab and reads immediately when visible again', async () => {

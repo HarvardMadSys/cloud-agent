@@ -16,6 +16,7 @@ import { configure } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { clearAccountResources } from './src/components/features/profile/accountResource';
 import { resetAccountNames } from './src/app/(agents)/admin/accountNames';
+import { resetServerReach } from './src/lib/api/serverReach';
 
 // Admin tables name the accounts behind the ids they show. Tests about those
 // tables see the ids unless they say otherwise with
@@ -49,6 +50,8 @@ function blockedFetch(input: RequestInfo | URL): never {
 beforeEach(() => {
   clearAccountResources();
   resetAccountNames();
+  // An outage one test reported must not dim or retry in the next.
+  resetServerReach();
   blocked = [];
   vi.stubGlobal('fetch', vi.fn(blockedFetch));
 });

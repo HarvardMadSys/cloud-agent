@@ -8,6 +8,7 @@ import {
 } from '@/lib/api/questions';
 import { getErrorMessage } from '@/lib/utils/errors';
 import type { QuestionReadScope } from '@/lib/api/questionReadScope';
+import { readAnswered, readFailed } from '@/lib/api/serverReach';
 import { useQuestionReads } from '../AgentReadProvider';
 
 /**
@@ -59,6 +60,20 @@ function sameView(shown: QuestionView, next: QuestionView): boolean {
     shown.error === next.error &&
     shown.submitting === next.submitting
   );
+}
+
+/**
+ * Whether a failed read leaves the question on offer as it is, with no error.
+ *
+ * Shared reads are cancelled when the shell invalidates its cache: the known
+ * question stays until the next poll confirms its state. A read the server did
+ * not answer is reported (`serverReach.ts`), which says it is reconnecting,
+ * and the clock reads again.
+ */
+function keepsWhatIsShown(cause: unknown): boolean {
+  const cancelled =
+    typeof cause === 'object' && cause !== null && 'name' in cause && cause.name === 'AbortError';
+  return cancelled || readFailed(cause);
 }
 
 /**
@@ -136,6 +151,7 @@ export function useNativeQuestions({
       const version = readVersion;
       try {
         const result = await reads.listThreadQuestions(threadId, controller.signal);
+        readAnswered();
         if (!current() || version !== readVersion) return;
         // A refresh can race a turn transition. Only the active generation's
         // own snapshot can put an answer button on this page.
@@ -146,15 +162,7 @@ export function useNativeQuestions({
         snapshot = next;
         update({ snapshot, error: answerError });
       } catch (cause) {
-        // Shared reads are cancelled when the shell invalidates its cache.
-        // Keep the known question until the next poll confirms its state.
-        if (
-          typeof cause === 'object' &&
-          cause !== null &&
-          'name' in cause &&
-          cause.name === 'AbortError'
-        )
-          return;
+        if (keepsWhatIsShown(cause)) return;
         if (current() && version === readVersion) update({ error: getErrorMessage(cause) });
       } finally {
         reading = false;

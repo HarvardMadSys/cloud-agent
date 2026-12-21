@@ -494,8 +494,10 @@ export function AgentsSidebar({
           )}
           {projectsError && (
             <p role="alert" className="px-2 text-[12px] text-status-error">
-              {projectsError}
-              <button onClick={reloadProjects}>{t('sidebar.retry')}</button>
+              {say(t, projectsError)}{' '}
+              <button onClick={reloadProjects} className="underline">
+                {t('sidebar.retry')}
+              </button>
             </p>
           )}
           {searching ? (
