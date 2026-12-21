@@ -1,22 +1,13 @@
 import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
 import type { AgentJobApi } from '@/lib/api/agents';
-import { useConversationAttempts } from '../job-detail/conversationMetrics';
-import { attemptTotal, useAttemptTimings } from './attemptTimings';
-
-const NO_JOBS: AgentJobApi[] = [];
+import { LiveDot, TIME_SWATCH } from './OverviewStrip';
+import { useTimeBreakdown } from './useTimeBreakdown';
 
 export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
   const t = useT();
-  // On a conversation page the line under the composer has read these turns'
-  // timing already; reading it here too would send every request twice.
-  const conversation = useConversationAttempts();
-  const shared = conversation?.jobs === jobs ? conversation : null;
-  const own = useAttemptTimings(shared ? NO_JOBS : jobs);
-  const attempts = shared ? shared.attempts : own;
-  const partial = shared?.partial ?? false;
-  const complete = attempts.filter((attempt) => attempt.otherMs !== null).length;
-  const approximate = attempts.some((attempt) => attempt.approximate);
+  const { attempts, partial, approximate, incomplete, execution, tools, other, live } =
+    useTimeBreakdown(jobs);
 
   return (
     <section
@@ -30,30 +21,24 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
         <p className="mt-1 text-[12px] text-muted">{t('trajectory.time.none')}</p>
       ) : (
         <>
+          {/* The values are neutral: a lane's colour is a swatch beside its
+              label, so a tool time is never read as a warning. */}
           <dl className="mt-2 grid grid-cols-3 gap-3 text-[12px]">
             {[
-              {
-                label: t('trajectory.time.execution'),
-                value: attemptTotal(attempts, 'durationMs', partial),
-                tone: '',
-              },
-              {
-                label: t('trajectory.time.tools'),
-                value: attemptTotal(attempts, 'toolsMs', partial),
-                tone: 'text-amber-600 dark:text-amber-400',
-              },
-              {
-                label: t('trajectory.time.other'),
-                value: attemptTotal(attempts, 'otherMs', partial),
-                tone: 'text-violet-600 dark:text-violet-400',
-              },
-            ].map(({ label, value, tone }) => (
+              { label: t('trajectory.time.execution'), value: execution, swatch: null },
+              { label: t('trajectory.time.tools'), value: tools, swatch: TIME_SWATCH.tools },
+              { label: t('trajectory.time.other'), value: other, swatch: TIME_SWATCH.other },
+            ].map(({ label, value, swatch }) => (
               <div key={label}>
-                <dt className="text-gray-500 dark:text-gray-400">{label}</dt>
-                <dd
-                  className={`mt-0.5 text-[13px] font-medium tabular-nums ${tone || 'text-gray-800 dark:text-gray-200'}`}
-                >
+                <dt className="flex items-center gap-1.5 text-gray-500 dark:text-gray-400">
+                  {swatch ? (
+                    <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${swatch}`} />
+                  ) : null}
+                  {label}
+                </dt>
+                <dd className="mt-0.5 flex items-center gap-1.5 text-[13px] font-medium tabular-nums text-gray-800 dark:text-gray-200">
                   {value}
+                  {swatch === null && live ? <LiveDot /> : null}
                 </dd>
               </div>
             ))}
@@ -61,7 +46,8 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
           <p className="mt-2 text-[12px] leading-relaxed text-muted">
             {t('trajectory.time.note')}
             {approximate ? ` ${t('trajectory.time.approximate')}` : ''}
-            {partial || complete < attempts.length ? ` ${t('trajectory.time.partial')}` : ''}
+            {partial || incomplete ? ` ${t('trajectory.time.partial')}` : ''}
+            {live ? ` ${t('trajectory.time.live')}` : ''}
           </p>
           {attempts.length > 1 ? (
             <details className="mt-2 text-[12px] text-gray-500 dark:text-gray-400">

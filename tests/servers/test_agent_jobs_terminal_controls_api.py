@@ -7,15 +7,14 @@ repaired once. These cases reuse the route suite's in-memory store.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 # Imported pytest fixtures are intentionally named by test parameters.
 # ruff: noqa: F811
-from tests.servers.test_agent_jobs_api import (  # noqa: F401 - shared pytest fixtures
-    FakeStorage,
+from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _attach_shared_workspace,
     _build_app,
@@ -25,6 +24,11 @@ from tests.servers.test_agent_jobs_api import (  # noqa: F401 - shared pytest fi
 )
 
 from cloud_agent.sandbox_manager import sandbox_manager_routing
+
+if TYPE_CHECKING:
+    from tests.support.fake_storage import (
+        FakeStorage,
+    )
 
 pytestmark = pytest.mark.asyncio
 

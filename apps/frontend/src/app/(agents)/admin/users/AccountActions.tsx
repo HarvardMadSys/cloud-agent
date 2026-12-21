@@ -10,6 +10,7 @@ import { updateAccount, type AccountAction, type AccountEntry } from '@/lib/api/
 import { eraseAccount, type ErasureResult } from '@/lib/api/accountAdmin';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { ConfirmBar } from './AccountDetails';
 import { accountLabel } from './naming';
 import { OwnedTeams } from './OwnedTeams';
 
@@ -42,6 +43,17 @@ const UNDONE_BY_ADMIN_LIST: ReadonlySet<AccountAction> = new Set([
   'revoke',
   'reject',
   'revoke_admin',
+]);
+
+// Steps that take something from the account. Each is asked once more, with
+// the account named, so a row opened only to read it is never one click from
+// cutting its owner off.
+export const TAKES_AWAY: ReadonlySet<AccountAction> = new Set([
+  'reject',
+  'revoke',
+  'revoke_admin',
+  'suspend',
+  'delete',
 ]);
 
 function verified(account: AccountEntry): boolean {
@@ -131,14 +143,20 @@ export function ActionEditor({
 }) {
   const t = useT();
   const actions = actionsFor(account);
-  const [action, setAction] = useState<AccountAction>(actions[0]);
+  // An application's approval, or a suspended account's restore, comes ready;
+  // an action that takes something away is never chosen for the administrator,
+  // who may have opened the row only to read it.
+  const [action, setAction] = useState<AccountAction | ''>(() =>
+    actions[0] && !TAKES_AWAY.has(actions[0]) ? actions[0] : '',
+  );
+  const [confirming, setConfirming] = useState(false);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [stale, setStale] = useState(false);
   const submitting = useRef(false);
   async function apply() {
-    if (submitting.current || stale) return;
+    if (submitting.current || stale || !action) return;
     submitting.current = true;
     setBusy(true);
     setError(null);
@@ -152,8 +170,13 @@ export function ActionEditor({
       } else setError(getErrorMessage(cause));
     } finally {
       submitting.current = false;
+      setConfirming(false);
       setBusy(false);
     }
+  }
+  function choose(next: AccountAction | '') {
+    setAction(next);
+    setConfirming(false);
   }
   const label = accountLabel(account, t);
   return (
@@ -168,10 +191,11 @@ export function ActionEditor({
           <label className="block text-sm" htmlFor="account-action">
             {t('adminAccounts.actionLabel')}
           </label>
-          <Select
+          <Select<AccountAction | ''>
             id="account-action"
             value={action}
-            onValueChange={setAction}
+            onValueChange={choose}
+            placeholder={t('adminAccounts.chooseAction')}
             options={actions.map((value) => ({ value, label: t(LABELS[value]) }))}
             disabled={busy || stale}
           />
@@ -191,24 +215,21 @@ export function ActionEditor({
               />
             </>
           )}
-          <Explanation action={action} />
+          {action && <Explanation action={action} />}
         </>
       )}
       {error && <AccountNotice error>{error}</AccountNotice>}
-      <div className="flex flex-wrap gap-2">
-        {actions.length > 0 && (
-          <button
-            className="ui-button ui-button-primary"
-            disabled={busy || stale}
-            onClick={() => void apply()}
-          >
-            {busy ? t('adminAccounts.applying') : t(LABELS[action])}
-          </button>
-        )}
-        <button className="ui-button ui-button-secondary" disabled={busy} onClick={onCancel}>
-          {t('adminAccounts.close')}
-        </button>
-      </div>
+      <ActionButtons
+        action={action}
+        confirming={confirming}
+        offered={actions.length > 0}
+        busy={busy}
+        stale={stale}
+        label={label}
+        onApply={() => void apply()}
+        onConfirm={setConfirming}
+        onCancel={onCancel}
+      />
       {account.status === 'deleted' && !account.erased_at && (
         <ErasePanel account={account} onDone={onDone} onErased={onErased} />
       )}
@@ -278,6 +299,60 @@ function ErasePanel({
         onClick={() => void erase()}
       >
         {t('adminAccounts.erase.button')}
+      </button>
+    </div>
+  );
+}
+
+/** Apply, or, for a step that takes something away, ask once more first. */
+function ActionButtons({
+  action,
+  confirming,
+  offered,
+  busy,
+  stale,
+  label,
+  onApply,
+  onConfirm,
+  onCancel,
+}: {
+  action: AccountAction | '';
+  confirming: boolean;
+  offered: boolean;
+  busy: boolean;
+  stale: boolean;
+  label: string;
+  onApply: () => void;
+  onConfirm: (confirming: boolean) => void;
+  onCancel: () => void;
+}) {
+  const t = useT();
+  const takes = !!action && TAKES_AWAY.has(action);
+  if (action && confirming) {
+    return (
+      <ConfirmBar
+        confirm={busy ? t('adminAccounts.applying') : t(LABELS[action])}
+        cancel={t('adminAccounts.confirm.back')}
+        onConfirm={onApply}
+        onCancel={() => onConfirm(false)}
+      >
+        {t('adminAccounts.confirmAction', { action: t(LABELS[action]), label })}
+      </ConfirmBar>
+    );
+  }
+  return (
+    <div className="flex flex-wrap gap-2">
+      {offered && (
+        <button
+          className={`ui-button ${takes ? 'ui-button-danger' : 'ui-button-primary'}`}
+          disabled={busy || stale || !action}
+          onClick={() => (takes ? onConfirm(true) : onApply())}
+        >
+          {busy ? t('adminAccounts.applying') : t(action ? LABELS[action] : 'adminAccounts.apply')}
+        </button>
+      )}
+      <button className="ui-button ui-button-secondary" disabled={busy} onClick={onCancel}>
+        {t('adminAccounts.close')}
       </button>
     </div>
   );

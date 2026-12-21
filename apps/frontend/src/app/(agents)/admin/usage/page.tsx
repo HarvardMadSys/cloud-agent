@@ -57,6 +57,7 @@ import {
   urlFor,
   windowFor,
 } from './present';
+import { useAccountNames } from '../accountNames';
 
 //: What a Usage selection is, said once as the window control's tooltip.
 const BASIS =
@@ -577,6 +578,10 @@ function Ranking({
 }) {
   const others = breakdown.group_count - breakdown.groups.length;
   const headingId = `ranking-${dimension}`;
+  // A user is an account id; show the account's name, as Admin → Users does.
+  const nameOf = useAccountNames(
+    dimension === 'user_id' ? breakdown.groups.map((group) => group.key) : [],
+  );
   return (
     <section aria-labelledby={headingId} className="min-w-0">
       <div className="flex items-center gap-2 px-2 pb-1 text-xs text-gray-500 dark:text-gray-400">
@@ -595,7 +600,11 @@ function Ranking({
           return (
             <RankRow
               key={group.key ?? 'unknown'}
-              name={group.key ?? `Unknown ${noun}`}
+              name={
+                group.key === null
+                  ? `Unknown ${noun}`
+                  : (dimension === 'user_id' && nameOf(group.key)) || group.key
+              }
               usage={group.usage}
               whole={whole}
               identity={identity}
@@ -668,7 +677,7 @@ function RankRow({
   return (
     <li
       className="group relative flex h-9 items-center gap-2 rounded-md px-2 transition-colors hover:bg-gray-100 dark:hover:bg-gray-900"
-      title={[name, detail, reason].filter(Boolean).join('\n')}
+      title={[name, identity !== name ? identity : null, detail, reason].filter(Boolean).join('\n')}
     >
       {identity !== null && !narrowed ? (
         <button

@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
-from fastapi import HTTPException
-
+from cloud_agent.api.errors import typed_error
 from cloud_agent.mcp import github_oauth
 from cloud_agent.mcp.models import CapabilityKind, ToolPolicy
 from cloud_agent.mcp.net_policy import EgressPolicy, policy_from_environment
@@ -13,6 +12,8 @@ from cloud_agent.settings import public_api_url, setting_env
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+    from fastapi import HTTPException
 
     from cloud_agent.ports import ConversationQueries, McpConnectionRepository
 
@@ -65,26 +66,17 @@ class _McpConnectionsStorage(Protocol):
 
 def _conflict(message: str) -> HTTPException:
     """A state change that lost a race with another writer."""
-    return HTTPException(
-        status_code=409,
-        detail={"error": {"type": "conflict", "message": message}},
-    )
+    return typed_error(409, "conflict", message)
 
 
 def _not_found(message: str) -> HTTPException:
     """A resource that does not exist, or is not this user's."""
-    return HTTPException(
-        status_code=404,
-        detail={"error": {"type": "not_found", "message": message}},
-    )
+    return typed_error(404, "not_found", message)
 
 
 def _bad_request(message: str) -> HTTPException:
     """A request whose input cannot be turned into a connection."""
-    return HTTPException(
-        status_code=400,
-        detail={"error": {"type": "invalid_request_error", "message": message}},
-    )
+    return typed_error(400, "invalid_request_error", message)
 
 
 def _capability_view(entry: Mapping[str, Any], kind: CapabilityKind) -> dict[str, Any]:
@@ -120,13 +112,5 @@ def _parse_policy(value: str) -> ToolPolicy:
 def _require_store(store: _McpConnectionsStorage | None) -> _McpConnectionsStorage:
     """Refuse a request that needs the database when there is none."""
     if store is None:
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "error": {
-                    "type": "server_error",
-                    "message": "MCP needs a configured database.",
-                }
-            },
-        )
+        raise typed_error(503, "server_error", "MCP needs a configured database.")
     return store

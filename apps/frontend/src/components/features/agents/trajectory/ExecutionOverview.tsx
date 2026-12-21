@@ -2,9 +2,10 @@
 
 // The overview above the list is those same steps as a picture: one mark per
 // step, on its lane, projected either by the order it happened in (`steps`) or
-// by the time the platform recorded (`time`). It zooms around the pointer, pans
-// with the right button and at the edges, and selects an interval that dims the
-// rows outside it. The picture is a way to find a row, never a second list.
+// by the time the platform recorded (`time`), over an axis of step counts or
+// elapsed time. It zooms around the pointer, pans with the right button and at
+// the edges, and selects an interval that dims the rows outside it. The
+// picture is a way to find a row, never a second list.
 
 import {
   useEffect,
@@ -16,9 +17,14 @@ import {
 } from 'react';
 
 import { useT } from '@/components/providers';
+import type { Translator } from '@/lib/i18n/translate';
 import { stepKind, stepLabel } from './trajectoryStepText';
+import { LaneLabel } from './TrajectoryFilters';
+import type { StepFilter } from './trajectoryNavigation';
 import type { TrajectoryLane } from './trajectory';
 import { formatDuration } from '@/lib/metricFormat';
+import { BreakMarkers, OverviewAxis, OverviewControls, OverviewGrid } from './OverviewParts';
+import { axisTicks } from './trajectoryAxis';
 import {
   nearestSpan,
   type DomainRange,
@@ -56,6 +62,12 @@ const MARK_HEIGHT_PX = 14;
  * the slot its step owns, so a lane reads as the band of work it is.
  */
 const POINT_MARK_WIDTH_PX = 2;
+/**
+ * The narrowest a mark is drawn in `steps`. Past about a hundred steps a slot
+ * is narrower than this, and the marks of one lane then meet in a band rather
+ * than thinning to hairlines.
+ */
+const STEP_MARK_MIN_WIDTH_PX = 4;
 /** A click that moved less than this selects; more than this drags a range. */
 const MINIMUM_DRAG_PX = 3;
 /** While dragging past an edge, the window follows at this strength and speed. */
@@ -64,10 +76,6 @@ const EDGE_PAN_ZONE_FRACTION = 0.08;
 const EDGE_PAN_FRAME_FRACTION = 0.01;
 const MAXIMUM_EDGE_PAN_PX = 32;
 
-/** A control above the picture: quiet, small, and secondary to it. */
-const CONTROL =
-  'flex h-5 min-w-[1.25rem] items-center justify-center rounded-md border border-gray-200 px-1 text-[12px] leading-none text-gray-500 transition-colors hover:border-gray-300 hover:text-gray-900 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100';
-
 /** Pointer capture, where the environment has it (jsdom does not). */
 function capturePointer(element: HTMLElement, pointerId: number): void {
   try {
@@ -75,6 +83,30 @@ function capturePointer(element: HTMLElement, pointerId: number): void {
   } catch {
     // A synthetic pointer has no active pointer to capture.
   }
+}
+
+/**
+ * A mark's tooltip: its name and kind, and the duration behind its width. A
+ * model request's ends are receipt times (≈), and a width whose start or end
+ * is not recorded is a floor (≥); one with neither says so with a dash.
+ */
+function markTitle(t: Translator, span: TimelineModel['spans'][number]): string {
+  const title = t('trajectory.spanTitle', {
+    label: stepLabel(t, span),
+    kind: stepKind(t, span.kind),
+  });
+  if (span.durationMs === null) return span.approximate ? `${title} · —` : title;
+  const prefix = `${span.floor ? '≥ ' : ''}${span.approximate ? '≈ ' : ''}`;
+  return `${title} · ${prefix}${formatDuration(span.durationMs)}`;
+}
+
+/** How strongly a mark is drawn: the open one in full, the ones a filter leaves out faintly. */
+function markEmphasis(open: boolean, muted: boolean, anySelected: boolean): string {
+  if (open) {
+    return 'z-10 opacity-100 ring-1 ring-gray-700 ring-offset-1 dark:ring-gray-200 dark:ring-offset-gray-900';
+  }
+  if (muted) return 'opacity-20';
+  return anySelected ? 'opacity-50' : 'opacity-80';
 }
 
 /** The step a pointer event landed on, when it landed on a mark. */
@@ -95,16 +127,23 @@ export function ExecutionOverview({
   model,
   mode,
   onModeChange,
+  compressed,
+  onCompressedChange,
   timed,
   range,
   onRangeChange,
   selectedKey,
   searchMatchKeys,
   onSelect,
+  laneFilter,
+  onLaneFilter,
 }: {
   model: TimelineModel;
   mode: TimelineMode;
   onModeChange: (mode: TimelineMode) => void;
+  /** `time` only: whether idle gaps are taken out of the picture. */
+  compressed: boolean;
+  onCompressedChange: (compressed: boolean) => void;
   /** Whether this run recorded any timing the `time` projection could use. */
   timed: boolean;
   range: DomainRange | null;
@@ -113,11 +152,17 @@ export function ExecutionOverview({
   /** Steps the active search matches, or null without a query. */
   searchMatchKeys: ReadonlySet<string> | null;
   onSelect: (key: string) => void;
+  /** The list's chip, which the Tools and Model lane names apply. */
+  laneFilter?: StepFilter | null;
+  onLaneFilter?: (filter: StepFilter | null) => void;
 }) {
   const t = useT();
   const lanes = LANES.map((lane) => {
     const count = model.spans.filter((span) => span.lane === lane.key).length;
-    return { ...lane, count, tip: t('trajectory.laneSteps', { count }) };
+    const tip = t('trajectory.laneSteps', { count });
+    // In `time` a model bar is drawn between records, so its lane says how.
+    const modelTime = model.mode === 'time' && lane.key === 'model';
+    return { ...lane, count, tip: modelTime ? `${tip}\n${t('trajectory.modelLaneTime')}` : tip };
   }).filter((lane) => lane.count > 0);
   const laneIndex = new Map(lanes.map((lane, index) => [lane.key, index] as const));
 
@@ -174,6 +219,8 @@ export function ExecutionOverview({
     LANE_HEIGHT_PX,
     lanes.length * LANE_PITCH_PX - (LANE_PITCH_PX - LANE_HEIGHT_PX),
   );
+  const ticks = axisTicks(model, window_);
+  const minimumMarkPx = mode === 'steps' ? STEP_MARK_MIN_WIDTH_PX : POINT_MARK_WIDTH_PX;
 
   // The projection lives in its own layer, wider than the track by exactly the
   // zoom: every mark is then positioned by its place in the whole run, and the
@@ -443,39 +490,25 @@ export function ExecutionOverview({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-2">
-        <div className="flex items-center gap-1" role="group" aria-label={t('trajectory.mode')}>
-          <button
-            type="button"
-            aria-pressed={mode === 'steps'}
-            title={t('trajectory.byOrderTitle')}
-            onClick={() => onModeChange('steps')}
-            className={CONTROL}
-          >
-            {t('trajectory.byOrder')}
-          </button>
-          <button
-            type="button"
-            aria-pressed={mode === 'time'}
-            disabled={!timed}
-            title={t(timed ? 'trajectory.byTimeTitle' : 'trajectory.noTiming')}
-            onClick={() => onModeChange('time')}
-            className={CONTROL}
-          >
-            {t('trajectory.byTime')}
-          </button>
-        </div>
-      </div>
+      <OverviewControls
+        mode={mode}
+        onModeChange={onModeChange}
+        timed={timed}
+        compressed={compressed}
+        onCompressedChange={onCompressedChange}
+      />
       <div className="flex gap-4">
         <div className="w-24 shrink-0 space-y-1.5">
           {lanes.map((lane) => (
-            <div key={lane.key} className="flex h-5 items-center gap-2" title={lane.tip}>
-              <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${lane.tone}`} />
-              <span className="text-[12px] font-medium text-gray-600 dark:text-gray-300">
-                {t(`trajectory.lane.${lane.key}`)}
-              </span>
-              <span className="ml-auto text-[12px] tabular-nums text-muted">{lane.count}</span>
-            </div>
+            <LaneLabel
+              key={lane.key}
+              lane={lane.key}
+              tone={lane.tone}
+              count={lane.count}
+              tip={lane.tip}
+              filter={laneFilter}
+              onFilter={onLaneFilter}
+            />
           ))}
         </div>
         <div
@@ -509,6 +542,7 @@ export function ExecutionOverview({
               style={{ top: index * LANE_PITCH_PX, height: LANE_HEIGHT_PX }}
             />
           ))}
+          <OverviewGrid ticks={ticks} window={window_} />
           <div
             data-timeline-domain="true"
             data-animate-viewport={animate || undefined}
@@ -528,6 +562,7 @@ export function ExecutionOverview({
                 style={{ left: `${((turn.at - model.start) / fullSpan) * 100}%` }}
               />
             ))}
+            <BreakMarkers model={model} />
             {model.spans
               .filter(
                 (span) =>
@@ -568,25 +603,17 @@ export function ExecutionOverview({
                     data-edge-anchored={atWindowEnd ? 'true' : undefined}
                     aria-label={t('trajectory.span', { label, kind, step: span.stepNo })}
                     aria-pressed={open}
-                    title={`${t('trajectory.spanTitle', { label, kind })}${span.durationMs !== null ? ` · ${formatDuration(span.durationMs)}` : ''}`}
+                    title={markTitle(t, span)}
                     onClick={() => onSelect(span.key)}
                     className={`absolute rounded-[3px] border-r border-transparent bg-clip-padding transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-700 focus-visible:ring-offset-2 dark:focus-visible:ring-gray-200 dark:focus-visible:ring-offset-gray-900 ${
                       span.isError
                         ? 'bg-rose-400'
                         : LANES.find((entry) => entry.key === span.lane)?.tone
-                    } ${
-                      open
-                        ? 'z-10 opacity-100 ring-1 ring-gray-700 ring-offset-1 dark:ring-gray-200 dark:ring-offset-gray-900'
-                        : muted
-                          ? 'opacity-20'
-                          : selectedKey === null
-                            ? 'opacity-80'
-                            : 'opacity-50'
-                    }`}
+                    } ${markEmphasis(open, muted, selectedKey !== null)}`}
                     style={{
                       left: `${((span.start - model.start) / fullSpan) * 100}%`,
                       width,
-                      minWidth: POINT_MARK_WIDTH_PX,
+                      minWidth: minimumMarkPx,
                       top: lane * LANE_PITCH_PX + (LANE_HEIGHT_PX - MARK_HEIGHT_PX) / 2,
                       height: MARK_HEIGHT_PX,
                       transform: atWindowEnd ? 'translateX(-100%)' : undefined,
@@ -616,6 +643,10 @@ export function ExecutionOverview({
             />
           ) : null}
         </div>
+      </div>
+      <div className="-mt-1 flex gap-4">
+        <div className="w-24 shrink-0" />
+        <OverviewAxis ticks={ticks} window={window_} />
       </div>
     </div>
   );

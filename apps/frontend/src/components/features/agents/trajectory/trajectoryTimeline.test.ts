@@ -52,9 +52,17 @@ describe('deriveTimeline in steps mode', () => {
     expect(steps).toHaveLength(8);
     expect(model.mode).toBe('steps');
     expect(model.start).toBe(0);
-    expect(model.end).toBe(steps.length);
     expect(model.spans.map((span) => span.start)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
     expect(model.spans.map((span) => span.end)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it('keeps a short run from stretching across the card', () => {
+    // Fewer than ten steps take their share from the left: one user message
+    // is a tenth of the track, not all of it.
+    expect(model.end).toBe(10);
+    expect(deriveTimeline(buildTrajectorySteps(messages(1)), 'steps').end).toBe(10);
+    // A longer run is exactly as wide as its steps.
+    expect(deriveTimeline(buildTrajectorySteps(messages(12)), 'steps').end).toBe(12);
   });
 
   it('lets the reader zoom to four operations, and no further', () => {
@@ -76,24 +84,31 @@ describe('deriveTimeline in time mode', () => {
   const steps = buildTrajectorySteps(TIMED);
   const model = deriveTimeline(steps, 'time');
 
-  it('projects the run by recorded time, with the idle time compressed away', () => {
+  it('projects the run on the recorded clock, the model request drawn between records', () => {
     const base = Date.parse('2026-08-19T10:00:00.000Z');
 
     expect(model.mode).toBe('time');
     expect(model.timed).toBe(true);
+    expect(model.compressed).toBe(false);
+    expect(model.breaks).toEqual([]);
     // The domain is the recorded clock, so it starts where the run started.
     expect(model.start).toBe(base);
-    // The call took fifteen seconds; the message arrived a minute after the call
-    // started, and the forty-five seconds of waiting are not drawn.
+    // The call took fifteen seconds. The message arrived a minute after the
+    // call started: the forty-five seconds the model took to answer the
+    // result are its bar, not idle time taken out of the picture.
     expect(model.spans.map((span) => [span.start - base, span.end - base])).toEqual([
       [0, 15_000],
-      [15_000, 15_000],
+      [15_000, 60_000],
     ]);
-    expect(model.end - base).toBe(15_000);
+    expect(model.end - base).toBe(60_000);
   });
 
-  it("keeps each span's own recorded duration", () => {
-    expect(model.spans.map((span) => span.durationMs)).toEqual([15_000, null]);
+  it("keeps each span's own duration, and says the model's is read from receipt times", () => {
+    expect(model.spans.map((span) => span.durationMs)).toEqual([15_000, 45_000]);
+    expect(model.spans.map((span) => [span.approximate ?? false, span.floor ?? false])).toEqual([
+      [false, false],
+      [true, false],
+    ]);
   });
 
   it('falls back to the order when the platform recorded no timing', () => {
@@ -104,7 +119,134 @@ describe('deriveTimeline in time mode', () => {
     expect(hasRecordedTiming(untimed)).toBe(false);
     const fallback = deriveTimeline(untimed, 'time');
     expect(fallback.mode).toBe('steps');
-    expect(fallback.end).toBe(3);
+    expect(fallback.spans.map((span) => span.end)).toEqual([1, 2, 3]);
+  });
+});
+
+describe('a model request on the recorded clock', () => {
+  const at = (seconds: number) => new Date(Date.UTC(2026, 7, 19, 10, 0, seconds)).toISOString();
+  const base = Date.parse(at(0));
+
+  it('has no recorded start when nothing in its attempt came before it', () => {
+    const [span] = deriveTimeline(
+      buildTrajectorySteps([
+        event({ id: 1, event_type: 'thinking', payload: { text: 'plan', usage_id: 'm' } }),
+        event({
+          id: 2,
+          payload: { text: 'done', usage_id: 'm' },
+          created_at: at(4),
+        }),
+      ]),
+      'time',
+    ).spans;
+
+    // Drawn over the records it has, and marked as a floor: the request left
+    // before its first record, at a time nothing recorded.
+    expect([span.start - base, span.end - base]).toEqual([0, 4_000]);
+    expect(span.floor).toBe(true);
+    expect(span.durationMs).toBe(4_000);
+  });
+
+  it('ends at its last output, not at the usage the runtime reported after it', () => {
+    const spans = deriveTimeline(
+      buildTrajectorySteps([
+        event({ id: 1, event_type: 'input', payload: { text: 'go' }, created_at: at(0) }),
+        event({ id: 2, payload: { text: 'answer', usage_id: 'm' }, created_at: at(10) }),
+        event({
+          id: 3,
+          event_type: 'usage',
+          payload: { usage_id: 'm', output_tokens: 5 },
+          created_at: at(30),
+        }),
+      ]),
+      'time',
+    ).spans;
+    const reply = spans.find((span) => span.kind === 'assistant')!;
+
+    expect([reply.start - base, reply.end - base]).toEqual([0, 10_000]);
+    expect(reply.floor).toBeUndefined();
+  });
+
+  it('finds its start among records that carry no job id', () => {
+    // A job's own read labels nothing; the build stamps the steps with the
+    // one turn it was given, and the records keep their original shape.
+    const unlabelled = TIMED.map(({ job_id: _job, turn_no: _turn, ...rest }) => rest);
+    const steps = buildTrajectorySteps(unlabelled as AgentThreadEventApi[], {
+      isAttemptActive: () => false,
+      inputs: [{ jobId: 'ajob_1', turnNo: 1, text: 'build it', at: null }],
+    });
+    const reply = deriveTimeline(steps, 'time').spans.find((span) => span.kind === 'assistant')!;
+
+    expect(steps.find((step) => step.kind === 'assistant')?.jobId).toBe('ajob_1');
+    expect([reply.start - base, reply.end - base]).toEqual([15_000, 60_000]);
+    expect(reply.floor).toBeUndefined();
+  });
+
+  it('is a floor while it is still being written', () => {
+    const steps = buildTrajectorySteps(
+      [
+        event({ id: 1, event_type: 'input', payload: { text: 'go' }, created_at: at(0) }),
+        event({
+          id: 2,
+          payload: { text: 'par', preview_id: 'p', stream_state: 'delta' },
+          created_at: at(3),
+        }),
+      ],
+      { isAttemptActive: () => true },
+    );
+    const reply = deriveTimeline(steps, 'time').spans.find((span) => span.kind === 'assistant')!;
+
+    expect(reply.floor).toBe(true);
+    expect(reply.durationMs).toBe(3_000);
+  });
+});
+
+describe('compressed gaps', () => {
+  const turn = (id: number, jobId: string, turnNo: number, start: string, end: string) => [
+    event({
+      id,
+      job_id: jobId,
+      turn_no: turnNo,
+      event_type: 'tool_use',
+      payload: { id: `t${id}`, name: 'Bash', input: 'make' },
+      created_at: start,
+    }),
+    event({
+      id: id + 1,
+      job_id: jobId,
+      turn_no: turnNo,
+      event_type: 'tool_result',
+      payload: { tool_use_id: `t${id}`, content: 'ok' },
+      created_at: end,
+    }),
+  ];
+  // Two turns, twenty minutes apart while the person read the first answer.
+  const steps = buildTrajectorySteps([
+    ...turn(1, 'ajob_1', 1, '2026-08-19T10:00:00.000Z', '2026-08-19T10:00:10.000Z'),
+    ...turn(3, 'ajob_2', 2, '2026-08-19T10:20:10.000Z', '2026-08-19T10:20:20.000Z'),
+  ]);
+  const base = Date.parse('2026-08-19T10:00:00.000Z');
+
+  it('draws the time between turns as it passed by default', () => {
+    const model = deriveTimeline(steps, 'time');
+
+    expect(model.end - base).toBe(20 * 60_000 + 20_000);
+    expect(model.breaks).toEqual([]);
+  });
+
+  it('takes idle time out on request, and leaves a break where it was', () => {
+    const model = deriveTimeline(steps, 'time', true);
+
+    expect(model.compressed).toBe(true);
+    expect(model.spans.map((span) => [span.start - base, span.end - base])).toEqual([
+      [0, 10_000],
+      [10_000, 20_000],
+    ]);
+    expect(model.breaks).toEqual([{ at: base + 10_000, removedMs: 20 * 60_000 }]);
+  });
+
+  it('changes nothing in the order of steps', () => {
+    expect(deriveTimeline(steps, 'steps', true).breaks).toEqual([]);
   });
 });
 

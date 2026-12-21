@@ -13,6 +13,8 @@ import { buildTrajectorySteps, type TrajectoryStep } from '../trajectory/traject
 import { turnContextFromJobs } from '../trajectory/conversationSteps';
 import type { AgentEvent, AgentJob } from '../types';
 import { useResizablePane } from '../useResizablePane';
+import { useStepLink } from './useStepLink';
+import type { StepFilter } from '../trajectory/trajectoryNavigation';
 import {
   useWorkspaceTabs,
   type SideChatTab,
@@ -81,11 +83,14 @@ export function useJobDetailPanels({
   userId,
   events,
   threadJobs,
+  eventsLoading = false,
 }: {
   job: AgentJob;
   userId?: string;
   events: (AgentJobEventApi | AgentThreadEventApi)[];
   threadJobs: AgentJobApi[];
+  /** The page is still reading the conversation's events. */
+  eventsLoading?: boolean;
 }) {
   const [shortcuts] = useKeyboardShortcuts(userId);
   const workspaceScope = JSON.stringify([userId, job.threadId]);
@@ -165,6 +170,7 @@ export function useJobDetailPanels({
   const [inspector, setInspector] = useState<InspectorSelection | null>(null);
   const focusInspectorRef = useRef(false);
   const [trajectoryQuery, setTrajectoryQuery] = useState('');
+  const [stepFilter, setStepFilter] = useState<StepFilter | null>(null);
   const [focusJobId, setFocusJobId] = useState<string | null>(null);
   const inspectorTriggerRef = useRef<HTMLElement | null>(null);
   const trajectoryContext = useMemo(() => {
@@ -385,16 +391,22 @@ export function useJobDetailPanels({
   inspection.current = { getTrajectorySteps, selectStep, threadJobs };
   const inspectTranscriptEvent = useCallback((event: AgentEvent, eventJobId: string) => {
     const { getTrajectorySteps, selectStep, threadJobs } = inspection.current;
-    const step = getTrajectorySteps().find(
-      (candidate) =>
-        candidate.jobId === eventJobId &&
-        (candidate.sourceEvents.some((source) => source.id === event.sourceEventId) ||
-          (event.kind === 'tool_use' &&
-            event.id &&
-            candidate.callId === event.id &&
-            candidate.attemptId ===
-              threadJobs.find((turn) => turn.id === eventJobId)?.current_attempt_id)),
-    );
+    const holds = (candidate: TrajectoryStep) =>
+      candidate.jobId === eventJobId &&
+      (candidate.sourceEvents.some((source) => source.id === event.sourceEventId) ||
+        (event.kind === 'tool_use' &&
+          event.id &&
+          candidate.callId === event.id &&
+          candidate.attemptId ===
+            threadJobs.find((turn) => turn.id === eventJobId)?.current_attempt_id));
+    const steps = getTrajectorySteps();
+    // A call's record is also one of the records of the message that made it,
+    // whose step comes first. A chip names the call, so its own step opens;
+    // the step's Hierarchy link leads up to the message.
+    const step =
+      (event.kind === 'tool_use'
+        ? steps.find((candidate) => candidate.kind === 'tool' && holds(candidate))
+        : undefined) ?? steps.find(holds);
     if (step) selectStep(step.key);
   }, []);
 
@@ -425,6 +437,15 @@ export function useJobDetailPanels({
     },
     [getTrajectorySteps, openRun, selectStep],
   );
+
+  // An address that names a step opens it, and the open step is in the address.
+  useStepLink({
+    inspector,
+    steps: trajectorySteps,
+    complete: trajectoryBuilt && !eventsLoading,
+    openTrajectory: () => setTab('trajectory'),
+    selectStep,
+  });
 
   // `/context` opens the main Context view, beside Chat and Trajectory. The
   // workspace panel is left as it is: Context is not one of its tabs.
@@ -532,6 +553,8 @@ export function useJobDetailPanels({
     setFocusJobId,
     trajectoryQuery,
     setTrajectoryQuery,
+    stepFilter,
+    setStepFilter,
     trajectoryContext,
     getTrajectorySteps,
     trajectorySteps,

@@ -268,6 +268,20 @@ function firstUserMessage(messages: readonly AgentThreadMessage[]): string {
 }
 
 /**
+ * The newest turn's stored messages, less its copy of each message sent into
+ * it when the log shows those where they arrived, as `fallbackRows` does for
+ * a stored turn. The transcript draws these above the turn's activity.
+ */
+function storedRowsOf(
+  messages: AgentThreadMessage[],
+  events: readonly AgentEvent[],
+  jobId: string,
+): AgentThreadMessage[] {
+  if (!events.some((event) => event.kind === 'user_message')) return messages;
+  return messages.filter((message) => !(message.midTurn === true && message.jobId === jobId));
+}
+
+/**
  * What a turn without replies in its event log shows instead: its durable
  * rows after the prompt, in the order they were written — the replies, and
  * any message sent into the turn while it ran, unless the log already shows
@@ -358,7 +372,7 @@ export function describeCurrentTurn(
   if (job.historyTurns === undefined) {
     // Fixture, list and standalone shape: the job carries one flat message list
     // and no turn split, so the transcript draws all of it as a single turn.
-    const messages = job.threadMessages ?? [];
+    const messages = storedRowsOf(job.threadMessages ?? [], events, job.id);
     return {
       key: job.id,
       jobId: job.id,
@@ -382,7 +396,11 @@ export function describeCurrentTurn(
   // A forked turn has no event log, so its durable copy is the transcript and
   // its prompt is already among those rows; the separate card stands down.
   const promptFromHistory = job.historyIncludesPrompt === true;
-  const messages = (job.threadMessages ?? []).filter((message) => message.jobId === job.id);
+  const messages = storedRowsOf(
+    (job.threadMessages ?? []).filter((message) => message.jobId === job.id),
+    events,
+    job.id,
+  );
   const promptCard = promptFromHistory ? null : job.prompt || job.title;
   // A turn still running has no reply to preview: what has been streamed so far
   // is not what the turn will say, and the card would rewrite itself under the

@@ -305,6 +305,32 @@ describe('addEvent: calls', () => {
   });
 });
 
+describe('addEvent: messages sent into the turn', () => {
+  it('gives each a user step of its own, where the turn took it', () => {
+    const build = built([
+      stored(1, 'tool_use', { id: 'c1', name: 'Bash' }),
+      stored(2, 'user_message', { text: 'Also run lint', pending_message_id: 'apmsg_1' }),
+      stored(3, 'message', { text: 'Running lint too.' }),
+      stored(4, 'user_message', { text: 'And the docs' }, { attempt_id: 2 }),
+    ]);
+    expect(keys(build)).toEqual([
+      'tool:job-1:1:c1',
+      'steer:job-1:1:2',
+      'assistant:job-1:1:event:3',
+      'steer:job-1:2:4',
+    ]);
+    expect(sources(build)).toEqual([[1], [2], [3], [4]]);
+    expect(build.steps[1]).toMatchObject({
+      kind: 'user',
+      actor: 'user',
+      labelKey: 'steer',
+      inputText: 'Also run lint',
+      steer: { duringStep: null },
+    });
+    expect(build.byKey.get('steer:job-1:2:4')).toBe(build.steps[3]);
+  });
+});
+
 describe('addEvent: other records', () => {
   const progress = (id: number, attempt_id = 1, truncated = false) =>
     stored(

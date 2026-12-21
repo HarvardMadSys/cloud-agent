@@ -304,6 +304,10 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """Return one account, or ``None``."""
         ...
 
+    async def get_accounts(self, account_ids: list[str]) -> list[AccountRecord]:
+        """Return the listed accounts that exist, in one read, in no set order."""
+        ...
+
     async def account_emails(self, account_ids: list[str]) -> dict[str, str]:
         """Return the email of each listed account that has one."""
         ...

@@ -14,6 +14,7 @@ import {
   orphanResultStep,
   outcomeStep,
   readRecord,
+  steerStep,
   toolStep,
   userStep,
 } from './trajectoryStepBuilders';
@@ -117,6 +118,13 @@ function addInput(
     step.detail = preview(payload.text);
   }
   step.truncated ||= isTruncatedPayload(payload);
+}
+
+/** A message the owner sent into the running turn: its own user step, where the turn took it. */
+function addSteer(build: StepBuild, event: StoredEvent, payload: Record<string, unknown>): void {
+  const step = steerStep(event, payload);
+  build.byKey.set(step.key, step);
+  build.steps.push(step);
 }
 
 /** A message or thinking record: a piece of an answer, or a block of a native message. */
@@ -330,6 +338,7 @@ function addError(build: StepBuild, event: StoredEvent, payload: Record<string, 
  */
 const HANDLERS = new Map<string, RecordHandler>([
   ['input', addInput],
+  ['user_message', addSteer],
   ['message', addMessage],
   ['thinking', addMessage],
   ['tool_use', addToolCall],

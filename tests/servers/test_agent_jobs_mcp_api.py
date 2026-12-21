@@ -6,20 +6,31 @@ module contains only the intact MCP-facing behavior cases.
 
 from __future__ import annotations
 
-from datetime import timedelta
+import json
+from datetime import (
+    UTC,
+    datetime,
+    timedelta,
+)
+from typing import (
+    Any,
+)
 
 # Imported pytest fixtures are intentionally named by test parameters.
 # ruff: noqa: F811
-from tests.servers.test_agent_jobs_api import (  # noqa: F401 - shared pytest fixtures
-    _OTHER,
-    _OWNER,
-    _TEST_MODELS,
-    _UPSTREAM_TOKEN,
-    UTC,
-    Any,
+import pytest
+from httpx import (
     ASGITransport,
     AsyncClient,
+)
+from tests.support.fake_storage import (
+    _OTHER,
+    _OWNER,
+    _UPSTREAM_TOKEN,
     FakeStorage,
+)
+from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
+    _TEST_MODELS,
     _api_key_secret,
     _build_app,
     _create_job,
@@ -27,9 +38,6 @@ from tests.servers.test_agent_jobs_api import (  # noqa: F401 - shared pytest fi
     _next_turn,
     _send,
     client,
-    datetime,
-    json,
-    pytest,
     store,
 )
 from tests.support.owners import on_connection

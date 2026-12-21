@@ -6,30 +6,43 @@ branch semantics form an independently schedulable test module.
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import (
+    UTC,
+    datetime,
+    timedelta,
+)
+from typing import (
+    TYPE_CHECKING,
+    Any,
+)
 
 # Imported pytest fixtures are intentionally named by test parameters.
 # ruff: noqa: F811
-from tests.servers.test_agent_jobs_api import (  # noqa: F401 - shared pytest fixtures
-    _OWNER,
-    UTC,
-    Any,
+import pytest
+from httpx import (
     ASGITransport,
     AsyncClient,
+)
+from tests.support.fake_storage import (
+    _OWNER,
     FakeStorage,
-    FastAPI,
+)
+from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _build_app,
     _create_job,
     _create_job_raw,
-    asyncio,
     client,
-    datetime,
-    pytest,
     store,
 )
 from tests.support.owners import on_connection
+
+if TYPE_CHECKING:
+    from fastapi import (
+        FastAPI,
+    )
 
 pytestmark = pytest.mark.asyncio
 

@@ -447,6 +447,17 @@ class PostgresLocalAccountRepository(
             )
         return record(row) if row is not None else None
 
+    async def get_accounts(self, account_ids: list[str]) -> list[AccountRecord]:
+        """Return the listed accounts that exist, in one read, in no set order."""
+        if not account_ids:
+            return []
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT {ACCOUNT_COLUMNS} {ACCOUNT_FROM} WHERE a.id = ANY($1::text[])",
+                list(account_ids),
+            )
+        return [record(row) for row in rows]
+
     async def account_emails(self, account_ids: list[str]) -> dict[str, str]:
         """Return the email of each listed account that has one."""
         if not account_ids:

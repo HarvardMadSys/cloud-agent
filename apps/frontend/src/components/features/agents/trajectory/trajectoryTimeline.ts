@@ -2,8 +2,9 @@
 //
 // The step list is an order; the overview is a picture of that order. This
 // module is the projection between the two: every step becomes a span on one of
-// the four lanes, either one operation wide (`steps`) or as wide as the platform
-// recorded it took (`time`), plus the turn boundaries a reader navigates by.
+// the four lanes, either one operation wide (`steps`) or where the platform's
+// records put it on the clock (`time`, see `trajectoryClock`), plus the turn
+// boundaries a reader navigates by.
 //
 // Two rules shape it. Nothing here invents a time: a step the platform did not
 // time keeps its place in the order and says so through `timed`. And a span is
@@ -11,6 +12,7 @@
 // is worse than one that draws a marker.
 
 import type { TrajectoryLane } from './trajectory';
+import { recordsByAttempt, stepClock, type StepClock } from './trajectoryClock';
 import type { StepKind, StepStatus, TrajectoryStep } from './trajectorySteps';
 
 /** How the overview projects a step onto the track. */
@@ -42,12 +44,24 @@ interface TimelineSpan extends DomainRange {
   durationMs: number | null;
   /** Whether the width came from a recorded duration rather than the order. */
   timed: boolean;
+  /** `time` only: the ends are receipt times of the records around the work (≈). */
+  approximate?: boolean;
+  /** `time` only: the start or the end is not recorded, so the width is a floor (≥). */
+  floor?: boolean;
 }
 
 /** Where a turn starts in the active domain. */
 interface TimelineTurnBoundary {
   turnNo: number;
   at: number;
+}
+
+/** Where a compressed `time` projection took idle time out. */
+export interface TimelineBreak {
+  /** The domain value the gap closed at. */
+  at: number;
+  /** How much recorded time the gap held. */
+  removedMs: number;
 }
 
 /** The whole run, projected. */
@@ -60,6 +74,10 @@ export interface TimelineModel extends DomainRange {
   minimumWindow: number;
   /** Whether any span carries recorded time. */
   timed: boolean;
+  /** Whether idle time was taken out of a `time` projection. */
+  compressed: boolean;
+  /** The gaps a compressed projection removed, in domain order; empty otherwise. */
+  breaks: TimelineBreak[];
 }
 
 /**
@@ -71,6 +89,19 @@ const MINIMUM_ZOOM_OPERATIONS = 4;
 /** Recorded milliseconds a reader may zoom to in `time`, mirroring the harness. */
 const MINIMUM_ZOOM_MS = 20;
 
+/**
+ * The fewest operations the `steps` domain holds. A run's first steps then
+ * take their share of the card from the left, rather than one user message
+ * stretching across all of it.
+ */
+const MINIMUM_SEQUENCE_OPERATIONS = 10;
+
+/**
+ * Idle time shorter than this stays drawn when gaps are compressed: taking it
+ * out would add a break marker for less than a second.
+ */
+const COMPRESSIBLE_GAP_MS = 1_000;
+
 /** A step drawn as an error. A cancelled call's error result only says that it was stopped. */
 function isError(step: TrajectoryStep): boolean {
   return step.status !== 'cancelled' && (step.isError || step.status === 'failed');
@@ -81,6 +112,7 @@ function spanOf(
   index: number,
   range: DomainRange,
   timed: boolean,
+  clock?: StepClock,
 ): TimelineSpan {
   return {
     key: step.key,
@@ -93,8 +125,10 @@ function spanOf(
     kind: step.kind,
     status: step.status,
     isError: isError(step),
-    durationMs: step.timing.durationMs,
+    durationMs: clock ? clock.durationMs : step.timing.durationMs,
     timed,
+    ...(clock?.approximate ? { approximate: true } : {}),
+    ...(clock?.floor ? { floor: true } : {}),
     ...range,
   };
 }
@@ -107,53 +141,36 @@ function sequenceModel(steps: TrajectoryStep[]): TimelineModel {
   return {
     mode: 'steps',
     start: 0,
-    end: Math.max(1, spans.length),
+    end: Math.max(MINIMUM_SEQUENCE_OPERATIONS, spans.length),
     spans,
     turns,
     minimumWindow: Math.min(MINIMUM_ZOOM_OPERATIONS, Math.max(1, spans.length)),
     timed: false,
+    compressed: false,
+    breaks: [],
   };
 }
 
 /**
- * Project the run by recorded time.
+ * Take idle time out of spans on the recorded clock.
  *
- * A step's span starts at the time its first record carries and ends at the
- * recorded finish; the idle time between spans is compressed away, because an
- * agent that waited twenty minutes on a human would otherwise flatten every
- * span in the run to nothing. Returns `null` when no step carries any timing,
- * so the caller can fall back to the order rather than drawing a flat line.
+ * Gaps are removed once, over the spans in time order, so a span keeps the
+ * offset of every gap that closed before it, and each removed gap leaves a
+ * break where it was.
  */
-function timedModel(steps: TrajectoryStep[]): TimelineModel | null {
-  let cursor: number | null = null;
-  let timed = false;
-  const raw: TimelineSpan[] = [];
-
-  steps.forEach((step, index) => {
-    const parsed = step.at === null ? Number.NaN : Date.parse(step.at);
-    const startedAt = Number.isFinite(parsed) ? parsed : null;
-    const durationMs =
-      step.timing.durationMs !== null && step.timing.durationMs > 0 ? step.timing.durationMs : 0;
-    if (startedAt === null && durationMs === 0 && cursor === null) return;
-    const start = startedAt ?? cursor ?? 0;
-    // A recorded start before the previous finish is not overwritten: work that
-    // overlapped overlapped, and the lanes can show it.
-    if (startedAt !== null || step.timing.durationMs !== null) timed = true;
-    raw.push(spanOf(step, index, { start, end: start + durationMs }, durationMs > 0));
-    cursor = Math.max(cursor ?? start, start + durationMs);
-  });
-
-  if (!timed || raw.length === 0) return null;
-
-  // Idle time is removed once, over the spans in time order, so a span keeps
-  // the offset of every gap that closed before it.
+function compressGaps(raw: TimelineSpan[]): { spans: TimelineSpan[]; breaks: TimelineBreak[] } {
   const removedByKey = new Map<string, number>();
+  const breaks: TimelineBreak[] = [];
   let removed = 0;
   let coveredUntil: number | null = null;
   for (const span of [...raw].sort(
     (left, right) => left.start - right.start || left.end - right.end,
   )) {
-    if (coveredUntil !== null && span.start > coveredUntil) removed += span.start - coveredUntil;
+    const gap = coveredUntil === null ? 0 : span.start - coveredUntil;
+    if (gap > COMPRESSIBLE_GAP_MS) {
+      breaks.push({ at: span.start - removed - gap, removedMs: gap });
+      removed += gap;
+    }
     removedByKey.set(span.key, removed);
     coveredUntil = coveredUntil === null ? span.end : Math.max(coveredUntil, span.end);
   }
@@ -161,7 +178,40 @@ function timedModel(steps: TrajectoryStep[]): TimelineModel | null {
     const offset = removedByKey.get(span.key) ?? 0;
     return { ...span, start: span.start - offset, end: span.end - offset };
   });
+  return { spans, breaks };
+}
 
+/**
+ * Project the run by recorded time, on the clock the records give.
+ *
+ * Each step sits where `stepClock` puts it: a call from its call record to its
+ * result, a model request from the record it answered to its last output. The
+ * time between is drawn as it passed unless the reader asks for idle gaps to
+ * be compressed, since an agent that waited twenty minutes on a human would
+ * otherwise flatten every span in the run to nothing. Returns `null` when no
+ * step carries any timing, so the caller can fall back to the order rather
+ * than drawing a flat line.
+ */
+function timedModel(steps: TrajectoryStep[], compress: boolean): TimelineModel | null {
+  const records = recordsByAttempt(steps);
+  let cursor: number | null = null;
+  let timed = false;
+  const raw: TimelineSpan[] = [];
+
+  steps.forEach((step, index) => {
+    const clock = stepClock(step, records);
+    if (clock.start === null && clock.width === 0 && cursor === null) return;
+    const start = clock.start ?? cursor ?? 0;
+    // A recorded start before the previous finish is not overwritten: work that
+    // overlapped overlapped, and the lanes can show it.
+    if (clock.start !== null || step.timing.durationMs !== null) timed = true;
+    raw.push(spanOf(step, index, { start, end: start + clock.width }, clock.width > 0, clock));
+    cursor = Math.max(cursor ?? start, start + clock.width);
+  });
+
+  if (!timed || raw.length === 0) return null;
+
+  const { spans, breaks } = compress ? compressGaps(raw) : { spans: raw, breaks: [] };
   const start = Math.min(...spans.map((span) => span.start));
   const end = Math.max(...spans.map((span) => span.end));
   return {
@@ -172,6 +222,8 @@ function timedModel(steps: TrajectoryStep[]): TimelineModel | null {
     turns: turnBoundaries(spans),
     minimumWindow: Math.min(MINIMUM_ZOOM_MS, Math.max(1, end - start)),
     timed: true,
+    compressed: compress,
+    breaks,
   };
 }
 
@@ -190,11 +242,16 @@ function turnBoundaries(spans: TimelineSpan[]): TimelineTurnBoundary[] {
  * Project the run for the overview.
  *
  * `time` falls back to `steps` when the platform recorded no timing at all, so
- * the toggle can never produce an empty picture.
+ * the toggle can never produce an empty picture. `compress` takes idle gaps
+ * out of `time` and changes nothing in `steps`.
  */
-export function deriveTimeline(steps: TrajectoryStep[], mode: TimelineMode): TimelineModel {
+export function deriveTimeline(
+  steps: TrajectoryStep[],
+  mode: TimelineMode,
+  compress = false,
+): TimelineModel {
   if (mode === 'time') {
-    const timed = timedModel(steps);
+    const timed = timedModel(steps, compress);
     if (timed !== null) return timed;
   }
   return sequenceModel(steps);

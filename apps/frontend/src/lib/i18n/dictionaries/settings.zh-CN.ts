@@ -44,6 +44,7 @@ export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.shortcuts.reserved': '此组合键用于文本编辑或浏览器操作，请选择其他按键。',
   'settings.shortcuts.conflict': '已用于“{action}”，请选择其他快捷键。',
   'settings.shortcuts.builtIn': '内置快捷键',
+  'settings.shortcuts.trajectory': '在“轨迹”标签页中，焦点不在文本框时',
   'settings.shortcuts.send': '发送消息或加入队列',
   'settings.shortcuts.newline': '换行',
   'settings.shortcuts.sendNow': '立即发送（可用时引导进行中的运行）',

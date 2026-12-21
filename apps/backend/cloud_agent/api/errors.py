@@ -50,6 +50,11 @@ def typed_error(status_code: int, error_type: str, message: str, **headers: str)
     )
 
 
+def no_such_thread_error(thread_id: str) -> HTTPException:
+    """A conversation this owner does not have, answered like a missing one."""
+    return typed_error(404, "not_found", f"No such task: {thread_id}")
+
+
 _STATUS_BY_KIND = {"invalid": 400, "forbidden": 403, "not_found": 404, "conflict": 409}
 
 #: The types whose status is not their kind's: the host answered a native Fork

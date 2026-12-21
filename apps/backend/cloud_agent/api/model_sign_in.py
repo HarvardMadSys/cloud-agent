@@ -25,12 +25,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage, require_store
+from cloud_agent.api.errors import typed_error
 from cloud_agent.api.model_connections import (
     _VERIFY_RESPONSES,
     ModelConnectionView,
     ModelStatusView,
     _ConnectionRoute,
-    _refused,
     _view,
 )
 from cloud_agent.application.model_connection_save import (
@@ -126,13 +126,13 @@ async def finish_model_sign_in(
             require_store(store), user_id=user["user_id"], code=body.code, state=body.state
         )
     except CheckLimitReached:
-        raise _refused(
+        raise typed_error(
             429,
             "model_connection_check_limit",
             "Too many verifications in the last hour, so no key was requested. Try again later.",
         ) from None
     except VerificationTimedOut:
-        raise _refused(
+        raise typed_error(
             504,
             "model_connection_verification_timeout",
             f"{_provider_name()} issued a key, but verifying it took too long. Nothing was "
@@ -178,13 +178,13 @@ async def create_model_account(
     try:
         saved = await create_account(require_store(store), user_id=user["user_id"])
     except CheckLimitReached:
-        raise _refused(
+        raise typed_error(
             429,
             "model_connection_check_limit",
             "Too many verifications in the last hour, so nothing was set up. Try again later.",
         ) from None
     except VerificationTimedOut:
-        raise _refused(
+        raise typed_error(
             504,
             "model_connection_verification_timeout",
             "Verifying your models took too long, so nothing was saved. Try again later.",

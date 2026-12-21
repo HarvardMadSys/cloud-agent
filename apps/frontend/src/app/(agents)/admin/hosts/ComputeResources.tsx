@@ -24,7 +24,7 @@ import ConfirmNothingCreated from './ConfirmNothingCreated';
 import RemoveComputeServer from './RemoveComputeServer';
 import ServerAccess from './ServerAccess';
 import ServerActions from './ServerActions';
-import { ServerActivity, SetupNeedsAttention } from './ServerOperations';
+import { OperationTime, ServerActivity, SetupNeedsAttention } from './ServerOperations';
 import ComputeResourcePanel from './ComputeResourcePanel';
 import ComputeServerList, { type ComputeServerGroup } from './ComputeServerList';
 import {
@@ -400,6 +400,7 @@ export default function ComputeResources({
                   <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
                     {operation.message || operation.step}
                   </span>
+                  <OperationTime operation={operation} />
                 </button>
               </li>
             ))}

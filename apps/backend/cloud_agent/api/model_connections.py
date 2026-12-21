@@ -55,6 +55,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import SensitiveRoute, encodable_json_response
 from cloud_agent.api.deps import get_storage, require_store
+from cloud_agent.api.errors import typed_error
 from cloud_agent.application.kept_models import kept_model_offers
 from cloud_agent.application.model_connection_check import (
     CHECK_MESSAGES,
@@ -152,10 +153,6 @@ router = APIRouter(
 class _Storage(Protocol):
     model_connections: ModelConnectionRepository
     host_pool: HostPoolRepository
-
-
-def _refused(status: int, kind: str, message: str) -> HTTPException:
-    return HTTPException(status, {"error": {"type": kind, "message": message}})
 
 
 def _clean(cleaner: Any, value: Any) -> Any:
@@ -430,7 +427,7 @@ def _cipher() -> Any:
     try:
         return model_connection_cipher()
     except CredentialCipherError:
-        raise _refused(
+        raise typed_error(
             503,
             "model_connections_unconfigured",
             "Model connections need the deployment's credential encryption key.",
@@ -446,13 +443,13 @@ async def _live(store: _Storage, user_id: str, connection_id: str) -> dict[str, 
         else None
     )
     if row is None or row.get("deleted_at") is not None:
-        raise _refused(404, "model_connection_not_found", "Model connection not found.")
+        raise typed_error(404, "model_connection_not_found", "Model connection not found.")
     return row
 
 
 def _require_enabled() -> None:
     if not model_connections_enabled():
-        raise _refused(
+        raise typed_error(
             403,
             "model_connections_disabled",
             "This deployment has not turned on model connections.",
@@ -460,7 +457,7 @@ def _require_enabled() -> None:
 
 
 def _taken(name: str) -> HTTPException:
-    return _refused(
+    return typed_error(
         409, "model_connection_name_taken", f"You already have a connection named {name}."
     )
 
@@ -542,13 +539,13 @@ async def _verified(
             models=models,
         )
     except CheckLimitReached:
-        raise _refused(
+        raise typed_error(
             429,
             "model_connection_check_limit",
             "Too many verifications in the last hour. Nothing was saved; try again later.",
         ) from None
     except VerificationTimedOut:
-        raise _refused(
+        raise typed_error(
             504,
             "model_connection_verification_timeout",
             "Verification took too long. Nothing was saved; check the Base URL and try again.",
@@ -646,7 +643,7 @@ async def update_connection(
         # An edited Base URL is a different endpoint: the saved key never goes
         # there, not even to verify it (as in ``_saved_key_for``). Refused
         # before any check is reserved or any provider is called.
-        raise _refused(
+        raise typed_error(
             422,
             "model_connection_key_required",
             "Enter the API key to save a changed Base URL. Nothing was saved.",
@@ -719,7 +716,7 @@ async def _commit_unverified(
 
 
 def _changed() -> HTTPException:
-    return _refused(
+    return typed_error(
         409,
         "model_connection_changed",
         "The connection changed while this was being saved. Nothing was saved; try again.",
@@ -758,7 +755,9 @@ def _key(row: dict[str, Any]) -> str:
     try:
         return _cipher().decrypt(row["api_key_ciphertext"])
     except CredentialCipherError:
-        raise _refused(503, "model_connections_unconfigured", "The key cannot be read.") from None
+        raise typed_error(
+            503, "model_connections_unconfigured", "The key cannot be read."
+        ) from None
 
 
 async def _listing(store: _Storage, user_id: str, *, base_url: str, api_key: str) -> list[str]:
@@ -772,7 +771,7 @@ async def _listing(store: _Storage, user_id: str, *, base_url: str, api_key: str
         user_id=user_id, count=1, limit=CHECKS_PER_HOUR, seconds=3600
     )
     if not reserved:
-        raise _refused(
+        raise typed_error(
             429,
             "model_connection_check_limit",
             "Too many checks in the last hour. Try again later.",
@@ -780,11 +779,13 @@ async def _listing(store: _Storage, user_id: str, *, base_url: str, api_key: str
     try:
         return await discover_models(base_url=base_url, api_key=api_key)
     except CheckStop as stop:
-        raise _refused(
+        raise typed_error(
             422, f"model_connection_{stop.category}", CHECK_MESSAGES[stop.category]
         ) from None
     except TimeoutError:
-        raise _refused(422, "model_connection_unreachable", CHECK_MESSAGES["unreachable"]) from None
+        raise typed_error(
+            422, "model_connection_unreachable", CHECK_MESSAGES["unreachable"]
+        ) from None
 
 
 async def _saved_key_for(store: _Storage, user_id: str, connection_id: str, base_url: str) -> str:
@@ -792,7 +793,7 @@ async def _saved_key_for(store: _Storage, user_id: str, connection_id: str, base
     row = await _live(store, user_id, connection_id)
     if base_url != row["base_url"]:
         # An edited Base URL is a different endpoint: the saved key never goes there.
-        raise _refused(
+        raise typed_error(
             422,
             "model_connection_key_required",
             "Enter the API key to list models at a changed Base URL.",
@@ -892,7 +893,7 @@ async def add_model(
         return _view(row)
     _require_enabled()
     if len(row["models"]) >= MAX_MODELS:
-        raise _refused(
+        raise typed_error(
             422,
             "model_connection_full",
             f"This connection already lists {MAX_MODELS} models. Remove one to add another.",
@@ -929,20 +930,20 @@ def _nothing_read(read: EffortRead, stored: dict[str, dict[str, Any]]) -> HTTPEx
     listing failed in a way that may pass: each retry spends an hourly check.
     """
     if read.key_refused(stored):
-        return _refused(
+        return typed_error(
             422,
             "model_connection_key_refused",
             "The provider refused this connection's key. Nothing was changed; update the "
             "key to read the reasoning levels again.",
         )
     if read.lasting():
-        return _refused(
+        return typed_error(
             422,
             "model_connection_listing_unusable",
             "The provider's model list cannot be read at this Base URL. Nothing was "
             "changed; trying again will not help.",
         )
-    return _refused(
+    return typed_error(
         422,
         "model_connection_listing_unavailable",
         "Could not read the provider's model list. Nothing was changed; try again later.",
@@ -985,7 +986,7 @@ async def refresh_efforts(
     row = await _live(store, user_id, connection_id)
     current = kept_checks(row, list(row["models"]))
     if not current:
-        raise _refused(
+        raise typed_error(
             409,
             "model_connection_unverified",
             "No model on this connection is verified; save it again to verify it.",
@@ -994,7 +995,7 @@ async def refresh_efforts(
         user_id=user_id, count=1, limit=CHECKS_PER_HOUR, seconds=3600
     )
     if not reserved:
-        raise _refused(
+        raise typed_error(
             429,
             "model_connection_check_limit",
             "Too many checks in the last hour. Try again later.",

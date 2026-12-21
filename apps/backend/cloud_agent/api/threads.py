@@ -85,11 +85,6 @@ class _ThreadsStorage(Protocol):
     execution_queries: ExecutionQueries
 
 
-def _require_store(store: _ThreadsStorage | None) -> _ThreadsStorage:
-    """Return the store or fail with a clear 503 when the DB is absent."""
-    return require_store(store)
-
-
 # Same anti-buffering headers the completions SSE path uses: `no-transform`
 # stops intermediary CDNs from buffering to compress, `X-Accel-Buffering: no`
 # disables nginx buffering.
@@ -188,7 +183,7 @@ async def get_agent_thread(
     previews with a chunked detail endpoint. The waiting queue is its own read
     (``/threads/{id}/messages``).
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     try:
         thread = await job_store.conversation_queries.get_thread_for_job(
             job_id=job_id,
@@ -217,7 +212,7 @@ async def get_agent_thread_message(
     store: _ThreadsStorage | None = Depends(get_storage),
 ) -> AgentThreadMessageResponse:
     """Read one message in bounded Unicode-character chunks, scoped to its owner."""
-    message = await _require_store(store).conversation_queries.get_thread_message_chunk(
+    message = await require_store(store).conversation_queries.get_thread_message_chunk(
         job_id=job_id,
         user_id=user["user_id"],
         message_id=message_id,
@@ -242,7 +237,7 @@ async def get_agent_thread_stats(
     full. Measures the thread's runtime does not report come back ``null``
     rather than zero.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     # thread_stats is scoped to the caller's own, undeleted job and
     # answers the 404 itself; see get_agent_thread.
     result = await job_store.execution_queries.thread_stats(job_id=job_id, user_id=user["user_id"])
@@ -260,7 +255,7 @@ async def list_agent_thread_events(
     store: _ThreadsStorage | None = Depends(get_storage),
 ) -> Response:
     """Page every turn's event log, with payloads and turn labels intact."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     # list_thread_events_after is scoped to the caller's own, undeleted job
     # and answers the 404 itself; see get_agent_thread.
     events = await job_store.execution_queries.list_thread_events_after(
@@ -296,7 +291,7 @@ async def list_agent_job_events(
     store: _ThreadsStorage | None = Depends(get_storage),
 ) -> Response:
     """Page through a job's append-only event log (non-streaming)."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     await _require_owned_job(job_store.conversation_queries, job_id, user)
     events = await job_store.execution_queries.list_events_after(
         job_id=job_id, after_id=after, limit=limit
@@ -407,7 +402,7 @@ async def stream_agent_job_events(
     the account already holds as many streams as this process allows one
     account (:mod:`cloud_agent.api._stream_slots`).
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     await _owned_job(job_store.conversation_queries, job_id, user)
     slot = STREAM_SLOTS.acquire(str(user["user_id"]))
 

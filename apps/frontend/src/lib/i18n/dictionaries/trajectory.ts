@@ -10,6 +10,8 @@ export const trajectoryEn = {
   'trajectory.noEvents':
     'This task stored no events. A task that ran before event capture, or one whose first run never started, has nothing to show here.',
   'trajectory.overview': 'Execution overview',
+  'trajectory.overviewOpen': 'Show the whole overview',
+  'trajectory.overviewFold': 'Fold the overview to one line',
   'trajectory.steps.one': '{count} step',
   'trajectory.steps.other': '{count} steps',
   'trajectory.mode': 'Overview projection',
@@ -18,6 +20,10 @@ export const trajectoryEn = {
   'trajectory.byTime': 'Time',
   'trajectory.byTimeTitle': 'Project the steps by the time the platform recorded',
   'trajectory.noTiming': 'This run recorded no timing to project',
+  'trajectory.compressGaps': 'Compress gaps',
+  'trajectory.compressGapsTitle':
+    'Leave out idle time longer than a second. A break marks each place time was left out.',
+  'trajectory.gapRemoved': '{duration} of idle time left out here',
   'trajectory.track': 'Execution overview; scroll to zoom, drag to select',
   'trajectory.span': '{label} ({kind}, step {step})',
   'trajectory.spanTitle': '{label} ({kind})',
@@ -31,6 +37,8 @@ export const trajectoryEn = {
   // The names the trajectory gives a step itself. A tool's own name, an event
   // type or a protocol method is shown as recorded instead.
   'trajectory.label.user': 'User message',
+  // A message the owner sent into the running turn with Steer now.
+  'trajectory.label.steer': 'Steer message',
   'trajectory.label.assistant': 'Assistant message',
   'trajectory.label.thinking': 'Thinking',
   'trajectory.label.subagent': 'Subagent message',
@@ -58,6 +66,8 @@ export const trajectoryEn = {
   'trajectory.lane.tools': 'Tools',
   'trajectory.lane.other': 'Other',
   'trajectory.laneSteps': 'Steps on this lane: {count}',
+  'trajectory.modelLaneTime':
+    'Each bar runs from the record the model answered to its last output, as the platform received them (≈)',
   'trajectory.search': 'Search steps',
   'trajectory.source': 'Show steps from',
   'trajectory.allAgents': 'All agents',
@@ -67,6 +77,14 @@ export const trajectoryEn = {
   'trajectory.runDetails': 'Run details ›',
   'trajectory.delegated': '↳ Subagent',
   'trajectory.delegatedTitle': 'Activity recorded from a delegated agent',
+  // The mark of a message sent into the running turn, in the step list and on
+  // its bubble in Chat. The step is the agent's step it arrived during, as the
+  // trajectory numbers the turn's steps.
+  'trajectory.steer': 'Steer',
+  'trajectory.steerDuringStep': 'Steer · during step {step}',
+  'trajectory.steerTitle': 'Sent while the turn ran',
+  'trajectory.steerDuringStepTitle':
+    "Sent while the turn ran. It arrived during step {step} of the turn's trajectory.",
   // Who a step came from; the badge capitalizes it.
   'trajectory.actor.user': 'user',
   'trajectory.actor.assistant': 'assistant',
@@ -74,6 +92,7 @@ export const trajectoryEn = {
   'trajectory.actor.context': 'context',
   'trajectory.actor.system': 'system',
   'trajectory.actor.runtime': 'runtime',
+  'trajectory.actor.workspace': 'workspace',
   'trajectory.generatingText': 'Generating…',
   'trajectory.noText': '(no text recorded)',
   'trajectory.noOutput': '(no output)',
@@ -84,6 +103,31 @@ export const trajectoryEn = {
   'trajectory.noSteps':
     'No execution steps recorded yet. Runtime records for a run are in Run details.',
   'trajectory.noMatch': 'No step matches “{query}”.',
+  // The chips above the list, which keep failed steps, a lane, or the user's
+  // own messages and steers, beside the search.
+  'trajectory.filter.label': 'Show only',
+  'trajectory.filter.errors': 'Errors',
+  'trajectory.filter.tools': 'Tools',
+  'trajectory.filter.model': 'Model',
+  'trajectory.filter.user': 'User/Steer',
+  'trajectory.noFilterMatch': 'No step matches this filter.',
+  // What `c` copies, in the `stepDetails.copied` frame.
+  'trajectory.stepRecords': 'Step records',
+  // The Trajectory tab's single keys, listed by `?` and in Settings.
+  'trajectory.keys.title': 'Keyboard shortcuts',
+  'trajectory.keys.note':
+    'These keys work in the Trajectory tab while focus is outside a text field.',
+  'trajectory.keys.nextStep': 'Next step',
+  'trajectory.keys.previousStep': 'Previous step',
+  'trajectory.keys.nextRun': 'First step of the next run',
+  'trajectory.keys.previousRun': 'First step of the previous run',
+  'trajectory.keys.nextError': 'Next failed step',
+  'trajectory.keys.copyStep': 'Copy the selected step’s records',
+  'trajectory.keys.help': 'Show these shortcuts',
+  'trajectory.keys.close': 'Close',
+  'trajectory.keys.escape': 'Close this list, then the step details',
+  // Said once the page has read every step and none matches the address's step link.
+  'trajectory.linkMissing': 'The linked step is not in this task.',
   'trajectory.time.title': 'Time breakdown',
   'trajectory.time.none': 'Timing not recorded yet.',
   'trajectory.time.execution': 'Recorded execution',
@@ -93,6 +137,7 @@ export const trajectoryEn = {
     'Tool time counts overlapping calls once. Other work includes model work and overhead.',
   'trajectory.time.approximate': '≈ uses message timing, including event-processing delay.',
   'trajectory.time.partial': '≥ marks a partial total; — means unavailable.',
+  'trajectory.time.live': 'Recorded execution counts up while a run is going.',
   'trajectory.time.byAttempt': 'By run and attempt ({count})',
   'trajectory.time.turnAttempt': 'Run / attempt',
   'trajectory.time.executionColumn': 'Execution',
@@ -106,10 +151,15 @@ export const trajectoryEn = {
   'stepDetails.kind.event': 'Event',
   'stepDetails.hiddenBySearch': 'The current search hides this step in the list.',
   'stepDetails.clearSearch': 'Clear search',
+  'stepDetails.hiddenByFilter': 'The {filter} filter hides this step in the list.',
+  'stepDetails.clearFilter': 'Show all steps',
   'stepDetails.delegatedBy': 'Delegated by',
   'stepDetails.toolStep': '{tool} · Step {step}',
   'stepDetails.close': 'Close details',
   'stepDetails.closeTitle': 'Close details (Esc)',
+  'stepDetails.copyLink': 'Copy link to step',
+  // What Copy link copies, in the `stepDetails.copied` frame.
+  'stepDetails.stepLink': 'Step link',
   'stepDetails.runTurn': 'Run {turn}',
   'stepDetails.runDetails': 'Run details',
   'stepDetails.resize': 'Resize step details',
@@ -216,14 +266,14 @@ export const trajectoryEn = {
     '{count} recorded thinking blocks — open Preview to read them.',
   'stepDetails.noHarness': 'This step recorded no harness report.',
   'stepDetails.noTools': 'The runtime named no tools.',
-  'stepDetails.toolsReported': 'Tools reported ({count})',
+  'stepDetails.toolsReported': 'Names the CLI listed ({count})',
   'stepDetails.toolsTruncated.one':
     'The platform stored the first {count} tool name. The runtime reported more, and the rest were not kept.',
   'stepDetails.toolsTruncated.other':
     'The platform stored the first {count} tool names. The runtime reported more, and the rest were not kept.',
   'stepDetails.mcpServers': 'MCP servers reported',
   'stepDetails.toolsNote':
-    'These are the names the CLI listed when it started. It does not report what each tool accepts, so no argument or schema is shown here.',
+    'These are the names the CLI listed when it started: its whole menu, not the tools this turn used. The platform does not check that each one can work in this sandbox, and the CLI does not report what each tool accepts, so no argument or schema is shown here.',
   'stepDetails.systemPromptNote':
     'The runtime builds its system prompt inside the CLI and does not report it, so the platform holds none to show. What the CLI did report about the session it started is below.',
   'stepDetails.runtimeVersion': 'Runtime version',

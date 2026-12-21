@@ -224,7 +224,7 @@ and [`KeptModelsNotice.tsx`](../../apps/frontend/src/components/features/agents/
 A task page shows its conversation up to the newest turn. Its address names
 one turn's job (`/{job_id}`). When that is an earlier turn, as in a bookmark or
 a link copied before a follow-up, the page puts the newest turn's job in the
-address, keeping the query, and loads that turn instead. When a follow-up, a
+address, keeping the query and the fragment, and loads that turn instead. When a follow-up, a
 goal round or another tab starts a newer turn, the page moves to it the same
 way. Each move replaces the browser history entry, so Back leaves the
 conversation, and a reload opens the newest turn with the footer's counts and
@@ -256,6 +256,21 @@ message stays at the end of the transcript until the page has read the new
 turn, whose own copy then replaces it. A message sent while a turn runs stays
 in the box until the server answers, and then shows in the queue above the
 box.
+
+A message sent into the running turn with **Steer now** shows where the turn
+took it, as the owner's bubble marked **Steer · during step N**, and the
+Trajectory lists it as a **User** step with the same mark. N is the number of
+the agent's last step in that turn before the message arrived, as the
+Trajectory numbers the turn's steps (`numberSteps`). Chat takes the number from
+the step count behind the line under the composer
+([Conversation numbers](#conversation-numbers)). While the turn runs, that count
+can take up to 15 seconds to read a new message; until then the mark keeps its
+line over the bubble but is not shown, and it then appears once, with the
+number. A message shown from its stored copy, as while the conversation's
+history loads, reads **Steer** alone. On a screen narrower than 640 px, the mark
+takes at most two fifths of its Trajectory row and ends in an ellipsis, and its
+tooltip has the whole text
+([`SteerBadge.tsx`](../../apps/frontend/src/components/features/agents/trajectory/SteerBadge.tsx)).
 
 The new turn's workspace status cannot be read until a host takes the turn:
 the server answers `available: false`. Until the turn leaves the queue, or a
@@ -402,17 +417,19 @@ ownership records: Claude Code records the delegating call, and Codex the
 subagent's thread.
 
 In the Chat column, a run of tool calls is a list of chips that wraps onto as
-many rows as it needs, so no chip sits past the column's edge; in a narrow
-column, **Show tool calls** moves below the chips. A run of three or more
-calls shows its latest two chips, which say what it did last or is waiting on,
-and every call, however far back, that starts a subagent or did not finish
-cleanly: an error, a cancellation, a call still waiting, or one with no
-recorded result. The chips between fold into chips that count them, so a kept
-call splits a fold and every chip stays where its call is in the run. A
-counting chip opens them in place, and **Show fewer** folds them again; the
-**Detailed** view starts with them open. A folded call keeps its reading
-anchor, laid over the chip that counts it (`ToolChipList.tsx`). A subagent's
-own calls fold the same way, in its conversation and in its box.
+many rows as it needs, so no chip sits past the column's edge. **Show tool
+calls** follows the last chip on its row, and moves below the chips when the
+row has no room for it. A run of four or more calls shows its latest two chips,
+which say what it did last or is waiting on, and every call, however far back,
+that starts a subagent or did not finish cleanly: an error, a cancellation, a
+call still waiting, or one with no recorded result. Two or more chips between
+fold into chips that count them, so a kept call splits a fold and every chip
+stays where its call is in the run; a single call between keeps its chip,
+since a chip counting it would say less. A counting chip opens them in place,
+and **Show fewer** folds them again; the **Detailed** view starts with them
+open. A folded call keeps its reading anchor, laid over the chip that counts it
+(`ToolChipList.tsx`). A subagent's own calls fold the same way, in its
+conversation and in its box.
 
 A chip starts with an icon for the kind of call: a read, a search, a command,
 an edit, the web, a subagent, a task list, an MCP tool or anything else. It
@@ -429,6 +446,26 @@ stopped any other way, such as when a turn runs out of time, reads
 **Cancelled**, also grey. A call still waiting shows a spinner, and one with
 no recorded result a dashed circle. A call that starts a subagent is violet
 (`ToolCallChip.tsx`, `TranscriptFold`).
+
+Selecting a chip opens that call's own step in the inspector, whose
+**Hierarchy** leads up to the message that made it (`useJobDetailPanels.ts`).
+Trajectory's rows, the inspector and the **Detailed** view read a common call
+by what it asked for. A command shows its description, if it has one, and
+`$ command`; a file read shows the file and the lines it asked for; a write or
+an edit shows the file and how many lines it adds and removes. This covers
+Claude Code's, OpenCode's, Kilo's and pi's command, read, write and edit tools,
+Codex's commands, and an ACP agent's call whose recorded `kind` is `execute`,
+`read` or `edit`. An MCP call and any other tool show their arguments as JSON.
+A trajectory row stays one line. A command's row ends with the last line of
+its output, and a file call's row shows its result only when the call failed.
+The inspector and the **Detailed** view show a write or an edit as
+a diff of up to 200 lines, and a command's exit code when the runtime recorded
+one: Codex's `exit_code`, or the `Exit code N` line that starts a failed Claude
+Code result. A command's output shows its last lines: 12 in the inspector's
+summary, whose **Result** tab has the rest, and 8 in the **Detailed** view,
+which opens the earlier ones in place. For a failed command whose result
+recorded its stderr apart, the inspector shows the end of the stderr instead
+(`toolCallReading.ts`, `ToolCallReadingView.tsx`, `toolStepReading.ts`).
 
 Claude Code reports a call it stopped as a failed result whose text tells the
 model so, such as "[Request interrupted by user for tool use]", or, for a call
@@ -595,7 +632,7 @@ that measure different things say which they are:
 
 | Number | Shown in | Source |
 |---|---|---|
-| Elapsed time | The line under the composer, and **Recorded execution** in the Trajectory | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded, and starts with `≥` while an attempt has not ended or while the steps include a turn the page has not loaded. A turn's **This run** line shows its own attempt's part. |
+| Elapsed time | The line under the composer, and **Recorded execution** in the Trajectory | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded, and starts with `≥` while an attempt has not ended or while the steps include a turn the page has not loaded. In the Trajectory a running attempt counts instead, from the start its turn's row records to now, once a second, marked with a pulsing dot (`useTimeBreakdown.ts`). A turn's **This run** line shows its own attempt's part. |
 | Active time | Timing stats in Context | Each execution's first recorded event to its last, so it is shorter than the elapsed time. The card says so. |
 | Tool calls | The line under the composer | The steps of `executionSteps` that start from a tool call's record, from every turn, loaded or not. A turn's **This run** line counts its own attempt's call records. Every runtime writes one record per call, so the count means the same for each. |
 | Steps | The step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records. A runtime that records a message's identity makes one step per message, and one that does not makes one per record, so the same work can give different counts on different runtimes. The Trajectory overview's lanes count steps per lane, from every agent; they are not model requests. |
@@ -617,6 +654,35 @@ Sources: [`ThreadStatsBar.tsx`](../../apps/frontend/src/components/features/agen
 [`conversationMetrics.tsx`](../../apps/frontend/src/components/features/agents/job-detail/conversationMetrics.tsx),
 [`attemptTimings.ts`](../../apps/frontend/src/components/features/agents/trajectory/attemptTimings.ts)
 and [`TokenStats.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TokenStats.tsx).
+
+### The Trajectory overview
+
+The overview above the Trajectory's step list opens folded to a strip one line
+high: the lanes drawn small, **Recorded execution**, tool time and other work
+as the time breakdown writes them, and the step count. In a narrow column the
+strip drops the tool and other-work numbers first. Its heading button, or a
+click on the small lanes, opens the full card, and its heading button folds it
+again. The choice is kept in the browser for every task
+(`agents.trajectory.overview.expanded`, `overviewPreference.ts`).
+
+The card's axis counts steps in **Steps** and elapsed time since the run's
+first record in **Time**. A short run keeps the width of ten steps, so one
+step does not fill the track, and a mark in **Steps** is at least 4 px wide.
+In **Time** each tool call runs from its call record to its result, and each
+model request from the last record of its attempt before its first output to
+its last output (`trajectoryClock.ts`). The platform stores no record of a
+request leaving or of a first token, so a model bar's ends are receipt times
+and its tooltip writes its length with `≈`, and with `≥` when its start or
+end is not recorded. Time between records is drawn as it passed. **Compress
+gaps** leaves out idle time longer than a second, meaning time in which no
+step is drawn, and marks each place with a break whose tooltip gives the time
+left out; the axis labels past a break go on from the real clock
+(`trajectoryTimeline.ts`, `trajectoryAxis.ts`).
+
+[`trajectory-overview.spec.ts`](../../apps/frontend/e2e/trajectory-overview.spec.ts)
+checks in a browser that the folded strip leaves several step rows in sight
+at 1046x685, with or without a side panel, and that model requests are bars
+in **Time**.
 
 ### Commands left in the background
 
@@ -648,6 +714,46 @@ A command in the background ends when the sandbox stops, including after
 Sources: [`TurnBackgroundCommands.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnBackgroundCommands.tsx),
 [`backgroundCommands.ts`](../../apps/frontend/src/components/features/agents/adapt/backgroundCommands.ts)
 and [`adapter.py`](../../apps/backend/cloud_agent_host/runtimes/claude/adapter.py).
+
+### Finding steps in the Trajectory
+
+Chips above the step list keep only the **Errors**, **Tools**, **Model** or
+**User/Steer** steps, and each shows its count. **Errors** is red while any
+step failed. A chip goes by what the records say about a step, together with
+the search: **Errors** keeps every step whose status is failed, whatever its
+text says. **Tools** and **Model** keep the overview's lanes of the same name,
+and the overview's **Tools** and **Model** lane names apply the same chips.
+**User/Steer** keeps each run's prompt and the messages steered into a running
+turn. A failed step's row has a red left edge and a light red tint. When a chip
+hides the step open in the inspector, the inspector says so and offers **Show
+all steps**, as it does for the search.
+
+Outside text fields, dialogs, menus and the workspace, the Trajectory tab
+answers to single keys: `j` and `k` select the next and previous listed step,
+`]` and `[` the first step of the next and previous run, `e` the next failed
+step, `c` copies the selected step's stored records, and `?` lists the keys.
+None of them takes a modifier, so the Ctrl and Command chords keep working,
+and Escape closes the key list before the step inspector. **Settings →
+Keyboard shortcuts** lists them as well.
+
+The step open in the inspector is in the page's address as a fragment, such as
+`#run-2/step-tool:1:toolu_01`: the run number, then the step's key without the
+run's job id. A step's display number changes when history backfills, so the
+fragment uses the key. Selecting a step replaces the fragment without adding a
+history entry, and closing the inspector removes it. An address with a step's
+fragment opens the Trajectory tab and selects that step once the page has read
+its run, unless the reader selects another step first. Once the page has read
+every event and no step matches, it removes the fragment and says that the
+linked step is not in this task. **Copy link to step**
+in the inspector's header copies the address. The path changes to the newest
+run's job when a run starts (see [The turn the page shows](#the-turn-the-page-shows)),
+and the fragment stays, so a copied link still opens the step after later runs.
+
+Sources: [`trajectoryNavigation.ts`](../../apps/frontend/src/components/features/agents/trajectory/trajectoryNavigation.ts),
+[`TrajectoryFilters.tsx`](../../apps/frontend/src/components/features/agents/trajectory/TrajectoryFilters.tsx),
+[`useTrajectoryKeys.ts`](../../apps/frontend/src/components/features/agents/trajectory/useTrajectoryKeys.ts),
+[`keyboardShortcuts.ts`](../../apps/frontend/src/lib/keyboardShortcuts.ts)
+and [`useStepLink.ts`](../../apps/frontend/src/components/features/agents/job-detail/useStepLink.ts).
 
 ### The workspace pane
 

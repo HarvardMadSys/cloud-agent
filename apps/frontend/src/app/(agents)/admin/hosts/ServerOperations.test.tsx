@@ -239,6 +239,13 @@ describe('ServerActivity', () => {
     expect(onOpen).toHaveBeenCalledWith('setup-1');
   });
 
+  it('says when each operation last changed (#1721)', () => {
+    render(<ServerActivity allocationId="pot" operations={[setup()]} onOpen={vi.fn()} />);
+    const time = screen.getByRole('button', { name: /acquire · blocked/ }).querySelector('time');
+    expect(time).toHaveAttribute('dateTime', '2026-12-09T02:32:00Z');
+    expect(time?.textContent).toMatch(/12\/9\/2026/);
+  });
+
   it('says when the server has no operations', () => {
     render(<ServerActivity allocationId="pot" operations={[]} onOpen={vi.fn()} />);
     expect(screen.getByText('No operations for this server.')).toBeInTheDocument();

@@ -70,8 +70,10 @@ class _UnusedClient:
         return None
 
 
-from tests.servers.test_agent_jobs_api import (
+from tests.support.fake_storage import (
     FakeStorage,
+)
+from tests.support.jobs import (
     _attach_shared_workspace,
     _build_app,
     _create_job,

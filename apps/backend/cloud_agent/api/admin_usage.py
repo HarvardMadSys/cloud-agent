@@ -47,11 +47,6 @@ class _AdminUsageStorage(Protocol):
     admin_usage: AdminUsageQueries
 
 
-def _require_store(store: _AdminUsageStorage | None) -> _AdminUsageStorage:
-    """The storage layer, or 503."""
-    return require_store(store)
-
-
 _TOO_LARGE = "usage_query_too_large"
 _UNAVAILABLE = "usage_temporarily_unavailable"
 #: The complete filter surface of this release. Anything else is refused.
@@ -75,7 +70,7 @@ def get_admin_usage_queries(
     store: _AdminUsageStorage | None = Depends(get_storage),
 ) -> AdminUsageQueries:
     """Expose only the bounded aggregate projections to this route."""
-    return _require_store(store).admin_usage
+    return require_store(store).admin_usage
 
 
 def _error(status: int, error_type: str, message: str) -> HTTPException:
