@@ -6,10 +6,19 @@
 import { useT } from '@/components/providers';
 
 import { DelegationReplyDetails, ToolActivityDetails } from '../conversation/ToolActivityDetails';
-import { parseToolActivity, recordedDelegationReply } from '../conversation/toolActivity';
-import { recordedExitCode, recordedStderr, withoutExitLine } from '../conversation/toolCallReading';
+import {
+  parseToolActivity,
+  recordedDelegationReply,
+  type ToolActivity,
+} from '../conversation/toolActivity';
+import {
+  recordedExitCode,
+  recordedStderr,
+  withoutExitLine,
+  type ToolCallReading,
+} from '../conversation/toolCallReading';
 import { OutputTail, ToolCallReadingDetails } from '../conversation/ToolCallReadingView';
-import { isTruncatedPayload } from './payload';
+import { isRecord, isTruncatedPayload } from './payload';
 import {
   DetailRow,
   DetailRows,
@@ -41,6 +50,45 @@ type PreviewProps = {
   exactTiming: boolean;
   onSelectTab: (tab: ToolTab) => void;
 };
+
+/** The arguments each reading puts in words above the previews. */
+const READ_KEYS: Record<ToolCallReading['kind'], readonly string[]> = {
+  command: ['command', 'cmd', 'description'],
+  read: ['file_path', 'path', 'filePath', 'offset', 'limit'],
+  change: ['file_path', 'path', 'filePath', 'old_string', 'new_string', 'content', 'edits'],
+};
+const TASK_KEYS = [
+  'todos',
+  'tasks',
+  'plan',
+  'explanation',
+  'subject',
+  'description',
+  'activeForm',
+  'taskId',
+  'task_id',
+  'id',
+  'status',
+];
+
+/**
+ * Whether the summary already reads every argument a call recorded, so its
+ * JSON preview would only repeat it. An argument the reading leaves out, such
+ * as a command's timeout or an edit's replace_all, keeps the preview.
+ */
+function readsEveryArgument(
+  input: unknown,
+  reading: ToolCallReading | null,
+  activity: ToolActivity | null,
+): boolean {
+  const keys = reading
+    ? READ_KEYS[reading.kind]
+    : activity?.kind === 'tasks' && activity.tasks.length
+      ? TASK_KEYS
+      : null;
+  if (!keys || !isRecord(input)) return false;
+  return Object.keys(input).every((key) => keys.includes(key));
+}
 
 /** The Payload, Result and Timing tabs in short, each under a heading that opens it. */
 function TabPreviews({
@@ -221,7 +269,7 @@ export function ToolSummaryTab({
 
       <TabPreviews
         step={step}
-        described={Boolean(reading || activity)}
+        described={readsEveryArgument(step.payloadValue, reading, activity)}
         resultEvents={resultEvents}
         telemetry={telemetry}
         exactTiming={exactTiming}

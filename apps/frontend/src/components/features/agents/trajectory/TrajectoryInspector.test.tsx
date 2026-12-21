@@ -291,6 +291,50 @@ describe('TrajectoryInspector', () => {
     expect(screen.queryByRole('button', { name: 'Assistant message ›' })).toBeNull();
   });
 
+  it('keeps the arguments preview when the reading leaves an argument out', () => {
+    const events = [
+      event({ id: 1, payload: { text: 'Testing.', usage_id: 'm1' } }),
+      event({
+        id: 2,
+        event_type: 'tool_use',
+        payload: {
+          id: 't1',
+          name: 'Bash',
+          input: { command: 'pytest', timeout: 600000, run_in_background: true },
+          usage_id: 'm1',
+        },
+      }),
+    ];
+    render(
+      <Harness
+        events={events}
+        initial={{ kind: 'step', stepKey: toolKeyOf(events), tab: 'summary' }}
+      />,
+    );
+    const payloadSection = screen
+      .getByRole('heading', { level: 4, name: 'Payload' })
+      .closest('section') as HTMLElement;
+    expect(within(payloadSection).getByText(/run_in_background/)).toBeInTheDocument();
+  });
+
+  it('keeps the arguments preview for a task call it found no tasks in', () => {
+    const events = [
+      event({ id: 1, payload: { text: 'Planning.', usage_id: 'm1' } }),
+      event({
+        id: 2,
+        event_type: 'tool_use',
+        payload: { id: 't1', name: 'TodoWrite', input: { todos: 'not a list' }, usage_id: 'm1' },
+      }),
+    ];
+    render(
+      <Harness
+        events={events}
+        initial={{ kind: 'step', stepKey: toolKeyOf(events), tab: 'summary' }}
+      />,
+    );
+    expect(screen.getByRole('heading', { level: 4, name: 'Payload' })).toBeInTheDocument();
+  });
+
   it('has no Schema tab, since no call records the definition it was given', () => {
     const key = toolKeyOf(ASSISTANT_WITH_TOOL);
     render(
