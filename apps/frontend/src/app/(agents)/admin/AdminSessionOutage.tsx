@@ -201,7 +201,11 @@ export function AdminSessionOutage() {
           section={section?.label ?? 'Admin console'}
           description="This page opens once the Agent service confirms your admin access."
         />
-        <AdminNavigation current={section?.key ?? 'notFound'} setupNotice={false} />
+        <AdminNavigation
+          current={section?.key ?? 'notFound'}
+          setupNotice={false}
+          queueNotice={false}
+        />
         <div className={`${CARD} mt-6 max-w-2xl p-5`}>
           {refused ? (
             <Refused status={state.errorStatus} pathname={pathname} retry={retry} />

@@ -7,6 +7,9 @@ import { AdminNavigation, adminSectionAt } from './AdminNavigation';
 // The setup notice above the sections reads the settings; it has its own tests.
 const settings = vi.hoisted(() => vi.fn(() => new Promise(() => {})));
 vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: settings }));
+// So does the queue notice, with the queue's state.
+const queue = vi.hoisted(() => vi.fn(() => new Promise(() => {})));
+vi.mock('@/lib/api/queueStatus', () => ({ getAdminQueueStatus: queue }));
 
 const labels = (element: HTMLElement) =>
   within(element)
@@ -68,6 +71,16 @@ describe('AdminNavigation', () => {
     render(<AdminNavigation current="users" setupNotice={false} />);
     expect(screen.getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
     expect(settings).not.toHaveBeenCalled();
+  });
+
+  it('reads the queue unless asked to show no queue notice', () => {
+    queue.mockClear();
+    const { unmount } = render(<AdminNavigation current="users" />);
+    expect(queue).toHaveBeenCalledTimes(1);
+    unmount();
+    queue.mockClear();
+    render(<AdminNavigation current="users" queueNotice={false} />);
+    expect(queue).not.toHaveBeenCalled();
   });
 });
 

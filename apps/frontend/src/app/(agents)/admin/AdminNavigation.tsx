@@ -51,11 +51,13 @@ const GROUPS: { name?: string; sections: AdminSection[] }[] = [
  * `notFound` marks none: it is an admin address that matches no page.
  * `setupNotice` shows the notice of missing settings above the strip; Settings
  * lists them itself, and a page shown before admin access is confirmed cannot
- * read them.
+ * read them. `queueNotice` shows the notice of turns that are not starting,
+ * which reads the queue: such a page cannot read that either.
  */
 export function AdminNavigation({
   current,
   setupNotice = current !== 'settings',
+  queueNotice = true,
 }: {
   current:
     | 'users'
@@ -70,6 +72,7 @@ export function AdminNavigation({
     | 'audit'
     | 'notFound';
   setupNotice?: boolean;
+  queueNotice?: boolean;
 }) {
   const section = current === 'runs' ? 'activity' : current;
   // Every admin page shows this strip once, so the tab names the section it marks.
@@ -112,7 +115,7 @@ export function AdminNavigation({
   }, [section]);
   return (
     <>
-      <AdminQueueNotice />
+      {queueNotice && <AdminQueueNotice />}
       {setupNotice && <AdminSetupNotice />}
       <nav
         ref={navigation}

@@ -13,6 +13,7 @@ import { AuthProvider } from '@/components/providers/AuthProvider';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import { getAgentAdminSettings } from '@/lib/api/adminSettings';
+import { getAdminQueueStatus } from '@/lib/api/queueStatus';
 import { getSessionUser } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
 
@@ -20,6 +21,7 @@ import { AdminSessionOutage, RETRY_DELAYS_S, unreachable } from './AdminSessionO
 
 vi.mock('@/lib/api/session', () => ({ getSessionUser: vi.fn(), endSession: vi.fn() }));
 vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));
+vi.mock('@/lib/api/queueStatus', () => ({ getAdminQueueStatus: vi.fn() }));
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
   usePathname: () => '/admin/usage',
@@ -145,12 +147,13 @@ describe('a service the console cannot reach', () => {
     expect(screen.queryByRole('link', { name: 'Service status' })).not.toBeInTheDocument();
   });
 
-  it('reads no admin settings, and is marked English', async () => {
+  it('reads no admin settings or queue, and is marked English', async () => {
     readSession.mockRejectedValue(NO_ANSWER);
     renderAdminPage();
     await pass(0);
     expect(screen.getByRole('alert').closest('[lang]')).toHaveAttribute('lang', 'en');
     expect(getAgentAdminSettings).not.toHaveBeenCalled();
+    expect(getAdminQueueStatus).not.toHaveBeenCalled();
   });
 });
 
