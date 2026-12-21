@@ -49,8 +49,6 @@ export const conversationActivityEn = {
   'turnFooter.partialDetail':
     'Usage is available for {percent}% of this run. Actual usage may be higher.',
   'turnFooter.hide': 'Hide',
-  // The footer of a turn still running, before its tool-call count.
-  'turnFooter.inProgress': 'In progress',
   // Before the shown run's own figures, such as "This run 33s · 1 tool call".
   'turnFooter.thisRun': 'This run',
   'turnFooter.toolCalls.one': '{count} tool call',
@@ -99,6 +97,22 @@ export const conversationActivityEn = {
   'liveStatus.output': 'Latest output',
   'liveStatus.waiting': 'Thinking…',
   'liveStatus.receiving': 'Receiving LLM response',
+  // The agent has ended its turn and the platform is saving the workspace and
+  // ending the run. "Agent finished" waits for the run's end.
+  'liveStatus.finishing': 'Finishing…',
+
+  // The task header's status pill (`job-detail/RunStatusPill.tsx`), before the
+  // run's time: one state for every place the page says it (`runState.ts`).
+  'runState.region': 'Run status',
+  'runState.queued': 'Queued',
+  'runState.settingUp': 'Setting up',
+  'runState.thinking': 'Thinking',
+  'runState.runningTool': 'Running tool',
+  'runState.finishing': 'Finishing',
+  'runState.stopping': 'Stopping',
+  'runState.done': 'Done',
+  'runState.stopped': 'Stopped',
+  'runState.failed': 'Failed',
 
   // The run's own status rows in Chat, each one row that changes in place:
   // the sandbox getting ready, and a model provider's refusals being retried.

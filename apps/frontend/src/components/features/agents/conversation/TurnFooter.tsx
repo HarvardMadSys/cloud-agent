@@ -562,20 +562,6 @@ function partialCoverage(resources: TurnResources | undefined, statCount: number
   return Boolean(resources && resources.coverage < 0.9 && statCount > 0);
 }
 
-/** The start of a running turn's footer: that it is still going. */
-function InProgress() {
-  const t = useT();
-  return (
-    <span className="inline-flex items-center gap-1.5 text-gray-700 dark:text-gray-300">
-      <span
-        aria-hidden="true"
-        className="h-1.5 w-1.5 animate-pulse rounded-full bg-blue-500 motion-reduce:animate-none"
-      />
-      {t('turnFooter.inProgress')}
-    </span>
-  );
-}
-
 /**
  * The attempt's own figures, after the words that say they are this run's.
  * The line under the composer gives the whole task's time and tool calls, and
@@ -627,25 +613,18 @@ const HEADER = 'flex flex-wrap items-center gap-x-3 gap-y-1 text-gray-600 dark:t
 /**
  * How the footer is drawn: one line, which boxes only the details it opens.
  * Once the attempt has settled the line sits above the turn's results; while
- * it runs it is a line of the turn's action row, and says so first, unless the
- * transcript above already ends with the line that says what the agent is
- * doing (`live`).
+ * it runs it is a line of the turn's action row. It does not say the run is
+ * going: the header's status pill and the transcript's status line say what
+ * state the run is in (`runState`).
  */
 const FRAMES = {
   settled: {
     section: 'mt-3 text-[12px]',
     header: HEADER,
-    lead: null,
-  },
-  inProgress: {
-    section: 'text-[12px]',
-    header: `min-h-8 ${HEADER}`,
-    lead: <InProgress />,
   },
   live: {
     section: 'text-[12px]',
     header: `min-h-8 ${HEADER}`,
-    lead: null,
   },
 };
 
@@ -660,11 +639,9 @@ export function TurnFooter({
   job: AgentJob;
   attemptNo?: number;
   /**
-   * `inProgress` while the shown attempt is the one still running. The footer
-   * is then a line in the turn's action row (`TurnActionRow`) that says so,
-   * whether or not it has counted anything yet. `live` is that line without
-   * saying so, while the transcript's status line (`LiveAgentStatus`) says
-   * what the agent is doing. `settled` is the line once the attempt has ended.
+   * `live` while the shown attempt is the one still running: the footer is
+   * then a line in the turn's action row (`TurnActionRow`). `settled` is the
+   * line once the attempt has ended.
    */
   variant?: TurnFooterVariant;
   /** What the reader opened, when a parent keeps it across a move (`useFooterDisclosure`). */
@@ -692,8 +669,7 @@ export function TurnFooter({
   const partial = partialCoverage(resources, stats.length);
   const controls = useFooterControls(disclosure, hasDetails, partial);
   const { details: open, partial: showPartialDetails } = controls.opened;
-  // A running attempt says so before it has anything to count.
-  if (!frame.lead && !duration && stats.length === 0 && !hasDetails) return null;
+  if (!duration && stats.length === 0 && !hasDetails) return null;
   const callCount = toolCallCount(job.events, attemptNo);
   const calls = t(callCount === 1 ? 'turnFooter.toolCalls.one' : 'turnFooter.toolCalls.other', {
     count: callCount,
@@ -732,7 +708,6 @@ export function TurnFooter({
   return (
     <section className={frame.section} {...controls.handlers}>
       <div className={frame.header}>
-        {frame.lead}
         <RunFigures figures={figures} />
       </div>
       {partial && showPartialDetails ? (

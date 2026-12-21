@@ -47,6 +47,8 @@ import type { AgentJob } from './types';
 import { useComposerDraftStore } from './composer/useComposerDraft';
 import { ForkProviders } from './fork/ForkProviders';
 import { useForkLineage } from './fork/useForkLineage';
+import { runState } from './runState';
+import { useShowRun } from './shownRun';
 
 const EMPTY_STORED_EVENTS: (AgentJobEventApi | AgentThreadEventApi)[] = [];
 const EMPTY_THREAD_JOBS: AgentJobApi[] = [];
@@ -118,6 +120,10 @@ export function JobDetail({
   const { config } = settings;
   const runActions = useJobRunActions({ job, userId, onReload, onError: setActionError });
   const { stopping, forking, stop, forkFrom, canReview } = runActions;
+  // One reading of where the run stands, for every place on the page that says
+  // it and for the sidebar row of this conversation.
+  const run = runState(job, stopping);
+  useShowRun(job);
   const lineage = useForkLineage({ job, threadJobs, load: panels.trajectoryBuilt });
   // The first turn of the owner's first conversation explains itself as it
   // goes, and says where its pull request is when it has one.
@@ -256,6 +262,7 @@ export function JobDetail({
         activityToggleRef={activityToggleRef}
         toggleActivity={toggleActivity}
         subagentPane={subagentPane}
+        run={run}
         stopping={stopping}
         onStop={() => void stop()}
       />
@@ -329,6 +336,7 @@ export function JobDetail({
                     laterTurn={parentTurn !== undefined}
                     recovery={recovery}
                     outgoing={outgoing.shown}
+                    run={run}
                   />
                 }
               />
@@ -363,6 +371,7 @@ export function JobDetail({
                 todo={{ overview: activityOverview, open: activityVisible, toggle: toggleActivity }}
                 view={showingSubagent ? 'subagent' : tab}
                 commands={commands}
+                run={run}
               />
             </div>
           </div>

@@ -21,6 +21,13 @@ export interface LiveTool {
   output?: string;
 }
 
+/**
+ * How far the live attempt has got: its sandbox still being set up, its agent
+ * at work, or its agent's turn over (`SETTLING_PHASES`) while the platform has
+ * yet to end the attempt. Like the status, a settled attempt stays settled.
+ */
+export type LiveStage = 'setup' | 'agent' | 'settled';
+
 export interface AgentLiveStatus {
   note: LiveNote;
   /** Recorded boundary that began the current visible activity, when known. */
@@ -40,6 +47,7 @@ interface LiveStatusReader {
   reads(event: AgentJobEventApi): boolean;
   read(event: AgentJobEventApi): void;
   status(): AgentLiveStatus | undefined;
+  stage(): LiveStage;
 }
 
 /** A reader of the live attempt's events, or null when the job has no live attempt. */
@@ -47,7 +55,7 @@ export function liveStatusReader(job: LiveJob): LiveStatusReader | null {
   if (job.state !== 'running' || job.current_attempt_id == null) return null;
   const attemptId = job.current_attempt_id;
   const pendingTools: PendingTools = new Map();
-  const activity: Activity = { response: undefined, settled: false };
+  const activity: Activity = { response: undefined, settled: false, begun: false };
   let status: AgentLiveStatus | undefined;
   return {
     reads: (event) =>
@@ -83,6 +91,7 @@ export function liveStatusReader(job: LiveJob): LiveStatusReader | null {
       }
     },
     status: () => status,
+    stage: () => (activity.settled ? 'settled' : activity.begun ? 'agent' : 'setup'),
   };
 }
 
@@ -104,7 +113,12 @@ function withOutput(tool: LiveTool, text: string): LiveTool {
 interface Activity {
   response: 'waiting' | 'streaming' | undefined;
   settled: boolean;
+  /** The sandbox is ready or the agent has recorded something: setup is over. */
+  begun: boolean;
 }
+
+/** The milestones after which the sandbox is ready and the agent starts. */
+const BEGINNING_PHASES = ['workspace_ready', 'turn_started', 'init', 'system', 'api_retry'];
 
 const SETTLING_PHASES = [
   'result',
@@ -139,8 +153,12 @@ function readOutput(payload: Record<string, unknown>, pendingTools: PendingTools
     pendingTools.set(key, withOutput(tool, payload.text));
 }
 
+/** The records of the agent's own work. */
+const AGENT_RECORDS = ['tool_use', 'tool_result', 'tool_output', 'message', 'thinking'];
+
 function readActivity(event: AgentJobEventApi, pendingTools: PendingTools, activity: Activity) {
   const payload = asRecord(event.payload);
+  if (AGENT_RECORDS.includes(event.event_type)) activity.begun = true;
   if (event.event_type === 'tool_use') {
     readCall(event, payload, pendingTools);
     activity.response = 'waiting';
@@ -172,6 +190,7 @@ function readBoundary(
 ) {
   if (event.event_type === 'lifecycle') {
     const phase = String(payload.phase);
+    if (BEGINNING_PHASES.includes(phase)) activity.begun = true;
     if (phase === 'turn_started' || phase === 'init' || phase === 'system' || phase === 'api_retry')
       activity.response = 'waiting';
     if (SETTLING_PHASES.includes(phase)) {
@@ -181,7 +200,10 @@ function readBoundary(
     }
   } else if (event.event_type === 'raw') {
     const notification = rawNotification(event);
-    if (notification?.method === 'turn/started') activity.response = 'waiting';
+    if (notification?.method === 'turn/started') {
+      activity.begun = true;
+      activity.response = 'waiting';
+    }
     if (notification?.method === 'turn/completed') {
       pendingTools.clear();
       activity.response = undefined;

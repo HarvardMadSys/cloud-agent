@@ -28,6 +28,7 @@ import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { TurnScreenshots } from '../conversation/TurnScreenshots';
 import { useFooterDisclosure } from '../conversation/useFooterDisclosure';
 import { isLiveTranscript, showsLiveStatus } from '../conversation/transcriptStatus';
+import type { RunState } from '../runState';
 import type { AgentEvent, AgentJob } from '../types';
 import { OutgoingMessage, type OutgoingMessageView } from './OutgoingMessage';
 import { OutcomeCard, StoredTurnActions, offersDownload, type OutcomeSignIn } from './RunOutcome';
@@ -132,17 +133,15 @@ const StoredTurn = memo(StoredTurnView);
 /**
  * How the newest turn ends: its measurements, the results it recorded, its
  * card and the footer every turn has. While the shown attempt runs, its
- * measurements are a line of the footer, where its actions will be, which
- * says the turn is in progress unless the transcript's status line above it
- * does; once it settles they sit above its results. A queued turn already
- * says it is waiting to start. What the reader opened in the measurements is
- * kept here, so it stays open when they move.
+ * measurements are a line of the footer, where its actions will be; once it
+ * settles they sit above its results. The header's status pill and the
+ * transcript's status line say what state the run is in. What the reader
+ * opened in the measurements is kept here, so it stays open when they move.
  */
 function CurrentTurnEnd({
   job,
   attemptNo,
   selectedAttemptIsCurrent,
-  statusShown,
   outputs,
   onOpenFile,
   events,
@@ -151,8 +150,6 @@ function CurrentTurnEnd({
 }: Omit<ComponentProps<typeof OutcomeCard>, 'status'> & {
   attemptNo: number;
   selectedAttemptIsCurrent: boolean;
-  /** The transcript may end with the line that says what the agent is doing, when it has a note. */
-  statusShown: boolean;
   outputs?: RecordedTurnOutputs | null;
   onOpenFile: (selection: RecordedFileSelection) => void;
   /** The turn's events, for the commands it left in the background. */
@@ -165,7 +162,7 @@ function CurrentTurnEnd({
     <AttemptTurnFooter
       job={job}
       attemptNo={attemptNo}
-      variant={inProgress ? (statusShown && job.liveNote ? 'live' : 'inProgress') : 'settled'}
+      variant={inProgress ? 'live' : 'settled'}
       disclosure={disclosure}
     />
   );
@@ -264,6 +261,7 @@ export function JobTranscript({
   laterTurn,
   recovery,
   outgoing = null,
+  run,
 }: {
   panels: JobDetailPanels;
   job: AgentJob;
@@ -293,6 +291,8 @@ export function JobTranscript({
   recovery?: RunRecovery;
   /** A sent message whose turn the page does not show yet, drawn where that turn will start. */
   outgoing?: OutgoingMessageView | null;
+  /** Where the run stands (`runState`), which the status line at the transcript's end says. */
+  run: RunState;
 }) {
   const t = useT();
   const { inspectTranscriptEvent, openRecordedFile, openRun, openWorkspace } = panels;
@@ -513,7 +513,7 @@ export function JobTranscript({
             )}
           />
           {/* What the agent is doing now, where its next output will appear. */}
-          <LiveAgentStatus job={job} inline hidden={!statusShown} />
+          <LiveAgentStatus job={job} run={run} inline hidden={!statusShown} />
           <CurrentTurnNoReply
             job={job}
             turn={currentTurn}
@@ -532,7 +532,6 @@ export function JobTranscript({
           job={job}
           attemptNo={attemptNo}
           selectedAttemptIsCurrent={selectedAttemptIsCurrent}
-          statusShown={statusShown}
           outputs={recordedOutputs.get(job.id)}
           onOpenFile={openRecordedFile}
           events={currentTurn.events}

@@ -13,7 +13,7 @@ import {
   type TranscriptPresentationChange,
   type TranscriptPresentationState,
 } from '../conversation/transcriptPresentation';
-import { isActiveJobState } from '../conversationJob';
+import { isLiveRunState, type RunState } from '../runState';
 import type { AgentJob } from '../types';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import type { SubagentPaneState } from './JobSubagentPane';
@@ -22,6 +22,7 @@ import { shortcutAriaLabel, shortcutLabel } from '@/lib/keyboardShortcuts';
 import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useChangeCount } from '../workspace/changeCount';
+import { RunStatusPill } from './RunStatusPill';
 
 const VIEW_LABELS = {
   chat: 'jobPage.view.chat',
@@ -67,6 +68,7 @@ export function JobDetailHeader({
   activityToggleRef,
   toggleActivity,
   subagentPane,
+  run,
   stopping,
   onStop,
 }: {
@@ -85,13 +87,15 @@ export function JobDetailHeader({
   activityToggleRef: RefObject<HTMLButtonElement>;
   toggleActivity: () => void;
   subagentPane: Pick<SubagentPaneState, 'count' | 'visible' | 'toggle'>;
+  /** Where the shown turn's run stands (`runState`): the status pill, and whether Stop applies. */
+  run: RunState;
   stopping: boolean;
   onStop: () => void;
 }) {
   const t = useT();
   const apple = useApplePlatform();
   const isArchived = Boolean(job.archivedAt);
-  const isActive = isActiveJobState(job.state);
+  const isActive = isLiveRunState(run);
   const { tab, setTab, openWorkspace, workspaceOpen, toggleWorkspace, workspaceShortcut } = panels;
   const activityLabel = t(activityVisible ? 'jobPage.hideActivity' : 'jobPage.showActivity');
   const workspaceLabel = t(workspaceOpen ? 'jobPage.closeWorkspace' : 'jobPage.openWorkspace');
@@ -130,6 +134,7 @@ export function JobDetailHeader({
             <ForkedFrom source={job.forkedFrom} />
             <SharedWorkspaceBadge shared={Boolean(job.workspaceShared)} />
           </div>
+          <RunStatusPill job={job} run={run} />
           <ThreadActions
             key={job.threadId}
             job={{ ...job, title }}
@@ -204,19 +209,24 @@ export function JobDetailHeader({
               </Tooltip>
             ) : null}
             {isActive ? (
+              // Secondary, with a square for its icon: filled, it competed with the
+              // message box's send button.
               <button
                 type="button"
                 onClick={onStop}
                 disabled={stopping}
                 title={t('jobPage.stopTitle')}
-                className="ui-focus-ring inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-gray-900 dark:bg-gray-100 px-3 py-1.5 text-[13px] font-medium text-white dark:text-gray-900 transition-colors hover:bg-gray-800 dark:hover:bg-white disabled:opacity-60 [@media(pointer:coarse)]:min-h-11"
+                className="ui-button ui-button-secondary min-h-9 rounded-lg px-3 py-1.5 text-[13px] [@media(pointer:coarse)]:min-h-11"
               >
-                <span className="h-2.5 w-2.5 rounded-sm bg-white dark:bg-gray-900" />
+                <span
+                  aria-hidden="true"
+                  className="h-2.5 w-2.5 shrink-0 rounded-[2px] bg-current"
+                />
                 {stopping ? t('jobPage.stopping') : t('jobPage.stop')}
                 {!stopping ? (
                   <kbd
                     aria-hidden="true"
-                    className="agent-conversation-shortcut rounded bg-white/15 px-1 text-[10px] dark:bg-gray-900/15"
+                    className="agent-conversation-shortcut rounded bg-surface-muted px-1 text-[10px] text-muted ring-1 ring-inset ring-border"
                   >
                     Esc
                   </kbd>

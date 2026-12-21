@@ -49,29 +49,64 @@ export function isLiveTranscript(
   return job.state === 'running' && selectedAttemptIsCurrent;
 }
 
-/** Rows only the Detailed view lists. */
+/** The agent's closing record, which reads "Agent finished". */
+function isAgentEnd(event: AgentEvent): boolean {
+  return event.kind === 'lifecycle' && !event.diagnostic && event.text === 'result';
+}
+
+/**
+ * Rows Chat does not draw outside the Detailed view, which lists every record:
+ * diagnostics, and in a live transcript the agent's closing record. The run has
+ * not ended while the platform still saves its workspace, so the status line
+ * says it is finishing (`runState`), and "Agent finished" shows once the run
+ * has ended.
+ */
 export function hiddenRows(
   events: readonly AgentEvent[],
   presentation?: TranscriptPresentation,
+  live = false,
 ): number[] {
   if (presentation === 'detailed') return [];
   return events.flatMap((event, index) =>
-    event.kind === 'lifecycle' && event.diagnostic ? [index] : [],
+    (live && isAgentEnd(event)) || (event.kind === 'lifecycle' && event.diagnostic) ? [index] : [],
   );
 }
 
 /**
  * Whether a live transcript ends by saying what the agent is doing. Not while
- * its last row is a model request being retried: that row already says what
- * the agent is waiting for.
+ * its last row is a model request being retried, or the sandbox's setup row
+ * while the sandbox is being set up: that row already says what the run is
+ * waiting for.
  */
 export function showsLiveStatus(
   live: boolean,
   events: readonly AgentEvent[],
   presentation?: TranscriptPresentation,
 ): boolean {
-  const last = lastDrawnRow(events, new Set(hiddenRows(events, presentation)));
-  return live && events[last]?.kind !== 'model_retry';
+  if (!live) return false;
+  const hidden = new Set(hiddenRows(events, presentation, live));
+  const last = lastDrawnRow(events, hidden);
+  return events[last]?.kind !== 'model_retry' && !endsSettingUp(events, hidden, presentation);
+}
+
+/** Whether a live transcript's last row is its sandbox's setup row, still running. */
+function endsSettingUp(
+  events: readonly AgentEvent[],
+  hidden: ReadonlySet<number>,
+  presentation?: TranscriptPresentation,
+): boolean {
+  // The Detailed view lists each setup phase, with nothing still running.
+  if (presentation === 'detailed') return false;
+  const last = lastDrawnRow(events, hidden);
+  const lastRow = events[last];
+  if (!isSetupPhase(lastRow)) return false;
+  let start = last;
+  for (let index = last - 1; index >= 0; index -= 1) {
+    if (hidden.has(index)) continue;
+    if (!isSetupPhase(events[index]) || events[index].attemptNo !== lastRow.attemptNo) break;
+    start = index;
+  }
+  return setupRun(events, start, hidden, true)?.state === 'running';
 }
 
 /** The index of the last row Chat draws, or -1. */

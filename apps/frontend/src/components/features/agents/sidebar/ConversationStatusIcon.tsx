@@ -3,7 +3,7 @@
 import { useT } from '@/components/providers';
 
 import { isSuccessfulState } from '../conversationJob';
-import type { AgentJob } from '../types';
+import { useRowRun, type ShownRun } from '../shownRun';
 import { activityLabel } from './relativeTime';
 
 type RowStatus = 'queued' | 'running' | 'failed' | 'signIn' | 'stopped' | 'done' | 'idle';
@@ -34,7 +34,7 @@ function rowStatus(job: StatusJob): RowStatus {
   return 'idle';
 }
 
-type StatusJob = Pick<AgentJob, 'state' | 'conversationState' | 'failureCause'>;
+type StatusJob = Pick<ShownRun, 'state' | 'conversationState' | 'failureCause'>;
 
 const SLOT = 'flex h-3 w-3 shrink-0 items-center justify-center';
 
@@ -97,20 +97,22 @@ const GLYPHS: Record<Exclude<RowStatus, 'running'>, React.ReactNode> = {
  * cross when failed, an amber exclamation mark while waiting for a sign-in
  * and a dash when idle. Its label, also its tooltip, names
  * the state and when the conversation last moved ("Stopped · 14h ago"); `id`
- * lets the row's link take it as its description.
+ * lets the row's link take it as its description. The row of the conversation
+ * the task page shows reads the page's turn (`shownRun`), so the two show a
+ * run's end together.
  */
 export function ConversationStatusIcon({
   job,
   since,
   id,
 }: {
-  job: StatusJob;
+  job: ShownRun;
   /** When the conversation last moved; the label leaves the time out when unknown. */
   since?: string | null;
   id?: string;
 }) {
   const t = useT();
-  const status = rowStatus(job);
+  const status = rowStatus(useRowRun(job));
   const state = t(ROW_STATUS_KEYS[status]);
   const time = activityLabel(since, Date.now(), t, 'ago');
   const label = time ? t('sidebar.statusAt', { state, time }) : state;

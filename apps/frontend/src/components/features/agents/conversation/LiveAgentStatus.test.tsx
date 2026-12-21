@@ -148,6 +148,59 @@ describe('LiveAgentStatus', () => {
   });
 });
 
+describe('the run’s state on the line', () => {
+  it('says what the note cannot: setup, the agent between notes, finishing and stopping', () => {
+    const status = () => screen.getByRole('status', { name: 'Agent status' });
+    // Before anything is recorded: the sandbox, timed from the run's start.
+    const { rerender } = render(
+      <LiveAgentStatus
+        job={job({ liveNote: undefined, startedAt: '2026-10-10T12:00:40Z' })}
+        run="settingUp"
+      />,
+    );
+    expect(status()).toHaveTextContent('Setting up sandbox…');
+    expect(screen.getByRole('timer')).toHaveTextContent('18s');
+
+    rerender(<LiveAgentStatus job={job({ liveNote: undefined })} run="thinking" />);
+    expect(status()).toHaveTextContent('Thinking…');
+
+    // The agent ended its turn; the run has not ended. Never "Agent finished" here.
+    rerender(<LiveAgentStatus job={job({ liveNote: undefined })} run="finishing" />);
+    expect(status()).toHaveTextContent('Finishing…');
+    expect(screen.getByRole('timer')).toHaveTextContent('0s');
+
+    rerender(<LiveAgentStatus job={job(running({ input: { command: 'ls' } }))} run="stopping" />);
+    expect(status()).toHaveTextContent('Stopping…');
+    expect(status()).not.toHaveTextContent('ls');
+  });
+
+  it('names the call or the note while the agent works', () => {
+    render(<LiveAgentStatus job={job(running({ input: { command: 'ls' } }))} run="runningTool" />);
+    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent('Running ls');
+  });
+
+  it('says nothing while the run is queued or once it has ended', () => {
+    const { container, rerender } = render(
+      <LiveAgentStatus job={job({ state: 'queued', liveNote: undefined })} run="queued" />,
+    );
+    expect(container).toBeEmptyDOMElement();
+    rerender(<LiveAgentStatus job={job({ state: 'needs_review' })} run="done" />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('says finishing in Chinese', async () => {
+    await loadDictionary('zh-CN');
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        <LiveAgentStatus job={job({ liveNote: undefined })} run="finishing" />
+      </LocaleProvider>,
+    );
+    expect(screen.getByRole('status', { name: 'Agent 状态' })).toHaveTextContent('正在收尾…');
+    localStorage.clear();
+  });
+});
+
 /** A call the status names, recorded as started at `at`. */
 function running(call: Partial<LiveTool['call']>, output?: string): Partial<AgentJob> {
   return {

@@ -10,6 +10,7 @@ import { displayEvents } from '../adapt/transcriptFold';
 import type { AgentEvent } from '../types';
 import { EventList, EventRow } from './ChatMessages';
 import type { TranscriptPresentation } from './transcriptPresentation';
+import { hiddenRows, showsLiveStatus } from './transcriptStatus';
 
 // The run's own status in Chat: the sandbox getting ready and a model
 // provider's refusals each read as one row that changes in place, diagnostics
@@ -190,6 +191,53 @@ describe("a sandbox's setup", () => {
 
     expect(padding(anchor(1) as HTMLElement)).toEqual({ top: 2, bottom: 2 });
     expect(padding(anchor(1) as HTMLElement)).toEqual(padding(anchor(6) as HTMLElement));
+  });
+});
+
+describe('the agent ending its turn', () => {
+  const ENDED = [
+    ...SETUP,
+    event(6, 'message', { text: 'Done.' }),
+    event(7, 'lifecycle', { phase: 'result' }),
+  ];
+
+  it('says Agent finished only once the run has ended, outside the Detailed view', () => {
+    for (const presentation of ['compact', 'standard'] as const) {
+      const { rerender, unmount } = render(list(ENDED, { live: true, presentation }));
+      // The platform is still saving the workspace: the run's status line says so.
+      expect(screen.queryByText('Agent finished')).not.toBeInTheDocument();
+      expect(anchor(7)).toBeNull();
+      rerender(list(ENDED, { presentation }));
+      expect(screen.getByText('Agent finished')).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it('is listed in the Detailed view as soon as it is recorded, as every record is', () => {
+    render(list(ENDED, { live: true, presentation: 'detailed' }));
+    expect(screen.getByText('Agent finished')).toBeInTheDocument();
+    expect(anchor(7)).not.toBeNull();
+    const events = displayEvents(ENDED, RUNNING_JOB);
+    expect(hiddenRows(events, 'detailed', true)).toEqual([]);
+  });
+
+  it('leaves the line that says the run is finishing as the transcript’s end', () => {
+    const events = displayEvents(ENDED, RUNNING_JOB);
+    expect(showsLiveStatus(true, events, 'standard')).toBe(true);
+    expect(hiddenRows(events, 'standard', true)).toEqual([events.length - 1]);
+    expect(hiddenRows(events, 'standard')).toEqual([]);
+  });
+});
+
+describe('the line that says what the run does', () => {
+  it('leaves a sandbox being set up to its own row, outside the Detailed view', () => {
+    const settingUp = displayEvents(SETUP.slice(0, 3), RUNNING_JOB);
+    expect(showsLiveStatus(true, settingUp, 'standard')).toBe(false);
+    expect(showsLiveStatus(true, settingUp, 'detailed')).toBe(true);
+    expect(showsLiveStatus(true, displayEvents(SETUP, RUNNING_JOB), 'standard')).toBe(true);
+    // Nothing recorded yet: no row says it, so the line does.
+    expect(showsLiveStatus(true, [], 'standard')).toBe(true);
+    expect(showsLiveStatus(false, [], 'standard')).toBe(false);
   });
 });
 

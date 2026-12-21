@@ -227,6 +227,50 @@ describe('live agent status', () => {
     ).toBeUndefined();
   });
 
+  it('says how far the attempt has got: set up, at work, then its turn over for good', () => {
+    const stages = (events: AgentJobEventApi[]) => {
+      const reader = liveStatusReader(job)!;
+      return events.map((record) => {
+        reader.read(record);
+        return reader.stage();
+      });
+    };
+    expect(
+      stages([
+        event(1, 'lifecycle', { phase: 'started' }),
+        event(2, 'lifecycle', { phase: 'checked_out' }),
+        event(3, 'lifecycle', { phase: 'workspace_ready' }),
+        event(4, 'tool_use', { id: 'a' }),
+        event(5, 'lifecycle', { phase: 'result' }),
+        // Records the runtime drains after its end do not start the work again.
+        event(6, 'tool_result', { tool_use_id: 'a' }),
+        event(7, 'lifecycle', { phase: 'turn_started' }),
+      ]),
+    ).toEqual(['setup', 'setup', 'agent', 'agent', 'settled', 'settled', 'settled']);
+    // The agent's own records end setup, as Codex's turn notification does.
+    expect(stages([event(1, 'message', { text: 'Looking.' })])).toEqual(['agent']);
+    expect(
+      stages([
+        event(1, 'raw', {
+          protocol: 'codex-app-server',
+          notification: { method: 'turn/started', params: {} },
+        }),
+      ]),
+    ).toEqual(['agent']);
+    expect(stages([event(1, 'lifecycle', { phase: 'workspace_finalizing' })])).toEqual(['settled']);
+  });
+
+  it('wires the live stage through the API adapter, and leaves it out once the turn ends', () => {
+    const api = { ...job, task_prompt: 'Fix tests', repo: 'owner/repo', runtime: 'pi' };
+    const events = [event(1, 'lifecycle', { phase: 'started' })];
+    expect(toDisplayJob(api, { events }).liveStage).toBe('setup');
+    events.push(event(2, 'lifecycle', { phase: 'init' }));
+    expect(toDisplayJob(api, { events }).liveStage).toBe('agent');
+    events.push(event(3, 'lifecycle', { phase: 'result' }));
+    expect(toDisplayJob(api, { events }).liveStage).toBe('settled');
+    expect(toDisplayJob({ ...api, state: 'succeeded' }, { events }).liveStage).toBeUndefined();
+  });
+
   it('wires the live note and its start through the API adapter', () => {
     const api = { ...job, task_prompt: 'Fix tests', repo: 'owner/repo', runtime: 'pi' };
     expect(

@@ -5,7 +5,11 @@
 
 import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
 import type { AgentEvent } from '../types';
-import { liveStatusReader, type AgentLiveStatus } from '../trajectory/agentLiveStatus';
+import {
+  liveStatusReader,
+  type AgentLiveStatus,
+  type LiveStage,
+} from '../trajectory/agentLiveStatus';
 import { extendsRecords } from './threadAdapter';
 import { TranscriptFold } from './transcriptFold';
 
@@ -13,6 +17,8 @@ export interface TurnLog {
   /** Transcript rows, as `displayEvents` reads the log. */
   rows: AgentEvent[];
   liveStatus?: AgentLiveStatus;
+  /** How far the live attempt has got, while the turn runs. */
+  liveStage?: LiveStage;
   /** The attempts that wrote events, oldest first. */
   attemptIds: number[];
   supersededIds: ReadonlySet<number>;
@@ -92,6 +98,7 @@ function readLog(key: string, job: AgentJobApi, events: AgentJobEventApi[]): Hel
           // The fold keeps writing its rows; the projection holds a copy.
           rows: fold.version === version ? held.log.rows : fold.rows.slice(),
           ...(status?.status() ? { liveStatus: status.status() } : {}),
+          ...(status ? { liveStage: status.stage() } : {}),
           attemptIds: fold.attempts(),
           supersededIds: superseded,
           ...(started ? { started } : {}),

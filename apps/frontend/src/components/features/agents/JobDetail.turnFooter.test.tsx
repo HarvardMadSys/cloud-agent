@@ -295,11 +295,17 @@ describe('the footer every turn ends with', () => {
     expect(within(footer).getByRole('region', { name: 'Tool call measurements' })).toBeVisible();
   });
 
-  it('says a running turn is in progress before its first tool call, and a queued one not', async () => {
+  it('leaves a running turn’s state before its first output to the status line and the pill, and a queued one’s too', async () => {
     const { rerender } = render(
       <JobDetail {...conversation({ state: 'running', conversation_state: 'running' })} />,
     );
-    expect(await within(footerOf('newest-turn')).findByText('In progress')).toBeInTheDocument();
+    // Nothing recorded yet: the sandbox is being set up, which the transcript's
+    // status line and the header's pill both say; the footer does not.
+    expect(await screen.findByRole('status', { name: 'Agent status' })).toHaveTextContent(
+      'Setting up sandbox…',
+    );
+    expect(screen.getByRole('group', { name: 'Run status' })).toHaveTextContent('Setting up');
+    expect(within(footerOf('newest-turn')).queryByText('In progress')).not.toBeInTheDocument();
 
     // A queued turn says it is waiting to start, and its footer does not
     // contradict that.
@@ -313,7 +319,8 @@ describe('the footer every turn ends with', () => {
       />,
     );
     expect(screen.getByText('Waiting to start')).toBeInTheDocument();
-    expect(within(footerOf('newest-turn')).queryByText('In progress')).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Run status' })).toHaveTextContent('Queued');
+    expect(screen.queryByRole('status', { name: 'Agent status' })).not.toBeInTheDocument();
   });
 
   it('keeps the opened measurements open, and the focus on Hide, when the turn settles', async () => {

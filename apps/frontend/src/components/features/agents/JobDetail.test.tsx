@@ -1794,10 +1794,11 @@ describe('JobDetail', () => {
       'workspace_ready',
       'init',
     ].map((text) => ({ kind: 'lifecycle' as const, text, attemptNo: 1 }));
-    const job = makeJob({ turnNo: 2, events: startup });
+    const job = makeJob({ turnNo: 2, events: startup, liveStage: 'agent' });
     const view = render(<JobDetail job={job} />);
     const activity = screen.getByLabelText('Agent activity');
-    expect(activity).toBeEmptyDOMElement();
+    // The run's status line (`runState`) is all it says, not the sandbox's milestones.
+    expect(activity).toHaveTextContent(/^Thinking…·\d+s$/);
     expect(screen.queryByText('Continuing conversation…')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
 
@@ -2054,18 +2055,6 @@ describe('JobDetail', () => {
       expect(submitThreadMessage).toHaveBeenCalledWith('ajob_1', { prompt: 'Carry on' }),
     );
   });
-
-  it.each(['needs_review'] as const)(
-    'keeps successful %s replies free of completion metadata',
-    (state) => {
-      const stateNote = 'agent completed (shared workspace; publication snapshot pending)';
-      render(<JobDetail job={makeJob({ state, stateNote, sandbox: 'io.containerd.kata.v2' })} />);
-      expect(screen.queryByText(stateNote)).not.toBeInTheDocument();
-      expect(screen.queryByText(/^(Done|Completed|Outcome|Needs review)$/)).not.toBeInTheDocument();
-      expect(screen.queryByRole('dialog', { name: 'Run details' })).not.toBeInTheDocument();
-      expect(screen.queryByText('Sandbox')).not.toBeInTheDocument();
-    },
-  );
 
   it.each(['running'] as const)(
     'keeps the current turn actionable while the conversation is %s',
