@@ -305,12 +305,6 @@
       }
     },
     {
-      "files": ["src/components/features/agents/adapt/events.ts"],
-      "rules": {
-        "complexity": ["error", 61]
-      }
-    },
-    {
       "files": ["src/app/(agents)/admin/sandboxes/\\[sandboxId\\]/page.tsx"],
       "rules": {
         "complexity": ["error", 49]

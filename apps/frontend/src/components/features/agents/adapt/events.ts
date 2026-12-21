@@ -132,167 +132,217 @@ export function linesOf(source: object, text: string): string[] {
   return lines;
 }
 
+/** The stored event a row comes from, with what every row builder reads from it. */
+interface RowSource {
+  event: AgentJobEventApi;
+  payload: Record<string, unknown>;
+  sourceEventId: number;
+  owner: string;
+}
+
+type RowBuilder = (source: RowSource) => AgentEvent | null;
+
 /** Map one stored event onto a UI row, or null when it has nothing to show. */
 export function toDisplayEvent(event: AgentJobEventApi): AgentEvent | null {
   const payload = event.payload ?? {};
-  const type = event.event_type;
-  // Every mapped row carries the stored id, including the ones that borrow
-  // their text from a payload: it is the only identity that survives folding,
-  // and the Chat reading anchor is restored by row.
-  const sourceEventId = event.id;
-  // The delegated agent that produced this event: Claude's delegating call,
-  // or the Codex thread a subagent runs in.
-  const owner = firstText(payload, 'parent_tool_use_id', 'agent_thread_id');
+  const build = ROW_BUILDERS.get(event.event_type);
+  if (!build) return null;
+  return build({
+    event,
+    payload,
+    // Every mapped row carries the stored id, including the ones that borrow
+    // their text from a payload: it is the only identity that survives folding,
+    // and the Chat reading anchor is restored by row.
+    sourceEventId: event.id,
+    // The delegated agent that produced this event: Claude's delegating call,
+    // or the Codex thread a subagent runs in.
+    owner: firstText(payload, 'parent_tool_use_id', 'agent_thread_id'),
+  });
+}
 
-  // Recorded reasoning has its own row, separate from the assistant's output.
-  if (type === 'thinking')
-    return owner ? null : { kind: 'thinking', text: firstText(payload, 'text'), sourceEventId };
-  if (type === 'message') {
-    // A delegated agent's answer belongs to its delegation's result, and is
-    // separately inspectable in Trajectory. It is not the main reply.
-    if (owner) return null;
-    const previewId = firstText(payload, 'preview_id');
-    return {
-      kind: 'message',
-      text: firstText(payload, 'text'),
-      sourceEventId,
-      ...(previewId ? { previewId } : {}),
-    };
-  }
+/** Each event type's row builder. A type with no entry has nothing to show. */
+const ROW_BUILDERS = new Map<string, RowBuilder>([
+  ['thinking', thinkingRow],
+  ['message', messageRow],
   // A model call's token counts: read by the usage and stats views, never a
   // transcript row (it has no text, and each one counted as another step).
-  if (type === 'usage') return null;
-  // A message the owner sent into the running turn reads where it arrived,
-  // between what the agent did before it and what it did after.
-  if (type === 'user_message') {
-    return { kind: 'user_message', text: firstText(payload, 'text'), sourceEventId };
-  }
-
-  if (type === 'tool_use') {
-    const name = firstText(payload, 'name', 'tool') || 'Bash';
-    const mcpServer = firstText(payload, 'mcp_server');
-    const exitCode = payload.exit_code;
-    const output = toolOutput(payload);
-    const outputIsError =
-      (typeof exitCode === 'number' && exitCode !== 0) ||
-      payload.status === 'failed' ||
-      payload.is_error === true ||
-      payload.native_tool_status === 'failed';
-    return {
-      kind: 'tool_use',
-      tool: name,
-      ...(mcpServer ? { mcpServer } : {}),
-      id: firstText(payload, 'id') || undefined,
-      ...(Object.hasOwn(payload, 'input') ? { input: payload.input } : {}),
-      ...(owner ? { parentToolUseId: owner } : {}),
-      ...(payload.native_tool_status === 'completed' ? { resultState: 'received' as const } : {}),
-      ...(payload.native_tool_status === 'cancelled' ? { resultState: 'cancelled' as const } : {}),
-      ...(event.created_at ? { at: event.created_at } : {}),
-      detail: firstText(payload, 'detail', 'text') || commandText(payload.input) || 'Running tool',
-      ...(output ? { output } : {}),
-      ...(Object.hasOwn(payload, 'structured_output')
-        ? { structuredOutput: payload.structured_output }
-        : {}),
-      ...(outputIsError ? { outputIsError: true } : {}),
-      ...(output && isTruncatedPayload(payload) ? { outputTruncated: true } : {}),
-      sourceEventId,
-    };
-  }
-
-  if (type === 'tool_result') {
-    return {
-      kind: 'tool_result',
-      text:
-        readableValue(payload.content) ||
-        readableValue(payload.output) ||
-        readableValue(payload.aggregated_output) ||
-        firstText(payload, 'text', 'detail'),
-      toolUseId: firstText(payload, 'tool_use_id') || undefined,
-      ...(Object.hasOwn(payload, 'structured_output')
-        ? { structuredOutput: payload.structured_output }
-        : {}),
-      ...(owner ? { parentToolUseId: owner } : {}),
-      ...(payload.native_tool_status === 'cancelled' ? { cancelled: true } : {}),
-      isError: payload.is_error === true,
-      ...(isTruncatedPayload(payload) ? { truncated: true } : {}),
-      ...(event.created_at ? { at: event.created_at } : {}),
-      sourceEventId,
-    };
-  }
-
-  if (type === 'error') {
-    return errorRow(firstText(payload, 'detail', 'text') || 'An error occurred', sourceEventId);
-  }
-
-  if (type === 'attempt_superseded') {
-    return { kind: 'lifecycle', text: 'attempt_superseded', sourceEventId };
-  }
-  if (type === 'lifecycle') {
-    // A subagent finishing its own turn is not this conversation's milestone.
-    if (owner) return null;
-    const phase = firstText(payload, 'phase', 'text') || 'lifecycle';
-    if (phase === 'api_retry') return modelRetry(payload, event);
-    // When it happened, so the sandbox setup row can say how long it took.
-    const at = recordedAt(event);
-    // The runner reports whether it reused the tree; the milestone reads
-    // differently depending on the answer, and only the runner can know it.
-    if (phase === 'checked_out' && payload.reused === true) {
-      return { kind: 'lifecycle', text: 'workspace_reused', ...at, sourceEventId };
-    }
-    // A temporary workspace cloned nothing: it starts from one empty commit.
-    if (phase === 'checked_out' && payload.temporary === true) {
-      return { kind: 'lifecycle', text: 'workspace_created', ...at, sourceEventId };
-    }
-    if (phase === 'rate_limit') {
-      const info = payload.info;
-      const status =
-        info && typeof info === 'object' ? (info as Record<string, unknown>).status : null;
-      if (status === 'rejected') {
-        return { kind: 'lifecycle', text: 'Model usage limit reached', sourceEventId };
-      }
-      if (status === 'allowed_warning') {
-        return { kind: 'lifecycle', text: 'Approaching model usage limit', sourceEventId };
-      }
-      return null;
-    }
-    // The calls that failed say so themselves, and the turn went on.
-    if (phase === 'shared_tool_errors_observed') {
-      return {
-        kind: 'lifecycle',
-        text: 'Some tools encountered errors',
-        diagnostic: true,
-        sourceEventId,
-      };
-    }
-    if (phase === 'sandbox_incident') {
-      return { kind: 'lifecycle', text: sandboxIncidentMessage(payload), sourceEventId };
-    }
-    return Object.hasOwn(LIFECYCLE_LABELS, phase)
-      ? { kind: 'lifecycle', text: phase, ...at, sourceEventId }
-      : null;
-  }
-  if (type === 'raw') {
-    // An answer while it is being written: shown, then replaced by the
-    // complete message (see `displayEvents`).
-    const piece = replyPreviewPiece(event);
-    if (piece) {
-      return {
-        kind: 'message',
-        text: piece.text,
-        sourceEventId,
-        previewId: piece.previewId,
-        streaming: true,
-      };
-    }
-    // Other raw records are unclassified runtime protocol data. They remain
-    // available through the events API, but are not terminal commands or output.
-    return null;
-  }
-
+  ['usage', noRow],
+  ['user_message', userMessageRow],
+  ['tool_use', toolUseRow],
+  ['tool_result', toolResultRow],
+  ['error', errorEventRow],
+  ['attempt_superseded', attemptSupersededRow],
+  ['lifecycle', lifecycleRow],
+  ['raw', rawRow],
   // Diff is rendered from the retained workspace rather than a stream marker
   // that only says whether files changed.
-  if (type === 'diff') return null;
+  ['diff', noRow],
+]);
 
+/** Recorded reasoning has its own row, separate from the assistant's output. */
+function thinkingRow({ payload, owner, sourceEventId }: RowSource): AgentEvent | null {
+  return owner ? null : { kind: 'thinking', text: firstText(payload, 'text'), sourceEventId };
+}
+
+function messageRow({ payload, owner, sourceEventId }: RowSource): AgentEvent | null {
+  // A delegated agent's answer belongs to its delegation's result, and is
+  // separately inspectable in Trajectory. It is not the main reply.
+  if (owner) return null;
+  const previewId = firstText(payload, 'preview_id');
+  return {
+    kind: 'message',
+    text: firstText(payload, 'text'),
+    sourceEventId,
+    ...(previewId ? { previewId } : {}),
+  };
+}
+
+/** For an event type that is never a transcript row. */
+function noRow(): null {
+  return null;
+}
+
+/**
+ * A message the owner sent into the running turn reads where it arrived,
+ * between what the agent did before it and what it did after.
+ */
+function userMessageRow({ payload, sourceEventId }: RowSource): AgentEvent {
+  return { kind: 'user_message', text: firstText(payload, 'text'), sourceEventId };
+}
+
+function toolUseRow({ event, payload, owner, sourceEventId }: RowSource): AgentEvent {
+  const name = firstText(payload, 'name', 'tool') || 'Bash';
+  const mcpServer = firstText(payload, 'mcp_server');
+  return {
+    kind: 'tool_use',
+    tool: name,
+    ...(mcpServer ? { mcpServer } : {}),
+    id: firstText(payload, 'id') || undefined,
+    ...(Object.hasOwn(payload, 'input') ? { input: payload.input } : {}),
+    ...(owner ? { parentToolUseId: owner } : {}),
+    ...(payload.native_tool_status === 'completed' ? { resultState: 'received' as const } : {}),
+    ...(payload.native_tool_status === 'cancelled' ? { resultState: 'cancelled' as const } : {}),
+    ...(event.created_at ? { at: event.created_at } : {}),
+    detail: firstText(payload, 'detail', 'text') || commandText(payload.input) || 'Running tool',
+    ...toolOutputFields(payload),
+    sourceEventId,
+  };
+}
+
+type ToolUseRow = Extract<AgentEvent, { kind: 'tool_use' }>;
+
+/** What a tool call printed, and whether it failed, as fields of its row. */
+function toolOutputFields(
+  payload: Record<string, unknown>,
+): Pick<ToolUseRow, 'output' | 'structuredOutput' | 'outputIsError' | 'outputTruncated'> {
+  const exitCode = payload.exit_code;
+  const output = toolOutput(payload);
+  const outputIsError =
+    (typeof exitCode === 'number' && exitCode !== 0) ||
+    payload.status === 'failed' ||
+    payload.is_error === true ||
+    payload.native_tool_status === 'failed';
+  return {
+    ...(output ? { output } : {}),
+    ...(Object.hasOwn(payload, 'structured_output')
+      ? { structuredOutput: payload.structured_output }
+      : {}),
+    ...(outputIsError ? { outputIsError: true } : {}),
+    ...(output && isTruncatedPayload(payload) ? { outputTruncated: true } : {}),
+  };
+}
+
+function toolResultRow({ event, payload, owner, sourceEventId }: RowSource): AgentEvent {
+  return {
+    kind: 'tool_result',
+    text:
+      readableValue(payload.content) ||
+      readableValue(payload.output) ||
+      readableValue(payload.aggregated_output) ||
+      firstText(payload, 'text', 'detail'),
+    toolUseId: firstText(payload, 'tool_use_id') || undefined,
+    ...(Object.hasOwn(payload, 'structured_output')
+      ? { structuredOutput: payload.structured_output }
+      : {}),
+    ...(owner ? { parentToolUseId: owner } : {}),
+    ...(payload.native_tool_status === 'cancelled' ? { cancelled: true } : {}),
+    isError: payload.is_error === true,
+    ...(isTruncatedPayload(payload) ? { truncated: true } : {}),
+    ...(event.created_at ? { at: event.created_at } : {}),
+    sourceEventId,
+  };
+}
+
+function errorEventRow({ payload, sourceEventId }: RowSource): AgentEvent {
+  return errorRow(firstText(payload, 'detail', 'text') || 'An error occurred', sourceEventId);
+}
+
+function attemptSupersededRow({ sourceEventId }: RowSource): AgentEvent {
+  return { kind: 'lifecycle', text: 'attempt_superseded', sourceEventId };
+}
+
+function lifecycleRow({ event, payload, owner, sourceEventId }: RowSource): AgentEvent | null {
+  // A subagent finishing its own turn is not this conversation's milestone.
+  if (owner) return null;
+  const phase = firstText(payload, 'phase', 'text') || 'lifecycle';
+  if (phase === 'api_retry') return modelRetry(payload, event);
+  // When it happened, so the sandbox setup row can say how long it took.
+  const at = recordedAt(event);
+  // The runner reports whether it reused the tree; the milestone reads
+  // differently depending on the answer, and only the runner can know it.
+  if (phase === 'checked_out' && payload.reused === true) {
+    return { kind: 'lifecycle', text: 'workspace_reused', ...at, sourceEventId };
+  }
+  // A temporary workspace cloned nothing: it starts from one empty commit.
+  if (phase === 'checked_out' && payload.temporary === true) {
+    return { kind: 'lifecycle', text: 'workspace_created', ...at, sourceEventId };
+  }
+  if (phase === 'rate_limit') return rateLimitRow(payload, sourceEventId);
+  // The calls that failed say so themselves, and the turn went on.
+  if (phase === 'shared_tool_errors_observed') {
+    return {
+      kind: 'lifecycle',
+      text: 'Some tools encountered errors',
+      diagnostic: true,
+      sourceEventId,
+    };
+  }
+  if (phase === 'sandbox_incident') {
+    return { kind: 'lifecycle', text: sandboxIncidentMessage(payload), sourceEventId };
+  }
+  return Object.hasOwn(LIFECYCLE_LABELS, phase)
+    ? { kind: 'lifecycle', text: phase, ...at, sourceEventId }
+    : null;
+}
+
+/** A model usage limit that was reached or is near; nothing for any other status. */
+function rateLimitRow(payload: Record<string, unknown>, sourceEventId: number): AgentEvent | null {
+  const info = payload.info;
+  const status = info && typeof info === 'object' ? (info as Record<string, unknown>).status : null;
+  if (status === 'rejected') {
+    return { kind: 'lifecycle', text: 'Model usage limit reached', sourceEventId };
+  }
+  if (status === 'allowed_warning') {
+    return { kind: 'lifecycle', text: 'Approaching model usage limit', sourceEventId };
+  }
+  return null;
+}
+
+function rawRow({ event, sourceEventId }: RowSource): AgentEvent | null {
+  // An answer while it is being written: shown, then replaced by the
+  // complete message (see `displayEvents`).
+  const piece = replyPreviewPiece(event);
+  if (piece) {
+    return {
+      kind: 'message',
+      text: piece.text,
+      sourceEventId,
+      previewId: piece.previewId,
+      streaming: true,
+    };
+  }
+  // Other raw records are unclassified runtime protocol data. They remain
+  // available through the events API, but are not terminal commands or output.
   return null;
 }
 
