@@ -19,9 +19,9 @@ import { rememberProviderTrip } from './providerTrip';
 const TERMS_LINK = 'ui-focus-ring rounded-sm font-medium text-accent hover:underline';
 /**
  * Beside the deployment's own form: a small line, not a button, so the form
- * stays the way in. It is coloured and underlined like the page's other links
- * (Create account, Forgot password), because muted grey text read as a caption
- * rather than something to press (#1679).
+ * stays the way in. It takes the accent colour of the page's other links and,
+ * unlike them, is underlined all the time, because muted grey text read as a
+ * caption rather than something to press (#1679).
  */
 const QUIET_CHOICE =
   'ui-focus-ring rounded-sm text-[13px] font-medium text-accent underline underline-offset-2 hover:text-accent-hover disabled:opacity-60';
@@ -48,7 +48,7 @@ function useProviderSignInStart(name: string, kind: 'sign_in' | 'again') {
 /**
  * Continue with the provider, and the Terms it accepts; nothing when the
  * deployment names no provider. Pages place it under their own form as a
- * muted line, so that form stays the way in; `alone` makes it the page's
+ * small link-styled line, so that form stays the way in; `alone` makes it the page's
  * button, where no form can make an account. `returnTo` is where an account
  * with Agent use lands once signed in. `existingHint` tells someone with an
  * account here to link it instead.

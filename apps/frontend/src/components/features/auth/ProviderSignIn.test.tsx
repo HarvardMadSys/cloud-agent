@@ -180,6 +180,8 @@ describe('the sign-up page', () => {
     expect(comesAfter(screen.getByLabelText('Email'), button)).toBe(true);
     expect(comesAfter(screen.getByRole('link', { name: 'Sign in' }), button)).toBe(true);
     expect(button).not.toHaveClass('ui-button');
+    expect(button).toHaveClass('text-accent', 'underline');
+    expect(button).not.toHaveClass('text-muted');
     expect(
       screen.getByText(/By continuing with Example Inference, you agree to the/),
     ).toBeVisible();
