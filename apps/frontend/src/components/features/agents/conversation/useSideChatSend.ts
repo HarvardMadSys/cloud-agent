@@ -2,6 +2,8 @@
 
 import {
   useCallback,
+  useEffect,
+  useRef,
   type Dispatch,
   type FormEvent,
   type MutableRefObject,
@@ -24,6 +26,8 @@ import { sideChatFailure } from './useSideChatSession';
 
 interface SideChatSendOptions {
   ready: boolean;
+  /** The side chat's own opening: preparing, waiting, ready or error. */
+  status: string;
   current: AgentJob | null;
   session: { threadId?: string } | null;
   unavailable: boolean;
@@ -50,6 +54,9 @@ interface SideChatSendOptions {
   setSubmitting: (submitting: boolean) => void;
   setStopping: (stopping: boolean) => void;
   setActionError: (error: string | null) => void;
+  /** Set when a message was sent before the side chat was ready; it goes once it is. */
+  sendWhenReady: boolean;
+  setSendWhenReady: (held: boolean) => void;
 }
 
 /**
@@ -60,6 +67,7 @@ interface SideChatSendOptions {
  */
 export function useSideChatSend({
   ready,
+  status,
   current,
   session,
   unavailable,
@@ -81,15 +89,26 @@ export function useSideChatSend({
   setSubmitting,
   setStopping,
   setActionError,
+  sendWhenReady,
+  setSendWhenReady,
 }: SideChatSendOptions) {
   const { reset: resetAttachments, whileSending: sendingAttachments } = attachments;
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!ready) {
-      setActionError('sideChat.preparing');
+      // Held, not refused: the effect below sends what the box holds once the
+      // side chat is ready, as a press of Send would then.
+      if (draft.trim() && !unavailable) {
+        setActionError(null);
+        setSendWhenReady(true);
+      }
       return;
     }
+    await sendDraft();
+  }
+
+  async function sendDraft() {
     if (!current || attachments.uploading) return;
     await sendMessage(
       {
@@ -100,6 +119,23 @@ export function useSideChatSend({
       true,
     );
   }
+
+  // The render's own `sendDraft`, so the held message is the box's text and
+  // model as they are when the side chat becomes ready.
+  const latestSendDraft = useRef(sendDraft);
+  latestSendDraft.current = sendDraft;
+  const emptied = !draft.trim();
+  useEffect(() => {
+    if (!sendWhenReady) return;
+    // The side chat could not open, or the message was taken back: nothing waits.
+    if (status === 'error' || unavailable || emptied) {
+      setSendWhenReady(false);
+      return;
+    }
+    if (!ready) return;
+    setSendWhenReady(false);
+    void latestSendDraft.current();
+  }, [emptied, ready, sendWhenReady, setSendWhenReady, status, unavailable]);
 
   async function fixReview() {
     if (!canFixReview || !current) return;
