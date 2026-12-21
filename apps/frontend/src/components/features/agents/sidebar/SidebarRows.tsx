@@ -85,9 +85,9 @@ function rowTitle(row: SidebarConversation, t: ReturnType<typeof useT>): string 
 
 /**
  * A copied conversation's mark, before its title, where truncation cannot hide
- * it. A title that ends in "(fork)" already says so, so the mark is hidden from
- * screen readers then; otherwise they meet it in the text too, and the row's
- * name (`rowTitle`) says so.
+ * it. Screen readers take the row's name from the link's `aria-label`, which
+ * `rowTitle` gives "(Fork)" when the title lost its suffix; the mark is hidden
+ * from them when the title already ends in "(fork)".
  */
 function ForkMark({ forked, title }: { forked?: boolean; title: string }) {
   const t = useT();
