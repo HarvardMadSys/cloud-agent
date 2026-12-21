@@ -51,9 +51,9 @@ import { mcpBlockedReason, useComposerMcp } from '../mcp/useComposerMcp';
 import { useComposerSsh } from '../ssh/useComposerSsh';
 import { useSkillLibrary } from '../skills/useSkillLibrary';
 import type { SelectedSkillApi } from '@/lib/api/skills';
-import { validPluginForRuntime } from '@/lib/pluginConfiguration';
 import { readNewTaskDraft } from './newTaskDraft';
 import { newTaskRequest } from './newTaskRequest';
+import { pluginGate } from './pluginGate';
 import { canRunInRepository, selectableRepos } from './repositoryChoice';
 import { ComposerModeNotices, PlanHint } from './SubscriptionMode';
 import { KeptModelsNotice } from './KeptModelsNotice';
@@ -337,14 +337,12 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     };
   }, [config?.github_connected, repo, temporary, draft]);
 
-  const pluginsSupported = config?.plugin_runtimes.includes(runtime) ?? false;
-  const incompatiblePlugins = plugins.some((plugin) => !validPluginForRuntime(runtime, plugin));
-  const pluginBlockedReason = !pluginsSupported
-    ? t('plugins.unsupported', { runtime })
-    : incompatiblePlugins
-      ? t('plugins.incompatible', { runtime })
-      : undefined;
-  const pluginsBlocked = plugins.length > 0 && (!pluginsSupported || incompatiblePlugins);
+  const { pluginsSupported, pluginBlockedReason, pluginsBlocked } = pluginGate(
+    config,
+    runtime,
+    plugins,
+    t,
+  );
 
   const disconnected = config?.github_connected === false;
   // Whether the owner can go and connect GitHub right now. Nobody needs to:

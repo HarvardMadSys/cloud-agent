@@ -319,7 +319,7 @@
     {
       "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
       "rules": {
-        "complexity": ["error", 69]
+        "complexity": ["error", 64]
       }
     },
     {
@@ -345,7 +345,7 @@
         "max-lines": [
           "error",
           {
-            "max": 939
+            "max": 937
           }
         ]
       }
