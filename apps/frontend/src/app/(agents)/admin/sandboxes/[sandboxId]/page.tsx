@@ -20,12 +20,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { AdminNavigation } from '../../AdminNavigation';
 import { formatBytes } from '../present';
 import {
-  deleteBlockedReason,
-  deletionBusyReason,
-  discardBlockedReason,
-  discardConfirmation,
   discardDescription,
-  idleBlockedReason,
   isDeletionPending,
   observedAt,
   reviewedIdentity,
@@ -40,64 +35,11 @@ import {
   number,
 } from '../../shared';
 
+import { deletionConfirmation, deletionControls } from './deletionRequest';
+import { mergeEvents, mergeRefresh, orderedEvents } from './trajectoryEvents';
+
 const PAGE_SIZE = 200;
 const DELETE_POLL_MS = 3_000;
-
-/** What the administrator confirms before a deletion of `sandbox` is requested. */
-function deletionConfirmation(
-  sandbox: AdminSandbox,
-  memberCount: number,
-  { discard, force, resume }: { discard: boolean; force: boolean; resume: boolean },
-): string {
-  const sessions = `${memberCount} ${memberCount === 1 ? 'session' : 'sessions'}`;
-  if (resume)
-    return `Resume the existing deletion request for sandbox ${sandbox.id}, shared by ${sessions}? Its original archive/discard choice and any verified archive receipt will be retained.`;
-  const verification = force
-    ? `Verify the exact retained container shared by ${sessions} is stopped or dead, and idle. The server refuses if that exact container is still running or has activity; this action does not stop a running container. `
-    : '';
-  const discarded = discardConfirmation(
-    sandbox,
-    sessions,
-    `Permanently delete sandbox ${sandbox.id}, shared by ${sessions}, without uploading it to S3? Workspace files and native session history on the host will be destroyed and cannot be restored. Live native resume will no longer be available. Chat history and the lifecycle audit remain. Container deletion cannot be undone.`,
-  );
-  const archived = `Archive to S3 and permanently delete sandbox ${sandbox.id}, shared by ${sessions}? Workspace files and native session history will be uploaded to S3 and verified before the retained container is deleted. Live native resume will no longer be available. Chat history and the lifecycle audit remain. Container deletion cannot be undone.`;
-  return verification + (discard ? discarded : archived);
-}
-
-function eventTime(event: AdminSandboxTrajectoryEvent): number {
-  const parsed = Date.parse(event.created_at);
-  return Number.isFinite(parsed) ? parsed : Number.MAX_SAFE_INTEGER;
-}
-
-function orderedEvents(events: AdminSandboxTrajectoryEvent[]): AdminSandboxTrajectoryEvent[] {
-  return [...events].sort(
-    (left, right) => eventTime(left) - eventTime(right) || left.id - right.id,
-  );
-}
-
-function mergeEvents(
-  current: AdminSandboxTrajectoryEvent[],
-  incoming: AdminSandboxTrajectoryEvent[],
-): AdminSandboxTrajectoryEvent[] {
-  const byId = new Map<number, AdminSandboxTrajectoryEvent>();
-  for (const event of current) byId.set(event.id, event);
-  for (const event of incoming) byId.set(event.id, event);
-  return orderedEvents([...byId.values()]);
-}
-
-function mergeRefresh(
-  current: AdminSandboxTrajectory | null,
-  next: AdminSandboxTrajectory,
-): AdminSandboxTrajectory {
-  if (!current) return { ...next, events: orderedEvents(next.events) };
-  return {
-    ...next,
-    events: mergeEvents(current.events, next.events),
-    // A refresh reads the first page. Keep the cursor reached by explicit
-    // pagination so polling cannot make already-loaded history disappear.
-    next_cursor: current.next_cursor,
-  };
-}
 
 function eventLabel(value: string): string {
   const label = value.trim().replace(/[._-]+/g, ' ');
@@ -261,18 +203,12 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
   const checkpoint = trajectory?.latest_checkpoint ?? null;
   const memberCount =
     trajectory?.member_history_count ?? trajectory?.members.length ?? sandbox?.member_count ?? 0;
-  const idleBlocked = idleBlockedReason(sandbox);
-  const forceDelete = Boolean(
-    sandbox &&
-    sandbox.state === 'running' &&
-    !deletionPending &&
-    !deletionComplete &&
-    sandbox.container_id,
+  const { forceDelete, deleteBlocked, discardBlocked } = deletionControls(
+    sandbox,
+    serverNow,
+    deletionPending,
+    deletionComplete,
   );
-  const deleteBlocked = !sandbox
-    ? 'Load the current sandbox before deleting it.'
-    : (deletionBusyReason(sandbox) ?? deleteBlockedReason(sandbox, serverNow));
-  const discardBlocked = discardBlockedReason(sandbox, deleteBlocked, null, idleBlocked, serverNow);
 
   async function requestDeletion(discard = false) {
     if (!sandbox || (discard ? discardBlocked : deleteBlocked) || actionRequest.current) return;
