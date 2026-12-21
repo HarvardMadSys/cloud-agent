@@ -13,6 +13,7 @@ import { buildTrajectorySteps, type TrajectoryStep } from '../trajectory/traject
 import { turnContextFromJobs } from '../trajectory/conversationSteps';
 import type { AgentEvent, AgentJob } from '../types';
 import { useResizablePane } from '../useResizablePane';
+import { useStepLink } from './useStepLink';
 import {
   useWorkspaceTabs,
   type SideChatTab,
@@ -431,6 +432,14 @@ export function useJobDetailPanels({
     },
     [getTrajectorySteps, openRun, selectStep],
   );
+
+  // An address that names a step opens it, and the open step is in the address.
+  useStepLink({
+    inspector,
+    steps: trajectorySteps,
+    openTrajectory: () => setTab('trajectory'),
+    selectStep,
+  });
 
   // `/context` opens the main Context view, beside Chat and Trajectory. The
   // workspace panel is left as it is: Context is not one of its tabs.

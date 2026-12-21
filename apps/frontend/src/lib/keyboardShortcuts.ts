@@ -135,6 +135,45 @@ export function shortcutAriaLabel(
   return binding ? chordAriaLabel(binding.key.toUpperCase(), apple, binding.shift) : undefined;
 }
 
+/**
+ * Single keys the Trajectory tab answers to while focus is outside every field,
+ * dialog, menu and the workspace. They take no modifier, so none of them is a
+ * chord above, and Escape stays with the layers that close on it.
+ */
+export const TRAJECTORY_KEYS = [
+  { action: 'nextStep', key: 'j' },
+  { action: 'previousStep', key: 'k' },
+  { action: 'nextRun', key: ']' },
+  { action: 'previousRun', key: '[' },
+  { action: 'nextError', key: 'e' },
+  { action: 'copyStep', key: 'c' },
+  { action: 'help', key: '?' },
+] as const;
+export type TrajectoryKeyAction = (typeof TRAJECTORY_KEYS)[number]['action'];
+
+/** The names `TRAJECTORY_KEYS` are listed by, in Settings and in the Trajectory's own list. */
+export const TRAJECTORY_KEY_LABELS = {
+  nextStep: 'trajectory.keys.nextStep',
+  previousStep: 'trajectory.keys.previousStep',
+  nextRun: 'trajectory.keys.nextRun',
+  previousRun: 'trajectory.keys.previousRun',
+  nextError: 'trajectory.keys.nextError',
+  copyStep: 'trajectory.keys.copyStep',
+  help: 'trajectory.keys.help',
+} as const satisfies Record<TrajectoryKeyAction, string>;
+
+/**
+ * The Trajectory action a key press asks for. `?` is typed with Shift on most
+ * layouts, so Shift is allowed for it alone; Command, Control and Alt never.
+ */
+export function trajectoryKeyAction(event: KeyboardEvent): TrajectoryKeyAction | null {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return null;
+  if (event.metaKey || event.ctrlKey || event.altKey) return null;
+  const entry = TRAJECTORY_KEYS.find((item) => item.key === event.key);
+  if (!entry || (event.shiftKey && entry.key !== '?')) return null;
+  return entry.action;
+}
+
 /** All app handlers opt out while Settings is recording a replacement chord. */
 export function matchesShortcut(event: KeyboardEvent, binding: ShortcutBinding | null): boolean {
   return Boolean(

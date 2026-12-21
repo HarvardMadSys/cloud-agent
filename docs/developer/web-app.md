@@ -224,7 +224,7 @@ and [`KeptModelsNotice.tsx`](../../apps/frontend/src/components/features/agents/
 A task page shows its conversation up to the newest turn. Its address names
 one turn's job (`/{job_id}`). When that is an earlier turn, as in a bookmark or
 a link copied before a follow-up, the page puts the newest turn's job in the
-address, keeping the query, and loads that turn instead. When a follow-up, a
+address, keeping the query and the fragment, and loads that turn instead. When a follow-up, a
 goal round or another tab starts a newer turn, the page moves to it the same
 way. Each move replaces the browser history entry, so Back leaves the
 conversation, and a reload opens the newest turn with the footer's counts and
@@ -670,6 +670,42 @@ A command in the background ends when the sandbox stops, including after
 Sources: [`TurnBackgroundCommands.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnBackgroundCommands.tsx),
 [`backgroundCommands.ts`](../../apps/frontend/src/components/features/agents/adapt/backgroundCommands.ts)
 and [`adapter.py`](../../apps/backend/cloud_agent_host/runtimes/claude/adapter.py).
+
+### Finding steps in the Trajectory
+
+Chips above the step list keep only the **Errors**, **Tools**, **Model** or
+**User/Steer** steps, and each shows its count. **Errors** is red while any
+step failed. A chip goes by what the records say about a step, together with
+the search: **Errors** keeps every step whose status is failed, whatever its
+text says. **Tools** and **Model** keep the overview's lanes of the same name,
+and the overview's **Tools** and **Model** lane names apply the same chips.
+**User/Steer** keeps each run's prompt and the messages steered into a running
+turn. A failed step's row has a red left edge and a light red tint.
+
+Outside text fields, dialogs, menus and the workspace, the Trajectory tab
+answers to single keys: `j` and `k` select the next and previous listed step,
+`]` and `[` the first step of the next and previous run, `e` the next failed
+step, `c` copies the selected step's stored records, and `?` lists the keys.
+None of them takes a modifier, so the Ctrl and Command chords keep working,
+and Escape closes the key list before the step inspector. **Settings →
+Keyboard shortcuts** lists them as well.
+
+The step open in the inspector is in the page's address as a fragment, such as
+`#run-2/step-tool:1:toolu_01`: the run number, then the step's key without the
+run's job id. A step's display number changes when history backfills, so the
+fragment uses the key. Selecting a step replaces the fragment without adding a
+history entry, and closing the inspector removes it. An address with a step's
+fragment opens the Trajectory tab and selects that step once the page has read
+its run, unless the reader selects another step first. **Copy link to step**
+in the inspector's header copies the address. The path changes to the newest
+run's job when a run starts (see [The turn the page shows](#the-turn-the-page-shows)),
+and the fragment stays, so a copied link still opens the step after later runs.
+
+Sources: [`trajectoryNavigation.ts`](../../apps/frontend/src/components/features/agents/trajectory/trajectoryNavigation.ts),
+[`TrajectoryFilters.tsx`](../../apps/frontend/src/components/features/agents/trajectory/TrajectoryFilters.tsx),
+[`useTrajectoryKeys.ts`](../../apps/frontend/src/components/features/agents/trajectory/useTrajectoryKeys.ts),
+[`keyboardShortcuts.ts`](../../apps/frontend/src/lib/keyboardShortcuts.ts)
+and [`useStepLink.ts`](../../apps/frontend/src/components/features/agents/job-detail/useStepLink.ts).
 
 ### The workspace pane
 

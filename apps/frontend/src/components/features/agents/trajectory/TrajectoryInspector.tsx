@@ -26,6 +26,7 @@ import {
   recordedAt,
 } from './StepDetailParts';
 import { RunDetails, turnAttemptNumbers } from './RunDetails';
+import { StepLinkButton } from './StepLinkButton';
 import { ToolStepDetails } from './ToolStepDetails';
 import type { ToolCallTelemetry } from './ToolTimingTab';
 import {
@@ -308,6 +309,7 @@ export function TrajectoryInspector({
             {stepLabel(t, step)}
           </h2>
         </div>
+        <StepLinkButton step={step} />
         <CloseButton buttonRef={closeButtonRef} onClose={onClose} />
       </header>
       {hiddenByQuery ? (
