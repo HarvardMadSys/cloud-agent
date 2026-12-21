@@ -58,6 +58,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => router,
   usePathname: () => pathname,
   useSearchParams: () => new URLSearchParams(window.location.search),
+  useSelectedLayoutSegments: () => pathname.split('/').filter(Boolean),
 }));
 
 // Without access an account waits for approval in its own panel.

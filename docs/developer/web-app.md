@@ -56,6 +56,19 @@ closing sidebar stays drawn, but inert, until it has shrunk away. With reduced m
 and on a phone, where the open list covers the page, the change is immediate
 (`sidebarMotion.ts`).
 
+Moving to another section of the shell, or to another task, fades the new page
+in over 240 ms, from half opacity and 4px higher, so the workspace does not cut
+from one page to the next. The page starts higher rather than lower so that a
+page that fits the workspace never reaches past its end and makes it scrollable
+during the motion. The new page is drawn at once, and nothing waits for the
+motion. A task opened from the sidebar fades in at the click, as its outline
+replaces the conversation; if its route answers before the fade ends, the
+conversation continues the fade from where the outline was. Moving between the
+tabs of one section, such as Admin's or those of **My settings**, or to another
+turn of the same conversation, does not fade. A dialog or sheet that opens over
+the page ends the motion at once, and the motion leaves no style behind on the
+page. With reduced motion the change is immediate (`pageEntrance.ts`).
+
 Tasks, Admin and **My settings** share this shell. Whether the sidebar is open
 is one remembered choice for all three, so its toggle and the account menu stay
 in the same places as the reader moves between them; in **My settings** the

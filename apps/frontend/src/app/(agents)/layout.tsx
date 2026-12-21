@@ -45,6 +45,7 @@ import { quietPointerFocus } from '@/lib/pointerFocus';
 import { Tooltip } from '@/components/ui/Tooltip';
 
 import { AdminSessionOutage } from './admin/AdminSessionOutage';
+import { usePageEntrance } from './pageEntrance';
 import { useSidebarMotion, type Direction } from './sidebarMotion';
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from './sidebarStorage';
 
@@ -317,6 +318,7 @@ function AgentsShell({
   settingsNavigation?: { backHref: string };
 }) {
   const { state } = useAuth();
+  const workspace = usePageEntrance<HTMLElement>();
 
   // Current admission decides access; without it the account applies or waits.
   if (!hasAgentPermission(state.user?.agent_access, 'agent.use') && state.user) {
@@ -350,6 +352,7 @@ function AgentsShell({
             />
           </div>
           <main
+            ref={workspace}
             id="agents-workspace"
             hidden={mobileSidebarOpen}
             tabIndex={-1}
