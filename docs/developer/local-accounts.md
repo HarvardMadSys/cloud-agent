@@ -193,8 +193,9 @@ by line number only.
 
 A deployment can name one sign-in provider: another service whose people get
 an account here with one click instead of registering again. The sign-in and
-sign-up pages then offer **Continue with *Provider*** as a muted line under
-their own form, which stays the main way in; where email and phone sign-up are
+sign-up pages then offer **Continue with *Provider*** as an underlined link
+under their own form, which stays the main way in, and the sign-in page shows
+it with the form rather than a moment later; where email and phone sign-up are
 both closed, it is the sign-up page's only button. The browser goes to the
 provider's authorization page, where the person signs in there and continues.
 The provider sends the browser back to `<web app URL>/sign-in/provider` with a
@@ -442,7 +443,7 @@ repeating a password or token.
 
 | Route | Notes |
 |---|---|
-| `GET /v1/auth/config`, `GET /v1/auth/options` | Public. Whether sign-up is open (`{signup_enabled}`), and what the account pages offer: sign-up methods, mail and whether its verification mail shows a code (`email_code`), phone policy, Turnstile key, Terms, pending setup, the browser limit, and the sign-in provider's name |
+| `GET /v1/auth/config`, `GET /v1/auth/options` | Public. Whether sign-up is open (`{signup_enabled}`) and the sign-in provider's name (`sign_in_provider`), which the web server renders the sign-in page with; and what the account pages offer: sign-up methods, mail and whether its verification mail shows a code (`email_code`), phone policy, Turnstile key, Terms, pending setup, the browser limit, and the sign-in provider's name |
 | `POST /v1/auth/signup` | `{email, password, user_name?, use_case?, accepted_tos, turnstile_token?}`. Always `{ok: true}`; a registered address gets a password-reset link instead of a second account. If that address is not yet proven, the verification links already sent to it stop working: whoever signed up first chose the password they would prove it for. Disposable and reserved domains are refused, and a `use_case` also submits the Agent application |
 | `POST /v1/auth/login` | `{identifier, password}`; `identifier` is an email address or a login name. `invalid_credentials` for an unknown identifier and a wrong password alike; `account_deleted`, `account_suspended` and `email_not_verified` only after the right password. `email_not_verified` also gives the browser the account's [sign-up cookie](#sessions-and-credentials) entry |
 | `POST /v1/auth/phone/code`, `/phone/signup`, `/phone/login` | A six-digit code bound to its purpose, number and account, with the same answer for every number. Each code request carries its own Turnstile token when Turnstile is configured |

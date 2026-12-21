@@ -99,6 +99,27 @@ describe('the sign-in page', () => {
     expect(screen.queryByRole('button', { name: /Continue with/ })).toBeNull();
   });
 
+  it('is there from the first paint when the sign-in settings name the provider', () => {
+    // The options never arrive: the settings the page rendered with suffice,
+    // so nothing under the form moves when they do (#1679).
+    vi.mocked(api.getAuthOptions).mockReturnValue(new Promise(() => {}));
+    render(<LocalLogin signupEnabled provider={{ name: 'Example Inference' }} />);
+    const button = screen.getByRole('button', CONTINUE);
+    expect(comesAfter(screen.getByLabelText('Password'), button)).toBe(true);
+    expect(
+      screen.getByText(/By continuing with Example Inference, you agree to the/),
+    ).toBeVisible();
+  });
+
+  it('leaves no space for a provider the sign-in settings say there is none of', async () => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue(PLAIN);
+    render(<LocalLogin signupEnabled provider={null} />);
+    expect(screen.queryByRole('button', { name: /Continue with/ })).toBeNull();
+    expect(screen.queryByText(/By continuing with/)).toBeNull();
+    await waitFor(() => expect(api.getAuthOptions).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: /Continue with/ })).toBeNull();
+  });
+
   it('continues with the provider, accepting the Terms, and ends where sign-in would', async () => {
     nav.params = new URLSearchParams({ return_to: '/projects/1' });
     vi.mocked(api.getAuthOptions).mockResolvedValue(WITH_PROVIDER);

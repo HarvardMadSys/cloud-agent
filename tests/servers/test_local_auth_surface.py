@@ -15,6 +15,7 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from tests.support.owners import SessionAccounts, use_session_secret
 
+from cloud_agent import settings
 from cloud_agent.accounts import config
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
 from cloud_agent.api.deps import get_storage
@@ -50,13 +51,43 @@ async def client(monkeypatch):
 async def test_sign_up_closes_without_mail(client, monkeypatch):
     monkeypatch.delenv("AGENT_SMTP_HOST", raising=False)
     response = await client.get("/v1/auth/config")
-    assert response.json() == {"signup_enabled": False}
+    assert response.json() == {"signup_enabled": False, "sign_in_provider": None}
     monkeypatch.setenv("AGENT_SMTP_HOST", "smtp.example")
     monkeypatch.setenv("AGENT_SMTP_FROM", "no-reply@example.org")
     response = await client.get("/v1/auth/config")
-    assert response.json() == {"signup_enabled": True}
+    assert response.json() == {"signup_enabled": True, "sign_in_provider": None}
     monkeypatch.setenv("AGENT_LOCAL_SIGNUP_ENABLED", "false")
     assert (await client.get("/v1/auth/config")).json()["signup_enabled"] is False
+
+
+async def test_the_sign_in_settings_name_the_provider_so_the_page_renders_with_it(
+    client, monkeypatch
+):
+    # The web server renders /login from this answer alone, so it names the
+    # provider the options offer: the page does not grow a line later (#1679).
+    monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "settings-root-key-for-auth-surface-0")
+    settings.apply_settings(
+        1,
+        settings.encode_changes(
+            {
+                "web_base_url": "https://agents.example/agents",
+                "source_control_encryption_key": "auth-surface-test-key-0123456789abcdef",
+                "sign_in_provider.name": "Example Inference",
+                "sign_in_provider.authorize_url": "https://console.gateway.example/authorize",
+                "sign_in_provider.token_url": "https://gateway.example/v1/identity/token",
+                "sign_in_provider.jwks_url": "https://gateway.example/v1/identity/jwks",
+                "sign_in_provider.issuer": "https://gateway.example",
+                "sign_in_provider.client_id": "cloud-agent",
+            }
+        ),
+    )
+    try:
+        answer = (await client.get("/v1/auth/config")).json()
+        assert answer["sign_in_provider"] == {"name": "Example Inference"}
+        # Nothing of the provider's configuration beyond the name it shows.
+        assert set(answer) == {"signup_enabled", "sign_in_provider"}
+    finally:
+        settings.reset_settings()
 
 
 @pytest.mark.parametrize("path", ["/v1/auth/login", "/v1/auth/signup", "/v1/auth/reset-password"])
