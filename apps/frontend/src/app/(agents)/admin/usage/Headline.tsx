@@ -133,7 +133,7 @@ function Tile({
   earlier: string;
   notes: string[];
 }) {
-  const percent = change?.absolute && change.percent ? ` (${change.percent})` : '';
+  const relative = change?.absolute && change.relative ? ` (${change.relative})` : '';
   return (
     <div className="min-w-0">
       <dt className="text-xs text-gray-500 dark:text-gray-400" title={hint}>
@@ -148,7 +148,10 @@ function Tile({
       {/* A note goes under the change where the two do not fit on one line. */}
       <dd className="mt-0.5 flex min-h-4 flex-wrap gap-x-2 text-xs leading-4 tabular-nums text-gray-500 dark:text-gray-400">
         {change && before !== null && (
-          <span className="whitespace-nowrap" title={`${capitalize(earlier)}: ${before}${percent}`}>
+          <span
+            className="whitespace-nowrap"
+            title={`${capitalize(earlier)}: ${before}${relative}`}
+          >
             {change.text}
             <span className="sr-only">
               {change.absolute ? ` in the ${earlier}` : ` from the ${earlier}`}

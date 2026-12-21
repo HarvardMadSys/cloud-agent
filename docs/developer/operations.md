@@ -813,10 +813,11 @@ shows:
   it would count that day on both sides. The page shows the cost, and a cost
   column in both rankings, only where the relay recorded a request on either
   set of days.
-- **Change from the window before.** A percentage, or, when the previous value
-  is below a tenth of the current one, the previous value itself (`from 7`): a
-  percentage of a near-zero baseline says more about the baseline than about
-  the change.
+- **Change from the window before.** A percentage (a multiple such as `10×`
+  at tenfold), or, when the previous value is below a tenth of the current one,
+  the previous value itself (`from 7`), with the change in its tooltip: a
+  change from a near-zero baseline says more about the baseline than about the
+  change.
 - **CSV.** Each ranking downloads as CSV with a header row and the numbers it
   shows, unshortened. The cost column's header names the whole UTC days it
   covers, since the other columns count the window. The response ranks the 20

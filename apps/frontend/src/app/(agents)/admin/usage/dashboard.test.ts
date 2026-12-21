@@ -155,24 +155,27 @@ describe('the previous window', () => {
     expect(change(100, null)).toBeNull();
   });
 
-  it('reads a change from a near-zero baseline as the previous value, not a percentage', () => {
+  it('reads a change from a near-zero baseline as the previous value, not the change', () => {
     // The two changes an administrator saw: 7 turns to 490, and 700 tokens to 517,559.
-    expect(changeReading(490, 7)).toEqual({ text: 'from 7', absolute: true, percent: '+6,900%' });
+    // The change itself, past tenfold a multiple, stays for the tooltip.
+    expect(changeReading(490, 7)).toEqual({ text: 'from 7', absolute: true, relative: '70×' });
     expect(changeReading(517_559, 700)).toEqual({
       text: 'from 700',
       absolute: true,
-      percent: '+73,837%',
+      relative: '739×',
     });
-    // Nothing before is a baseline too, though no percentage describes it.
-    expect(changeReading(5, 0)).toEqual({ text: 'from 0', absolute: true, percent: null });
+    // Nothing before is a baseline too, though no change describes it.
+    expect(changeReading(5, 0)).toEqual({ text: 'from 0', absolute: true, relative: null });
     // The previous value is shortened as the headline shortens a value.
     expect(changeReading(2_000_000, 120_400)).toMatchObject({ text: 'from 120K' });
     expect(changeReading(500, 3, (value) => `$${value}`)).toMatchObject({ text: 'from $3' });
   });
 
-  it('keeps a percentage from a tenth of the current value up, and for a fall', () => {
+  it('reads the change itself from a tenth of the current value up, and for a fall', () => {
     expect(NEAR_ZERO_BASELINE).toBe(0.1);
-    expect(changeReading(100, 10)).toEqual({ text: '+900%', absolute: false, percent: '+900%' });
+    // At tenfold the change is a multiple, as `change` reads it.
+    expect(changeReading(100, 10)).toEqual({ text: '10×', absolute: false, relative: '10×' });
+    expect(changeReading(99, 10)).toEqual({ text: '+890%', absolute: false, relative: '+890%' });
     expect(changeReading(101, 10)).toMatchObject({ text: 'from 10', absolute: true });
     expect(changeReading(110, 100)).toMatchObject({ text: '+10%', absolute: false });
     expect(changeReading(7, 490)).toMatchObject({ text: '−99%', absolute: false });

@@ -16,6 +16,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { AccountEntry } from '@/lib/api/accounts';
 import type {
   AdminUsage,
   AdminUsageAggregate,
@@ -59,6 +60,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/api/adminUsage', () => ({ getAdminUsage: vi.fn() }));
 vi.mock('@/lib/saveFile', () => ({ saveFile: vi.fn() }));
 
+import { lookupAccounts } from '@/lib/api/accountLookup';
 import { getAdminUsage } from '@/lib/api/adminUsage';
 import { saveFile } from '@/lib/saveFile';
 import AdminUsagePageComponent from './page';
@@ -496,6 +498,25 @@ describe('admin usage page', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('names a ranked account as Admin → Users does, and keeps its id in the tooltip and the CSV', async () => {
+    vi.mocked(lookupAccounts).mockResolvedValue({
+      accounts: [{ id: 'owner-one', email: 'one@example.edu' } as AccountEntry],
+    });
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    const users = screen.getByRole('region', { name: 'Users' });
+    const named = await within(users).findByRole('button', { name: 'Show only one@example.edu' });
+    expect(named.closest('li')).toHaveAttribute(
+      'title',
+      expect.stringMatching(/^one@example\.edu\nowner-one\n3 turns · 30,413 tokens reported/),
+    );
+    // An id with no account here stays the name.
+    expect(within(users).getByRole('button', { name: 'Show only owner-two' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Download users as CSV' }));
+    const text = await vi.mocked(saveFile).mock.calls[0][0].text();
+    expect(text.split('\r\n')[1]).toBe('owner-one,,3,30413,30000,413,75');
+  });
+
   it('reads a change from a near-zero baseline as the value before', async () => {
     answer(usage(), usage({ summary: reporting(700) }));
     render(<AdminUsagePageComponent />);
@@ -506,7 +527,7 @@ describe('admin usage page', () => {
     const reading = within(headline('Input tokens').nextElementSibling as HTMLElement).getByText(
       'from 700',
     );
-    expect(reading).toHaveAttribute('title', 'Previous 7 days: 700 (+5,627%)');
+    expect(reading).toHaveAttribute('title', 'Previous 7 days: 700 (57×)');
     expect(reading).toHaveTextContent('from 700 in the previous 7 days');
     // The same number of turns is still a percentage.
     expect(headline('Turns').nextElementSibling).toHaveTextContent('0%');

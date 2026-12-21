@@ -1799,13 +1799,14 @@ msgstr ""
 
 #: ../developer/operations.md:780
 msgid ""
-"**Change from the window before.** A percentage, or, when the previous "
-"value is below a tenth of the current one, the previous value itself "
-"(`from 7`): a percentage of a near-zero baseline says more about the "
-"baseline than about the change."
+"**Change from the window before.** A percentage (a multiple such as `10×`"
+" at tenfold), or, when the previous value is below a tenth of the current"
+" one, the previous value itself (`from 7`), with the change in its "
+"tooltip: a change from a near-zero baseline says more about the baseline "
+"than about the change."
 msgstr ""
-"**与上一个窗口相比的变化**。显示为百分比；当上一个值低于当前值的十分之一时，改为显示上一个值本身（`from "
-"7`）：基数接近零时，百分比反映的是基数有多小，而不是变化有多大。"
+"**与上一个窗口相比的变化**。显示为百分比（达到十倍时显示为倍数，如 `10×`）；当上一个值低于当前值的十分之一时，改为显示上一个值本身（`from "
+"7`），变化则放在它的提示中：基数接近零时，变化反映的是基数有多小，而不是变化有多大。"
 
 #: ../developer/operations.md:789
 msgid ""

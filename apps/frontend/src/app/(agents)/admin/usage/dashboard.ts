@@ -128,26 +128,30 @@ export function change(current: number | null, previous: number | null): string 
 
 /**
  * How small the previous value may be, as a share of the current one, and
- * still be compared in percent. Below a tenth of it the baseline is near zero:
- * 7 turns becoming 490 reads `+6,907%`, which says how little there was before
- * rather than how much changed, so the previous value is shown instead.
+ * still be read as a change. Below a tenth of it the baseline is near zero:
+ * 7 turns becoming 490 reads `70×` (`+6,900%`), which says how little there
+ * was before rather than how much changed, so the previous value is shown
+ * instead, and the change moves to the tooltip.
  */
 export const NEAR_ZERO_BASELINE = 0.1;
 
 /** The change from the previous window as the headline shows it. */
 export interface ChangeReading {
-  /** `+18%`, or `from 7` when the previous value is a near-zero baseline. */
+  /** `+18%`, `10×` at tenfold, or `from 7` when the previous value is a near-zero baseline. */
   text: string;
-  /** True when `text` names the previous value rather than a percentage. */
+  /** True when `text` names the previous value rather than the change. */
   absolute: boolean;
-  /** The percentage, for a tooltip, even where `text` is the previous value. */
-  percent: string | null;
+  /**
+   * The change as {@link change} reads it, for a tooltip, even where `text`
+   * is the previous value.
+   */
+  relative: string | null;
 }
 
 /**
- * How the headline reads a change: in percent, or, from a near-zero baseline
- * (see {@link NEAR_ZERO_BASELINE}), as the previous value: `from 7`, `from 0`.
- * Null when either side is unrecorded, or both are zero.
+ * How the headline reads a change: as {@link change} reads it, or, from a
+ * near-zero baseline (see {@link NEAR_ZERO_BASELINE}), as the previous value:
+ * `from 7`, `from 0`. Null when either side is unrecorded, or both are zero.
  */
 export function changeReading(
   current: number | null,
@@ -155,11 +159,11 @@ export function changeReading(
   format: (value: number) => string = compactCount,
 ): ChangeReading | null {
   if (current === null || previous === null) return null;
-  const percent = change(current, previous);
+  const relative = change(current, previous);
   if (previous < current * NEAR_ZERO_BASELINE) {
-    return { text: `from ${format(previous)}`, absolute: true, percent };
+    return { text: `from ${format(previous)}`, absolute: true, relative };
   }
-  return percent === null ? null : { text: percent, absolute: false, percent };
+  return relative === null ? null : { text: relative, absolute: false, relative };
 }
 
 /**

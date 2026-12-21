@@ -73,7 +73,7 @@ test.describe('beside the task list at 1,100px', () => {
     // before the eight this week touches, not with the week before.
     await expect(under(page, 'Estimated cost').getByText('from $0.12')).toHaveAttribute(
       'title',
-      /^Previous 8 UTC days, [A-Z][a-z]{2} \d+ – [A-Z][a-z]{2} \d+: \$0\.12 \(\+[\d,]+%\)$/,
+      /^Previous 8 UTC days, [A-Z][a-z]{2} \d+ – [A-Z][a-z]{2} \d+: \$0\.12 \([\d,]+×\)$/,
     );
     await expect(page.locator('dt', { hasText: /^Estimated cost$/ })).toHaveAttribute(
       'title',
