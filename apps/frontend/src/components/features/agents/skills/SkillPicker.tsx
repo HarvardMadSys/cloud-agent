@@ -5,7 +5,7 @@ import type { SkillLimits } from '@/lib/skillLimits';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 import { useLocale } from '@/components/providers';
 import { listSkills, type SelectedSkillApi, type SkillSummaryApi } from '@/lib/api/skills';
 import {
@@ -26,12 +26,15 @@ export function SkillSelectionDialog({
   onApply,
   onClose,
   limits,
+  returnFocus,
 }: {
   /** What /config advertises; until it answers, only the server bounds a selection. */
   limits?: SkillLimits;
   selected: SelectedSkillApi[];
   onApply: (skills: SelectedSkillApi[]) => void;
   onClose: () => void;
+  /** Where focus goes on close: the menu item that opened it is gone by then. */
+  returnFocus?: RefObject<HTMLElement>;
 }) {
   const { t, locale } = useLocale();
   const [skills, setSkills] = useState<SkillSummaryApi[]>([]);
@@ -74,6 +77,7 @@ export function SkillSelectionDialog({
       onClose={onClose}
       dismissLabel={t('skills.dismiss')}
       lang={locale}
+      returnFocus={returnFocus}
       footer={
         <>
           <Link

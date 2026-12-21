@@ -21,6 +21,7 @@ import { chatSignIn } from '../composer/providedModels';
 import { PaneResizer } from '../PaneResizer';
 import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
 import type { AgentJob } from '../types';
+import { useInspectorSteps, type ForkLineage } from '../fork/useForkLineage';
 import type { SideChatTab, WorkspaceTab } from '../workspace/useWorkspaceTabs';
 import { WorkspaceTabBar } from '../workspace/WorkspaceTabBar';
 import { GitPanel } from './GitPanel';
@@ -406,6 +407,7 @@ export function JobDetailSidePanels({
   config,
   events,
   threadJobs,
+  lineage = null,
   terminalWorkspaceReady,
   onReview,
   onWatchPr,
@@ -417,6 +419,8 @@ export function JobDetailSidePanels({
   config: AgentConfigApi | null;
   events: (AgentJobEventApi | AgentThreadEventApi)[];
   threadJobs: AgentJobApi[];
+  /** Where a fork came from: its inherited steps can be inspected too. */
+  lineage?: ForkLineage | null;
   terminalWorkspaceReady: boolean;
   onReview?: () => void;
   onWatchPr?: () => void;
@@ -457,6 +461,7 @@ export function JobDetailSidePanels({
     selectStep,
     closeInspector,
   } = panels;
+  const inspectorSteps = useInspectorSteps(trajectorySteps, lineage);
   const workspaceJob = useWorkspaceJob(job);
   const narrow = useNarrowLayout();
   // The page's actions are new on every render. The retained panels hold
@@ -542,7 +547,7 @@ export function JobDetailSidePanels({
         {inspector ? (
           <TrajectoryInspector
             selection={inspector}
-            steps={trajectorySteps}
+            steps={inspectorSteps}
             events={events}
             jobs={threadJobs}
             currentJob={job}

@@ -21,6 +21,8 @@ export const appShellZhCN: Record<keyof typeof appShellEn, string> = {
   'nav.expandTaskList': '展开任务列表',
   'nav.collapseTaskList': '收起任务列表',
 
+  'shell.reconnecting': '正在重新连接…',
+
   'shell.renderError.title': '无法显示此页面',
   'shell.renderError.body': '页面中的部分内容渲染失败。请重试，或打开其他任务或页面。',
 };

@@ -60,11 +60,9 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.timing.text': '回答',
   'dashboard.timing.toolarg': '工具参数',
   'dashboard.timing.tools': '工具运行',
-  'dashboard.timing.toolsTip':
-    '从工具调用到结果，以平台收到的时间为准，扣除与模型请求重叠的部分；并行调用只算一次。',
   'dashboard.timing.unsplit': '模型与运行框架',
   'dashboard.timing.unsplitTip':
-    '工具运行以外的时间：模型请求和运行框架合在一起，没有请求日志能再把它们分开。',
+    '模型与运行框架：工具运行以外的时间，即模型处理请求，或包在模型外面的 agent 程序（运行框架）自己工作的时间。没有记录能把两者分开。',
   'dashboard.timing.noBlocks': '只有 Claude Code 的流带分块计时，从这个版本起才有。',
   'dashboard.timing.strip': '按顺序排列的执行时间',
   'dashboard.timing.stripBounded': '只画出最长的若干段，较短的已省略。',
@@ -78,19 +76,28 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.window.latest': '最近观测到的请求',
   'dashboard.window.selected': '选中的请求',
   'dashboard.window.tokens': 'token',
-  'dashboard.window.observedNote': '那次请求报告的输入，不是此刻的窗口。',
+  'dashboard.window.observedNote':
+    '服务商为那次请求报告的输入，包含缓存读取和写入；不是此刻的窗口。',
   'dashboard.window.observedTrack': '观测值（报告）',
   'dashboard.window.observedAria': '窗口 {window} 中用了 {used}',
   'dashboard.window.free': '报告的窗口还剩 {free}',
   'dashboard.window.noWindow': '没有报告窗口大小，因此不显示比例。',
   'dashboard.window.recordedTrack': '此前记录的内容（估算）',
-  'dashboard.window.uncoveredShort': '记录未覆盖（不给大小）',
+  'dashboard.window.uncoveredShort': '其余输入，未逐项记录',
   'dashboard.window.uncovered':
-    '记录内容没有覆盖的部分：系统提示词、工具定义、被截短的文字。不给出大小。',
+    '报告的输入中没有任何记录逐项列出的部分：这里包括这次运行没有测量的系统提示词和工具定义，以及存下时被截短的文字。这部分不标大小。',
+  'dashboard.window.uncoveredMeasured':
+    '报告的输入中没有任何记录逐项列出的部分：存下时被截短的文字、分叉时复制过来的运行，以及估算的误差。这部分不标大小。',
   'dashboard.window.estimate': '观测 {observed} 中，记录约 {estimate}。',
   'dashboard.window.exceeds':
     '估算（约 {estimate}）超过了观测的 {observed}：估算只是粗略值，或者 CLI 实际发送的比存下的少。',
   'dashboard.window.noRecorded': '这次请求没有记录的构成。',
+  'dashboard.window.nextLead': '下一次请求：',
+  'dashboard.window.next':
+    '如果对话继续，它会再次发送这些部分，再加上这次请求的回复和之后的内容，除非 agent 先压缩了对话。下一次请求本身没有记录。',
+  'dashboard.window.nearFull':
+    '报告的窗口已用 {pct}。如果对话继续，agent 可能在接近上限时压缩对话：用摘要替换较早的轮次，那些细节会离开上下文。',
+  'dashboard.window.showLatest': '查看最近的请求',
 
   'dashboard.trend.title': '上下文趋势',
   'dashboard.trend.granularity': '按请求或按运行',
@@ -101,7 +108,11 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.trend.delta': '变化',
   'dashboard.trend.view': '面积或条目',
   'dashboard.trend.areas': '面积',
-  'dashboard.trend.dnaTip': '每次请求画成它带上的存储条目，按条目对应。',
+  'dashboard.trend.areasTip':
+    '面积：每次请求带上的存储文字，按类别堆叠（估算值）。线是服务商报告的输入。',
+  'dashboard.trend.deltaTip': '变化：每次请求的存储文字比前一次增加或减少了多少。',
+  'dashboard.trend.dnaTip':
+    'DNA：把每次请求画成它带上的存储条目，按顺序，每个条目一段。同一条目在各次请求间对齐，可以看出每次请求新加了什么。',
   'dashboard.trend.dnaDisabled':
     'DNA 只按步显示单次请求，每次最多 {max} 个：请关闭总览，并让显示范围不超过这个数量。',
   'dashboard.trend.extras': '叠加',
@@ -109,7 +120,10 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.trend.duration': '时长',
   'dashboard.trend.durationTip': '事件之间的步骤时间（虚线）。',
   'dashboard.trend.adaptive': '自适应',
-  'dashboard.trend.adaptiveTip': '让刻度适应当前显示的请求。',
+  'dashboard.trend.adaptiveTip':
+    '自适应刻度：让高度适应当前显示的请求，小的变化也看得见。关闭时，整个任务用同一个刻度。',
+  'dashboard.trend.advanced': '高级',
+  'dashboard.trend.advancedInUse': '高级（{count} 项已开启）',
   'dashboard.trend.overview': '总览',
   'dashboard.trend.overviewTip': '把整个任务铺满图表。关闭总览会恢复之前浏览的范围。',
   'dashboard.trend.aria': '{count} 列的上下文。用左右方向键选择。',
@@ -134,13 +148,18 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.browser.previous': '上一次请求',
   'dashboard.browser.next': '下一次请求',
   'dashboard.browser.request': '第 {index} 次请求 · 第 {turn} 次运行',
-  'dashboard.browser.totals': '观测 {observed}（报告）· 重建约 {estimate}（估算）',
-  'dashboard.browser.bar': '重建的构成',
+  'dashboard.browser.bar': '构成（估算）',
+  'dashboard.browser.platform':
+    '其中约 {tokens} 是平台在运行的提示词外加上的文字（附件、记忆、技能、SSH 服务器、沙箱提示、目标），在每次运行开始时测量。这些文字本身不保存，所以这里没有对应条目。',
   'dashboard.browser.dna': '这次请求的条目（按顺序）',
   'dashboard.browser.dnaTip': '这次请求带上的每一项存储内容，按顺序排列（记录估算）。',
   'dashboard.browser.added': '与比较的请求相比新增 {count} 项',
   'dashboard.browser.new': '新增',
   'dashboard.browser.prefix.measuredTip': '在请求发出时测量，位于消息内容之前；原文不会保存。',
+  'dashboard.browser.prefix.systemMeasured': '共 {chars} 个字符，分 {parts} 段，在请求发出时测量。',
+  'dashboard.browser.prefix.systemMeasuredOne': '共 {chars} 个字符，只有一段，在请求发出时测量。',
+  'dashboard.browser.prefix.systemNoText':
+    '平台只记录系统提示词的大小，从不保存原文，因此这里无法显示原文。',
   'dashboard.browser.prefix.tools': '{count} 个工具',
   'dashboard.browser.prefix.toolList': '各工具定义的大小',
   'dashboard.browser.prefix.omitted': '另有 {count} 个较小的工具没有列出。',

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { asRecord, asText, isRecord, isTruncatedPayload } from './payload';
+import {
+  asParsedRecord,
+  asRecord,
+  asText,
+  firstText,
+  isRecord,
+  isTruncatedPayload,
+  parseJsonText,
+} from './payload';
 
 describe('isRecord', () => {
   it('accepts objects that are not arrays', () => {
@@ -83,5 +91,43 @@ describe('isTruncatedPayload', () => {
     expect(isTruncatedPayload({ truncated: 1 })).toBe(false);
     expect(isTruncatedPayload({ truncation_notice: null })).toBe(false);
     expect(isTruncatedPayload({ truncation_notice: { text: 'cut' } })).toBe(false);
+  });
+});
+
+describe('parseJsonText', () => {
+  it('parses a JSON string and passes any other value through', () => {
+    expect(parseJsonText('{"path":"a.ts"}')).toEqual({ path: 'a.ts' });
+    expect(parseJsonText('[1,2]')).toEqual([1, 2]);
+    const value = { path: 'a.ts' };
+    expect(parseJsonText(value)).toBe(value);
+    expect(parseJsonText(3)).toBe(3);
+  });
+
+  it('reads a string that is not JSON as undefined', () => {
+    expect(parseJsonText('not json')).toBeUndefined();
+    expect(parseJsonText('')).toBeUndefined();
+  });
+});
+
+describe('asParsedRecord', () => {
+  it('reads a record, or a JSON string holding one', () => {
+    expect(asParsedRecord({ command: 'ls' })).toEqual({ command: 'ls' });
+    expect(asParsedRecord('{"command":"ls"}')).toEqual({ command: 'ls' });
+  });
+
+  it('reads anything else as an empty record', () => {
+    for (const value of ['[1]', 'not json', '"text"', 'null', null, undefined, [], 7]) {
+      expect(asParsedRecord(value)).toEqual({});
+    }
+  });
+});
+
+describe('firstText', () => {
+  it('answers the first string with visible text', () => {
+    expect(firstText(undefined, '', '  ', 'title', 'later')).toBe('title');
+  });
+
+  it('answers undefined when no value is such a string', () => {
+    expect(firstText(undefined, 3, '  ', {})).toBeUndefined();
   });
 });

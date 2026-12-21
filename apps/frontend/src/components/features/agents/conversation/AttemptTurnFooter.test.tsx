@@ -5,6 +5,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { getAgentAttemptTelemetry, type AgentAttemptTelemetryApi } from '@/lib/api/agents';
+import { readAnswered } from '@/lib/api/serverReach';
+import { APIError } from '@/lib/utils/errors';
 
 import { AttemptTurnFooter } from './AttemptTurnFooter';
 import type { AgentJob } from '../types';
@@ -85,13 +87,30 @@ describe('AttemptTurnFooter', () => {
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce(telemetry(10));
     render(<AttemptTurnFooter job={job} attemptNo={1} />);
-    await screen.findByText(/Attempt measurements unavailable/);
+    await screen.findByText('Could not load this run’s details.');
     expect(screen.getByTestId('telemetry')).toHaveTextContent('null');
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await screen.findByText(/Attempt measurements unavailable/);
+    await screen.findByText('Could not load this run’s details.');
     expect(screen.getByTestId('telemetry')).not.toHaveTextContent('999000');
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(screen.getByTestId('telemetry')).toHaveTextContent('1000'));
+  });
+
+  it('keeps loading, with no error, while the server does not answer, and reads again once it does', async () => {
+    vi.mocked(getAgentAttemptTelemetry)
+      .mockRejectedValueOnce(new APIError('SERVICE_UNAVAILABLE', 'HTTP 502', 502))
+      .mockResolvedValueOnce(telemetry(10));
+    render(<AttemptTurnFooter job={job} attemptNo={1} />);
+    await act(async () => {});
+    expect(getAgentAttemptTelemetry).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Loading this run’s details…')).toBeInTheDocument();
+    expect(screen.queryByText('Could not load this run’s details.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+
+    // Another read is answered: this one reads again at once.
+    act(() => readAnswered());
+    await waitFor(() => expect(screen.getByTestId('telemetry')).toHaveTextContent('1000'));
+    expect(getAgentAttemptTelemetry).toHaveBeenCalledTimes(2);
   });
 
   it("refreshes on completion and cannot retain another job's detail", async () => {

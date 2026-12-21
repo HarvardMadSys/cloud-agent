@@ -46,8 +46,8 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'turnFooter.toolCalls.one': '{count} 次工具调用',
   'turnFooter.toolCalls.other': '{count} 次工具调用',
   'turnFooter.processDetails': '进程详情',
-  'turnFooter.loadingAttempt': '正在加载这次尝试的测量数据…',
-  'turnFooter.attemptUnavailable': '无法获取这次尝试的测量数据。',
+  'turnFooter.loadingAttempt': '正在加载本次运行的详情…',
+  'turnFooter.attemptUnavailable': '无法加载本次运行的详情。',
 
   'activityWindow.title': '待办和子 Agent',
   'activityWindow.maximize': '最大化待办和子 Agent',

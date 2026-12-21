@@ -22,6 +22,8 @@ import { deletionControls, deletionRequest } from './deletionRequest';
 import { orderedEvents } from './trajectoryEvents';
 import { useDeletionPoll } from './useDeletionPoll';
 import { useSandboxTrajectory } from './useSandboxTrajectory';
+import { AccountName } from '../../accountNames';
+import { HostName, useServerNames } from '../../serverNames';
 
 function eventLabel(value: string): string {
   const label = value.trim().replace(/[._-]+/g, ' ');
@@ -55,6 +57,7 @@ export default function AdminSandboxTrajectoryPage() {
 
 function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
   const page = useSandboxTrajectory(sandboxId);
+  const servers = useServerNames();
   const {
     trajectory,
     loading,
@@ -210,9 +213,12 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
 
             <dl className={`${CARD} mt-5 grid grid-cols-2 gap-5 p-5 text-sm lg:grid-cols-4`}>
               {[
-                ['Owner', sandbox.user_id],
+                ['Owner', <AccountName key="owner" id={sandbox.user_id} />],
                 ['Repository', sandbox.repo ?? 'None (Scratch)'],
-                ['Host', sandbox.host],
+                [
+                  'Host',
+                  <HostName key="host" host={sandbox.host} server={servers.get(sandbox.host)} />,
+                ],
                 [
                   'Runtime',
                   sandbox.runtime_version
@@ -230,7 +236,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
                     : 'None',
                 ],
               ].map(([label, value]) => (
-                <div key={label} className="min-w-0">
+                <div key={String(label)} className="min-w-0">
                   <dt className="text-xs text-gray-500 dark:text-gray-400">{label}</dt>
                   <dd className="mt-1 break-words text-gray-800 dark:text-gray-200">{value}</dd>
                 </div>
@@ -414,9 +420,10 @@ function Members({
               >
                 {member.title ?? member.thread_id}
               </Link>
-              <span className="ml-2 font-mono text-xs text-gray-500 dark:text-gray-400">
-                {member.user_id}
-              </span>
+              <AccountName
+                id={member.user_id}
+                className="ml-2 inline-block max-w-56 align-bottom text-xs text-gray-500 dark:text-gray-400"
+              />
               <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
                 Resident: {member.resident_state ?? 'unknown'} · Context:{' '}
                 {member.context_status ?? 'unknown'} · Agent: {member.native_state ?? 'unknown'}

@@ -73,7 +73,7 @@ export const trajectoryEn = {
   'trajectory.allAgents': 'All agents',
   'trajectory.inRange': '{count} of {total} · Clear',
   'trajectory.matching': '{count} of {total}',
-  'trajectory.sessionLog': 'Task log',
+  'trajectory.downloadLogTitle': 'Save every event of this task as an .ndjson file',
   'trajectory.runDetails': 'Run details ›',
   'trajectory.delegated': '↳ Subagent',
   'trajectory.delegatedTitle': 'Activity recorded from a delegated agent',
@@ -307,7 +307,9 @@ export const trajectoryEn = {
   'runDetails.cost': 'Cost',
   'runDetails.reported': 'Reported by the runtime',
   'runDetails.inputTokens': 'Input tokens',
+  'runDetails.inputRaw': 'Input, as the agent counted it',
   'runDetails.cacheRead': 'Cache read',
+  'runDetails.cacheWrite': 'Cache write',
   'runDetails.usageNote':
     'The runtime counters are the harness’ own report and can differ from your provider’s bill.',
   'runDetails.events.one': '{count} stored event for Run {number}, grouped by attempt.',
@@ -318,11 +320,13 @@ export const trajectoryEn = {
   'runDetails.attemptIdEvents.one': 'Attempt ID {id} · {count} event',
   'runDetails.attemptIdEvents.other': 'Attempt ID {id} · {count} events',
   'runDetails.exportNote':
-    'This export covers Run {number} only. The Task log button on the trajectory list exports the whole task.',
+    'This export covers Run {number} only. The Download log button above the trajectory list exports the whole task.',
   'runDetails.runtime': 'Runtime',
   'runDetails.reasoning': 'Reasoning effort',
   'runDetails.attempts': 'Attempts',
   'runDetails.noContinuity': 'continuity not recorded',
+  'runDetails.continuityTip':
+    'Continuity: how this attempt picked up the chat’s agent session. hot: the agent process was still running and took the message. warm_native: the agent was started again and reopened its saved session. Not recorded: the attempt reported neither, as on a chat’s first run.',
   'runDetails.noContext': 'context not recorded',
   'runDetails.noDuration': 'duration not recorded',
   'runDetails.workspace': 'Workspace',

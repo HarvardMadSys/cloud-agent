@@ -65,6 +65,13 @@ class HostSetting:
         )
 
 
+#: The fewest and the most sessions one sandbox can hold. The most is also the
+#: number of member UIDs a sandbox reserves, so a larger group could not be
+#: created. The setting's bounds, the runner's reservation check and the
+#: container spec read these two.
+MIN_RESIDENT_SLOTS = 2
+MAX_RESIDENT_SLOTS = 128
+
 #: In the order the admin pages list them: the session's own limits, then the
 #: sandbox's, then the terminals', then the Kata guest network's.
 HOST_SETTINGS: tuple[HostSetting, ...] = (
@@ -184,8 +191,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         ),
         unit="count",
         default=8,
-        minimum=2,
-        maximum=128,
+        minimum=MIN_RESIDENT_SLOTS,
+        maximum=MAX_RESIDENT_SLOTS,
         scope="runner",
     ),
     HostSetting(
@@ -518,7 +525,9 @@ def reported_values(raw: Any) -> dict[str, int | float] | None:
 __all__ = [
     "HOST_SETTINGS",
     "HOST_SETTINGS_BY_KEY",
+    "MAX_RESIDENT_SLOTS",
     "MAX_SETTINGS_KEYS",
+    "MIN_RESIDENT_SLOTS",
     "RUNNER_SETTING_KEYS",
     "SANDBOX_MANAGER_SETTING_KEYS",
     "HostSetting",

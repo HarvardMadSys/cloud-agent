@@ -14,6 +14,7 @@ from typing import Any
 
 from cloud_agent_shared.environment_snapshots import SNAPSHOT_LABEL
 from cloud_agent_shared.errors import SandboxError
+from cloud_agent_shared.host_settings import MAX_RESIDENT_SLOTS, MIN_RESIDENT_SLOTS
 
 CHAT_SANDBOX_LABEL = "org.freeinference.chat-sandbox"
 CHAT_NAMESPACE_LABEL = "org.freeinference.sandbox-namespace"
@@ -52,7 +53,7 @@ CHAT_NETWORK_POOL_LABEL = "org.freeinference.chat-network-pool"
 CHAT_CONTAINER_PREFIX = "freeinference-chat"
 
 MEMBER_UID_BASE = 11001
-MEMBER_UID_LIMIT = 128
+MEMBER_UID_LIMIT = MAX_RESIDENT_SLOTS
 
 #: Private tmpfs mounts: the sandbox UID's activation state, and one per member slot.
 ACTIVATION_TMPFS = "/run/agent-activation"
@@ -151,6 +152,23 @@ class MemberProcessReceiptMissing(SandboxError):
     """
 
 
+#: What the owner reads when their chat's container has to be created from the
+#: image its group was reserved with, and a deploy has since replaced that
+#: locally built image. The group's image is fixed when it is reserved, and
+#: Docker cannot fetch a local image, so this group's container cannot be made.
+IMAGE_REPLACED_BEFORE_CREATE = (
+    "This chat's sandbox was never started, and the sandbox image it was set up "
+    "with has since been replaced on its server. Start a new chat to continue."
+)
+
+
+class SandboxImageReplaced(SandboxError):
+    """The group's pinned local image is gone, so its container cannot be created."""
+
+    def __init__(self) -> None:
+        super().__init__(IMAGE_REPLACED_BEFORE_CREATE)
+
+
 class SandboxRestoreFailed(SandboxError):
     """A moved group's checkpoint could not become its container on this host.
 
@@ -214,8 +232,10 @@ class ChatSandboxSpec:
             or not 0 <= self.disk_limit_mib <= 16777216
         ):
             raise ValueError("disk_limit_mib must be a whole number between 0 and 16777216")
-        if not 2 <= self.resident_slot_capacity <= MEMBER_UID_LIMIT:
-            raise ValueError(f"resident_slot_capacity must be between 2 and {MEMBER_UID_LIMIT}")
+        if not MIN_RESIDENT_SLOTS <= self.resident_slot_capacity <= MEMBER_UID_LIMIT:
+            raise ValueError(
+                f"resident_slot_capacity must be between {MIN_RESIDENT_SLOTS} and {MEMBER_UID_LIMIT}"
+            )
         reserved = {
             CHAT_SANDBOX_LABEL,
             CHAT_NAMESPACE_LABEL,
@@ -367,6 +387,7 @@ __all__ = [
     "CHAT_SHARED_LABEL",
     "CHAT_STOP_TIMEOUT_LABEL",
     "CHAT_THREAD_LABEL",
+    "IMAGE_REPLACED_BEFORE_CREATE",
     "MEMBER_UID_BASE",
     "MEMBER_UID_LIMIT",
     "ChatSandboxInspection",
@@ -375,4 +396,5 @@ __all__ = [
     "RetainedChatFailStopped",
     "RetainedChatLost",
     "SandboxActionFacts",
+    "SandboxImageReplaced",
 ]

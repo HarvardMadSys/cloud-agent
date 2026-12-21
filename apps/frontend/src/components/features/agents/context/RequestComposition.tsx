@@ -5,7 +5,7 @@
 // called the live window. Each stored item opens its trajectory step, or its
 // turn, and expands into the text the platform stored.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import {
   getEventContent,
@@ -19,6 +19,7 @@ import {
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { formatTokenEstimate, formatTokens } from '@/lib/metricFormat';
 import type { OpenPoint, OpenTurn } from './ContextSections';
+import { ForkParentLink } from '../fork/ForkParent';
 import {
   CATEGORY_COLOR,
   EXCLUDED_REASONS,
@@ -27,6 +28,7 @@ import {
   type EntryOrder,
   nativeCategories,
   nativeState,
+  withPage,
   type BarSegment,
 } from './requestPresent';
 
@@ -376,16 +378,32 @@ function EntryContent({ jobId, eventId }: { jobId: string; eventId: number }) {
   const [pages, setPages] = useState<EventContentApi[]>([]);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  // A window that did not continue the text: not joined, and said so.
+  const [gap, setGap] = useState(false);
+  // Only the newest read answers: the item is read again when the page
+  // refreshes with another of the task's runs as its job.
+  const reads = useRef(0);
   const next = pages.length === 0 ? 0 : pages[pages.length - 1].next_offset;
   const load = (offset: number) => {
+    const read = ++reads.current;
     setLoading(true);
+    setFailed(false);
+    setGap(false);
     getEventContent(jobId, eventId, offset).then(
       (page) => {
+        if (read !== reads.current) return;
         setLoading(false);
-        if (page) setPages((current) => [...current, page]);
-        else setFailed(true);
+        if (!page) {
+          setFailed(true);
+          return;
+        }
+        // Only the newest read answers, so `pages` is still what it asked after.
+        const joined = withPage(pages, page);
+        if (joined === pages) setGap(true);
+        else setPages(joined);
       },
       () => {
+        if (read !== reads.current) return;
         setLoading(false);
         setFailed(true);
       },
@@ -413,6 +431,7 @@ function EntryContent({ jobId, eventId }: { jobId: string; eventId: number }) {
           {last.truncated ? ` · ${t('contextRequest.entry.storedClipped')}` : ''}
         </p>
       ) : null}
+      {gap ? <Note>{t('contextRequest.entry.gap')}</Note> : null}
       {loading ? <Note>{t('contextRequest.entry.loading')}</Note> : null}
       {!loading && next !== null && pages.length > 0 ? (
         <button
@@ -440,8 +459,9 @@ export function Excluded({ rebuilt }: { rebuilt: ReconstructedCompositionApi }) 
       );
     }
   }
-  if (rebuilt.copied_turns > 0)
-    lines.push(t('contextRequest.copied', { count: rebuilt.copied_turns }));
+  // The runs a fork copied are stored with the task it came from, which the line links to.
+  const copied = t('contextRequest.copied', { count: rebuilt.copied_turns });
+  if (rebuilt.copied_turns > 0) lines.push(copied);
   if (rebuilt.events_capped) lines.push(t('contextRequest.capped'));
   if (lines.length === 0) return null;
   return (
@@ -449,7 +469,15 @@ export function Excluded({ rebuilt }: { rebuilt: ReconstructedCompositionApi }) 
       <p className="font-medium text-foreground">{t('contextRequest.excluded')}</p>
       <ul className="mt-0.5 space-y-0.5">
         {lines.map((line) => (
-          <li key={line}>{line}</li>
+          <li key={line}>
+            {line}
+            {line === copied ? (
+              <>
+                {' '}
+                <ForkParentLink />
+              </>
+            ) : null}
+          </li>
         ))}
       </ul>
     </div>

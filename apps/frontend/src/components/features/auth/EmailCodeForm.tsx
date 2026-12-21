@@ -10,6 +10,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useT } from '@/components/providers/LocaleProvider';
+import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { verifyAccountEmailCode } from '@/lib/api/accounts';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { AccountField, AccountNotice } from './AccountFrame';
@@ -30,6 +31,7 @@ export function EmailCodeForm({
   onVerified?: () => void;
 }) {
   const t = useT();
+  const { branding } = useSiteConfig();
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
@@ -71,7 +73,8 @@ export function EmailCodeForm({
     }
   }
 
-  if (done) return <AccountNotice>{t('account.verifyDone')}</AccountNotice>;
+  if (done)
+    return <AccountNotice>{t('account.verifyDone', { app_name: branding.appName })}</AccountNotice>;
   return (
     <form className="space-y-4" onSubmit={submit}>
       {error && <AccountNotice error>{error}</AccountNotice>}

@@ -360,6 +360,16 @@ export interface MeasuredPrefixApi {
   other_prefixes: number;
 }
 
+/**
+ * What the platform wrapped the carried runs' prompts in (memories, skills,
+ * the attached files' paths, notes), by the Context view's category, from the
+ * sizes recorded as each attempt started; its text is not stored.
+ */
+export interface PlatformContextApi {
+  key: 'inject' | 'skill';
+  tokens: number;
+}
+
 export interface RequestCompositionApi {
   thread_id: string;
   request: ContextPointApi;
@@ -373,6 +383,7 @@ export interface RequestCompositionApi {
   } | null;
   native_status: string;
   prefix?: MeasuredPrefixApi | null;
+  platform?: PlatformContextApi[];
   reconstructed: ReconstructedCompositionApi;
 }
 

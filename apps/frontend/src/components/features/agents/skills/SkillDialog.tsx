@@ -2,7 +2,7 @@
 
 import { useModalDialog } from '@/components/ui/useModalDialog';
 
-import { useId, useRef, type ReactNode } from 'react';
+import { useId, useRef, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
 export const SKILL_FIELD =
@@ -79,6 +79,7 @@ export function SkillDialog({
   // copy today, and a missing label would be worse than an untranslated one.
   dismissLabel = 'Dismiss skill dialog',
   lang = 'en',
+  returnFocus,
 }: {
   title: string;
   description?: string;
@@ -88,10 +89,12 @@ export function SkillDialog({
   footer?: ReactNode;
   dismissLabel?: string;
   lang?: string;
+  /** Where focus goes when the dialog closes, when its opener is gone by then. */
+  returnFocus?: RefObject<HTMLElement>;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const id = useId();
-  useModalDialog(panel, { busy, onClose, initialFocus: 'input, textarea' });
+  useModalDialog(panel, { busy, onClose, initialFocus: 'input, textarea', returnFocus });
 
   if (typeof document === 'undefined') return null;
   return createPortal(

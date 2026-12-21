@@ -120,6 +120,46 @@ function sendNowTitle(
   return t('queue.sendNow');
 }
 
+/**
+ * Whether the list is shut: as the reader last chose, else shut on a compact
+ * card, which also lists fewer rows at once when opened.
+ */
+function useFold(compact: boolean) {
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const shut = chosen ?? compact;
+  return {
+    shut,
+    toggle: () => setChosen(!shut),
+    listHeight: compact ? 'max-h-32' : 'max-h-60',
+  };
+}
+
+/** A message the queue will not send until the owner edits or removes it. */
+function isRefused(message: PendingMessageApi): boolean {
+  return message.state === 'held' && Boolean(message.last_error);
+}
+
+/**
+ * On a folded list, a word that a message was not sent: the reason is drawn
+ * only in the list, and the count alone does not say anything is wrong.
+ */
+function FoldedRefusal({
+  messages,
+  shut,
+  t,
+}: {
+  messages: PendingMessageApi[];
+  shut: boolean;
+  t: Translate;
+}) {
+  if (!shut || !messages.some(isRefused)) return null;
+  return (
+    <span className="truncate text-xs text-red-600 dark:text-red-400">
+      {t('queue.state.refused')}
+    </span>
+  );
+}
+
 /** How long a "not taken" note stays under its message. */
 const NOTE_MS = 10_000;
 
@@ -154,6 +194,7 @@ export function PendingMessageQueue({
   queue,
   disabled = false,
   liveTurn,
+  compact = false,
 }: {
   queue: PendingQueue;
   /** The conversation cannot take changes (archived, context lost). */
@@ -165,10 +206,15 @@ export function PendingMessageQueue({
    * choose. It runs as its own turn instead (the server refuses it too).
    */
   liveTurn?: { model: string; modelConnectionId?: string | null };
+  /**
+   * One line, the count and any pause, until the reader opens the list: over
+   * the Trajectory's steps, where a taller card reached the search box.
+   */
+  compact?: boolean;
 }) {
   const t = useT();
   const listId = useId();
-  const [collapsed, setCollapsed] = useState(false);
+  const fold = useFold(compact);
   const [editors, setEditors] = useState<Record<string, EditorState>>({});
   const [notice, setNotice] = useState<string | null>(null);
   /** Per message: why the running turn did not take it just now. */
@@ -311,19 +357,22 @@ export function PendingMessageQueue({
       )}
       <div className="flex min-h-[30px] items-center gap-2 px-3 pt-1">
         {listed ? (
-          <button
-            type="button"
-            aria-expanded={!collapsed}
-            aria-controls={listId}
-            onClick={() => setCollapsed((value) => !value)}
-            className="-ml-1 flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-xs text-gray-500 transition-colors hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
-          >
-            <QueueIcon
-              name="chevron"
-              className={`h-3 w-3 transition-transform ${collapsed ? '-rotate-90' : ''}`}
-            />
-            {count === 1 ? t('queue.countOne') : t('queue.countMany', { count: String(count) })}
-          </button>
+          <>
+            <button
+              type="button"
+              aria-expanded={!fold.shut}
+              aria-controls={listId}
+              onClick={fold.toggle}
+              className="-ml-1 flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-xs text-gray-500 transition-colors hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+            >
+              <QueueIcon
+                name="chevron"
+                className={`h-3 w-3 transition-transform ${fold.shut ? '-rotate-90' : ''}`}
+              />
+              {count === 1 ? t('queue.countOne') : t('queue.countMany', { count: String(count) })}
+            </button>
+            <FoldedRefusal messages={queue.messages} shut={fold.shut} t={t} />
+          </>
         ) : null}
         {queue.pausedReason ? (
           <div role="status" className="ml-auto flex min-w-0 items-center gap-2">
@@ -343,11 +392,11 @@ export function PendingMessageQueue({
           </div>
         ) : null}
       </div>
-      {listed && !collapsed ? (
-        <ul id={listId} className="max-h-60 overflow-y-auto px-1.5 pb-1.5">
+      {listed && !fold.shut ? (
+        <ul id={listId} className={`${fold.listHeight} overflow-y-auto px-1.5 pb-1.5`}>
           {queue.messages.map((message) => {
             const editor = editors[message.id];
-            const refused = message.state === 'held' && Boolean(message.last_error);
+            const refused = isRefused(message);
             const busy = queue.busyIds.has(message.id);
             const locked = message.state === 'sending' || disabled;
             const files = attachmentSummary(message, t);

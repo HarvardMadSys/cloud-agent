@@ -31,6 +31,7 @@ export const sidebarZhCN: Record<keyof typeof sidebarEn, string> = {
   'sidebar.noMatches': '没有匹配的任务，请尝试其他标题或仓库名。',
   'sidebar.loadMore': '显示更多',
   'sidebar.retry': '重试',
+  'sidebar.projectsFailed': '无法加载项目。',
   'sidebar.closeSearch': '关闭搜索',
   'sidebar.unread': '有未读结果',
   'sidebar.needsReview': '待你处理',

@@ -5,25 +5,15 @@ import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
+import { AdminRequired } from '../shared';
 import { DatabaseBackup } from './DatabaseBackup';
 import { DatabaseExplorer } from './DatabaseExplorer';
 import { PgAdminTools } from './PgAdminTools';
 
 export default function AdminDatabasePage() {
   const { state } = useAuth();
-  if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) return <AccessDenied />;
+  if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) return <AdminRequired />;
   return <DatabaseView key={state.user?.id ?? 'admin'} />;
-}
-
-function AccessDenied() {
-  return (
-    <div
-      lang="en"
-      className="flex flex-1 items-center justify-center p-6 text-sm text-gray-500 dark:text-gray-400"
-    >
-      Admin access required.
-    </div>
-  );
 }
 
 function DatabaseView() {
@@ -45,7 +35,7 @@ function DatabaseView() {
     };
   }, []);
 
-  if (denied) return <AccessDenied />;
+  if (denied) return <AdminRequired />;
 
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">

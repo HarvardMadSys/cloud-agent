@@ -165,27 +165,33 @@ const HEADING = {
 // as an inline `text-align`; these cells used to drop it.
 const TABLE_CELL = 'border border-border px-2.5 py-1.5';
 
+// Prose stops at `--prose-measure` where a column sets one (Chat does), so a
+// wide column does not stretch its lines; code and tables keep the full width.
+const PROSE = 'max-w-[var(--prose-measure,none)]';
+
 // Render each element explicitly with Tailwind utilities: the
 // @tailwindcss/typography (`prose`) plugin isn't installed, so element defaults
 // would otherwise be stripped by the CSS reset (flat lists, unsized headings).
 const components: Components = {
-  p: ({ children }) => <p className="mb-2 leading-relaxed">{children}</p>,
+  p: ({ children }) => <p className={`mb-2 leading-relaxed ${PROSE}`}>{children}</p>,
   a: ({ href, children }) => <MarkdownLink href={href}>{children}</MarkdownLink>,
   img: ({ src, alt }) => (
     <MarkdownImage src={typeof src === 'string' ? src : undefined} alt={alt} />
   ),
-  ul: ({ children }) => <ul className="mb-2 list-disc space-y-1 pl-5">{children}</ul>,
-  ol: ({ children }) => <ol className="mb-2 list-decimal space-y-1 pl-5">{children}</ol>,
+  ul: ({ children }) => <ul className={`mb-2 list-disc space-y-1 pl-5 ${PROSE}`}>{children}</ul>,
+  ol: ({ children }) => <ol className={`mb-2 list-decimal space-y-1 pl-5 ${PROSE}`}>{children}</ol>,
   li: ({ children }) => <li className="leading-relaxed">{children}</li>,
-  h1: ({ children }) => <h3 className={HEADING.h1}>{children}</h3>,
-  h2: ({ children }) => <h3 className={HEADING.h2}>{children}</h3>,
-  h3: ({ children }) => <h4 className={HEADING.h3}>{children}</h4>,
-  h4: ({ children }) => <h5 className={HEADING.h4}>{children}</h5>,
-  h5: ({ children }) => <h6 className={HEADING.h5}>{children}</h6>,
-  h6: ({ children }) => <h6 className={HEADING.h6}>{children}</h6>,
+  h1: ({ children }) => <h3 className={`${HEADING.h1} ${PROSE}`}>{children}</h3>,
+  h2: ({ children }) => <h3 className={`${HEADING.h2} ${PROSE}`}>{children}</h3>,
+  h3: ({ children }) => <h4 className={`${HEADING.h3} ${PROSE}`}>{children}</h4>,
+  h4: ({ children }) => <h5 className={`${HEADING.h4} ${PROSE}`}>{children}</h5>,
+  h5: ({ children }) => <h6 className={`${HEADING.h5} ${PROSE}`}>{children}</h6>,
+  h6: ({ children }) => <h6 className={`${HEADING.h6} ${PROSE}`}>{children}</h6>,
   strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
   blockquote: ({ children }) => (
-    <blockquote className="mb-2 border-l-2 border-gray-300 dark:border-white/15 pl-3 italic text-gray-600 dark:text-gray-400">
+    <blockquote
+      className={`mb-2 border-l-2 border-gray-300 dark:border-white/15 pl-3 italic text-gray-600 dark:text-gray-400 ${PROSE}`}
+    >
       {children}
     </blockquote>
   ),

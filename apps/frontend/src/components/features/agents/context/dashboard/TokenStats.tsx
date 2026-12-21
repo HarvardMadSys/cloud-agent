@@ -47,6 +47,13 @@ const RAW_PARTS: readonly Part[] = [
   ['input', 'dashboard.tokens.input', 'bg-sky-500', 'stroke-sky-500'],
   ['output', 'dashboard.tokens.output', 'bg-pink-500', 'stroke-pink-500'],
 ];
+/** What each reported part counts, as every screen defines it. */
+const PART_TIP: Record<string, TranslationKey> = {
+  uncached: 'metric.uncachedInput',
+  cache_read: 'metric.cacheRead',
+  cache_write: 'metric.cacheWrite',
+  input: 'metric.inputRaw',
+};
 
 interface RingView {
   segments: DonutSegment[];
@@ -94,7 +101,8 @@ function reportedView(stats: AgentThreadStatsApi | null, t: Translator): RingVie
     segments: parts.map(([key, , , stroke]) => ({ key, stroke, value: values[key] ?? 0 })),
     rows: parts.map(([key, label, bg]) => {
       const value = values[key];
-      const row = { key, bg, label: t(label) };
+      const tip = PART_TIP[key];
+      const row = { key, bg, label: t(label), ...(tip ? { tip: t(tip) } : {}) };
       // Not reported is said in words, dimmed and without a share; never drawn as 0.
       if (value === null) {
         return { ...row, count: t('dashboard.tokens.notReported'), pct: null, dim: true };

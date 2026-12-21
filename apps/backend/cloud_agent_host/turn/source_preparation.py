@@ -528,6 +528,33 @@ def prepare_worktree(
     return resolved or (base_sha or "")
 
 
+#: What a temporary workspace's Git ignores from the start, written to its
+#: ``.git/info/exclude``. A repository's own ``.gitignore`` keeps these out of
+#: the Git view, the changed-file counts and a push; a temporary workspace has
+#: none, so running Python or installing packages would otherwise list
+#: thousands of generated files as its changes. Only caches and installed
+#: dependencies, which nobody asks an agent to write: build output such as
+#: ``dist/`` may be the work itself, so it stays listed. The file is outside the
+#: commit, so the base stays the same everywhere, and the agent may change it.
+TEMPORARY_WORKSPACE_IGNORES = (
+    "__pycache__/",
+    "*.py[cod]",
+    ".pytest_cache/",
+    ".mypy_cache/",
+    ".ruff_cache/",
+    ".venv/",
+    "node_modules/",
+)
+
+
+def _ignore_generated_files(workdir: str) -> None:
+    """Add :data:`TEMPORARY_WORKSPACE_IGNORES` to a new repository's local exclude file."""
+    info = pathlib.Path(workdir, ".git", "info")
+    info.mkdir(exist_ok=True)
+    with (info / "exclude").open("a", encoding="utf-8") as exclude:
+        exclude.write("".join(f"{pattern}\n" for pattern in TEMPORARY_WORKSPACE_IGNORES))
+
+
 def prepare_temporary_worktree(*, workdir: str, stop: threading.Event | None = None) -> str:
     """Start a temporary workspace in ``workdir`` and return its first commit.
 
@@ -536,8 +563,10 @@ def prepare_temporary_worktree(*, workdir: str, stop: threading.Event | None = N
     empty commit on ``main``. It is the same commit in every temporary
     workspace (see :mod:`cloud_agent_shared.git.temporary_workspace`), which
     the control plane already recorded as the job's base, so it is checked
-    rather than trusted. As in :func:`prepare_worktree`, running git here is
-    safe because the agent has not touched this directory yet.
+    rather than trusted. Its Git ignores generated caches and dependencies
+    (:data:`TEMPORARY_WORKSPACE_IGNORES`). As in :func:`prepare_worktree`,
+    running git and writing under ``.git`` here is safe because the agent has
+    not touched this directory yet.
     """
 
     def git(
@@ -555,6 +584,7 @@ def prepare_temporary_worktree(*, workdir: str, stop: threading.Event | None = N
         return result.stdout.strip()
 
     git(["init", "--quiet", workdir])
+    _ignore_generated_files(workdir)
     # Written rather than assumed: commit-tree refuses a tree it cannot read.
     if git(["mktree"], input_text="") != EMPTY_TREE_SHA:
         raise WorktreeError("could not start the temporary workspace: unexpected empty tree")
@@ -658,8 +688,11 @@ def checkout_output_branch(
     return branch
 
 
-def _read_bounded(process: Any, *, deadline_s: float, max_bytes: int) -> str:
+def _read_bounded(process: Any, *, what: str, deadline_s: float, max_bytes: int) -> str:
     """Drain a sandbox process's stdout under a deadline and a byte cap.
+
+    ``what`` names the read in every error, for example "reading the
+    workspace's HEAD", so a refusal says which git step it stopped.
 
     This step still runs git against a worktree the agent owned for the whole
     run, including its ``.git/config``. A ``diff.external`` (or a textconv
@@ -671,7 +704,7 @@ def _read_bounded(process: Any, *, deadline_s: float, max_bytes: int) -> str:
     """
     chunks: list[str] = []
     total = 0
-    output = OutputPump(process.chunks(), name="agent-patch")
+    output = OutputPump(process.chunks(), name="agent-git-read")
     deadline = time.monotonic() + deadline_s
     try:
         while True:
@@ -680,7 +713,7 @@ def _read_bounded(process: Any, *, deadline_s: float, max_bytes: int) -> str:
                 process.kill()
                 process.wait()
                 raise WorktreeError(
-                    f"building the patch exceeded {deadline_s:.0f}s; the working tree's git "
+                    f"{what} exceeded {deadline_s:.0f}s; the working tree's git "
                     "configuration is agent-controlled and may be hostile"
                 )
             try:
@@ -695,7 +728,7 @@ def _read_bounded(process: Any, *, deadline_s: float, max_bytes: int) -> str:
                 process.kill()
                 process.wait()
                 raise WorktreeError(
-                    f"the patch exceeded {max_bytes} bytes while being read; refusing to "
+                    f"{what} exceeded {max_bytes} bytes of output; refusing to "
                     "buffer unbounded agent output"
                 )
             chunks.append(chunk)
@@ -705,9 +738,7 @@ def _read_bounded(process: Any, *, deadline_s: float, max_bytes: int) -> str:
     exit_code = process.wait()
     if exit_code != 0:
         stderr = process.stderr_text().strip()
-        raise WorktreeError(
-            f"could not build the workspace patch (exit {exit_code}): {stderr[-500:]}"
-        )
+        raise WorktreeError(f"{what} failed (exit {exit_code}): {stderr[-500:]}")
     return "".join(chunks)
 
 
@@ -745,7 +776,12 @@ def _sandbox_has_commit(workdir: str, commit: str, backend: SandboxBackend) -> b
         )
     )
     try:
-        _read_bounded(process, deadline_s=_GIT_TIMEOUT_S, max_bytes=65536)
+        _read_bounded(
+            process,
+            what="checking the pinned base commit",
+            deadline_s=_GIT_TIMEOUT_S,
+            max_bytes=65536,
+        )
     except WorktreeError:
         return False
     return True
@@ -868,4 +904,6 @@ def _retained_head(backend: RetainedChatBackend) -> str:
             env=dict(SANDBOX_GIT_ENV),
         )
     )
-    return _read_bounded(process, deadline_s=_GIT_TIMEOUT_S, max_bytes=65536).strip()
+    return _read_bounded(
+        process, what="reading the workspace's HEAD", deadline_s=_GIT_TIMEOUT_S, max_bytes=65536
+    ).strip()

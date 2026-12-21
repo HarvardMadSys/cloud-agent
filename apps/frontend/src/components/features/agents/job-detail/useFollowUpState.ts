@@ -9,15 +9,17 @@ import { laterTurn } from '../conversationJob';
 import { useThreadComposerMcp } from '../mcp/useThreadComposerMcp';
 import { useThreadComposerSsh } from '../ssh/useComposerSsh';
 import type { AgentJob } from '../types';
+import type { FollowUpSubmission } from './runRecovery';
 import { inheritedFrom, useJobComposerSettings } from './useJobComposerSettings';
 
 /**
  * What the follow-up composer holds for the next message: the chosen skills,
  * the goal guidance, the box and its file reading, the model settings,
  * attachments, MCP and SSH choices, what is being sent and the guards that
- * keep two sends apart, the turn whose Watch PR was accepted, and the last
- * action's error. The turn the message follows comes with it, since its
- * skills, model and effort are what an unchanged choice inherits.
+ * keep two sends apart, the turn whose action message (Watch PR, Resume or
+ * Retry) was accepted, and the last action's error. The turn the message
+ * follows comes with it, since its skills, model and effort are what an
+ * unchanged choice inherits.
  */
 export function useFollowUpState({
   job,
@@ -54,10 +56,10 @@ export function useFollowUpState({
   const mcp = useThreadComposerMcp(job.threadId);
   const ssh = useThreadComposerSsh(job.threadId);
   const selectedSkills = chosenSkills ?? inheritedSkills;
-  const [submitting, setSubmitting] = useState<'draft' | 'watchPr' | null>(null);
+  const [submitting, setSubmitting] = useState<FollowUpSubmission | null>(null);
   const sendRequestedRef = useRef(false);
-  const watchPrRequestedRef = useRef(false);
-  const [watchPrAcceptedJobId, setWatchPrAcceptedJobId] = useState<string | null>(null);
+  const actionRequestedRef = useRef(false);
+  const [actionAcceptedJobId, setActionAcceptedJobId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   return {
     /** The conversation's later turn the message follows, when the page shows an earlier one. */
@@ -78,9 +80,9 @@ export function useFollowUpState({
     submitting,
     setSubmitting,
     sendRequestedRef,
-    watchPrRequestedRef,
-    watchPrAcceptedJobId,
-    setWatchPrAcceptedJobId,
+    actionRequestedRef,
+    actionAcceptedJobId,
+    setActionAcceptedJobId,
     actionError,
     setActionError,
   };

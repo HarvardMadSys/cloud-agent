@@ -4,7 +4,7 @@
 // one render are looked up together, once per page load, and an id with no
 // account, or a lookup that fails, keeps showing the id.
 import Link from 'next/link';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { lookupAccounts } from '@/lib/api/accountLookup';
@@ -18,7 +18,7 @@ const known = new Map<string, AccountEntry | null>();
 const queued = new Set<string>();
 const listeners = new Set<() => void>();
 let version = 0;
-let flushing: ReturnType<typeof setTimeout> | null = null;
+let flushing = false;
 
 function changed() {
   version += 1;
@@ -31,22 +31,25 @@ export function accountIdOf(value: string): string {
 }
 
 async function flush() {
-  flushing = null;
+  flushing = false;
   const ids = [...queued];
   queued.clear();
+  let learned = false;
   for (let start = 0; start < ids.length; start += BATCH) {
     const chunk = ids.slice(start, start + BATCH);
     try {
       const { accounts } = await lookupAccounts(chunk);
       const found = new Map(accounts.map((account) => [account.id, account]));
       for (const id of chunk) known.set(id, found.get(id) ?? null);
+      learned = true;
     } catch {
       // Names are a convenience: the ids stay on the page as they were, and
       // the next page that shows them asks again, so one failed read during
       // a deploy does not leave them unnamed for the rest of the visit.
     }
   }
-  changed();
+  // A failed read learned nothing, so pages keep what they show and do not redraw.
+  if (learned) changed();
 }
 
 function request(ids: Iterable<string>) {
@@ -56,7 +59,11 @@ function request(ids: Iterable<string>) {
     queued.add(id);
     added = true;
   }
-  if (added && flushing === null) flushing = setTimeout(() => void flush(), 0);
+  // Ids asked for by the components of one render are read together, right after it.
+  if (added && !flushing) {
+    flushing = true;
+    queueMicrotask(() => void flush());
+  }
 }
 
 function subscribe(listener: () => void) {
@@ -68,8 +75,7 @@ function subscribe(listener: () => void) {
 export function resetAccountNames() {
   known.clear();
   queued.clear();
-  if (flushing !== null) clearTimeout(flushing);
-  flushing = null;
+  flushing = false;
   changed();
 }
 
@@ -78,7 +84,8 @@ export function resetAccountNames() {
  * looked up, `null` when there is none.
  */
 export function useAccounts(values: (string | null | undefined)[]) {
-  useSyncExternalStore(
+  // The functions below change only when a name arrives, so a page may memoize on them.
+  const seen = useSyncExternalStore(
     subscribe,
     () => version,
     () => version,
@@ -88,17 +95,25 @@ export function useAccounts(values: (string | null | undefined)[]) {
   useEffect(() => {
     if (key) request(key.split('\n'));
   }, [key]);
-  return (value: string): AccountEntry | null | undefined => known.get(accountIdOf(value));
+  return useCallback(
+    (value: string): AccountEntry | null | undefined => known.get(accountIdOf(value)),
+    // `seen` stands for the names known: a new one changes it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [seen],
+  );
 }
 
 /** How Admin → Users names the account an id or actor names, or `null` without one. */
 export function useAccountNames(values: (string | null | undefined)[]) {
   const t = useT();
   const accountOf = useAccounts(values);
-  return (value: string): string | null => {
-    const account = accountOf(value);
-    return account ? accountLabel(account, t) : null;
-  };
+  return useCallback(
+    (value: string): string | null => {
+      const account = accountOf(value);
+      return account ? accountLabel(account, t) : null;
+    },
+    [accountOf, t],
+  );
 }
 
 /**

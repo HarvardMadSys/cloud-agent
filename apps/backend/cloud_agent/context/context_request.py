@@ -18,6 +18,12 @@ each labelled for what it is:
   attempt sending ahead of the conversation -- the system prompt and each tool
   schema -- as its own agent sent it (``context_profile.main_prefix``), from
   sizes only; the platform stores neither text.
+- **Platform context**: what the platform wrapped the carried turns' prompts
+  in (memories, skills, the attached files' paths, notes), from the sizes
+  recorded when each attempt started; the platform stores no such text. It is
+  counted by the rule the Context view's request vectors use
+  (``context_dashboard.platform_key``), so a request has one size wherever it
+  is shown.
 - **Reconstructed**: the conversation content the platform stored, in the
   order it was stored, selected for this request: the turns up to it, after
   the last compaction the CLI reported before it, from the attempt that
@@ -39,6 +45,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from cloud_agent.context.context_dashboard import platform_key, platform_tokens
 from cloud_agent.context.context_profile import main_prefix
 from cloud_agent.context.context_view import ContextPoint  # noqa: TC001 — Pydantic resolves it.
 from cloud_agent_shared.text_tokens import ESTIMATE_BASIS, estimate_from_counts
@@ -203,6 +210,15 @@ class MeasuredPrefix(BaseModel):
     other_prefixes: int = Field(ge=0)
 
 
+class PlatformContext(BaseModel):
+    """What the platform wrapped the carried turns' prompts in, by category (estimate)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: Literal["inject", "skill"]
+    tokens: int = Field(ge=0)
+
+
 class RequestComposition(BaseModel):
     """Everything known about what one model request carried."""
 
@@ -225,6 +241,9 @@ class RequestComposition(BaseModel):
     #: What the member's request meter measured; None when nothing did (a turn
     #: from before the meter, or a CLI on its vendor's own host).
     prefix: MeasuredPrefix | None = None
+    #: What the platform wrapped the carried turns' prompts in, sizes only;
+    #: empty when it added nothing after the last compaction.
+    platform: list[PlatformContext] = Field(default_factory=list)
     reconstructed: ReconstructedComposition
 
 
@@ -481,6 +500,8 @@ class LocatedRequest:
     #: many others its requests sent.
     prefix: Mapping[str, Any] | None = None
     other_prefixes: int = 0
+    #: What the platform wrapped the carried turns' prompts in, by category.
+    platform: Mapping[str, int] = field(default_factory=dict)
 
 
 def _attempt_ranks(
@@ -522,6 +543,30 @@ def _boundary(
                 ),
             )
     return (best[1], best[0]) if best else (None, None)
+
+
+def platform_context(
+    carried: Mapping[int, tuple[str, int, int]],
+    profiles: Mapping[int, Mapping[str, Any]],
+    boundary_key: tuple[int, int, int] | None,
+) -> dict[str, int]:
+    """What the platform wrapped each carried attempt's prompt in, by category.
+
+    A wrapping is recorded when its attempt starts, so a compaction after it
+    drops it, as it drops the prompt it wrapped.
+    """
+    totals: dict[str, int] = {}
+    for attempt_id, (_, turn_no, rank) in carried.items():
+        for event in (profiles.get(attempt_id) or {}).get("events") or []:
+            key = platform_key(event)
+            if key is None:
+                continue
+            if boundary_key is not None and (turn_no, rank, int(event.get("seq") or 0)) < (
+                boundary_key
+            ):
+                continue
+            totals[key] = totals.get(key, 0) + platform_tokens(event)
+    return totals
 
 
 def locate_request(
@@ -605,6 +650,7 @@ def locate_request(
         retried=retried,
         job_state=job.get("state"),
         prefix=main_prefix(profile),
+        platform=platform_context(carried, profiles, boundary_key),
         other_prefixes=max(
             0, len(profile.get("prefixes") or []) + int(profile.get("prefixes_omitted") or 0) - 1
         ),
@@ -748,6 +794,11 @@ def assemble_request(
         ),
         native_status=native_status,
         prefix=measured_prefix(located, prefix_record),
+        platform=[
+            PlatformContext(key=key, tokens=located.platform[key])
+            for key in ("inject", "skill")
+            if located.platform.get(key)
+        ],
         reconstructed=reconstructed(
             walk,
             boundary=located.boundary,

@@ -6,6 +6,11 @@ import { expect, test } from './network-change';
 // Chromium once painted the window flat but hit-tested it in perspective:
 // a click on Files landed on the conversation, and Files stayed unselected.
 
+// The fixture names the deployment (AGENT_WEB_APP_NAME in e2e/server.mjs), and
+// the demo's accessible name says whose workspace it shows.
+const DEMO =
+  'The Browser Regression Fixture workspace: a task list, the chat with the agent, and the changes it made';
+
 const OPTIONS = {
   signup_enabled: true,
   phone_signup_enabled: false,
@@ -46,7 +51,7 @@ async function openFinishedDemo(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: /Review the result/ }).click();
   await expect(page.locator('[data-demo="pr-row"]')).toHaveAttribute('data-state', 'opened');
-  return page.getByRole('group', { name: /Cloud Agent workspace/ });
+  return page.getByRole('group', { name: DEMO, exact: true });
 }
 
 for (const reducedMotion of ['no-preference', 'reduce'] as const) {

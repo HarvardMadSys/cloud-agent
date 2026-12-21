@@ -22,6 +22,7 @@ import {
   type PendingMessageApi,
   type ThreadQueueApi,
 } from '@/lib/api/pendingMessages';
+import { readAnswered } from '@/lib/api/serverReach';
 import { APIError } from '@/lib/utils/errors';
 
 import {
@@ -87,8 +88,10 @@ function Harness({
   onSent,
   onQueue,
   liveTurn,
+  compact,
 }: {
   onSent?: (jobId: string) => void;
+  compact?: boolean;
   liveTurn?: { model: string; modelConnectionId?: string | null };
   /** Hands the test the live queue, to read the server when it chooses. */
   onQueue?: (queue: ReturnType<typeof usePendingMessages>) => void;
@@ -99,7 +102,7 @@ function Harness({
     onSent: onSent ? (jobId) => onSent(jobId) : undefined,
   });
   onQueue?.(queue);
-  return <PendingMessageQueue queue={queue} liveTurn={liveTurn} />;
+  return <PendingMessageQueue queue={queue} liveTurn={liveTurn} compact={compact} />;
 }
 
 /** An edit the way the server takes it: at the row's revision, or refused. */
@@ -171,6 +174,55 @@ describe('PendingMessageQueue', () => {
     expect(screen.queryAllByRole('listitem')).toHaveLength(0);
     fireEvent.click(toggle);
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('is one line over the Trajectory’s steps until the reader opens it', async () => {
+    const { rerender } = render(<Harness compact />);
+    const toggle = await screen.findByRole('button', { name: '2 pending' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    // Four rows at a time, where Chat's card shows about seven.
+    expect(screen.getByRole('list')).toHaveClass('max-h-32');
+
+    // The reader's choice holds when the card is drawn full width again.
+    rerender(<Harness />);
+    expect(screen.getByRole('list')).toHaveClass('max-h-60');
+    fireEvent.click(toggle);
+    rerender(<Harness compact />);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('says on its folded line that a message was not sent', async () => {
+    queueWith([
+      message(),
+      message({
+        id: 'apmsg_c',
+        position: 2,
+        prompt: 'refused',
+        state: 'held',
+        last_error: "Model 'gone' is not available to agent jobs on this deployment.",
+      }),
+    ]);
+    render(<Harness compact />);
+    const region = await screen.findByRole('region', { name: 'Queued messages' });
+    const toggle = within(region).getByRole('button', { name: '2 pending' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(region).getByText('Not sent')).toBeVisible();
+
+    // Opened, the message says it with its reason, and the header no longer does.
+    fireEvent.click(toggle);
+    expect(within(region).queryByText('Not sent')).toBeNull();
+    expect(within(region).getByText(/^Not sent · Model 'gone' is not available/)).toBeVisible();
+  });
+
+  it('adds nothing to its folded line while every message waits', async () => {
+    render(<Harness compact />);
+    const region = await screen.findByRole('region', { name: 'Queued messages' });
+    await within(region).findByRole('button', { name: '2 pending' });
+    expect(within(region).queryByText(/Not sent/)).toBeNull();
   });
 
   it('holds a message while it is edited and saves it back into line', async () => {
@@ -521,6 +573,60 @@ describe('usePendingMessages', () => {
     expect(
       screen.queryByText('Refresh failed — showing the last successful read.'),
     ).not.toBeInTheDocument();
+  });
+
+  it('keeps waiting messages without a notice while the server does not answer, and reads once it does', async () => {
+    let queue!: ReturnType<typeof usePendingMessages>;
+    render(
+      <Harness
+        onQueue={(value) => {
+          queue = value;
+        }}
+      />,
+    );
+    await screen.findByText('A: add a regression test');
+    vi.mocked(getThreadQueue).mockRejectedValueOnce(new APIError('NETWORK_ERROR', 'Failed'));
+    await act(async () => queue.refresh());
+    expect(screen.getByText('A: add a regression test')).toBeInTheDocument();
+    expect(queue.refreshError).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+
+    const reads = vi.mocked(getThreadQueue).mock.calls.length;
+    act(() => readAnswered());
+    await waitFor(() => expect(getThreadQueue).toHaveBeenCalledTimes(reads + 1));
+  });
+
+  it('lets an older read that went unanswered after a newer one was answered ask for nothing', async () => {
+    let queue!: ReturnType<typeof usePendingMessages>;
+    render(
+      <Harness
+        onQueue={(value) => {
+          queue = value;
+        }}
+      />,
+    );
+    await screen.findByText('A: add a regression test');
+    let fail!: (cause: unknown) => void;
+    vi.mocked(getThreadQueue).mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+    );
+    const older = queue.refresh();
+    await act(async () => queue.refresh());
+    await act(async () => {
+      fail(new APIError('NETWORK_ERROR', 'Failed'));
+      await older;
+    });
+
+    // The newer read was answered: the queue on screen is current, and the
+    // end of the outage the older read began reads nothing again.
+    const reads = vi.mocked(getThreadQueue).mock.calls.length;
+    act(() => readAnswered());
+    await act(async () => {});
+    expect(getThreadQueue).toHaveBeenCalledTimes(reads);
+    expect(queue.refreshError).toBeNull();
   });
 
   it('does not poll a hidden tab and reads immediately when visible again', async () => {

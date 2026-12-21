@@ -9,6 +9,7 @@ import { useLocale } from '@/components/providers';
 import type { ThreadCommandsApi } from '@/lib/api/agents';
 import { formatShare } from '@/components/features/settings/usagePresent';
 import { clip, durationLabel } from './commandsPresent';
+import { ForkParentLink } from '../../fork/ForkParent';
 
 /** The rail is collapsible on a narrow card and always shown on a wide one. */
 export function railClass(open: boolean): string {
@@ -286,7 +287,8 @@ export function Coverage({ page, shown }: { page: ThreadCommandsApi; shown: numb
         <p>
           {t('executions.coverageCopied', {
             count: coverage.copied_jobs_excluded.toLocaleString(locale),
-          })}
+          })}{' '}
+          <ForkParentLink />
         </p>
       ) : null}
       {coverage.results_partial ? <p>{t('executions.coveragePartial')}</p> : null}

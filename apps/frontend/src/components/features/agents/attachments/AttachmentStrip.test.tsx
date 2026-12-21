@@ -44,6 +44,14 @@ describe('groupAttachments', () => {
 });
 
 describe('AttachmentStrip', () => {
+  it('counts a folder of one file as one file', () => {
+    render(
+      <AttachmentStrip entries={[entry({ key: '1', path: 'specs/api.md' })]} onRemove={vi.fn()} />,
+    );
+    expect(screen.getByText('specs/')).toBeInTheDocument();
+    expect(screen.getByText('1 file')).toBeInTheDocument();
+  });
+
   it('renders nothing when nothing is attached', () => {
     const { container } = render(<AttachmentStrip entries={[]} onRemove={vi.fn()} />);
     expect(container).toBeEmptyDOMElement();
