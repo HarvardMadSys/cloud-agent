@@ -43,6 +43,9 @@ the checks one save runs side by side do not all ask again at once. A provider
 that asks for longer than ``_MAX_RATE_LIMIT_WAIT_S`` is not asked again, and
 one check waits ``_RATE_LIMIT_WAIT_BUDGET_S`` in all at most, so a save's
 deadline is not spent waiting; the check then ends ``rate_limited`` as before.
+A failure that may pass (``PASSING_FAILURES``) is still no verdict on the API:
+the owner's per-model re-check asks again, and keeps what an earlier check
+found for any API it cannot finish either.
 """
 
 from __future__ import annotations
@@ -179,6 +182,11 @@ _FAILED = frozenset(
         "incomplete_stream",
     }
 )
+#: Failures that say only that a check could not finish this time: the
+#: provider rate limited it, did not answer in time, or failed (5xx). Such a
+#: result says nothing about the API, so a re-check keeps the outcome it had
+#: before (``model_connection_save.rechecked_entry``).
+PASSING_FAILURES = frozenset({"rate_limited", "unreachable", "upstream_error"})
 
 
 @dataclass
@@ -997,6 +1005,7 @@ def _listed_entries(body: bytes) -> list[ListedModel]:
 __all__ = [
     "CHECKS_PER_HOUR",
     "CHECK_MESSAGES",
+    "PASSING_FAILURES",
     "CheckResult",
     "CheckStop",
     "ListedModel",

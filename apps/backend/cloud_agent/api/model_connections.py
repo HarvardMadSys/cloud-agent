@@ -28,6 +28,12 @@ save, and on the owner's ``refresh-efforts`` for a saved connection, which
 spends one hourly check, makes at most two listing requests and no inference,
 changes nothing else and closes no process.
 
+A model whose check could not finish -- the provider rate limited it, did not
+answer in time or failed -- is not left that way for good: the owner's
+``recheck`` verifies that one saved model again with the saved key, for one
+hourly check, and an API it still cannot finish keeps what it had
+(``model_connection_save.recheck_model``). It closes no process.
+
 Listing a provider's model ids (``discover-models``) is a convenience for
 filling in the form, before or after a connection exists. It writes nothing,
 spends one hourly check, and says nothing about whether a listed model works:
@@ -71,6 +77,7 @@ from cloud_agent.application.model_connection_save import (
     VerificationTimedOut,
     kept_checks,
     plan_edit,
+    recheck_model,
     verify_for_save,
 )
 from cloud_agent.application.model_connection_status import connection_statuses
@@ -384,6 +391,10 @@ class AddModelRequest(BaseModel):
     @classmethod
     def _model(cls, value: str) -> str:
         return str(_clean(clean_models, [value])[0])
+
+
+class RecheckModelRequest(AddModelRequest):
+    """One listed model id to verify again."""
 
 
 class DiscoverModelsRequest(_Fields):
@@ -1021,3 +1032,82 @@ async def refresh_efforts(
     return RefreshedConnectionView(
         **_view(updated).model_dump(), kept_previous_efforts=refreshed.kept_previous
     )
+
+
+@router.post(
+    "/{connection_id}/recheck",
+    response_model=ModelConnectionView,
+    responses={
+        404: {"description": "No such connection of the owner's, or the model is not on it."},
+        409: {"description": "The connection changed meanwhile; nothing was written."},
+        **_VERIFY_RESPONSES,
+    },
+)
+async def recheck(
+    connection_id: str,
+    body: RecheckModelRequest,
+    user: dict[str, Any] = Depends(require_agent_owner),
+    store: _Storage | None = Depends(get_storage),
+) -> ModelConnectionView:
+    """Verify one saved model again, with the saved key at the saved Base URL.
+
+    For a model whose check could not finish when it was saved: the provider
+    rate limited it, did not answer in time or failed (5xx), which says
+    nothing about the API and keeps it from the agents that need it. It
+    spends one of the owner's hourly checks (429 past them) and runs the
+    model's three native checks and the two listings, as a save does for one
+    model, within a save's deadline (504). An API whose check still cannot
+    finish keeps the outcome it had; any other result replaces it, so a
+    re-check can also find that an API stopped working. The model's facts are
+    written only while the connection is still as it was read (404 once
+    deleted, 409 once changed) and only when an agent can still use the model
+    (422 ``model_connection_verification_failed`` with its status otherwise,
+    and nothing written). No other model's facts change, nothing else is
+    written and no process is closed: a later turn is planned on the new facts.
+    """
+    _require_enabled()
+    store = require_store(store)
+    user_id = user["user_id"]
+    row = await _live(store, user_id, connection_id)
+    if body.model not in row["models"]:
+        raise typed_error(
+            404, "model_connection_model_not_listed", "That model is not on this connection."
+        )
+    try:
+        checks = await recheck_model(
+            store.model_connections, user_id=user_id, row=row, api_key=_key(row), model=body.model
+        )
+    except CheckLimitReached:
+        raise typed_error(
+            429,
+            "model_connection_check_limit",
+            "Too many checks in the last hour. Nothing was changed; try again later.",
+        ) from None
+    except VerificationTimedOut:
+        raise typed_error(
+            504,
+            "model_connection_verification_timeout",
+            "Verification took too long. Nothing was changed; try again later.",
+        ) from None
+    except VerificationRefused as refused:
+        await _require_unchanged(store, user_id, row)
+        raise HTTPException(
+            422,
+            {
+                "error": {
+                    "type": "model_connection_verification_failed",
+                    "message": "The model could not be verified for any agent. "
+                    "Nothing was changed.",
+                    "models": [
+                        ModelStatusView(**status).model_dump() for status in refused.statuses
+                    ],
+                }
+            },
+        ) from None
+    updated = await store.model_connections.commit_verified_update(
+        user_id=user_id, connection_id=row["id"], expected=row, changes={}, model_checks=checks
+    )
+    if updated is None:
+        await _live(store, user_id, row["id"])
+        raise _changed()
+    return _view(updated)

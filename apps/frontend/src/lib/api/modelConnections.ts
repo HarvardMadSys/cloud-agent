@@ -314,6 +314,19 @@ export async function addConnectionModel(id: string, model: string): Promise<Mod
   );
 }
 
+/**
+ * Verify one saved model again with the connection's saved key (one hourly
+ * check), for a model whose checks could not finish: the provider rate limited
+ * them, did not answer in time or failed. An API whose check still cannot
+ * finish keeps what it had. A model no agent could use then is refused and
+ * changes nothing (`refusedModels`, `CHECK_LIMIT`, `VERIFICATION_TIMEOUT`).
+ */
+export async function recheckConnectionModel(id: string, model: string): Promise<ModelConnection> {
+  return connectionJson(
+    await fetchWithAuth(config.apiBase, path(id, '/recheck'), jsonRequest('POST', { model })),
+  );
+}
+
 export async function deleteModelConnection(id: string): Promise<void> {
   const response = await fetchWithAuth(config.apiBase, path(id), { method: 'DELETE' });
   await expectOk(response);

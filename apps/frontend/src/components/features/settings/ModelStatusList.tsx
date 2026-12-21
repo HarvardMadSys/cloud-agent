@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { effortList } from '@/components/features/agents/composer/effort';
 import { useT } from '@/components/providers';
 import type { ModelEffortOfferApi } from '@/lib/api/agents/config';
@@ -76,13 +77,15 @@ function effortLines(status: ModelStatus, t: Translator): string[] {
  * it is the platform's concern and is not shown here, but an agent left out
  * names the API checks it needed that did not pass (#1684). Without `efforts`
  * the levels are left out, for a page that shows them on request
- * (`ModelEffortList`).
+ * (`ModelEffortList`). `action` adds a control under a model's lines, such as
+ * its Re-check.
  */
 export function ModelStatusList({
   statuses,
   detail,
   notUsable,
   efforts = true,
+  action,
 }: {
   statuses: ModelStatus[];
   /** One more line under a model, such as its listed prices; `null` adds none. */
@@ -90,6 +93,8 @@ export function ModelStatusList({
   /** What a model no agent can use says, in place of the owner's own advice. */
   notUsable?: string;
   efforts?: boolean;
+  /** A control for one model's row; `null` adds none. */
+  action?: (status: ModelStatus) => ReactNode;
 }) {
   const t = useT();
   return (
@@ -111,6 +116,7 @@ export function ModelStatusList({
           {detail?.(status.model) ? (
             <p className="text-xs text-muted">{detail(status.model)}</p>
           ) : null}
+          {action?.(status)}
         </li>
       ))}
     </ul>

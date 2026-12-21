@@ -8,6 +8,7 @@ import {
   KEY_REFUSED,
   LISTING_UNAVAILABLE,
   LISTING_UNUSABLE,
+  recheckConnectionModel,
   refreshModelConnectionEfforts,
   updateModelConnection,
   type KeptModelOffer,
@@ -17,6 +18,7 @@ import {
 import { APIError } from '@/lib/utils/errors';
 
 import { ConnectionMoreMenu } from './ConnectionMoreMenu';
+import { canRecheck, RecheckButton, recheckFailure, type RecheckError } from './ModelRecheck';
 import { ModelEffortList, ModelStatusList } from './ModelStatusList';
 import { nearby, OfferedModels } from './OfferedModels';
 import type { Operate } from './connectionOps';
@@ -43,6 +45,8 @@ const ACTIONS = ['edit', 'toggle', 'more'];
 const focusName = (id: string, control: string) => `${id}:${control}`;
 /** An offered model's Add, as a control of the card. */
 const addControl = (model: string) => `add:${model}`;
+/** A model's Re-check, as a control of the card. */
+const recheckControl = (model: string) => `recheck:${model}`;
 
 /**
  * Where focus goes on the card of `id` once it is drawn: to the first of
@@ -65,7 +69,8 @@ type CardError =
   | 'connections.refreshEffortsFailed'
   | 'connections.refreshEffortsUnreadable'
   | 'connections.refreshEffortsUnusable'
-  | 'connections.refreshEffortsKeyRefused';
+  | 'connections.refreshEffortsKeyRefused'
+  | RecheckError;
 
 /**
  * What a failed refresh says. When the provider's model list could not be
@@ -89,7 +94,8 @@ export interface Refreshed {
     | 'connections.refreshEffortsChanged'
     | 'connections.refreshEffortsSame'
     | 'connections.refreshEffortsKept'
-    | 'connections.refreshEffortsChangedKept';
+    | 'connections.refreshEffortsChangedKept'
+    | 'connections.recheckDone';
 }
 
 /**
@@ -231,6 +237,7 @@ export function ModelConnectionCard({
   // a new version of the connection, so its line outlives this card; it
   // describes that version only, and goes once the connection changes again.
   const [refreshing, setRefreshing] = useState(false);
+  const [rechecking, setRechecking] = useState<string | null>(null);
   const said = refreshed?.version === connection.updated_at ? refreshed.message : null;
 
   async function run(
@@ -264,6 +271,37 @@ export function ModelConnectionCard({
     } finally {
       setRefreshing(false);
     }
+  }
+
+  /** Run one model's checks again with the saved key; the card is drawn anew for the answer. */
+  async function recheck(model: string) {
+    setRechecking(model);
+    try {
+      const answer = await operate(connection.id, () =>
+        recheckConnectionModel(connection.id, model),
+      );
+      if (!answer) return;
+      onChange(answer);
+      // Said even when nothing visible changed: a check may still not finish.
+      onRefreshed({ version: answer.updated_at, message: 'connections.recheckDone' });
+      onRefocus(recheckControl(model));
+    } finally {
+      setRechecking(null);
+    }
+  }
+
+  /** A model's Re-check, on a row some agent cannot use, while the card can be edited. */
+  function recheckAction(status: ModelConnection['model_status'][number]) {
+    if (!canRecheck(status)) return null;
+    return (
+      <RecheckButton
+        model={status.model}
+        rechecking={rechecking === status.model}
+        busy={busy}
+        focus={focusName(connection.id, recheckControl(status.model))}
+        onRecheck={() => void run(() => recheck(status.model), recheckFailure)}
+      />
+    );
   }
 
   /** A change whose answer applies only if nothing else touched the connection meanwhile. */
@@ -366,7 +404,11 @@ export function ModelConnectionCard({
           />
         </div>
       </div>
-      <ModelStatusList statuses={connection.model_status} efforts={false} />
+      <ModelStatusList
+        statuses={connection.model_status}
+        efforts={false}
+        action={available && connection.enabled ? recheckAction : undefined}
+      />
       <CardOffer
         offer={offer}
         shown={available && connection.enabled}
