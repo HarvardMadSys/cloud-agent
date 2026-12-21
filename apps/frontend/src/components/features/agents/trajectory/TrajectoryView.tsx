@@ -20,7 +20,6 @@ import { rowResultText, rowShowsResult, stepReading } from './toolStepReading';
 import { ToolCallRowText } from '../conversation/ToolCallReadingView';
 import { toSessionLog } from './trajectory';
 import { formatDuration } from '@/lib/metricFormat';
-import { ExecutionOverview } from './ExecutionOverview';
 import { copyText } from './StepDetailParts';
 import { StepFilterChips } from './TrajectoryFilters';
 import { TrajectoryKeysDialog } from './TrajectoryKeysDialog';
@@ -34,7 +33,7 @@ import {
 import { useStickyHeight } from './useStickyHeight';
 import { useTrajectoryKeys } from './useTrajectoryKeys';
 import { SteerBadge } from './SteerBadge';
-import { TrajectoryTimeBreakdown } from './TrajectoryTimeBreakdown';
+import { TrajectoryOverviewCard } from './TrajectoryOverviewCard';
 import {
   deriveTimeline,
   focusKeys,
@@ -143,6 +142,7 @@ export function TrajectoryView({
 }) {
   const t = useT();
   const [mode, setMode] = useState<TimelineMode>('steps');
+  const [compressed, setCompressed] = useState(false);
   const [range, setRange] = useState<DomainRange | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
   const [toolbarRef, toolbarHeight] = useStickyHeight();
@@ -152,7 +152,7 @@ export function TrajectoryView({
     [steps, query, t, filter],
   );
   const counts = useMemo(() => filterCounts(steps), [steps]);
-  const model = useMemo(() => deriveTimeline(steps, mode), [steps, mode]);
+  const model = useMemo(() => deriveTimeline(steps, mode, compressed), [steps, mode, compressed]);
   const timed = useMemo(() => hasRecordedTiming(steps), [steps]);
   const searchMatchKeys = useMemo(
     () =>
@@ -243,52 +243,37 @@ export function TrajectoryView({
         className="sticky top-0 z-10 space-y-2 bg-white pb-2 dark:bg-gray-900"
         data-testid="trajectory-overview-toolbar"
       >
-        <div className="rounded-xl border border-gray-200 bg-white shadow-[0_1px_2px_rgba(17,24,39,0.025)] dark:border-white/10 dark:bg-gray-900">
-          <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 dark:border-white/5">
-            <h2 className="flex items-center gap-2 text-[12px] font-medium text-gray-700 dark:text-gray-200">
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.25"
-                strokeLinecap="round"
-                className="h-3.5 w-3.5 text-muted"
-              >
-                <path d="M2.5 2.5v11h11M5.5 5h3M9.5 8h3M5.5 11h2" />
-              </svg>
-              {t('trajectory.overview')}
-            </h2>
-            <span className="rounded-md bg-gray-50 px-2 py-0.5 text-[12px] tabular-nums text-gray-500 dark:bg-white/5 dark:text-gray-400">
-              {t(steps.length === 1 ? 'trajectory.steps.one' : 'trajectory.steps.other', {
-                count: steps.length,
-              })}
-            </span>
-          </div>
-          <div className="px-4 pb-3 pt-3.5">
-            <ExecutionOverview
-              model={model}
-              mode={mode}
-              onModeChange={(next) => {
-                if (next === mode) return;
-                setMode(next);
-                // The two projections count different things — operations and
-                // milliseconds — so an interval chosen in one means nothing in
-                // the other and must not survive the switch.
-                setRange(null);
-              }}
-              timed={timed}
-              range={range}
-              onRangeChange={setRange}
-              selectedKey={selectedKey}
-              searchMatchKeys={searchMatchKeys}
-              onSelect={onSelectStep}
-              laneFilter={filter}
-              onLaneFilter={onFilterChange}
-            />
-          </div>
-          <TrajectoryTimeBreakdown jobs={jobs} />
-        </div>
+        <TrajectoryOverviewCard
+          jobs={jobs}
+          stepCount={steps.length}
+          overview={{
+            model,
+            mode,
+            onModeChange: (next) => {
+              if (next === mode) return;
+              setMode(next);
+              // The two projections count different things — operations and
+              // milliseconds — so an interval chosen in one means nothing in
+              // the other and must not survive the switch.
+              setRange(null);
+            },
+            compressed,
+            onCompressedChange: (next) => {
+              setCompressed(next);
+              // Compressing moves every span after a gap, so an interval
+              // chosen before it no longer covers the same steps.
+              setRange(null);
+            },
+            timed,
+            range,
+            onRangeChange: setRange,
+            selectedKey,
+            searchMatchKeys,
+            onSelect: onSelectStep,
+            laneFilter: filter,
+            onLaneFilter: onFilterChange,
+          }}
+        />
 
         <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
           <input

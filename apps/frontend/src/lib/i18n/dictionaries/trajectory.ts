@@ -10,6 +10,8 @@ export const trajectoryEn = {
   'trajectory.noEvents':
     'This task stored no events. A task that ran before event capture, or one whose first run never started, has nothing to show here.',
   'trajectory.overview': 'Execution overview',
+  'trajectory.overviewOpen': 'Show the whole overview',
+  'trajectory.overviewFold': 'Fold the overview to one line',
   'trajectory.steps.one': '{count} step',
   'trajectory.steps.other': '{count} steps',
   'trajectory.mode': 'Overview projection',
@@ -18,6 +20,10 @@ export const trajectoryEn = {
   'trajectory.byTime': 'Time',
   'trajectory.byTimeTitle': 'Project the steps by the time the platform recorded',
   'trajectory.noTiming': 'This run recorded no timing to project',
+  'trajectory.compressGaps': 'Compress gaps',
+  'trajectory.compressGapsTitle':
+    'Leave out idle time longer than a second. A break marks each place time was left out.',
+  'trajectory.gapRemoved': '{duration} of idle time left out here',
   'trajectory.track': 'Execution overview; scroll to zoom, drag to select',
   'trajectory.span': '{label} ({kind}, step {step})',
   'trajectory.spanTitle': '{label} ({kind})',
@@ -60,6 +66,8 @@ export const trajectoryEn = {
   'trajectory.lane.tools': 'Tools',
   'trajectory.lane.other': 'Other',
   'trajectory.laneSteps': 'Steps on this lane: {count}',
+  'trajectory.modelLaneTime':
+    'Each bar runs from the record the model answered to its last output, as the platform received them (≈)',
   'trajectory.search': 'Search steps',
   'trajectory.source': 'Show steps from',
   'trajectory.allAgents': 'All agents',
@@ -128,6 +136,7 @@ export const trajectoryEn = {
     'Tool time counts overlapping calls once. Other work includes model work and overhead.',
   'trajectory.time.approximate': '≈ uses message timing, including event-processing delay.',
   'trajectory.time.partial': '≥ marks a partial total; — means unavailable.',
+  'trajectory.time.live': 'Recorded execution counts up while a run is going.',
   'trajectory.time.byAttempt': 'By run and attempt ({count})',
   'trajectory.time.turnAttempt': 'Run / attempt',
   'trajectory.time.executionColumn': 'Execution',

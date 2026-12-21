@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentThreadEventApi } from '@/lib/api/agents';
+import { OVERVIEW_EXPANDED_STORAGE_KEY } from './overviewPreference';
 import { TrajectoryView } from './TrajectoryView';
 import type { StepFilter } from './trajectoryNavigation';
 import { buildTrajectorySteps, type StoredEvent, type TurnContext } from './trajectorySteps';
@@ -16,6 +17,7 @@ vi.mock('react-hot-toast', () => ({ default: toast }));
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  localStorage.clear();
 });
 
 function stored(
@@ -159,6 +161,8 @@ describe('the step list’s filters', () => {
   });
 
   it('are applied by the overview’s Tools and Model lane names, which show the chip is on', () => {
+    // The lane names are in the open overview; it starts folded to a strip.
+    localStorage.setItem(OVERVIEW_EXPANDED_STORAGE_KEY, '1');
     render(<Harness />);
     const lane = laneButton('Tools 3');
     expect(lane).toHaveAttribute('aria-pressed', 'false');
