@@ -401,9 +401,53 @@ export const HOSTED_CATEGORIES: ReadonlyMap<string, { tab: string; section: stri
   ['Bring your own subscription', { tab: 'models', section: 'Models' }],
 ]);
 
+/**
+ * The keys of the tabs the page adds itself, each of which hosts categories,
+ * and of the tab that stands in for the categories while they load.
+ */
+const PAGE_TABS = new Set([
+  'application',
+  ...[...HOSTED_CATEGORIES.values()].map(({ tab }) => tab),
+]);
+
+/**
+ * The key in the address bar (`?tab=accounts`) of a category shown on a tab of
+ * its own: its name in lower case, words joined by hyphens, like the keys of
+ * the page's own tabs (`models`, `compute`, `sandbox`, `versions`). A category
+ * named like one of those gets a key of its own.
+ */
+export function categoryTabKey(category: string): string {
+  const key =
+    category
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]+/gu)
+      ?.join('-') ?? '';
+  return !key || PAGE_TABS.has(key) ? `${key || 'other'}-category` : key;
+}
+
 /** The settings tab that shows an application settings category. */
 export function applicationCategoryTab(category: string): string {
-  return HOSTED_CATEGORIES.get(category)?.tab ?? `application-${encodeURIComponent(category)}`;
+  return HOSTED_CATEGORIES.get(category)?.tab ?? categoryTabKey(category);
+}
+
+/** How a category's key began in links made before keys were lower case. */
+const EARLIER_CATEGORY_KEY = 'application-';
+
+/**
+ * The tab a link's `?tab=` names, by its key now. Earlier links named a
+ * category's tab `application-` and the category's name, percent-encoded
+ * (`application-Accounts`); they open the tab that shows that category.
+ */
+export function requestedSettingsTab(key: string | null): string | null {
+  if (!key?.startsWith(EARLIER_CATEGORY_KEY)) return key;
+  let category = key.slice(EARLIER_CATEGORY_KEY.length);
+  try {
+    // A link's query may come back decoded, or encoded once more.
+    category = decodeURIComponent(category);
+  } catch {
+    // A malformed name stays as it is and names no tab, so the first opens.
+  }
+  return applicationCategoryTab(applicationCategoryName(category));
 }
 
 export function applicationCategoryName(category: string): string {

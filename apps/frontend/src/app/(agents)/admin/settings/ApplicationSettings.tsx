@@ -14,7 +14,12 @@ import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { AdvancedSettings, usePendingEditors } from '../SettingsSection';
 import { accessDenied } from '../shared';
 import { ApplicationSettingGroup, SettingsIcon } from './ApplicationSettingGroup';
-import { applicationCategory, compareCategories, organizeCategory } from './settingsOrganization';
+import {
+  applicationCategory,
+  categoryTabKey,
+  compareCategories,
+  organizeCategory,
+} from './settingsOrganization';
 import { GOVERNING_SETTINGS, inactiveSettingGovernor, settingReader } from './settingsVisibility';
 
 const BUTTON_CLASS = 'ui-button ui-button-secondary min-h-11';
@@ -300,8 +305,9 @@ function withoutKeys(values: Record<string, string>, keys: string[]): Record<str
 
 export type ApplicationSettingsState = ReturnType<typeof useApplicationSettings>;
 
+/** The key of a category's own tab, in the address bar and the tab's element ids. */
 export function categoryTabId(category: string): string {
-  return `application-${encodeURIComponent(category)}`;
+  return categoryTabKey(category);
 }
 
 /** Reads the application settings again, as they are saved now. */

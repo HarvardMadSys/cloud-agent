@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { categoryTabKey } from './settingsOrganization';
 import { orderSettingsTabs, type SettingsTab } from './settingsSections';
 
-const tab = (label: string, id = `application-${encodeURIComponent(label)}`): SettingsTab => ({
+const tab = (label: string, id = categoryTabKey(label)): SettingsTab => ({
   id,
   label,
 });

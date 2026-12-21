@@ -5,10 +5,13 @@ import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
 import {
   applicationCategory,
   applicationCategoryName,
+  applicationCategoryTab,
   applicationSettingGroup,
+  categoryTabKey,
   compareCategories,
   isAdvancedSetting,
   organizeCategory,
+  requestedSettingsTab,
 } from './settingsOrganization';
 
 function definition(key: string, category: string): AdminSettingDefinition {
@@ -194,5 +197,45 @@ describe('important settings and tuning', () => {
       ['Goals', ['goals.future_wait_s', 'goals.future_limit']],
     ]);
     expect(titled(advanced)).toEqual([['Goal scheduling', ['goals.arm_after_seconds']]]);
+  });
+});
+
+describe('settings tab keys', () => {
+  it('keys a category tab by its name in lower case, and a hosted one by its tab', () => {
+    expect(
+      ['General', 'Accounts', 'Content', 'Integrations', 'Operations'].map(categoryTabKey),
+    ).toEqual(['general', 'accounts', 'content', 'integrations', 'operations']);
+    expect(categoryTabKey('Future / category ✓')).toBe('future-category');
+    expect(categoryTabKey('Données 2')).toBe('données-2');
+    expect(applicationCategoryTab('Sandbox')).toBe('sandbox');
+    expect(applicationCategoryTab('Model sign-in')).toBe('models');
+  });
+
+  it("never gives a category a key of the page's own tabs", () => {
+    expect(
+      ['sandbox', 'Models', 'compute', 'Versions', 'Application', '✓'].map(categoryTabKey),
+    ).toEqual([
+      'sandbox-category',
+      'models-category',
+      'compute-category',
+      'versions-category',
+      'application-category',
+      'other-category',
+    ]);
+  });
+
+  it('reads an earlier link’s key as the tab’s key now, and leaves others as they are', () => {
+    expect(requestedSettingsTab('application-Accounts')).toBe('accounts');
+    expect(requestedSettingsTab('application-Operations')).toBe('operations');
+    expect(requestedSettingsTab('application-Future%20%2F%20category%20%E2%9C%93')).toBe(
+      'future-category',
+    );
+    // A registry category's own name opens the tab that shows it.
+    expect(requestedSettingsTab('application-Security')).toBe('operations');
+    // A malformed name is read as it is, and names no tab.
+    expect(requestedSettingsTab('application-%E0%A4%A')).toBe('e0-a4-a');
+    expect(requestedSettingsTab('accounts')).toBe('accounts');
+    expect(requestedSettingsTab('sandbox')).toBe('sandbox');
+    expect(requestedSettingsTab(null)).toBeNull();
   });
 });
