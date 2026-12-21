@@ -1370,3 +1370,34 @@ async def test_nullable_resource_measurements_remain_unknown_in_admin_inventory(
     assert row.resource_usage.cpu_cores is None
     assert row.resource_usage.memory_limit_bytes is None
     assert row.resource_usage.net_rx_bytes_per_second is None
+
+
+async def test_every_projection_names_the_host_as_the_servers_page_does(ledger_db, ledger_store):
+    named = await seed(ledger_db, ledger_store, "asbx_named", host="gpu-box-kata")
+    await seed(ledger_db, ledger_store, "asbx_unlabelled", host="bare-runner")
+    await seed(ledger_db, ledger_store, "asbx_unregistered", host="forgotten-host")
+    await member(ledger_db, "asbx_named", named, 0)
+    async with ledger_db.acquire() as conn:
+        await conn.execute(
+            """INSERT INTO agent_runner_hosts (host, labels, first_seen_at, last_seen_at)
+               VALUES ('gpu-box-kata', '{"physical_host": "  gpu-box  "}'::jsonb, NOW(), NOW()),
+                      ('bare-runner', '{}'::jsonb, NOW(), NOW())"""
+        )
+    queries = ledger_store.admin_sandboxes
+    expected = {
+        "asbx_named": ("gpu-box-kata", "gpu-box"),
+        "asbx_unlabelled": ("bare-runner", "bare-runner"),
+        "asbx_unregistered": ("forgotten-host", "forgotten-host"),
+    }
+    running = await queries.list_running(cursor=None, limit=100)
+    every = await queries.list_sandboxes(cursor=None, limit=100, state="all")
+    inventory = await queries.inventory.read(
+        cursor=None, state="running", include_archived=False, limit=100
+    )
+    for page in (running.sandboxes, every.sandboxes, inventory.sandboxes):
+        assert {row.id: (row.host, row.physical_host) for row in page} == expected
+    detail = await queries.detail("asbx_named")
+    trajectory = await queries.trajectory("asbx_named", cursor=None, limit=10)
+    assert detail is not None and trajectory is not None
+    for sandbox in (detail.sandbox, trajectory.sandbox):
+        assert (sandbox.host, sandbox.physical_host) == expected["asbx_named"]

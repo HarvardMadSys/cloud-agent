@@ -148,6 +148,9 @@ class AdminSandbox(BaseModel):
     #: name is registered. A ``cold`` sandbox can be deleted without its host
     #: once that host is ``disabled``, unregistered or silent for 30 minutes.
     host_status: str | None = None
+    #: The host's physical server name as the Servers page shows it, else its
+    #: host ID. ``None`` only in an inventory snapshot taken before it was sent.
+    physical_host: str | None = Field(None, max_length=256)
     #: The kind of this sandbox's newest incident within 24 hours, listed only.
     last_incident: str | None = Field(None, max_length=64)
     last_incident_at: datetime | None = None

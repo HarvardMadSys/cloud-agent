@@ -804,6 +804,18 @@
             ],
             "title": "Host"
           },
+          "physical_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The host's physical server name as the Servers page shows it, falling back to its host ID; null when no host claimed the attempt.",
+            "title": "Physical Host"
+          },
           "started_at": {
             "format": "date-time",
             "title": "Started At",
@@ -1735,7 +1747,7 @@
         "type": "object"
       },
       "AdminRunDetail": {
-        "description": "Stored activities and usage, with no inferred failure or queue analytics.",
+        "description": "Stored activities and usage, with no queue analytics.",
         "properties": {
           "attempts": {
             "items": {
@@ -1744,8 +1756,31 @@
             "title": "Attempts",
             "type": "array"
           },
+          "failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminRunFailure"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the turn failed; null unless it failed."
+          },
           "run": {
             "$ref": "#/components/schemas/AdminRun"
+          },
+          "sandbox_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sandbox the turn's session is a member of now, if any.",
+            "title": "Sandbox Id"
           },
           "session_statistics": {
             "anyOf": [
@@ -1767,6 +1802,50 @@
           "usage"
         ],
         "title": "AdminRunDetail",
+        "type": "object"
+      },
+      "AdminRunFailure": {
+        "description": "Why a failed turn ended, as a fixed reason.\n\nNever the stored message, which can quote the owner's prompt, code or the\nagent's output: only the name of the pattern it matches leaves the database.",
+        "properties": {
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The exit code the message names, for an agent or setup exit.",
+            "title": "Exit Code"
+          },
+          "reason": {
+            "enum": [
+              "agent_error",
+              "agent_exited",
+              "setup_failed",
+              "timed_out",
+              "repository_too_large",
+              "site_misconfigured",
+              "sign_in_required",
+              "sandbox_failed",
+              "agent_missing",
+              "dispatch_failed",
+              "host_error",
+              "sandbox_not_restored",
+              "finalization_expired",
+              "server_lost",
+              "unrecognized",
+              "not_recorded"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "AdminRunFailure",
         "type": "object"
       },
       "AdminRunList": {
@@ -2080,6 +2159,18 @@
           "origin_thread_id": {
             "title": "Origin Thread Id",
             "type": "string"
+          },
+          "physical_host": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Physical Host"
           },
           "repo": {
             "anyOf": [
@@ -35376,7 +35467,7 @@
     },
     "/admin/agent/runs/{job_id}": {
       "get": {
-        "description": "Read a turn's metadata and its agent's usage report without owner impersonation.",
+        "description": "Read a turn's metadata and its agent's usage report without owner impersonation.\n\nA failed turn says why as a fixed reason, never its stored message.",
         "operationId": "get_admin_run_admin_agent_runs__job_id__get",
         "parameters": [
           {

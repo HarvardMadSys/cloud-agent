@@ -21,6 +21,7 @@ from cloud_agent.schemas.admin_observability import (
     AdminAttempt,
     AdminRun,
     AdminRunDetail,
+    AdminRunFailure,
     AdminRunList,
     RunCursor,
     RunFilters,
@@ -137,7 +138,10 @@ async def get_admin_run(
     _admin: str = Depends(verify_admin_access),
     queries: AdminRunQueries = Depends(get_admin_run_queries),
 ) -> AdminRunDetail:
-    """Read a turn's metadata and its agent's usage report without owner impersonation."""
+    """Read a turn's metadata and its agent's usage report without owner impersonation.
+
+    A failed turn says why as a fixed reason, never its stored message.
+    """
     run = await _run(queries, job_id)
     runtime_inputs = await queries.usage_inputs(job_id)
     usage = summarize_job_usage(
@@ -148,11 +152,18 @@ async def get_admin_run(
         external_provider=bool(run.get("model_connection_id")),
         source=usage_source(run.get("model_connection_id")),
     )
+    reason = run.get("failure_reason")
     return AdminRunDetail(
         run=AdminRun.model_validate(run),
         attempts=[AdminAttempt.model_validate(row) for row in await queries.attempts(job_id)],
         usage=usage,
         session_statistics=summarize_session_statistics(**runtime_inputs),
+        sandbox_id=run.get("sandbox_id"),
+        failure=(
+            AdminRunFailure(reason=reason, exit_code=run.get("failure_exit_code"))
+            if reason is not None
+            else None
+        ),
     )
 
 
