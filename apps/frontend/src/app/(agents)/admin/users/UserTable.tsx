@@ -2,13 +2,16 @@
 
 // Admin → Users → People: one row per account, as HybridInference's users
 // table. The identity column stays in view when the table scrolls sideways,
-// and its chevron (or a click anywhere on the row) opens the rest of the
-// account, and its decisions and records, under the row. An application
-// waiting also offers Review; a team opens that team.
+// and its chevron (or a click anywhere else on the row) opens the rest of the
+// account, and its decisions and records, under the row. Its name opens the
+// same on the account's own page, an address an administrator can share, which
+// goes back to the view it was opened from. An application waiting also offers
+// Review; a team opens that team.
 
 import Link from 'next/link';
 import { Fragment, type MouseEvent, type ReactNode } from 'react';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
+import { Tooltip } from '@/components/ui/Tooltip';
 import type { AccountEntry, AccountTeam } from '@/lib/api/accounts';
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
@@ -17,12 +20,17 @@ import { accountLabel, accountName, signInLabel } from './naming';
 import { FILTERS, STATES, stateLabel } from './options';
 import { useAccountNames } from '../accountNames';
 
-const COLUMNS: TranslationKey[] = [
-  'adminAccounts.column.access',
-  'adminAccounts.column.account',
-  'adminAccounts.column.teams',
-  'adminAccounts.column.lastSignIn',
-  'adminAccounts.column.joined',
+/**
+ * The columns after the user's. One whose value needs explaining says what it
+ * counts on hover and on keyboard focus, and to a screen reader.
+ */
+const COLUMNS: { label: TranslationKey; hint?: TranslationKey }[] = [
+  { label: 'adminAccounts.column.access' },
+  { label: 'adminAccounts.column.account' },
+  { label: 'adminAccounts.column.teams' },
+  { label: 'adminAccounts.column.lastSignIn' },
+  { label: 'adminAccounts.column.lastActive', hint: 'adminAccounts.lastActiveHint' },
+  { label: 'adminAccounts.column.joined' },
 ];
 const TEAM_ROLES: Partial<Record<AccountTeam['role'], TranslationKey>> = {
   owner: 'adminAccounts.team.owner',
@@ -61,11 +69,29 @@ const STATE_TONES: Partial<Record<string, Tone>> = {
 /** The interactive parts of a row, whose clicks are their own and not the row's. */
 const OWN_CLICKS = 'a, button, input, textarea, select, label, [role="combobox"]';
 const CELL = 'whitespace-nowrap px-2.5 py-1.5';
+const NAME_LINK = 'ui-focus-ring rounded hover:underline';
 const DATE = `${CELL} text-[12px] tabular-nums text-muted`;
 
 /** A day in the administrator's language, as the words around it are, not the browser's. */
 function date(value: string | null | undefined, t: Translator, locale: Locale): string {
   return value ? new Date(value).toLocaleDateString(locale) : t('adminAccounts.never');
+}
+
+/** The day the account last did something recorded, by the same rule as its other days. */
+function lastActive(account: AccountEntry, t: Translator, locale: Locale): string {
+  return account.last_active_at
+    ? date(account.last_active_at, t, locale)
+    : t('adminAccounts.neverActive');
+}
+
+/**
+ * The account's own page, which shows what its row opens under it. `from` is
+ * the query of the People view it is opened from, which its Back and Close
+ * return to.
+ */
+export function accountPage(account: AccountEntry, from = ''): string {
+  const page = `/admin/users/${encodeURIComponent(account.id)}`;
+  return from ? `${page}?${new URLSearchParams({ from })}` : page;
 }
 
 function verified(account: AccountEntry): boolean {
@@ -84,6 +110,24 @@ function StatusPill({ tone, children }: { tone: Tone; children: ReactNode }) {
       <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${PILLS[tone].dot}`} />
       {children}
     </span>
+  );
+}
+
+/**
+ * A column header whose meaning shows beside it on hover and on keyboard
+ * focus, underlined with dots to say it has one. The meaning is also the
+ * header's description for a screen reader.
+ */
+function Hinted({ hint, children }: { hint: string; children: ReactNode }) {
+  return (
+    <Tooltip content={hint}>
+      <button
+        type="button"
+        className="ui-focus-ring cursor-help rounded uppercase tracking-wide underline decoration-dotted underline-offset-2"
+      >
+        {children}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -133,15 +177,18 @@ function Identity({
   open,
   density,
   controls,
+  from,
   onToggle,
 }: {
   account: AccountEntry;
   open: boolean;
   density: Density;
   controls: string;
+  from: string;
   onToggle: () => void;
 }) {
   const t = useT();
+  const page = accountPage(account, from);
   const label = signInLabel(account);
   const name = accountName(account);
   const compact = density === 'compact';
@@ -164,12 +211,24 @@ function Identity({
       </button>
       <div className="min-w-0">
         <div className="flex min-w-0 items-center gap-1.5">
+          {/* The name opens the account's own page; the rest of the row opens it here. */}
           {name ? (
-            <span className="truncate text-[13px] font-medium text-foreground" title={name}>
+            <Link
+              href={page}
+              className={`truncate text-[13px] font-medium text-foreground ${NAME_LINK}`}
+              title={name}
+            >
               {name}
-            </span>
+            </Link>
           ) : (
-            <span className="truncate text-[13px] text-muted" title={`${unnamed} · ${label}`}>
+            <Link
+              href={page}
+              // Unnamed users' links would all read the same, so theirs also
+              // say how the account signs in.
+              aria-label={t('adminAccounts.unnamedWithId', { id: label })}
+              className={`truncate text-[13px] text-muted ${NAME_LINK}`}
+              title={`${unnamed} · ${label}`}
+            >
               <span className="font-medium">{unnamed}</span>
               {compact && (
                 <>
@@ -177,7 +236,7 @@ function Identity({
                   <span className={labelClass}>{label}</span>
                 </>
               )}
-            </span>
+            </Link>
           )}
           {account.is_admin && (
             <span className="shrink-0 rounded bg-foreground px-1.5 py-px text-[12px] font-semibold uppercase tracking-wide text-surface">
@@ -231,12 +290,21 @@ function Access({
   );
 }
 
-function TeamsCell({ teams, shown }: { teams: AccountTeam[]; shown: number }) {
+function TeamsCell({
+  teams,
+  shown,
+  wrap = false,
+}: {
+  teams: AccountTeam[];
+  shown: number;
+  /** Onto more lines when they do not fit, where there is no row to keep to one. */
+  wrap?: boolean;
+}) {
   const t = useT();
   if (teams.length === 0)
     return <span className="text-[13px] text-muted">{t('adminAccounts.noTeams')}</span>;
   return (
-    <ul className="flex items-center gap-1">
+    <ul className={`flex items-center gap-1 ${wrap ? 'flex-wrap' : ''}`}>
       {teams.slice(0, shown).map((team) => {
         const role = TEAM_ROLES[team.role];
         return (
@@ -267,12 +335,14 @@ function UserRow({
   open,
   density,
   controls,
+  from,
   onToggle,
 }: {
   account: AccountEntry;
   open: boolean;
   density: Density;
   controls: string;
+  from: string;
   onToggle: () => void;
 }) {
   const { locale, t } = useLocale();
@@ -302,6 +372,7 @@ function UserRow({
           open={open}
           density={density}
           controls={controls}
+          from={from}
           onToggle={onToggle}
         />
       </td>
@@ -315,6 +386,7 @@ function UserRow({
         <TeamsCell teams={account.teams ?? []} shown={compact ? 2 : 3} />
       </td>
       <td className={DATE}>{date(account.last_login_at, t, locale)}</td>
+      <td className={DATE}>{lastActive(account, t, locale)}</td>
       <td className={`${DATE} pr-4`}>{date(account.created_at, t, locale)}</td>
     </tr>
   );
@@ -388,10 +460,55 @@ export function AccountFacts({ account }: { account: AccountEntry }) {
   );
 }
 
+const SUMMARY_LABEL = 'text-[12px] font-medium uppercase tracking-wide text-muted';
+
+/** What an account's row says, for its own page: its access, its state, its teams and its days. */
+export function AccountSummary({ account }: { account: AccountEntry }) {
+  const { locale, t } = useLocale();
+  const status = account.waitlist.status;
+  const items: { label: TranslationKey; value: ReactNode }[] = [
+    {
+      label: 'adminAccounts.column.access',
+      value: <Status tone={ACCESS_TONES[status]} label={stateLabel(FILTERS, status, t)} />,
+    },
+    {
+      label: 'adminAccounts.column.account',
+      value: (
+        <Status tone={STATE_TONES[account.status]} label={stateLabel(STATES, account.status, t)} />
+      ),
+    },
+    {
+      label: 'adminAccounts.column.teams',
+      value: <TeamsCell teams={account.teams ?? []} shown={account.teams?.length ?? 0} wrap />,
+    },
+    { label: 'adminAccounts.column.lastSignIn', value: date(account.last_login_at, t, locale) },
+    { label: 'adminAccounts.column.lastActive', value: lastActive(account, t, locale) },
+    { label: 'adminAccounts.column.joined', value: date(account.created_at, t, locale) },
+  ];
+  // What Last active counts is said in words here, where there is room, so
+  // touch and keyboard reach it as well as the pointer.
+  return (
+    <>
+      <dl className="flex flex-wrap gap-x-8 gap-y-3 text-[13px]">
+        {items.map(({ label, value }) => (
+          <div key={label} className="min-w-0">
+            <dt className={SUMMARY_LABEL}>{t(label)}</dt>
+            <dd className="mt-1 tabular-nums text-foreground">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-3 text-[12px] text-muted">
+        {t('adminAccounts.lastActiveNote', { hint: t('adminAccounts.lastActiveHint') })}
+      </p>
+    </>
+  );
+}
+
 export function UserTable({
   accounts,
   openId,
   density,
+  from = '',
   onToggle,
   detail,
 }: {
@@ -399,6 +516,8 @@ export function UserTable({
   /** The account whose row is open, if any. */
   openId: string | null;
   density: Density;
+  /** The query of the view on screen, which an account's page goes back to. */
+  from?: string;
   onToggle: (account: AccountEntry) => void;
   /** What an open row shows under it. */
   detail: (account: AccountEntry) => ReactNode;
@@ -421,8 +540,12 @@ export function UserTable({
               {t('adminAccounts.column.user')}
             </th>
             {COLUMNS.map((column) => (
-              <th key={column} scope="col" className={`${head} last:pr-4`}>
-                {t(column)}
+              <th key={column.label} scope="col" className={`${head} last:pr-4`}>
+                {column.hint ? (
+                  <Hinted hint={t(column.hint)}>{t(column.label)}</Hinted>
+                ) : (
+                  t(column.label)
+                )}
               </th>
             ))}
           </tr>
@@ -438,6 +561,7 @@ export function UserTable({
                   open={open}
                   density={density}
                   controls={controls}
+                  from={from}
                   onToggle={() => onToggle(account)}
                 />
                 {open && (

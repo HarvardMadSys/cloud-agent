@@ -387,6 +387,11 @@ class AccountEntry(BaseModel):
     reviewed_by: str | None = None
     #: Named by the administration list only; ``None`` where it was not read.
     teams: list[AccountTeam] | None = None
+    #: When the account last signed in, started a turn (not a goal's automatic
+    #: round) or made a change the audit log records. Read by the
+    #: administration list and the one-account read only; ``None`` elsewhere,
+    #: and for an account that has done none of the three.
+    last_active_at: datetime | None = None
 
 
 class AdminAccountsResponse(BaseModel):

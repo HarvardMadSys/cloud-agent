@@ -50,6 +50,12 @@ export interface AccountEntry {
   reviewed_by?: string | null;
   /** The active teams the account is in, owned ones first; named by the admin list only. */
   teams?: AccountTeam[] | null;
+  /**
+   * When the account last signed in, sent a message that started a run (not
+   * a goal's automatic run) or made a change the audit log records. Read by
+   * the admin list and the admin read of one account only.
+   */
+  last_active_at?: string | null;
 }
 export interface AccountTeam {
   id: string;
