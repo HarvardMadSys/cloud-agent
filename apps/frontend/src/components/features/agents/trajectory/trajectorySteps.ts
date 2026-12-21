@@ -12,29 +12,13 @@
 // a visible step number, because both move when history backfills.
 
 import type { AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
-import { preview, type TrajectoryLane, type TrajectoryRow } from './trajectory';
-import { AnswerSteps } from './streamedAnswer';
+import type { TrajectoryLane, TrajectoryRow } from './trajectory';
 import { createConversationStepsReader, type ConversationStepsReader } from './conversationSteps';
-import { stepName, type StepLabel } from './trajectoryStepText';
+import type { StepLabel } from './trajectoryStepText';
 import { projectProtocolEvents } from './trajectoryProtocol';
-import { asRecord, asText, isTruncatedPayload } from './payload';
-import {
-  assistantStep,
-  eventStep,
-  orphanResultStep,
-  readRecord,
-  toolStep,
-  userStep,
-} from './trajectoryStepBuilders';
-import {
-  assistantKeyOf,
-  jobIdOf,
-  messageIdOf,
-  scopeOf,
-  toolStepKey,
-  turnNoOf,
-  usageIdOf,
-} from './trajectoryStepIdentity';
+import { asRecord } from './payload';
+import { addEvent, createStepBuild, pushUser } from './trajectoryStepHandlers';
+import { jobIdOf } from './trajectoryStepIdentity';
 import {
   attachUsage,
   indexCalls,
@@ -42,7 +26,6 @@ import {
   numberSteps,
   settleSteps,
 } from './trajectoryStepPasses';
-import { blockOf } from './trajectoryStepRecords';
 
 /** A stored event, with or without the conversation labels a thread read adds. */
 export type StoredEvent = AgentJobEventApi | AgentThreadEventApi;
@@ -246,215 +229,23 @@ export function buildTrajectoryStepsWhole(
       : event,
   );
   const originals = new Map(storedEvents.map((event) => [event.id, event]));
-  const calls = indexCalls(events);
-
-  const steps: TrajectoryStep[] = [];
-  const byKey = new Map<string, TrajectoryStep>();
-  const answers = new AnswerSteps(byKey);
-  const toolStepByKey = new Map<string, TrajectoryStep>();
-
-  const pushUser = (
-    jobId: string,
-    turnNo: number,
-    text: string,
-    at: string | null,
-    event?: StoredEvent,
-  ): TrajectoryStep => {
-    const key = `user:${jobId || `attempt:${event?.attempt_id}`}`;
-    const current = byKey.get(key);
-    if (current) {
-      if (event) current.sourceEvents.push(event);
-      return current;
-    }
-    const step = userStep(key, jobId, turnNo, text, at, event);
-    byKey.set(key, step);
-    steps.push(step);
-    return step;
-  };
+  const build = createStepBuild(context, indexCalls(events));
   const inputs = new Map((context.inputs ?? []).map((input) => [input.jobId, input]));
-
-  const pushAssistant = (event: StoredEvent, usageId: string): TrajectoryStep => {
-    const step = assistantStep(event, usageId, context);
-    byKey.set(step.key, step);
-    steps.push(step);
-    return step;
-  };
-
-  const pushTool = (event: StoredEvent): TrajectoryStep => {
-    const step = toolStep(event, calls, context);
-    toolStepByKey.set(step.key, step);
-    byKey.set(step.key, step);
-    steps.push(step);
-    return step;
-  };
-
   for (const event of events) {
     const payload = asRecord(event.payload);
-    const usageId = usageIdOf(payload);
     const input = inputs.get(jobIdOf(event));
-    if (input) pushUser(input.jobId, input.turnNo, input.text, input.at);
-
-    if (event.event_type === 'input') {
-      // A subagent's prompt is its delegating call's input, not this turn's.
-      if (asText(payload.parent_tool_use_id) || asText(payload.agent_thread_id)) continue;
-      const step = pushUser(
-        jobIdOf(event),
-        turnNoOf(event),
-        asText(payload.text),
-        event.created_at ?? null,
-        event,
-      );
-      if (!input) {
-        step.inputText = asText(payload.text);
-        step.detail = preview(payload.text);
-      }
-      step.truncated ||= isTruncatedPayload(payload);
-      continue;
-    }
-
-    // An answer still being written: one step per answer, grown by its pieces,
-    // until the complete message with the same preview id takes its place.
-    const previewId = event.event_type === 'message' ? asText(payload.preview_id) : '';
-    const previewKey = `preview:${scopeOf(event)}:${previewId}`;
-    if (previewId && typeof payload.stream_state === 'string') {
-      const rewrite = payload.stream_state === 'reset';
-      if (answers.addPiece(previewKey, event, asText(payload.text), rewrite)) continue;
-      const step = pushAssistant(event, '');
-      byKey.delete(step.key);
-      step.key = previewKey;
-      byKey.set(previewKey, step);
-      continue;
-    }
-    let previewSources: StoredEvent[] = [];
-    let previewIndex = -1;
-    const previewStep = previewId
-      ? answers.complete(previewKey, assistantKeyOf(event, messageIdOf(payload)))
-      : undefined;
-    if (previewStep) {
-      // Its pieces stay reachable through the step that has the whole text.
-      previewIndex = steps.indexOf(previewStep);
-      steps.splice(previewIndex, 1);
-      previewSources = previewStep.sourceEvents;
-    }
-
-    if (event.event_type === 'message' || event.event_type === 'thinking') {
-      const messageId = messageIdOf(payload);
-      const key = assistantKeyOf(event, messageId);
-      const current = byKey.get(key);
-      if (current && current.kind === 'assistant') {
-        const block = blockOf(event);
-        current.sourceEvents.push(...previewSources, event);
-        if (block) {
-          if (typeof payload.native_item_id === 'string') {
-            const channel = asText(payload.stream_channel) || 'summary';
-            const previous = current.blocks?.find(
-              (item) => item.type === block.type && (item.channel ?? 'summary') === channel,
-            );
-            if (payload.stream_state === 'delta') block.text = (previous?.text ?? '') + block.text;
-            block.channel = channel;
-            current.blocks = [
-              ...(current.blocks ?? []).filter(
-                (item) => !(item.type === block.type && (item.channel ?? 'summary') === channel),
-              ),
-              block,
-            ];
-            current.streaming = typeof payload.stream_state === 'string';
-          } else {
-            current.blocks = [...(current.blocks ?? []), block];
-          }
-          current.detail = preview(
-            (current.blocks ?? [])
-              .filter((item) => item.type === 'text')
-              .map((item) => item.text)
-              .join(' ') || block.text,
-          );
-          if (current.streaming) {
-            current.status = context.isAttemptActive(jobIdOf(event), event.attempt_id)
-              ? 'waiting'
-              : 'recorded';
-          } else if (block.type === 'text') {
-            current.status = 'completed';
-            Object.assign(current, stepName('assistant'));
-          } else if (typeof payload.native_item_id === 'string') {
-            current.status = 'recorded';
-          }
-        }
-        current.truncated = current.truncated || isTruncatedPayload(payload);
-        continue;
-      }
-      const step = pushAssistant(event, messageId);
-      if (previewSources.length) {
-        step.sourceEvents.unshift(...previewSources);
-        // Where the answer was being written, not after what followed it.
-        steps.splice(previewIndex, 0, steps.pop() as TrajectoryStep);
-      }
-      continue;
-    }
-
-    if (event.event_type === 'tool_use') {
-      const callId = asText(payload.id);
-      const key = toolStepKey(event, callId);
-      const existing = toolStepByKey.get(key);
-      if (existing) {
-        // The same call id twice in one attempt: keep both records on the step
-        // and stop claiming a verified pairing.
-        existing.sourceEvents.push(event);
-        existing.ambiguity = 'duplicate_call';
-        continue;
-      }
-      // DSH groups tool-call blocks by their owning model message. A tool
-      // item ID only identifies the call; it cannot create a model message.
-      const parentKey = usageId ? assistantKeyOf(event, usageId) : '';
-      if (parentKey && !byKey.has(parentKey)) pushAssistant(event, usageId);
-      const step = pushTool(event);
-      if (parentKey && byKey.get(parentKey)?.kind === 'assistant') {
-        step.parentKey = parentKey;
-        const parent = byKey.get(parentKey);
-        parent?.toolKeys?.push(step.key);
-        if (parent && !parent.sourceEvents.some((source) => source.id === event.id)) {
-          parent.sourceEvents.push(event);
-        }
-      }
-      continue;
-    }
-
-    if (event.event_type === 'tool_result') {
-      const callId = asText(payload.tool_use_id);
-      if (callId && toolStepByKey.has(toolStepKey(event, callId))) continue; // joined to its call
-      steps.push(orphanResultStep(event, payload, callId));
-      continue;
-    }
-
-    if (event.event_type === 'tool_output') {
-      // The call indexes all its fragments before rendering; an orphan stays
-      // available as a runtime record instead of inventing a completed result.
-      const id = asText(payload.tool_use_id);
-      if (calls.callCounts.has(`${scopeOf(event)}:${id}`)) continue;
-    }
-
-    const reading = readRecord(event, payload);
-    const key = reading.runtimeNotification
-      ? `runtime:${scopeOf(event)}`
-      : `event:${jobIdOf(event)}:${event.attempt_id}:${event.id}`;
-    if (reading.runtimeNotification) {
-      const existing = byKey.get(key);
-      if (existing) {
-        existing.sourceEvents.push(event);
-        existing.truncated ||= isTruncatedPayload(payload);
-        existing.detail = `${existing.sourceEvents.length} runtime records`;
-        continue;
-      }
-    }
-    const step = eventStep(event, payload, key, reading);
-    byKey.set(key, step);
-    steps.push(step);
+    if (input) pushUser(build, input.jobId, input.turnNo, input.text, input.at);
+    addEvent(build, event, payload, input);
   }
 
-  for (const input of inputs.values()) pushUser(input.jobId, input.turnNo, input.text, input.at);
-  linkDelegations(steps, toolStepByKey);
+  const { steps } = build;
+  for (const input of inputs.values()) {
+    pushUser(build, input.jobId, input.turnNo, input.text, input.at);
+  }
+  linkDelegations(steps, build.toolStepByKey);
   // A queued turn may have an input but no stored event yet.
   steps.sort((left, right) => left.turnNo - right.turnNo);
-  attachUsage(steps, byKey);
+  attachUsage(steps, build.byKey);
   settleSteps(steps, originals, context);
   numberSteps(steps);
 

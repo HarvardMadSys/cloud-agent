@@ -317,12 +317,6 @@
       }
     },
     {
-      "files": ["src/components/features/agents/trajectory/trajectorySteps.ts"],
-      "rules": {
-        "complexity": ["error", 55]
-      }
-    },
-    {
       "files": ["src/app/(agents)/admin/hosts/page.tsx"],
       "rules": {
         "max-lines": [
