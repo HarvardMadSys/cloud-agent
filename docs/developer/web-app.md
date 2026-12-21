@@ -628,10 +628,10 @@ the task continues in a new task, as the next section describes.
 The card of the conversation's newest run, when that run stopped or failed,
 offers **Resume**, **Retry** and **Fork from run N**. Resume asks the agent to
 continue, and Retry sends the run's message again. Both send by themselves
-and leave the draft alone, with the model and reasoning effort chosen in the
-message box. Like Watch PR and merge, each is an idle-only message bound to
-that run, so the server refuses it once a newer turn or a waiting message
-exists. Retry is not offered for a goal round or for a message the page holds
+and leave the draft alone, with the skills, model and reasoning effort chosen
+in the message box. Like Watch PR and merge, each is an idle-only message
+bound to that run, so the server refuses it once a newer turn or a waiting
+message exists. Retry is not offered for a goal round or for a message the page holds
 only in part, and a message with files stays on the card disabled, since the
 files cannot be sent again. Fork from run N forks at the last earlier run a
 fork can start from and asks in the same dialog as Fork from here. A failure
@@ -642,8 +642,10 @@ changes shows the whole workspace and not only this run's changes.
 In the message box, `/stop`, `/retry`, `/fork`, `/model`, `/diff` and `/export`
 stop the run, send the newest run's message again by Retry's rules, fork the
 turn on screen, open the model picker, open the Git view and download the task
-log. A command that cannot act now stays in the menu with its reason, and
-choosing it shows the reason under the box.
+log. Each is a command only when it is the whole message: `/diff is wrong` is
+sent to the agent as written. A command that cannot act now stays in the menu
+with its reason, and choosing it shows the reason under the box until the
+reason changes or the owner types.
 
 Sources: [`useJobRunActions.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobRunActions.ts),
 [`escapeStopsRun.ts`](../../apps/frontend/src/components/features/agents/job-detail/escapeStopsRun.ts),

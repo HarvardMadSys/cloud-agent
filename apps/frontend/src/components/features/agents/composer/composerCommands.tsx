@@ -162,20 +162,20 @@ export function parseContextCommand(text: string): { rest: string } | null {
 }
 
 /**
- * One of `names`, when this input *is* that command: which, and what is left
- * of the draft.
+ * One of `names`, when this input *is* that command and nothing else.
  *
- * The rule `/context` follows: only at the very start, only as a whole token,
- * and whatever follows the token stays in the box. Running a command never
- * eats a message and never sends one.
+ * None of these commands takes an argument, and their names are common
+ * words, so a draft that goes on after the token is a message: `/diff is
+ * wrong` and `/export the table to csv` are sent to the agent as written.
+ * Whitespace around the token is not text.
  */
 export function parseActionCommand(
   text: string,
   names: readonly ActionCommandName[],
-): { name: ActionCommandName; rest: string } | null {
-  const match = /^\s*\/([a-z]+)(?=\s|$)\s*([\s\S]*)$/i.exec(text);
+): ActionCommandName | null {
+  const match = /^\s*\/([a-z]+)\s*$/i.exec(text);
   const name = actionCommandName(match?.[1].toLowerCase());
-  return match && name && names.includes(name) ? { name, rest: match[2] } : null;
+  return name && names.includes(name) ? name : null;
 }
 
 /** What a typed `/goal` holds: an objective, or nothing after the token. */

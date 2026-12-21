@@ -141,10 +141,28 @@ test('the command menu keeps the highlighted command in view and the page still'
     (await exportRow.getAttribute('id')) ?? '',
   );
   const panel = menu.locator('..');
-  expect(await panel.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  const scroll = () =>
+    panel.evaluate((element) => ({
+      top: element.scrollTop,
+      end: element.scrollHeight - element.clientHeight,
+    }));
+  // The last row keeps the menu's padding below it: the menu is at its end.
+  const atLast = await scroll();
+  expect(atLast.top).toBeGreaterThan(0);
+  expect(Math.abs(atLast.top - atLast.end)).toBeLessThanOrEqual(1);
   const [row, shown] = await Promise.all([exportRow.boundingBox(), panel.boundingBox()]);
   expect(row!.y).toBeGreaterThanOrEqual(shown!.y);
   expect(row!.y + row!.height).toBeLessThanOrEqual(shown!.y + shown!.height + 0.5);
+  expect(await scrollPositions(page)).toEqual(before);
+
+  // Down from the last row is the first, and the heading comes back with it.
+  await box.press('ArrowDown');
+  await expect(menu.getByRole('option', { name: /^Goal/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  expect((await scroll()).top).toBe(0);
+  await expect(panel.getByText('Commands', { exact: true })).toBeInViewport();
   expect(await scrollPositions(page)).toEqual(before);
 
   // Choosing Stop says why under the box, and sends nothing.

@@ -83,12 +83,13 @@ interface GoalCommandWiring {
   onContext?: () => void;
   /**
    * The commands that act on the task (`/stop`, `/retry`, `/fork`, `/model`,
-   * `/diff`, `/export`). Like `/context`, none is sent, and the draft keeps
-   * whatever followed the token. Without one, its command is not offered.
+   * `/diff`, `/export`). None is sent. Each is a command only when it is the
+   * whole draft: one followed by more text is a message (`parseActionCommand`).
+   * Without one, its command is not offered.
    */
   actions?: ComposerActions;
   /** Say why a chosen command cannot act now; nothing else happens. */
-  onUnavailable?: (reason: string) => void;
+  onUnavailable?: (name: ActionCommandName, reason: string) => void;
 }
 
 /** Everything the composer needs to draw the menu and run what it holds. */
@@ -128,9 +129,9 @@ export interface GoalCommandControls {
  * A command carrying an objective is submitted in one step — one message, one
  * task, one goal — and the box is cleared only if it still holds that command.
  *
- * It also runs the composer's other commands: `/context`, and the ones that
- * act on the task (`actions`). None of those is sent, and each leaves what
- * followed its token in the box.
+ * It also runs the composer's other commands: `/context`, which leaves what
+ * followed its token in the box, and the ones that act on the task
+ * (`actions`), which are commands only when typed alone. None of those is sent.
  */
 export function useGoalCommand({
   value,
@@ -178,7 +179,7 @@ export function useGoalCommand({
   const act = useCallback(
     (name: ActionCommandName) => {
       const action = actions?.[name];
-      if (action?.blocked) onUnavailable?.(action.blocked);
+      if (action?.blocked) onUnavailable?.(name, action.blocked);
       else action?.run();
     },
     [actions, onUnavailable],
@@ -252,11 +253,11 @@ export function useGoalCommand({
       onContext();
       return true;
     }
-    // The same for a command that acts on the task.
+    // A command that acts on the task, typed alone: it runs and its token goes.
     const action = parseActionCommand(value, actionNames);
     if (action) {
-      setValue(action.rest);
-      act(action.name);
+      setValue('');
+      act(action);
       return true;
     }
     const command = parseGoalCommand(value);

@@ -10,8 +10,9 @@ import { ComposerCommandMenu } from '../composer/ComposerCommandMenu';
 import { useGoalCommand, type ComposerActions } from './useGoalCommand';
 
 // The commands that act on the task (`/stop`, `/retry`, `/fork`, `/model`,
-// `/diff`, `/export`): each runs its action and is never sent, the draft keeps
-// what followed the token, and one that cannot act now says why instead.
+// `/diff`, `/export`): each runs its action and is never sent, a draft that
+// goes on after the token is a message, and one that cannot act now says why
+// instead.
 
 afterEach(cleanup);
 
@@ -22,7 +23,7 @@ function Composer({
 }: {
   actions?: ComposerActions;
   send?: (text: string) => void;
-  onUnavailable?: (reason: string) => void;
+  onUnavailable?: (name: string, reason: string) => void;
 }) {
   const [value, setValue] = useState('');
   const box = useRef<HTMLTextAreaElement>(null);
@@ -119,15 +120,21 @@ it('runs the chosen command, sends nothing and clears its token', async () => {
   expect(send).not.toHaveBeenCalled();
 });
 
-it('runs a typed command and keeps what followed it as the draft', async () => {
+it('runs a command typed alone, and sends a message that only starts with one', async () => {
   const send = vi.fn();
   const wired = actions();
   const box = show({ actions: wired, send });
-  fireEvent.change(box, { target: { value: '/stop and then explain why' } });
+  // The space closes the menu; Enter still takes the command.
+  fireEvent.change(box, { target: { value: '/stop ' } });
   fireEvent.keyDown(box, { key: 'Enter' });
   await vi.waitFor(() => expect(wired.stop!.run).toHaveBeenCalledOnce());
-  expect(box).toHaveValue('and then explain why');
+  expect(box).toHaveValue('');
   expect(send).not.toHaveBeenCalled();
+
+  fireEvent.change(box, { target: { value: '/export the table to csv' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  await vi.waitFor(() => expect(send).toHaveBeenCalledWith('/export the table to csv'));
+  expect(wired.export!.run).not.toHaveBeenCalled();
 });
 
 it('says why a command cannot act now, in its row and when it is chosen', async () => {
@@ -141,7 +148,7 @@ it('says why a command cannot act now, in its row and when it is chosen', async 
   expect(row).not.toHaveTextContent('Stop the current run');
 
   fireEvent.keyDown(box, { key: 'Enter' });
-  expect(onUnavailable).toHaveBeenCalledWith('Nothing is running.');
+  expect(onUnavailable).toHaveBeenCalledWith('stop', 'Nothing is running.');
   expect(wired.stop!.run).not.toHaveBeenCalled();
   expect(box).toHaveValue('');
 

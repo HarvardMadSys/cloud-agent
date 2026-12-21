@@ -1,6 +1,6 @@
 'use client';
 
-import type { FormEvent, MutableRefObject } from 'react';
+import { useRef, type FormEvent, type MutableRefObject } from 'react';
 import toast from 'react-hot-toast';
 import {
   submitThreadMessage,
@@ -89,6 +89,11 @@ export function useFollowUpSend({
   const { chosenSkills, setChosenSkills, setGoalHint, followUpBox, readingFiles } = followUp;
   const { submitting, setSubmitting, sendRequestedRef, actionRequestedRef } = followUp;
   const { actionAcceptedJobId, setActionAcceptedJobId, setActionError } = followUp;
+  // True only while the draft's own command starts (`startCommand`).
+  const commandStartingRef = useRef(false);
+  // The skills chosen in the box. Omitted, the next turn keeps the previous turn's.
+  const skillChoice =
+    chosenSkills !== null ? { skill_ids: chosenSkills.map((skill) => skill.id) } : {};
   // The goal this conversation already has, as the page last read it. Every
   // goal write travels with this revision, so an edit made in another tab is
   // refused rather than silently overwritten.
@@ -185,6 +190,30 @@ export function useFollowUpSend({
     );
   }
 
+  /**
+   * Run the command the draft holds, if it is one. A command that acts on the
+   * task (`/retry`) starts its own send at once, while this draft's guard is
+   * still held, so the guard lets that one send start. The flag is down again
+   * before the command's first wait.
+   */
+  function startCommand(command: GoalCommand): Promise<boolean> {
+    commandStartingRef.current = true;
+    try {
+      return command();
+    } finally {
+      commandStartingRef.current = false;
+    }
+  }
+
+  /**
+   * Whether an action's own message must not start now: another is on its
+   * way, or the draft is, unless the draft is the command starting this one.
+   */
+  function actionSendBlocked() {
+    const drafting = sendRequestedRef.current && !commandStartingRef.current;
+    return actionRequestedRef.current || drafting;
+  }
+
   /** Send what the composer holds; the result, or `null` if nothing went. */
   async function sendDraft(command: GoalCommand): Promise<ThreadMessageResultApi | null> {
     if (sendBlocked()) return null;
@@ -196,14 +225,14 @@ export function useFollowUpSend({
     setActionError(null);
     try {
       // Commands use their own operation and are never queued as messages.
-      if (await command()) return null;
+      if (await startCommand(command)) return null;
       if (settings.inheritedUnavailable) return null;
       // One request whatever the conversation is doing: idle, the message is the
       // next turn, which ``outgoing`` shows until the page does; busy, it waits in
       // the queue above the composer. ``queue.apply`` shows the card or moves to the turn.
       const request = submitThreadMessage(threadId, {
         prompt,
-        ...(chosenSkills !== null ? { skill_ids: chosenSkills.map((skill) => skill.id) } : {}),
+        ...skillChoice,
         ...(attachments.ids.length ? { attachment_ids: attachments.ids } : {}),
         // Omitted controls inherit the parent's model, source and effort: the
         // latest turn's, which need not be the one on screen.
@@ -222,7 +251,10 @@ export function useFollowUpSend({
       return null;
     } finally {
       sendRequestedRef.current = false;
-      if (composerMounted.current) setSubmitting(null);
+      // An action the draft's command started is still sending, and says so.
+      if (composerMounted.current) {
+        setSubmitting((current) => (current === 'draft' ? null : current));
+      }
     }
   }
 
@@ -260,11 +292,11 @@ export function useFollowUpSend({
     action: FollowUpAction,
     message: Pick<
       ThreadMessageRequest,
-      'prompt' | 'model' | 'model_connection_id' | 'reasoning_effort'
+      'prompt' | 'skill_ids' | 'model' | 'model_connection_id' | 'reasoning_effort'
     >,
   ) {
     const latestJobId = queue.latestJobId;
-    if (!latestJobId || actionRequestedRef.current || sendRequestedRef.current) return;
+    if (!latestJobId || actionSendBlocked()) return;
     const actionScope = currentDraftScope.current;
     actionRequestedRef.current = true;
     setSubmitting(action);
@@ -294,13 +326,14 @@ export function useFollowUpSend({
   }
 
   /**
-   * Resume and Retry: the next run, on the model and reasoning level the
-   * composer shows for it, as a send of the draft would be.
+   * Resume and Retry: the next run, with the skills, model and reasoning level
+   * the composer shows for it, as a send of the draft would be.
    */
   async function resume() {
     if (resumeBlocked) return;
     await sendAction('resume', {
       prompt: t('outcome.resumePrompt'),
+      ...skillChoice,
       ...composerOverrides(inherited, choice, effort),
     });
   }
@@ -309,6 +342,7 @@ export function useFollowUpSend({
     if (retryBlocked) return;
     await sendAction('retry', {
       prompt: job.prompt ?? '',
+      ...skillChoice,
       ...composerOverrides(inherited, choice, effort),
     });
   }

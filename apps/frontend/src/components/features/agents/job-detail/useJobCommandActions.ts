@@ -1,12 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useT } from '@/components/providers';
 import { listAllAgentThreadEvents } from '@/lib/api/agents';
 import { failure, say, type TranslationKey } from '@/lib/i18n/translate';
 import { saveFile } from '@/lib/saveFile';
 import { isActiveJobState } from '../conversationJob';
+import type { ActionCommandName } from '../composer/composerCommands';
 import type { ComposerAction, ComposerActions } from '../goal/useGoalCommand';
 import { toSessionLog } from '../trajectory/trajectory';
 import type { AgentJob } from '../types';
@@ -108,4 +109,35 @@ export function useModelCommand(available: boolean): {
       blocked: available ? null : t('commands.modelUnavailable'),
     },
   };
+}
+
+/**
+ * Say why a chosen command cannot act, in the line under the box that `/goal`
+ * also uses, for as long as that is still the reason. The line goes when the
+ * command's reason changes or it can act (a run starts, a model can be
+ * chosen), and, as before, when the owner types. Another message that takes
+ * the line ends this one's watch.
+ */
+export function useCommandReason(
+  actions: ComposerActions,
+  hint: string | null,
+  setHint: (hint: string | null) => void,
+): (name: ActionCommandName, reason: string) => void {
+  const [shown, setShown] = useState<{ name: ActionCommandName; reason: string } | null>(null);
+  const reasonNow = shown ? (actions[shown.name]?.blocked ?? null) : null;
+  useEffect(() => {
+    if (!shown) return;
+    if (hint !== shown.reason) setShown(null);
+    else if (reasonNow !== shown.reason) {
+      setShown(null);
+      setHint(null);
+    }
+  }, [shown, hint, reasonNow, setHint]);
+  return useCallback(
+    (name: ActionCommandName, reason: string) => {
+      setShown({ name, reason });
+      setHint(reason);
+    },
+    [setHint],
+  );
 }

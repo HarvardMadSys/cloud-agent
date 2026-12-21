@@ -25,7 +25,8 @@ import {
 // exists: its row says why in place of its description.
 
 /**
- * Keep the highlighted row inside the list's own scroll box. Only the list
+ * Keep the highlighted row inside the list's own scroll box, with the box's
+ * padding around it; the first row brings the heading back too. Only the list
  * scrolls: `scrollIntoView` would also scroll the conversation behind it.
  */
 function useActiveRowShown(panel: RefObject<HTMLDivElement>, rowId: string | undefined) {
@@ -33,8 +34,10 @@ function useActiveRowShown(panel: RefObject<HTMLDivElement>, rowId: string | und
     const list = panel.current;
     const row = rowId ? document.getElementById(rowId) : null;
     if (!list || !row || !list.contains(row)) return;
-    const top = row.offsetTop;
-    const bottom = top + row.offsetHeight;
+    const style = getComputedStyle(list);
+    const first = !row.previousElementSibling;
+    const top = first ? 0 : row.offsetTop - (parseFloat(style.paddingTop) || 0);
+    const bottom = row.offsetTop + row.offsetHeight + (parseFloat(style.paddingBottom) || 0);
     if (top < list.scrollTop) list.scrollTop = top;
     else if (bottom > list.scrollTop + list.clientHeight) {
       list.scrollTop = bottom - list.clientHeight;

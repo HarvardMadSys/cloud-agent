@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { forkAgentJob, listAllAgentThreadEvents } from '@/lib/api/agents';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
+import { listSkills } from '@/lib/api/skills';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
 
@@ -193,6 +194,46 @@ describe('the card of a stopped run', () => {
     expect(submitThreadMessage).toHaveBeenCalledOnce();
   });
 
+  it('sends the skills chosen in the box with Resume and Retry', async () => {
+    vi.mocked(listSkills).mockResolvedValue([
+      {
+        id: 7,
+        name: 'Review',
+        description: 'Review changes',
+        revision: 2,
+        source: 'created',
+        source_url: null,
+        source_revision: null,
+        default_enabled: true,
+        created_at: '',
+        updated_at: '',
+      },
+    ]);
+    render(
+      <JobDetail
+        userId="alice"
+        job={stoppedRun({
+          skills: [{ id: 7, name: 'Review', description: 'Review changes', revision: 1 }],
+        })}
+      />,
+    );
+    const retry = within(card()).getByRole('button', { name: 'Retry' });
+    await waitFor(() => expect(retry).not.toHaveAttribute('aria-disabled'));
+    // The owner turns the run's one skill off for what comes next.
+    fireEvent.click(screen.getByRole('button', { name: 'Add to message' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Skills\s*1/ }));
+    fireEvent.click(await screen.findByRole('switch'));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(submitThreadMessage).toHaveBeenCalledWith(
+        'athr_1',
+        expect.objectContaining({ prompt: 'Fix the bug and add a test', skill_ids: [] }),
+        { requestId: 'retry:v1:athr_1:ajob_2' },
+      ),
+    );
+  });
+
   it('keeps Retry on screen with the reason when the message had files', async () => {
     render(<JobDetail userId="alice" job={stoppedRun({ attachmentCount: 1 })} />);
     const retry = within(card()).getByRole('button', { name: 'Retry' });
@@ -276,6 +317,73 @@ describe('the follow-up composer’s commands', () => {
         { requestId: 'retry:v1:athr_1:ajob_2' },
       ),
     );
+  });
+
+  it.each([
+    [
+      'with a space after it',
+      (text: HTMLElement) => fireEvent.change(text, { target: { value: '/retry ' } }),
+    ],
+    [
+      'after Escape closed the menu',
+      (text: HTMLElement) => {
+        fireEvent.change(text, { target: { value: '/retry' } });
+        fireEvent.keyDown(text, { key: 'Escape' });
+      },
+    ],
+  ])('/retry typed %s still sends the run’s message again', async (_, type) => {
+    render(<JobDetail userId="alice" job={stoppedRun()} />);
+    await waitFor(() =>
+      expect(within(card()).getByRole('button', { name: 'Retry' })).not.toHaveAttribute(
+        'aria-disabled',
+      ),
+    );
+    type(box());
+    expect(screen.queryByRole('listbox', { name: 'Commands' })).not.toBeInTheDocument();
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    await waitFor(() =>
+      expect(submitThreadMessage).toHaveBeenCalledWith(
+        'athr_1',
+        expect.objectContaining({
+          prompt: 'Fix the bug and add a test',
+          require_idle: true,
+          expected_latest_job_id: 'ajob_2',
+        }),
+        { requestId: 'retry:v1:athr_1:ajob_2' },
+      ),
+    );
+    expect(submitThreadMessage).toHaveBeenCalledOnce();
+    expect(box()).toHaveValue('');
+  });
+
+  it('sends a message that only starts with a command’s name', async () => {
+    render(<JobDetail userId="alice" job={stoppedRun()} />);
+    await waitFor(() =>
+      expect(within(card()).getByRole('button', { name: 'Retry' })).not.toHaveAttribute(
+        'aria-disabled',
+      ),
+    );
+    run('/retry with the parser tests first');
+    await waitFor(() => expect(submitThreadMessage).toHaveBeenCalledOnce());
+    const [threadId, body, options] = vi.mocked(submitThreadMessage).mock.calls[0];
+    expect(threadId).toBe('athr_1');
+    expect(body.prompt).toBe('/retry with the parser tests first');
+    expect(body).not.toHaveProperty('require_idle');
+    expect(options).toBeUndefined();
+  });
+
+  it('takes a command’s reason away once it no longer applies', async () => {
+    const { rerender } = render(<JobDetail userId="alice" job={stoppedRun()} />);
+    run('/stop');
+    expect(await screen.findByText('Nothing is running.')).toHaveAttribute('role', 'status');
+    // A run starts before the owner types again: there is something to stop now.
+    rerender(
+      <JobDetail
+        userId="alice"
+        job={stoppedRun({ state: 'running', conversationState: 'running' })}
+      />,
+    );
+    await waitFor(() => expect(screen.queryByText('Nothing is running.')).not.toBeInTheDocument());
   });
 
   it('/diff opens the workspace’s Git view, and /model the model picker', async () => {

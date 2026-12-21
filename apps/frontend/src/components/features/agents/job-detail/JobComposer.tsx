@@ -49,7 +49,7 @@ import { composerBox, useComposerRest } from './composerRest';
 import { SkillSelectionDialog } from './LazyPanels';
 import { ContinueInNewTask, SandboxAsleepNote } from './TaskContinuity';
 import type { useJobComposerSettings } from './useJobComposerSettings';
-import { useModelCommand } from './useJobCommandActions';
+import { useCommandReason, useModelCommand } from './useJobCommandActions';
 import { effortOverride } from '../composer/effort';
 import { EffortPicker } from '../composer/EffortPicker';
 import { PromptRewrite } from '../composer/PromptRewrite';
@@ -207,6 +207,9 @@ export function JobComposer({
   const { setValue: setFollowUp } = draft;
   const openContext = useOpenThreadContext();
   const modelCommand = useModelCommand(Boolean(modelPicker));
+  const actions: ComposerActions = { ...commands, model: modelCommand.action };
+  // A command that cannot act now says why where `/goal` says what it misses.
+  const showCommandReason = useCommandReason(actions, goalHint, setGoalHint);
   const goalCommand = useGoalCommand({
     value: followUp,
     setValue: setFollowUp,
@@ -216,9 +219,8 @@ export function JobComposer({
     onError: setActionError,
     // `/context` opens the main Context tab; nothing is sent.
     onContext: openContext,
-    actions: { ...commands, model: modelCommand.action },
-    // A command that cannot act now says why where `/goal` says what it misses.
-    onUnavailable: setGoalHint,
+    actions,
+    onUnavailable: showCommandReason,
   });
   const [skillsOpen, setSkillsOpen] = useState(false);
   // The dialogs the + menu opens give focus back to the message box: the menu

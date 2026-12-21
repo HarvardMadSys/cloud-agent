@@ -126,13 +126,17 @@ describe('the commands that act on the task', () => {
     expect(composerCommandMatches('/st').map((command) => command.name)).toEqual(['stop']);
   });
 
-  it('is the whole first token, and hands back the rest of the draft', () => {
-    expect(parseActionCommand('/stop', ACTION_COMMANDS)).toEqual({ name: 'stop', rest: '' });
-    expect(parseActionCommand('  /Retry  ', ACTION_COMMANDS)).toEqual({ name: 'retry', rest: '' });
-    expect(parseActionCommand('/fork then fix the parser', ACTION_COMMANDS)).toEqual({
-      name: 'fork',
-      rest: 'then fix the parser',
-    });
+  it('is the whole draft, whitespace aside', () => {
+    expect(parseActionCommand('/stop', ACTION_COMMANDS)).toBe('stop');
+    expect(parseActionCommand('  /Retry  ', ACTION_COMMANDS)).toBe('retry');
+    expect(parseActionCommand('/export\n', ACTION_COMMANDS)).toBe('export');
+  });
+
+  it('leaves a message that only starts with a command’s name', () => {
+    expect(parseActionCommand('/diff is wrong', ACTION_COMMANDS)).toBeNull();
+    expect(parseActionCommand('/export the table to csv', ACTION_COMMANDS)).toBeNull();
+    expect(parseActionCommand('/retry now', ACTION_COMMANDS)).toBeNull();
+    expect(parseActionCommand('/fork\nthen fix the parser', ACTION_COMMANDS)).toBeNull();
   });
 
   it('leaves prose and commands the composer does not run alone', () => {
