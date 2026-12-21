@@ -23,6 +23,7 @@ from cloud_agent_host.service.local_settings import (
     sandbox_resource_setting,
 )
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.host_settings import MAX_RESIDENT_SLOTS, MIN_RESIDENT_SLOTS
 from cloud_agent_shared.shared_protocol import FORK_HELPER, PLATFORM_MCP_SERVER_PREFIX
 
 if TYPE_CHECKING:
@@ -130,8 +131,11 @@ def plan_group(
         if existing
         else settings.get("shared_resident_capacity") or local_shared_resident_capacity()
     )
-    if not 2 <= capacity <= 128:
-        raise GroupRefused("shared resident capacity must be between 2 and 128")
+    if not MIN_RESIDENT_SLOTS <= capacity <= MAX_RESIDENT_SLOTS:
+        raise GroupRefused(
+            "shared resident capacity must be between "
+            f"{MIN_RESIDENT_SLOTS} and {MAX_RESIDENT_SLOTS}"
+        )
     memory_limit, cpu_limit, disk_limit_mib = _group_limits(job, existing, settings, host=host)
     sandbox_id = str(existing.get("sandbox_id") or f"asbx_{secrets.token_hex(16)}")
     origin_thread_id = str(existing.get("origin_thread_id") or job.thread_id)
