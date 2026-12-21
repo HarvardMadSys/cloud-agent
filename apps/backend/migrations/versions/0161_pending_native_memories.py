@@ -23,16 +23,16 @@ active until its replacement does.
 The downgrade archives every pending memory, so none reaches a task that its
 owner did not approve, and the owner can still restore it.
 
-Revision ID: 0160_pending_native_memories
-Revises: 0159_provided_model_notes
+Revision ID: 0161_pending_native_memories
+Revises: 0160_side_chat_threads
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0160_pending_native_memories"
-down_revision = "0159_provided_model_notes"
+revision = "0161_pending_native_memories"
+down_revision = "0160_side_chat_threads"
 branch_labels = None
 depends_on = None
 

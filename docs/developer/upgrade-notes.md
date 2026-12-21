@@ -164,7 +164,7 @@ repository then imports only where its owner turned the import on.
 
 ### Imported notes wait for their owner's approval
 
-`0160_pending_native_memories` lets a memory's status be `pending`: a memory
+`0161_pending_native_memories` lets a memory's status be `pending`: a memory
 imported from a sandbox note now waits there, given to no task, until the
 repository's owner approves it under **My settings → Memory**. The revision
 makes every active imported memory (origin `native`) pending, so none reaches

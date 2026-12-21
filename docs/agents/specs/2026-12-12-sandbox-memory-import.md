@@ -154,7 +154,7 @@ refuses it. When an agent or the owner adds a memory to a full scope, the
 least recently used imported memory is archived before any memory an agent
 saved.
 
-`0160_pending_native_memories` made every memory imported before it pending:
+`0161_pending_native_memories` made every memory imported before it pending:
 none had been approved.
 
 A note's changed text that the owner already edited away from is imported as

@@ -570,7 +570,7 @@ async def test_the_upgrade_holds_every_active_imported_memory_for_approval(
     upgrade_store: Storage,
 ):
     config = db_config()
-    downgrade_to(config, "0159_provided_model_notes")
+    downgrade_to(config, "0160_side_chat_threads")
     conn = await asyncpg.connect(**config)
     try:
         await conn.execute(
@@ -581,12 +581,12 @@ async def test_the_upgrade_holds_every_active_imported_memory_for_approval(
         )
     finally:
         await conn.close()
-    apply_migrations(config, "0160_pending_native_memories")
+    apply_migrations(config, "0161_pending_native_memories")
     scope = await upgrade_store.agent_memory.list_memories("alice", _REPO)
     assert [(m["id"], m["version"]) for m in scope["pending"]] == [("native-1", 1)]
     assert [m["id"] for m in scope["memories"]] == ["agent-1"]
     # The downgrade archives what still waits: the owner can restore it.
-    downgrade_to(config, "0159_provided_model_notes")
+    downgrade_to(config, "0160_side_chat_threads")
     conn = await asyncpg.connect(**config)
     try:
         rows = await conn.fetch("SELECT id, status FROM agent_memories ORDER BY id")
