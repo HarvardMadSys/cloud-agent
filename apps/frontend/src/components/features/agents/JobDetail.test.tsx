@@ -3289,7 +3289,7 @@ describe('JobDetail', () => {
     openWorkspace();
 
     await waitFor(() =>
-      expect(screen.getByLabelText('Git workspace')).toHaveTextContent('Unavailable'),
+      expect(screen.getByLabelText('Git workspace')).toHaveTextContent('Workspace not ready'),
     );
     expect(screen.getByLabelText('Git workspace')).toHaveTextContent('src/example.ts');
     fireEvent.click(screen.getByRole('tab', { name: 'review' }));

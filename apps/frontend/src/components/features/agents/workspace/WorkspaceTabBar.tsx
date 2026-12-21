@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useT } from '@/components/providers';
+import { useChangeCount } from './changeCount';
 import type { SideChatTab, WorkspaceTab } from './useWorkspaceTabs';
 
 /** Fill the window with the workspace, or give the page back: the corners out, or in. */
@@ -95,6 +96,7 @@ export function WorkspaceTabBar({
 }) {
   const t = useT();
   const [focusTab, setFocusTab] = useState<WorkspaceTab | null>(null);
+  const diffLabel = useChangeCount(diffCount).label;
   const tabs: { key: WorkspaceTab; label: string; fixed?: FixedTab; chat?: SideChatTab }[] = [
     { key: 'git', label: 'Git', fixed: 'git' },
     { key: 'terminal', label: t('jobPage.terminal'), fixed: 'terminal' },
@@ -171,7 +173,7 @@ export function WorkspaceTabBar({
                 )}
                 {tab.key === 'git' && diffCount ? (
                   <span className="ml-1.5 rounded bg-surface-muted px-1.5 py-0.5 text-[12px] text-muted">
-                    {diffCount}
+                    {diffLabel}
                   </span>
                 ) : null}
               </button>
