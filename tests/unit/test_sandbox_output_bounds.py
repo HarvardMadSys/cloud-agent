@@ -119,14 +119,20 @@ def test_a_setup_flood_with_no_newline_is_never_held_whole(tmp_path):
     assert len(backend.processes[0].stderr_text().encode()) <= STDERR_TAIL_BYTES
 
 
-def test_the_patch_reader_cap_holds_before_anything_is_buffered(tmp_path):
+def test_the_git_reader_cap_holds_before_anything_is_buffered(tmp_path):
     process = ProcessBackend(acknowledged_unsafe=True).spawn(
         SandboxSpec(argv=[sys.executable, "-c", _flood()], workdir=str(tmp_path))
     )
 
     def read():
-        with pytest.raises(source_preparation.WorktreeError, match="exceeded 65536 bytes"):
-            source_preparation._read_bounded(process, deadline_s=60, max_bytes=65536)
+        # The refusal names the read it stopped, not a patch nobody built.
+        with pytest.raises(
+            source_preparation.WorktreeError,
+            match=r"^reading the workspace's HEAD exceeded 65536 bytes of output",
+        ):
+            source_preparation._read_bounded(
+                process, what="reading the workspace's HEAD", deadline_s=60, max_bytes=65536
+            )
 
     _result, peak = _peak_while(read)
     process.wait()
@@ -423,3 +429,20 @@ def test_a_window_journal_read_holds_no_more_than_one_observation(monkeypatch, t
 
     # The rest of the backlog is the next read's, from where this one ended.
     assert (len(payload), offset) == (MAX_OBSERVATION_BYTES, MAX_OBSERVATION_BYTES)
+
+
+def test_a_failed_git_read_names_the_read_and_keeps_its_stderr_tail(tmp_path):
+    process = ProcessBackend(acknowledged_unsafe=True).spawn(
+        SandboxSpec(
+            argv=[sys.executable, "-c", "import sys; sys.stderr.write('bad object'); sys.exit(3)"],
+            workdir=str(tmp_path),
+        )
+    )
+
+    with pytest.raises(
+        source_preparation.WorktreeError,
+        match=r"^checking the pinned base commit failed \(exit 3\): bad object$",
+    ):
+        source_preparation._read_bounded(
+            process, what="checking the pinned base commit", deadline_s=60, max_bytes=65536
+        )
