@@ -109,6 +109,11 @@ it('names both sends and their keys during a run, so the choice shows before sen
   const queue = screen.getByRole('button', { name: 'Queue' });
   expect(queue).toHaveTextContent('Queue⏎');
   expect(screen.getByRole('button', { name: 'Steer now' })).toHaveTextContent(/Steer now(Ctrl )?⏎/);
+  // The keys give way in a narrow composer and on a touch screen, which has no Enter key.
+  for (const hint of screen.getAllByText(/⏎/)) {
+    expect(hint).toHaveAttribute('data-composer-optional');
+    expect(hint).toHaveClass('[@media(pointer:coarse)]:hidden');
+  }
 });
 
 it('stays a round arrow between runs', () => {

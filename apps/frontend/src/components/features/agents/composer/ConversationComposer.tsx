@@ -107,7 +107,13 @@ export function ComposerSendButton({
 /** A send's key, drawn small beside its name. */
 function KeyHint({ keys }: { keys: string }) {
   return (
-    <span aria-hidden="true" className="font-mono text-[12px] opacity-70">
+    // A touch screen has no Enter key, and a narrow composer gives the hint
+    // way first (`ui-composer-controls`).
+    <span
+      aria-hidden="true"
+      data-composer-optional
+      className="font-mono text-[12px] opacity-70 [@media(pointer:coarse)]:hidden"
+    >
       {keys}
     </span>
   );

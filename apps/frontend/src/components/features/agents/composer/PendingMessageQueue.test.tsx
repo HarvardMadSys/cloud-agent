@@ -405,18 +405,18 @@ describe('PendingMessageQueue', () => {
     queueWith([message()], { mid_turn_input_supported: false });
     const { unmount } = render(<Harness />);
     await screen.findAllByRole('listitem');
-    expect(screen.queryByRole('button', { name: 'Add to the run in progress' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add to this run now' })).toBeNull();
     unmount();
 
     // Still waiting for a host: it is given the message when it starts.
     queueWith([message()], { mid_turn_input_supported: true, latest_job_state: 'queued' });
     const second = render(<Harness />);
-    expect(await screen.findByRole('button', { name: 'Add to the run in progress' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Add to this run now' })).toBeEnabled();
     second.unmount();
 
     queueWith([message()], { mid_turn_input_supported: true, latest_job_state: 'running' });
     const third = render(<Harness />);
-    expect(await screen.findByRole('button', { name: 'Add to the run in progress' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Add to this run now' })).toBeEnabled();
     third.unmount();
 
     queueWith([message()], {
@@ -426,7 +426,7 @@ describe('PendingMessageQueue', () => {
     });
     render(<Harness />);
     await screen.findAllByRole('listitem');
-    expect(screen.queryByRole('button', { name: 'Add to the run in progress' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add to this run now' })).toBeNull();
   });
 
   it('adds a message to the live turn at the revision read, and it waits there until taken', async () => {
@@ -442,7 +442,7 @@ describe('PendingMessageQueue', () => {
     render(<Harness onSent={onSent} onQueue={(current) => (queue = current)} />);
     const card = (await screen.findAllByRole('listitem'))[0];
 
-    fireEvent.click(within(card).getByRole('button', { name: 'Add to the run in progress' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Add to this run now' }));
 
     await waitFor(() => expect(sendPendingMessageNow).toHaveBeenCalledWith('athr_1', 'apmsg_a', 1));
     // It goes in before the model's next tool call, and says so while it waits.
@@ -473,7 +473,7 @@ describe('PendingMessageQueue', () => {
     render(<Harness />);
     const card = (await screen.findAllByRole('listitem'))[0];
 
-    fireEvent.click(within(card).getByRole('button', { name: 'Add to the run in progress' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Add to this run now' }));
 
     expect(await within(card).findByRole('status')).toHaveTextContent(
       'Could not reach the host of this run; it will be sent when the run ends.',
@@ -495,7 +495,7 @@ describe('PendingMessageQueue', () => {
     render(<Harness />);
     const card = (await screen.findAllByRole('listitem'))[0];
 
-    const send = within(card).getByRole('button', { name: 'Add to the run in progress' });
+    const send = within(card).getByRole('button', { name: 'Add to this run now' });
 
     expect(send).toBeDisabled();
     expect(send).toHaveAttribute(
@@ -537,7 +537,7 @@ describe('PendingMessageQueue', () => {
       queueWith([message(chosen)], { mid_turn_input_supported: true });
       const view = render(<Harness liveTurn={live} />);
       const card = (await screen.findAllByRole('listitem'))[0];
-      const send = within(card).getByRole('button', { name: 'Add to the run in progress' });
+      const send = within(card).getByRole('button', { name: 'Add to this run now' });
       if (allowed) {
         expect(send).toBeEnabled();
       } else {
@@ -558,7 +558,7 @@ describe('PendingMessageQueue', () => {
     );
     render(<Harness />);
     const card = (await screen.findAllByRole('listitem'))[0];
-    fireEvent.click(within(card).getByRole('button', { name: 'Add to the run in progress' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Add to this run now' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'This message uses a different model or source than the run in progress',
     );

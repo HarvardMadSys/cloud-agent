@@ -23,7 +23,7 @@ export const messageQueueEn = {
   'queue.delete': 'Delete',
   'queue.deleteLabel': 'Delete queued message',
   'queue.sendNow': 'Add to this run',
-  'queue.sendNowLabel': 'Add to the run in progress',
+  'queue.sendNowLabel': 'Add to this run now',
   'queue.sendNowFiles':
     'A message with files starts a run of its own; it cannot join the run in progress.',
   'queue.notDelivered.turnEnded': 'The run just ended; this message goes next.',
