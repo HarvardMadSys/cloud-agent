@@ -1,8 +1,8 @@
 'use client';
 // What an administrator keeps about an account beside its decisions: a private
 // note, the message a suspended account is shown at sign-in, and its recent
-// sign-in attempts (which can be purged, once confirmed), as HybridInference's
-// user detail.
+// sign-in attempts (which can be purged, once typed confirmation is given), as
+// HybridInference's user detail.
 import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
 import { AccountNotice } from '@/components/features/auth/AccountFrame';
@@ -18,6 +18,8 @@ import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { dateTime, timeTitle } from '../shared';
+import { TypedConfirmation } from '../TypedConfirmation';
+import { accountLabel, signInLabel } from './naming';
 
 // What the control plane records of a sign-in attempt, as codes.
 const SIGN_IN_METHODS: Record<string, TranslationKey> = {
@@ -61,7 +63,10 @@ function attemptLine(t: Translator, locale: Locale, event: LoginEvent): string {
   return [when, codeLabel(t, SIGN_IN_METHODS, event.method), outcome, event.ip].join(' · ');
 }
 
-/** An irreversible step asked once more, with what it will do. */
+/**
+ * A step that takes something from an account, asked once more with what it
+ * will do. A step that loses data for good asks for typed confirmation instead.
+ */
 export function ConfirmBar({
   children,
   confirm,
@@ -140,8 +145,9 @@ export function AccountNotes({ account, onSaved }: { account: AccountEntry; onSa
   );
 }
 
-export function SignInHistory({ accountId }: { accountId: string }) {
+export function SignInHistory({ account }: { account: AccountEntry }) {
   const { locale, t } = useLocale();
+  const accountId = account.id;
   const [events, setEvents] = useState<LoginEvent[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -182,13 +188,20 @@ export function SignInHistory({ accountId }: { accountId: string }) {
         )}
       </div>
       {confirming && (
-        <ConfirmBar
-          confirm={t('adminAccounts.confirm.delete')}
+        // Deleted records are gone for good: how the account signs in, typed
+        // out, enables the red button.
+        <TypedConfirmation
+          label={t('adminAccounts.history.purge')}
+          consequence={t('adminAccounts.history.confirm')}
+          warning={t('adminAccounts.history.unrecoverable')}
+          prompt={t('adminAccounts.typed.prompt')}
+          phrase={signInLabel(account)}
+          confirm={t('adminAccounts.history.deleteOf', { label: accountLabel(account, t) })}
+          cancel={t('adminAccounts.confirm.keep')}
+          autoFocus
           onConfirm={() => void purge()}
           onCancel={() => setConfirming(false)}
-        >
-          {t('adminAccounts.history.confirm')}
-        </ConfirmBar>
+        />
       )}
       {error && <AccountNotice error>{error}</AccountNotice>}
       {events && (

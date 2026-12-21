@@ -20,9 +20,20 @@ function TeamRow({
   onChanged: (teams: OwnedTeam[]) => void;
 }) {
   const t = useT();
-  const [member, setMember] = useState(team.members[0]?.user_id ?? '');
+  // No member is chosen for the administrator: a team goes to the one they pick.
+  const [member, setMember] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // A member with no sign-in label is Unnamed user, with the id that tells
+  // two of them apart.
+  const nameOf = (m: OwnedTeam['members'][number]) =>
+    m.label ?? t('adminAccounts.unnamedWithId', { id: m.user_id });
+  const options = team.members.map((m) => ({
+    value: m.user_id,
+    label:
+      m.role === 'admin' ? t('adminAccounts.teams.teamAdmin', { label: nameOf(m) }) : nameOf(m),
+  }));
+  const chosen = team.members.find((m) => m.user_id === member);
   async function handOver() {
     setBusy(true);
     setError(null);
@@ -51,22 +62,18 @@ function TeamRow({
             value={member}
             disabled={busy}
             onValueChange={setMember}
-            options={team.members.map((m) => {
-              // A member with no sign-in label is Unnamed user, with the id
-              // that tells two of them apart.
-              const label = m.label ?? t('adminAccounts.unnamedWithId', { id: m.user_id });
-              return {
-                value: m.user_id,
-                label: m.role === 'admin' ? t('adminAccounts.teams.teamAdmin', { label }) : label,
-              };
-            })}
+            placeholder={t('adminAccounts.teams.chooseOwner')}
+            options={options}
           />
           <button
+            type="button"
             className="ui-button ui-button-secondary"
-            disabled={busy || !member}
+            disabled={busy || !chosen}
             onClick={() => void handOver()}
           >
-            {t('adminAccounts.teams.handOver')}
+            {chosen
+              ? t('adminAccounts.teams.handOverTo', { team: team.name, label: nameOf(chosen) })
+              : t('adminAccounts.teams.handOver')}
           </button>
         </div>
       )}

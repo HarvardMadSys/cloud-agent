@@ -740,7 +740,7 @@ function ConnectionRow({
               aria-disabled={working}
               onClick={onConfirm}
             >
-              {working ? 'Removing…' : 'Yes, remove'}
+              {working ? 'Removing…' : `Delete ${connection.name}`}
             </button>
             <button
               type="button"

@@ -20,6 +20,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { Time } from '../shared';
 import {
   buttonClass,
+  dangerClass,
   ErrorNotice,
   Field,
   inputClass,
@@ -532,7 +533,7 @@ export default function ComputeResourcePanel({
                   release.
                 </p>
                 <button
-                  className={buttonClass}
+                  className={dangerClass}
                   type="button"
                   disabled={busy !== null || !impact.allowed_actions.includes('retire')}
                   onClick={() => void intent('retire')}

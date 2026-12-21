@@ -12,7 +12,7 @@ import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { setBrowserLocale } from '@/test/browserLocale';
 import { LanguageMenu } from '@/test/locale';
-import { chooseOption } from '@/components/ui/__tests__/select';
+import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { ActionEditor, actionsFor } from './AccountActions';
 import { AccountNotes, SignInHistory } from './AccountDetails';
 import AccountPolicyPage from './policy/page';
@@ -106,11 +106,16 @@ describe('account decisions', () => {
     );
     const erase = screen.getByRole('button', { name: 'Erase account' });
     expect(erase).toBeDisabled();
-    // The id the administrator must type is shown, to copy.
+    expect(erase).toHaveClass('ui-button-danger');
+    // The id to type is shown, to copy, and the data is said to be gone for good.
     expect(screen.getByText(base.id)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Type the account id to confirm'), {
-      target: { value: base.id },
-    });
+    expect(screen.getByText('The erased data cannot be recovered.')).toBeInTheDocument();
+    const typed = screen.getByLabelText('Type the account id to confirm');
+    fireEvent.change(typed, { target: { value: base.id.slice(0, -1) } });
+    expect(erase).toBeDisabled();
+    fireEvent.submit(typed);
+    expect(admin.eraseAccount).not.toHaveBeenCalled();
+    fireEvent.change(typed, { target: { value: base.id } });
     fireEvent.click(erase);
     expect(await screen.findByText(/Erased 4 rows/)).toHaveTextContent('1 sandbox archive');
     expect(admin.eraseAccount).toHaveBeenCalledWith(base.id, base.id);
@@ -132,15 +137,17 @@ describe('account decisions', () => {
       <ActionEditor account={{ ...base, status: 'deleted' }} onDone={vi.fn()} onCancel={vi.fn()} />,
     );
     expect(await screen.findByText('Teams it owns')).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'New owner' })).toHaveTextContent(
-      'member@example.edu (team admin)',
-    );
+    // No member is chosen for the administrator, and nothing is handed over until one is.
+    const owner = screen.getByRole('combobox', { name: 'New owner' });
+    expect(owner).toHaveTextContent('Choose a member…');
+    expect(screen.getByRole('button', { name: 'Hand over' })).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Type the account id to confirm'), {
       target: { value: base.id },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Erase account' }));
     expect(await screen.findByText(/other members still use: Lab/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Hand over' }));
+    chooseOption(owner, 'member@example.edu (team admin)');
+    fireEvent.click(screen.getByRole('button', { name: 'Hand Lab to member@example.edu' }));
     await waitFor(() =>
       expect(admin.transferOwnedTeam).toHaveBeenCalledWith(base.id, 'team-lab', 'member-1'),
     );
@@ -164,9 +171,14 @@ describe('account decisions', () => {
       <ActionEditor account={{ ...base, status: 'deleted' }} onDone={vi.fn()} onCancel={vi.fn()} />,
     );
     const owner = await screen.findByRole('combobox', { name: 'New owner' });
-    expect(owner).toHaveTextContent('Unnamed user (01MEMBERONE) (team admin)');
-    fireEvent.click(owner);
-    expect(screen.getByRole('option', { name: 'Unnamed user (01MEMBERTWO)' })).toBeInTheDocument();
+    expect(optionNames(owner)).toEqual([
+      'Unnamed user (01MEMBERONE) (team admin)',
+      'Unnamed user (01MEMBERTWO)',
+    ]);
+    chooseOption(owner, 'Unnamed user (01MEMBERTWO)');
+    expect(
+      screen.getByRole('button', { name: 'Hand Lab to Unnamed user (01MEMBERTWO)' }),
+    ).toBeEnabled();
   });
   it('reports teams deleted and environments kept by an erasure', async () => {
     vi.mocked(admin.eraseAccount).mockResolvedValue({
@@ -187,11 +199,44 @@ describe('account decisions', () => {
     expect(result).toHaveTextContent('1 team it owned alone was deleted.');
     expect(result).toHaveTextContent('2 team environments it made stay with their teams.');
   });
-  it('chooses no action until the administrator picks one (#1718)', () => {
+  it.each([
+    ['an approved account', base],
+    ['a pending application', { ...base, waitlist: { ...base.waitlist, status: 'pending' } }],
+    ['a suspended account', { ...base, status: 'suspended' }],
+    ['a deleted account', { ...base, status: 'deleted' }],
+  ] as const)('chooses no action for %s until the administrator picks one', (_, account) => {
+    render(<ActionEditor account={account} onDone={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.getByRole('combobox', { name: 'Action' })).toHaveTextContent('Choose an action…');
+    // The button is held until an action is chosen, and then says what it does.
+    expect(screen.getByRole('button', { name: 'Choose an action first' })).toBeDisabled();
+    for (const name of [
+      'Withdraw access',
+      'Approve access',
+      'Decline application',
+      'Restore account',
+    ])
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    expect(accounts.updateAccount).not.toHaveBeenCalled();
+  });
+  it('approves an application only once Approve access is chosen', async () => {
+    const pending = { ...base, waitlist: { ...base.waitlist, status: 'pending' as const } };
+    vi.mocked(accounts.updateAccount).mockResolvedValue(base);
+    render(<ActionEditor account={pending} onDone={vi.fn()} onCancel={vi.fn()} />);
+    chooseOption(screen.getByRole('combobox', { name: 'Action' }), 'Approve access');
+    const approve = screen.getByRole('button', { name: 'Approve access' });
+    // Approving gives access: the normal button, applied at once.
+    expect(approve).toHaveClass('ui-button-primary');
+    fireEvent.click(approve);
+    await waitFor(() =>
+      expect(accounts.updateAccount).toHaveBeenCalledWith(pending, 'approve', ''),
+    );
+  });
+  it('gives a step that takes something away the red button, named by its verb', () => {
     render(<ActionEditor account={base} onDone={vi.fn()} onCancel={vi.fn()} />);
-    expect(screen.getByRole('combobox', { name: 'Action' })).toHaveTextContent('Choose an action');
-    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
-    expect(screen.queryByRole('button', { name: 'Withdraw access' })).not.toBeInTheDocument();
+    for (const name of ['Withdraw access', 'Suspend account', 'Delete account']) {
+      chooseOption(screen.getByRole('combobox', { name: 'Action' }), name);
+      expect(screen.getByRole('button', { name })).toHaveClass('ui-button-danger');
+    }
   });
   it('asks once more before withdrawing access, and goes back on request (#1718)', async () => {
     vi.mocked(accounts.updateAccount).mockResolvedValue(base);
@@ -294,13 +339,41 @@ describe('sign-in history', () => {
 
   it('names each attempt in words, and a code it does not know as recorded', async () => {
     vi.mocked(admin.listLoginEvents).mockResolvedValue({ events });
-    render(<SignInHistory accountId={base.id} />);
+    render(<SignInHistory account={base} />);
     fireEvent.click(screen.getByRole('button', { name: 'Show sign-in history' }));
     expect(
       await screen.findByText(/ · Password · Refused \(wrong password\) · 192\.0\.2\.1$/),
     ).toBeVisible();
     expect(screen.getByText(/ · Phone code · Signed in · 192\.0\.2\.2$/)).toBeVisible();
     expect(screen.getByText(/ · passkey · Refused \(device_lost\) · 192\.0\.2\.3$/)).toBeVisible();
+  });
+
+  it('purges the account’s records only once how it signs in is typed out', async () => {
+    vi.mocked(admin.listLoginEvents).mockResolvedValue({ events });
+    vi.mocked(admin.purgeLoginEvents).mockResolvedValue({ deleted: 3 });
+    render(<SignInHistory account={base} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show sign-in history' }));
+    const purge = await screen.findByRole('button', { name: 'Purge this account’s history' });
+    fireEvent.click(purge);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep them' }));
+    expect(screen.queryByLabelText('Type the text below to confirm')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Purge this account’s history' }));
+    // The red button names whose records it deletes, and waits for the phrase.
+    const remove = screen.getByRole('button', {
+      name: 'Delete the sign-in records of user@example.edu',
+    });
+    expect(remove).toHaveClass('ui-button-danger');
+    expect(remove).toBeDisabled();
+    const typed = screen.getByLabelText('Type the text below to confirm');
+    fireEvent.change(typed, { target: { value: 'user@example' } });
+    fireEvent.click(remove);
+    expect(admin.purgeLoginEvents).not.toHaveBeenCalled();
+    fireEvent.change(typed, { target: { value: 'user@example.edu' } });
+    fireEvent.click(remove);
+    await waitFor(() =>
+      expect(admin.purgeLoginEvents).toHaveBeenCalledWith({ accountId: base.id }),
+    );
+    expect(await screen.findByText('No sign-in attempts recorded.')).toBeInTheDocument();
   });
 
   it('says when each attempt was made in the administrator’s language, not the browser’s', async () => {
@@ -314,7 +387,7 @@ describe('sign-in history', () => {
       render(
         <LocaleProvider>
           <LanguageMenu />
-          <SignInHistory accountId={base.id} />
+          <SignInHistory account={base} />
         </LocaleProvider>,
       );
       fireEvent.click(screen.getByRole('button', { name: 'Show sign-in history' }));
@@ -370,10 +443,22 @@ describe('sign-up policy', () => {
     render(<AccountPolicyPage />);
     fireEvent.change(screen.getByLabelText('Older than (days)'), { target: { value: '30' } });
     fireEvent.click(screen.getByRole('button', { name: 'Purge' }));
-    // Irreversible, so asked once more with its scope (review F6).
+    // Irreversible, so asked once more with its scope (review F6), and the
+    // number of days typed out again before the red button enables.
     expect(screen.getByText(/older than 30 days\? This cannot be undone/)).toBeInTheDocument();
+    expect(screen.getByText('Deleted sign-in records cannot be recovered.')).toBeInTheDocument();
+    const remove = screen.getByRole('button', { name: 'Delete the records older than 30 days' });
+    expect(remove).toHaveClass('ui-button-danger');
+    expect(remove).toBeDisabled();
+    const typed = screen.getByLabelText('Type the number of days to confirm');
+    expect(typed).toHaveFocus();
+    fireEvent.change(typed, { target: { value: '3' } });
+    expect(remove).toBeDisabled();
+    fireEvent.click(remove);
     expect(admin.purgeLoginEvents).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Delete them' }));
+    fireEvent.change(typed, { target: { value: '30' } });
+    expect(remove).toBeEnabled();
+    fireEvent.click(remove);
     expect(await screen.findByText('Deleted 12 sign-in records.')).toBeInTheDocument();
     expect(admin.purgeLoginEvents).toHaveBeenCalledWith({ olderThanDays: 30 });
   });
@@ -389,7 +474,7 @@ describe('sign-up policy', () => {
     // The browser says the field is empty; no "older than  days?" to confirm.
     expect(days).toBeInvalid();
     expect(screen.queryByText(/This cannot be undone/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Delete them' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Delete the records/ })).not.toBeInTheDocument();
     expect(admin.purgeLoginEvents).not.toHaveBeenCalled();
   });
 });
@@ -415,7 +500,7 @@ describe('mail to accounts', () => {
     // Sending is confirmed with the count the preview showed.
     expect(screen.getByText('Send this message to 4 accounts now?')).toBeInTheDocument();
     expect(admin.createMail).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm send' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send to 4 accounts' }));
     await waitFor(() =>
       expect(admin.createMail).toHaveBeenCalledWith(
         {
@@ -472,7 +557,7 @@ describe('mail to accounts', () => {
     expect(screen.getByText(/Schedule this message to 2 accounts for/)).toBeInTheDocument();
     // Confirmed at 10:01:05, it is more than the server's minute of grace past.
     vi.setSystemTime(new Date(2026, 11, 1, 10, 1, 5));
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm schedule' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule for 2 accounts' }));
     expect(screen.getByText(/That time has passed/)).toBeInTheDocument();
     expect(screen.queryByText(/Schedule this message/)).not.toBeInTheDocument();
     expect(admin.createMail).not.toHaveBeenCalled();
@@ -488,7 +573,7 @@ describe('mail to accounts', () => {
     );
     await previewScheduled('2999-01-01T10:00');
     fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm schedule' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule for 2 accounts' }));
     expect(await screen.findByText(/That time has passed/)).toBeInTheDocument();
     expect(screen.queryByText(/Schedule this message/)).not.toBeInTheDocument();
     expect(admin.createMail).toHaveBeenCalledOnce();
@@ -551,7 +636,7 @@ describe('mail to accounts', () => {
     vi.mocked(admin.createMail).mockReturnValue(request);
     const when = await previewScheduled('2999-01-01T10:00');
     fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm schedule' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule for 2 accounts' }));
     expect(admin.createMail).toHaveBeenCalledOnce();
     // A time changed now would close the confirmation as if cancelled, and the
     // answer for the old time would then stand under the new one.
@@ -723,7 +808,7 @@ describe('mail to accounts', () => {
       vi.mocked(admin.createMail).mockResolvedValue({ recipient_count: 2 } as never);
       await previewScheduled('2999-01-01T10:00', { switchable: true });
       fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Confirm schedule' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Schedule for 2 accounts' }));
       expect(await screen.findByText('Queued for 2 accounts.')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
       expect(await screen.findByText('已排队，将发给 2 个账号。')).toBeInTheDocument();

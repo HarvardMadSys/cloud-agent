@@ -181,7 +181,7 @@ function row(name: string): HTMLElement {
 function confirmRemoval(name: string) {
   fireEvent.click(screen.getByRole('button', { name: `Remove ${name}` }));
   const group = screen.getByRole('group', { name: `Remove ${name}?` });
-  const yes = within(group).getByRole('button', { name: 'Yes, remove' });
+  const yes = within(group).getByRole('button', { name: `Delete ${name}` });
   yes.focus();
   fireEvent.click(yes);
 }
@@ -586,7 +586,7 @@ describe('SavedConnections', () => {
     expect(onChanged).toHaveBeenCalledTimes(3);
   });
 
-  it('keeps focus on Yes, remove while it is sent, and shows a refusal plainly', async () => {
+  it('keeps focus on the delete button while it is sent, and shows a refusal plainly', async () => {
     let refuse: (error: unknown) => void = () => {};
     vi.mocked(api.removeComputeConnection).mockReturnValueOnce(
       new Promise((_, reject) => {
@@ -608,7 +608,7 @@ describe('SavedConnections', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(IN_USE);
     expect(screen.getByRole('button', { name: 'Remove spare key' })).toBeInTheDocument();
-    const again = screen.getByRole('button', { name: 'Yes, remove' });
+    const again = screen.getByRole('button', { name: 'Delete spare key' });
     expect(again).toHaveFocus();
     expect(again).toHaveAttribute('aria-disabled', 'false');
     expect(onChanged).not.toHaveBeenCalled();

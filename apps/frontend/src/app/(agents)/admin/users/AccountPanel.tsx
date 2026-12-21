@@ -44,7 +44,7 @@ export function AccountPanel({
       </div>
       <div className="min-w-0 space-y-3 self-start rounded-lg border border-border bg-surface p-4">
         <AccountNotes account={account} onSaved={onSaved} />
-        <SignInHistory accountId={account.id} />
+        <SignInHistory account={account} />
       </div>
     </div>
   );

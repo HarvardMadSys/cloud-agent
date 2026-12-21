@@ -654,7 +654,10 @@ exception is a host whose server its provider confirmed `terminated`: after 10
 minutes of silence, the container is taken as gone with the machine and the
 deletion finishes without it (`host_reclaimed` in the trajectory and audit),
 even after automatic retries have stopped. Let a pending or verified archive
-deletion finish or fail before you choose this action.
+deletion finish or fail before you choose this action. Because the workspace
+files and native session history cannot be recovered, the red button stays
+disabled until you type the phrase shown, such as `delete 1 sandbox`; the
+browser then asks once more before the request is sent.
 
 A `cold` sandbox lives only in its
 [checkpoint](#restoring-a-removed-hosts-sandboxes), so
@@ -712,10 +715,15 @@ the same reversible visibility control for stopped sandboxes.
 ### Batch operations
 
 Select rows, or **Select all visible sandboxes** (only what the current filters
-show), choose an action, then **Review selected sandboxes**. The review reads each
-sandbox's current details and lists blockers. One confirmation then applies the
-action to the eligible entries, with the same checks as the individual controls,
-up to four at a time. A stop or deletion result means the request was accepted
+show), choose an action, then **Review selected sandboxes**. The action menu
+starts on _Choose an action…_, and review stays disabled until you pick one. The
+review reads each sandbox's current details and lists blockers. The button below
+the list names the action, the number of eligible sandboxes and their owner,
+such as _Archive and delete 2 sandboxes owned by ada@example.edu_, and is red for
+the two deletions. **Delete without archive** also asks you to type
+`delete N sandboxes` first. One browser confirmation then applies the action to
+the eligible entries, with the same checks as the individual controls, up to
+four at a time. A stop or deletion result means the request was accepted
 (a cold sandbox's deletion is done at once). Skipped and failed entries say why
 and stay selected, and expired reviews and changed containers are refused.
 
@@ -1831,7 +1839,8 @@ the chat is terminal.
 #### Removing a server
 
 Open the server's details on the admin Servers page and choose **Remove server**.
-Confirming deletes its allocation, nodes, hosts, host settings, capacity history,
+Tick the box and type the server's name to enable **Permanently remove server**;
+the removed records cannot be recovered. Confirming deletes its allocation, nodes, hosts, host settings, capacity history,
 registration tokens, admission holds and compute activity; shared connections,
 deployment profiles, conversations, runs and deleted-sandbox audit records stay.
 First:
@@ -1873,8 +1882,9 @@ lease end, such as an attached server, stays until you remove it.
 A server whose provider cannot confirm its machine is gone, for example because
 the provider now refuses the account's credential, can never be released, so its
 records stay. When you know the machine is gone, use **Force removal**, offered
-under a removal refused for that reason: confirm that the machine is gone and
-choose **Force remove server** (the API adds `?force=true` to the same request).
+under a removal refused for that reason: confirm that the machine is gone, type
+the server's name and choose **Force remove server** (the API adds
+`?force=true` to the same request).
 Nothing is asked of or released at the provider, so delete anything left there
 yourself.
 

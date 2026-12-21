@@ -21,6 +21,10 @@ export const countsEn = {
   'adminAccounts.mail.confirmSendText': 'Send this message to {count} accounts now?',
   'adminAccounts.mail.confirmScheduleTextOne': 'Schedule this message to 1 account for {when}?',
   'adminAccounts.mail.confirmScheduleText': 'Schedule this message to {count} accounts for {when}?',
+  'adminAccounts.mail.sendToOne': 'Send to 1 account',
+  'adminAccounts.mail.sendTo': 'Send to {count} accounts',
+  'adminAccounts.mail.scheduleForOne': 'Schedule for 1 account',
+  'adminAccounts.mail.scheduleFor': 'Schedule for {count} accounts',
   'adminAccounts.mail.queuedOne': 'Queued for 1 account.',
   'adminAccounts.mail.queued': 'Queued for {count} accounts.',
   'adminAccounts.mail.cancelConfirmOne': 'Cancel this message to 1 account? It will not be sent.',
@@ -33,6 +37,8 @@ export const countsEn = {
   // The plural, `adminAccounts.policy.purgeConfirm`, stays in accountAdmin.ts.
   'adminAccounts.policy.purgeConfirmOne':
     'Delete every account’s sign-in records older than 1 day? This cannot be undone.',
+  'adminAccounts.policy.deleteOlderOne': 'Delete the records older than 1 day',
+  'adminAccounts.policy.deleteOlder': 'Delete the records older than {days} days',
   'archive.deleteBodyOne':
     'You will no longer be able to view or restore this task, and a run in progress is stopped. This cannot be undone. Forked tasks and pushed branches or pull requests are unaffected; a workspace shared with other tasks is kept.',
   'archive.deleteBody':

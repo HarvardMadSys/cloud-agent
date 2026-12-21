@@ -123,8 +123,8 @@ export const accountAdminEn = {
   'adminAccounts.reasonLabel': 'Reason shown to the applicant (optional)',
   'adminAccounts.applying': 'Applying…',
   'adminAccounts.close': 'Close',
-  'adminAccounts.chooseAction': 'Choose an action',
-  'adminAccounts.apply': 'Apply',
+  'adminAccounts.chooseAction': 'Choose an action…',
+  'adminAccounts.chooseFirst': 'Choose an action first',
   'adminAccounts.confirmAction': '{action} for {label}? This applies at once.',
   'adminAccounts.confirm.back': 'Go back',
   'adminAccounts.stale':
@@ -133,9 +133,9 @@ export const accountAdminEn = {
   'adminAccounts.erase.title': 'Erase permanently',
   'adminAccounts.erase.explain':
     'Removes the account’s identity and all its Agent data. Only once its work has stopped, its sandboxes are deleted, every host has cleaned up its environment runs, and each team other members use has a new owner. This cannot be undone, and it cannot be resumed after.',
-  'adminAccounts.erase.accountId': 'Account id:',
   'adminAccounts.erase.confirm': 'Type the account id to confirm',
   'adminAccounts.erase.button': 'Erase account',
+  'adminAccounts.erase.unrecoverable': 'The erased data cannot be recovered.',
   'adminAccounts.erase.archives':
     '{count} sandbox archives remain in object storage under its retention policy.',
   'adminAccounts.erase.teams': '{count} teams it owned alone were deleted.',
@@ -148,7 +148,9 @@ export const accountAdminEn = {
   'adminAccounts.teams.alone': 'No other member: it is deleted with the account.',
   'adminAccounts.teams.newOwner': 'New owner',
   'adminAccounts.teams.teamAdmin': '{label} (team admin)',
+  'adminAccounts.teams.chooseOwner': 'Choose a member…',
   'adminAccounts.teams.handOver': 'Hand over',
+  'adminAccounts.teams.handOverTo': 'Hand {team} to {label}',
 
   'adminAccounts.credentials.title': 'Connected credentials',
   'adminAccounts.credentials.description':
@@ -203,7 +205,9 @@ export const accountAdminEn = {
   'adminAccounts.history.failure.signupDisabled': 'sign-up closed',
   'adminAccounts.history.confirm':
     'Delete every sign-in record of this account? This cannot be undone.',
-  'adminAccounts.confirm.delete': 'Delete them',
+  'adminAccounts.history.deleteOf': 'Delete the sign-in records of {label}',
+  'adminAccounts.history.unrecoverable': 'Deleted sign-in records cannot be recovered.',
+  'adminAccounts.typed.prompt': 'Type the text below to confirm',
   'adminAccounts.confirm.keep': 'Keep them',
 
   'adminAccounts.policy.description': 'Sign-up policy and sign-in records.',
@@ -226,6 +230,7 @@ export const accountAdminEn = {
   'adminAccounts.policy.purge': 'Purge',
   'adminAccounts.policy.purgeConfirm':
     'Delete every account’s sign-in records older than {days} days? This cannot be undone.',
+  'adminAccounts.policy.typePrompt': 'Type the number of days to confirm',
 
   'adminAccounts.mail.description': 'Mail accounts by their state: now or at a time you choose.',
   'adminAccounts.mail.new': 'New message',
@@ -254,8 +259,6 @@ export const accountAdminEn = {
   'adminAccounts.mail.schedule': 'Schedule',
   'adminAccounts.mail.stale':
     'The message or its audience changed since the preview. Preview it again before sending.',
-  'adminAccounts.mail.confirmSend': 'Confirm send',
-  'adminAccounts.mail.confirmSchedule': 'Confirm schedule',
   'adminAccounts.mail.back': 'Back',
   'adminAccounts.mail.previewFrame': 'Message preview',
   'adminAccounts.mail.messages': 'Messages',

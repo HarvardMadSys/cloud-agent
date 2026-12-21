@@ -6,7 +6,9 @@ import { forgetAgentRunnerHost } from '@/lib/api/admin';
 import { removeComputeServer, type ComputeAllocation } from '@/lib/api/compute';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
-import { buttonClass, dangerClass, ErrorNotice } from './compute-ui';
+import { TypedConfirmation } from '../TypedConfirmation';
+
+import { buttonClass, ErrorNotice } from './compute-ui';
 import { countOf } from './format';
 
 // Refusals whose way out is elsewhere on this server: an operation to settle
@@ -112,41 +114,52 @@ export default function RemoveComputeServer({
   }
 
   return (
-    <form
-      className="space-y-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void remove();
-      }}
-    >
+    <div className="space-y-4">
       <h3 className="text-base font-semibold">Remove server</h3>
-      <p className="text-sm leading-6">
-        Permanently remove <strong>{name}</strong> from the inventory and delete its{' '}
-        {allocation ? 'resource, node and Host records' : 'Host records'}, server settings,
-        observations and activity history. This cannot be undone.
-      </p>
-      <p className="text-sm leading-6">
-        {allocation
-          ? allocation.provider_id === 'existing_ssh'
-            ? 'Disable or disconnect this server first. Its machine and files remain intact.'
-            : 'Release this cloud resource first, unless acquisition failed before a resource was created.'
-          : 'Stop the host agent first. Its machine and files remain intact.'}{' '}
-        Delete retained sandboxes and clear running work and placement references before removing
-        the records.
-      </p>
-      <p className="text-sm text-muted">
-        Shared credentials, server setup, user conversations and run history remain available.
-      </p>
-      <label className="flex items-start gap-3 rounded-xl border border-status-error/20 bg-status-error/5 p-4 text-sm leading-6">
-        <input
-          type="checkbox"
-          className="mt-1"
-          checked={confirmed}
-          disabled={busy}
-          onChange={(event) => setConfirmed(event.target.checked)}
-        />
-        I confirm permanent removal of this server and its management records.
-      </label>
+      {/* The records are gone for good: the box and the server's name, typed
+          out, both stand before the red button. */}
+      <TypedConfirmation
+        label="Remove server"
+        consequence={
+          <>
+            Permanently remove <strong>{name}</strong> from the inventory and delete its{' '}
+            {allocation ? 'resource, node and Host records' : 'Host records'}, server settings,
+            observations and activity history. This cannot be undone.
+          </>
+        }
+        warning="The removed records cannot be recovered."
+        prompt="Type the server name to confirm"
+        phrase={name}
+        confirm={busy ? 'Removing server…' : 'Permanently remove server'}
+        cancel="Cancel"
+        busy={busy}
+        blocked={!confirmed}
+        onConfirm={() => void remove()}
+        onCancel={onCancel}
+      >
+        <p className="text-sm leading-6">
+          {allocation
+            ? allocation.provider_id === 'existing_ssh'
+              ? 'Disable or disconnect this server first. Its machine and files remain intact.'
+              : 'Release this cloud resource first, unless acquisition failed before a resource was created.'
+            : 'Stop the host agent first. Its machine and files remain intact.'}{' '}
+          Delete retained sandboxes and clear running work and placement references before removing
+          the records.
+        </p>
+        <p className="text-sm text-muted">
+          Shared credentials, server setup, user conversations and run history remain available.
+        </p>
+        <label className="flex items-start gap-3 rounded-xl border border-status-error/20 bg-status-error/5 p-4 text-sm leading-6">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={confirmed}
+            disabled={busy}
+            onChange={(event) => setConfirmed(event.target.checked)}
+          />
+          I confirm permanent removal of this server and its management records.
+        </label>
+      </TypedConfirmation>
       <ErrorNotice error={error} />
       {refusal !== null && SETTLE_OPERATION.has(refusal) && onShowActivity && (
         <button type="button" className={buttonClass} onClick={onShowActivity}>
@@ -158,59 +171,55 @@ export default function RemoveComputeServer({
           {release.label}
         </button>
       )}
-      <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={!confirmed || busy} className={dangerClass}>
-          {busy ? 'Removing server…' : 'Permanently remove server'}
-        </button>
-        <button type="button" className={buttonClass} disabled={busy} onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
       {forceOffered && allocation && (
-        <ForceRemoval busy={busy} onForce={() => void forceRemove(allocation)} />
+        <ForceRemoval name={name} busy={busy} onForce={() => void forceRemove(allocation)} />
       )}
-    </form>
+    </div>
   );
 }
 
-function ForceRemoval({ busy, onForce }: { busy: boolean; onForce: () => void }) {
+function ForceRemoval({
+  name,
+  busy,
+  onForce,
+}: {
+  name: string;
+  busy: boolean;
+  onForce: () => void;
+}) {
   const [goneConfirmed, setGoneConfirmed] = useState(false);
   return (
-    <section
-      aria-label="Force removal"
-      className="space-y-3 rounded-xl border border-status-error/20 p-4"
-    >
+    <section aria-label="Force removal" className="space-y-3">
       <h4 className="text-sm font-semibold">Force removal</h4>
-      <p className="text-sm leading-6">
-        Only for a server whose machine is gone while its provider cannot confirm it, for example
-        because the provider now refuses the account&apos;s credential. Cloud Agent takes your word
-        for it without asking the provider: it cancels the server&apos;s waiting operations and
-        removes its records. Nothing is released at the provider, so delete anything left there
-        yourself.
-      </p>
-      <p className="text-sm leading-6">
-        Sandboxes kept only on this machine are lost, and their chats&apos; queued messages fail. A
-        sandbox with a saved checkpoint continues on another server. Refused while one of this
-        server&apos;s Hosts reported in the last 10 minutes.
-      </p>
-      <label className="flex items-start gap-3 text-sm leading-6">
-        <input
-          type="checkbox"
-          className="mt-1"
-          checked={goneConfirmed}
-          disabled={busy}
-          onChange={(event) => setGoneConfirmed(event.target.checked)}
-        />
-        I confirm this server&apos;s machine is gone.
-      </label>
-      <button
-        type="button"
-        className={dangerClass}
-        disabled={!goneConfirmed || busy}
-        onClick={onForce}
+      {/* Sandboxes only this machine held are lost: the statement that it is
+          gone and the server's name, typed out, both stand before the red button. */}
+      <TypedConfirmation
+        label="Force removal"
+        consequence="Only for a server whose machine is gone while its provider cannot confirm it, for example because the provider now refuses the account's credential. Cloud Agent takes your word for it without asking the provider: it cancels the server's waiting operations and removes its records. Nothing is released at the provider, so delete anything left there yourself."
+        warning="Sandboxes kept only on this machine are lost and cannot be recovered."
+        prompt="Type the server name to confirm"
+        phrase={name}
+        confirm={busy ? 'Removing server…' : 'Force remove server'}
+        busy={busy}
+        blocked={!goneConfirmed}
+        onConfirm={onForce}
       >
-        {busy ? 'Removing server…' : 'Force remove server'}
-      </button>
+        <p className="text-sm leading-6">
+          Their chats&apos; queued messages fail. A sandbox with a saved checkpoint continues on
+          another server. Refused while one of this server&apos;s Hosts reported in the last 10
+          minutes.
+        </p>
+        <label className="flex items-start gap-3 text-sm leading-6">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={goneConfirmed}
+            disabled={busy}
+            onChange={(event) => setGoneConfirmed(event.target.checked)}
+          />
+          I confirm this server&apos;s machine is gone.
+        </label>
+      </TypedConfirmation>
     </section>
   );
 }

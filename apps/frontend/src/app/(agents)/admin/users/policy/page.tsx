@@ -18,7 +18,7 @@ import {
 import { getErrorMessage } from '@/lib/utils/errors';
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
-import { ConfirmBar } from '../AccountDetails';
+import { TypedConfirmation } from '../../TypedConfirmation';
 
 function DomainList() {
   const t = useT();
@@ -124,6 +124,9 @@ function SignInRetention() {
       setError(getErrorMessage(cause));
     }
   }
+  // The days as asked about, the same digits the administrator types again.
+  const asked = String(Number(days));
+  const one = asked === '1';
   return (
     <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
       <h2 className="text-base font-semibold">{t('adminAccounts.policy.records')}</h2>
@@ -149,15 +152,28 @@ function SignInRetention() {
         </button>
       </form>
       {confirming && (
-        <ConfirmBar
-          confirm={t('adminAccounts.confirm.delete')}
+        // Deleted records are gone for good: the number of days, typed out
+        // again, enables the red button.
+        <TypedConfirmation
+          label={t('adminAccounts.policy.records')}
+          consequence={
+            one
+              ? t('adminAccounts.policy.purgeConfirmOne')
+              : t('adminAccounts.policy.purgeConfirm', { days: asked })
+          }
+          warning={t('adminAccounts.history.unrecoverable')}
+          prompt={t('adminAccounts.policy.typePrompt')}
+          phrase={asked}
+          confirm={
+            one
+              ? t('adminAccounts.policy.deleteOlderOne')
+              : t('adminAccounts.policy.deleteOlder', { days: asked })
+          }
+          cancel={t('adminAccounts.confirm.keep')}
+          autoFocus
           onConfirm={() => void purge()}
           onCancel={() => setConfirming(false)}
-        >
-          {Number(days) === 1
-            ? t('adminAccounts.policy.purgeConfirmOne')
-            : t('adminAccounts.policy.purgeConfirm', { days })}
-        </ConfirmBar>
+        />
       )}
     </section>
   );

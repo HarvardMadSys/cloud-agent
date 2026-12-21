@@ -21,6 +21,10 @@ export const countsZhCN: Record<keyof typeof countsEn, string> = {
   'adminAccounts.mail.confirmSendText': '现在把这封邮件发给 {count} 个账号？',
   'adminAccounts.mail.confirmScheduleTextOne': '在 {when} 把这封邮件发给 1 个账号？',
   'adminAccounts.mail.confirmScheduleText': '在 {when} 把这封邮件发给 {count} 个账号？',
+  'adminAccounts.mail.sendToOne': '发送给 1 个账号',
+  'adminAccounts.mail.sendTo': '发送给 {count} 个账号',
+  'adminAccounts.mail.scheduleForOne': '定时发送给 1 个账号',
+  'adminAccounts.mail.scheduleFor': '定时发送给 {count} 个账号',
   'adminAccounts.mail.queuedOne': '已排队，将发给 1 个账号。',
   'adminAccounts.mail.queued': '已排队，将发给 {count} 个账号。',
   'adminAccounts.mail.cancelConfirmOne': '取消这封发给 1 个账号的邮件？它将不会被发送。',
@@ -30,6 +34,8 @@ export const countsZhCN: Record<keyof typeof countsEn, string> = {
   'adminAccounts.policy.purgedOne': '已删除 1 条登录记录。',
   'adminAccounts.policy.purged': '已删除 {count} 条登录记录。',
   'adminAccounts.policy.purgeConfirmOne': '删除所有账号早于 1 天的登录记录？此操作无法撤销。',
+  'adminAccounts.policy.deleteOlderOne': '删除早于 1 天的记录',
+  'adminAccounts.policy.deleteOlder': '删除早于 {days} 天的记录',
   'archive.deleteBodyOne':
     '删除后你将无法再查看或恢复这个任务，正在进行的运行会被停止。此操作无法撤销。已 Fork 出的任务、已推送的分支和 PR 不受影响；与其他任务共用的工作区会保留。',
   'archive.deleteBody':

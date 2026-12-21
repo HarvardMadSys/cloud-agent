@@ -206,7 +206,9 @@ describe('sandbox inventory clock isolation', () => {
     await act(async () => {});
     expect(screen.getByRole('button', { name: 'Stop idle sandbox' })).toBeEnabled();
     const management = screen.getByRole('region', { name: 'Sandbox management' });
-    expect(screen.getByRole('button', { name: 'Apply to 1 sandbox' })).toBeEnabled();
+    expect(
+      screen.getByRole('button', { name: 'Stop 1 idle sandbox owned by owner' }),
+    ).toBeEnabled();
 
     await act(async () => vi.advanceTimersByTimeAsync(91_000));
 
@@ -226,6 +228,6 @@ describe('sandbox inventory clock isolation', () => {
     expect(screen.getByRole('list', { name: 'Sandbox batch review' })).toHaveTextContent(
       'Refresh details before changing this sandbox.',
     );
-    expect(screen.getByRole('button', { name: 'Apply to 0 sandboxes' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Stop 0 idle sandboxes' })).toBeDisabled();
   });
 });

@@ -52,7 +52,10 @@ describe('sign-in records', () => {
     vi.mocked(admin.purgeLoginEvents).mockResolvedValue({ deleted: 1 });
     render(<AccountPolicyPage />);
     fireEvent.click(screen.getByRole('button', { name: 'Purge' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Delete them' }));
+    fireEvent.change(screen.getByLabelText('Type the number of days to confirm'), {
+      target: { value: '90' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete the records older than 90 days' }));
     expect(await screen.findByText('Deleted 1 sign-in record.')).toBeInTheDocument();
   });
 
@@ -65,5 +68,8 @@ describe('sign-in records', () => {
         'Delete every account’s sign-in records older than 1 day? This cannot be undone.',
       ),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Delete the records older than 1 day' }),
+    ).toBeDisabled();
   });
 });

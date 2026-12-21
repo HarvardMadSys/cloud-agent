@@ -1,3 +1,5 @@
+import { fireEvent, within } from '@testing-library/react';
+
 import type { RenewalPolicy, ServerCheck } from '@/lib/api/compute';
 
 /** A renewal policy as the control plane sends it: its defaults, with renewal off. */
@@ -28,4 +30,15 @@ export function passingCheck(overrides: Partial<ServerCheck> = {}): ServerCheck 
     blocked_reasons: [],
     ...overrides,
   };
+}
+
+/**
+ * What Remove server asks before its red button enables: the box ticked and
+ * the server's `name` typed out, in `scope`.
+ */
+export function confirmServerRemoval(scope: HTMLElement, name: string) {
+  fireEvent.click(within(scope).getByRole('checkbox', { name: /I confirm permanent removal/ }));
+  fireEvent.change(within(scope).getByLabelText('Type the server name to confirm'), {
+    target: { value: name },
+  });
 }

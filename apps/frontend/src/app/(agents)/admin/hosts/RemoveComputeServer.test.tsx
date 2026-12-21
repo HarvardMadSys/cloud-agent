@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as api from '@/lib/api/compute';
@@ -45,9 +45,17 @@ function renderRemoval(allocation = server()) {
   return callbacks;
 }
 
+/** Type the server's name where `scope` asks for it. */
+function typeName(scope: HTMLElement, name = 'experiment') {
+  fireEvent.change(within(scope).getByLabelText('Type the server name to confirm'), {
+    target: { value: name },
+  });
+}
+
 async function removeRefused(error: APIError) {
   vi.mocked(api.removeComputeServer).mockRejectedValueOnce(error);
   fireEvent.click(screen.getByRole('checkbox', { name: /I confirm permanent removal/ }));
+  typeName(screen.getByRole('group', { name: 'Remove server' }));
   fireEvent.click(screen.getByRole('button', { name: 'Permanently remove server' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(error.message);
 }
@@ -56,6 +64,7 @@ function forceRemoval() {
   fireEvent.click(
     screen.getByRole('checkbox', { name: "I confirm this server's machine is gone." }),
   );
+  typeName(screen.getByRole('region', { name: 'Force removal' }));
   fireEvent.click(screen.getByRole('button', { name: 'Force remove server' }));
 }
 
@@ -64,6 +73,30 @@ beforeEach(() => {
 });
 
 afterEach(cleanup);
+
+describe('permanent removal', () => {
+  it('waits for the box and the server name typed out before it sends anything', async () => {
+    const callbacks = renderRemoval();
+    const removal = screen.getByRole('group', { name: 'Remove server' });
+    const remove = within(removal).getByRole('button', { name: 'Permanently remove server' });
+    expect(remove).toHaveClass('ui-button-danger');
+    expect(removal).toHaveTextContent('The removed records cannot be recovered.');
+    typeName(removal);
+    // The name alone is not enough: the box stays as it was.
+    expect(remove).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /I confirm permanent removal/ }));
+    typeName(removal, 'experimen');
+    expect(remove).toBeDisabled();
+    fireEvent.click(remove);
+    expect(api.removeComputeServer).not.toHaveBeenCalled();
+    vi.mocked(api.removeComputeServer).mockResolvedValueOnce({ removed: true });
+    typeName(removal);
+    expect(remove).toBeEnabled();
+    fireEvent.click(remove);
+    await vi.waitFor(() => expect(callbacks.onRemoved).toHaveBeenCalledOnce());
+    expect(api.removeComputeServer).toHaveBeenCalledExactlyOnceWith('resource-a', 3);
+  });
+});
 
 describe('force removal', () => {
   it('is offered once a release a gone machine never finishes holds the removal', async () => {
@@ -76,6 +109,17 @@ describe('force removal', () => {
       'Nothing is released at the provider',
     );
     expect(screen.getByRole('button', { name: 'Force remove server' })).toBeDisabled();
+    // Its loss is said, and the box alone does not enable it.
+    expect(screen.getByRole('region', { name: 'Force removal' })).toHaveTextContent(
+      'Sandboxes kept only on this machine are lost and cannot be recovered.',
+    );
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: "I confirm this server's machine is gone." }),
+    );
+    expect(screen.getByRole('button', { name: 'Force remove server' })).toBeDisabled();
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: "I confirm this server's machine is gone." }),
+    );
     vi.mocked(api.removeComputeServer).mockResolvedValueOnce({ removed: true });
     forceRemoval();
 

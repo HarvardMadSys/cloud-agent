@@ -65,7 +65,8 @@ export function deletionControls(
  * The detail page's deletion request for one render. `requestDeletion` returns
  * at once when the button's reason blocks it or a request is in flight, asks
  * the administrator to confirm, aborts any next-page read, and sends the
- * identity they reviewed. A completed deletion reads the trajectory again.
+ * identity they reviewed. A completed deletion reads the trajectory again. It
+ * resolves true once the request went out, false when nothing was sent.
  */
 export function deletionRequest(
   {
@@ -103,15 +104,16 @@ export function deletionRequest(
     discardBlocked: string | null;
     deletionRetryExhausted: boolean;
   },
-): (discard?: boolean) => Promise<void> {
+): (discard?: boolean) => Promise<boolean> {
   return async function requestDeletion(discard = false) {
-    if (!sandbox || (discard ? discardBlocked : deleteBlocked) || actionRequest.current) return;
+    if (!sandbox || (discard ? discardBlocked : deleteBlocked) || actionRequest.current)
+      return false;
     const confirmation = deletionConfirmation(sandbox, memberCount, {
       discard,
       force: forceDelete,
       resume: deletionRetryExhausted,
     });
-    if (!window.confirm(confirmation)) return;
+    if (!window.confirm(confirmation)) return false;
 
     const controller = new AbortController();
     actionRequest.current = controller;
@@ -129,7 +131,7 @@ export function deletionRequest(
         sandbox.state === 'running',
         discard,
       );
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) return true;
       setTrajectory((current) => {
         if (!current) return current;
         return {
@@ -140,7 +142,7 @@ export function deletionRequest(
       });
       if (next.sandbox.deletion_state === 'deleted') setRevision((value) => value + 1);
     } catch (cause) {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) return true;
       if (accessDenied(cause)) {
         setTrajectory(null);
         setDenied(true);
@@ -151,5 +153,6 @@ export function deletionRequest(
       if (!controller.signal.aborted) setDeleting(false);
       if (actionRequest.current === controller) actionRequest.current = null;
     }
+    return true;
   };
 }

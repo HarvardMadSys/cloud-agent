@@ -6,8 +6,18 @@ import { getAdminSandbox, type AdminSandboxDetail } from '@/lib/api/adminSandbox
 import { Select } from '@/components/ui/Select';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { useAccountNames } from '../accountNames';
 import { countOf } from '../hosts/format';
-import { accessDenied, BUTTON } from '../shared';
+import { accessDenied, BUTTON, DANGER_BUTTON } from '../shared';
+import { TypedConfirmation } from '../TypedConfirmation';
+import {
+  DESTRUCTIVE,
+  DISCARD_PROMPT,
+  DISCARD_WARNING,
+  discardPhrase,
+  discardSummary,
+  sandboxActionButton,
+} from './actionLabels';
 import type { SandboxObservation } from './present';
 import {
   applySandboxAction,
@@ -147,6 +157,56 @@ function SandboxName({ title, id }: { title: string | null; id: string }) {
   );
 }
 
+/**
+ * The button that applies a reviewed batch: its verb, how many sandboxes and
+ * whose. Deleting without an archive asks for a typed phrase first; the
+ * browser's confirmation with the full consequences still follows either way.
+ */
+function BatchApply({
+  kind,
+  eligible,
+  applying,
+  disabled,
+  onApply,
+}: {
+  kind: SandboxAction;
+  eligible: ReviewedSandbox[];
+  applying: boolean;
+  disabled: boolean;
+  onApply: () => void;
+}) {
+  const ownerIds = [...new Set(eligible.map((item) => item.detail!.sandbox.user_id))];
+  const nameOf = useAccountNames(ownerIds);
+  const owners = ownerIds.map((id) => nameOf(id) ?? id);
+  const label = applying ? 'Applying batch…' : sandboxActionButton(kind, eligible.length, owners);
+  if (kind === 'discard')
+    return (
+      <div className="mt-3">
+        <TypedConfirmation
+          label="Delete without archive"
+          consequence={discardSummary(eligible.length)}
+          warning={DISCARD_WARNING}
+          prompt={DISCARD_PROMPT}
+          phrase={discardPhrase(eligible.length)}
+          confirm={label}
+          busy={disabled}
+          blocked={eligible.length === 0}
+          onConfirm={onApply}
+        />
+      </div>
+    );
+  return (
+    <button
+      type="button"
+      className={`mt-3 ${DESTRUCTIVE.has(kind) ? DANGER_BUTTON : BUTTON}`}
+      disabled={disabled || eligible.length === 0}
+      onClick={onApply}
+    >
+      {label}
+    </button>
+  );
+}
+
 export function BatchSandboxManagement({
   selected,
   nowMs,
@@ -162,7 +222,9 @@ export function BatchSandboxManagement({
   onCompleted: (ids: string[]) => void;
   onBusyChange: (busy: boolean) => void;
 }) {
-  const [kind, setKind] = useState<SandboxAction>('delete');
+  // No action comes ready: the menu starts on "Choose an action…", and
+  // nothing can be reviewed or applied until the administrator picks one.
+  const [kind, setKind] = useState<SandboxAction | ''>('');
   const [review, setReview] = useState<ReviewedSandbox[] | null>(null);
   const [results, setResults] = useState<BatchResult[]>([]);
   const [busy, setBusy] = useState<'review' | 'apply' | null>(null);
@@ -181,7 +243,7 @@ export function BatchSandboxManagement({
   }
 
   async function reviewSelected() {
-    if (request.current || selected.length === 0) return;
+    if (request.current || selected.length === 0 || !kind) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy('review');
@@ -223,7 +285,7 @@ export function BatchSandboxManagement({
   }
 
   async function applyReviewed() {
-    if (!review || request.current) return;
+    if (!review || request.current || !kind) return;
     const { eligible, results: planned } = planBatch(review, kind, performance.now());
     if (eligible.length === 0) {
       // Nothing is refused without a reason: each sandbox says why it was skipped.
@@ -283,60 +345,56 @@ export function BatchSandboxManagement({
     }
   }
 
-  const eligibleCount =
-    review?.filter((item) => blockedReason(item, kind, nowMs) === null).length ?? 0;
   return (
     <section aria-label="Batch sandbox operations" className="ui-card mt-4 p-4">
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-gray-700 dark:text-gray-200">
           {countOf(selected.length, 'sandbox', 'sandboxes')} selected
         </p>
-        <Select
+        <Select<SandboxAction | ''>
           aria-label="Batch sandbox action"
           value={kind}
           disabled={busy !== null}
           className="ui-input min-h-11"
+          placeholder="Choose an action…"
           onValueChange={setKind}
           options={ACTIONS}
         />
         <button
           type="button"
           className={BUTTON}
-          disabled={busy !== null || selected.length === 0}
+          disabled={busy !== null || selected.length === 0 || !kind}
           onClick={() => void reviewSelected()}
         >
           {busy === 'review' ? 'Reviewing sandboxes…' : 'Review selected sandboxes'}
         </button>
-        {review && (
-          <button
-            type="button"
-            className={BUTTON}
-            disabled={busy !== null || eligibleCount === 0}
-            onClick={() => void applyReviewed()}
-          >
-            {busy === 'apply'
-              ? 'Applying batch…'
-              : `Apply to ${countOf(eligibleCount, 'sandbox', 'sandboxes')}`}
-          </button>
-        )}
       </div>
       <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-        Select rows or all visible sandboxes, then review their current details. Each sandbox is
-        checked separately; busy or changed sandboxes are skipped or refused.
+        Select rows or all visible sandboxes, choose an action, then review their current details.
+        Each sandbox is checked separately; busy or changed sandboxes are skipped or refused.
       </p>
-      {review && (
-        <ul
-          aria-label="Sandbox batch review"
-          className="mt-3 space-y-1 text-xs text-gray-500 dark:text-gray-400"
-        >
-          {review.map((item) => (
-            <li key={item.id}>
-              <SandboxName title={item.title} id={item.id} />:{' '}
-              {blockedReason(item, kind, nowMs) ??
-                `Ready · ${countOf(item.detail!.sandbox.member_count, 'member session', 'member sessions')}`}
-            </li>
-          ))}
-        </ul>
+      {review && kind && (
+        <>
+          <ul
+            aria-label="Sandbox batch review"
+            className="mt-3 space-y-1 text-xs text-gray-500 dark:text-gray-400"
+          >
+            {review.map((item) => (
+              <li key={item.id}>
+                <SandboxName title={item.title} id={item.id} />:{' '}
+                {blockedReason(item, kind, nowMs) ??
+                  `Ready · ${countOf(item.detail!.sandbox.member_count, 'member session', 'member sessions')}`}
+              </li>
+            ))}
+          </ul>
+          <BatchApply
+            kind={kind}
+            eligible={review.filter((item) => blockedReason(item, kind, nowMs) === null)}
+            applying={busy === 'apply'}
+            disabled={busy !== null}
+            onApply={() => void applyReviewed()}
+          />
+        </>
       )}
       {results.length > 0 && (
         <>

@@ -234,14 +234,17 @@ function SendConfirmation({
     : 'adminAccounts.mail.confirmScheduleText';
   const send = one ? 'adminAccounts.mail.confirmSendTextOne' : 'adminAccounts.mail.confirmSendText';
   const question = when ? t(schedule, { count, when }) : t(send, { count });
+  // The button says what it does, to how many accounts.
+  const scheduleButton = one
+    ? 'adminAccounts.mail.scheduleForOne'
+    : 'adminAccounts.mail.scheduleFor';
+  const sendButton = one ? 'adminAccounts.mail.sendToOne' : 'adminAccounts.mail.sendTo';
   return (
     <div className="space-y-2 rounded-lg border border-border p-3" role="alertdialog">
       <p className="text-sm">{question}</p>
       <div className="flex gap-2">
         <button className="ui-button ui-button-primary" disabled={busy} onClick={onConfirm}>
-          {scheduledAt
-            ? t('adminAccounts.mail.confirmSchedule')
-            : t('adminAccounts.mail.confirmSend')}
+          {t(scheduledAt ? scheduleButton : sendButton, { count })}
         </button>
         <button className="ui-button ui-button-secondary" disabled={busy} onClick={onBack}>
           {t('adminAccounts.mail.back')}

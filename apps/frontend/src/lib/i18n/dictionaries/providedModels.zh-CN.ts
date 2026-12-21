@@ -74,6 +74,8 @@ export const providedModelsZhCN: Record<keyof typeof providedModelsEn, string> =
     '服务商自 {since} 起拒绝了已保存的 API key。在保存可用的 key 之前，此连接上的请求都会失败。',
   'adminModels.card.confirmDelete':
     '删除 {name}？所有账号在它上面运行的 Agent 进程都会停止，使用它的任务需要选择其他模型。此操作不会在服务商处撤销密钥。',
+  'adminModels.card.delete': '删除 {name}',
+  'adminModels.card.disable': '停用 {name}',
   'adminModels.card.confirmDisable':
     '停用 {name}？所有账号在它上面运行的 Agent 进程都会停止，重新启用之前无法在它上面开始新的运行。',
   'adminModels.error.listingFailed':

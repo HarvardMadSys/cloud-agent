@@ -16,7 +16,10 @@ connected ([below](#what-an-account-has-connected)). An application waiting for
 review says how many days it has waited since it was sent. Its review names the
 other accounts that already have the name it gave, compared without case or
 extra spaces, administrators first, by the email, login name or phone each signs
-in with: a name is chosen freely at sign-up. **Withdrawn** lists the active
+in with: a name is chosen freely at sign-up. The action menu starts on
+_Choose an action…_ with the button disabled, for an application waiting for
+review as for any other account, so nothing is approved or taken away until you
+choose. **Withdrawn** lists the active
 accounts whose access was withdrawn; suspension and deletion withdraw access
 too, and those accounts are under **Suspended** and **Deleted**. **Last
 active** is the latest of the account's last sign-in, the last turn it started
@@ -513,7 +516,9 @@ audit row, and opens a termination record that stops its work
 acknowledged, an administrator may resume the account: it can sign in again,
 without Agent access.
 
-An administrator may then erase it, typing its id to confirm. Erasure is
+An administrator may then erase it by typing its account id, shown in the
+dialog, before the red **Erase account** button enables; the erased data cannot
+be recovered. Erasure is
 refused with `erase_blocked` until the account is deleted, its termination
 acknowledged, none of its turns queued, running or resident, and every sandbox
 it owns deleted. It is also refused with `host_cleanup_pending`, naming the
@@ -522,7 +527,8 @@ environment runs; an offline host does so when it reconnects.
 
 Teams are settled first. A team the account owns alone is deleted. A team
 other members still use refuses erasure (`team_transfer_required`) until an
-administrator hands it to a member from the account's review panel.
+administrator hands it to a member from the account's review panel, choosing
+the member first; no member is chosen for you.
 Invitations the account issued are revoked, and a team environment it made
 stays with the team, recorded as the team owner's.
 
