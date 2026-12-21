@@ -130,13 +130,15 @@ export function AuditFilterForm({
             className={INPUT}
           />
         </label>
+        {/* No min or max on the days: auditQuery reads a backwards range
+            forwards, and either bound would make the browser refuse the whole
+            form for it. */}
         <label className={LABEL}>
           From
           <input
             type="date"
             title="A day in your time zone"
             value={draft.from}
-            max={draft.to || undefined}
             onChange={(event) => edit({ from: event.target.value })}
             className={INPUT}
           />
@@ -147,7 +149,6 @@ export function AuditFilterForm({
             type="date"
             title="A day in your time zone"
             value={draft.to}
-            min={draft.from || undefined}
             onChange={(event) => edit({ to: event.target.value })}
             className={INPUT}
           />

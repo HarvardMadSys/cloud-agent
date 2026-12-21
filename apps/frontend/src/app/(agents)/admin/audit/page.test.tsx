@@ -467,6 +467,27 @@ describe('admin Audit log', () => {
       expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveValue('');
       expect(window.location.search).toBe('');
     });
+
+    it('reads a day range given backwards forwards, and still applies the form', async () => {
+      address.query = 'from=2026-12-20&to=2026-12-01';
+      render(<AdminAuditLogPage />);
+      await screen.findByText('Nothing recorded matches these filters.');
+      const range = { since: '2026-12-01T05:00:00.000Z', until: '2026-12-21T05:00:00.000Z' };
+      expect(list).toHaveBeenLastCalledWith({ ...FIRST, ...range }, expect.anything());
+
+      // The browser's own form checks must not refuse the backwards range.
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), {
+        target: { value: 'rtx' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+
+      await waitFor(() =>
+        expect(list).toHaveBeenLastCalledWith({ ...FIRST, ...range, q: 'rtx' }, expect.anything()),
+      );
+      expect(new URLSearchParams(window.location.search).toString()).toBe(
+        'q=rtx&from=2026-12-20&to=2026-12-01',
+      );
+    });
   });
 
   it('marks a request with no news for six hours as stale', async () => {
