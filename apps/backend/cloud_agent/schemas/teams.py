@@ -15,6 +15,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from cloud_agent.domain.accounts import (
+    AccountStanding,  # noqa: TC001 - Pydantic resolves response fields at runtime.
+)
 from cloud_agent.domain.teams import (
     LISTING_LIMIT,
     MAX_TEAM_NAME_CHARS,
@@ -251,6 +254,12 @@ class AdminTeamSummary(BaseModel):
     name: str
     state: TeamState
     owner: TeamPerson
+    owner_standing: AccountStanding | None = Field(
+        description=(
+            "Whether the owner's account may use Agent (active) or why not: suspended, "
+            "deleted, access_withdrawn or no_access. Null when the account could not be read."
+        )
+    )
     member_count: int
     admin_count: int = Field(description="Active admins, not counting the owner.")
     pending_request_count: int = Field(description="Join requests waiting for a decision.")
@@ -272,6 +281,12 @@ class AdminTeamMember(TeamPerson):
 
     role: TeamRole
     state: MembershipState
+    standing: AccountStanding | None = Field(
+        description=(
+            "Whether an active member's account may use Agent, as the owner's standing says. "
+            "Null for a member who left or was removed, and when the account could not be read."
+        )
+    )
     joined_at: datetime
     departed_at: datetime | None
 

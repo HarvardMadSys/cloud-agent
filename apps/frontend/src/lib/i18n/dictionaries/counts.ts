@@ -52,6 +52,8 @@ export const countsEn = {
   // The plural, `dashboard.timing.unpaired`, stays in contextDashboard.ts.
   'dashboard.timing.unpairedOne': '1 call had no result and no time.',
   // The plurals of these stay in accountAdmin.ts.
+  'adminAccounts.waitedOne': '1 day',
+  'adminAccounts.sameNameOne': 'Another account already has the name “{name}”:',
   'adminAccounts.erase.archivesOne':
     '1 sandbox archive remains in object storage under its retention policy.',
   'adminAccounts.erase.teamsOne': '1 team it owned alone was deleted.',

@@ -61,6 +61,7 @@ from cloud_agent.schemas.accounts import (
     OwnedTeamEntry,
     OwnedTeamsResponse,
     PurgedResponse,
+    SameNameAccounts,
     SignupDomainEntry,
     SignupDomainRequest,
     SignupDomainsResponse,
@@ -119,15 +120,25 @@ async def list_accounts(
 
 
 async def _listed(accounts: Any, records: list[Any]) -> list[AccountEntry]:
-    """The accounts as the list shows them: each with its teams and its last activity."""
+    """The accounts as the list shows them: each with its teams and its last activity.
+
+    An application waiting for review also names the other accounts that have
+    its name, so a reviewer sees one that may pose as someone already here.
+    """
     ids = [record.id for record in records]
     teams = await accounts.team_memberships(ids)
     active = await accounts.last_activity(ids)
+    same_name = await accounts.same_name_accounts(
+        [record.id for record in records if record.admission_status == "pending"]
+    )
     return [
         account_entry(record).model_copy(
             update={
                 "teams": [AccountTeam(**team) for team in teams.get(record.id, [])],
                 "last_active_at": active.get(record.id),
+                "same_name": (
+                    SameNameAccounts(**same_name[record.id]) if record.id in same_name else None
+                ),
             }
         )
         for record in records

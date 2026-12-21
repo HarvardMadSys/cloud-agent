@@ -273,4 +273,60 @@ test.describe('on a phone', () => {
     expect(fit.actionInside).toBe(true);
     await expect(panel.getByText('Coursework for a systems class', { exact: false })).toBeVisible();
   });
+
+  test('an application says how long it has waited and whose name it shares', async ({ page }) => {
+    await asAdministrator(page, []);
+    const namesake = {
+      ...applicant,
+      waitlist: {
+        ...applicant.waitlist,
+        submitted_at: new Date(Date.now() - 3 * 86_400_000 - 3_600_000).toISOString(),
+      },
+      identity: { ...applicant.identity, user_name: 'Grace Hopper' },
+      same_name: {
+        total: 1,
+        accounts: [
+          {
+            id: '01LEAD',
+            label: 'a-long-sign-in-address-for-the-lead@example.test',
+            is_admin: true,
+          },
+        ],
+      },
+    };
+    await page.route('**/api/v1/admin/accounts?*', (route) =>
+      route.fulfill({
+        json: {
+          accounts: [namesake, lead],
+          total: 2,
+          counts: { all: 2, 'admission:pending': 1, 'admission:approved': 1 },
+        },
+      }),
+    );
+    await page.goto('/admin/users');
+    const row = page.getByRole('row', { name: /^Details for applicant@example\.test / });
+    await expect(row.getByText('3 days', { exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Details for applicant@example.test' }).click();
+    const panel = page.locator('#account-detail-01APPLICANT > td > div');
+    await expect(
+      panel.getByText('Another account already has the name “Grace Hopper”:'),
+    ).toBeVisible();
+    const link = panel.getByRole('link', {
+      name: 'a-long-sign-in-address-for-the-lead@example.test',
+    });
+    // The address is cut short inside the open account rather than widening it.
+    const fit = await link.evaluate((element) => {
+      const scroller = document.querySelector('table')!.parentElement!.getBoundingClientRect();
+      const box = element.getBoundingClientRect();
+      return {
+        page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        inside: box.left >= scroller.left && box.right <= scroller.right,
+      };
+    });
+    expect(fit.page).toBeLessThanOrEqual(0);
+    expect(fit.inside).toBe(true);
+    await link.click();
+    await expect(page).toHaveURL(/\/admin\/users\/01LEAD$/);
+  });
 });

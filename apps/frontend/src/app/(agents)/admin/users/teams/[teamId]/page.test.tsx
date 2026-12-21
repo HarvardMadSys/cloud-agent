@@ -57,6 +57,7 @@ function detail(): AdminTeamDetail {
       name: 'Platform',
       state: 'active',
       owner: person('alice', 'Alice', 'alice@example.com'),
+      owner_standing: 'active',
       member_count: 2,
       admin_count: 1,
       pending_request_count: 1,
@@ -68,6 +69,7 @@ function detail(): AdminTeamDetail {
         ...person('alice', 'Alice', 'alice@example.com'),
         role: 'owner',
         state: 'active',
+        standing: 'active',
         joined_at: AT,
         departed_at: null,
       },
@@ -76,6 +78,7 @@ function detail(): AdminTeamDetail {
         ...person('bob', 'bob@example.com', 'bob@example.com'),
         role: 'admin',
         state: 'active',
+        standing: 'active',
         joined_at: AT,
         departed_at: null,
       },
@@ -83,6 +86,7 @@ function detail(): AdminTeamDetail {
         ...person('carol', '', null),
         role: 'member',
         state: 'removed',
+        standing: null,
         joined_at: AT,
         departed_at: AT,
       },
@@ -192,6 +196,82 @@ describe('Admin → Teams → one team', () => {
     const requests = await screen.findByRole('region', { name: 'Waiting to join (60)' });
     expect(requests).toHaveTextContent('Dave');
     expect(requests).toHaveTextContent('Showing the oldest 1 of 60.');
+  });
+
+  it('says when the owner cannot use Agent, and shows why in place of the membership', async () => {
+    const team = detail();
+    const [owner, admin, departed] = team.members;
+    vi.mocked(getAdminTeam).mockResolvedValue({
+      ...team,
+      team: { ...team.team, owner_standing: 'suspended' },
+      members: [
+        { ...owner, standing: 'suspended' },
+        { ...admin, standing: 'access_withdrawn' },
+        departed,
+      ],
+    });
+    vi.mocked(listAdminTeamAudit).mockResolvedValue({ events: [], next_before: null });
+
+    render(<AdminTeamPage />);
+
+    expect(
+      (await screen.findByText('The owner’s account is suspended.')).closest('p'),
+    ).toHaveTextContent(
+      'The owner’s account is suspended. Only the owner can appoint or remove admins, transfer ownership or delete the team.',
+    );
+    // Its one admin cannot use Agent either.
+    expect(
+      screen.getByText(/^No team admin can use Agent either, so nobody can manage/),
+    ).toBeInTheDocument();
+    const rows = within(screen.getByRole('region', { name: 'Members (2)' }))
+      .getAllByRole('row')
+      .slice(1);
+    expect(rows.map((row) => within(row).getAllByRole('cell')[3].textContent)).toEqual([
+      'Suspended',
+      'Access withdrawn',
+      expect.stringMatching(/^Removed /),
+    ]);
+    expect(screen.getByRole('region', { name: 'Summary' })).toHaveTextContent('Suspended');
+    // Only a deleted owner's account offers the hand-over.
+    expect(screen.queryByRole('link', { name: 'Open the owner’s account' })).toBeNull();
+  });
+
+  it('sends an administrator to a deleted owner’s account to hand the team over', async () => {
+    const team = detail();
+    vi.mocked(getAdminTeam).mockResolvedValue({
+      ...team,
+      team: { ...team.team, owner_standing: 'deleted' },
+      members: team.members.map((member) =>
+        member.role === 'owner' ? { ...member, standing: 'deleted' } : member,
+      ),
+    });
+    vi.mocked(listAdminTeamAudit).mockResolvedValue({ events: [], next_before: null });
+
+    render(<AdminTeamPage />);
+
+    expect(await screen.findByRole('link', { name: 'Open the owner’s account' })).toHaveAttribute(
+      'href',
+      '/admin/users/alice',
+    );
+    expect(screen.getByText(/^The owner’s account is deleted\./)).toBeInTheDocument();
+    // bob is an admin who can still run the team.
+    expect(screen.queryByText(/^No team admin can use Agent/)).toBeNull();
+  });
+
+  it('says nothing about an owner who may use Agent, or whose account was not read', async () => {
+    const team = detail();
+    vi.mocked(getAdminTeam).mockResolvedValue({
+      ...team,
+      team: { ...team.team, owner_standing: null },
+    });
+    vi.mocked(listAdminTeamAudit).mockResolvedValue({ events: [], next_before: null });
+
+    render(<AdminTeamPage />);
+
+    await screen.findByRole('region', { name: 'Members (2)' });
+    expect(screen.queryByText(/^The owner/)).toBeNull();
+    for (const label of ['Suspended', 'Deleted', 'Access withdrawn', 'No Agent access'])
+      expect(screen.queryByText(label)).toBeNull();
   });
 
   it('says when there is no such team', async () => {

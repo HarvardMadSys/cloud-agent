@@ -12,7 +12,11 @@ its application state, account state, teams, last sign-in and last activity,
 and **Review** opens an account's actions, note and sign-in history. Each
 account also has a page of its own, `/admin/users/<account id>`, which its name
 in the list opens and which shows the same, and below it what the account has
-connected ([below](#what-an-account-has-connected)). **Withdrawn** lists the active
+connected ([below](#what-an-account-has-connected)). An application waiting for
+review says how many days it has waited since it was sent. Its review names the
+other accounts that already have the name it gave, compared without case or
+extra spaces, administrators first, by the email, login name or phone each signs
+in with: a name is chosen freely at sign-up. **Withdrawn** lists the active
 accounts whose access was withdrawn; suspension and deletion withdraw access
 too, and those accounts are under **Suspended** and **Deleted**. **Last
 active** is the latest of the account's last sign-in, the last turn it started
@@ -462,7 +466,7 @@ repeating a password or token.
 | `POST /v1/auth/setup/admin` | First-run setup |
 | `GET /v1/session/me`, `POST /v1/session/logout` | The account (`id`, `agent_access`, `email`, `waitlist`, `identity`, `is_local_admin`); sign the browser's active account out |
 | `GET`/`POST /v1/waitlist` | A verified account's application. Submitting again while pending changes nothing |
-| `GET /v1/admin/accounts` | Search (`q`) and filter (`status`, `account_status`, `team`, `sort`), with counts per state and per pair of states (`admission:revoked,status:active`). Each account has its teams and `last_active_at` |
+| `GET /v1/admin/accounts` | Search (`q`) and filter (`status`, `account_status`, `team`, `sort`), with counts per state and per pair of states (`admission:revoked,status:active`). Each account has its teams and `last_active_at`; an application waiting for review also has `same_name`, the number of other accounts with its name and the first three of them |
 | `GET /v1/admin/accounts/{id}` | One account as the list shows it, for its page; 404 `not_found` for an id no account has |
 | `PATCH /v1/admin/accounts/{id}` | `approve`, `reject`, `revoke`, `suspend`, `restore`, `grant_admin`, `revoke_admin`, `delete` or `resume`, at `expected_version`. Approval and rejection are mailed |
 | `PATCH /v1/admin/accounts/{id}/notes`, `GET /{id}/login-events`, `POST /{id}/erase`, `GET /{id}/teams`, `POST /{id}/teams/{team}/transfer` | The note (never shown to the account) and the suspension message (shown at sign-in), sign-in history, erasure, and the teams a deleted account owns |
