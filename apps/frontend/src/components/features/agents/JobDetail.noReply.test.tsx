@@ -140,6 +140,8 @@ interface TurnShape {
   records?: Recorded[];
   /** Whether the durable copy holds an answer. */
   answered?: boolean;
+  /** A message the owner sent into the turn: its stored copy, and its row if logged. */
+  steer?: { text: string; logged: boolean };
 }
 
 /** Two turns of one conversation, as the page receives them. */
@@ -150,7 +152,13 @@ function conversation(
 ) {
   const shapes = [earlier, newest];
   const jobs = [rawJob('earlier-turn', 1, earlier.job), rawJob('newest-turn', 2, newest.job)];
-  const events = jobs.flatMap((job, index) => logOf(job, shapes[index].records ?? []));
+  const events = jobs.flatMap((job, index) => {
+    const steer = shapes[index].steer;
+    const logged: Recorded[] = steer?.logged
+      ? [{ event_type: 'user_message', payload: { text: steer.text } }]
+      : [];
+    return logOf(job, [...logged, ...(shapes[index].records ?? [])]);
+  });
   const thread: AgentThreadApi = {
     thread_id: 'no-reply-thread',
     jobs,
@@ -162,9 +170,13 @@ function conversation(
         job_id: job.id,
         created_at: null,
       };
-      if (!shapes[index].answered) return [question];
+      const steer = shapes[index].steer;
+      const asked = steer
+        ? [question, { ...question, id: question.id + 2, content: steer.text, mid_turn: true }]
+        : [question];
+      if (!shapes[index].answered) return asked;
       return [
-        question,
+        ...asked,
         { ...question, id: question.id + 1, role: 'assistant' as const, content: 'hi' },
       ];
     }),
@@ -241,6 +253,40 @@ describe('a turn that completed without a reply', () => {
       />,
     );
     expect(screen.queryByText(new RegExp(NO_REPLY))).not.toBeInTheDocument();
+  });
+
+  it('says so under an empty follow-up to a turn that opened a pull request', () => {
+    const pr = 'https://github.com/owner/repository/pull/7';
+    const props = conversation(
+      { records: [FINISHED] },
+      { job: { published_pr_url: pr }, records: [ANSWER, FINISHED], answered: true },
+    );
+    // The conversation's link still names the earlier turn's pull request.
+    expect(props.job.prUrl).toBe(pr);
+    render(<JobDetail {...props} />);
+    expect(within(turnRegion('Run 2')).getByText(`${NO_REPLY} ${TRY_AGAIN}`)).toBeInTheDocument();
+    expect(within(turnRegion('Run 1')).queryByText(new RegExp(NO_REPLY))).not.toBeInTheDocument();
+  });
+
+  it('says so when the only message in the newest turn is one the owner sent into it', () => {
+    // Drawn from its row in the log, or, when the log has none, its stored copy (#1708).
+    for (const logged of [true, false]) {
+      render(
+        <JobDetail
+          {...conversation({ records: [FINISHED], steer: { text: 'Hurry up', logged } })}
+        />,
+      );
+      const newest = turnRegion('Run 2');
+      expect(within(newest).getAllByText('Hurry up')).toHaveLength(1);
+      expect(within(newest).getByText(`${NO_REPLY} ${TRY_AGAIN}`)).toBeInTheDocument();
+      cleanup();
+    }
+  });
+
+  it('says so when the newest turn’s only reply has no text', () => {
+    const blank: Recorded = { event_type: 'message', payload: { text: ' \n' } };
+    render(<JobDetail {...conversation({ records: [blank, FINISHED] })} />);
+    expect(within(turnRegion('Run 2')).getByText(`${NO_REPLY} ${TRY_AGAIN}`)).toBeInTheDocument();
   });
 
   it('says only what happened under an earlier turn, which a later one has answered', () => {

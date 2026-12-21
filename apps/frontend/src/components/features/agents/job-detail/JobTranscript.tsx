@@ -214,11 +214,12 @@ function placeUsage(
 
 /**
  * Where the shown turn's reply would be, when it completed without one
- * (`endedWithoutReply`). Its own pull request is its answer, and an earlier
- * attempt's rows are not what the turn ended with. It says to try again while
- * the reader can answer the turn here: not when its session is lost (its card
- * says to start a new task), the task is archived, or the page shows an
- * earlier turn of a conversation that has gone on.
+ * (`endedWithoutReply`, which reads the turn's own pull request, not the
+ * conversation's `job.prUrl`). An earlier attempt's rows are not what the
+ * turn ended with. It says to try again while the reader can answer the turn
+ * here: not when its session is lost (its card says to start a new task), the
+ * task is archived, or the page shows an earlier turn of a conversation that
+ * has gone on.
  */
 function CurrentTurnNoReply({
   job,
@@ -231,7 +232,7 @@ function CurrentTurnNoReply({
   selectedAttemptIsCurrent: boolean;
   laterTurn: boolean;
 }) {
-  if (!selectedAttemptIsCurrent || job.prUrl || !endedWithoutReply(turn)) return null;
+  if (!selectedAttemptIsCurrent || !endedWithoutReply(turn)) return null;
   return <NoReplyNotice followUp={!hasLostContext(job) && !job.archivedAt && !laterTurn} />;
 }
 
