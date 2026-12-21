@@ -2101,6 +2101,18 @@ msgstr ""
 "MB 以内的 PNG、JPEG 或 WebP 图片）。其他字段被拒绝时，比如姓名里含有控制字符，返回的 422 "
 "不带类型。无论哪种拒绝，都不会保存任何内容。"
 
+#: ../developer/web-app.md:945
+msgid ""
+"The account menu and the header of **Settings → Account** show the same "
+"name and picture: the name saved under **My settings → Profile**, else "
+"the name given at sign-up, else how the account signs in "
+"(`accountDisplayName`). Until a name is saved there, **Profile** says "
+"which sign-up name stands in for it."
+msgstr ""
+"账号菜单和 **Settings → Account** 的页头显示同一个名字和同一张头像。名字优先用 **My settings → "
+"Profile** 里保存的姓名；没有保存时用注册时填写的名字；两者都没有时，显示账号的登录方式"
+"（`accountDisplayName`）。在那里保存姓名之前，**Profile** 会说明当前用哪个注册名字代替。"
+
 #: ../developer/web-app.md:737
 msgid "Workspace files"
 msgstr "工作区文件"

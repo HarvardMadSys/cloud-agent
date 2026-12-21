@@ -58,6 +58,7 @@ export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.profile.defaultImageHelp': '没有上传图片时，使用你的宝可梦伙伴作为头像。',
   'settings.profile.firstName': '名',
   'settings.profile.lastName': '姓',
+  'settings.profile.signUpName': '在这里保存姓名之前，你会显示为“{name}”，即注册时填写的名字。',
   'settings.profile.save': '保存',
   'settings.profile.saving': '正在保存…',
   'settings.profile.saved': '个人资料已保存。',

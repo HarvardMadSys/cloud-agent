@@ -10,6 +10,9 @@
 // pieces every row is built from in AccountRowParts.
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
+import { AvatarImage } from '@/components/features/profile/AvatarImage';
+import { accountDisplayName } from '@/components/features/profile/accountName';
+import { useUserProfile } from '@/components/features/profile/useUserProfile';
 import type { AccountIdentity, AuthOptions } from '@/lib/api/accounts';
 import {
   changePassword,
@@ -215,31 +218,37 @@ function DeleteForm({
   );
 }
 
-function AccountSummary({ account, isAdmin }: { account: AccountIdentity; isAdmin: boolean }) {
+/**
+ * Who the account is, as the account menu shows it: one name
+ * (`accountDisplayName`) and one picture, the uploaded photo or the account's
+ * companion. Until the profile answers, or without one, the sign-up name or
+ * how it signs in, with its initial.
+ */
+function AccountSummary({
+  account,
+  isAdmin,
+  userId,
+}: {
+  account: AccountIdentity;
+  isAdmin: boolean;
+  userId?: string;
+}) {
   const t = useT();
-  const name = account.user_name?.trim() || account.label;
-  // A phone number's "+" is no initial: show a person instead.
-  const initial = /^\p{L}/u.test(name) ? name.charAt(0).toUpperCase() : null;
+  const { profile } = useUserProfile(userId);
+  const name = accountDisplayName(profile, account.user_name, account.label);
   return (
     <div className="flex items-center gap-4">
       <div
         aria-hidden="true"
-        className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-surface-muted text-lg font-medium text-foreground"
+        className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-muted text-lg font-medium text-foreground"
       >
-        {initial ?? (
-          <svg
-            className="h-5 w-5 text-muted"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.6}
-          >
-            <path
-              d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM5 20a7 7 0 0 1 14 0"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+        {profile ? (
+          <AvatarImage
+            imageDataUrl={profile.image_data_url}
+            companionDataUrl={profile.companion_data_url || undefined}
+          />
+        ) : (
+          <InitialAvatar name={name} />
         )}
       </div>
       <div className="min-w-0 flex-1">
@@ -252,6 +261,26 @@ function AccountSummary({ account, isAdmin }: { account: AccountIdentity; isAdmi
         )}
       </div>
     </div>
+  );
+}
+
+/** The name's initial, or a person where it has none, such as a phone number's "+". */
+function InitialAvatar({ name }: { name: string }) {
+  if (/^\p{L}/u.test(name)) return <>{name.charAt(0).toUpperCase()}</>;
+  return (
+    <svg
+      className="h-5 w-5 text-muted"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+    >
+      <path
+        d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM5 20a7 7 0 0 1 14 0"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
 
@@ -295,7 +324,14 @@ function PasswordRow({ account, options, onChanged }: RowProps) {
   );
 }
 
-export function AccountSecurity({ isAdmin = false }: { isAdmin?: boolean }) {
+export function AccountSecurity({
+  isAdmin = false,
+  userId,
+}: {
+  isAdmin?: boolean;
+  /** The signed-in account, whose profile gives the header its name and picture. */
+  userId?: string;
+}) {
   const t = useT();
   const options = useAuthOptions();
   const [account, setAccount] = useState<AccountIdentity | null>(null);
@@ -315,7 +351,7 @@ export function AccountSecurity({ isAdmin = false }: { isAdmin?: boolean }) {
   if (!account) return <p role="status">{t('common.loading')}</p>;
   return (
     <div className="mt-6 space-y-8">
-      <AccountSummary account={account} isAdmin={isAdmin} />
+      <AccountSummary account={account} isAdmin={isAdmin} userId={userId} />
       <Panel label={t('security.signIn')} heading>
         {account.login_name && (
           <AccountRow label={t('security.username')} value={account.login_name} />

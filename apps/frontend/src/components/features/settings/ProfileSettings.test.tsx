@@ -15,7 +15,9 @@ import { getUserProfile, saveUserProfile, type UserProfile } from '@/lib/api/use
 import { useUserProfile } from '@/components/features/profile/useUserProfile';
 import { ProfileSettings } from './ProfileSettings';
 
-const auth = vi.hoisted(() => ({ user: { id: 'alice' } as { id: string } | null }));
+const auth = vi.hoisted(() => ({
+  user: { id: 'alice' } as { id: string; identity?: { user_name: string | null } } | null,
+}));
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { user: auth.user } }),
 }));
@@ -92,6 +94,33 @@ async function openProfile() {
 }
 
 describe('Profile settings', () => {
+  it('says the account is shown by its sign-up name until a name is saved here', async () => {
+    const HINT =
+      'Until you save a name here, you’re shown as “Jason”, the name you signed up with.';
+    auth.user = { id: 'alice', identity: { user_name: 'Jason' } };
+    vi.mocked(getUserProfile).mockResolvedValueOnce({ ...profile, first_name: '', last_name: '' });
+    render(<ProfileSettings />);
+    expect(await screen.findByText(HINT)).toBeInTheDocument();
+    // Typing a name is not saving it: the account is still shown as Jason.
+    fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Jay' } });
+    expect(screen.getByText(HINT)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Profile saved.');
+    expect(screen.queryByText(HINT)).not.toBeInTheDocument();
+  });
+
+  it('says nothing of a sign-up name once a name is saved, or without one', async () => {
+    auth.user = { id: 'alice', identity: { user_name: 'Jason' } };
+    await openProfile();
+    expect(screen.queryByText(/the name you signed up with/)).not.toBeInTheDocument();
+    cleanup();
+    auth.user = { id: 'alice', identity: { user_name: null } };
+    vi.mocked(getUserProfile).mockResolvedValueOnce({ ...profile, first_name: '', last_name: '' });
+    render(<ProfileSettings />);
+    await screen.findByText('alice@example.com');
+    expect(screen.queryByText(/the name you signed up with/)).not.toBeInTheDocument();
+  });
+
   it('removes an uploaded picture with an explicit null update, cached before another view can refresh', async () => {
     vi.mocked(getUserProfile).mockResolvedValueOnce({
       ...profile,
