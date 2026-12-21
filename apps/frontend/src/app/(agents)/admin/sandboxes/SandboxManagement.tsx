@@ -1,14 +1,19 @@
 'use client';
 
-import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { conversationHref } from '@/lib/api/adminConversations';
 import { getAdminSandbox, type AdminSandboxDetail } from '@/lib/api/adminSandboxes';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { accessDenied, BUTTON, dateTime, ErrorNotice, number } from '../shared';
+import { accessDenied, BUTTON, ErrorNotice } from '../shared';
 
+import {
+  DeletionArchiveReceipt,
+  DeletionAttempts,
+  SandboxDeletionNotes,
+} from './SandboxDeletionNotes';
+import { SandboxMembers } from './SandboxMembers';
+import { SandboxStateNotes } from './SandboxStateNotes';
 import {
   applySandboxAction,
   discardHint,
@@ -97,10 +102,6 @@ export function SandboxManagement({
 
   const sandbox = detail?.sandbox;
   const busy = pendingAction !== null;
-  const retryError =
-    sandbox?.deletion_state !== 'failed' && !sandbox?.deletion_retry_exhausted_at
-      ? sandbox?.deletion_error
-      : null;
   const actionState = sandboxActionState(detail, observedAtMs, nowMs);
   const {
     stopBlocked,
@@ -181,161 +182,17 @@ export function SandboxManagement({
       )}
       {detail && sandbox && (
         <>
-          <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-            State:{' '}
-            <strong className="font-medium text-gray-900 dark:text-gray-100">
-              {sandbox.state.replaceAll('_', ' ')}
-            </strong>
-            {' · '}Reviewed {dateTime(detail.observed_at)}
-          </p>
-          {sandbox.state === 'stopping' && (
-            <p role="status" className="mt-2 text-sm text-amber-700 dark:text-amber-400">
-              {sandbox.stop_requested_at ? 'Stop requested.' : 'Container is stopping.'} Waiting for
-              the host to confirm that the container has stopped.
-            </p>
-          )}
-          {sandbox.state === 'stopped' && (
-            <p role="status" className="mt-2 text-sm text-gray-700 dark:text-gray-200">
-              The host reports this sandbox as stopped.
-            </p>
-          )}
-          {sandbox.state === 'cold' && (
-            <p role="status" className="mt-2 text-sm text-gray-700 dark:text-gray-200">
-              Its host was removed. Only the latest checkpoint holds this sandbox; the next message
-              to any of its chats restores it on another host.
-            </p>
-          )}
-          {sandbox.state === 'restoring' && (
-            <p role="status" className="mt-2 text-sm text-amber-700 dark:text-amber-400">
-              {sandbox.host} is recreating this sandbox from its checkpoint.
-            </p>
-          )}
-          {sandbox.archived_at && (
-            <p role="status" className="mt-2 text-sm text-gray-700 dark:text-gray-200">
-              Removed from the admin inventory.{' '}
-              {deletionComplete
-                ? deletedRemains(sandbox)
-                : sandbox.state !== 'stopped'
-                  ? 'Any retained container and workspace files are unchanged. Chat history and recorded native state remain.'
-                  : 'Workspace files, native sessions, and chat history are retained.'}
-            </p>
-          )}
-          {sandbox.deletion_state === 'pending' && !sandbox.deletion_retry_exhausted_at && (
-            <p role="status" className="mt-2 text-sm text-amber-700 dark:text-amber-400">
-              {sandbox.deletion_discard
-                ? 'Deleting the retained container without an S3 archive. Workspace files will not be uploaded.'
-                : 'Archiving to S3. Waiting for the archive to be uploaded and verified before deletion.'}
-            </p>
-          )}
-          {sandbox.deletion_state === 'archived' && !sandbox.deletion_retry_exhausted_at && (
-            <p role="status" className="mt-2 text-sm text-amber-700 dark:text-amber-400">
-              Archive verified in S3. Waiting for the host to delete the retained container.
-            </p>
-          )}
-          {deletionComplete && (
-            <p role="status" className="mt-2 text-sm text-gray-700 dark:text-gray-200">
-              {sandbox.deletion_discard
-                ? 'Sandbox deleted without an S3 archive. Workspace files and native session history on the host are gone; live native resume is no longer available.'
-                : 'Sandbox deleted. Its files and native session history are archived in S3; live native resume is no longer available.'}
-              {sandbox.deleted_at && <> Deleted {dateTime(sandbox.deleted_at)}.</>}
-            </p>
-          )}
-          {sandbox.deletion_retry_exhausted_at && (
-            <ErrorNotice>
-              Automatic deletion retries stopped. Resume deletion to continue the same request and
-              retain any verified archive receipt.
-            </ErrorNotice>
-          )}
-          {sandbox.deletion_state === 'failed' && (
-            <ErrorNotice>
-              Deletion failed:{' '}
-              {sandbox.deletion_error ?? 'The host could not complete the archive and deletion.'}
-            </ErrorNotice>
-          )}
-          {retryError && <ErrorNotice>Deletion is waiting to retry: {retryError}</ErrorNotice>}
-          {sandbox.deletion_archive_key && (
-            <div className="mt-2 break-all text-xs text-gray-500 dark:text-gray-400">
-              <p>
-                S3 archive: <code>{sandbox.deletion_archive_key}</code>
-              </p>
-              {sandbox.deletion_sha256 && (
-                <p>
-                  SHA-256: <code>{sandbox.deletion_sha256}</code>
-                </p>
-              )}
-              {sandbox.deletion_size_bytes != null && (
-                <p>Archive size: {number(sandbox.deletion_size_bytes)} bytes</p>
-              )}
-            </div>
-          )}
+          <SandboxStateNotes
+            sandbox={sandbox}
+            observedAt={detail.observed_at}
+            deletionComplete={deletionComplete}
+          />
+          <SandboxDeletionNotes sandbox={sandbox} deletionComplete={deletionComplete} />
+          {sandbox.deletion_archive_key && <DeletionArchiveReceipt sandbox={sandbox} />}
           {detail.deletion_attempts.length > 0 && (
-            <section aria-label="Deletion attempts" className="mt-3 space-y-2">
-              <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">
-                Deletion attempts
-              </h3>
-              {detail.deletion_attempts.map((attempt) => (
-                <article
-                  key={attempt.correlation_id}
-                  className="rounded border border-gray-200 p-2 text-xs text-gray-600 dark:border-white/10 dark:text-gray-300"
-                >
-                  <p>
-                    Attempt {attempt.attempt_number} · {attempt.outcome.replaceAll('_', ' ')} ·{' '}
-                    {attempt.stage.replaceAll('_', ' ')} · {dateTime(attempt.started_at)}
-                  </p>
-                  <p>
-                    Correlation: <code>{attempt.correlation_id}</code>
-                  </p>
-                  {(attempt.failure_code || attempt.sandbox_manager_status != null) && (
-                    <p>
-                      {attempt.failure_code && (
-                        <>
-                          Failure: <code>{attempt.failure_code}</code>
-                        </>
-                      )}
-                      {attempt.failure_code && attempt.sandbox_manager_status != null && ' · '}
-                      {attempt.sandbox_manager_status != null &&
-                        `Sandbox manager HTTP ${attempt.sandbox_manager_status}`}
-                    </p>
-                  )}
-                  <p>
-                    Retry class: {attempt.retry_class ?? 'none'} · Retry scheduled:{' '}
-                    {attempt.retry_scheduled == null
-                      ? 'unknown'
-                      : attempt.retry_scheduled
-                        ? 'yes'
-                        : 'no'}
-                    {' · '}Cleanup: {attempt.cleanup_outcome.replaceAll('_', ' ')}
-                  </p>
-                </article>
-              ))}
-            </section>
+            <DeletionAttempts attempts={detail.deletion_attempts} />
           )}
-          <ul
-            aria-label="Sandbox sessions"
-            className="mt-3 divide-y divide-gray-200 dark:divide-white/10"
-          >
-            {detail.members.map((member) => (
-              <li key={member.thread_id} className="py-2 text-xs text-gray-500 dark:text-gray-400">
-                <Link
-                  href={conversationHref(member.thread_id)}
-                  className="font-medium text-gray-900 hover:underline dark:text-gray-100"
-                >
-                  {member.title ?? member.thread_id}
-                </Link>
-                <span className="ml-2 font-mono">{member.user_id}</span>
-                <span className="mt-1 block">
-                  Resident: {member.resident_state ?? 'unknown'} · Context:{' '}
-                  {member.context_status ?? 'unknown'} · Agent: {member.native_state ?? 'unknown'}
-                  {member.active_attempt_id ? ' · Active turn' : ''}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {detail.members.length === 0 && (
-            <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-              No member sessions are recorded.
-            </p>
-          )}
+          <SandboxMembers members={detail.members} />
           {controlsBlocked && (
             <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">{controlsBlocked}</p>
           )}
