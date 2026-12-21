@@ -16,10 +16,11 @@ collaborator.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from cloud_agent.application.compute_acquisition import ComputeAcquisition
+from cloud_agent.application.compute_clock import moment as _moment, now as _now
 from cloud_agent.application.compute_creation_progress import missed_read, progress_result
 from cloud_agent.application.compute_diagnostic_values import (
     cloudlab_observation_diagnostics,
@@ -177,16 +178,6 @@ def _retry_delay(streak: dict[str, Any]) -> float:
     """The wait before the next try: doubling from the first, up to the cap."""
     exponent = min(int(streak["count"]) - 1, 16)
     return float(min(_RETRY_FIRST_SECONDS * 2**exponent, _RETRY_BACKOFF_CAP_SECONDS))
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-def _moment(value: Any) -> datetime | None:
-    if value is None:
-        return None
-    return value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
 
 
 class ComputeReconciler:

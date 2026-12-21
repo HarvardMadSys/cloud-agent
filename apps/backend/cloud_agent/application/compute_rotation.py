@@ -18,11 +18,12 @@ retained-state inventory because the node never ran its Host.
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from pydantic import SecretStr
 
+from cloud_agent.application.compute_clock import moment as _moment, now as _now
 from cloud_agent.application.compute_release import NEVER_CREATED, release_evidence
 from cloud_agent.application.compute_setup import load_control_plane_host_release
 from cloud_agent.application.host_commands import HostCommands
@@ -92,16 +93,6 @@ _CONFIGURATION_CODES = {
 }
 # Failures no other node type can fix: stop at the first one.
 _STOPPING_CLASSES = {"configuration", "credentials"}
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-def _moment(value: Any) -> datetime | None:
-    if value is None:
-        return None
-    return value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
 
 
 def classify_candidate_failure(
