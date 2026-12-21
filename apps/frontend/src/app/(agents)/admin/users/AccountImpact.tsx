@@ -1,9 +1,10 @@
 'use client';
 // What withdrawing access, suspending, closing or erasing an account would
-// reach, counted when its confirmation opens (GET /v1/admin/accounts/{id}/impact).
-// Every count shows, a zero as "No running turns", so the administrator sees
-// that it was checked. Erasing lists what its own checks refuse on, marked,
-// and what it settles.
+// reach, counted each time its confirmation opens
+// (GET /v1/admin/accounts/{id}/impact). Every count shows, a zero as "No
+// running turns", so the administrator sees that it was checked. Erasing lists
+// what its own checks refuse on, marked, and what it settles, and counts again
+// every few seconds while the account's work is still being stopped.
 import { useEffect, useState } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountAction } from '@/lib/api/accounts';
@@ -65,6 +66,7 @@ const TEAMS: Count[] = [
 const ERASING: Count[] = [
   counted('adminAccounts.impact.erase.sandboxes', (i) => i.sandboxes, true),
   counted('adminAccounts.impact.erase.hosts', (i) => i.unsettled_environment_runs, true),
+  counted('adminAccounts.impact.erase.actions', (i) => i.environment_actions, true),
   counted('adminAccounts.impact.erase.shared', (i) => i.teams_shared, true),
   counted('adminAccounts.impact.erase.alone', (i) => i.teams_alone),
   counted('adminAccounts.impact.erase.environments', (i) => i.team_environments),
@@ -110,11 +112,38 @@ export function impactLines(
   return [...ending, ...TEAMS].map((entry) => line(t, impact, entry));
 }
 
+/** How often the Erase panel counts again while the account's work is still being stopped. */
+export const RECOUNT_MS = 5_000;
+
 /**
- * The account's impact, read once each time `active` turns on or `version`
- * changes; `null` until it is read, and while it is not active.
+ * Work that stops without the administrator, which erasure waits for: turns,
+ * the termination pass, sandboxes still live, and what hosts still run or have
+ * to clean up.
  */
-export function useAccountImpact(accountId: string, active: boolean, version = 0) {
+export function stillStopping(impact: AccountImpact): boolean {
+  const waiting = [
+    impact.running_turns,
+    impact.queued_turns,
+    impact.resident_chats,
+    impact.live_sandboxes,
+    impact.unsettled_environment_runs,
+    impact.environment_actions,
+  ];
+  return impact.termination_open || waiting.some((count) => count > 0);
+}
+
+/**
+ * The account's impact, read each time `active` turns on or `version`
+ * changes; `null` until it is read, and while it is not active. While
+ * `recount` holds for the last counts, they are read again every
+ * {@link RECOUNT_MS} and stay on screen until the new ones arrive.
+ */
+export function useAccountImpact(
+  accountId: string,
+  active: boolean,
+  version = 0,
+  recount?: (impact: AccountImpact) => boolean,
+) {
   const [impact, setImpact] = useState<AccountImpact | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -131,6 +160,29 @@ export function useAccountImpact(accountId: string, active: boolean, version = 0
       setImpact(null);
     };
   }, [accountId, active, version]);
+  const waiting = active && !!impact && !!recount?.(impact);
+  useEffect(() => {
+    if (!waiting) return;
+    const controller = new AbortController();
+    let reading = false;
+    const timer = setInterval(() => {
+      // One read at a time; a read that fails leaves the last counts and is tried again.
+      if (reading) return;
+      reading = true;
+      getAccountImpact(accountId, controller.signal)
+        .then((counted) => {
+          if (!controller.signal.aborted) setImpact(counted);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          reading = false;
+        });
+    }, RECOUNT_MS);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [accountId, waiting]);
   return { impact, error, loading: active && !impact && !error };
 }
 

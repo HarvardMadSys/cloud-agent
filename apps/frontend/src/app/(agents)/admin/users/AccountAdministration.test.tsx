@@ -318,7 +318,10 @@ describe('account decisions', () => {
     expect(screen.getByRole('alertdialog')).toHaveTextContent(
       'Close account for user@example.edu? This applies at once.',
     );
-    // Held until what it reaches has been counted.
+    // Held until what it reaches has been counted: a click before then does nothing.
+    expect(screen.getByRole('button', { name: 'Close account' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close account' }));
+    expect(accounts.updateAccount).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Close account' })).toBeEnabled(),
     );

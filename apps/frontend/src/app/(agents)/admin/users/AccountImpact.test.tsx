@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as accounts from '@/lib/api/accounts';
 import * as admin from '@/lib/api/accountAdmin';
@@ -10,7 +10,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary, translate, type TranslationKey } from '@/lib/i18n/translate';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { ActionEditor } from './AccountActions';
-import { impactLines } from './AccountImpact';
+import { impactLines, RECOUNT_MS, stillStopping } from './AccountImpact';
 import { STATES, stateLabel } from './options';
 
 vi.mock('@/components/providers/AuthProvider', () => ({
@@ -117,6 +117,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   window.localStorage.clear();
+  vi.useRealTimers();
 });
 
 describe('the soft delete is called Close account', () => {
@@ -173,6 +174,28 @@ describe('the confirmation of an action that ends access', () => {
       'Owns 1 team alone',
       'Owns 2 teams other members use',
     ]);
+    expect(within(dialog).getByRole('button', { name: 'Suspend account' })).toBeEnabled();
+  });
+  it('counts again each time it opens, holding Confirm until the new count arrives', async () => {
+    const second = deferred<admin.AccountImpact>();
+    vi.mocked(admin.getAccountImpact)
+      .mockResolvedValueOnce(NOTHING)
+      .mockReturnValueOnce(second.promise);
+    render(<ActionEditor account={base} onDone={vi.fn()} onCancel={vi.fn()} />);
+    let dialog = confirmStep('Suspend account');
+    expect(await within(dialog).findByText('No running turns')).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: 'Suspend account' })).toBeEnabled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Go back' }));
+
+    // A turn started meanwhile: opening again counts again, and waits for it.
+    fireEvent.click(screen.getByRole('button', { name: 'Suspend account' }));
+    dialog = screen.getByRole('alertdialog');
+    expect(admin.getAccountImpact).toHaveBeenCalledTimes(2);
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Counting what this affects…');
+    expect(within(dialog).queryByText('No running turns')).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Suspend account' })).toBeDisabled();
+    second.resolve(BUSY);
+    expect(await within(dialog).findByText('Stops 2 running turns')).toBeVisible();
     expect(within(dialog).getByRole('button', { name: 'Suspend account' })).toBeEnabled();
   });
   it('says a count of nothing in words, and leaves sessions out of withdrawing access', async () => {
@@ -238,6 +261,7 @@ describe('the erasure of a closed account', () => {
     );
     expect(marked('1 team other members use: hand it over first')).toBe(true);
     expect(marked('No environment runs waiting for a host')).toBe(false);
+    expect(marked('No environment actions running')).toBe(false);
     expect(marked('Deletes 1 team it owns alone')).toBe(false);
     expect(marked('1 team environment it made stays with its team')).toBe(false);
     expect(marked('3 sandbox archives stay in object storage')).toBe(false);
@@ -255,11 +279,116 @@ describe('the erasure of a closed account', () => {
       'No work running',
       'No sandboxes left',
       'No environment runs waiting for a host',
+      'No environment actions running',
       'No team other members use',
       'No team it owns alone',
       'No team environments it made',
       'No sandbox archives',
     ]);
+  });
+});
+
+describe('environment actions erasure waits for', () => {
+  it('are listed and marked, as erasure refuses while one still runs', async () => {
+    vi.mocked(admin.getAccountImpact).mockResolvedValue({ ...NOTHING, environment_actions: 2 });
+    render(<ActionEditor account={closed} onDone={vi.fn()} onCancel={vi.fn()} />);
+    const list = await screen.findByRole('list', { name: 'What this affects, counted now' });
+    expect(
+      within(list).getByText('2 environment actions still running: erase once they stop'),
+    ).toHaveClass('text-status-warning');
+    expect(
+      impactLines(en, { ...NOTHING, environment_actions: 1 }, 'erase').find(({ blocks }) => blocks),
+    ).toEqual({ text: '1 environment action still running: erase once it stops', blocks: true });
+    expect(
+      impactLines(zh, { ...NOTHING, environment_actions: 3 }, 'erase').map(({ text }) => text),
+    ).toContain('3 个环境操作仍在运行：停止后再擦除');
+  });
+});
+
+describe('the Erase panel while the account’s work is still being stopped', () => {
+  it('waits for turns, the termination pass, live sandboxes, and host work', () => {
+    expect(stillStopping(NOTHING)).toBe(false);
+    // Sandboxes not deleted and shared teams wait for the administrator, not for time.
+    expect(stillStopping({ ...NOTHING, sandboxes: 2, teams_shared: 1, retained_archives: 1 })).toBe(
+      false,
+    );
+    for (const waiting of [
+      { running_turns: 1 },
+      { queued_turns: 1 },
+      { resident_chats: 1 },
+      { live_sandboxes: 1 },
+      { unsettled_environment_runs: 1 },
+      { environment_actions: 1 },
+      { termination_open: true },
+    ])
+      expect(stillStopping({ ...NOTHING, ...waiting })).toBe(true);
+  });
+  it('counts again every few seconds, and stops once nothing is waiting', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    vi.mocked(admin.getAccountImpact)
+      .mockResolvedValueOnce({ ...NOTHING, termination_open: true })
+      .mockResolvedValueOnce({ ...NOTHING, environment_actions: 1 })
+      .mockResolvedValue(NOTHING);
+    render(<ActionEditor account={closed} onDone={vi.fn()} onCancel={vi.fn()} />);
+    expect(
+      await screen.findByText('Its work is still being stopped: erase once it has'),
+    ).toBeVisible();
+    expect(admin.getAccountImpact).toHaveBeenCalledOnce();
+
+    await act(async () => vi.advanceTimersByTimeAsync(RECOUNT_MS - 1));
+    expect(admin.getAccountImpact).toHaveBeenCalledOnce();
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(admin.getAccountImpact).toHaveBeenCalledTimes(2);
+    // The last counts stay on screen until the new ones replace them.
+    expect(screen.queryByText('Counting what this affects…')).not.toBeInTheDocument();
+    expect(screen.getByText('No work running')).toBeVisible();
+    expect(
+      screen.getByText('1 environment action still running: erase once it stops'),
+    ).toBeVisible();
+
+    await act(async () => vi.advanceTimersByTimeAsync(RECOUNT_MS));
+    expect(admin.getAccountImpact).toHaveBeenCalledTimes(3);
+    expect(screen.getByText('No environment actions running')).toBeVisible();
+    // Nothing is waiting now: no more reads.
+    await act(async () => vi.advanceTimersByTimeAsync(RECOUNT_MS * 4));
+    expect(admin.getAccountImpact).toHaveBeenCalledTimes(3);
+  });
+  it('keeps the last counts when a read fails, and tries again', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    vi.mocked(admin.getAccountImpact)
+      .mockResolvedValueOnce({ ...NOTHING, running_turns: 1 })
+      .mockRejectedValueOnce(new Error('Service unavailable'))
+      .mockResolvedValue(NOTHING);
+    render(<ActionEditor account={closed} onDone={vi.fn()} onCancel={vi.fn()} />);
+    const working = '1 turn still running or queued: erase once it stops';
+    expect(await screen.findByText(working)).toBeVisible();
+    await act(async () => vi.advanceTimersByTimeAsync(RECOUNT_MS));
+    expect(admin.getAccountImpact).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(working)).toBeVisible();
+    expect(screen.queryByText(/Could not count/)).not.toBeInTheDocument();
+    await act(async () => vi.advanceTimersByTimeAsync(RECOUNT_MS));
+    expect(screen.getByText('No work running')).toBeVisible();
+  });
+  it('stops counting once the panel closes', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    vi.mocked(admin.getAccountImpact).mockResolvedValue({ ...NOTHING, termination_open: true });
+    const { unmount } = render(
+      <ActionEditor account={closed} onDone={vi.fn()} onCancel={vi.fn()} />,
+    );
+    await screen.findByText('Its work is still being stopped: erase once it has');
+    await act(async () => vi.advanceTimersByTimeAsync(RECOUNT_MS));
+    expect(admin.getAccountImpact).toHaveBeenCalledTimes(2);
+    unmount();
+    await act(async () => vi.advanceTimersByTimeAsync(RECOUNT_MS * 3));
+    expect(admin.getAccountImpact).toHaveBeenCalledTimes(2);
+  });
+  it('does not count again when nothing is waiting', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    vi.mocked(admin.getAccountImpact).mockResolvedValue({ ...NOTHING, sandboxes: 1 });
+    render(<ActionEditor account={closed} onDone={vi.fn()} onCancel={vi.fn()} />);
+    await screen.findByText('No work running');
+    await act(async () => vi.advanceTimersByTimeAsync(RECOUNT_MS * 3));
+    expect(admin.getAccountImpact).toHaveBeenCalledOnce();
   });
 });
 

@@ -360,7 +360,7 @@
             "type": "integer"
           },
           "environment_actions": {
-            "description": "Environment actions running; ending access stops them.",
+            "description": "Environment actions running; ending access stops them, and erasure waits for them to stop.",
             "title": "Environment Actions",
             "type": "integer"
           },
@@ -425,7 +425,7 @@
             "type": "boolean"
           },
           "unsettled_environment_runs": {
-            "description": "Environment runs and actions a host has yet to clean up; erasure waits for them.",
+            "description": "Environment runs a host has yet to clean up; erasure waits for them.",
             "title": "Unsettled Environment Runs",
             "type": "integer"
           },

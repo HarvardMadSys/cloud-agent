@@ -62,6 +62,8 @@ _COUNTS = {
         "SELECT count(*) FROM agent_environment_runs "
         "WHERE user_id = $1 AND state IN ('queued', 'running')"
     ),
+    # Erasure's host check (``require_hosts_clean``) refuses on these as on
+    # ``unsettled_environment_runs``, so the Erase panel lists them too.
     "environment_actions": _count(LIVE_ACTION_RUNS_SQL),
     "sessions": (
         "SELECT count(*) FROM agent_local_sessions "

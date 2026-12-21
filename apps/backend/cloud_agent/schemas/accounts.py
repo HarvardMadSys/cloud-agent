@@ -529,7 +529,8 @@ class AccountImpactResponse(BaseModel):
         description="Environment tests and prebuilds queued or running; ending access cancels them."
     )
     environment_actions: int = Field(
-        description="Environment actions running; ending access stops them."
+        description="Environment actions running; ending access stops them, and erasure waits "
+        "for them to stop."
     )
     sessions: int = Field(
         description="Live sign-ins; suspending or closing the account ends them, withdrawing "
@@ -539,8 +540,7 @@ class AccountImpactResponse(BaseModel):
     teams_shared: int = Field(description="Active teams it owns that other members use.")
     sandboxes: int = Field(description="Its sandboxes not yet deleted; erasure waits for them.")
     unsettled_environment_runs: int = Field(
-        description="Environment runs and actions a host has yet to clean up; erasure waits for "
-        "them."
+        description="Environment runs a host has yet to clean up; erasure waits for them."
     )
     retained_archives: int = Field(
         description="Sandbox deletion archives that stay in object storage after erasure."

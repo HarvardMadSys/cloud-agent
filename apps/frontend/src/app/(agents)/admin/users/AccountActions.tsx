@@ -14,7 +14,7 @@ import { eraseAccount, type ErasureResult } from '@/lib/api/accountAdmin';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { ConfirmBar } from './AccountDetails';
-import { ENDS_ACCESS, ImpactList, useAccountImpact } from './AccountImpact';
+import { ENDS_ACCESS, ImpactList, stillStopping, useAccountImpact } from './AccountImpact';
 import { ActionComparison } from './ActionComparison';
 import { accountLabel } from './naming';
 import { OwnedTeams } from './OwnedTeams';
@@ -262,9 +262,10 @@ function ErasePanel({
   const [result, setResult] = useState<ErasureResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
-  // Counted again after a refusal or a handover, which change what erasure waits for.
+  // Counted again after a refusal or a handover, which change what erasure
+  // waits for, and every few seconds while its work is still being stopped.
   const [recount, setRecount] = useState(0);
-  const counted = useAccountImpact(account.id, true, reload + recount);
+  const counted = useAccountImpact(account.id, true, reload + recount, stillStopping);
   async function erase(typed: string) {
     setBusy(true);
     setError(null);

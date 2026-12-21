@@ -116,6 +116,18 @@ async def _session(conn: Any, owner: str, *, live: bool = True, revoked: bool = 
     )
 
 
+async def _action(conn: Any, action_run: str, owner: str, thread_id: str) -> None:
+    """An environment action the host is running for the account."""
+    await conn.execute(
+        "INSERT INTO agent_environment_action_runs "
+        "(id, user_id, thread_id, binding_id, action_id, idempotency_key, state) "
+        "VALUES ($1, $2, $3, 'bind-1', 'serve', $1, 'running')",
+        action_run,
+        owner,
+        thread_id,
+    )
+
+
 async def _team(conn: Any, team_id: str, owner: str, *members: str, state="active") -> None:
     # The owner's membership is checked at commit: both rows go in together.
     async with conn.transaction():
@@ -183,6 +195,7 @@ async def test_work_ending_access_stops_is_counted_and_reads_zero_once_it_has(st
             "VALUES ('run-1', $1, 'o/r', 'abc', 'bind-1', 'host-a', 'running', FALSE, FALSE)",
             owner,
         )
+        await _action(conn, "action-1", owner, running["thread_id"])
         await _session(conn, owner)
         await _session(conn, owner)
         # Neither an expired nor a revoked sign-in is signed out again.
@@ -198,6 +211,7 @@ async def test_work_ending_access_stops_is_counted_and_reads_zero_once_it_has(st
         "live_sandboxes": 1,
         "resident_chats": 1,
         "environment_runs": 1,
+        "environment_actions": 1,
         "sessions": 2,
         # The stopped sandbox is not live, but erasure still waits for both.
         "sandboxes": 2,
@@ -217,6 +231,7 @@ async def test_work_ending_access_stops_is_counted_and_reads_zero_once_it_has(st
             "active_goals",
             "resident_chats",
             "environment_runs",
+            "environment_actions",
             "sessions",
         )
     } == dict.fromkeys(
@@ -226,6 +241,7 @@ async def test_work_ending_access_stops_is_counted_and_reads_zero_once_it_has(st
             "active_goals",
             "resident_chats",
             "environment_runs",
+            "environment_actions",
             "sessions",
         ),
         0,
@@ -268,11 +284,18 @@ async def test_what_erasure_refuses_on_is_counted_with_its_own_statements(storag
     await act(storage, owner, "delete")
     assert (await storage.admin_account_impact.account_impact(owner))["termination_open"]
     await finish_termination(storage, owner)
+    async with pool.acquire() as conn:
+        # An action its host recorded as running after the pass stopped the others.
+        await conn.execute(
+            "INSERT INTO agent_environment_bindings (id, user_id) VALUES ('bind-1', $1)", owner
+        )
+        await _action(conn, "action-late", owner, finished["thread_id"])
     counted = await storage.admin_account_impact.account_impact(owner)
     assert {
         name: counted[name]
         for name in (
             "sandboxes",
+            "environment_actions",
             "retained_archives",
             "teams_shared",
             "team_environments",
@@ -280,6 +303,7 @@ async def test_what_erasure_refuses_on_is_counted_with_its_own_statements(storag
         )
     } == {
         "sandboxes": 1,
+        "environment_actions": 1,
         "retained_archives": 1,
         "teams_shared": 1,
         "team_environments": 1,
@@ -291,6 +315,14 @@ async def test_what_erasure_refuses_on_is_counted_with_its_own_statements(storag
             account_id=owner, actor_id="admin-token", actor_account_id=None, admin_ip="t"
         )
 
+    with pytest.raises(AccountTransitionRefused) as running:
+        await erase()
+    assert running.value.code == "host_cleanup_pending" and "action-late" in str(running.value)
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_environment_action_runs SET state = 'stopped' WHERE id = 'action-late'"
+        )
+    assert (await storage.admin_account_impact.account_impact(owner))["environment_actions"] == 0
     with pytest.raises(AccountTransitionRefused) as shared:
         await erase()
     assert shared.value.code == "team_transfer_required"

@@ -50,6 +50,11 @@ export const accountImpactEn = {
   'adminAccounts.impact.erase.hostsNone': 'No environment runs waiting for a host',
   'adminAccounts.impact.erase.hostsOne': '1 environment run waits for its host to clean up',
   'adminAccounts.impact.erase.hosts': '{count} environment runs wait for their hosts to clean up',
+  'adminAccounts.impact.erase.actionsNone': 'No environment actions running',
+  'adminAccounts.impact.erase.actionsOne':
+    '1 environment action still running: erase once it stops',
+  'adminAccounts.impact.erase.actions':
+    '{count} environment actions still running: erase once they stop',
   'adminAccounts.impact.erase.sharedNone': 'No team other members use',
   'adminAccounts.impact.erase.sharedOne': '1 team other members use: hand it over first',
   'adminAccounts.impact.erase.shared': '{count} teams other members use: hand them over first',
