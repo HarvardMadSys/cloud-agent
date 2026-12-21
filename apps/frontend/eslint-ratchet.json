@@ -403,17 +403,6 @@
       }
     },
     {
-      "files": ["src/components/features/agents/workspace/WorkspaceFiles.tsx"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 911
-          }
-        ]
-      }
-    },
-    {
       "files": ["src/components/features/agents/trajectory/trajectorySteps.ts"],
       "rules": {
         "max-lines": [
