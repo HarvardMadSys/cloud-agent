@@ -113,6 +113,140 @@ export function discardConfirmation(
   return `Permanently delete sandbox ${sandbox.id}, shared by ${sessions}? ${CHECKPOINT_ONLY} and its host is gone, so it is deleted at once and no host is asked. Its chats’ queued messages fail, and live native resume will no longer be available. Chat history remains. The checkpoint stays in S3 under the bucket’s lifecycle rules.`;
 }
 
+/** Whether a deletion is in progress: pending or archived, and not out of retries. */
+export function isDeletionPending(sandbox: AdminSandbox | undefined): boolean {
+  const deletionRetryExhausted = Boolean(sandbox?.deletion_retry_exhausted_at);
+  return (
+    ['pending', 'archived'].includes(sandbox?.deletion_state ?? 'none') && !deletionRetryExhausted
+  );
+}
+
+function isDeletionComplete(sandbox: AdminSandbox | undefined): boolean {
+  return sandbox?.deletion_state === 'deleted';
+}
+
+/** What a deletion in progress waits for; null when none is in progress. */
+export function deletionBusyReason(sandbox: AdminSandbox | undefined): string | null {
+  return isDeletionPending(sandbox)
+    ? sandbox?.deletion_discard
+      ? 'Wait for container deletion to finish. No S3 archive is being uploaded.'
+      : 'Wait for the S3 archive and container deletion to finish.'
+    : null;
+}
+
+/** Why no change may be made yet: the details are not loaded, or too old to review. */
+function reviewBlockedReason(
+  sandbox: AdminSandbox | undefined,
+  observedAtMs: number,
+  nowMs: number,
+): string | null {
+  return !sandbox
+    ? 'Load the current sandbox details before changing it.'
+    : nowMs - observedAtMs > REVIEW_FRESHNESS_MS
+      ? 'Refresh details before changing this sandbox.'
+      : null;
+}
+
+/** What keeps a sandbox from being idle: active turns first, then workspace operations. */
+export function idleBlockedReason(sandbox: AdminSandbox | undefined): string | null {
+  return sandbox
+    ? sandbox.active_attempt_count > 0
+      ? 'Wait for all active turns to finish.'
+      : sandbox.active_operation_count > 0
+        ? 'Wait for active workspace operations to finish.'
+        : null
+    : null;
+}
+
+/**
+ * Whether the inventory lists a sandbox its host no longer reports: one that has
+ * neither stopped nor been deleted, whose host never sent a heartbeat or sent
+ * none within `HOST_FRESHNESS_MS` by the server's clock.
+ */
+function isStaleInventoryEntry(sandbox: AdminSandbox | undefined, serverNow: number): boolean {
+  const hostHeartbeat = Date.parse(sandbox?.host_last_heartbeat_at ?? '');
+  return (
+    Boolean(sandbox) &&
+    sandbox?.state !== 'stopped' &&
+    !isDeletionComplete(sandbox) &&
+    (sandbox?.host_last_heartbeat_at === null ||
+      (Number.isFinite(serverNow) &&
+        Number.isFinite(hostHeartbeat) &&
+        serverNow - hostHeartbeat > HOST_FRESHNESS_MS))
+  );
+}
+
+/**
+ * Why the host's terminal report keeps a running, idle sandbox from stopping:
+ * it is missing, stale or shows open terminals. Last, the container must be known.
+ */
+function terminalBlockedReason(
+  sandbox: AdminSandbox | undefined,
+  serverNow: number,
+): string | null {
+  const terminalObserved = Date.parse(sandbox?.terminal_count_observed_at ?? '');
+  return sandbox?.terminal_count == null || !Number.isFinite(terminalObserved)
+    ? 'Terminal activity is unavailable. Refresh details to check the host.'
+    : !Number.isFinite(serverNow) || serverNow - terminalObserved > TERMINAL_FRESHNESS_MS
+      ? 'Terminal activity is stale. Refresh details to check the host.'
+      : sandbox.terminal_count > 0
+        ? 'Close all open terminals before stopping the sandbox.'
+        : !sandbox.container_id
+          ? 'The current container identity is unavailable.'
+          : null;
+}
+
+/**
+ * Why a sandbox cannot be stopped, once neither the review nor a deletion in
+ * progress blocks it.
+ */
+function stopBlockedReason(detail: AdminSandboxDetail | null, serverNow: number): string | null {
+  const sandbox = detail?.sandbox;
+  return (
+    (sandbox?.state !== 'running' ? 'Only a running idle sandbox can be stopped.' : null) ??
+    idleBlockedReason(sandbox) ??
+    detail?.terminal_activity_error ??
+    terminalBlockedReason(sandbox, serverNow)
+  );
+}
+
+/**
+ * Why a sandbox cannot be removed from inventory or restored to it, once neither
+ * the review nor a deletion in progress blocks it. A removed sandbox can always be
+ * restored.
+ */
+function inventoryBlockedReason(
+  sandbox: AdminSandbox | undefined,
+  serverNow: number,
+): string | null {
+  const removalBlocked =
+    sandbox?.state !== 'stopped' &&
+    !isDeletionComplete(sandbox) &&
+    !isStaleInventoryEntry(sandbox, serverNow)
+      ? notStoppedReason(sandbox, 'removing', serverNow)
+      : idleBlockedReason(sandbox);
+  return sandbox?.archived_at ? null : removalBlocked;
+}
+
+/**
+ * Why Archive and delete is blocked, once neither the review nor a deletion in
+ * progress blocks it: the sandbox is already deleted, has not stopped, is not
+ * idle, or names no retained container.
+ */
+export function deleteBlockedReason(
+  sandbox: AdminSandbox | undefined,
+  serverNow: number,
+): string | null {
+  return (
+    (isDeletionComplete(sandbox) ? 'This sandbox has already been deleted.' : null) ??
+    (sandbox?.state !== 'stopped' && sandbox?.state !== 'running'
+      ? notStoppedReason(sandbox, 'deleting', serverNow)
+      : null) ??
+    idleBlockedReason(sandbox) ??
+    (!sandbox?.container_id ? 'The retained container identity is unavailable.' : null)
+  );
+}
+
 /** Keep individual and batch controls on the same reviewed eligibility rules. */
 export function sandboxActionState(
   detail: AdminSandboxDetail | null,
@@ -123,75 +257,24 @@ export function sandboxActionState(
   const serverNow = detail
     ? Date.parse(detail.observed_at) + Math.max(0, nowMs - observedAtMs)
     : NaN;
-  const terminalObserved = Date.parse(sandbox?.terminal_count_observed_at ?? '');
   const deletionRetryExhausted = Boolean(sandbox?.deletion_retry_exhausted_at);
-  const deletionPending =
-    ['pending', 'archived'].includes(sandbox?.deletion_state ?? 'none') && !deletionRetryExhausted;
-  const deletionComplete = sandbox?.deletion_state === 'deleted';
-  const deletionBusyReason = deletionPending
-    ? sandbox?.deletion_discard
-      ? 'Wait for container deletion to finish. No S3 archive is being uploaded.'
-      : 'Wait for the S3 archive and container deletion to finish.'
-    : null;
-  const reviewBlocked = !sandbox
-    ? 'Load the current sandbox details before changing it.'
-    : nowMs - observedAtMs > REVIEW_FRESHNESS_MS
-      ? 'Refresh details before changing this sandbox.'
-      : null;
-  const idleBlocked = sandbox
-    ? sandbox.active_attempt_count > 0
-      ? 'Wait for all active turns to finish.'
-      : sandbox.active_operation_count > 0
-        ? 'Wait for active workspace operations to finish.'
-        : null
-    : null;
-  const hostHeartbeat = Date.parse(sandbox?.host_last_heartbeat_at ?? '');
-  const staleInventoryEntry =
-    Boolean(sandbox) &&
-    sandbox?.state !== 'stopped' &&
-    !deletionComplete &&
-    (sandbox?.host_last_heartbeat_at === null ||
-      (Number.isFinite(serverNow) &&
-        Number.isFinite(hostHeartbeat) &&
-        serverNow - hostHeartbeat > HOST_FRESHNESS_MS));
+  const deletionPending = isDeletionPending(sandbox);
+  const deletionComplete = isDeletionComplete(sandbox);
+  const deletionBusy = deletionBusyReason(sandbox);
+  const reviewBlocked = reviewBlockedReason(sandbox, observedAtMs, nowMs);
+  const idleBlocked = idleBlockedReason(sandbox);
+  const staleInventoryEntry = isStaleInventoryEntry(sandbox, serverNow);
   const forceDelete =
     sandbox?.state === 'running' &&
     reviewBlocked === null &&
-    deletionBusyReason === null &&
+    deletionBusy === null &&
     !deletionComplete &&
     idleBlocked === null &&
     Boolean(sandbox.container_id);
-  const stopBlocked =
-    reviewBlocked ??
-    deletionBusyReason ??
-    (sandbox?.state !== 'running' ? 'Only a running idle sandbox can be stopped.' : null) ??
-    idleBlocked ??
-    detail?.terminal_activity_error ??
-    (sandbox?.terminal_count == null || !Number.isFinite(terminalObserved)
-      ? 'Terminal activity is unavailable. Refresh details to check the host.'
-      : !Number.isFinite(serverNow) || serverNow - terminalObserved > TERMINAL_FRESHNESS_MS
-        ? 'Terminal activity is stale. Refresh details to check the host.'
-        : sandbox.terminal_count > 0
-          ? 'Close all open terminals before stopping the sandbox.'
-          : !sandbox.container_id
-            ? 'The current container identity is unavailable.'
-            : null);
-  const removalBlocked =
-    sandbox?.state !== 'stopped' && !deletionComplete && !staleInventoryEntry
-      ? notStoppedReason(sandbox, 'removing', serverNow)
-      : idleBlocked;
-  const inventoryBlocked =
-    reviewBlocked ?? deletionBusyReason ?? (sandbox?.archived_at ? null : removalBlocked);
-  const deleteBlocked =
-    reviewBlocked ??
-    deletionBusyReason ??
-    (deletionComplete ? 'This sandbox has already been deleted.' : null) ??
-    (sandbox?.state !== 'stopped' && sandbox?.state !== 'running'
-      ? notStoppedReason(sandbox, 'deleting', serverNow)
-      : null) ??
-    idleBlocked ??
-    (!sandbox?.container_id ? 'The retained container identity is unavailable.' : null);
-  const controlsBlocked = reviewBlocked ?? deletionBusyReason;
+  const controlsBlocked = reviewBlocked ?? deletionBusy;
+  const stopBlocked = controlsBlocked ?? stopBlockedReason(detail, serverNow);
+  const inventoryBlocked = controlsBlocked ?? inventoryBlockedReason(sandbox, serverNow);
+  const deleteBlocked = controlsBlocked ?? deleteBlockedReason(sandbox, serverNow);
   const discardBlocked = discardBlockedReason(
     sandbox,
     deleteBlocked,
@@ -227,6 +310,15 @@ export function sandboxActionBlocked(
         : state.inventoryBlocked;
 }
 
+/** The identity and last activity the administrator reviewed, which every action sends. */
+export function reviewedIdentity(sandbox: AdminSandbox) {
+  return {
+    generation: sandbox.generation,
+    container_id: sandbox.container_id,
+    last_activity_at: sandbox.last_activity_at,
+  };
+}
+
 /** Submit only the exact identity and activity that the administrator reviewed. */
 export function applySandboxAction(
   kind: SandboxAction,
@@ -234,11 +326,7 @@ export function applySandboxAction(
   signal?: AbortSignal,
   staleInventoryEntry = false,
 ): Promise<AdminSandboxDetail> {
-  const reviewed = {
-    generation: sandbox.generation,
-    container_id: sandbox.container_id,
-    last_activity_at: sandbox.last_activity_at,
-  };
+  const reviewed = reviewedIdentity(sandbox);
   if (kind === 'stop') {
     return stopAdminSandbox(
       sandbox.id,
