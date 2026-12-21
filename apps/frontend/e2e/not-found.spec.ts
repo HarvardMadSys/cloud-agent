@@ -22,3 +22,22 @@ test('an address under a page that matches nothing says so, with a way back', as
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator('#new-task-prompt')).toBeVisible();
 });
+
+test.describe('signed out', () => {
+  // Every one-segment address reaches the task page, which needs a session; a
+  // mistyped one used to send the visitor to sign in for a task that is not there.
+  test.beforeEach(async ({ page }) => {
+    await page.route('**/api/v1/session/me', (route) =>
+      route.fulfill({ status: 401, json: { detail: 'Not signed in' } }),
+    );
+  });
+
+  test('a mistyped address says the page was not found, without asking to sign in', async ({
+    page,
+  }) => {
+    await page.goto('/this-page-does-not-exist');
+    await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+    await expect(page).toHaveURL(/\/this-page-does-not-exist$/);
+    await expect(page.getByRole('link', { name: 'Go to tasks' })).toHaveAttribute('href', '/');
+  });
+});
