@@ -48,7 +48,8 @@ start. The fold does not change the remembered collapse preference, which only
 the toggle and its shortcut set (`sidebarFold.ts`, `sidebarFoldPreference.ts`).
 
 Opening or closing the sidebar beside the page, with the toggle, its shortcut
-or the fold, animates its width over 240 ms. The header's toggle and account
+or the fold, animates its width: opening takes 240 ms, the app's entrance
+duration, and closing 170 ms, its exit duration. The header's toggle and account
 menu, which show only while the sidebar is closed, take or give back their
 places at the same pace, so the page and the header move with the sidebar. A
 closing sidebar stays drawn, but inert, until it has shrunk away. With reduced motion,

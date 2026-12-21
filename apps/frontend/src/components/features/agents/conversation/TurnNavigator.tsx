@@ -360,7 +360,7 @@ function TurnRailRail({
                 >
                   <span
                     aria-hidden="true"
-                    className={`block h-0.5 rounded-full transition-all duration-150 motion-reduce:transition-none ${
+                    className={`block h-0.5 rounded-full transition-all motion-reduce:transition-none ${
                       active
                         ? 'bg-gray-900 dark:bg-gray-100'
                         : previewing

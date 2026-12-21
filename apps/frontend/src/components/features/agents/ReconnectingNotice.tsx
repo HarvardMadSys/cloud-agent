@@ -43,5 +43,5 @@ export function ReconnectingNotice() {
  */
 export function useStaleFade(raised = ''): string {
   const stale = useReconnecting();
-  return `transition-opacity duration-300 motion-reduce:transition-none${stale ? ` opacity-60 ${raised}` : ''}`;
+  return `transition-opacity duration-enter motion-reduce:transition-none${stale ? ` opacity-60 ${raised}` : ''}`;
 }
