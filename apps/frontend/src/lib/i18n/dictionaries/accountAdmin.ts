@@ -68,6 +68,7 @@ export const accountAdminEn = {
   'adminAccounts.column.lastActive': 'Last active',
   'adminAccounts.lastActiveHint':
     'When this account last signed in, sent a message that started a run, or made a change the audit log records. A goal’s automatic runs and viewing pages do not count.',
+  'adminAccounts.lastActiveNote': 'Last active: {hint}',
   'adminAccounts.neverActive': 'Never',
   'adminAccounts.column.joined': 'Joined',
   'adminAccounts.fact.email': 'Email',

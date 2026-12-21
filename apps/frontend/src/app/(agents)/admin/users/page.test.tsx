@@ -48,6 +48,18 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
+/** Focus as the keyboard does: jsdom has no focus heuristics, so this says the focus shows. */
+function focusByKeyboard(element: HTMLElement) {
+  const matches = Element.prototype.matches;
+  const visible = vi.spyOn(Element.prototype, 'matches').mockImplementation(function (
+    this: Element,
+    selector: string,
+  ) {
+    return selector === ':focus-visible' ? this === element : matches.call(this, selector);
+  });
+  act(() => element.focus());
+  visible.mockRestore();
+}
 describe('independent account review', () => {
   it('shows application context and sends the exact account version on approval', async () => {
     vi.mocked(api.updateAccount).mockResolvedValue({
@@ -191,7 +203,7 @@ describe('the people table', () => {
     );
     expect(screen.getByRole('combobox', { name: 'Account state' })).toHaveTextContent('Active');
   });
-  it('says when each account was last active, and what that counts on hover', async () => {
+  it('says when each account was last active, and what that counts on hover and focus', async () => {
     vi.mocked(api.listAccounts).mockResolvedValue({
       accounts: [
         {
@@ -205,11 +217,12 @@ describe('the people table', () => {
     });
     render(<AccountsPage />);
     const header = await screen.findByRole('columnheader', { name: 'Last active' });
-    const hint = within(header).getByText('Last active');
-    expect(hint).toHaveAttribute(
-      'title',
-      expect.stringMatching(/^When this account last signed in/),
-    );
+    // The keyboard reaches what the column counts, and a screen reader hears it.
+    const hint = within(header).getByRole('button', { name: 'Last active' });
+    expect(hint).toHaveAccessibleDescription(/^When this account last signed in/);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    focusByKeyboard(hint);
+    expect(screen.getByRole('tooltip')).toHaveTextContent(/^When this account last signed in/);
     const columns = screen.getAllByRole('columnheader').map((cell) => cell.textContent);
     expect(columns.indexOf('Last active')).toBe(columns.indexOf('Last sign-in') + 1);
     const cells = (label: string) => {
@@ -467,6 +480,28 @@ describe('rows', () => {
     fireEvent.click(chevron);
     expect(chevron).toHaveAttribute('aria-expanded', 'false');
     expect(document.getElementById('account-detail-named')).toBeNull();
+  });
+  it("its name opens the account's page with the view it was opened from", async () => {
+    window.history.replaceState(null, '', '/admin/users?status=revoked&state=active&q=named');
+    vi.mocked(api.listAccounts).mockResolvedValue({
+      accounts: [named],
+      total: 1,
+      counts: { all: 1, 'admission:revoked,status:active': 1 },
+    });
+    render(<AccountsPage />);
+    const name = await screen.findByRole('link', { name: 'Named Person' });
+    expect(name).toHaveAttribute(
+      'href',
+      '/admin/users/named?from=status%3Drevoked%26state%3Dactive%26q%3Dnamed',
+    );
+    // The view on screen, as it changes.
+    const counts = screen.getByRole('group', { name: 'Account counts' });
+    fireEvent.click(within(counts).getByRole('button', { name: /All/ }));
+    await waitFor(() => expect(window.location.search).toBe('?q=named'));
+    expect(await screen.findByRole('link', { name: 'Named Person' })).toHaveAttribute(
+      'href',
+      '/admin/users/named?from=q%3Dnamed',
+    );
   });
   it('offers the account tools by what they do', async () => {
     render(<AccountsPage />);

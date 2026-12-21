@@ -231,6 +231,7 @@ function PeopleView() {
                 accounts={accounts}
                 openId={openId}
                 density={density}
+                from={filterKey}
                 onToggle={(account) =>
                   setOpenId((current) => (current === account.id ? null : account.id))
                 }

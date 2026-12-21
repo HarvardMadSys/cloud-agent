@@ -68,6 +68,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.column.lastActive': '最近活动',
   'adminAccounts.lastActiveHint':
     '该账号最近一次登录、发送消息开始运行，或做出审计日志记录的更改的时间。目标自动开始的运行和仅浏览页面不计入。',
+  'adminAccounts.lastActiveNote': '最近活动：{hint}',
   'adminAccounts.neverActive': '从未活动',
   'adminAccounts.column.joined': '注册时间',
   'adminAccounts.fact.email': '邮箱',

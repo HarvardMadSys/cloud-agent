@@ -1,10 +1,11 @@
 'use client';
 // Admin → Users → People → one account, at an address of its own: what its row
-// in People opens under it, so an administrator can link to a person. Like
-// People, it follows the administrator's language.
+// in People opens under it, so an administrator can link to a person. Its Back
+// and Close return to the People view it was opened from, which its `from`
+// query names. Like People, it follows the administrator's language.
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import { AccountNotice } from '@/components/features/auth/AccountFrame';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
@@ -16,6 +17,7 @@ import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../AdminPageHeader';
 import { ErasureSummary, SUMMARY } from '../AccountActions';
 import { AccountPanel } from '../AccountPanel';
+import { peopleHref } from '../filters';
 import { accountName, signInLabel } from '../naming';
 import { AccountSummary } from '../UserTable';
 
@@ -52,11 +54,12 @@ function useAccount(accountId: string) {
   return { account, missing, error, refresh };
 }
 
-export default function AccountPage() {
+function AccountView() {
   const { accountId } = useParams<{ accountId: string }>();
   const { state, refreshUser } = useAuth();
   const t = useT();
   const router = useRouter();
+  const back = peopleHref(useSearchParams()?.get('from') ?? '');
   const { account, missing, error, refresh } = useAccount(accountId);
   // Kept at the page: the account is read again after an erasure, and the
   // operator still needs its result and archive keys.
@@ -84,7 +87,7 @@ export default function AccountPage() {
         </header>
         <AdminNavigation current="users" />
         <p className="mt-4">
-          <Link className="ui-focus-ring rounded text-sm text-accent underline" href="/admin/users">
+          <Link className="ui-focus-ring rounded text-sm text-accent underline" href={back}>
             {t('adminAccounts.back')}
           </Link>
         </p>
@@ -115,7 +118,7 @@ export default function AccountPage() {
             <div className="mt-4">
               <AccountPanel
                 account={account}
-                onClose={() => router.push('/admin/users')}
+                onClose={() => router.push(back)}
                 onErased={setErasure}
                 onDone={() => {
                   refresh();
@@ -128,5 +131,13 @@ export default function AccountPage() {
         )}
       </section>
     </div>
+  );
+}
+
+export default function AccountPage() {
+  return (
+    <Suspense fallback={null}>
+      <AccountView />
+    </Suspense>
   );
 }

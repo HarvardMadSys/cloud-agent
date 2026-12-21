@@ -4,12 +4,14 @@
 // table. The identity column stays in view when the table scrolls sideways,
 // and its chevron (or a click anywhere else on the row) opens the rest of the
 // account, and its decisions and records, under the row. Its name opens the
-// same on the account's own page, an address an administrator can share. An
-// application waiting also offers Review; a team opens that team.
+// same on the account's own page, an address an administrator can share, which
+// goes back to the view it was opened from. An application waiting also offers
+// Review; a team opens that team.
 
 import Link from 'next/link';
 import { Fragment, type MouseEvent, type ReactNode } from 'react';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
+import { Tooltip } from '@/components/ui/Tooltip';
 import type { AccountEntry, AccountTeam } from '@/lib/api/accounts';
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
@@ -17,7 +19,10 @@ import type { Density } from './density';
 import { accountLabel, accountName, signInLabel } from './naming';
 import { FILTERS, STATES, stateLabel } from './options';
 
-/** The columns after the user's; one whose value needs explaining says what it counts on hover. */
+/**
+ * The columns after the user's. One whose value needs explaining says what it
+ * counts on hover and on keyboard focus, and to a screen reader.
+ */
 const COLUMNS: { label: TranslationKey; hint?: TranslationKey }[] = [
   { label: 'adminAccounts.column.access' },
   { label: 'adminAccounts.column.account' },
@@ -78,9 +83,14 @@ function lastActive(account: AccountEntry, t: Translator, locale: Locale): strin
     : t('adminAccounts.neverActive');
 }
 
-/** The account's own page, which shows what its row opens under it. */
-export function accountPage(account: AccountEntry): string {
-  return `/admin/users/${encodeURIComponent(account.id)}`;
+/**
+ * The account's own page, which shows what its row opens under it. `from` is
+ * the query of the People view it is opened from, which its Back and Close
+ * return to.
+ */
+export function accountPage(account: AccountEntry, from = ''): string {
+  const page = `/admin/users/${encodeURIComponent(account.id)}`;
+  return from ? `${page}?${new URLSearchParams({ from })}` : page;
 }
 
 function verified(account: AccountEntry): boolean {
@@ -102,12 +112,21 @@ function StatusPill({ tone, children }: { tone: Tone; children: ReactNode }) {
   );
 }
 
-/** A label whose meaning shows on hover, underlined with dots to say it has one. */
+/**
+ * A column header whose meaning shows beside it on hover and on keyboard
+ * focus, underlined with dots to say it has one. The meaning is also the
+ * header's description for a screen reader.
+ */
 function Hinted({ hint, children }: { hint: string; children: ReactNode }) {
   return (
-    <span title={hint} className="cursor-help underline decoration-dotted underline-offset-2">
-      {children}
-    </span>
+    <Tooltip content={hint}>
+      <button
+        type="button"
+        className="ui-focus-ring cursor-help rounded uppercase tracking-wide underline decoration-dotted underline-offset-2"
+      >
+        {children}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -157,15 +176,18 @@ function Identity({
   open,
   density,
   controls,
+  from,
   onToggle,
 }: {
   account: AccountEntry;
   open: boolean;
   density: Density;
   controls: string;
+  from: string;
   onToggle: () => void;
 }) {
   const t = useT();
+  const page = accountPage(account, from);
   const label = signInLabel(account);
   const name = accountName(account);
   const compact = density === 'compact';
@@ -191,7 +213,7 @@ function Identity({
           {/* The name opens the account's own page; the rest of the row opens it here. */}
           {name ? (
             <Link
-              href={accountPage(account)}
+              href={page}
               className={`truncate text-[13px] font-medium text-foreground ${NAME_LINK}`}
               title={name}
             >
@@ -199,7 +221,7 @@ function Identity({
             </Link>
           ) : (
             <Link
-              href={accountPage(account)}
+              href={page}
               // Unnamed users' links would all read the same, so theirs also
               // say how the account signs in.
               aria-label={t('adminAccounts.unnamedWithId', { id: label })}
@@ -312,12 +334,14 @@ function UserRow({
   open,
   density,
   controls,
+  from,
   onToggle,
 }: {
   account: AccountEntry;
   open: boolean;
   density: Density;
   controls: string;
+  from: string;
   onToggle: () => void;
 }) {
   const { locale, t } = useLocale();
@@ -347,6 +371,7 @@ function UserRow({
           open={open}
           density={density}
           controls={controls}
+          from={from}
           onToggle={onToggle}
         />
       </td>
@@ -360,9 +385,7 @@ function UserRow({
         <TeamsCell teams={account.teams ?? []} shown={compact ? 2 : 3} />
       </td>
       <td className={DATE}>{date(account.last_login_at, t, locale)}</td>
-      <td className={DATE} title={t('adminAccounts.lastActiveHint')}>
-        {lastActive(account, t, locale)}
-      </td>
+      <td className={DATE}>{lastActive(account, t, locale)}</td>
       <td className={`${DATE} pr-4`}>{date(account.created_at, t, locale)}</td>
     </tr>
   );
@@ -433,7 +456,7 @@ const SUMMARY_LABEL = 'text-[12px] font-medium uppercase tracking-wide text-mute
 export function AccountSummary({ account }: { account: AccountEntry }) {
   const { locale, t } = useLocale();
   const status = account.waitlist.status;
-  const items: { label: TranslationKey; hint?: TranslationKey; value: ReactNode }[] = [
+  const items: { label: TranslationKey; value: ReactNode }[] = [
     {
       label: 'adminAccounts.column.access',
       value: <Status tone={ACCESS_TONES[status]} label={stateLabel(FILTERS, status, t)} />,
@@ -449,24 +472,25 @@ export function AccountSummary({ account }: { account: AccountEntry }) {
       value: <TeamsCell teams={account.teams ?? []} shown={account.teams?.length ?? 0} wrap />,
     },
     { label: 'adminAccounts.column.lastSignIn', value: date(account.last_login_at, t, locale) },
-    {
-      label: 'adminAccounts.column.lastActive',
-      hint: 'adminAccounts.lastActiveHint',
-      value: lastActive(account, t, locale),
-    },
+    { label: 'adminAccounts.column.lastActive', value: lastActive(account, t, locale) },
     { label: 'adminAccounts.column.joined', value: date(account.created_at, t, locale) },
   ];
+  // What Last active counts is said in words here, where there is room, so
+  // touch and keyboard reach it as well as the pointer.
   return (
-    <dl className="flex flex-wrap gap-x-8 gap-y-3 text-[13px]">
-      {items.map(({ label, hint, value }) => (
-        <div key={label} className="min-w-0">
-          <dt className={SUMMARY_LABEL}>
-            {hint ? <Hinted hint={t(hint)}>{t(label)}</Hinted> : t(label)}
-          </dt>
-          <dd className="mt-1 tabular-nums text-foreground">{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      <dl className="flex flex-wrap gap-x-8 gap-y-3 text-[13px]">
+        {items.map(({ label, value }) => (
+          <div key={label} className="min-w-0">
+            <dt className={SUMMARY_LABEL}>{t(label)}</dt>
+            <dd className="mt-1 tabular-nums text-foreground">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-3 text-[12px] text-muted">
+        {t('adminAccounts.lastActiveNote', { hint: t('adminAccounts.lastActiveHint') })}
+      </p>
+    </>
   );
 }
 
@@ -474,6 +498,7 @@ export function UserTable({
   accounts,
   openId,
   density,
+  from = '',
   onToggle,
   detail,
 }: {
@@ -481,6 +506,8 @@ export function UserTable({
   /** The account whose row is open, if any. */
   openId: string | null;
   density: Density;
+  /** The query of the view on screen, which an account's page goes back to. */
+  from?: string;
   onToggle: (account: AccountEntry) => void;
   /** What an open row shows under it. */
   detail: (account: AccountEntry) => ReactNode;
@@ -524,6 +551,7 @@ export function UserTable({
                   open={open}
                   density={density}
                   controls={controls}
+                  from={from}
                   onToggle={() => onToggle(account)}
                 />
                 {open && (

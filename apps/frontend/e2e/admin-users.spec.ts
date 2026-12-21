@@ -128,6 +128,19 @@ test('an account opens at an address of its own from its name', async ({ page })
   await expect(page).toHaveURL(/\/admin\/users$/);
 });
 
+test("an account's page goes back to the view it was opened from", async ({ page }) => {
+  await asAdministrator(page, []);
+  await page.goto('/admin/users?q=Grace');
+  await page.getByRole('link', { name: 'Grace Hopper' }).click();
+  await expect(page).toHaveURL(/\/admin\/users\/01LEAD\?from=q%3DGrace$/);
+  // The definition of Last active is text on the page, for touch and keyboard too.
+  await expect(page.getByText(/^Last active: When this account last signed in/)).toBeVisible();
+  await page.reload();
+  await page.getByRole('link', { name: 'Back to users' }).click();
+  await expect(page).toHaveURL(/\/admin\/users\?q=Grace$/);
+  await expect(page.getByRole('searchbox')).toHaveValue('Grace');
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 

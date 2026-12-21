@@ -16,6 +16,8 @@ const auth = vi.hoisted(() => ({
   refreshUser: vi.fn(),
 }));
 const router = vi.hoisted(() => ({ push: vi.fn() }));
+// The page's own query: `from` names the People view it was opened from.
+const address = vi.hoisted(() => ({ query: '' }));
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => auth,
 }));
@@ -28,6 +30,7 @@ vi.mock('@/lib/api/accountAdmin', () => ({
 vi.mock('next/navigation', () => ({
   useParams: () => ({ accountId: '01WITHDRAWN' }),
   useRouter: () => router,
+  useSearchParams: () => new URLSearchParams(address.query),
 }));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),
@@ -72,6 +75,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   vi.resetAllMocks();
+  address.query = '';
   window.localStorage.clear();
   vi.mocked(admin.getAccount).mockResolvedValue(withdrawn);
   auth.refreshUser.mockResolvedValue(undefined);
@@ -89,7 +93,7 @@ describe("an account's own page", () => {
       'href',
       '/admin/users',
     );
-    // The row's columns, with what Last active counts on hover.
+    // The row's columns, and what Last active counts in words under them.
     const summary = screen.getByText('Last active').closest('dl')!;
     expect(within(summary).getByText('Access withdrawn')).toBeInTheDocument();
     expect(within(summary).getByText('Active')).toBeInTheDocument();
@@ -99,10 +103,9 @@ describe("an account's own page", () => {
     );
     expect(within(summary).getByText('12/11/2026')).toBeInTheDocument();
     expect(within(summary).getByText('12/19/2026')).toBeInTheDocument();
-    expect(within(summary).getByText('Last active')).toHaveAttribute(
-      'title',
-      expect.stringMatching(/started a run/),
-    );
+    expect(
+      screen.getByText(/^Last active: When this account last signed in, .*started a run/),
+    ).toBeVisible();
     // What the open row shows: the facts, the decision, the notes and the history.
     expect(screen.getByText('Thesis experiments')).toBeInTheDocument();
     expect(screen.getByText('Project ended')).toBeInTheDocument();
@@ -127,6 +130,26 @@ describe("an account's own page", () => {
     expect(router.push).toHaveBeenCalledWith('/admin/users');
   });
 
+  it('goes back to the People view it was opened from, and only to People', async () => {
+    vi.mocked(accounts.updateAccount).mockResolvedValue(withdrawn);
+    address.query = `from=${encodeURIComponent('status=revoked&state=active&q=former')}`;
+    render(<AccountPage />);
+    const back = await screen.findByRole('link', { name: 'Back to users' });
+    expect(back).toHaveAttribute('href', '/admin/users?status=revoked&state=active&q=former');
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve access' }));
+    await waitFor(() => expect(admin.getAccount).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(router.push).toHaveBeenCalledWith('/admin/users?status=revoked&state=active&q=former');
+    cleanup();
+    // What People does not offer drops out, as it does in People's own address.
+    address.query = `from=${encodeURIComponent('status=bogus&next=https://example.test')}`;
+    render(<AccountPage />);
+    expect(await screen.findByRole('link', { name: 'Back to users' })).toHaveAttribute(
+      'href',
+      '/admin/users',
+    );
+  });
+
   it('says so when no account has the id', async () => {
     vi.mocked(admin.getAccount).mockRejectedValue(
       new APIError('not_found', 'No such account.', 404),
@@ -145,10 +168,8 @@ describe("an account's own page", () => {
     );
     await screen.findByText('Former Member');
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
-    expect(screen.getByText('最近活动')).toHaveAttribute(
-      'title',
-      expect.stringMatching(/^该账号最近一次登录/),
-    );
+    expect(screen.getByText('最近活动')).toBeInTheDocument();
+    expect(screen.getByText(/^最近活动：该账号最近一次登录/)).toBeVisible();
     expect(screen.getByText('已撤销权限')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '返回用户列表' })).toBeInTheDocument();
     expect(screen.getByText('2026/12/19')).toBeInTheDocument();
