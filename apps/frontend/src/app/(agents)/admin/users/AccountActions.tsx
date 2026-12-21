@@ -219,36 +219,17 @@ export function ActionEditor({
         </>
       )}
       {error && <AccountNotice error>{error}</AccountNotice>}
-      {action && confirming ? (
-        <ConfirmBar
-          confirm={busy ? t('adminAccounts.applying') : t(LABELS[action])}
-          cancel={t('adminAccounts.confirm.back')}
-          onConfirm={() => void apply()}
-          onCancel={() => setConfirming(false)}
-        >
-          {t('adminAccounts.confirmAction', { action: t(LABELS[action]), label })}
-        </ConfirmBar>
-      ) : (
-        <div className="flex flex-wrap gap-2">
-          {actions.length > 0 && (
-            <button
-              className={`ui-button ${action && TAKES_AWAY.has(action) ? 'ui-button-danger' : 'ui-button-primary'}`}
-              disabled={busy || stale || !action}
-              onClick={() => {
-                if (action && TAKES_AWAY.has(action)) setConfirming(true);
-                else void apply();
-              }}
-            >
-              {busy
-                ? t('adminAccounts.applying')
-                : t(action ? LABELS[action] : 'adminAccounts.apply')}
-            </button>
-          )}
-          <button className="ui-button ui-button-secondary" disabled={busy} onClick={onCancel}>
-            {t('adminAccounts.close')}
-          </button>
-        </div>
-      )}
+      <ActionButtons
+        action={action}
+        confirming={confirming}
+        offered={actions.length > 0}
+        busy={busy}
+        stale={stale}
+        label={label}
+        onApply={() => void apply()}
+        onConfirm={setConfirming}
+        onCancel={onCancel}
+      />
       {account.status === 'deleted' && !account.erased_at && (
         <ErasePanel account={account} onDone={onDone} onErased={onErased} />
       )}
@@ -318,6 +299,60 @@ function ErasePanel({
         onClick={() => void erase()}
       >
         {t('adminAccounts.erase.button')}
+      </button>
+    </div>
+  );
+}
+
+/** Apply, or, for a step that takes something away, ask once more first. */
+function ActionButtons({
+  action,
+  confirming,
+  offered,
+  busy,
+  stale,
+  label,
+  onApply,
+  onConfirm,
+  onCancel,
+}: {
+  action: AccountAction | '';
+  confirming: boolean;
+  offered: boolean;
+  busy: boolean;
+  stale: boolean;
+  label: string;
+  onApply: () => void;
+  onConfirm: (confirming: boolean) => void;
+  onCancel: () => void;
+}) {
+  const t = useT();
+  const takes = !!action && TAKES_AWAY.has(action);
+  if (action && confirming) {
+    return (
+      <ConfirmBar
+        confirm={busy ? t('adminAccounts.applying') : t(LABELS[action])}
+        cancel={t('adminAccounts.confirm.back')}
+        onConfirm={onApply}
+        onCancel={() => onConfirm(false)}
+      >
+        {t('adminAccounts.confirmAction', { action: t(LABELS[action]), label })}
+      </ConfirmBar>
+    );
+  }
+  return (
+    <div className="flex flex-wrap gap-2">
+      {offered && (
+        <button
+          className={`ui-button ${takes ? 'ui-button-danger' : 'ui-button-primary'}`}
+          disabled={busy || stale || !action}
+          onClick={() => (takes ? onConfirm(true) : onApply())}
+        >
+          {busy ? t('adminAccounts.applying') : t(action ? LABELS[action] : 'adminAccounts.apply')}
+        </button>
+      )}
+      <button className="ui-button ui-button-secondary" disabled={busy} onClick={onCancel}>
+        {t('adminAccounts.close')}
       </button>
     </div>
   );
