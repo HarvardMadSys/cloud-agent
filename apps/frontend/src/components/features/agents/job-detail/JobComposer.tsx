@@ -175,14 +175,14 @@ export function JobComposer({
   todo?: ComposerTodosControl;
   /**
    * What the page shows above it. A subagent's conversation hides it, kept
-   * mounted with its draft. Chat's transcript ends by saying what the agent is
-   * doing; the other views say it above the box.
+   * mounted with its draft. Chat's transcript and the Trajectory's list end by
+   * saying what the agent is doing; Context says it above the box.
    */
   view: 'chat' | 'trajectory' | 'context' | 'subagent';
   /** The commands that act on the task (`useJobCommandActions`); this box adds `/model`. */
   commands?: ComposerActions;
   /**
-   * Where the run stands (`runState`): said above the box outside Chat, and,
+   * Where the run stands (`runState`): said above the box in Context, and,
    * while it is live, the status line's time counts up.
    */
   run: RunState;
@@ -266,11 +266,12 @@ export function JobComposer({
           tint, gradient or blur, so it reads as page rather than a band. */}
       <div
         ref={composerRef}
+        data-composer-dock=""
         hidden={view === 'subagent'}
         className="sticky bottom-0 z-10 -mx-1 mt-3 bg-surface px-1 pb-2 pt-2"
       >
         {backToBottom}
-        <LiveAgentStatus job={job} run={run} hidden={view === 'chat'} />
+        <LiveAgentStatus job={job} run={run} hidden={view !== 'context'} />
         {/* `/goal` on its own is not an objective. It is consumed
                     rather than sent to the model, and this is where the owner
                     is told what is missing — beside the box the token is still

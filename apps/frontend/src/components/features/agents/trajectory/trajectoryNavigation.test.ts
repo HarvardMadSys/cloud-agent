@@ -11,6 +11,7 @@ import {
   stepAnchor,
   stepCopyText,
   stepFromAnchor,
+  withContext,
 } from './trajectoryNavigation';
 import { executionSteps } from './trajectoryStepText';
 import { buildTrajectorySteps, type TrajectoryStep } from './trajectorySteps';
@@ -245,5 +246,28 @@ describe('a step’s address', () => {
         .split('\n')
         .map((line) => JSON.parse(line).id),
     ).toEqual([2, 3]);
+  });
+});
+
+describe('a match’s context', () => {
+  const steps = 'abcdefgh'.split('').map((key) => ({ key }) as TrajectoryStep);
+  const shownFor = (matches: string) => {
+    const { shown, context } = withContext(
+      steps,
+      steps.filter((step) => matches.includes(step.key)),
+    );
+    return [shown.map((step) => step.key).join(''), [...context].join('')];
+  };
+
+  it('is the step before and the step after it, shared where two matches are close', () => {
+    expect(shownFor('b')).toEqual(['abc', 'ac']);
+    expect(shownFor('bd')).toEqual(['abcde', 'ace']);
+    expect(shownFor('bc')).toEqual(['abcd', 'ad']);
+    expect(shownFor('ah')).toEqual(['abgh', 'bg']);
+  });
+
+  it('is empty when nothing matches, and when everything does', () => {
+    expect(shownFor('')).toEqual(['', '']);
+    expect(shownFor('abcdefgh')).toEqual(['abcdefgh', '']);
   });
 });

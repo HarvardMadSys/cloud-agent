@@ -1018,6 +1018,17 @@ msgid ""
 "target."
 msgstr "只有滚轮、触摸、拖动滚动条，以及在文本框之外按滚动键，才算读者在滚动。它们会立即取消尚未完成的跳转；也只有用它们滚动到末尾，才会恢复跟随，所以跳转到最新一轮时，即使正好落在末尾，也会保持固定。跟随期间，如果焦点等其他原因让对话记录离开了末尾，它就固定在落下的位置。固定期间发生重排时，阅读线上的那一行保持在原处；如果那一行已经不存在，对话记录会移到该行所在轮次的开头，或最近一个仍然存在的轮次的开头。读者在某一轮中展开或收起的折叠项（例如 **Show tool calls**）则会在其内容布局期间保持在屏幕上的原位，持续半秒，或直到读者下一次滚动或跳转（`heldDisclosure.ts`）。对话记录跟随末尾时，如果跟随会把折叠项带出视图顶部，也是如此：展开的内容排在它下方，之后对话记录保持当前位置。如果展开的内容足够短，跟随时折叠项仍留在屏幕上，对话记录就继续跟随，这期间流入的输出不计在内。跳转尚未落定时的按下不会固定任何东西。[`transcript-scroll.spec.ts`](../../apps/frontend/e2e/transcript-scroll.spec.ts) 在浏览器中检查这一点、**Back to bottom** 的位置以及导轨的悬停效果。对话记录自身的滚动都是瞬时的，从不使用动画：动画会和读者的操作冲突，而持续到来的输出也会不断移动动画的目标位置。"
 
+#: ../developer/web-app.md:464
+msgid ""
+"The Trajectory's step list follows the same rules "
+"(`useTrajectoryScroll.ts`). While a run is live the list opens at its end"
+" and follows new steps. Scrolling up holds the reader's place, and so "
+"does opening a step, from a link too. The button **N new steps** then "
+"counts the listed steps that arrived below, and goes to the end; pressing"
+" it, or scrolling there, follows again. A list whose run has ended opens "
+"where the page's scroller is."
+msgstr "Trajectory 的步骤列表遵循同样的规则（`useTrajectoryScroll.ts`）。运行进行期间，列表打开时位于末尾，并跟随新的步骤。向上滚动会停在读者的位置，打开一个步骤（包括通过链接打开）也是如此。此时 **N new steps** 按钮显示下方新到的、列表中列出的步骤数，按下它会跳到末尾；按下它或自己滚动到末尾后，列表重新开始跟随。运行已经结束时，列表打开后停在页面滚动条当时所在的位置。"
+
 #: ../developer/web-app.md:262
 msgid ""
 "The transcript and the rail render from the same turn descriptions "
@@ -1094,7 +1105,7 @@ msgstr ""
 "对一轮中失败工具调用的计数（“1 tool call failed”），以及 `shared_tool_errors_observed` "
 "里程碑。失败的调用仍在它自己的标签上可见。错误结果中还有其他原因时，Chat 显示那些原因。"
 
-#: ../developer/web-app.md:298
+#: ../developer/web-app.md:507
 msgid ""
 "While the selected attempt runs, one line says what the agent is doing, "
 "and it is the last line of the Chat transcript. While a tool call runs, "
@@ -1113,10 +1124,14 @@ msgid ""
 "output in a box of fixed height, from the "
 "`item/commandExecution/outputDelta` notifications. No other agent sends a"
 " call's output before the call ends. The words are a polite live region; "
-"the timer and the output are not announced. Trajectory and Context show "
-"the line above the composer, and Side chat after its turns. It hides "
-"while a retry row is the last row, since that row says what is happening."
-msgstr "所选 attempt 运行期间，有一行说明 agent 正在做什么，它是 Chat 对话记录的最后一行。工具调用运行时，这一行写出是哪个调用：命令写出命令本身（**Running** `npm test`），其他调用写出调用摘要。其余时候它显示 **Thinking…** 或 **Receiving LLM response**。沙箱就绪之前，它显示 **Setting up sandbox…**；有准备行说明同一件事时，这一行隐藏。从沙箱就绪到 agent 的第一条输出，它写出两个步骤，见下文。从 agent 最后的 `result` 记录到任务结束，它显示 **Finishing…**；按下 Stop 后显示 **Stopping…**。除了列出每条记录的 **Detailed** 视图，**Agent finished** 这一行要到任务结束才显示。计时从所写调用的记录开始时间算起，或从所写步骤的开始时间算起；准备期间从运行开始时算起，其余情况从页面第一次显示这一行时算起。Codex 命令运行时，这一行下方有一个固定高度的方框，显示命令输出的最后三行，内容来自 `item/commandExecution/outputDelta` 通知。其他 agent 在调用结束之前都不发送调用的输出。说明文字是一个 polite 实时区域，计时和输出不会被播报。Trajectory 和 Context 把这一行显示在输入框上方，Side chat 把它显示在各轮之后。重试行是最后一行时它会隐藏，因为那一行已经说明了正在发生什么。"
+"the timer and the output are not announced. The Trajectory shows the line"
+" as the last row of its step list, Context above the composer, and Side "
+"chat after its turns. In the Trajectory, a running call or a streaming "
+"answer that is already the list's last step counts the time on its own "
+"row instead, so the list does not name it twice "
+"(`TrajectoryLiveRow.tsx`). The line hides while a retry row is the last "
+"row of Chat, since that row says what is happening."
+msgstr "所选 attempt 运行期间，有一行说明 agent 正在做什么，它是 Chat 对话记录的最后一行。工具调用运行时，这一行写出是哪个调用：命令写出命令本身（**Running** `npm test`），其他调用写出调用摘要。其余时候它显示 **Thinking…** 或 **Receiving LLM response**。沙箱就绪之前，它显示 **Setting up sandbox…**；有准备行说明同一件事时，这一行隐藏。从沙箱就绪到 agent 的第一条输出，它写出两个步骤，见下文。从 agent 最后的 `result` 记录到任务结束，它显示 **Finishing…**；按下 Stop 后显示 **Stopping…**。除了列出每条记录的 **Detailed** 视图，**Agent finished** 这一行要到任务结束才显示。计时从所写调用的记录开始时间算起，或从所写步骤的开始时间算起；准备期间从运行开始时算起，其余情况从页面第一次显示这一行时算起。Codex 命令运行时，这一行下方有一个固定高度的方框，显示命令输出的最后三行，内容来自 `item/commandExecution/outputDelta` 通知。其他 agent 在调用结束之前都不发送调用的输出。说明文字是一个 polite 实时区域，计时和输出不会被播报。Trajectory 把这一行显示为步骤列表的最后一行，Context 把它显示在输入框上方，Side chat 把它显示在各轮之后。在 Trajectory 中，如果正在运行的调用或正在流式输出的回答已经是列表的最后一步，就由那一步自己的行计时，列表不会把它写两遍（`TrajectoryLiveRow.tsx`）。Chat 的最后一行是重试行时，这一行会隐藏，因为重试行已经说明了正在发生什么。"
 
 #: ../developer/web-app.md:520
 msgid ""
@@ -2151,6 +2166,12 @@ msgid ""
 "(`agents.trajectory.overview.expanded`, `overviewPreference.ts`)."
 msgstr "Trajectory 步骤列表上方的概览默认收成一行高的窄条：缩小绘制的各条泳道，按时间分布的写法给出的 **Elapsed**，以及步骤数。**Elapsed** 的悬停提示写出它的组成部分：工具用时和其他工作。栏位较窄时，窄条的标题只保留箭头。点击标题按钮或缩小的泳道会展开完整卡片，再点标题按钮又会收起。这个选择保存在浏览器中，对所有任务生效（`agents.trajectory.overview.expanded`，`overviewPreference.ts`）。"
 
+#: ../developer/web-app.md:931
+msgid ""
+"The open card is at most 160px high, so the step list keeps its room, and"
+" what does not fit scrolls inside it."
+msgstr "展开的卡片最高 160px，为步骤列表留出空间，放不下的内容在卡片内滚动。"
+
 #: ../developer/web-app.md:619
 msgid ""
 "The card's axis counts steps in **Steps** and elapsed time since the "
@@ -2374,7 +2395,7 @@ msgstr ""
 msgid "Finding steps in the Trajectory"
 msgstr "在 Trajectory 中查找步骤"
 
-#: ../developer/web-app.md:931
+#: ../developer/web-app.md:1023
 msgid ""
 "Chips above the step list keep only the **Errors** steps or the steps of "
 "one lane, **User**, **Assistant**, **Tools** or **Other**, and each shows"
@@ -2384,15 +2405,43 @@ msgid ""
 "call is not one of them. Each lane chip keeps the overview's lane of the "
 "same name, and the overview's lane names apply the same chips. **User** "
 "keeps each run's prompt and the messages steered into a running turn; "
-"**Other** keeps the run's outcome and the platform's records. The list's "
-"badges use the same names for the user's, the assistant's and the tools' "
-"steps; a step on **Other** keeps the badge of what recorded it, such as "
-"**runtime** or **workspace**. The lane chips count every step once, so "
-"they add up to the step count. A failed step's row has a red left edge "
-"and a light red tint. When a chip hides the step open in the inspector, "
-"the inspector says so and offers **Show all steps**, as it does for the "
-"search."
-msgstr "步骤列表上方的筛选按钮可以只保留 **Errors** 步骤，或某一行的步骤：**User**、**Assistant**、**Tools** 或 **Other**，每个按钮都显示数量。只要有步骤失败，**Errors** 就显示为红色。筛选按钮依据记录中关于步骤的信息，并与搜索同时生效：**Errors** 保留状态为失败的每个步骤，不论它的文字写的是什么，已跳过的调用不在其中。每个按行筛选的按钮保留概览中同名那一行的步骤，点击概览中各行的名称也会应用同样的筛选。**User** 保留每次运行的提示词，以及引导进正在运行的轮次的消息；**Other** 保留运行的结果和平台的记录。列表中的标记对用户、助手和工具的步骤使用同样的名称；**Other** 上的步骤保留记录它的一方的标记，例如 **runtime** 或 **workspace**。按行筛选的按钮把每个步骤只算一次，所以它们加起来等于步骤数。失败步骤所在的行左侧有红色边线，并带浅红色底色。如果筛选按钮隐藏了检查器中打开的步骤，检查器会说明这一点，并提供 **Show all steps**，与搜索的处理方式相同。"
+"**Other** keeps the run's outcome and the platform's records."
+msgstr "步骤列表上方的筛选按钮可以只保留 **Errors** 步骤，或某一行的步骤：**User**、**Assistant**、**Tools** 或 **Other**，每个按钮都显示数量。只要有步骤失败，**Errors** 就显示为红色。筛选按钮依据记录中关于步骤的信息，并与搜索同时生效：**Errors** 保留状态为失败的每个步骤，不论它的文字写的是什么，已跳过的调用不在其中。每个按行筛选的按钮保留概览中同名那一行的步骤，点击概览中各行的名称也会应用同样的筛选。**User** 保留每次运行的提示词，以及引导进正在运行的轮次的消息；**Other** 保留运行的结果和平台的记录。"
+
+#: ../developer/web-app.md:1033
+msgid ""
+"With a chip or the search on, the list also shows the step before and the"
+" step after each match, dimmed, and screen readers hear that they are "
+"context. Two matches close together share these rows. The counts and the "
+"keys below go by the matches only. Turning the chip off or clearing the "
+"search keeps the selected step where it was on screen, or, with none "
+"selected, the row at the top."
+msgstr "使用筛选按钮或搜索时，列表还会显示每个匹配步骤的前一步和后一步，颜色变淡，屏幕阅读器会读出它们是上下文。相距很近的两个匹配步骤共用这些行。数量和下面的按键只看匹配的步骤。关闭筛选按钮或清除搜索后，所选步骤在屏幕上的位置不变；没有选中步骤时，保持不变的是最上面的一行。"
+
+#: ../developer/web-app.md:1039
+msgid ""
+"The list's badges use the same names for the user's, the assistant's and "
+"the tools' steps; a step on **Other** keeps the badge of what recorded "
+"it, such as **runtime** or **workspace**. The lane chips count every step"
+" once, so they add up to the step count. A failed step's row has a red "
+"left edge and a light red tint. When the step open in the inspector does "
+"not match the chip, the inspector says so and offers **Show all steps**, "
+"as it does for the search."
+msgstr "列表中的标记对用户、助手和工具的步骤使用同样的名称；**Other** 上的步骤保留记录它的一方的标记，例如 **runtime** 或 **workspace**。按行筛选的按钮把每个步骤只算一次，所以它们加起来等于步骤数。失败步骤所在的行左侧有红色边线，并带浅红色底色。如果检查器中打开的步骤不符合筛选按钮，检查器会说明这一点，并提供 **Show all steps**，与搜索的处理方式相同。"
+
+#: ../developer/web-app.md:1046
+msgid ""
+"The chips, the search and the log's button share one row in a column wide"
+" enough for them. In a narrower one the button shows its icon alone, then"
+" the chips take a row of their own and scroll sideways."
+msgstr "列足够宽时，筛选按钮、搜索框和下载日志的按钮在同一行。列较窄时，下载按钮只显示图标；再窄一些，筛选按钮单独占一行，可以横向滚动。"
+
+#: ../developer/web-app.md:1050
+msgid ""
+"[`trajectory-reading.spec.ts`](../../apps/frontend/e2e/trajectory-"
+"reading.spec.ts) checks in a browser that the list follows, holds and "
+"keeps its place when a filter goes."
+msgstr "[`trajectory-reading.spec.ts`](../../apps/frontend/e2e/trajectory-reading.spec.ts) 在浏览器中检查：列表会跟随新步骤、停在读者的位置，并在取消筛选时保持位置不变。"
 
 #: ../developer/web-app.md
 msgid ""

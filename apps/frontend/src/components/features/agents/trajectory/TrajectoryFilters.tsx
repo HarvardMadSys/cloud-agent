@@ -27,56 +27,60 @@ function chipTone(filter: StepFilter, pressed: boolean, count: number): string {
   return 'border-gray-200 text-gray-600 hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100';
 }
 
+/** One line of chips, which scrolls sideways where the column is too narrow for them. */
 export function StepFilterChips({
   filter,
   counts,
   onChange,
-  onShowKeys,
 }: {
   filter: StepFilter | null;
   counts: Record<StepFilter, number>;
   onChange: (filter: StepFilter | null) => void;
-  onShowKeys: () => void;
 }) {
+  const t = useT();
+  return (
+    <div
+      role="group"
+      aria-label={t('trajectory.filter.label')}
+      // The padding leaves room for a chip's focus ring, which this box would clip.
+      className="-m-1 flex min-w-0 max-w-full items-center gap-1.5 overflow-x-auto p-1 [scrollbar-width:none]"
+    >
+      {STEP_FILTERS.map((item) => {
+        const pressed = filter === item;
+        return (
+          <button
+            key={item}
+            type="button"
+            aria-pressed={pressed}
+            data-step-filter={item}
+            title={item === 'other' ? t('trajectory.filter.otherTitle') : undefined}
+            onClick={() => onChange(pressed ? null : item)}
+            className={`${CHIP} shrink-0 ${chipTone(item, pressed, counts[item])}`}
+          >
+            {filterName(t, item)} <span className="tabular-nums opacity-80">{counts[item]}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ShowKeysButton({ onShowKeys }: { onShowKeys: () => void }) {
   const t = useT();
   const keysLabel = t('trajectory.keys.title');
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <div
-        role="group"
-        aria-label={t('trajectory.filter.label')}
-        className="flex flex-wrap items-center gap-1.5"
+    <Tooltip content={`${keysLabel} (?)`}>
+      <button
+        type="button"
+        onClick={onShowKeys}
+        aria-label={keysLabel}
+        aria-keyshortcuts="?"
+        aria-haspopup="dialog"
+        className={`${CHIP} shrink-0 border-gray-200 font-mono text-gray-500 hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100`}
       >
-        {STEP_FILTERS.map((item) => {
-          const pressed = filter === item;
-          return (
-            <button
-              key={item}
-              type="button"
-              aria-pressed={pressed}
-              data-step-filter={item}
-              title={item === 'other' ? t('trajectory.filter.otherTitle') : undefined}
-              onClick={() => onChange(pressed ? null : item)}
-              className={`${CHIP} ${chipTone(item, pressed, counts[item])}`}
-            >
-              {filterName(t, item)} <span className="tabular-nums opacity-80">{counts[item]}</span>
-            </button>
-          );
-        })}
-      </div>
-      <Tooltip content={`${keysLabel} (?)`}>
-        <button
-          type="button"
-          onClick={onShowKeys}
-          aria-label={keysLabel}
-          aria-keyshortcuts="?"
-          aria-haspopup="dialog"
-          className={`${CHIP} ml-auto border-gray-200 font-mono text-gray-500 hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100`}
-        >
-          ?
-        </button>
-      </Tooltip>
-    </div>
+        ?
+      </button>
+    </Tooltip>
   );
 }
 

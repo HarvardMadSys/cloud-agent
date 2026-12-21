@@ -7,9 +7,11 @@ import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
 import { ToolCallRowText } from '../conversation/ToolCallReadingView';
+import { ActivityTimer } from '../conversation/LiveAgentStatus';
 import { SteerBadge } from './SteerBadge';
 import { taskStepText } from './taskStepText';
 import { rowResultText, rowShowsResult, stepReading } from './toolStepReading';
+import { RunningDot } from './TrajectoryLiveRow';
 import type { TrajectoryRow } from './trajectoryRows';
 import type { TrajectoryStep } from './trajectorySteps';
 import { stepDetail, stepLabel } from './trajectoryStepText';
@@ -115,7 +117,7 @@ function TurnHeader({
   return (
     <div
       data-turn-job={step.jobId}
-      className={`flex scroll-mt-80 items-center gap-2 bg-gray-50 px-3 py-1 dark:bg-gray-950 ${row.tone}`}
+      className={`flex scroll-mt-[calc(var(--trajectory-header)+0.5rem)] items-center gap-2 bg-gray-50 px-3 py-1 dark:bg-gray-950 ${row.tone}`}
     >
       <span className="text-[12px] font-medium uppercase tracking-wide text-muted">
         {t('turnNavigation.turn', { turn: step.turnNo })}
@@ -178,6 +180,7 @@ export function TrajectoryStepRow({
   open,
   inspectorOpen,
   range,
+  running,
   onSelect,
   onOpenRun,
 }: {
@@ -188,6 +191,8 @@ export function TrajectoryStepRow({
   inspectorOpen: boolean;
   /** With an interval selected on the overview, whether the step is in it. */
   range?: 'inside' | 'outside';
+  /** The step is the one in progress: from when its time counts. */
+  running?: { startedAt?: string };
   onSelect: (key: string) => void;
   onOpenRun: (jobId: string, turnNo: number) => void;
 }) {
@@ -205,12 +210,14 @@ export function TrajectoryStepRow({
       <button
         type="button"
         data-step-key={step.key}
+        data-context-row={row.context || undefined}
         data-parent-key={step.parentKey}
         data-delegation-parent-key={step.delegationParentKey}
         onClick={() => onSelect(step.key)}
         aria-current={open ? 'true' : undefined}
         className={`relative flex w-full scroll-mb-52 scroll-mt-[calc(var(--trajectory-header)+0.5rem)] items-baseline gap-2 py-1.5 pl-5 pr-3 text-left text-[12px] transition-colors ${rowTone(step, open)} ${row.tone}`}
       >
+        {row.context ? <span className="sr-only">{t('trajectory.contextRow')}</span> : null}
         <StepName step={step} />
         <span
           className={`min-w-0 flex-1 truncate ${step.kind === 'tool' || step.kind === 'event' ? 'font-mono text-gray-500 dark:text-gray-400' : 'text-gray-700 dark:text-gray-300'}`}
@@ -229,6 +236,14 @@ export function TrajectoryStepRow({
           </>
         ) : null}
         {stateNote(step, t)}
+        {running ? (
+          // The list's status line reads the time to screen readers: here it
+          // would change the button's name every second.
+          <span aria-hidden="true" className="flex shrink-0 items-center gap-1.5 text-muted">
+            <RunningDot />
+            <ActivityTimer key={running.startedAt} startedAt={running.startedAt} />
+          </span>
+        ) : null}
         {step.timing.durationMs !== null ? (
           <span data-step-duration className={durationTone(inspectorOpen)}>
             {formatDuration(step.timing.durationMs)}

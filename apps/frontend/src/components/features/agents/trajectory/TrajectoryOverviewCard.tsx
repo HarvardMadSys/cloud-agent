@@ -79,8 +79,9 @@ function ExpandedCard({
   const t = useT();
   const bodyId = useId();
   return (
-    <div className="rounded-xl border border-gray-200 bg-white shadow-[0_1px_2px_rgba(17,24,39,0.025)] dark:border-white/10 dark:bg-gray-900">
-      <div className="flex items-center justify-between gap-3 border-b border-gray-100 py-2 pl-2.5 pr-4 dark:border-white/5">
+    // At most 160px, so the step list below keeps its height: the body scrolls.
+    <div className="flex max-h-40 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-[0_1px_2px_rgba(17,24,39,0.025)] dark:border-white/10 dark:bg-gray-900">
+      <div className="flex items-center justify-between shrink-0 gap-3 border-b border-gray-100 pl-1.5 pr-3 dark:border-white/5">
         <h2>
           <button
             ref={headingRef}
@@ -101,8 +102,8 @@ function ExpandedCard({
           })}
         </span>
       </div>
-      <div id={bodyId}>
-        <div className="px-4 pb-3 pt-3.5">
+      <div id={bodyId} className="min-h-0 overflow-y-auto">
+        <div className="px-4 pb-2 pt-1.5">
           <ExecutionOverview {...overview} />
         </div>
         <TrajectoryTimeBreakdown jobs={jobs} />

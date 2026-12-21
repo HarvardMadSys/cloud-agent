@@ -321,6 +321,8 @@ export function JobDetail({
                 presentation={presentation}
                 subagentView={subagentView}
                 lineage={lineage}
+                run={run}
+                eventsLoading={eventsLoading}
                 transcript={
                   <JobTranscript
                     panels={panels}

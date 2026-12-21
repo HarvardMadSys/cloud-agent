@@ -548,6 +548,13 @@ checks this, **Back to bottom**'s place and the rail's hover in a browser.
 The transcript's own scrolling is instant, never animated: an animation would
 race the reader and the output that keeps moving its target.
 
+The Trajectory's step list follows the same rules (`useTrajectoryScroll.ts`).
+While a run is live the list opens at its end and follows new steps. Scrolling
+up holds the reader's place, and so does opening a step, from a link too. The
+button **N new steps** then counts the listed steps that arrived below, and
+goes to the end; pressing it, or scrolling there, follows again. A list whose
+run has ended opens where the page's scroller is.
+
 The transcript and the rail render from the same turn descriptions
 (`conversationTurnNavigation.ts`), so every mark has a body to land on.
 `useConversationScroll` makes every write to the transcript's scroll position,
@@ -599,10 +606,13 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   runs, the line shows the last three lines of the command's output in a box
   of fixed height, from the `item/commandExecution/outputDelta` notifications.
   No other agent sends a call's output before the call ends. The words are a
-  polite live region; the timer and the output are not announced. Trajectory
-  and Context show the line above the composer, and Side chat after its
-  turns. It hides while a retry row is the last row, since that row says what
-  is happening.
+  polite live region; the timer and the output are not announced. The
+  Trajectory shows the line as the last row of its step list, Context above
+  the composer, and Side chat after its turns. In the Trajectory, a running
+  call or a streaming answer that is already the list's last step counts the
+  time on its own row instead, so the list does not name it twice
+  (`TrajectoryLiveRow.tsx`). The line hides while a retry row is the last row
+  of Chat, since that row says what is happening.
 
 Between **Sandbox ready** and the agent's first output, the status line and
 the header's pill name each step from recorded events, never from a timer
@@ -1047,6 +1057,9 @@ heading. Its heading button, or a click on the small lanes, opens the full
 card, and its heading button folds it again. The choice is kept in the browser for every task
 (`agents.trajectory.overview.expanded`, `overviewPreference.ts`).
 
+The open card is at most 160px high, so the step list keeps its room, and what
+does not fit scrolls inside it.
+
 The card's axis counts steps in **Steps** and elapsed time since the run's
 first record in **Time**. A short run keeps the width of ten steps, so one
 step does not fill the track, and a mark in **Steps** is at least 4 px wide.
@@ -1172,12 +1185,28 @@ step whose status is failed, whatever its text says, and a skipped call is not
 one of them. Each lane chip keeps the overview's lane of the same name, and
 the overview's lane names apply the same chips. **User** keeps each run's
 prompt and the messages steered into a running turn; **Other** keeps the run's
-outcome and the platform's records. The list's badges use the same names for
+outcome and the platform's records.
+
+With a chip or the search on, the list also shows the step before and the step
+after each match, dimmed, and screen readers hear that they are context. Two
+matches close together share these rows. The counts and the keys below go by the
+matches only. Turning the chip off or clearing the search keeps the selected
+step where it was on screen, or, with none selected, the row at the top.
+
+The list's badges use the same names for
 the user's, the assistant's and the tools' steps; a step on **Other** keeps
 the badge of what recorded it, such as **runtime** or **workspace**. The lane
-chips count every step once, so they add up to the step count. A failed step's row has a red left edge and a light red tint. When a chip
-hides the step open in the inspector, the inspector says so and offers **Show
-all steps**, as it does for the search.
+chips count every step once, so they add up to the step count. A failed step's row has a red left edge and a light red tint. When the
+step open in the inspector does not match the chip, the inspector says so and
+offers **Show all steps**, as it does for the search.
+
+The chips, the search and the log's button share one row in a column wide
+enough for them. In a narrower one the button shows its icon alone, then the
+chips take a row of their own and scroll sideways.
+
+[`trajectory-reading.spec.ts`](../../apps/frontend/e2e/trajectory-reading.spec.ts)
+checks in a browser that the list follows, holds and keeps its place when a
+filter goes.
 
 Outside text fields, dialogs, menus and the workspace, the Trajectory tab
 answers to single keys: `j` and `k` select the next and previous listed step,

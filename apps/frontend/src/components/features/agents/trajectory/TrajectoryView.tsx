@@ -12,18 +12,20 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
 import { useT } from '@/components/providers';
-import { Select } from '@/components/ui/Select';
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
+import { isLiveRunState } from '../runState';
+import { NewSteps } from './NewSteps';
 import type { TrajectoryStep } from './trajectorySteps';
 import { executionSteps, filterSteps } from './trajectoryStepText';
 import { copyText } from './StepDetailParts';
-import { StepFilterChips } from './TrajectoryFilters';
 import { TrajectoryKeysDialog } from './TrajectoryKeysDialog';
 import {
   applyStepFilter,
   emptyListNote,
   filterCounts,
+  isStepAnchor,
   stepCopyText,
+  withContext,
   type StepFilter,
 } from './trajectoryNavigation';
 import { useStickyHeight } from './useStickyHeight';
@@ -40,7 +42,15 @@ import {
 import type { InheritedSteps } from '../fork/forkLineage';
 import { TrajectoryForkDivider } from '../fork/ForkParent';
 import { trajectoryRows } from './trajectoryRows';
-import { DownloadIcon, saveTaskLog } from './taskLog';
+import { saveTaskLog } from './taskLog';
+import {
+  runningStepKey,
+  TrajectoryLiveRow,
+  trajectoryLiveStatus,
+  type TrajectoryLive,
+} from './TrajectoryLiveRow';
+import { TrajectoryToolbar } from './TrajectoryToolbar';
+import { useTrajectoryScroll } from './useTrajectoryScroll';
 
 const EMPTY_TIMING_JOBS: AgentJobApi[] = [];
 const EMPTY_SUBAGENT_OPTIONS: readonly { value: string; label: string }[] = [];
@@ -50,6 +60,11 @@ function escapeKey(key: string): string {
   return typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
     ? CSS.escape(key)
     : key.replace(/["\\]/g, '\\$&');
+}
+
+/** Whether the address names a step, which this view opens on. */
+function opensOnStep(): boolean {
+  return typeof window !== 'undefined' && isStepAnchor(window.location.hash);
 }
 
 export function TrajectoryView({
@@ -68,6 +83,8 @@ export function TrajectoryView({
   subagentFilter = '',
   onSubagentFilterChange,
   inherited,
+  live,
+  loading = false,
 }: {
   events: (AgentJobEventApi | AgentThreadEventApi)[];
   steps: TrajectoryStep[];
@@ -93,6 +110,10 @@ export function TrajectoryView({
    * a fork.
    */
   inherited?: InheritedSteps;
+  /** The newest run: while it goes on, the list ends with what it is doing. */
+  live?: TrajectoryLive;
+  /** The page is still reading the conversation's events. */
+  loading?: boolean;
 }) {
   const t = useT();
   const [mode, setMode] = useState<TimelineMode>('steps');
@@ -106,14 +127,33 @@ export function TrajectoryView({
     [steps, query, t, filter],
   );
   const counts = useMemo(() => filterCounts(steps), [steps]);
-  const list = useMemo(() => trajectoryRows(visible, inherited?.steps), [visible, inherited]);
+  const { shown, context } = useMemo(() => withContext(steps, visible), [steps, visible]);
+  const list = useMemo(
+    () => trajectoryRows(shown, inherited?.steps, context),
+    [shown, context, inherited],
+  );
+  const narrowed = query.trim() !== '' || filter !== null;
+  const status = trajectoryLiveStatus(live);
+  const runningKey = runningStepKey(status, live?.job.id, shown.at(-1));
+  const liveRow = status ? (
+    <TrajectoryLiveRow status={status} onStepRow={runningKey !== null} />
+  ) : null;
+  const scroll = useTrajectoryScroll({
+    steps,
+    shown,
+    listed: visible,
+    narrowed,
+    selectedKey,
+    live: live !== undefined && isLiveRunState(live.run),
+    loading,
+    opensElsewhere: Boolean(focusJobId) || opensOnStep(),
+  });
   const divider = inherited ? <TrajectoryForkDivider inherited={inherited} /> : null;
   const model = useMemo(() => deriveTimeline(steps, mode, compressed), [steps, mode, compressed]);
   const timed = useMemo(() => hasRecordedTiming(steps), [steps]);
   const searchMatchKeys = useMemo(
-    () =>
-      query.trim() === '' && filter === null ? null : new Set(visible.map((step) => step.key)),
-    [query, filter, visible],
+    () => (narrowed ? new Set(visible.map((step) => step.key)) : null),
+    [narrowed, visible],
   );
   const focused = useMemo(() => (range === null ? null : focusKeys(model, range)), [model, range]);
 
@@ -182,21 +222,26 @@ export function TrajectoryView({
 
   if (allSteps.length === 0 && !subagentFilter && !inherited) {
     return (
-      <p className="py-8 text-center text-[13px] text-gray-500 dark:text-gray-400">
-        {t('trajectory.noEvents')}
-      </p>
+      <>
+        <p className="py-8 text-center text-[13px] text-gray-500 dark:text-gray-400">
+          {t('trajectory.noEvents')}
+        </p>
+        {liveRow}
+      </>
     );
   }
 
   return (
     <section
+      ref={scroll.sectionRef}
       aria-label={t('trajectory.region')}
-      className="space-y-3"
+      className="space-y-1.5"
       style={{ '--trajectory-header': `${toolbarHeight ?? 320}px` } as CSSProperties}
     >
       <div
         ref={toolbarRef}
-        className="sticky top-0 z-10 space-y-2 bg-white pb-2 dark:bg-gray-900"
+        className="sticky top-0 z-10 space-y-1.5 bg-white pb-1.5 dark:bg-gray-900"
+        data-trajectory-header=""
         data-testid="trajectory-overview-toolbar"
       >
         <TrajectoryOverviewCard
@@ -231,54 +276,20 @@ export function TrajectoryView({
           }}
         />
 
-        <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => onQueryChange(event.target.value)}
-            placeholder={t('trajectory.search')}
-            aria-label={t('trajectory.search')}
-            className="ui-input min-w-0 basis-full sm:flex-1 sm:basis-auto"
-          />
-          {subagents.length > 0 && onSubagentFilterChange ? (
-            <Select
-              value={subagentFilter}
-              onValueChange={onSubagentFilterChange}
-              aria-label={t('trajectory.source')}
-              className="ui-input min-w-0 max-w-full shrink px-2 py-1.5 text-[12px] sm:max-w-64"
-              options={[
-                { value: '', label: t('trajectory.allAgents') },
-                ...subagents.map(({ value, label }) => ({ value, label })),
-              ]}
-            />
-          ) : null}
-          {focused !== null ? (
-            <button
-              type="button"
-              onClick={() => setRange(null)}
-              className="shrink-0 rounded-lg border border-gray-200 px-2.5 py-1.5 text-[12px] text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100"
-            >
-              {t('trajectory.inRange', { count: focused.size, total: steps.length })}
-            </button>
-          ) : visible.length !== steps.length ? (
-            <span className="shrink-0 text-[12px] tabular-nums text-gray-500 dark:text-gray-400">
-              {t('trajectory.matching', { count: visible.length, total: steps.length })}
-            </span>
-          ) : null}
-          <button
-            type="button"
-            onClick={download}
-            title={t('trajectory.downloadLogTitle')}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 dark:border-white/10 px-2.5 py-1.5 text-[12px] text-gray-600 dark:text-gray-400 transition-colors hover:border-gray-300 dark:hover:border-white/20 hover:text-gray-900 dark:hover:text-gray-100"
-          >
-            <DownloadIcon />
-            {t('taskActions.downloadLog')}
-          </button>
-        </div>
-        <StepFilterChips
+        <TrajectoryToolbar
+          query={query}
+          onQueryChange={onQueryChange}
           filter={filter}
           counts={counts}
-          onChange={onFilterChange}
+          onFilterChange={onFilterChange}
+          matching={visible.length}
+          total={steps.length}
+          inRange={focused?.size ?? null}
+          onClearRange={() => setRange(null)}
+          subagents={subagents}
+          subagentFilter={subagentFilter}
+          onSubagentFilterChange={onSubagentFilterChange}
+          onDownload={download}
           onShowKeys={() => setKeysOpen(true)}
         />
       </div>
@@ -297,6 +308,7 @@ export function TrajectoryView({
               range={
                 focused === null ? undefined : focused.has(row.step.key) ? 'inside' : 'outside'
               }
+              running={status && row.step.key === runningKey ? status : undefined}
               onSelect={onSelectStep}
               onOpenRun={onOpenRun}
             />
@@ -308,7 +320,9 @@ export function TrajectoryView({
             {emptyListNote(t, { total: steps.length, subagentFilter, query })}
           </p>
         ) : null}
+        {liveRow}
       </div>
+      <NewSteps count={scroll.newSteps} dockHeight={scroll.dockHeight} onGo={scroll.goToEnd} />
     </section>
   );
 }
