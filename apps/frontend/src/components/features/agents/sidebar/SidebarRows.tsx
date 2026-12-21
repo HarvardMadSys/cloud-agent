@@ -78,7 +78,7 @@ function ForkMark({ forked }: { forked?: boolean }) {
   return (
     <span
       aria-hidden="true"
-      className="mr-1 rounded border border-border px-1 text-[11px] font-normal text-muted"
+      className="mr-1 rounded border border-border px-1 text-xs font-normal text-muted"
     >
       {t('sidebar.fork')}
     </span>
