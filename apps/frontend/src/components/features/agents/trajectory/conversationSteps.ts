@@ -168,6 +168,12 @@ function turnsOf(groups: Map<string, StoredEvent[]>, inputs: TurnInput[]): Turn[
  *
  * A row's state is how its last attempt ended, the attempt it still names once
  * it has finished. An earlier attempt's end is not recorded on it.
+ *
+ * A finished row names no attempt only when the control plane released its
+ * last claim before the prompt reached the agent (`release_claim`), and an
+ * owner's Stop then ends the row as cancelled. That attempt ran nothing, so
+ * it recorded no failed calls. The row's state says how it ended, not how an
+ * earlier attempt that did run ended, so no attempt of the row gets one.
  */
 export function turnContextFromJobs(
   jobs: Array<{

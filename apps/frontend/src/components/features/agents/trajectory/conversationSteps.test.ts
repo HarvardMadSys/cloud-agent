@@ -250,6 +250,13 @@ describe('turnContextFromJobs: how an attempt ended', () => {
     expect(outcomeOf(row(1, 'succeeded', null), 1)).toBeNull();
     expect(turnContextFromJobs([]).attemptOutcome?.('job-1', 1)).toBeNull();
   });
+
+  it('reads nothing for any attempt of a row stopped while its last claim was released', () => {
+    // The released attempt (2) never ran; attempt 1, which did, did not end in that stop.
+    const released = { ...row(1, 'cancelled', null), cancel_requested: true };
+    expect(outcomeOf(released, 1)).toBeNull();
+    expect(outcomeOf(released, 2)).toBeNull();
+  });
 });
 
 describe('the step that ends a run with failed calls', () => {
