@@ -14,6 +14,7 @@ import {
   STEP_COUNT_WINDOW_MS,
   useConversationMetrics,
   useStepCount,
+  useSteerStep,
 } from './conversationMetrics';
 
 vi.mock('@/lib/api/agents', () => ({
@@ -308,5 +309,39 @@ describe('ConversationMetricsProvider', () => {
     );
 
     expect(await screen.findByText(/^≥ 3m \| /)).toBeInTheDocument();
+  });
+});
+
+describe('useSteerStep', () => {
+  function Steers() {
+    const placed = useSteerStep(4);
+    const first = useSteerStep(9);
+    const unknown = useSteerStep(12);
+    const unnamed = useSteerStep(undefined);
+    return <p>{[placed, first, unknown, unnamed].map(String).join(' ')}</p>;
+  }
+
+  const steer = (anchorEventId: number, duringStep: number | null, diagnostic = false) =>
+    ({
+      ...step(`steer:${anchorEventId}`, diagnostic, undefined, 'user', 'user_message'),
+      anchorEventId,
+      steer: { duringStep },
+    }) as TrajectoryStep;
+
+  it('knows no step outside a conversation page', () => {
+    render(<Steers />);
+    expect(screen.getByText('null null null null')).toBeInTheDocument();
+  });
+
+  it('gives the step each listed message sent into a turn arrived during, once counted', async () => {
+    const steps = [step('call'), steer(4, 1), steer(9, null), steer(12, 1, true)];
+    render(
+      <ConversationMetricsProvider job={SETTLED} jobs={[]} getSteps={() => steps}>
+        <Steers />
+      </ConversationMetricsProvider>,
+    );
+
+    expect(screen.getByText('null null null null')).toBeInTheDocument();
+    expect(await screen.findByText('1 null null null')).toBeInTheDocument();
   });
 });

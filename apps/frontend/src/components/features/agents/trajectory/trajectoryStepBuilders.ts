@@ -51,6 +51,22 @@ export function userStep(
   };
 }
 
+/**
+ * A message the owner sent into the running turn, as a user step of its own
+ * where the turn took it. `numberSteps` says which step that was during.
+ */
+export function steerStep(event: StoredEvent, payload: Record<string, unknown>): TrajectoryStep {
+  const jobId = jobIdOf(event);
+  const key = `steer:${jobId}:${event.attempt_id}:${event.id}`;
+  const text = asText(payload.text);
+  return {
+    ...userStep(key, jobId, turnNoOf(event), text, event.created_at ?? null, event),
+    ...stepName('steer'),
+    truncated: isTruncatedPayload(payload),
+    steer: { duringStep: null },
+  };
+}
+
 /** A native message, or an answer still being written, from its first record. */
 export function assistantStep(
   event: StoredEvent,

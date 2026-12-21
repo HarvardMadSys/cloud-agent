@@ -32,6 +32,8 @@ import {
   type LifecycleEvent,
 } from './transcriptStatus';
 import { TurnActionRow } from './TurnActionRow';
+import { useSteerStep } from '../job-detail/conversationMetrics';
+import { SteerBadge } from '../trajectory/SteerBadge';
 
 /** One row of a transcript: an event, a run of reasoning and calls, or a subagent's start. */
 type TranscriptRow = {
@@ -376,6 +378,24 @@ function isProcessEvent(event: AgentEvent): boolean {
   );
 }
 
+/** A message sent into the running turn, marked with the step it arrived during. */
+function SteerMessage({
+  event,
+  blockKey,
+}: {
+  event: Extract<AgentEvent, { kind: 'user_message' }>;
+  blockKey?: string;
+}) {
+  const duringStep = useSteerStep(event.sourceEventId);
+  return (
+    <UserMessage
+      text={event.text}
+      blockKey={blockKey}
+      badge={<SteerBadge steer={{ duringStep }} />}
+    />
+  );
+}
+
 function EventRowView({
   event,
   onFork,
@@ -431,7 +451,7 @@ function EventRowView({
       />
     );
   }
-  if (event.kind === 'user_message') return <UserMessage text={event.text} blockKey={blockKey} />;
+  if (event.kind === 'user_message') return <SteerMessage event={event} blockKey={blockKey} />;
   if (event.kind === 'tool_use')
     return (
       <RichToolActivity

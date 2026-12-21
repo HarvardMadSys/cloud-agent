@@ -11,6 +11,9 @@ import { AssistantMessage, MessageActionButton, UserMessage } from './MessageBub
 import { ForkIcon } from './messageIcons';
 import type { AgentThreadMessage, GoalTurn } from '../types';
 import type { TranscriptPresentation } from './transcriptPresentation';
+import { SteerBadge } from '../trajectory/SteerBadge';
+
+const NOT_PLACED = { duringStep: null };
 
 /** A preview stays explicit, and each expansion fetches only one bounded chunk. */
 export function ThreadTurn(props: ComponentProps<typeof ThreadTurnBody>) {
@@ -150,7 +153,15 @@ function ThreadTurnBody({
       </div>
     );
   }
-  return <UserMessage text={message.content} {...{ blockKey, busy, onRewind }} />;
+  return (
+    <UserMessage
+      text={message.content}
+      {...{ blockKey, busy, onRewind }}
+      // The stored copy of a message sent into the turn does not say which
+      // step it arrived during; its record in the turn's events does.
+      badge={message.midTurn ? <SteerBadge steer={NOT_PLACED} /> : undefined}
+    />
+  );
 }
 
 /**

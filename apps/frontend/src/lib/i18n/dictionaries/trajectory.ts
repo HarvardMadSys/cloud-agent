@@ -31,6 +31,8 @@ export const trajectoryEn = {
   // The names the trajectory gives a step itself. A tool's own name, an event
   // type or a protocol method is shown as recorded instead.
   'trajectory.label.user': 'User message',
+  // A message the owner sent into the running turn with Steer now.
+  'trajectory.label.steer': 'Steer message',
   'trajectory.label.assistant': 'Assistant message',
   'trajectory.label.thinking': 'Thinking',
   'trajectory.label.subagent': 'Subagent message',
@@ -67,6 +69,14 @@ export const trajectoryEn = {
   'trajectory.runDetails': 'Run details ›',
   'trajectory.delegated': '↳ Subagent',
   'trajectory.delegatedTitle': 'Activity recorded from a delegated agent',
+  // The mark of a message sent into the running turn, in the step list and on
+  // its bubble in Chat. The step is the agent's step it arrived during, as the
+  // trajectory numbers the turn's steps.
+  'trajectory.steer': 'Steer',
+  'trajectory.steerDuringStep': 'Steer · during step {step}',
+  'trajectory.steerTitle': 'Sent while the turn ran',
+  'trajectory.steerDuringStepTitle':
+    "Sent while the turn ran. It arrived during step {step} of the turn's trajectory.",
   // Who a step came from; the badge capitalizes it.
   'trajectory.actor.user': 'user',
   'trajectory.actor.assistant': 'assistant',

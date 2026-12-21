@@ -26,6 +26,9 @@
 //
 // Everything else (tokens, cache hits, output speed, where the time went) is
 // in the Context tab, which the line opens.
+//
+// The same count also gives Chat the step each message sent into a running
+// turn arrived during, which its bubble shows as the Trajectory's row does.
 
 import {
   createContext,
@@ -72,8 +75,11 @@ interface ConversationAttempts {
   partial: boolean;
 }
 
+const NO_STEERS: ReadonlyMap<number, number | null> = new Map();
+
 const Metrics = createContext<ConversationMetrics | null>(null);
 const Attempts = createContext<ConversationAttempts | null>(null);
+const SteerSteps = createContext<ReadonlyMap<number, number | null>>(NO_STEERS);
 
 /** What a count of the trajectory's steps found. */
 interface StepTally {
@@ -83,6 +89,8 @@ interface StepTally {
   tools: number;
   /** The turns (job ids) the projection holds steps of, runtime records included. */
   turns: ReadonlySet<string>;
+  /** Each message sent into a running turn, by its record's id: the step it arrived during. */
+  steers: ReadonlyMap<number, number | null>;
 }
 
 /** A step that carries a tool call: one per call record, as a turn's own line counts them. */
@@ -96,6 +104,11 @@ function tallySteps(steps: TrajectoryStep[]): StepTally {
     count: listed.length,
     tools: listed.filter(isToolCall).length,
     turns: new Set(steps.map((step) => step.jobId)),
+    steers: new Map(
+      listed.flatMap((step) =>
+        step.steer ? [[step.anchorEventId, step.steer.duringStep] as const] : [],
+      ),
+    ),
   };
 }
 
@@ -189,7 +202,9 @@ export function ConversationMetricsProvider({
   const timing = useMemo(() => ({ jobs, attempts, partial }), [jobs, attempts, partial]);
   return (
     <Attempts.Provider value={timing}>
-      <Metrics.Provider value={value}>{children}</Metrics.Provider>
+      <Metrics.Provider value={value}>
+        <SteerSteps.Provider value={tally?.steers ?? NO_STEERS}>{children}</SteerSteps.Provider>
+      </Metrics.Provider>
     </Attempts.Provider>
   );
 }
@@ -202,4 +217,14 @@ export function useConversationMetrics(): ConversationMetrics | null {
 /** The attempts behind the elapsed time, or null outside a conversation page. */
 export function useConversationAttempts(): ConversationAttempts | null {
   return useContext(Attempts);
+}
+
+/**
+ * The step a message sent into a running turn arrived during, by its record's
+ * id. Null until the steps are counted, when the agent had taken no step
+ * before it, and outside a conversation page.
+ */
+export function useSteerStep(eventId: number | undefined): number | null {
+  const steers = useContext(SteerSteps);
+  return eventId === undefined ? null : (steers.get(eventId) ?? null);
 }

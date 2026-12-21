@@ -145,6 +145,12 @@ export interface TrajectoryStep {
   nativeItemId?: string;
   streaming?: boolean;
   inputText?: string;
+  /**
+   * User steps: set on a message the owner sent into the running turn (a
+   * steer), with the number of the last step the agent took in that turn
+   * before the turn took the message, or null when it had taken none.
+   */
+  steer?: { duringStep: number | null };
   blocks?: AssistantBlock[];
   usage?: AssistantUsage;
   /** Assistant steps: the tool steps that carry this message's calls. */

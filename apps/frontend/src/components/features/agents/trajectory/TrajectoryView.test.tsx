@@ -56,6 +56,15 @@ const EVENTS = [
   event({ id: 3, event_type: 'message', payload: { text: 'the build passes' } }),
 ];
 
+/** A prompt, a call, a message sent into the turn after it, and the answer. */
+const STEERED = [
+  event({ id: 1, event_type: 'input', payload: { text: 'Fix the build' } }),
+  event({ id: 2, event_type: 'tool_use', payload: { id: 't1', name: 'Bash', input: 'make' } }),
+  event({ id: 3, event_type: 'tool_result', payload: { tool_use_id: 't1', content: 'built' } }),
+  event({ id: 4, event_type: 'user_message', payload: { text: 'Also run the linter' } }),
+  event({ id: 5, payload: { text: 'The build and the linter pass.' } }),
+];
+
 /** Query and selection live in the page, so the test drives them the same way. */
 function Harness({
   events,
@@ -152,6 +161,26 @@ describe('TrajectoryView', () => {
     expect(screen.getByTestId('trajectory-overview-toolbar')).toHaveClass('sticky', 'top-0');
     fireEvent.change(screen.getByLabelText('Search steps'), { target: { value: 'control plane' } });
     expect(screen.getByText('Shell')).toBeInTheDocument();
+    expect(screen.getByText('1 of 4')).toBeInTheDocument();
+  });
+
+  it('lists a message sent into the turn as the user, marked with the step it arrived during', () => {
+    render(<Harness events={STEERED} />);
+
+    expect(screen.getByText('4 steps')).toBeInTheDocument();
+    const row = screen.getByText('Also run the linter').closest('button')!;
+    expect(within(row).getByText('user')).toBeInTheDocument();
+    expect(within(row).getByText('Steer · during step 2')).toHaveAttribute(
+      'title',
+      "Sent while the turn ran. It arrived during step 2 of the turn's trajectory.",
+    );
+    expect(screen.queryByText('runtime')).not.toBeInTheDocument();
+    expect(screen.queryByText('user_message')).not.toBeInTheDocument();
+    // The prompt is the user too, and no steer.
+    const prompt = screen.getByText('Fix the build').closest('button')!;
+    expect(prompt.querySelector('[data-steer-badge]')).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Search steps'), { target: { value: 'steer' } });
     expect(screen.getByText('1 of 4')).toBeInTheDocument();
   });
 
@@ -688,6 +717,23 @@ describe('TrajectoryView in Chinese', () => {
       target: { value: 'nothing like this' },
     });
     expect(screen.getByText('没有与“nothing like this”匹配的步骤。')).toBeInTheDocument();
+  });
+
+  it('marks a message sent into the turn in Chinese', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        <Harness events={STEERED} />
+      </LocaleProvider>,
+    );
+
+    const row = (await screen.findByText('Also run the linter')).closest('button')!;
+    expect(within(row).getByText('用户')).toBeInTheDocument();
+    expect(within(row).getByText('引导 · 第 2 步期间')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索步骤' }), {
+      target: { value: '引导消息' },
+    });
+    expect(screen.getByText('1/4')).toBeInTheDocument();
   });
 
   /** One step of every name the projection gives, and two the records give. */

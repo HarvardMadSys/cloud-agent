@@ -33,6 +33,7 @@ import {
 } from './trajectoryNavigation';
 import { useStickyHeight } from './useStickyHeight';
 import { useTrajectoryKeys } from './useTrajectoryKeys';
+import { SteerBadge } from './SteerBadge';
 import { TrajectoryTimeBreakdown } from './TrajectoryTimeBreakdown';
 import {
   deriveTimeline,
@@ -397,6 +398,7 @@ export function TrajectoryView({
                     {t(`trajectory.actor.${step.actor}`)}
                   </span>
                 </span>
+                <SteerBadge steer={step.steer} />
                 {step.delegationParentKey ? (
                   <span
                     className="shrink-0 text-[12px] text-violet-700 dark:text-violet-300"
