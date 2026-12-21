@@ -125,6 +125,10 @@ export function useSideChatSend({
   const latestSendDraft = useRef(sendDraft);
   latestSendDraft.current = sendDraft;
   const emptied = !draft.trim();
+  // What a press of Send also waits for (the button is disabled meanwhile): an
+  // image still uploading, or a model the side chat cannot use yet. The held
+  // message keeps waiting through them rather than being dropped unsent.
+  const sendBlocked = attachments.uploading || modelUnavailable;
   useEffect(() => {
     if (!sendWhenReady) return;
     // The side chat could not open, or the message was taken back: nothing waits.
@@ -132,10 +136,10 @@ export function useSideChatSend({
       setSendWhenReady(false);
       return;
     }
-    if (!ready) return;
+    if (!ready || sendBlocked) return;
     setSendWhenReady(false);
     void latestSendDraft.current();
-  }, [emptied, ready, sendWhenReady, setSendWhenReady, status, unavailable]);
+  }, [emptied, ready, sendBlocked, sendWhenReady, setSendWhenReady, status, unavailable]);
 
   async function fixReview() {
     if (!canFixReview || !current) return;
