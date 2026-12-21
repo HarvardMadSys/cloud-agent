@@ -235,7 +235,11 @@ function ToolActivityBody({
 
   return (
     <div className={`my-1 min-w-0 ${!nested && tools[0]?.event.parentToolUseId ? 'ml-4' : ''}`}>
-      {/* The chips wrap; a column too narrow for them and the toggle puts the toggle below. */}
+      {/*
+        The chips wrap, and the toggle follows the last of them. The list takes
+        only the width its chips need, so a run whose chips fit on one row with
+        the toggle has it beside them; one that does not puts it below them.
+      */}
       <div className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1.5 py-1 text-xs text-gray-500 dark:text-gray-400">
         <ToolChipList
           items={tools}
@@ -255,7 +259,7 @@ function ToolActivityBody({
           aria-expanded={expanded}
           aria-controls={detailsId}
           onClick={() => setExpanded((value) => !value)}
-          className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[12px] transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-crimson dark:hover:bg-white/10 dark:hover:text-gray-100"
+          className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[12px] transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-crimson dark:hover:bg-white/10 dark:hover:text-gray-100"
         >
           <Chevron className={`transition-transform ${expanded ? 'rotate-90' : ''}`} />
           {t(expanded ? `transcript.hideCalls.${calls}` : `transcript.showCalls.${calls}`)}

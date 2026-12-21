@@ -205,6 +205,28 @@ test('on a phone the toggle for the calls’ details sits below the chips', asyn
   expect(list.width).toBeGreaterThan(340);
 });
 
+test('in a wide column the toggle for the calls’ details follows the last chip', async ({
+  page,
+  request,
+}) => {
+  // Two calls of the main agent: their chips leave most of the row empty.
+  const config = { threadEvents: { source: storedEvents('source', CALLS.slice(3, 5)) } };
+  expect((await request.post('/__fixture/config', { data: config })).ok()).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/source');
+  const calls = page.getByRole('list', { name: 'Tool calls' });
+  await expect(calls.getByRole('listitem')).toHaveCount(2);
+  const last = await calls.getByRole('listitem').last().boundingBox();
+  const button = await page
+    .getByRole('button', { name: 'Show tool calls', exact: true })
+    .boundingBox();
+  if (!last || !button) throw new Error('Not laid out: the run of calls');
+  // It sat at the column's far edge; now it is the next thing on the chips' row.
+  expect(button.x - (last.x + last.width)).toBeLessThanOrEqual(12);
+  expect(button.x).toBeGreaterThan(last.x + last.width);
+  expect(Math.abs(button.y + button.height / 2 - (last.y + last.height / 2))).toBeLessThan(4);
+});
+
 test('on a phone a subagent’s calls sit under the call that started it', async ({
   page,
   request,
