@@ -50,7 +50,7 @@ export function providerNodeTypeDefaults(catalog: ComputeCatalog): NodeTypeDefau
 }
 
 /** The profile parameter that pins a CloudLab node type when the policy names none. */
-function defaultNodeTypeBinding(catalog: ComputeCatalog): string {
+export function defaultNodeTypeBinding(catalog: ComputeCatalog): string {
   const bindingDefault = fieldDefault(catalog, 'cloudlab', 'node_type_binding');
   return typeof bindingDefault === 'string' ? bindingDefault : 'phystype';
 }
@@ -362,7 +362,7 @@ interface WriteInput {
 }
 
 /** The request a save sends: the revision the draft was made from, and the policy without it. */
-interface AutoscalingRequest {
+export interface AutoscalingRequest {
   expected_revision: number;
   policy: Omit<CloudLabAutoscalingPolicy, 'revision'>;
 }

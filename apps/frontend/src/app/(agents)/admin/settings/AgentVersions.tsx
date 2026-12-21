@@ -1,12 +1,14 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useRef, useState, type RefObject } from 'react';
 
 import type { RuntimeUpgradeItem, RuntimeVersions } from '@/lib/api/adminRuntimeUpgrades';
 import { Select } from '@/components/ui/Select';
 import type { SelectItem } from '@/components/ui/selectModel';
 
 import DinoProgress from './DinoProgress';
+import { ReviewChangesDialog, type ReviewOutcome } from './ReviewChangesDialog';
+import { useReview } from './ReviewedEditing';
 import { SettingsSection } from '../SettingsSection';
 import type { NamedHost } from '../hosts/HostSettings';
 
@@ -76,41 +78,43 @@ function lacking(servers: NamedHost[], runtime: string, version: string) {
   );
 }
 
+type Missing = { name: string; fallback: string | null }[];
+
+/** What servers lacking a version do instead, one line each, or one line for many. */
+function lackingLines(missing: Missing, pending: boolean, release: boolean): string[] {
+  const verb = pending ? 'would use' : 'use';
+  if (missing.length === 0) return [];
+  if (release) {
+    const where =
+      missing.length > NAMED_SERVERS
+        ? `${missing.length} servers`
+        : missing.map(({ name }) => name).join(' and ');
+    return [`Not yet on ${where}: new chats there cannot run it until it downloads.`];
+  }
+  if (missing.length > NAMED_SERVERS) {
+    return [`Not on ${missing.length} servers: new sandboxes there ${verb} their default.`];
+  }
+  return missing.map(
+    ({ name, fallback }) =>
+      `Not on ${name}: new sandboxes there ${verb} ${fallback ?? 'its default'}.`,
+  );
+}
+
 function LackingNote({
   missing,
   pending,
   release = false,
 }: {
-  missing: { name: string; fallback: string | null }[];
+  missing: Missing;
   pending: boolean;
   /** A vendor's release, which a server without it cannot run at all. */
   release?: boolean;
 }) {
-  const verb = pending ? 'would use' : 'use';
-  if (missing.length === 0) return null;
-  if (release) {
-    return (
-      <p className="mt-2 text-xs leading-5 text-status-warning">
-        Not yet on{' '}
-        {missing.length > NAMED_SERVERS
-          ? `${missing.length} servers`
-          : missing.map(({ name }) => name).join(' and ')}
-        : new chats there cannot run it until it downloads.
-      </p>
-    );
-  }
-  if (missing.length > NAMED_SERVERS) {
-    return (
-      <p className="mt-2 text-xs leading-5 text-status-warning">
-        Not on {missing.length} servers: new sandboxes there {verb} their default.
-      </p>
-    );
-  }
   return (
     <>
-      {missing.map(({ name, fallback }) => (
-        <p key={name} className="mt-2 break-words text-xs leading-5 text-status-warning">
-          Not on {name}: new sandboxes there {verb} {fallback ?? 'its default'}.
+      {lackingLines(missing, pending, release).map((line) => (
+        <p key={line} className="mt-2 break-words text-xs leading-5 text-status-warning">
+          {line}
         </p>
       ))}
     </>
@@ -284,14 +288,69 @@ export function UpdateControls({
  * It is not saved as is: every server downloads and checks it first, and new
  * sandboxes switch once all of them have it, as with Update.
  */
-function DownloadNote({ version, missing }: { version: string; missing: number }) {
+function downloadText(version: string, missing: number): string {
   const where =
     missing === 1 ? '1 server downloads and checks' : `${missing} servers download and check`;
-  return (
-    <p className="mt-2 text-xs leading-5 text-muted">
-      {where} {version} first; new sandboxes switch once every server has it.
-    </p>
-  );
+  return `${where} ${version} first; new sandboxes switch once every server has it.`;
+}
+
+function DownloadNote({ version, missing }: { version: string; missing: number }) {
+  return <p className="mt-2 text-xs leading-5 text-muted">{downloadText(version, missing)}</p>;
+}
+
+/** A version as the menu names it: the server default stands for the version each server has. */
+function versionLabel(
+  version: string,
+  servers: NamedHost[],
+  runtime: string,
+  release: boolean,
+): string {
+  return version || defaultLabel(servers, runtime, release);
+}
+
+/** One version change, for the review before it is saved. */
+interface VersionChange {
+  runtime: string;
+  from: string;
+  to: string;
+  note: string | null;
+  /** Saves it, once the review is applied. */
+  run: () => Promise<ReviewOutcome>;
+}
+
+type SaveVersion = (runtime: string, version: string) => Promise<ReviewOutcome>;
+
+const NOT_SAVED = async (): Promise<ReviewOutcome> => ({ saved: false });
+
+/** A version chosen in an agent's menu, with what servers that lack it do. */
+function menuChange({
+  runtime,
+  saved,
+  draft,
+  servers,
+  release,
+  missing,
+  downloads,
+  run,
+}: {
+  runtime: string;
+  saved: string;
+  draft: string;
+  servers: NamedHost[];
+  release: boolean;
+  missing: Missing;
+  downloads: boolean;
+  run: () => Promise<ReviewOutcome>;
+}): VersionChange {
+  return {
+    runtime,
+    from: versionLabel(saved, servers, runtime, release),
+    to: versionLabel(draft, servers, runtime, release),
+    note: downloads
+      ? downloadText(draft, missing.length)
+      : lackingLines(missing, true, release).join(' ') || null,
+    run,
+  };
 }
 
 /** Where a version the servers lack downloads from: npm, or the agent's own vendor. */
@@ -321,7 +380,9 @@ function VersionRow({
   update,
   updateBusy,
   onUpdate,
-  onRollback,
+  onReview,
+  onRequestUpdate,
+  onRequestRollback,
   releases,
   waiting,
 }: {
@@ -330,11 +391,15 @@ function VersionRow({
   servers: NamedHost[];
   saved: string;
   busy: boolean;
-  onChange: (runtime: string, version: string) => void;
+  onChange: SaveVersion;
   update?: RuntimeUpgradeItem;
   updateBusy: boolean;
-  onUpdate: (runtime: string, version: string) => void;
-  onRollback: (runtime: string, version: string | null) => void;
+  onUpdate: SaveVersion;
+  /** Opens the review of a change, which saves it once applied. */
+  onReview: (change: VersionChange) => void;
+  /** Asks to review an update or a rollback offered under the menu. */
+  onRequestUpdate: (runtime: string, version: string) => void;
+  onRequestRollback: (runtime: string, version: string | null) => void;
   /** Its releases (npm's, or its vendor's pinned here), for an agent the page can update. */
   releases?: RuntimeVersions;
   waiting: boolean;
@@ -360,14 +425,15 @@ function VersionRow({
       onSubmit={(event) => {
         event.preventDefault();
         if (draft === saved) return;
-        if (downloads) {
-          onUpdate(runtime, draft);
+        const download = async () => {
+          const outcome = await onUpdate(runtime, draft);
           // The update below follows it from here; the menu shows what new
           // sandboxes use until it switches them.
-          setDraft(saved);
-        } else {
-          onChange(runtime, draft);
-        }
+          if (outcome.saved) setDraft(saved);
+          return outcome;
+        };
+        const run = downloads ? download : () => onChange(runtime, draft);
+        onReview(menuChange({ runtime, saved, draft, servers, release, missing, downloads, run }));
       }}
     >
       <div className="min-w-0">
@@ -412,7 +478,7 @@ function VersionRow({
             disabled={busy || (downloads && (updateBusy || waiting)) || draft === saved}
             className="ui-button ui-button-primary min-h-11 min-w-16 shrink-0"
           >
-            {downloads ? 'Download and switch' : 'Save'}
+            Review change
           </button>
         </div>
         {pending && <p className="mt-2 text-xs text-muted">Unsaved change</p>}
@@ -423,13 +489,48 @@ function VersionRow({
             item={update}
             busy={busy || updateBusy}
             waiting={waiting}
-            onUpdate={onUpdate}
-            onRollback={onRollback}
+            onUpdate={onRequestUpdate}
+            onRollback={onRequestRollback}
           />
         </div>
       )}
     </form>
   );
+}
+
+/**
+ * The review every version change goes through, with the version new
+ * sandboxes use now and the one they would use. Focus goes back to the
+ * agent's menu, which a saved change draws anew.
+ */
+function useVersionReview() {
+  const review = useReview<() => Promise<ReviewOutcome>>();
+  const focusId = useRef('');
+  const returnFocus = useMemo<RefObject<HTMLElement>>(
+    () => ({
+      get current() {
+        return document.getElementById(focusId.current);
+      },
+    }),
+    [],
+  );
+  const ask = ({ runtime, from, to, note, run }: VersionChange) => {
+    focusId.current = `agent-version-${runtime}`;
+    review.open([{ key: runtime, label: agentName(runtime), current: from, next: to, note }], run);
+  };
+  const dialog = (busy: boolean) =>
+    review.review && (
+      <ReviewChangesDialog
+        rows={review.review.rows}
+        busy={busy || review.applying}
+        refusal={review.refusal}
+        description="New sandboxes use the new version. Chats that already started keep theirs. Check the change before applying."
+        onClose={review.close}
+        onConfirm={() => void review.apply((run) => run())}
+        returnFocus={returnFocus}
+      />
+    );
+  return { ask, dialog };
 }
 
 export default function AgentVersions({
@@ -442,26 +543,55 @@ export default function AgentVersions({
   registryWaitingOn = [],
   updateBusy = false,
   updateError = null,
-  onUpdate = () => {},
-  onRollback = () => {},
+  onUpdate = NOT_SAVED,
+  onRollback = NOT_SAVED,
   releases = {},
 }: {
   menu: [string, string[]][];
   servers: NamedHost[];
   selected: Record<string, string>;
   busy: boolean;
-  onChange: (runtime: string, version: string) => void;
+  onChange: SaveVersion;
   updates?: RuntimeUpgradeItem[] | null;
   /** Host names of online servers not yet on the saved agent package registry. */
   registryWaitingOn?: string[];
   updateBusy?: boolean;
   updateError?: string | null;
-  onUpdate?: (runtime: string, version: string) => void;
-  onRollback?: (runtime: string, version: string | null) => void;
+  onUpdate?: SaveVersion;
+  onRollback?: (runtime: string, version: string | null) => Promise<ReviewOutcome>;
   /** Releases per agent the page can update, as they arrive. */
   releases?: Record<string, RuntimeVersions>;
 }) {
   const updateFor = new Map((updates ?? []).map((item) => [item.runtime, item]));
+  const review = useVersionReview();
+  const current = (runtime: string) =>
+    versionLabel(
+      selected[runtime] ?? '',
+      servers,
+      runtime,
+      updateFor.get(runtime)?.source === 'release',
+    );
+  const requestUpdate = (runtime: string, version: string) =>
+    review.ask({
+      runtime,
+      from: current(runtime),
+      to: version,
+      note: `Every server downloads and checks ${version} first; new sandboxes switch once every server has it.`,
+      run: () => onUpdate(runtime, version),
+    });
+  const requestRollback = (runtime: string, version: string | null) =>
+    review.ask({
+      runtime,
+      from: current(runtime),
+      to: versionLabel(
+        version ?? '',
+        servers,
+        runtime,
+        updateFor.get(runtime)?.source === 'release',
+      ),
+      note: null,
+      run: () => onRollback(runtime, version),
+    });
   // Keep a saved selection visible if the last server offering it goes away.
   const entries = new Map(menu);
   for (const runtime of Object.keys(selected)) {
@@ -511,7 +641,9 @@ export default function AgentVersions({
                   update={updateFor.get(runtime)}
                   updateBusy={updateBusy}
                   onUpdate={onUpdate}
-                  onRollback={onRollback}
+                  onReview={review.ask}
+                  onRequestUpdate={requestUpdate}
+                  onRequestRollback={requestRollback}
                   releases={releases[runtime]}
                   // A vendor's release does not come from the package registry.
                   waiting={
@@ -574,6 +706,7 @@ export default function AgentVersions({
           </div>
         )}
       </SettingsSection>
+      {review.dialog(busy || updateBusy)}
     </section>
   );
 }

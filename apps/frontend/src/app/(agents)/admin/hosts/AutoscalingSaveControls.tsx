@@ -1,27 +1,39 @@
-import type { CloudLabAutoscalingPolicy } from '@/lib/api/compute';
+import { ReviewFooter } from '../settings/ReviewedEditing';
+import { buttonClass, ErrorNotice } from './compute-ui';
 
-import { buttonClass, ErrorNotice, primaryClass } from './compute-ui';
-
-/** The form's error, conflict and saved notices, and its save button with the revision. */
+/**
+ * The form's error, conflict and saved notices, the revision, and while
+ * editing, Cancel and Review changes.
+ */
 export default function AutoscalingSaveControls({
-  policy,
+  revision,
   error,
   conflict,
   saved,
-  saving,
-  dirty,
+  editing,
+  changed,
+  busy,
+  enabled,
   saveBlockers,
   enableBlockers,
+  onCancel,
+  onReview,
   load,
 }: {
-  policy: CloudLabAutoscalingPolicy;
+  revision: number;
   error: string | null;
   conflict: boolean;
   saved: boolean;
-  saving: boolean;
-  dirty: boolean;
+  editing: boolean;
+  /** How many settings the draft changes. */
+  changed: number;
+  busy: boolean;
+  /** Whether the draft turns the pool on, which `enableBlockers` then forbids. */
+  enabled: boolean;
   saveBlockers: string[];
   enableBlockers: string[];
+  onCancel: () => void;
+  onReview: (button: HTMLButtonElement) => void;
   load: (replaceDraft: boolean) => Promise<void>;
 }) {
   return (
@@ -43,21 +55,18 @@ export default function AutoscalingSaveControls({
           Auto-scaling settings saved.
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-3">
-        <button
-          className={primaryClass}
-          type="submit"
-          disabled={
-            saving ||
-            !dirty ||
-            saveBlockers.length > 0 ||
-            (policy.enabled && enableBlockers.length > 0)
-          }
-        >
-          {saving ? 'Saving…' : 'Save auto-scaling'}
-        </button>
-        <span className="text-xs text-muted">Revision {policy.revision}</span>
-      </div>
+      <p className="text-xs text-muted">Revision {revision}</p>
+      {editing && (
+        <ReviewFooter
+          subject="Auto-scaling"
+          changed={changed}
+          busy={busy}
+          canReview={!saveBlockers.length && !(enabled && enableBlockers.length)}
+          onCancel={onCancel}
+          onReview={onReview}
+          className="border-t border-border pt-4"
+        />
+      )}
     </>
   );
 }

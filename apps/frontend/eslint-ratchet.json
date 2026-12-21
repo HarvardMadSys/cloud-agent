@@ -74,6 +74,7 @@
     },
     {
       "files": [
+        "src/app/(agents)/admin/hosts/HostSettings.tsx",
         "src/app/(agents)/admin/measurements/present.ts",
         "src/lib/workspaceLink.ts",
         "src/lib/api/client.ts"
@@ -84,7 +85,6 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/hosts/HostSettings.tsx",
         "src/components/features/agents/conversation/recordedTurnOutputs.ts",
         "src/components/features/agents/sidebar/useConversationReadState.ts",
         "src/components/features/teams/JoinTeamView.tsx",
@@ -131,7 +131,8 @@
       "files": [
         "src/app/(agents)/admin/users/teams/\\[teamId\\]/page.tsx",
         "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx",
-        "src/app/(agents)/admin/sandboxes/SandboxResults.tsx"
+        "src/app/(agents)/admin/sandboxes/SandboxResults.tsx",
+        "src/app/(agents)/admin/settings/AgentVersions.tsx"
       ],
       "rules": {
         "complexity": ["error", 24]
@@ -139,8 +140,7 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/hosts/CapacityPanel.tsx",
-        "src/app/(agents)/admin/settings/AgentVersions.tsx"
+        "src/app/(agents)/admin/hosts/CapacityPanel.tsx"
       ],
       "rules": {
         "complexity": ["error", 25]

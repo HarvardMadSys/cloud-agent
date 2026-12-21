@@ -120,6 +120,17 @@ function pool(): AgentRunnerHostPool {
         maximum: 16777216,
         scope: 'runner',
       },
+      {
+        key: 'terminal_max_sessions',
+        env: 'AGENT_TERMINAL_MAX_SESSIONS',
+        label: 'Terminals per server',
+        description: 'How many terminals one server may hold open at once.',
+        unit: 'count',
+        default: 64,
+        minimum: 1,
+        maximum: 4096,
+        scope: 'sandbox_manager',
+      },
     ],
   };
 }
@@ -151,13 +162,20 @@ function openSandbox() {
 
 const REFUSED = 'Container disk is above what a server allows.';
 
-/** Save a Container disk, which the server refuses, and wait for its answer. */
+/**
+ * Save a Container disk, which the server refuses, and wait for its answer in
+ * the review. Back to editing then leaves the tab to say why.
+ */
 async function refuseSave() {
   setLimit.mockRejectedValueOnce(new APIError('invalid_setting', REFUSED, 422));
-  const input = await screen.findByLabelText('Container disk for all servers');
+  await screen.findByLabelText('Container disk');
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Session resources' }));
+  const input = screen.getByLabelText('Container disk for all servers');
   fireEvent.change(input, { target: { value: '0' } });
   submit(input);
-  await screen.findByText(REFUSED);
+  const review = screen.getByRole('dialog', { name: 'Review changes' });
+  await within(review).findByText(REFUSED);
+  fireEvent.click(within(review).getByRole('button', { name: 'Back to editing' }));
   return input;
 }
 
@@ -257,16 +275,18 @@ describe('a refused Sandbox save', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   });
 
-  it('stays through a save of another setting on its tab', async () => {
+  it('stays through a save of another section on its tab', async () => {
     openSandbox();
     const disk = await refuseSave();
 
     setLimit.mockResolvedValueOnce(pool());
-    const memory = screen.getByLabelText('Container memory for all servers');
-    fireEvent.change(memory, { target: { value: '8' } });
-    submit(memory);
-    await waitFor(() => expect(setLimit).toHaveBeenLastCalledWith({ sandbox_memory_mib: 8192 }));
-    await waitFor(() => expect(memory).toBeEnabled());
+    fireEvent.click(screen.getByText('Advanced'));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Terminal and storage limits' }));
+    const terminals = screen.getByLabelText('Terminals per server for all servers');
+    fireEvent.change(terminals, { target: { value: '128' } });
+    submit(terminals);
+    await waitFor(() => expect(setLimit).toHaveBeenLastCalledWith({ terminal_max_sessions: 128 }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     // Container disk still holds the value the server refused, and the tab still says why.
     expect(disk).toHaveValue(0);
     expect(screen.getByRole('alert')).toHaveTextContent(REFUSED);

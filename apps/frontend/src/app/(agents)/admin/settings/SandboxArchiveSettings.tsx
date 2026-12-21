@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { AgentRunnerHost } from '@/lib/api/admin';
 import type {
@@ -12,10 +12,11 @@ import { SANDBOX_ARCHIVE_PREFIX } from '@/lib/api/adminArchiveSettings';
 
 import { AdvancedSettings, SettingsSection } from '../SettingsSection';
 import { Time } from '../shared';
+import type { ReviewOutcome } from './ReviewChangesDialog';
+import { CardHeading, OpenReview, ReviewFooter, useReview } from './ReviewedEditing';
+import { archiveReviewRows, formatBytes } from './sandboxArchiveReview';
 import { LearnMore } from './SettingHelp';
 import {
-  GIB,
-  MIB,
   validateSandboxArchiveSettings,
   type Draft,
   type DraftErrors,
@@ -58,13 +59,9 @@ function draftsMatch(left: Draft, right: Draft): boolean {
   return (Object.keys(left) as (keyof Draft)[]).every((key) => left[key] === right[key]);
 }
 
-function formatBytes(value: string): string {
-  const amount = Number(value);
-  if (!Number.isSafeInteger(amount) || amount < 1) return '';
-  if (amount % GIB === 0) return `${amount / GIB} GiB`;
-  if (amount % MIB === 0) return `${amount / MIB} MiB`;
-  return `${amount.toLocaleString('en-US')} bytes`;
-}
+/** Why a review opened before another administrator saved can no longer be applied. */
+const STALE_REVIEW =
+  'These settings changed after this review. Go back to editing, load the latest settings, then review your changes again.';
 
 const INPUT =
   'mt-1 w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 shadow-sm disabled:opacity-50 read-only:bg-gray-50 aria-[invalid=true]:border-red-400 dark:border-white/10 dark:bg-gray-950 dark:text-gray-100 dark:read-only:bg-gray-950/50';
@@ -91,6 +88,7 @@ function ArchiveField({
   step,
   value,
   disabled,
+  readOnly,
   autoComplete,
   spellCheck,
   placeholder,
@@ -108,6 +106,8 @@ function ArchiveField({
   step?: string;
   value: string;
   disabled: boolean;
+  /** Shown, not edited: the card is not being edited. */
+  readOnly: boolean;
   autoComplete?: string;
   spellCheck?: boolean;
   placeholder?: string;
@@ -130,6 +130,7 @@ function ArchiveField({
         step={step}
         value={value}
         disabled={disabled}
+        readOnly={readOnly}
         autoComplete={autoComplete}
         spellCheck={spellCheck}
         aria-label={label}
@@ -198,6 +199,7 @@ export default function SandboxArchiveSettingsCard({
   hosts = [],
   busy,
   refusal = null,
+  focusEditOnMount = false,
   onSave,
 }: {
   settings: SandboxArchiveSettings;
@@ -205,18 +207,32 @@ export default function SandboxArchiveSettingsCard({
   busy: boolean;
   /** A bucket change the control plane refused; said beside the bucket while it applies. */
   refusal?: ArchiveBucketRefusal | null;
-  onSave: (update: SandboxArchiveSettingsUpdate) => void;
+  /**
+   * The page remounts the card after each save, to drop the saved draft; the
+   * new card takes focus back to its Edit button, where the save started.
+   */
+  focusEditOnMount?: boolean;
+  onSave: (update: SandboxArchiveSettingsUpdate) => Promise<ReviewOutcome>;
 }) {
   const [editor, setEditor] = useState<EditorState>(() => {
     const saved = initialDraft(settings);
     return { draft: saved, saved, revision: settings.revision };
   });
   const [errors, setErrors] = useState<DraftErrors>({});
+  const [editing, setEditing] = useState(false);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const review = useReview<SandboxArchiveSettingsUpdate>();
   const { draft } = editor;
   const dirty = !draftsMatch(draft, editor.saved);
   const bucketError =
     errors.bucket ?? refusedBucket(refusal, draft.bucket, bucketOf(settings.s3_uri));
   const stale = dirty && editor.revision !== settings.revision;
+  const changes = archiveReviewRows(editor.saved, draft, settings.aws_secret_access_key_configured);
+
+  const focusOnMount = useRef(focusEditOnMount);
+  useEffect(() => {
+    if (focusOnMount.current) editButton.current?.focus();
+  }, []);
 
   useEffect(() => {
     setEditor((current) => {
@@ -239,6 +255,11 @@ export default function SandboxArchiveSettingsCard({
     const saved = initialDraft(settings);
     setEditor({ draft: saved, saved, revision: settings.revision });
     setErrors({});
+  };
+  const cancel = () => {
+    loadLatest();
+    setEditing(false);
+    requestAnimationFrame(() => editButton.current?.focus());
   };
 
   const numericFields = [
@@ -273,12 +294,24 @@ export default function SandboxArchiveSettingsCard({
       aria-labelledby="sandbox-archive-settings-title"
       className="mt-8 rounded-2xl border border-gray-200 bg-white p-5 dark:border-white/10 dark:bg-gray-900"
     >
-      <h2
-        id="sandbox-archive-settings-title"
-        className="text-base font-semibold text-gray-900 dark:text-gray-50"
+      <CardHeading
+        editing={editing}
+        canEdit
+        busy={busy}
+        editLabel="Edit Sandbox archives"
+        editButton={editButton}
+        onEdit={() => {
+          setEditing(true);
+          requestAnimationFrame(() => document.getElementById('archive-setting-enabled')?.focus());
+        }}
       >
-        Sandbox archives
-      </h2>
+        <h2
+          id="sandbox-archive-settings-title"
+          className="text-base font-semibold text-gray-900 dark:text-gray-50"
+        >
+          Sandbox archives
+        </h2>
+      </CardHeading>
       <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
         Archive to S3 and delete uses these settings too. The control plane signs every archive
         request, so hosts hold no S3 credential.{' '}
@@ -302,7 +335,7 @@ export default function SandboxArchiveSettingsCard({
             return;
           }
           setErrors({});
-          onSave(result.update);
+          review.open(changes, result.update);
         }}
       >
         {stale && (
@@ -331,7 +364,7 @@ export default function SandboxArchiveSettingsCard({
                 aria-label="Enable sandbox archives"
                 aria-describedby="archive-enabled-description"
                 checked={draft.enabled}
-                disabled={busy}
+                disabled={busy || !editing}
                 onChange={(event) => set('enabled', event.target.checked)}
                 className="mt-0.5 h-4 w-4 rounded border-gray-300 text-crimson focus:ring-crimson dark:border-white/20 dark:bg-gray-950"
               />
@@ -353,7 +386,7 @@ export default function SandboxArchiveSettingsCard({
                 aria-label="Save restorable checkpoints"
                 aria-describedby="archive-checkpoints-description"
                 checked={draft.enabled && draft.checkpointsEnabled}
-                disabled={busy || !draft.enabled}
+                disabled={busy || !editing || !draft.enabled}
                 onChange={(event) => set('checkpointsEnabled', event.target.checked)}
                 className="mt-0.5 h-4 w-4 rounded border-gray-300 text-crimson focus:ring-crimson dark:border-white/20 dark:bg-gray-950"
               />
@@ -378,6 +411,7 @@ export default function SandboxArchiveSettingsCard({
                 type="text"
                 value={draft.bucket}
                 disabled={busy}
+                readOnly={!editing}
                 onChange={(value) => set('bucket', value)}
                 placeholder="my-archive-bucket"
                 note={{
@@ -402,6 +436,7 @@ export default function SandboxArchiveSettingsCard({
                 type="text"
                 value={draft.region}
                 disabled={busy}
+                readOnly={!editing}
                 onChange={(value) => set('region', value)}
                 placeholder="us-east-1"
                 errorId="archive-region-error"
@@ -414,6 +449,7 @@ export default function SandboxArchiveSettingsCard({
                 type="text"
                 value={draft.awsAccessKeyId}
                 disabled={busy}
+                readOnly={!editing}
                 autoComplete="off"
                 spellCheck={false}
                 onChange={(value) => set('awsAccessKeyId', value)}
@@ -433,6 +469,7 @@ export default function SandboxArchiveSettingsCard({
                 type="password"
                 value={draft.awsSecretAccessKey}
                 disabled={busy}
+                readOnly={!editing}
                 autoComplete="new-password"
                 spellCheck={false}
                 onChange={(value) => set('awsSecretAccessKey', value)}
@@ -457,6 +494,7 @@ export default function SandboxArchiveSettingsCard({
                 inputMode="numeric"
                 value={draft.expectedBucketOwner}
                 disabled={busy}
+                readOnly={!editing}
                 onChange={(value) => set('expectedBucketOwner', value)}
                 placeholder="123456789012"
                 errorId="archive-bucket-owner-error"
@@ -470,6 +508,7 @@ export default function SandboxArchiveSettingsCard({
                 type="text"
                 value={draft.kmsKeyArn}
                 disabled={busy}
+                readOnly={!editing}
                 onChange={(value) => set('kmsKeyArn', value)}
                 placeholder="arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
                 errorId="archive-kms-error"
@@ -498,6 +537,7 @@ export default function SandboxArchiveSettingsCard({
                   step="1"
                   value={draft[key]}
                   disabled={busy}
+                  readOnly={!editing}
                   onChange={(value) => set(key, value)}
                   note={{
                     id: `archive-${key}-description`,
@@ -523,21 +563,33 @@ export default function SandboxArchiveSettingsCard({
           </div>
         </AdvancedSettings>
 
-        <div className="flex items-center gap-3">
-          <button
-            type="submit"
-            disabled={busy || !dirty || stale}
-            className="rounded-md bg-crimson px-3 py-2 text-sm font-medium text-white hover:bg-crimson-dark disabled:opacity-40 dark:bg-crimson-light dark:text-gray-950"
-          >
-            {busy ? 'Saving…' : 'Save archive settings'}
-          </button>
-          {settings.updated_at && (
-            <span className="text-xs text-gray-500 dark:text-gray-400">
-              Last saved <Time value={settings.updated_at} />
-            </span>
-          )}
-        </div>
+        {editing && (
+          <ReviewFooter
+            subject="Sandbox archives"
+            changed={changes.length}
+            busy={busy}
+            canReview={!stale}
+            onCancel={cancel}
+            onReview={(button) => {
+              review.returnFocus.current = button;
+            }}
+            className="border-t border-border pt-4"
+          />
+        )}
+        {settings.updated_at && (
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            Last saved <Time value={settings.updated_at} />
+          </p>
+        )}
       </form>
+      {/* Once saved, the page replaces this card with one that starts from the saved settings. */}
+      <OpenReview
+        review={review}
+        busy={busy}
+        stale={stale && STALE_REVIEW}
+        description="Every server applies these settings from its next heartbeat. Check the values before applying."
+        save={onSave}
+      />
     </section>
   );
 }

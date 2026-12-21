@@ -9,6 +9,8 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { primaryClass } from '../hosts/compute-ui';
 import SshKeyFacts from '../hosts/SshKeyFacts';
 import SshKeyName from '../hosts/SshKeyName';
+import { ReviewChangesDialog, type ReviewOutcome } from './ReviewChangesDialog';
+import { useReview } from './ReviewedEditing';
 
 /**
  * The one saved SSH key every machine signs in with: CloudLab, Chameleon and
@@ -36,82 +38,114 @@ export default function SshKeySetting({
   useEffect(() => setDraft(current ?? ''), [current]);
   const named = keys.some((key) => key.id === draft);
   const chosen = keys.find((key) => key.id === draft);
+  const review = useReview<string>();
+  const nameOf = (id: string | null) =>
+    id ? (keys.find((key) => key.id === id)?.name ?? 'A key that is no longer saved') : 'None';
 
-  async function save() {
-    if (!draft || busy) return;
+  async function save(id: string): Promise<ReviewOutcome> {
     setBusy(true);
     setError(null);
     setSaved(false);
     try {
-      await setComputeSshKey(draft);
+      await setComputeSshKey(id);
       setSaved(true);
       onSaved();
+      return { saved: true };
     } catch (reason) {
-      setError(getErrorMessage(reason));
+      const message = getErrorMessage(reason);
+      setError(message);
+      return { saved: false, refusal: message };
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <form
-      className="space-y-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void save();
-      }}
-    >
-      <label className="block max-w-xl space-y-2 text-sm">
-        <span className="font-medium">SSH key</span>
-        <Select
-          id="compute-setting-ssh_connection_id"
-          aria-label="SSH key every server signs in with"
-          className="ui-input min-h-11 w-full"
-          value={draft}
-          onValueChange={(next) => {
-            setDraft(next);
-            setSaved(false);
-          }}
-          options={[
-            {
-              value: '',
-              label: keys.length ? 'Select a saved SSH key' : 'No SSH key is saved yet',
-            },
-            ...(draft && !named ? [{ value: draft, label: 'A key that is no longer saved' }] : []),
-            ...keys.map((key) => ({ value: key.id, label: key.name })),
-          ]}
-        />
-        <span className="block text-xs text-gray-500 dark:text-gray-400">
-          {keys.length
-            ? 'Add or generate keys under Accounts & SSH keys below.'
-            : 'Add or generate one under Accounts & SSH keys below, or let Server setup add one.'}
-        </span>
-      </label>
-      {chosen && (
-        <div className="space-y-3">
-          <SshKeyName sshKey={chosen} />
-          <SshKeyFacts connection={chosen} />
+    <>
+      <form
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!draft || busy || draft === (current ?? '')) return;
+          review.open(
+            [
+              {
+                key: 'ssh_key',
+                label: 'SSH key every server signs in with',
+                current: nameOf(current),
+                next: nameOf(draft),
+                note: 'Servers already added keep the key they were added with.',
+              },
+            ],
+            draft,
+          );
+        }}
+      >
+        <label className="block max-w-xl space-y-2 text-sm">
+          <span className="font-medium">SSH key</span>
+          <Select
+            id="compute-setting-ssh_connection_id"
+            aria-label="SSH key every server signs in with"
+            className="ui-input min-h-11 w-full"
+            value={draft}
+            onValueChange={(next) => {
+              setDraft(next);
+              setSaved(false);
+            }}
+            options={[
+              {
+                value: '',
+                label: keys.length ? 'Select a saved SSH key' : 'No SSH key is saved yet',
+              },
+              ...(draft && !named
+                ? [{ value: draft, label: 'A key that is no longer saved' }]
+                : []),
+              ...keys.map((key) => ({ value: key.id, label: key.name })),
+            ]}
+          />
+          <span className="block text-xs text-gray-500 dark:text-gray-400">
+            {keys.length
+              ? 'Add or generate keys under Accounts & SSH keys below.'
+              : 'Add or generate one under Accounts & SSH keys below, or let Server setup add one.'}
+          </span>
+        </label>
+        {chosen && (
+          <div className="space-y-3">
+            <SshKeyName sshKey={chosen} />
+            <SshKeyFacts connection={chosen} />
+          </div>
+        )}
+        {error && (
+          <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+            {error}
+          </p>
+        )}
+        {saved && (
+          <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
+            Every server now signs in with {chosen?.name ?? 'this key'}.
+          </p>
+        )}
+        <div className="flex items-center justify-end">
+          <button
+            type="submit"
+            className={`${primaryClass} min-h-11 px-5`}
+            disabled={busy || !draft || draft === (current ?? '')}
+          >
+            Review change
+          </button>
         </div>
+      </form>
+      {review.review && (
+        <ReviewChangesDialog
+          rows={review.review.rows}
+          busy={busy || review.applying}
+          refusal={review.refusal}
+          description="New servers, and Server setup's machine, sign in with this key. Check the change before applying."
+          onClose={review.close}
+          onConfirm={() => void review.apply(save)}
+          returnFocus={review.returnFocus}
+        />
       )}
-      {error && (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-300">
-          {error}
-        </p>
-      )}
-      {saved && (
-        <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
-          Every server now signs in with {chosen?.name ?? 'this key'}.
-        </p>
-      )}
-      <div className="flex items-center justify-end">
-        <button
-          type="submit"
-          className={`${primaryClass} min-h-11 px-5`}
-          disabled={busy || !draft || draft === (current ?? '')}
-        >
-          {busy ? 'Saving…' : 'Save SSH key'}
-        </button>
-      </div>
-    </form>
+    </>
   );
 }

@@ -4,8 +4,9 @@
 // sessions per sandbox, idle timeouts and terminal limits — set from the admin
 // pages instead of in each server's `.env`.
 //
-// Two places, one precedence: the Settings page sets a value for every server,
-// and a server's own panel on the Servers page can set one that wins over it.
+// Two places, one precedence: the Settings page sets a value for every server
+// (`settings/SandboxDefaults.tsx`), and a server's own panel on the Servers
+// page, here, can set one that wins over it.
 // Clearing a value falls back a level, ending at the deployment's built-in
 // default. Nothing here claims a value is in force until the server
 // reports applying it.
@@ -16,14 +17,7 @@ import { Select } from '@/components/ui/Select';
 
 import type { AgentRunnerHost, HostSettingDefinition, HostSettingValues } from '@/lib/api/admin';
 
-import {
-  AdvancedSettings,
-  SettingsSection,
-  usePendingEditors,
-  useReportPending,
-  type ReportPending,
-} from '../SettingsSection';
-import { SettingHelp } from '../settings/SettingHelp';
+import { SettingsSection } from '../SettingsSection';
 
 import {
   amountIn,
@@ -32,7 +26,6 @@ import {
   type InputUnit,
   inputUnits,
   parseSettingInput,
-  rolloutText,
   settingFact,
   shorteningEffect,
   unitFor,
@@ -110,7 +103,7 @@ export function isAdvancedHostSetting(key: string): boolean {
 }
 
 /** Keep the same organization for defaults and individual server overrides. */
-function organizeSettings(definitions: HostSettingDefinition[]) {
+export function organizeSettings(definitions: HostSettingDefinition[]) {
   return SECTIONS.map(({ groups, ...section }) => ({
     ...section,
     groups: groups
@@ -122,7 +115,7 @@ function organizeSettings(definitions: HostSettingDefinition[]) {
   })).filter((section) => section.groups.length > 0);
 }
 
-type SettingsSectionOf = ReturnType<typeof organizeSettings>[number];
+export type SettingsSectionOf = ReturnType<typeof organizeSettings>[number];
 
 /** What saving a lower value than the one in use would cut short, if anything. */
 function shorteningNote(
@@ -150,9 +143,7 @@ function SettingForm({
   label,
   clearLabel,
   busy,
-  targetId,
   onChange,
-  onPendingChange,
 }: {
   definition: HostSettingDefinition;
   saved: number | null;
@@ -160,10 +151,7 @@ function SettingForm({
   label: string;
   clearLabel: string;
   busy: boolean;
-  targetId?: string;
   onChange: OnChange;
-  /** Told while the field holds an unsaved amount or an error, which must stay in view. */
-  onPendingChange?: ReportPending;
 }) {
   // What this level uses now: its own value, else the one it inherits.
   const current = saved ?? placeholder;
@@ -176,7 +164,6 @@ function SettingForm({
   const dirty = amount !== startAmount || (amount !== '' && unit !== startUnit);
   const typed = amount.trim() === '' ? null : parseSettingInput(definition, amount, unit);
   const effect = shorteningNote(definition, typed, current);
-  useReportPending(definition.key, dirty || error !== null, onPendingChange);
   const errorId = `setting-error-${label.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
   return (
     <div>
@@ -195,7 +182,6 @@ function SettingForm({
         }}
       >
         <input
-          id={targetId}
           name="value"
           type="number"
           inputMode={units.length > 0 ? 'decimal' : 'numeric'}
@@ -263,139 +249,6 @@ function SettingForm({
         )
       )}
     </div>
-  );
-}
-
-/** The values set for every server, each with how far it has reached. */
-export function GlobalSettingsCard({
-  title,
-  definitions,
-  values,
-  servers,
-  busy,
-  onChange,
-}: {
-  title: string;
-  definitions: HostSettingDefinition[];
-  values: HostSettingValues;
-  servers: NamedHost[];
-  busy: boolean;
-  onChange: OnChange;
-}) {
-  const [advancedPending, reportPending] = usePendingEditors();
-  const sections = organizeSettings(definitions);
-  const advanced = sections.filter((section) => section.advanced);
-  const shared = { values, servers, busy, onChange };
-  return (
-    <div className="ui-card mt-6 p-4 sm:p-6">
-      <h2 className="text-lg font-semibold tracking-tight text-foreground">{title}</h2>
-      <p className="mt-2 text-sm leading-6 text-muted">
-        Defaults for every server. Individual servers can override these values.
-      </p>
-      {sections
-        .filter((section) => !section.advanced)
-        .map((section) => (
-          <GlobalSettingsSection key={section.title} section={section} {...shared} />
-        ))}
-      {advanced.length > 0 && (
-        <AdvancedSettings
-          count={
-            advanced.flatMap(({ groups }) => groups.flatMap((group) => group.definitions)).length
-          }
-          description="Terminal, workspace and storage limits and the turn lease, which most deployments keep at their defaults."
-          pending={advancedPending}
-          className="mt-6"
-        >
-          {advanced.map((section) => (
-            <GlobalSettingsSection
-              key={section.title}
-              section={section}
-              {...shared}
-              onPendingChange={reportPending}
-              className="mt-6 first:mt-0"
-            />
-          ))}
-        </AdvancedSettings>
-      )}
-    </div>
-  );
-}
-
-/** One titled section of the values set for every server. */
-function GlobalSettingsSection({
-  section,
-  values,
-  servers,
-  busy,
-  onChange,
-  onPendingChange,
-  className,
-}: {
-  section: SettingsSectionOf;
-  values: HostSettingValues;
-  servers: NamedHost[];
-  busy: boolean;
-  onChange: OnChange;
-  onPendingChange?: ReportPending;
-  className?: string;
-}) {
-  const hosts = servers.map(({ host }) => host);
-  const names = new Map(servers.map(({ name, host }) => [host.host, name] as const));
-  const nameOf = (host: AgentRunnerHost) => names.get(host.host) ?? host.host;
-  return (
-    <SettingsSection title={section.title} description={section.description} className={className}>
-      {section.groups.map((group) => (
-        <div key={group.title} className="mt-5 first:mt-0">
-          <h4 className="text-sm font-semibold text-foreground">{group.title}</h4>
-          {group.definitions.map((definition, index) => {
-            const saved = values[definition.key] ?? null;
-            return (
-              <div
-                key={definition.key}
-                className={`grid gap-4 py-5 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-start xl:gap-8 ${
-                  index > 0 ? 'border-t border-border' : ''
-                }`}
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-foreground">
-                    {definition.label}
-                    {saved !== null && (
-                      <span className="ml-2 inline-flex rounded-md bg-surface-muted px-2 py-0.5 text-xs font-normal tabular-nums text-muted">
-                        {formatSettingValue(definition, saved)}
-                      </span>
-                    )}
-                  </p>
-                  <SettingHelp
-                    id={`host-setting-${definition.key}-help`}
-                    text={definition.description}
-                    guide={definition.guide}
-                    about={definition.label}
-                    className="mt-1.5 text-sm leading-6 text-muted"
-                  />
-                  <p className="mt-2 text-xs leading-5 text-muted">
-                    {rolloutText(definition, values, hosts, nameOf)}
-                  </p>
-                </div>
-                <div className="min-w-0">
-                  <SettingForm
-                    key={`${definition.key}:${saved ?? 'unset'}`}
-                    targetId={`host-setting-${definition.key}`}
-                    definition={definition}
-                    saved={saved}
-                    placeholder={definition.default}
-                    label={`${definition.label} for all servers`}
-                    clearLabel="Use deployment default"
-                    busy={busy}
-                    onChange={onChange}
-                    onPendingChange={onPendingChange}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      ))}
-    </SettingsSection>
   );
 }
 

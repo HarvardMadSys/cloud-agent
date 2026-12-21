@@ -7,6 +7,7 @@ import { getRuntimeUpgrades, requestRuntimeUpgrade } from '@/lib/api/adminRuntim
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { accessDenied } from '../shared';
+import type { ReviewOutcome } from './ReviewChangesDialog';
 
 /** While a server is downloading, the bar is read this often. */
 const DOWNLOADING_POLL_MS = 3_000;
@@ -104,8 +105,9 @@ export function useRuntimeUpgrades({
     [],
   );
 
+  /** Start an update, and say whether it started or why the server refused it. */
   const update = useCallback(
-    async (runtime: string, version: string) => {
+    async (runtime: string, version: string): Promise<ReviewOutcome> => {
       setBusy(true);
       setError(null);
       // A poll started before the request must not paint the old state after it.
@@ -114,8 +116,12 @@ export function useRuntimeUpgrades({
       try {
         const next = await requestRuntimeUpgrade(runtime, version);
         if (mounted.current) adopt(next);
+        return { saved: true };
       } catch (cause) {
         if (mounted.current) fail(cause);
+        return accessDenied(cause)
+          ? { saved: false }
+          : { saved: false, refusal: getErrorMessage(cause) };
       } finally {
         if (mounted.current) setBusy(false);
       }

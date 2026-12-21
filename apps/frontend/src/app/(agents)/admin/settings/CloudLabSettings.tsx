@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
@@ -15,6 +15,20 @@ import { providerSettingsSection } from '../hosts/ComputeCredentials';
 import { parseStringList } from '../hosts/compute-ui';
 import { SettingsSection } from '../SettingsSection';
 import { accessDenied, RetryAlert } from '../shared';
+import type { ReviewOutcome } from './ReviewChangesDialog';
+import { CardHeading, OpenReview, ReviewFooter, useReview } from './ReviewedEditing';
+import { changedRows, type ReviewField } from './reviewRows';
+
+/** The defaults in the order the card shows them, as the review names them. */
+const FIELDS: ReviewField<CloudLabDefaults>[] = [
+  { key: 'project', label: 'CloudLab project' },
+  { key: 'duration', label: 'Initial duration (hours)' },
+  { key: 'node_types', label: 'Preferred node types (top to bottom)' },
+  { key: 'profile_project', label: 'Template project' },
+  { key: 'profile_name', label: 'Template name' },
+  { key: 'node_type_binding', label: 'Node type profile parameter' },
+  { key: 'ssh_username', label: 'CloudLab SSH user' },
+];
 
 function AccessDenied() {
   return (
@@ -58,6 +72,9 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps
   const [denied, setDenied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const review = useReview<CloudLabDefaults>();
 
   const fail = useCallback(
     (cause: unknown) => {
@@ -84,6 +101,7 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps
         setSaved(response.defaults);
         setDraft(response.defaults);
         setNodeTypes(response.defaults.node_types.join('\n'));
+        setEditing(false);
         setError(null);
       } catch (cause) {
         if (!signal?.aborted) fail(cause);
@@ -104,24 +122,44 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps
     setDraft((current) => (current ? { ...current, ...update } : current));
   }
 
-  async function submit() {
-    if (!draft || busy) return;
+  function show(defaults: CloudLabDefaults) {
+    setSaved(defaults);
+    setDraft(defaults);
+    setNodeTypes(defaults.node_types.join('\n'));
+  }
+
+  function cancel() {
+    if (saved) show(saved);
+    setError(null);
+    setEditing(false);
+    requestAnimationFrame(() => editButton.current?.focus());
+  }
+
+  /** Checks the draft, then opens its review. */
+  function prepare() {
+    if (!draft || !saved || busy) return;
     if (!Number.isInteger(draft.duration) || draft.duration < 1 || draft.duration > 168) {
       setError('Initial duration must be a whole number from 1 to 168 hours.');
       return;
     }
+    setError(null);
+    review.open(changedRows(FIELDS, saved, draft), draft);
+  }
+
+  async function save(defaults: CloudLabDefaults): Promise<ReviewOutcome> {
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      const response = await saveCloudLabDefaults(draft);
-      setSaved(response.defaults);
-      setDraft(response.defaults);
-      setNodeTypes(response.defaults.node_types.join('\n'));
+      show((await saveCloudLabDefaults(defaults)).defaults);
       setNotice('CloudLab defaults saved. New allocations use the preferred order immediately.');
       onSaved?.();
+      return { saved: true };
     } catch (cause) {
       fail(cause);
+      return accessDenied(cause)
+        ? { saved: false }
+        : { saved: false, refusal: getErrorMessage(cause) };
     } finally {
       setBusy(false);
     }
@@ -129,13 +167,29 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps
 
   if (denied) return <AccessDenied />;
 
-  const changed = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
+  const changes = draft && saved ? changedRows(FIELDS, saved, draft) : [];
   const inputClass = 'ui-input min-h-11 w-full';
 
   return (
     <>
       <div id={providerSettingsSection('cloudlab')} className="mt-6 scroll-mt-6">
-        <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-50">CloudLab defaults</h2>
+        <CardHeading
+          editing={editing}
+          canEdit={draft !== null}
+          busy={busy}
+          editLabel="Edit CloudLab defaults"
+          editButton={editButton}
+          onEdit={() => {
+            setEditing(true);
+            requestAnimationFrame(() =>
+              document.getElementById('cloudlab-setting-project')?.focus(),
+            );
+          }}
+        >
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-50">
+            CloudLab defaults
+          </h2>
+        </CardHeading>
         <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
           Set up CloudLab once for every new CloudLab server: its project, template, node types and
           SSH user. Add server uses these and does not ask for them again; only the initial duration
@@ -158,10 +212,14 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps
           className="mt-8 space-y-8"
           onSubmit={(event) => {
             event.preventDefault();
-            void submit();
+            prepare();
           }}
         >
-          <fieldset disabled={busy} className="space-y-8">
+          {/* Read-only until Edit: the fields show the saved defaults. */}
+          <fieldset
+            disabled={busy || !editing}
+            className={`space-y-8 ${editing ? '' : 'ui-settings-view'}`}
+          >
             <SettingsSection
               title="Allocation defaults"
               description="Choose the project, initial lifetime, and preferred hardware for new CloudLab servers."
@@ -286,19 +344,29 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps
                 </label>
               </section>
             </SettingsSection>
-
-            <div className="flex items-center justify-end">
-              <button
-                type="submit"
-                disabled={!changed || busy}
-                className="ui-button ui-button-primary min-h-11 px-5"
-              >
-                {busy ? 'Saving…' : 'Save defaults'}
-              </button>
-            </div>
           </fieldset>
+          {editing && (
+            <ReviewFooter
+              subject="CloudLab defaults"
+              changed={changes.length}
+              busy={busy}
+              onCancel={cancel}
+              onReview={(button) => {
+                review.returnFocus.current = button;
+              }}
+              className="border-t border-border pt-4"
+            />
+          )}
         </form>
       )}
+      <OpenReview
+        review={review}
+        busy={busy}
+        description="New CloudLab servers start from these defaults. Servers already added keep theirs. Check the values before applying."
+        save={save}
+        onSaved={() => setEditing(false)}
+        focusAfter={editButton}
+      />
     </>
   );
 }

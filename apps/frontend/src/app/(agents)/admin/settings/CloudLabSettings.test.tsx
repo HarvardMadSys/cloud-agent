@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentAccessApi } from '@/lib/api/session';
@@ -23,11 +23,14 @@ vi.mock('@/lib/api/compute', () => ({
 
 import { getCloudLabDefaults, saveCloudLabDefaults } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
+import { applyChanges, reviewAndApply, reviewChanges, startEditing } from '@/test/reviewedSettings';
 
 import CloudLabSettings from './CloudLabSettings';
 
 const getDefaults = vi.mocked(getCloudLabDefaults);
 const saveDefaults = vi.mocked(saveCloudLabDefaults);
+
+const CARD = 'CloudLab defaults';
 
 const defaults = {
   project: 'mad-cloudlab',
@@ -82,7 +85,14 @@ describe('admin CloudLab settings', () => {
     expect(screen.queryByLabelText(/SSH key/)).not.toBeInTheDocument();
     expect(screen.getByLabelText('Node type profile parameter')).toBeVisible();
     expect(screen.queryByText('SSH public key')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save defaults' })).toBeDisabled();
+    // Read-only until Edit, with nothing to review yet.
+    expect(screen.getByLabelText('CloudLab project')).toBeDisabled();
+    expect(
+      screen.queryByRole('button', { name: `Review ${CARD} changes` }),
+    ).not.toBeInTheDocument();
+    startEditing(CARD);
+    expect(screen.getByLabelText('CloudLab project')).toBeEnabled();
+    expect(screen.getByRole('button', { name: `Review ${CARD} changes` })).toBeDisabled();
   });
 
   it('saves preferred node types in the entered order and removes repeated entries', async () => {
@@ -95,17 +105,28 @@ describe('admin CloudLab settings', () => {
     render(<CloudLabSettings />);
 
     const preferences = await screen.findByLabelText('Preferred node types (top to bottom)');
+    startEditing(CARD);
     fireEvent.change(preferences, {
       target: { value: ' r650, r6615\nc6620\nr650 ' },
     });
     fireEvent.change(screen.getByLabelText('Node type profile parameter'), {
       target: { value: 'hardware' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    const dialog = reviewChanges(CARD);
+    expect(dialog).toHaveTextContent(
+      /Preferred node types \(top to bottom\)Current valuer6615, c6620, r650, r6525, c6525-100g, c6525-25gNew valuer650, r6615, c6620/,
+    );
+    expect(dialog).toHaveTextContent(
+      /Node type profile parameterCurrent valuephystypeNew valuehardware/,
+    );
+    applyChanges(dialog);
 
     await waitFor(() => expect(saveDefaults).toHaveBeenCalledWith(updated));
     expect(preferences).toHaveValue('r650\nr6615\nc6620');
-    expect(screen.getByRole('button', { name: 'Save defaults' })).toBeDisabled();
+    // Saved: the card is read-only again.
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(preferences).toBeDisabled();
+    expect(screen.getByRole('button', { name: `Edit ${CARD}` })).toBeVisible();
   });
 
   it('saves an explicitly cleared preferred list as empty', async () => {
@@ -113,10 +134,10 @@ describe('admin CloudLab settings', () => {
     saveDefaults.mockResolvedValue({ defaults: updated });
     render(<CloudLabSettings />);
 
-    fireEvent.change(await screen.findByLabelText('Preferred node types (top to bottom)'), {
-      target: { value: ' \n ' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    const preferences = await screen.findByLabelText('Preferred node types (top to bottom)');
+    startEditing(CARD);
+    fireEvent.change(preferences, { target: { value: ' \n ' } });
+    expect(reviewAndApply(CARD)).toHaveTextContent(/New value\(empty\)/);
 
     await waitFor(() => expect(saveDefaults).toHaveBeenCalledWith(updated));
   });
@@ -127,6 +148,7 @@ describe('admin CloudLab settings', () => {
     render(<CloudLabSettings />);
 
     await screen.findByLabelText('CloudLab project');
+    startEditing(CARD);
     const template = screen.getByLabelText('Template name');
     expect(template).toBeVisible();
     fireEvent.change(template, { target: { value: 'new-template' } });
@@ -136,7 +158,7 @@ describe('admin CloudLab settings', () => {
 
     expect(screen.getByLabelText('Template name')).toBe(template);
     expect(template).toHaveValue('new-template');
-    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    reviewAndApply(CARD);
 
     await waitFor(() => expect(saveDefaults).toHaveBeenCalledWith(updated));
   });
@@ -148,17 +170,28 @@ describe('admin CloudLab settings', () => {
     render(<CloudLabSettings onSaved={onSaved} />);
 
     const project = await screen.findByLabelText('CloudLab project');
+    startEditing(CARD);
     fireEvent.change(project, { target: { value: 'next-project' } });
     fireEvent.change(screen.getByLabelText('Initial duration (hours)'), {
       target: { value: '12' },
     });
+    expect(screen.getByText('2 unsaved changes')).toBeInTheDocument();
     fireEvent.submit(project.closest('form')!);
+    const dialog = screen.getByRole('dialog', { name: 'Review changes' });
+    expect(dialog).toHaveTextContent('2 changes');
+    expect(dialog).toHaveTextContent(
+      /CloudLab projectCurrent valuemad-cloudlabNew valuenext-project/,
+    );
+    expect(dialog).toHaveTextContent(/Initial duration \(hours\)Current value4New value12/);
+    expect(saveDefaults).not.toHaveBeenCalled();
+    applyChanges(dialog);
 
     await waitFor(() => expect(saveDefaults).toHaveBeenCalledWith(updated));
     expect(await screen.findByRole('status')).toHaveTextContent(
       'CloudLab defaults saved. New allocations use the preferred order immediately.',
     );
-    expect(screen.getByRole('button', { name: 'Save defaults' })).toBeDisabled();
+    expect(project).toBeDisabled();
+    expect(screen.getByRole('button', { name: `Edit ${CARD}` })).toHaveFocus();
     // So the page reads the catalog again, and the forms that start from it see the change.
     expect(onSaved).toHaveBeenCalledOnce();
   });
@@ -169,12 +202,16 @@ describe('admin CloudLab settings', () => {
     render(<CloudLabSettings onSaved={onSaved} />);
 
     const input = await screen.findByLabelText('Template name');
+    startEditing(CARD);
     fireEvent.change(input, { target: { value: 'new-template' } });
-    fireEvent.submit(input.closest('form')!);
+    const dialog = reviewAndApply(CARD);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Settings unavailable');
+    // The review stays open with the reason; Back to editing keeps the draft.
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Settings unavailable');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Settings unavailable');
     expect(screen.getByLabelText('Template name')).toHaveValue('new-template');
-    expect(screen.getByRole('button', { name: 'Save defaults' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: `Review ${CARD} changes` })).toBeEnabled();
     expect(onSaved).not.toHaveBeenCalled();
   });
 
@@ -183,14 +220,16 @@ describe('admin CloudLab settings', () => {
     render(<CloudLabSettings />);
 
     const project = await screen.findByLabelText('CloudLab project');
+    startEditing(CARD);
     fireEvent.change(project, { target: { value: 'next-project' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    const dialog = reviewAndApply(CARD);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid template');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Invalid template');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
     expect(screen.getByLabelText('Template name')).toBeVisible();
     expect(screen.getByLabelText('Template name')).toHaveValue('kata-node');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    reviewAndApply(CARD);
     await waitFor(() => expect(saveDefaults).toHaveBeenCalledTimes(2));
 
     fireEvent.change(project, { target: { value: 'another-project' } });

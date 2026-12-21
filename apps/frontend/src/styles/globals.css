@@ -285,6 +285,12 @@
     border-color: rgb(var(--ui-border-strong) / 0.75);
   }
 
+  /* A settings card before Edit disables its fields; they show the saved
+     values at full contrast, on the muted ground read-only values use. */
+  .ui-settings-view .ui-input:disabled {
+    @apply cursor-default border-transparent bg-surface-muted/70 opacity-100 shadow-none;
+  }
+
   .ui-input:focus-visible {
     outline: 2px solid transparent;
     outline-offset: 0;
