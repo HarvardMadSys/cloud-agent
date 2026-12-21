@@ -1245,8 +1245,7 @@ then the owner's enabled connections are listed under a label per source:
 model of the same name. A provided model shows the description its
 administrator wrote under it and, where the administrator recommends it, a
 **Recommended** tag
-([operations](operations.md#provided-models)); a model without one shows its
-ID alone, since the composer knows nothing else about a model. Where the
+([operations](operations.md#provided-models)). Where the
 deployment lets the agent run on its owner's own subscription, New task's
 model list has that plan's models after them, under **Your *account*
 plan**; choosing one runs the agent on the plan, and a badge beside the run
@@ -1264,6 +1263,18 @@ before the task does: it is the agent's own login, run as the task's agent in
 the task's sandbox, which the task's first turn creates. A follow-up keeps its
 parent's model and connection together, and marks the selection unavailable
 rather than switch to another source with the same model name.
+
+Under a provided model, one line gives the context size and the input and output
+prices its provider lists (*200k context · $0.30 in / $1.20 out per 1M
+tokens*). A part the provider does not list is left out, and a listed price of
+zero reads *$0.00*. While a row shows either, a note under the last row says
+that they are the provider's listed values, that the deployment pays, and that
+an agent may use a smaller window. Moving to the last row with the arrow keys
+brings the note into view, and a screen reader reads it with the list. A
+model with no description and nothing listed, and every model on the owner's own
+connection, shows its ID alone. The follow-up and Side chat model menus show the
+same. [`provided-model-facts.spec.ts`](../../apps/frontend/e2e/provided-model-facts.spec.ts)
+checks the line and the note at 1084 x 685 and 404 x 685 in both languages.
 
 A connection card shows **Edit** and **Disable** (or **Enable**) beside its
 name. **Delete** is in the card's **More** menu, in the error colour, and

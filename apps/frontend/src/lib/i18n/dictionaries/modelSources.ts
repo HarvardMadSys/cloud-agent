@@ -23,6 +23,12 @@ export const modelSourcesEn = {
   'modelSource.groupOwn': 'Your connection · {name}',
   // Beside a provided model its administrator recommends.
   'modelSource.recommended': 'Recommended',
+  // Under a provided model, what its provider lists, joined by " · ".
+  'modelSource.context': '{size} context',
+  'modelSource.price': '{input} in / {output} out per 1M tokens',
+  // Under a list that shows either.
+  'modelSource.factsNote':
+    'Context sizes and prices are the provider’s listed values. This deployment pays. An agent may use a smaller window: Claude Code uses at most 200k.',
   'modelSource.personal': '{model} · {name}',
   'modelSource.personalUnknown': '{model} · personal connection',
   'modelSource.providedUnknown': '{model} · provided by this deployment',

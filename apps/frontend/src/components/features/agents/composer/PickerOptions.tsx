@@ -4,7 +4,8 @@ import { Fragment } from 'react';
 import { menuOptionClass } from '@/components/ui/menuStyles';
 
 // The rows of a `PickerList`. An option may carry a note, a second and
-// quieter line that describes it without being part of its name, and a tag,
+// quieter line that describes it without being part of its name, a line of
+// facts under that and across the whole row, such as a price, and a tag,
 // a word or two set apart at the row's end ("Recommended"). It may belong to
 // a group: consecutive options of one group sit under its label, in sentence
 // case like the rows. A group may carry a short state beside its label
@@ -44,6 +45,7 @@ interface OptionsProps {
   disabledOptions: string[];
   optionLabels: Record<string, string>;
   optionNotes: Record<string, string>;
+  optionFacts: Record<string, string>;
   optionTags: Record<string, string>;
   optionGroups: Record<string, string>;
   groupTags: Record<string, string>;
@@ -67,6 +69,23 @@ function Checkmark() {
   );
 }
 
+/** A row's line of figures, across the whole row, under its label, note and tag. */
+function RowFacts({ id, facts }: { id: string; facts: string | undefined }) {
+  if (!facts) return null;
+  // A space, so the line reads as its own phrase in the row's text.
+  return (
+    <>
+      {' '}
+      <span
+        id={id}
+        className="basis-full text-[12px] font-normal leading-4 tabular-nums text-muted"
+      >
+        {facts}
+      </span>
+    </>
+  );
+}
+
 function PickerOption({
   rowId,
   groupTagId,
@@ -82,12 +101,16 @@ function PickerOption({
   const unavailable = props.disabledOptions.includes(option);
   const selected = option === props.value;
   const note = props.optionNotes[option];
+  const facts = props.optionFacts[option];
   const tag = props.optionTags[option];
   const group = props.optionGroups[option];
   // The group's state first, so each of a plan's models says whether the owner is signed in.
-  const described = [groupTagId, tag ? `${rowId}-tag` : '', note ? `${rowId}-note` : ''].filter(
-    Boolean,
-  );
+  const described = [
+    groupTagId,
+    tag ? `${rowId}-tag` : '',
+    note ? `${rowId}-note` : '',
+    facts ? `${rowId}-facts` : '',
+  ].filter(Boolean);
   return (
     <div
       id={rowId}
@@ -97,7 +120,7 @@ function PickerOption({
       title={group ? props.groupNotes[group] : undefined}
       aria-selected={selected}
       aria-disabled={unavailable || undefined}
-      // Named by its label alone: the tag and the note describe it.
+      // Named by its label alone: the tag, the note and the facts describe it.
       aria-labelledby={`${rowId}-label`}
       aria-describedby={described.length ? described.join(' ') : undefined}
       onPointerMove={() => {
@@ -105,7 +128,9 @@ function PickerOption({
       }}
       onPointerDown={(event) => event.preventDefault()}
       onClick={() => props.onChoose(option)}
-      className={menuOptionClass(selected, option === props.current, unavailable)}
+      className={`${menuOptionClass(selected, option === props.current, unavailable)}${
+        facts ? ' flex-wrap gap-y-0' : ''
+      }`}
     >
       <span className="min-w-0 flex-1 break-words">
         <span id={`${rowId}-label`}>{props.optionLabels[option] ?? option}</span>
@@ -128,6 +153,7 @@ function PickerOption({
         </span>
       ) : null}
       {selected ? <Checkmark /> : null}
+      <RowFacts id={`${rowId}-facts`} facts={facts} />
     </div>
   );
 }

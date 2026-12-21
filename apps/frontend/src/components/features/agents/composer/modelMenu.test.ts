@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentConfigApi } from '@/lib/api/agents/config';
+import type { AgentConfigApi, ProvidedModelSourceApi } from '@/lib/api/agents/config';
 import { translate } from '@/lib/i18n/translate';
 import {
   agentConfig,
@@ -7,12 +7,13 @@ import {
   TEST_PROVIDED,
   undeclaredEfforts,
 } from '@/test/connectionConfig';
-import { providedNote } from './modelMenu';
+import { providedFacts, providedNote } from './modelMenu';
 import { choiceKey, listedChoices, modelPicker, NO_MODEL, turnModelPicker } from './modelSource';
 
 // What a Model menu says beside its models: each source's heading, the
 // administrator's note on a provided model, and, in the new-task menu, how a
-// plan's sign-in goes. Nothing describes a model the administrator did not.
+// plan's sign-in goes. Beside those, a provided model shows only the context
+// size and prices its provider lists.
 
 const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) =>
   translate('en', key, vars);
@@ -94,6 +95,56 @@ describe('a Model menu’s headings, descriptions and tags', () => {
     expect(picker.optionGroups?.['glm-5.4']).toBe('Included · Campus');
     expect(picker.optionNotes?.['glm-5.4']).toBe('Strongest');
     expect(picker.optionTags).toEqual({ 'glm-5.4': 'Recommended' });
+  });
+});
+
+describe('what a provider lists for a provided model', () => {
+  const listed = (overrides: Partial<ProvidedModelSourceApi>) =>
+    described({
+      provided_sources: [
+        providedSource(['qwen3.6-35b', 'glm-5.4', 'minimax-m3.1-flash', 'free-1'], overrides),
+      ],
+    });
+  const FACTS = {
+    model_prices: {
+      'qwen3.6-35b': { input_price: 300_000, output_price: 1_200_000 },
+      'free-1': { input_price: 0, output_price: 0 },
+    },
+    model_context_lengths: { 'qwen3.6-35b': 200_000, 'glm-5.4': 1_000_000 },
+  };
+
+  it('shows each part the listing gives, a price of zero included, and leaves the rest out', () => {
+    const picker = menu(listed(FACTS));
+    expect(picker.optionFacts).toEqual({
+      'qwen3.6-35b': '200k context · $0.30 in / $1.20 out per 1M tokens',
+      'glm-5.4': '1M context',
+      'free-1': '$0.00 in / $0.00 out per 1M tokens',
+    });
+    expect(picker.factsNote).toMatch(/provider’s listed values\. This deployment pays\./);
+    // The labels stay the models' ids.
+    expect(picker.options.map((key) => picker.optionLabels[key])).toEqual(picker.options);
+  });
+
+  it('says nothing, and explains nothing, where the listing gives neither', () => {
+    const picker = menu(listed({}));
+    expect(picker).not.toHaveProperty('optionFacts');
+    expect(picker).not.toHaveProperty('factsNote');
+  });
+
+  it('says nothing of the same name on the owner’s own connection', () => {
+    const config = listed({ ...FACTS, model_context_lengths: { 'gpt-6': 8_192 } });
+    expect(providedFacts(config, { model: 'gpt-6', connectionId: OWN }, t)).toBe('');
+  });
+
+  it('keeps them in a follow-up’s menu, and off a kept model no longer offered', () => {
+    const config = listed({
+      ...FACTS,
+      model_context_lengths: { ...FACTS.model_context_lengths, retired: 8_192 },
+    });
+    const inherited = { model: 'retired', connectionId: TEST_PROVIDED };
+    const picker = turnModelPicker(config, 'codex', inherited, () => {}, t, inherited)!;
+    expect(picker.optionFacts?.['glm-5.4']).toBe('1M context');
+    expect(picker.optionFacts).not.toHaveProperty('retired');
   });
 });
 

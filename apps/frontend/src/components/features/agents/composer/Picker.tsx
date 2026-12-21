@@ -7,13 +7,13 @@ import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import { MENU_LABEL, MENU_POSITIONED, MENU_SURFACE } from '@/components/ui/menuStyles';
 import { PickerList, type PickerListProps } from './PickerList';
 
-/** The menu is wider for a list long enough to search. */
-function pickerPlacement(searchable: boolean) {
+/** The menu is wider for a list long enough to search, or with a line of figures a row. */
+function pickerPlacement(wide: boolean) {
   return {
     gap: 6,
     preferredHeight: 240,
     maxHeight: 384,
-    width: searchable ? 320 : 240,
+    width: wide ? 320 : 240,
     maxWidth: 384,
   };
 }
@@ -173,6 +173,8 @@ export function Picker({
   PickerListProps,
   | 'optionLabels'
   | 'optionNotes'
+  | 'optionFacts'
+  | 'factsNote'
   | 'optionTags'
   | 'optionGroups'
   | 'groupTags'
@@ -188,7 +190,12 @@ export function Picker({
   const [open, setOpen] = useState(false);
   const visible = open && !disabled && options.length > 0;
   const classes = pickerClasses(visible, Boolean(value));
-  const style = useAnchoredPopover(visible, trigger, panel, pickerPlacement(options.length > 7));
+  const style = useAnchoredPopover(
+    visible,
+    trigger,
+    panel,
+    pickerPlacement(options.length > 7 || Boolean(list.factsNote)),
+  );
   const [container, setContainer] = useState<HTMLElement | null>(null);
 
   useDismissOutside(visible, panel, trigger, setOpen);
