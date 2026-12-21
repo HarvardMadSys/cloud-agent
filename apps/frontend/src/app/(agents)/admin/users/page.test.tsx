@@ -84,6 +84,7 @@ describe('independent account review', () => {
       target: { value: 'Please add context' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Decline application' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Decline application' }));
     await waitFor(() =>
       expect(api.updateAccount).toHaveBeenCalledWith(account, 'reject', 'Please add context'),
     );

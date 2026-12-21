@@ -110,6 +110,10 @@ export const accountAdminEn = {
   'adminAccounts.reasonLabel': 'Reason shown to the applicant (optional)',
   'adminAccounts.applying': 'Applying…',
   'adminAccounts.close': 'Close',
+  'adminAccounts.chooseAction': 'Choose an action',
+  'adminAccounts.apply': 'Apply',
+  'adminAccounts.confirmAction': '{action} for {label}? This applies at once.',
+  'adminAccounts.confirm.back': 'Go back',
   'adminAccounts.stale':
     'This account changed while you were reviewing it. Close this form and refresh the list before making another decision.',
 
