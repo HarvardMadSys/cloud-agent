@@ -212,3 +212,32 @@ describe('the filter chips', () => {
     expect(other).toHaveAttribute('title', expect.stringContaining('Run outcomes'));
   });
 });
+
+describe('a row’s duration', () => {
+  function Rows({ selected }: { selected: boolean }) {
+    const events = call(1, 'Bash', { command: 'ls' }, { content: 'a' });
+    const steps = buildTrajectorySteps(events);
+    return (
+      <TrajectoryView
+        events={events}
+        steps={steps}
+        query=""
+        onQueryChange={vi.fn()}
+        filter={null}
+        onFilterChange={vi.fn()}
+        selectedKey={selected ? steps[0].key : null}
+        onSelectStep={vi.fn()}
+        onOpenRun={vi.fn()}
+      />
+    );
+  }
+
+  it('gives way in a narrow list only while the inspector is open', () => {
+    const { rerender, container } = render(<Rows selected={false} />);
+    const duration = () => container.querySelector('[data-step-duration]');
+    expect(duration()).not.toBeNull();
+    expect(duration()).not.toHaveClass('hidden');
+    rerender(<Rows selected />);
+    expect(duration()).toHaveClass('hidden');
+  });
+});

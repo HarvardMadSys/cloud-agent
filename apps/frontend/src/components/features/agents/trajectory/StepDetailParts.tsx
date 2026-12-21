@@ -204,7 +204,8 @@ export function ValueBlock({
   return (
     <div className="space-y-1">
       <pre
-        className={`${maxHeight} overflow-auto rounded-md bg-gray-50 p-2.5 font-mono text-[12px] leading-relaxed text-gray-800 dark:bg-gray-950 dark:text-gray-200`}
+        // Wrapped like text: a long string value read sideways was cut at the panel's edge.
+        className={`${maxHeight} overflow-auto whitespace-pre-wrap break-words rounded-md bg-gray-50 p-2.5 font-mono text-[12px] leading-relaxed text-gray-800 dark:bg-gray-950 dark:text-gray-200`}
       >
         {text}
       </pre>

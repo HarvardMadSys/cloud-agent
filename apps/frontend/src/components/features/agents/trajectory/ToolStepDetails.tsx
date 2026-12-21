@@ -12,7 +12,6 @@ import { TabPanel } from './StepDetailParts';
 import type { TrajectoryStep } from './trajectorySteps';
 import { ToolPayloadTab } from './ToolPayloadTab';
 import { ToolResultTab } from './ToolResultTab';
-import { ToolSchemaTab } from './ToolSchemaTab';
 import { ToolSummaryTab } from './ToolSummaryTab';
 import { ToolTimingTab, type ToolCallTelemetry } from './ToolTimingTab';
 
@@ -61,14 +60,6 @@ export function ToolStepDetails({
     return (
       <TabPanel idPrefix={idPrefix} tab="result">
         <ToolResultTab step={step} resultEvents={resultEvents} />
-      </TabPanel>
-    );
-  }
-
-  if (tab === 'schema') {
-    return (
-      <TabPanel idPrefix={idPrefix} tab="schema">
-        <ToolSchemaTab step={step} />
       </TabPanel>
     );
   }

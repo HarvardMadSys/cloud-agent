@@ -12,13 +12,14 @@ const ASSISTANT_TABS: Array<Tab<AssistantTab>> = [
   { key: 'raw', label: 'stepDetails.tab.raw' },
 ];
 
-export type ToolTab = 'summary' | 'payload' | 'result' | 'schema' | 'timing';
+// No Schema tab: no runtime records the definition a model was given with a
+// call, so the tab could only ever say that.
+export type ToolTab = 'summary' | 'payload' | 'result' | 'timing';
 
 const TOOL_TABS: Array<Tab<ToolTab>> = [
   { key: 'summary', label: 'stepDetails.tab.summary' },
   { key: 'payload', label: 'stepDetails.payload' },
   { key: 'result', label: 'stepDetails.result' },
-  { key: 'schema', label: 'stepDetails.schema' },
   { key: 'timing', label: 'stepDetails.timing' },
 ];
 

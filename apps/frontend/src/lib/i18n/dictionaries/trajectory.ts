@@ -194,7 +194,6 @@ export const trajectoryEn = {
   'stepDetails.preview': 'Preview',
   'stepDetails.payload': 'Payload',
   'stepDetails.result': 'Result',
-  'stepDetails.schema': 'Schema',
   'stepDetails.timing': 'Timing',
   'stepDetails.arguments': 'Arguments',
   'stepDetails.outputSoFar': 'Output so far',
@@ -255,10 +254,6 @@ export const trajectoryEn = {
   'stepDetails.attemptEnded':
     'The attempt that issued this call has ended without storing a result.',
   'stepDetails.tool': 'Tool',
-  'stepDetails.noSchema': 'Tool schema was not recorded for this call.',
-  'stepDetails.schemaNote':
-    'The definition the model received is not stored with the call, so it is not reconstructed from the arguments or from the tool that happens to carry this name today.',
-  'stepDetails.noDescription': 'description not recorded',
   'stepDetails.hierarchy': 'Hierarchy',
   'stepDetails.assistantMessage': 'Assistant message ›',
   'stepDetails.step': 'Step {step}',

@@ -97,6 +97,13 @@ function stateNote(step: TrajectoryStep, t: Translator) {
  * outcome row has its run's status (`OUTCOME_STATUS`), so only a failed run's
  * row is red; a run that recovered from tool errors is not.
  */
+/** A row's duration, which gives way in a narrow list only while the inspector narrows it. */
+function durationTone(inspectorOpen: boolean): string {
+  return `shrink-0 tabular-nums text-muted ${
+    inspectorOpen ? 'hidden [@container(min-width:36rem)]:inline' : ''
+  }`;
+}
+
 function rowTone(step: TrajectoryStep, open: boolean): string {
   if (step.status !== 'failed') {
     return `hover:bg-gray-50 dark:hover:bg-white/5 ${open ? 'bg-gray-50 dark:bg-gray-950' : ''}`;
@@ -345,7 +352,9 @@ export function TrajectoryView({
       </div>
       <TrajectoryKeysDialog open={keysOpen} onClose={() => setKeysOpen(false)} />
 
-      <div className="overflow-hidden rounded-lg border border-gray-200 dark:border-white/10">
+      {/* A container, so a list the open inspector narrows gives its durations'
+          room to the summaries rather than cutting both short. */}
+      <div className="overflow-hidden rounded-lg border border-gray-200 [container-type:inline-size] dark:border-white/10">
         {list.rows.map((row) => {
           const { step } = row;
           const open = selectedKey === step.key;
@@ -437,7 +446,7 @@ export function TrajectoryView({
                   ) : null}
                   {stateNote(step, t)}
                   {step.timing.durationMs !== null ? (
-                    <span className="shrink-0 tabular-nums text-muted">
+                    <span data-step-duration className={durationTone(selectedKey !== null)}>
                       {formatDuration(step.timing.durationMs)}
                     </span>
                   ) : null}

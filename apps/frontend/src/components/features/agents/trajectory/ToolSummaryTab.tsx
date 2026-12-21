@@ -6,10 +6,19 @@
 import { useT } from '@/components/providers';
 
 import { DelegationReplyDetails, ToolActivityDetails } from '../conversation/ToolActivityDetails';
-import { parseToolActivity, recordedDelegationReply } from '../conversation/toolActivity';
-import { recordedExitCode, recordedStderr, withoutExitLine } from '../conversation/toolCallReading';
+import {
+  parseToolActivity,
+  recordedDelegationReply,
+  type ToolActivity,
+} from '../conversation/toolActivity';
+import {
+  recordedExitCode,
+  recordedStderr,
+  withoutExitLine,
+  type ToolCallReading,
+} from '../conversation/toolCallReading';
 import { OutputTail, ToolCallReadingDetails } from '../conversation/ToolCallReadingView';
-import { isTruncatedPayload } from './payload';
+import { isRecord, isTruncatedPayload } from './payload';
 import {
   DetailRow,
   DetailRows,
@@ -30,6 +39,11 @@ import { stepReading } from './toolStepReading';
 
 type PreviewProps = {
   step: TrajectoryStep;
+  /**
+   * The summary already reads the call above (a command, a file, a task):
+   * its arguments as JSON again would only repeat it. The Payload tab keeps them.
+   */
+  described?: boolean;
   /** The step's stored `tool_result` events. */
   resultEvents: StoredEvent[];
   telemetry?: ToolCallTelemetry | null;
@@ -37,8 +51,54 @@ type PreviewProps = {
   onSelectTab: (tab: ToolTab) => void;
 };
 
-/** The Payload, Result, Schema and Timing tabs in short, each under a heading that opens it. */
-function TabPreviews({ step, resultEvents, telemetry, exactTiming, onSelectTab }: PreviewProps) {
+/** The arguments each reading puts in words above the previews. */
+const READ_KEYS: Record<ToolCallReading['kind'], readonly string[]> = {
+  command: ['command', 'cmd', 'description'],
+  read: ['file_path', 'path', 'filePath', 'offset', 'limit'],
+  change: ['file_path', 'path', 'filePath', 'old_string', 'new_string', 'content', 'edits'],
+};
+const TASK_KEYS = [
+  'todos',
+  'tasks',
+  'plan',
+  'explanation',
+  'subject',
+  'description',
+  'activeForm',
+  'taskId',
+  'task_id',
+  'id',
+  'status',
+];
+
+/**
+ * Whether the summary already reads every argument a call recorded, so its
+ * JSON preview would only repeat it. An argument the reading leaves out, such
+ * as a command's timeout or an edit's replace_all, keeps the preview.
+ */
+function readsEveryArgument(
+  input: unknown,
+  reading: ToolCallReading | null,
+  activity: ToolActivity | null,
+): boolean {
+  const keys = reading
+    ? READ_KEYS[reading.kind]
+    : activity?.kind === 'tasks' && activity.tasks.length
+      ? TASK_KEYS
+      : null;
+  if (!keys || !isRecord(input)) return false;
+  return Object.keys(input).every((key) => keys.includes(key));
+}
+
+/** The Payload, Result and Timing tabs in short, each under a heading that opens it. */
+function TabPreviews({
+  step,
+  described,
+  resultEvents,
+  telemetry,
+  exactTiming,
+  onSelectTab,
+}: PreviewProps) {
   const t = useT();
   const resultText = step.result ? stripAnsi(resultEmptyText(step, t)).text : '';
   // A command's result is read from its end, where it says how the command went,
@@ -47,23 +107,25 @@ function TabPreviews({ step, resultEvents, telemetry, exactTiming, onSelectTab }
   const tail = command ? withoutExitLine(resultText, step.result?.isError) : '';
   return (
     <>
-      <DetailSection title={t('stepDetails.payload')} onOpen={() => onSelectTab('payload')}>
-        {step.payloadValue !== undefined ? (
-          <ValueBlock
-            value={step.payloadValue}
-            what={t('stepDetails.arguments')}
-            maxHeight="max-h-40"
-          />
-        ) : step.payloadPreview ? (
-          <TextBlock
-            text={step.payloadPreview}
-            what={t('stepDetails.preview')}
-            maxHeight="max-h-40"
-          />
-        ) : (
-          <EmptyNote>{t('stepDetails.noPayload')}</EmptyNote>
-        )}
-      </DetailSection>
+      {described ? null : (
+        <DetailSection title={t('stepDetails.payload')} onOpen={() => onSelectTab('payload')}>
+          {step.payloadValue !== undefined ? (
+            <ValueBlock
+              value={step.payloadValue}
+              what={t('stepDetails.arguments')}
+              maxHeight="max-h-40"
+            />
+          ) : step.payloadPreview ? (
+            <TextBlock
+              text={step.payloadPreview}
+              what={t('stepDetails.preview')}
+              maxHeight="max-h-40"
+            />
+          ) : (
+            <EmptyNote>{t('stepDetails.noPayload')}</EmptyNote>
+          )}
+        </DetailSection>
+      )}
 
       <DetailSection title={t('stepDetails.result')} onOpen={() => onSelectTab('result')}>
         {step.result ? (
@@ -85,17 +147,6 @@ function TabPreviews({ step, resultEvents, telemetry, exactTiming, onSelectTab }
         ) : (
           <ResultState step={step} />
         )}
-      </DetailSection>
-
-      <DetailSection title={t('stepDetails.schema')} onOpen={() => onSelectTab('schema')}>
-        <p className="text-[12px] text-gray-800 dark:text-gray-200">
-          <span className="font-mono">{step.toolName ?? stepLabel(t, step)}</span>
-          <span className="text-muted">
-            {' · '}
-            {t('stepDetails.noDescription')}
-          </span>
-        </p>
-        <EmptyNote>{t('stepDetails.noSchema')}</EmptyNote>
       </DetailSection>
 
       <DetailSection title={t('stepDetails.timing')} onOpen={() => onSelectTab('timing')}>
@@ -218,6 +269,7 @@ export function ToolSummaryTab({
 
       <TabPreviews
         step={step}
+        described={readsEveryArgument(step.payloadValue, reading, activity)}
         resultEvents={resultEvents}
         telemetry={telemetry}
         exactTiming={exactTiming}
