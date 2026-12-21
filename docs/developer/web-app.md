@@ -628,6 +628,61 @@ the task continues in a new task, as the next section describes.
 Sources: [`useJobRunActions.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobRunActions.ts)
 and [`escapeStopsRun.ts`](../../apps/frontend/src/components/features/agents/job-detail/escapeStopsRun.ts).
 
+### Forking a task
+
+**Fork** in the task menu forks the turn on screen, **Fork from here** on a
+reply forks at that reply's turn, and **Edit & rewind** on a prompt forks at
+the settled turn before it and carries the prompt
+([Sandbox groups and Fork](context-recall.md#sandbox-groups-and-fork)). Each
+asks first, in the page's own dialog, and nothing is sent before the owner
+confirms. The dialog says that the new task shares this task's workspace, and
+for a rewind that rewinding undoes no file change.
+
+While the fork is created, the control that asked reads **Creating fork…**
+with a spinner, the other Fork controls wait, and a toast says so. When the
+fork is ready, the toast links to it and the page opens it. A page the owner
+left meanwhile does not move, and the toast's link is the way there. The page
+tells the task list about the new conversation, so it is listed without a
+reload; after a failed request the list reads again, because a lost response
+can hide a fork the server made. Edit & rewind's message is saved as the new
+conversation's draft, so the message box has it however the fork is opened,
+and after a reload.
+
+The task menu's Fork stays on screen when it cannot fork the turn on screen.
+It is marked `aria-disabled`, so it keeps focus, and its tooltip says why: the
+run is still going, a fork is being created, the task is archived, or the
+server's reason. A job's `native_fork_unavailable` is that reason
+(`workspace`, `running`, `forking`, `not_succeeded`, `runtime`,
+`subscription`, `host` or `session`, in the order the server checks them), and
+it is null exactly when `native_fork_available` is true.
+
+Fork from here and Edit & rewind are unavailable in the same way, with the
+reason in their tooltip, while a run or a fork is going in the conversation's
+workspace and while the task is archived. A message offers neither control at
+a turn the server cannot fork for a lasting reason (the turn did not succeed,
+its agent, subscription or host cannot fork, or its session is not ready), and
+a task with no workspace offers neither on any message. For the turn on
+screen, the task menu's Fork says why.
+
+A fork's header has a **Shared workspace** badge, whose tooltip names the task
+it came from; from 900px the badge shows only its icon. A fork copies its
+source's turns but not their events, so its Trajectory reads them from the
+tasks that ran them: `GET /v1/agent/jobs/{job_id}/thread/events` for the turn
+it was forked from (`fork_anchor_job_id`), then up a chain of forks, at most
+four tasks. The inherited steps come first, faded, above a divider that says
+**Forked from “title” at turn N** and links to that task. If an earlier task in
+the chain cannot be read, or the chain is longer than four tasks, the divider
+says that the earliest steps are missing. If the read fails, the divider
+offers **Try again**, and opening the Trajectory again also reads again. Run
+details is offered for the fork's own turns only. Context's notes on copied runs link to
+the same task.
+
+Sources: [`useJobRunActions.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobRunActions.ts),
+[`ForkConfirmDialog.tsx`](../../apps/frontend/src/components/features/agents/fork/ForkConfirmDialog.tsx),
+[`forkAvailability.ts`](../../apps/frontend/src/components/features/agents/fork/forkAvailability.ts),
+[`useForkLineage.ts`](../../apps/frontend/src/components/features/agents/fork/useForkLineage.ts)
+and [`fork-lineage.spec.ts`](../../apps/frontend/e2e/fork-lineage.spec.ts).
+
 ### Idle sandboxes and tasks that can't continue
 
 A sandbox stops after `AGENT_CHAT_IDLE_TIMEOUT_S` without activity and keeps

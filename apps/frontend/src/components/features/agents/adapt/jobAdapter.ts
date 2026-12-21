@@ -348,6 +348,7 @@ function adaptJob(
     ...(job.workspace_shared ? { workspaceShared: true } : {}),
     ...(job.native_state ? { nativeState: job.native_state } : {}),
     ...(job.native_fork_available ? { nativeForkAvailable: true } : {}),
+    ...forkFields(job),
     ...(workspacePrUrl ? { workspacePrUrl } : {}),
     ...(typeof job.workspace_epoch === 'number' ? { workspaceEpoch: job.workspace_epoch } : {}),
     ...(typeof job.duration_ms === 'number' ? { durationMs: job.duration_ms } : {}),
@@ -371,6 +372,14 @@ function adaptJob(
     threadMessages: thread.threadMessages,
     ...(thread.historyTurns ? { historyTurns: thread.historyTurns } : {}),
     historyIncludesPrompt: thread.historyIncludesPrompt,
+  };
+}
+
+/** Where a fork came from, and why the turn cannot be forked, when the server says so. */
+function forkFields(job: AgentJobApi): Pick<AgentJob, 'forkSourceJobId' | 'nativeForkUnavailable'> {
+  return {
+    ...(job.fork_anchor_job_id ? { forkSourceJobId: job.fork_anchor_job_id } : {}),
+    ...(job.native_fork_unavailable ? { nativeForkUnavailable: job.native_fork_unavailable } : {}),
   };
 }
 

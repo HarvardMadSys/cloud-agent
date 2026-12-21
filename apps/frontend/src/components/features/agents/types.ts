@@ -1,5 +1,10 @@
 import type { SelectedSkillApi } from '@/lib/api/skills';
-import type { GoalPauseReason, GoalReportOutcome, GoalReportParse } from '@/lib/api/agents';
+import type {
+  GoalPauseReason,
+  GoalReportOutcome,
+  GoalReportParse,
+  NativeForkBlockerApi,
+} from '@/lib/api/agents';
 import type { LiveNote, LiveTool } from './trajectory/agentLiveStatus';
 // UI types for the cloud agent sandbox (roadmap: issue #1041).
 //
@@ -198,6 +203,8 @@ export interface AgentHistoryTurn {
   state: AgentJobState;
   /** Only a completed native assistant boundary is a valid fork anchor. */
   forkable: boolean;
+  /** Why the server cannot fork the turn now, when it cannot. */
+  forkUnavailable?: NativeForkBlockerApi;
   messages: AgentThreadMessage[];
   events: AgentEvent[];
   /** How this turn came to exist and what it reported; absent for a person's turn. */
@@ -470,6 +477,10 @@ export interface AgentJob {
   workspaceShared?: boolean;
   nativeState?: 'new' | 'ready' | 'fork_preparing' | 'lost';
   nativeForkAvailable?: boolean;
+  /** Why this turn cannot be forked now, when the server says it cannot. */
+  nativeForkUnavailable?: NativeForkBlockerApi;
+  /** On a fork, the turn of the task it was made from that it continues. */
+  forkSourceJobId?: string;
   /** The newest pull request this conversation's agent opened. */
   workspacePrUrl?: string;
   workspaceEpoch?: number;

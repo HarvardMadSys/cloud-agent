@@ -6,6 +6,7 @@ import { SubagentConversation } from '../conversation/SubagentConversation';
 import { SubagentLinks } from '../conversation/SubagentSwitch';
 import type { TranscriptPresentation } from '../conversation/transcriptPresentation';
 import type { AgentJob } from '../types';
+import { useForkedTrajectory, type ForkLineage } from '../fork/useForkLineage';
 import { ContextView, TrajectoryView } from './LazyPanels';
 import type { OpenSubagent } from './useOpenSubagent';
 import type { JobDetailPanels } from './useJobDetailPanels';
@@ -23,6 +24,7 @@ export function JobMainPane({
   presentation,
   subagentView,
   transcript,
+  lineage = null,
 }: {
   panels: JobDetailPanels;
   job: AgentJob;
@@ -31,11 +33,15 @@ export function JobMainPane({
   presentation: { mode: TranscriptPresentation };
   subagentView: OpenSubagent;
   transcript: ReactNode;
+  /** Where a fork came from: the trajectory starts with its inherited steps. */
+  lineage?: ForkLineage | null;
 }) {
   const { tab, subagent, setSubagent, inspector, focusJobId, selectStep, openRun } = panels;
   const { trajectoryQuery, setTrajectoryQuery, stepFilter, setStepFilter } = panels;
   const { openSubagent, openSubagentJobId, subagentEvents, subagentOfCall } = subagentView;
   const { trajectorySubagents, shownTrajectorySteps } = subagentView;
+  const narrowed = Boolean(openSubagent && subagent);
+  const trajectory = useForkedTrajectory(shownTrajectorySteps, lineage, narrowed);
   return tab === 'context' ? (
     <ContextView job={job} onOpenPoint={panels.openContextPoint} onOpenTurn={openRun} />
   ) : tab === 'trajectory' ? (
@@ -43,7 +49,8 @@ export function JobMainPane({
       <TrajectoryView
         events={events}
         jobs={threadJobs}
-        steps={shownTrajectorySteps}
+        steps={trajectory.steps}
+        inherited={trajectory.inherited}
         query={trajectoryQuery}
         onQueryChange={setTrajectoryQuery}
         filter={stepFilter}

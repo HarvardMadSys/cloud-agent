@@ -23,6 +23,7 @@ async function send(page: Page, prompt: string) {
 async function openFork(page: Page) {
   await page.getByRole('button', { name: 'Task actions', exact: true }).click();
   await page.getByRole('menuitem', { name: /Fork/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Fork', exact: true }).click();
 }
 
 // Only an attempt that a host network change aborted is retried; see

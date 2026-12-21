@@ -41,9 +41,15 @@ describe('per-message actions', () => {
     fireEvent.click(action);
     expect(onAction).toHaveBeenCalledTimes(1);
 
+    // While a fork is being created the action stays focusable, unavailable,
+    // and says why.
     rerender(<ThreadTurn message={message} {...props} busy />);
-    expect(screen.getByRole('button', { name: label })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: label }));
+    const waiting = screen.getByRole('button', { name: label });
+    expect(waiting).toHaveAttribute('aria-disabled', 'true');
+    expect(waiting).toHaveAccessibleDescription('A fork is being created. Wait for it to finish.');
+    waiting.focus();
+    expect(waiting).toHaveFocus();
+    fireEvent.click(waiting);
     expect(onAction).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: 'Copy message' })).toBeEnabled();
   });

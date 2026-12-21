@@ -62,6 +62,7 @@ async def test_a_lost_group_reads_as_a_lost_session_and_refuses_the_next_message
 
     assert detail.json()["native_state"] == "lost"
     assert detail.json()["native_fork_available"] is False
+    assert detail.json()["native_fork_unavailable"] == "session"
     assert follow_up.status_code == 409
     assert follow_up.json()["detail"]["error"]["type"] == "sandbox_context_lost"
     assert len(store.jobs) == 1
@@ -79,3 +80,4 @@ async def test_a_stopped_group_keeps_its_members_ready_session(
 
     assert detail.json()["native_state"] == "ready"
     assert detail.json()["native_fork_available"] is True
+    assert detail.json()["native_fork_unavailable"] is None

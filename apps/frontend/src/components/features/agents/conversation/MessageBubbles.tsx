@@ -8,6 +8,7 @@ import { useT } from '@/components/providers';
 import type { Translator } from '@/lib/i18n/translate';
 import type { AttachedFile } from '../types';
 import { CopyIcon, RewindIcon } from './messageIcons';
+import { ForkActionButton } from '../fork/ForkActionButton';
 import { SentAttachments } from './SentAttachments';
 import type { TranscriptPresentation } from './transcriptPresentation';
 
@@ -20,25 +21,22 @@ async function copyMessage(content: string, t: Translator) {
   }
 }
 
-export function MessageActionButton({
+function MessageActionButton({
   label,
   onClick,
-  disabled,
   children,
 }: {
   label: string;
   onClick: () => void;
-  disabled?: boolean;
   children: ReactNode;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      disabled={disabled}
       aria-label={label}
       title={label}
-      className="ui-focus-ring inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-700 dark:hover:text-gray-200 disabled:opacity-40"
+      className="ui-focus-ring inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-700 dark:hover:text-gray-200"
     >
       {children}
     </button>
@@ -173,10 +171,12 @@ export function UserMessage({
       </div>
       {onRewind ? (
         <MessageActions align="end" className="mt-0">
-          <MessageActionButton label={t('transcript.rewind')} onClick={onRewind} disabled={busy}>
-            <RewindIcon />
-            {t('transcript.rewind')}
-          </MessageActionButton>
+          <ForkActionButton
+            label={t('transcript.rewind')}
+            icon={<RewindIcon />}
+            busy={busy}
+            onClick={onRewind}
+          />
         </MessageActions>
       ) : null}
     </div>

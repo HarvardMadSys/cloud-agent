@@ -537,6 +537,12 @@
   .agent-conversation-repo {
     flex-shrink: 1000;
   }
+
+  /* A fork's Shared workspace badge keeps its icon here, so the title keeps
+     its width; the name is still the badge's text and its tooltip explains. */
+  .agent-conversation-badge-label {
+    @apply sr-only;
+  }
 }
 
 /* Below this width the controls' row cannot hold the Activity control's label

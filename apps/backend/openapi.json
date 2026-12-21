@@ -5610,6 +5610,28 @@
             "title": "Native Fork Available",
             "type": "boolean"
           },
+          "native_fork_unavailable": {
+            "anyOf": [
+              {
+                "enum": [
+                  "running",
+                  "forking",
+                  "not_succeeded",
+                  "runtime",
+                  "subscription",
+                  "host",
+                  "session",
+                  "workspace"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why this turn cannot be forked now, the first reason that applies; null exactly when native_fork_available is true.",
+            "title": "Native Fork Unavailable"
+          },
           "native_state": {
             "anyOf": [
               {
