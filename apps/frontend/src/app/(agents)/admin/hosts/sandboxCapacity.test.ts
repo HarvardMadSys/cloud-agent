@@ -179,6 +179,106 @@ describe('retained sandboxes', () => {
     expect(summary.partial).toBe(true);
     expect(summary.reasons).toEqual(['inventory_not_reported']);
   });
+
+  it('keeps the newest report of a namespace in any order, and the later receipt on a tie', () => {
+    const newer = host({
+      host: 'runner-new',
+      capacity: capacity({
+        sampled_at: '2026-09-11T12:35:01Z',
+        inventory: inventory({ running: 4, stopped: 9 }),
+      }),
+    });
+    const older = host({
+      host: 'runner-old',
+      capacity: capacity({
+        sampled_at: '2026-09-11T12:34:01Z',
+        inventory: inventory({ running: 3, stopped: 7 }),
+      }),
+    });
+    const summary = summarizeSandboxes([newer, older]);
+    expect(summary.text).toBe('4 running · 9 stopped');
+    expect(summary.contributingHosts).toEqual(['runner-new']);
+
+    // Two replicas sampled at the same instant: the one received later counts.
+    const receivedFirst = host({
+      host: 'runner-first',
+      capacity: capacity({
+        received_at: '2026-09-11T12:34:31Z',
+        inventory: inventory({ running: 1, stopped: 1 }),
+      }),
+    });
+    const receivedLater = host({
+      host: 'runner-later',
+      capacity: capacity({
+        received_at: '2026-09-11T12:34:41Z',
+        inventory: inventory({ running: 2, stopped: 2 }),
+      }),
+    });
+    expect(summarizeSandboxes([receivedFirst, receivedLater]).text).toBe('2 running · 2 stopped');
+    expect(summarizeSandboxes([receivedLater, receivedFirst]).text).toBe('2 running · 2 stopped');
+  });
+
+  it('lists each report’s own reasons first, then the gaps among the reports', () => {
+    const summary = summarizeSandboxes(
+      [
+        host({
+          host: 'runner-a',
+          capacity: capacity({
+            inventory: inventory({
+              status: 'partial',
+              reason: 'unknown_state',
+              duplicate_sandbox_id: true,
+            }),
+          }),
+        }),
+        host({
+          host: 'runner-b',
+          capacity: capacity({ inventory: inventory({ namespace: null }) }),
+        }),
+        host({ host: 'runner-c', status: 'online', capacity: null }),
+        host({
+          host: 'runner-d',
+          capacity: capacity({
+            freshness: 'stale',
+            inventory: inventory({
+              namespace: 'example-agent-runc',
+              status: 'unavailable',
+              running: null,
+              stopped: null,
+              other_states: null,
+              reason: 'docker_timeout',
+            }),
+          }),
+        }),
+      ],
+      (member) => member.host === 'runner-d',
+    );
+
+    expect(summary.text).toBe('≥10 observed · Partial');
+    expect(summary.reasons).toEqual([
+      'unknown_state',
+      'duplicate_sandbox_id',
+      'docker_timeout',
+      'namespace_unset',
+      'inventory_not_reported',
+      'source_stale',
+    ]);
+    expect(summary.stale).toBe(true);
+    expect(summary.explanation).toContain('runner-d');
+  });
+
+  it('leaves the explanation to the reason when a report’s own status is all that is partial', () => {
+    const summary = summarizeSandboxes([
+      host({
+        capacity: capacity({
+          inventory: inventory({ status: 'partial', reason: 'unknown_state' }),
+        }),
+      }),
+    ]);
+    expect(summary.text).toBe('≥10 observed · Partial');
+    expect(summary.reasons).toEqual(['unknown_state']);
+    expect(summary.explanation).toBeNull();
+  });
 });
 
 describe('one physical server', () => {

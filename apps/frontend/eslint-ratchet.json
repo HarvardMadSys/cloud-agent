@@ -167,12 +167,6 @@
       }
     },
     {
-      "files": ["src/app/(agents)/admin/hosts/sandboxCapacity.ts"],
-      "rules": {
-        "complexity": ["error", 28]
-      }
-    },
-    {
       "files": ["src/components/features/agents/conversation/TurnFooter.tsx"],
       "rules": {
         "complexity": ["error", 28]

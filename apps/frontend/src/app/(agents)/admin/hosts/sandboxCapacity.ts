@@ -96,6 +96,24 @@ interface InventoryReport {
   inventory: AgentHostCapacityInventory;
 }
 
+/** One server's reports, sorted into the groups the merging rules name. */
+interface ServerReports {
+  /** Every report as the expanded panel lists it, newest first. */
+  perSource: SandboxSourceLine[];
+  /** Reporting enrollments that have sent no observation yet. */
+  unreported: number;
+  /** Reports whose observation has expired. */
+  stale: InventoryReport[];
+  /** The newest current report of each named namespace, newest first. */
+  contributing: InventoryReport[];
+  /** Current reports that name no namespace. */
+  unscoped: InventoryReport[];
+  /** Expired reports that no current report proves to describe the same host. */
+  missing: InventoryReport[];
+  /** Bounded reason identifiers, in the order they were found. */
+  reasons: Set<string>;
+}
+
 function emptyTally(): Tally {
   return { running: 0, stopped: 0, other: {} };
 }
@@ -250,11 +268,56 @@ export function summarizeSandboxes(
   members: AgentRunnerHost[],
   isStale: (member: AgentRunnerHost) => boolean = () => false,
 ): SandboxSummary {
+  const reports = reportsOf(members);
+  const unreported = unreportedCount(members, reports);
+  const perSource = [...reports]
+    .sort((a, b) => observedAtMs(b.capacity) - observedAtMs(a.capacity))
+    .map(sourceLine);
+  const { fresh, stale } = splitByStaleness(members, reports, isStale);
+
+  if (reports.length === 0) return notMeasured(perSource);
+
+  const { contributing, unscoped } = newestPerNamespace(fresh);
+  const reasons = collectReasons(reports, unscoped, unreported, stale);
+  const missing = uncoveredStale(stale, contributing);
+  if (missing.length > 0) reasons.add('source_stale');
+  const server: ServerReports = {
+    perSource,
+    unreported,
+    stale,
+    contributing,
+    unscoped,
+    missing,
+    reasons,
+  };
+
+  const counted = contributing.length > 0 ? contributing : unscoped;
+  const countable = counted.filter((report) => report.inventory.status !== 'unavailable');
+  // A report that came back without a single count is not a zero and not a
+  // total: nothing here can be rendered as the current count of anything.
+  const established = countable.filter((report) => countsPhrase(report.inventory) !== NOT_COUNTED);
+  if (established.length === 0) return lastObservation(server);
+
+  const countedHosts = countable.map((report) => report.host);
+  if (!summable(countable)) {
+    reasons.add('sources_not_summed');
+    return perEnvironment(server, countable, countedHosts);
+  }
+  return totalOf(server, countable, countedHosts);
+}
+
+/** Each member's observation, in the order the members came. */
+function reportsOf(members: AgentRunnerHost[]): InventoryReport[] {
   const reports: InventoryReport[] = [];
   for (const member of members) {
     const capacity = member.capacity;
     if (capacity) reports.push({ host: member.host, capacity, inventory: capacity.inventory });
   }
+  return reports;
+}
+
+/** How many reporting enrollments have sent no observation yet. */
+function unreportedCount(members: AgentRunnerHost[], reports: InventoryReport[]): number {
   // Enrollments that hold containers this server cannot see, so their silence
   // bounds the total from below.
   //
@@ -266,29 +329,45 @@ export function summarizeSandboxes(
   // server that had ever been renamed report a lower bound forever, which is a
   // claim about coverage that nobody made.
   const observed = members.filter((member) => member.capacity !== null || isReporting(member));
-  const unreported = observed.length - reports.length;
-  const perSource = [...reports]
-    .sort((a, b) => observedAtMs(b.capacity) - observedAtMs(a.capacity))
-    .map(sourceLine);
+  return observed.length - reports.length;
+}
+
+/** The reports, split by whether their member's observation has expired. */
+function splitByStaleness(
+  members: AgentRunnerHost[],
+  reports: InventoryReport[],
+  isStale: (member: AgentRunnerHost) => boolean,
+): { fresh: InventoryReport[]; stale: InventoryReport[] } {
   const staleHosts = new Set(
     members.filter((member) => isStale(member)).map((member) => member.host),
   );
   const fresh = reports.filter((report) => !staleHosts.has(report.host));
   const stale = reports.filter((report) => staleHosts.has(report.host));
+  return { fresh, stale };
+}
 
-  if (reports.length === 0) {
-    return {
-      text: 'Not measured',
-      partial: false,
-      reasons: [],
-      explanation: 'No capacity observation has arrived from this server.',
-      perSource,
-      contributingHosts: [],
-      staleOnly: false,
-      stale: false,
-    };
-  }
+/** The summary of a server that has sent no observation at all. */
+function notMeasured(perSource: SandboxSourceLine[]): SandboxSummary {
+  return {
+    text: 'Not measured',
+    partial: false,
+    reasons: [],
+    explanation: 'No capacity observation has arrived from this server.',
+    perSource,
+    contributingHosts: [],
+    staleOnly: false,
+    stale: false,
+  };
+}
 
+/**
+ * The newest current report of each named namespace, newest first, and the
+ * current reports that name no namespace.
+ */
+function newestPerNamespace(fresh: InventoryReport[]): {
+  contributing: InventoryReport[];
+  unscoped: InventoryReport[];
+} {
   const byNamespace = new Map<string, InventoryReport>();
   const unscoped: InventoryReport[] = [];
   for (const report of fresh) {
@@ -304,7 +383,16 @@ export function summarizeSandboxes(
   const contributing = [...byNamespace.values()].sort(
     (a, b) => observedAtMs(b.capacity) - observedAtMs(a.capacity),
   );
+  return { contributing, unscoped };
+}
 
+/** The reasons the reports carry, then the gaps among them, in the order found. */
+function collectReasons(
+  reports: InventoryReport[],
+  unscoped: InventoryReport[],
+  unreported: number,
+  stale: InventoryReport[],
+): Set<string> {
   const reasons = new Set<string>();
   for (const report of reports) {
     if (report.inventory.reason) reasons.add(report.inventory.reason);
@@ -313,7 +401,14 @@ export function summarizeSandboxes(
   if (unscoped.length > 0) reasons.add('namespace_unset');
   if (unreported > 0) reasons.add('inventory_not_reported');
   if (stale.length > 0) reasons.add('source_stale');
+  return reasons;
+}
 
+/** The expired reports that no current report proves to describe the same host. */
+function uncoveredStale(
+  stale: InventoryReport[],
+  contributing: InventoryReport[],
+): InventoryReport[] {
   // An expired report means something is missing unless a current report
   // *proves* it describes the same environment. The default deployment runs
   // three replicas against one namespace, so the usual "stale" report is a
@@ -328,80 +423,106 @@ export function summarizeSandboxes(
   // short of that stays visible as incomplete coverage rather than being
   // quietly deduped away — over-reporting a gap is recoverable, hiding one is
   // not.
-  const missing = stale.filter(
-    (report) => !contributing.some((current) => provesSameHost(report, current)),
-  );
-  if (missing.length > 0) reasons.add('source_stale');
+  return stale.filter((report) => !contributing.some((current) => provesSameHost(report, current)));
+}
 
-  const counted = contributing.length > 0 ? contributing : unscoped;
-  const countable = counted.filter((report) => report.inventory.status !== 'unavailable');
-  // A report that came back without a single count is not a zero and not a
-  // total: nothing here can be rendered as the current count of anything.
-  const established = countable.filter((report) => countsPhrase(report.inventory) !== NOT_COUNTED);
-  if (established.length === 0) {
-    // Nothing current was counted. The newest expired report that actually
-    // established a count is still worth showing — an operator wants to know
-    // what the server last looked like — but never as the current total, and
-    // never with counts that were never taken.
-    const last = newestWithCounts(stale);
-    if (last !== null) {
-      return {
-        text: countsPhrase(last.inventory),
-        partial: true,
-        reasons: [...reasons],
-        explanation:
-          `The newest observation for this server is stale. This is what ${last.host} ` +
-          'last reported, not the current count.',
-        perSource,
-        // The counts in `text` do belong to this host, so the row's age is
-        // this host's age. `staleOnly` is what says they are not current.
-        contributingHosts: [last.host],
-        staleOnly: true,
-        stale: true,
-      };
-    }
+/**
+ * The summary when no current report established a count: the newest expired
+ * count, marked as not current, or Unavailable when there is none.
+ */
+function lastObservation({ stale, reasons, perSource }: ServerReports): SandboxSummary {
+  // Nothing current was counted. The newest expired report that actually
+  // established a count is still worth showing — an operator wants to know
+  // what the server last looked like — but never as the current total, and
+  // never with counts that were never taken.
+  const last = newestWithCounts(stale);
+  if (last !== null) {
     return {
-      text: 'Unavailable',
+      text: countsPhrase(last.inventory),
       partial: true,
       reasons: [...reasons],
-      explanation: 'No source established a count for this server.',
+      explanation:
+        `The newest observation for this server is stale. This is what ${last.host} ` +
+        'last reported, not the current count.',
       perSource,
-      contributingHosts: [],
-      staleOnly: false,
-      stale: false,
+      // The counts in `text` do belong to this host, so the row's age is
+      // this host's age. `staleOnly` is what says they are not current.
+      contributingHosts: [last.host],
+      staleOnly: true,
+      stale: true,
     };
   }
+  return {
+    text: 'Unavailable',
+    partial: true,
+    reasons: [...reasons],
+    explanation: 'No source established a count for this server.',
+    perSource,
+    contributingHosts: [],
+    staleOnly: false,
+    stale: false,
+  };
+}
 
-  const countedHosts = countable.map((report) => report.host);
+/**
+ * The expired report with a real count that was sampled most recently.
+ *
+ * Ordered by observation time, not by array position: the two are different
+ * facts, and pairing the first element's counts with the newest element's age
+ * is how a row ends up describing two machines at once. Reports whose listing
+ * failed are skipped — their counts are null, and a null is not a zero.
+ */
+function newestWithCounts(reports: InventoryReport[]): InventoryReport | null {
+  const usable = reports.filter((report) => countsPhrase(report.inventory) !== NOT_COUNTED);
+  if (usable.length === 0) return null;
+  return [...usable].sort((a, b) => observedAtMs(b.capacity) - observedAtMs(a.capacity))[0];
+}
+
+/**
+ * Whether the counted reports may be added: there is only one, or every one
+ * names the same boot id.
+ */
+function summable(countable: InventoryReport[]): boolean {
   const bootIds = new Set(
     countable
       .map((report) => report.capacity.linux_boot_id)
       .filter((bootId): bootId is string => Boolean(bootId)),
   );
   const unknownBootId = countable.some((report) => !report.capacity.linux_boot_id);
-  const summable = countable.length === 1 || (!unknownBootId && bootIds.size === 1);
+  return countable.length === 1 || (!unknownBootId && bootIds.size === 1);
+}
 
-  if (!summable) {
-    reasons.add('sources_not_summed');
-    return {
-      text: countable
-        .map(
-          (report) =>
-            `${report.inventory.namespace ?? report.host} ${countsPhrase(report.inventory)}`,
-        )
-        .join(' | '),
-      partial: true,
-      reasons: [...reasons],
-      explanation:
-        'These sources cannot be proven to describe the same Docker host, so their counts are' +
-        ' listed per environment rather than added together.',
-      perSource,
-      contributingHosts: countedHosts,
-      staleOnly: false,
-      stale: missing.length > 0,
-    };
-  }
+/** The summary that lists each environment's counts because they cannot be added. */
+function perEnvironment(
+  { reasons, perSource, missing }: ServerReports,
+  countable: InventoryReport[],
+  countedHosts: string[],
+): SandboxSummary {
+  return {
+    text: countable
+      .map(
+        (report) =>
+          `${report.inventory.namespace ?? report.host} ${countsPhrase(report.inventory)}`,
+      )
+      .join(' | '),
+    partial: true,
+    reasons: [...reasons],
+    explanation:
+      'These sources cannot be proven to describe the same Docker host, so their counts are' +
+      ' listed per environment rather than added together.',
+    perSource,
+    contributingHosts: countedHosts,
+    staleOnly: false,
+    stale: missing.length > 0,
+  };
+}
 
+/** The summary that adds the counts: a complete total, or a lower bound. */
+function totalOf(
+  { perSource, unreported, contributing, unscoped, missing, reasons }: ServerReports,
+  countable: InventoryReport[],
+  countedHosts: string[],
+): SandboxSummary {
   const total = emptyTally();
   for (const report of countable) addTally(total, tallyOf(report.inventory));
   // A total is complete only when every report that could be attributed was
@@ -437,20 +558,6 @@ export function summarizeSandboxes(
     // expired: what is on screen is current, but it is not the whole server.
     stale: missing.length > 0,
   };
-}
-
-/**
- * The expired report with a real count that was sampled most recently.
- *
- * Ordered by observation time, not by array position: the two are different
- * facts, and pairing the first element's counts with the newest element's age
- * is how a row ends up describing two machines at once. Reports whose listing
- * failed are skipped — their counts are null, and a null is not a zero.
- */
-function newestWithCounts(reports: InventoryReport[]): InventoryReport | null {
-  const usable = reports.filter((report) => countsPhrase(report.inventory) !== NOT_COUNTED);
-  if (usable.length === 0) return null;
-  return [...usable].sort((a, b) => observedAtMs(b.capacity) - observedAtMs(a.capacity))[0];
 }
 
 /** Why a total came out a lower bound, in the words the panel shows. */
