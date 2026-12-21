@@ -2,102 +2,26 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { conversationHref } from '@/lib/api/adminConversations';
-import {
-  deleteAdminSandbox,
-  getAdminSandboxTrajectory,
-  type AdminSandbox,
-  type AdminSandboxMember,
-  type AdminSandboxTrajectory,
-  type AdminSandboxTrajectoryEvent,
+import type {
+  AdminSandbox,
+  AdminSandboxMember,
+  AdminSandboxTrajectoryEvent,
 } from '@/lib/api/adminSandboxes';
-import { getErrorMessage } from '@/lib/utils/errors';
 
 import { AdminNavigation } from '../../AdminNavigation';
 import { formatBytes } from '../present';
-import {
-  deleteBlockedReason,
-  deletionBusyReason,
-  discardBlockedReason,
-  discardConfirmation,
-  discardDescription,
-  idleBlockedReason,
-  isDeletionPending,
-  observedAt,
-  reviewedIdentity,
-} from '../sandboxActions';
-import {
-  accessDenied,
-  AdminRequired,
-  BUTTON,
-  CARD,
-  dateTime,
-  ErrorNotice,
-  number,
-} from '../../shared';
+import { discardDescription, isDeletionPending, observedAt } from '../sandboxActions';
+import { AdminRequired, BUTTON, CARD, dateTime, ErrorNotice, number } from '../../shared';
 
-const PAGE_SIZE = 200;
-const DELETE_POLL_MS = 3_000;
-
-/** What the administrator confirms before a deletion of `sandbox` is requested. */
-function deletionConfirmation(
-  sandbox: AdminSandbox,
-  memberCount: number,
-  { discard, force, resume }: { discard: boolean; force: boolean; resume: boolean },
-): string {
-  const sessions = `${memberCount} ${memberCount === 1 ? 'session' : 'sessions'}`;
-  if (resume)
-    return `Resume the existing deletion request for sandbox ${sandbox.id}, shared by ${sessions}? Its original archive/discard choice and any verified archive receipt will be retained.`;
-  const verification = force
-    ? `Verify the exact retained container shared by ${sessions} is stopped or dead, and idle. The server refuses if that exact container is still running or has activity; this action does not stop a running container. `
-    : '';
-  const discarded = discardConfirmation(
-    sandbox,
-    sessions,
-    `Permanently delete sandbox ${sandbox.id}, shared by ${sessions}, without uploading it to S3? Workspace files and native session history on the host will be destroyed and cannot be restored. Live native resume will no longer be available. Chat history and the lifecycle audit remain. Container deletion cannot be undone.`,
-  );
-  const archived = `Archive to S3 and permanently delete sandbox ${sandbox.id}, shared by ${sessions}? Workspace files and native session history will be uploaded to S3 and verified before the retained container is deleted. Live native resume will no longer be available. Chat history and the lifecycle audit remain. Container deletion cannot be undone.`;
-  return verification + (discard ? discarded : archived);
-}
-
-function eventTime(event: AdminSandboxTrajectoryEvent): number {
-  const parsed = Date.parse(event.created_at);
-  return Number.isFinite(parsed) ? parsed : Number.MAX_SAFE_INTEGER;
-}
-
-function orderedEvents(events: AdminSandboxTrajectoryEvent[]): AdminSandboxTrajectoryEvent[] {
-  return [...events].sort(
-    (left, right) => eventTime(left) - eventTime(right) || left.id - right.id,
-  );
-}
-
-function mergeEvents(
-  current: AdminSandboxTrajectoryEvent[],
-  incoming: AdminSandboxTrajectoryEvent[],
-): AdminSandboxTrajectoryEvent[] {
-  const byId = new Map<number, AdminSandboxTrajectoryEvent>();
-  for (const event of current) byId.set(event.id, event);
-  for (const event of incoming) byId.set(event.id, event);
-  return orderedEvents([...byId.values()]);
-}
-
-function mergeRefresh(
-  current: AdminSandboxTrajectory | null,
-  next: AdminSandboxTrajectory,
-): AdminSandboxTrajectory {
-  if (!current) return { ...next, events: orderedEvents(next.events) };
-  return {
-    ...next,
-    events: mergeEvents(current.events, next.events),
-    // A refresh reads the first page. Keep the cursor reached by explicit
-    // pagination so polling cannot make already-loaded history disappear.
-    next_cursor: current.next_cursor,
-  };
-}
+import { deletionControls, deletionRequest } from './deletionRequest';
+import { orderedEvents } from './trajectoryEvents';
+import { useDeletionPoll } from './useDeletionPoll';
+import { useSandboxTrajectory } from './useSandboxTrajectory';
 
 function eventLabel(value: string): string {
   const label = value.trim().replace(/[._-]+/g, ' ');
@@ -130,198 +54,47 @@ export default function AdminSandboxTrajectoryPage() {
 }
 
 function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
-  const [trajectory, setTrajectory] = useState<AdminSandboxTrajectory | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [denied, setDenied] = useState(false);
-  const [revision, setRevision] = useState(0);
-  const moreRequest = useRef<AbortController | null>(null);
-  const actionRequest = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    moreRequest.current?.abort();
-    moreRequest.current = null;
-    setLoadingMore(false);
-    setTrajectory(null);
-    setLoading(true);
-    setLoadError(null);
-    getAdminSandboxTrajectory(sandboxId, { limit: PAGE_SIZE }, controller.signal)
-      .then((next) => {
-        if (controller.signal.aborted) return;
-        setTrajectory({ ...next, events: orderedEvents(next.events) });
-      })
-      .catch((cause: unknown) => {
-        if (controller.signal.aborted) return;
-        if (accessDenied(cause)) {
-          setTrajectory(null);
-          setDenied(true);
-        } else {
-          setLoadError(getErrorMessage(cause));
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [revision, sandboxId]);
-
-  useEffect(
-    () => () => {
-      moreRequest.current?.abort();
-      actionRequest.current?.abort();
-    },
-    [],
-  );
+  const page = useSandboxTrajectory(sandboxId);
+  const {
+    trajectory,
+    loading,
+    loadingMore,
+    deleting,
+    loadError,
+    actionError,
+    setActionError,
+    denied,
+    setRevision,
+    loadMore,
+  } = page;
 
   const deletionState = trajectory?.sandbox.deletion_state ?? 'none';
   const deletionRetryExhausted = Boolean(trajectory?.sandbox.deletion_retry_exhausted_at);
   const deletionPending = isDeletionPending(trajectory?.sandbox);
   const deletionComplete = deletionState === 'deleted';
 
-  useEffect(() => {
-    if (!deletionPending || denied) return;
-    let request: AbortController | null = null;
-
-    async function poll() {
-      if (request || document.hidden) return;
-      const controller = new AbortController();
-      request = controller;
-      try {
-        const next = await getAdminSandboxTrajectory(
-          sandboxId,
-          { limit: PAGE_SIZE },
-          controller.signal,
-        );
-        if (controller.signal.aborted) return;
-        setTrajectory((current) => mergeRefresh(current, next));
-        setLoadError(null);
-      } catch (cause) {
-        if (controller.signal.aborted) return;
-        if (accessDenied(cause)) {
-          setTrajectory(null);
-          setDenied(true);
-        } else {
-          setLoadError(`Deletion status refresh failed. ${getErrorMessage(cause)}`);
-        }
-      } finally {
-        if (request === controller) request = null;
-      }
-    }
-
-    const timer = setInterval(() => void poll(), DELETE_POLL_MS);
-    return () => {
-      clearInterval(timer);
-      request?.abort();
-    };
-  }, [deletionPending, denied, sandboxId]);
-
-  async function loadMore() {
-    const cursor = trajectory?.next_cursor;
-    if (!cursor || moreRequest.current) return;
-    const controller = new AbortController();
-    moreRequest.current = controller;
-    setLoadingMore(true);
-    setLoadError(null);
-    try {
-      const next = await getAdminSandboxTrajectory(
-        sandboxId,
-        { limit: PAGE_SIZE, cursor },
-        controller.signal,
-      );
-      if (controller.signal.aborted) return;
-      if (next.next_cursor === cursor) throw new Error('Unable to load the complete trajectory.');
-      setTrajectory((current) => {
-        if (!current) return { ...next, events: orderedEvents(next.events) };
-        return {
-          ...current,
-          events: mergeEvents(current.events, next.events),
-          next_cursor: next.next_cursor,
-        };
-      });
-    } catch (cause) {
-      if (controller.signal.aborted) return;
-      if (accessDenied(cause)) {
-        setTrajectory(null);
-        setDenied(true);
-      } else {
-        setLoadError(getErrorMessage(cause));
-      }
-    } finally {
-      if (!controller.signal.aborted) setLoadingMore(false);
-      if (moreRequest.current === controller) moreRequest.current = null;
-    }
-  }
+  useDeletionPoll(sandboxId, deletionPending, page);
 
   const sandbox = trajectory?.sandbox;
   const serverNow = observedAt(trajectory?.observed_at);
   const checkpoint = trajectory?.latest_checkpoint ?? null;
   const memberCount =
     trajectory?.member_history_count ?? trajectory?.members.length ?? sandbox?.member_count ?? 0;
-  const idleBlocked = idleBlockedReason(sandbox);
-  const forceDelete = Boolean(
-    sandbox &&
-    sandbox.state === 'running' &&
-    !deletionPending &&
-    !deletionComplete &&
-    sandbox.container_id,
+  const { forceDelete, deleteBlocked, discardBlocked } = deletionControls(
+    sandbox,
+    serverNow,
+    deletionPending,
+    deletionComplete,
   );
-  const deleteBlocked = !sandbox
-    ? 'Load the current sandbox before deleting it.'
-    : (deletionBusyReason(sandbox) ?? deleteBlockedReason(sandbox, serverNow));
-  const discardBlocked = discardBlockedReason(sandbox, deleteBlocked, null, idleBlocked, serverNow);
 
-  async function requestDeletion(discard = false) {
-    if (!sandbox || (discard ? discardBlocked : deleteBlocked) || actionRequest.current) return;
-    const confirmation = deletionConfirmation(sandbox, memberCount, {
-      discard,
-      force: forceDelete,
-      resume: deletionRetryExhausted,
-    });
-    if (!window.confirm(confirmation)) return;
-
-    const controller = new AbortController();
-    actionRequest.current = controller;
-    moreRequest.current?.abort();
-    moreRequest.current = null;
-    setLoadingMore(false);
-    setDeleting(true);
-    setActionError(null);
-    try {
-      const reviewed = reviewedIdentity(sandbox);
-      const next = await deleteAdminSandbox(
-        sandbox.id,
-        reviewed,
-        controller.signal,
-        sandbox.state === 'running',
-        discard,
-      );
-      if (controller.signal.aborted) return;
-      setTrajectory((current) => {
-        if (!current) return current;
-        return {
-          ...current,
-          sandbox: next.sandbox,
-          observed_at: next.observed_at,
-        };
-      });
-      if (next.sandbox.deletion_state === 'deleted') setRevision((value) => value + 1);
-    } catch (cause) {
-      if (controller.signal.aborted) return;
-      if (accessDenied(cause)) {
-        setTrajectory(null);
-        setDenied(true);
-      } else {
-        setActionError(getErrorMessage(cause));
-      }
-    } finally {
-      if (!controller.signal.aborted) setDeleting(false);
-      if (actionRequest.current === controller) actionRequest.current = null;
-    }
-  }
+  const requestDeletion = deletionRequest(page, {
+    sandbox,
+    memberCount,
+    forceDelete,
+    deleteBlocked,
+    discardBlocked,
+    deletionRetryExhausted,
+  });
 
   const events = useMemo(() => orderedEvents(trajectory?.events ?? []), [trajectory?.events]);
 

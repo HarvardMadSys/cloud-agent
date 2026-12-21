@@ -325,7 +325,7 @@
     {
       "files": ["src/app/(agents)/admin/sandboxes/\\[sandboxId\\]/page.tsx"],
       "rules": {
-        "complexity": ["error", 55]
+        "complexity": ["error", 49]
       }
     },
     {
