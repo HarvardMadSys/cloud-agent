@@ -21,7 +21,10 @@ const key = (id: string, name: string, publicKey?: string): ComputeConnection =>
   revision: 1,
   blocked_reasons: [],
 });
-const keys = [key('key-a', 'Lab key', 'ssh-ed25519 AAAAlab'), key('key-b', 'Spare key')];
+const keys = [
+  { ...key('key-a', 'Lab key', 'ssh-ed25519 AAAAlab'), public_key_fingerprint: 'SHA256:labKey' },
+  key('key-b', 'Spare key'),
+];
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -36,6 +39,10 @@ describe('the SSH key every server signs in with', () => {
     const picker = screen.getByLabelText('SSH key every server signs in with');
     expect(optionNames(picker)).toEqual(['Select a saved SSH key', 'Lab key', 'Spare key']);
     expect(picker).toHaveTextContent('Lab key');
+    // Named below the picker as everywhere else, with its fingerprint.
+    expect(screen.getByText('SHA256:labKey').parentElement).toHaveTextContent(
+      /^Lab keySHA256:labKey$/,
+    );
     expect(screen.getByText('ssh-ed25519 AAAAlab')).toBeInTheDocument();
     const save = screen.getByRole('button', { name: 'Save SSH key' });
     expect(save).toBeDisabled();

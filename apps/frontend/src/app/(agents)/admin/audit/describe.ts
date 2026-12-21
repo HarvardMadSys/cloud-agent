@@ -4,7 +4,7 @@
 // `hosts/format.ts`). The raw action and its details stay one click away on the
 // page; this is the line that has to make sense without them.
 
-import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
+import type { AdminAuditActor, AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
 
 import { formatSettingValue } from '../hosts/settings';
 import { agentName } from '../settings/AgentVersions';
@@ -418,7 +418,7 @@ interface AuditActor {
  * account (always marked), an automation, or the account itself.
  */
 export function describeActor(
-  entry: AdminAuditLogEntry,
+  entry: AdminAuditActor,
   currentUserId: string | null | undefined,
 ): AuditActor {
   const raw = entry.actor_id ?? '';
