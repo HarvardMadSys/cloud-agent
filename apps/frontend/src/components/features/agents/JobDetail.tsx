@@ -1,7 +1,6 @@
 'use client';
 
-import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { JobComposer } from './job-detail/JobComposer';
 import { JobDetailHeader } from './job-detail/JobDetailHeader';
 import { JobDetailProviders } from './job-detail/JobDetailProviders';
@@ -10,29 +9,25 @@ import { JobSubagentPane, useSubagentPane } from './job-detail/JobSubagentPane';
 import { JobTranscript } from './job-detail/JobTranscript';
 import { ContextView, TrajectoryView } from './job-detail/LazyPanels';
 import { useJobConversation } from './job-detail/useJobConversation';
-import { useJobDetailPanels, type SubagentTarget } from './job-detail/useJobDetailPanels';
+import { useJobDetailPanels } from './job-detail/useJobDetailPanels';
 import { useJobRunActions } from './job-detail/useJobRunActions';
 import { useSignInAgain } from './job-detail/useSignInAgain';
 import { useTerminalWorkspaceReady } from './job-detail/terminalWorkspaceReady';
-import { trajectorySubagentOptions } from './job-detail/trajectorySubagentOptions';
-import { subagentSteps, subagentTranscript } from './job-detail/subagentTranscripts';
+import { useActivityWindow, useActivityWindowEscape } from './job-detail/JobActivityWindow';
 import { useFollowUpSend } from './job-detail/useFollowUpSend';
 import { useFollowUpState } from './job-detail/useFollowUpState';
+import { useOpenSubagent } from './job-detail/useOpenSubagent';
 import { questionTurnOf } from './job-detail/questionTurn';
 import { useT } from '@/components/providers';
 import { useMountedRef } from '@/lib/useMountedRef';
 
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import { ActivityWindow } from './conversation/ActivityWindow';
-import { SubagentLinks, type SubagentOfCall } from './conversation/SubagentSwitch';
+import { SubagentLinks } from './conversation/SubagentSwitch';
 import { FloatingActivityWindow } from './conversation/FloatingActivityWindow';
 import { SubagentConversation } from './conversation/SubagentConversation';
 import { BackToBottom, TurnRail } from './conversation/TurnNavigator';
-import {
-  hasActivityOverview,
-  subagentStartedBy,
-  turnActivityOverview,
-} from './conversation/activityOverview';
+import { turnActivityOverview } from './conversation/activityOverview';
 import { codeReviewPrompt } from './conversation/codeReview';
 import { hasLostContext } from './conversationJob';
 import { useFirstRun } from './firstRun';
@@ -78,19 +73,14 @@ export function JobDetail({
     setTab,
     subagent,
     setSubagent,
-    workspaceOpen,
     setWorkspaceOpen,
     workspaceTabs,
-    activityOpen,
-    setActivityOpen,
     activityToggleRef,
     inspector,
     setInspector,
     focusJobId,
-    setFocusJobId,
     trajectoryQuery,
     setTrajectoryQuery,
-    trajectorySteps,
     layoutContainerRef,
     selectStep,
     openRun,
@@ -193,111 +183,19 @@ export function JobDetail({
     jobId: currentTurn.jobId,
     holdReading: scroll.holdReading,
   });
-  const hasActivity = hasActivityOverview(subagentPane.windowOverview);
-  const activityVisible = activityOpen && hasActivity && !workspaceOpen && inspector === null;
-  const closeActivity = useCallback(() => {
-    setActivityOpen(false);
-    activityToggleRef.current?.focus();
-  }, [activityToggleRef, setActivityOpen]);
-  const toggleActivity = useCallback(() => {
-    if (activityVisible) {
-      closeActivity();
-      return;
-    }
-    setWorkspaceOpen(false);
-    setInspector(null);
-    setFocusJobId(null);
-    setActivityOpen(true);
-  }, [
-    activityVisible,
-    closeActivity,
-    setWorkspaceOpen,
-    setActivityOpen,
-    setFocusJobId,
-    setInspector,
-  ]);
-  // A subagent is named by the turn that started it, so any turn's can be
-  // opened. One that is no longer shown — another attempt was selected —
-  // returns to the Chat it replaced.
-  const turnOf = useCallback(
-    (jobId: string) =>
-      jobId === currentTurn.jobId ? currentTurn : historyTurns.find((turn) => turn.jobId === jobId),
-    [currentTurn, historyTurns],
-  );
-  const subagentAt = useCallback(
-    (target: SubagentTarget | null) => {
-      const turn = target === null ? undefined : turnOf(target.jobId);
-      return turn === undefined
-        ? undefined
-        : turnActivityOverview(turn.events).subagents.find((agent) => agent.key === target?.key);
-    },
-    [turnOf],
-  );
-  const openSubagent = subagentAt(subagent);
-  const openSubagentJobId = openSubagent ? subagent?.jobId : undefined;
-  useEffect(() => {
-    if (subagent !== null && !openSubagent) setSubagent(null);
-  }, [openSubagent, setSubagent, subagent]);
-  const subagentEvents = useMemo(
-    () =>
-      openSubagent && openSubagentJobId
-        ? subagentTranscript(events, openSubagentJobId, openSubagent, threadJobs)
-        : [],
-    [events, openSubagent, openSubagentJobId, threadJobs],
-  );
-  const showingSubagent = tab === 'chat' && openSubagent !== undefined;
-  // Every delegating call reads this through context. It keeps one identity while
-  // the run streams, and reads the turns as they are whenever a call's row is drawn.
-  const turnOfRef = useRef(turnOf);
-  turnOfRef.current = turnOf;
-  const subagentOfCall = useCallback<SubagentOfCall>(
-    (jobId, event) => {
-      const turn = turnOfRef.current(jobId);
-      const agent = turn && subagentStartedBy(turnActivityOverview(turn.events), event);
-      if (!agent) return undefined;
-      return {
-        activity: agent.activity,
-        open: () => {
-          setTab('chat');
-          setSubagent({ jobId, key: agent.key });
-        },
-      };
-    },
-    [setSubagent, setTab],
-  );
-  // Every turn's subagents, for narrowing the trajectory to one of them.
-  const trajectorySubagents = useMemo(
-    () =>
-      tab === 'trajectory' ? trajectorySubagentOptions([...historyTurns, currentTurn], t) : [],
-    [currentTurn, historyTurns, t, tab],
-  );
-  // The subagent being read narrows the trajectory to its own steps.
-  const shownTrajectorySteps = useMemo(
-    () =>
-      openSubagent && openSubagentJobId
-        ? subagentSteps(trajectorySteps, events, openSubagentJobId, openSubagent)
-        : trajectorySteps,
-    [events, openSubagent, openSubagentJobId, trajectorySteps],
-  );
-  useEffect(() => {
-    if (!activityVisible) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
-      if (
-        !isFreshEscape(event) ||
-        !target?.closest('#job-activity-window') ||
-        // A maximized panel restores on Escape; only the floating one closes.
-        target.closest('#job-activity-window[data-maximized]') ||
-        target.closest(`${KEYBOARD_INPUT_SELECTOR}, [role="dialog"]`)
-      )
-        return;
-      event.preventDefault();
-      event.stopPropagation();
-      closeActivity();
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [activityVisible, closeActivity, setWorkspaceOpen]);
+  const activity = useActivityWindow({ panels, subagentPane });
+  const { hasActivity, activityVisible, closeActivity, toggleActivity } = activity;
+  const subagentView = useOpenSubagent({
+    panels,
+    currentTurn,
+    historyTurns,
+    events,
+    threadJobs,
+    t,
+  });
+  const { openSubagent, openSubagentJobId, subagentEvents, showingSubagent } = subagentView;
+  const { subagentOfCall, trajectorySubagents, shownTrajectorySteps } = subagentView;
+  useActivityWindowEscape(activity, panels);
   const send = useFollowUpSend({
     job,
     threadId,

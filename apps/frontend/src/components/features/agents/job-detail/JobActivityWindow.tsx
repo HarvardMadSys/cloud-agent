@@ -1,0 +1,82 @@
+'use client';
+
+// The Tasks and subagents window that floats over Chat: whether it shows, how
+// it opens and closes, and Escape inside it.
+
+import { useCallback, useEffect } from 'react';
+import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts';
+import { hasActivityOverview } from '../conversation/activityOverview';
+import type { SubagentPaneState } from './JobSubagentPane';
+import type { JobDetailPanels } from './useJobDetailPanels';
+
+/**
+ * Whether the window has anything to show and shows it: it gives way to the
+ * workspace and the inspector. Opening it closes them; closing it returns
+ * focus to its toggle.
+ */
+export function useActivityWindow({
+  panels,
+  subagentPane,
+}: {
+  panels: JobDetailPanels;
+  /** The window shows the pane's share of the turn's tasks and subagents. */
+  subagentPane: Pick<SubagentPaneState, 'windowOverview'>;
+}) {
+  const { activityOpen, setActivityOpen, activityToggleRef } = panels;
+  const { workspaceOpen, setWorkspaceOpen, inspector, setInspector, setFocusJobId } = panels;
+  const hasActivity = hasActivityOverview(subagentPane.windowOverview);
+  const activityVisible = activityOpen && hasActivity && !workspaceOpen && inspector === null;
+  const closeActivity = useCallback(() => {
+    setActivityOpen(false);
+    activityToggleRef.current?.focus();
+  }, [activityToggleRef, setActivityOpen]);
+  const toggleActivity = useCallback(() => {
+    if (activityVisible) {
+      closeActivity();
+      return;
+    }
+    setWorkspaceOpen(false);
+    setInspector(null);
+    setFocusJobId(null);
+    setActivityOpen(true);
+  }, [
+    activityVisible,
+    closeActivity,
+    setWorkspaceOpen,
+    setActivityOpen,
+    setFocusJobId,
+    setInspector,
+  ]);
+  return { hasActivity, activityVisible, closeActivity, toggleActivity };
+}
+
+export type ActivityWindowState = ReturnType<typeof useActivityWindow>;
+
+/**
+ * Escape inside the floating window closes it, unless a field or a dialog in
+ * it has the key. A maximized window keeps Escape for restoring its size.
+ */
+export function useActivityWindowEscape(
+  { activityVisible, closeActivity }: ActivityWindowState,
+  { setWorkspaceOpen }: Pick<JobDetailPanels, 'setWorkspaceOpen'>,
+) {
+  useEffect(() => {
+    if (!activityVisible) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (
+        !isFreshEscape(event) ||
+        !target?.closest('#job-activity-window') ||
+        // A maximized panel restores on Escape; only the floating one closes.
+        target.closest('#job-activity-window[data-maximized]') ||
+        target.closest(`${KEYBOARD_INPUT_SELECTOR}, [role="dialog"]`)
+      )
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeActivity();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [activityVisible, closeActivity, setWorkspaceOpen]);
+}
