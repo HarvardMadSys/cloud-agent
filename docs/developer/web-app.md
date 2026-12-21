@@ -30,7 +30,11 @@ and a dash when it is idle. No state is drawn as a plain dot or square, which
 would read as the unread dot. The icon's label names the state and when the
 conversation last moved, such as "Stopped · 14h ago". It shows as a tooltip
 when a mouse rests on the icon, and screen readers read it as the row link's
-description (`ConversationStatusIcon.tsx`).
+description (`ConversationStatusIcon.tsx`). The row of the conversation the
+task page shows reads the page's turn while the list has no later one, so the
+row's icon and the page show a run's end at the same time (`shownRun.ts`).
+Once the list has read that turn's end, its reading wins, so a page whose
+stream stalled does not keep the row spinning.
 
 A run starting leaves the sidebar as the reader left it. An owner who turns on
 **Fold the task list when a run starts** (**My settings → Task list**, off by
@@ -276,6 +280,24 @@ its Esc hint, which its tooltip still gives. Where even those controls do not
 fit, as on a 320px phone or beside the open sidebar on a 768px screen, the
 controls still wrap onto a second row.
 
+The title row ends with one status pill for the shown turn's run
+(`RunStatusPill.tsx`). It reads **Queued**, **Setting up**, **Thinking**,
+**Running tool**, **Finishing**, **Stopping**, **Done**, **Stopped** or
+**Failed**, followed by the run's time: from the message being sent while it
+is queued, from its start while it runs, and from its start to its end once
+it has ended. Its dot pulses while the run is live, except under reduced
+motion. Below 900px, where the title can wrap, the pill keeps one width
+whatever it says, so the title does not move as the run goes from one state
+to the next. Below 42rem it shows the time while the run is live and the state
+once it has ended, and the rest is its tooltip and accessible text. The pill,
+the status line in the transcript and the message box, and the sidebar row's
+icon all read one state, derived from the turn's row and its records
+(`runState.ts`). The run is **Finishing** from the agent CLI's closing
+`result` record until the job ends, while the platform saves the workspace.
+**Stop** is a secondary button with a square for its icon, so it does not
+compete with the message box's send button, and it stays until the run has
+ended.
+
 ### The width of Chat
 
 Chat's transcript and its message box share one column, at most 56rem
@@ -479,14 +501,20 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   it is the last line of the Chat transcript. While a tool call runs, the line
   names it: a command by its text (**Running** `npm test`), another call by
   its summary. Otherwise it reads **Thinking…** or **Receiving LLM response**.
-  Its timer counts from the recorded start of the named call, or of the
-  thinking or receiving phase. While a Codex command runs, the line shows the
-  last three lines of the command's output in a box of fixed height, from the
-  `item/commandExecution/outputDelta` notifications. No other agent sends a
-  call's output before the call ends. The words are a polite live region; the
-  timer and the output are not announced. Trajectory and Context show the line
-  above the composer, and Side chat after its turns. It hides while a retry
-  row is the last row, since that row says what is happening.
+  Before the agent's first record it reads **Setting up sandbox…**, and the
+  line is hidden while a setup row says the same. From the agent's closing
+  `result` record until the job ends it reads **Finishing…**, and after Stop
+  **Stopping…**. Outside the **Detailed** view, which lists every record, the
+  **Agent finished** row stays hidden until the job ends. Its timer counts from the recorded start of the named call or of the
+  thinking or receiving phase, during setup from the run's start, and
+  otherwise from when the page first showed the line. While a Codex command
+  runs, the line shows the last three lines of the command's output in a box
+  of fixed height, from the `item/commandExecution/outputDelta` notifications.
+  No other agent sends a call's output before the call ends. The words are a
+  polite live region; the timer and the output are not announced. Trajectory
+  and Context show the line above the composer, and Side chat after its
+  turns. It hides while a retry row is the last row, since that row says what
+  is happening.
 
 In the Trajectory, the host's count of failed tool calls is the last step of
 its attempt, and it names how the run ended, read from the turn's row as Run
@@ -620,9 +648,9 @@ the row and holds no actions except the sign-in a failed turn offers.
 The attempt's own figures are one line that starts with **This run**: how
 long the attempt took, any CPU, memory and network a sampler measured, and its
 tool-call count, which opens the calls' measurements in a box under the line.
-While the shown attempt runs, the line starts the row. The status line above
-the row says what runs, so the row says **In progress** only while that line is
-hidden. Once the attempt settles, the line sits above the turn's results.
+While the shown attempt runs, the line starts the row and says no state of
+its own, since the header's status pill and the status line above the row say
+what runs. Once the attempt settles, the line sits above the turn's results.
 
 A run's reported token counts are in the Context tab, on the **Run N usage**
 line above its dashboard. A turn that ran on a model this deployment provides
@@ -678,8 +706,9 @@ dialog, a turn preview and the step inspector each close before a later Escape
 stops the run, and an Escape inside the workspace pane closes the pane.
 
 The button reads **Stopping…** from the moment it is pressed until the turn
-has ended. The state comes from the job's `cancel_requested`, so it is the
-same after a reload or a visit to another chat, and a second Stop is not sent.
+has ended, and the status pill reads **Stopping**. The state comes from the
+job's `cancel_requested`, so it is the same after a reload or a visit to
+another chat, and a second Stop is not sent.
 **Run stopped** appears once the job is `cancelled`. When the agent CLI ended
 the interrupted turn itself, the conversation keeps its context and the
 message box takes a follow-up at once (see
@@ -943,7 +972,7 @@ none.
 
 The output file is under `/tmp/claude-<uid>/`, which Claude Code makes
 readable by its member only. The Terminal runs as another user, so the note
-says to ask the agent for the output and to check the process with `ps -ef`.
+says that only the agent can read the file.
 A command in the background ends when the sandbox stops, including after
 `AGENT_CHAT_IDLE_TIMEOUT_S` without activity.
 
