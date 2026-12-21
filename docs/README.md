@@ -109,7 +109,7 @@ own status line gives.
 ### Codebase
 
 - [Restructuring the code: a plan](agents/specs/2026-11-28-code-restructure-plan.md): proposed; only step 0b, a dead-module deletion, has shipped.
-- [Refactoring the frontend: a plan](agents/specs/2026-12-20-frontend-refactor.md): accepted; Waves A and B merged, Wave C in progress.
+- [Refactoring the frontend: a plan](agents/specs/2026-12-20-frontend-refactor.md): accepted; Waves A, B and C merged except C17; Wave D not scheduled.
 
 ### Teams
 
