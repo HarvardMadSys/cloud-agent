@@ -48,6 +48,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('useComposerRest', () => {
@@ -94,6 +95,35 @@ describe('useComposerRest', () => {
     fireEvent.click(step);
     await settle();
     expect(resting()).toBe(true);
+  });
+
+  it('keeps one set of listeners for the end of a press, and drops it on unmount', async () => {
+    // Calls through: only the signals each wait was given are read.
+    const add = vi.spyOn(window, 'addEventListener');
+    const signals = () =>
+      add.mock.calls.flatMap(([type, , options]) =>
+        type === 'pointerup' && typeof options === 'object' && options.signal
+          ? [options.signal]
+          : [],
+      );
+    const { unmount } = render(<Composer />);
+    const box = screen.getByLabelText('Message');
+    const step = screen.getByRole('button', { name: 'A step' });
+    act(() => box.focus());
+
+    // Focus leaves twice during one press: the first wait is dropped.
+    fireEvent.pointerDown(step);
+    act(() => step.focus());
+    await settle();
+    act(() => box.focus());
+    act(() => step.focus());
+    await settle();
+    expect(signals().map((signal) => signal.aborted)).toEqual([true, false]);
+
+    // Gone before the press ends: nothing is left listening for it.
+    unmount();
+    expect(signals().map((signal) => signal.aborted)).toEqual([true, true]);
+    add.mockRestore();
   });
 
   it('keeps focus that the window takes away, and comes back to it', async () => {

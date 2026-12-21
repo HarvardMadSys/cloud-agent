@@ -48,6 +48,16 @@ export function useComposerRest({
   const inside = useRef(false);
   const pressed = useRef(false);
   const leaving = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The listeners waiting for the press that took focus away to end.
+  const waiting = useRef<AbortController | null>(null);
+  // Drop a pending check and its listeners: before another is set up, when
+  // focus comes back, and on unmount.
+  const stopLeaving = useCallback(() => {
+    if (leaving.current) clearTimeout(leaving.current);
+    leaving.current = null;
+    waiting.current?.abort();
+    waiting.current = null;
+  }, []);
 
   useEffect(() => {
     if (!inUse) return;
@@ -68,41 +78,41 @@ export function useComposerRest({
     };
   }, [inUse]);
 
-  useEffect(
-    () => () => {
-      if (leaving.current) clearTimeout(leaving.current);
-    },
-    [],
-  );
+  useEffect(() => stopLeaving, [stopLeaving]);
 
   const onFocus = useCallback(() => {
+    stopLeaving();
     inside.current = true;
     setInUse(true);
-  }, []);
+  }, [stopLeaving]);
 
-  const onBlur = useCallback((event: FocusEvent<HTMLElement>) => {
-    inside.current = false;
-    const box = event.currentTarget;
-    function leave() {
-      leaving.current = null;
-      // Focus moved within the composer, or the window lost it and will give it back.
-      if (inside.current || box.contains(document.activeElement)) return;
-      if (!pressed.current) {
-        setInUse(false);
-        return;
+  const onBlur = useCallback(
+    (event: FocusEvent<HTMLElement>) => {
+      inside.current = false;
+      const box = event.currentTarget;
+      function leave() {
+        leaving.current = null;
+        // Focus moved within the composer, or the window lost it and will give it back.
+        if (inside.current || box.contains(document.activeElement)) return;
+        if (!pressed.current) {
+          setInUse(false);
+          return;
+        }
+        // After the click the press makes.
+        const ended = new AbortController();
+        waiting.current = ended;
+        const later = () => {
+          stopLeaving();
+          leaving.current = setTimeout(leave, 0);
+        };
+        window.addEventListener('pointerup', later, { capture: true, signal: ended.signal });
+        window.addEventListener('pointercancel', later, { capture: true, signal: ended.signal });
       }
-      // After the click the press makes.
-      const ended = new AbortController();
-      const later = () => {
-        ended.abort();
-        leaving.current = setTimeout(leave, 0);
-      };
-      window.addEventListener('pointerup', later, { capture: true, signal: ended.signal });
-      window.addEventListener('pointercancel', later, { capture: true, signal: ended.signal });
-    }
-    if (leaving.current) clearTimeout(leaving.current);
-    leaving.current = setTimeout(leave, 0);
-  }, []);
+      stopLeaving();
+      leaving.current = setTimeout(leave, 0);
+    },
+    [stopLeaving],
+  );
 
   return { resting: canRest && !inUse, onFocus, onBlur };
 }
