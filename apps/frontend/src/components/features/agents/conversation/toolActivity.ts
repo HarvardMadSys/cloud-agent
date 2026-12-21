@@ -1,6 +1,11 @@
 // Read task and delegation arguments without deriving outcomes from tool success.
 import { EMPTY_TOOL_OUTPUT } from '../adapt/events';
 import { isStopNotice } from './stopNotice';
+import {
+  asParsedRecord as record,
+  firstText as text,
+  parseJsonText as valueOf,
+} from '../trajectory/payload';
 
 export interface ActivityTask {
   id?: string;
@@ -62,26 +67,6 @@ interface DelegationCall {
   structuredOutput?: unknown;
   /** The platform marked the stored result as shortened. */
   outputTruncated?: boolean;
-}
-
-function valueOf(value: unknown): unknown {
-  if (typeof value !== 'string') return value;
-  try {
-    return JSON.parse(value);
-  } catch {
-    return null;
-  }
-}
-
-function record(value: unknown): Record<string, unknown> {
-  const parsed = valueOf(value);
-  return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-    ? (parsed as Record<string, unknown>)
-    : {};
-}
-
-function text(...values: unknown[]): string | undefined {
-  return values.find((value): value is string => typeof value === 'string' && !!value.trim());
 }
 
 function identifier(value: unknown): string | undefined {

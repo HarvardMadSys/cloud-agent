@@ -1,5 +1,6 @@
 import type { AgentEvent } from '../types';
 import { parseToolActivity } from './toolActivity';
+import { asParsedRecord as record, firstText as text } from '../trajectory/payload';
 
 type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
 const SUMMARY_LIMIT = 180;
@@ -35,23 +36,6 @@ const SEARCH_TOOLS = [
 ];
 const FETCH_TOOLS = ['webfetch', 'web_fetch', 'fetch'];
 const WEB_SEARCH_TOOLS = ['websearch', 'web_search'];
-
-function record(value: unknown): Record<string, unknown> {
-  if (typeof value === 'string') {
-    try {
-      value = JSON.parse(value);
-    } catch {
-      return {};
-    }
-  }
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-function text(...values: unknown[]): string | undefined {
-  return values.find((value): value is string => typeof value === 'string' && !!value.trim());
-}
 
 function compact(value: string): string {
   const line = value.replace(/\s+/g, ' ').trim();
