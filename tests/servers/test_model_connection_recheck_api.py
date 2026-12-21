@@ -348,6 +348,5 @@ def test_every_failed_category_is_either_inconclusive_or_a_verdict():
     }
     connection = {"auth", "tls", "blocked_address", "redirected"}
 
-    assert check.INCONCLUSIVE_FAILURES <= failed
     assert failed == check.INCONCLUSIVE_FAILURES | connection
     assert not check.INCONCLUSIVE_FAILURES & connection
