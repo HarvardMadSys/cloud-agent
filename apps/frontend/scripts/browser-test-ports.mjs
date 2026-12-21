@@ -34,6 +34,20 @@ export function browserTestWorkers(
   return workers;
 }
 
+/**
+ * Playwright's own worker flag overrides the config's one worker per port, and
+ * a worker past the last port has no fixture: every test it runs fails. Refuse
+ * the flag before reserving ports and point at the variable that sets both.
+ */
+export function refuseWorkersFlag(args) {
+  const flag = args.find((arg) => /^(-j\d*%?|--workers(=.*)?)$/.test(arg));
+  if (flag !== undefined) {
+    throw new Error(
+      `Set CLOUD_AGENT_E2E_WORKERS instead of passing ${flag}: each worker needs an API fixture port, reserved before Playwright starts.`,
+    );
+  }
+}
+
 export function parseBrowserTestPorts(value) {
   const ports = String(value ?? '')
     .split(',')

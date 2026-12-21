@@ -1,6 +1,9 @@
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { browserTestWorkers } from './browser-test-ports.mjs';
+import { browserTestWorkers, refuseWorkersFlag } from './browser-test-ports.mjs';
+
+const args = process.argv.slice(2);
+refuseWorkersFlag(args);
 
 // Every checkout gets its own ports, one per worker. Never attach the test to
 // an existing app. The reservations stay open until all are made, so no two
@@ -19,14 +22,10 @@ const ports = reservations.map((reservation) => reservation.address().port);
 await Promise.all(
   reservations.map((reservation) => new Promise((resolve) => reservation.close(resolve))),
 );
-const child = spawn(
-  process.execPath,
-  ['node_modules/@playwright/test/cli.js', 'test', ...process.argv.slice(2)],
-  {
-    stdio: 'inherit',
-    env: { ...process.env, CLOUD_AGENT_E2E_PORTS: ports.join(',') },
-  },
-);
+const child = spawn(process.execPath, ['node_modules/@playwright/test/cli.js', 'test', ...args], {
+  stdio: 'inherit',
+  env: { ...process.env, CLOUD_AGENT_E2E_PORTS: ports.join(',') },
+});
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal));
 child.on('error', (error) => {
   console.error(error);

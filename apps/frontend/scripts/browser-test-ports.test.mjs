@@ -4,6 +4,7 @@ import {
   browserTestWorkers,
   DEFAULT_BROWSER_TEST_WORKERS,
   parseBrowserTestPorts,
+  refuseWorkersFlag,
 } from './browser-test-ports.mjs';
 
 describe('browser test ports', () => {
@@ -32,5 +33,20 @@ describe('browser test ports', () => {
     for (const value of ['0', '-1', '2.5', 'three']) {
       expect(() => browserTestWorkers(value, 4)).toThrow('CLOUD_AGENT_E2E_WORKERS');
     }
+  });
+
+  it.each([['--workers=4'], ['--workers', '4'], ['-j4'], ['-j', '2'], ['-j50%']])(
+    'refuses Playwright’s worker flag in %j, which would start a worker with no fixture',
+    (...args) => {
+      expect(() => refuseWorkersFlag(['e2e/landing.spec.ts', ...args])).toThrow(
+        'CLOUD_AGENT_E2E_WORKERS',
+      );
+    },
+  );
+
+  it('passes other arguments through', () => {
+    expect(() =>
+      refuseWorkersFlag(['e2e/landing.spec.ts', '--grep', 'jobs', '--project=chromium', '-x']),
+    ).not.toThrow();
   });
 });
