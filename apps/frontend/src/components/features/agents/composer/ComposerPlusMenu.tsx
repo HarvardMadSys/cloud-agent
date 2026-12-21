@@ -44,8 +44,24 @@ import {
 // spanned the composer's width once, and on a laptop screen its last rows
 // could only be reached by scrolling the menu.
 
-/** The menu's width, and where it starts to scroll. */
-const MENU_PLACEMENT = { gap: 6, width: 280, maxHeight: 480 } as const;
+/**
+ * The menu's width, and where it starts to scroll. `preferredHeight` is above
+ * the height of every row, touch-sized ones included: with less room than that
+ * below, the menu opens on the side with more.
+ */
+const MENU_PLACEMENT = {
+  gap: 4,
+  margin: 6,
+  width: 280,
+  maxHeight: 480,
+  preferredHeight: 400,
+} as const;
+
+/**
+ * A group's label. The rows' own padding already separates the groups, and
+ * without more the whole menu fits above New task's box on a laptop screen.
+ */
+const GROUP_HEADING = `${COMPOSER_MENU_HEADING} !pb-0.5 !pt-1`;
 
 function PlusIcon() {
   return (
@@ -76,6 +92,26 @@ function McpIcon() {
         strokeLinecap="round"
         strokeLinejoin="round"
         d="M9 3v4m6-4v4M5 7h14v5a7 7 0 0 1-14 0V7Zm7 12v2"
+      />
+    </svg>
+  );
+}
+
+/** The glyph Settings gives its Plugins page; the plug above is for MCP servers. */
+function PluginIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      aria-hidden="true"
+      className="h-[17px] w-[17px] shrink-0"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM17.5 14v7M14 17.5h7"
       />
     </svg>
   );
@@ -399,7 +435,7 @@ export function ComposerPlusMenu({
           ) : (
             <>
               <div role="group" aria-label={t('attach.add')}>
-                <p className={COMPOSER_MENU_HEADING}>{t('attach.add')}</p>
+                <p className={GROUP_HEADING}>{t('attach.add')}</p>
                 {onFiles ? (
                   <button
                     type="button"
@@ -433,8 +469,8 @@ export function ComposerPlusMenu({
                   </span>
                 </button>
               </div>
-              <div role="group" aria-label={t('attach.tools')} className="mt-2">
-                <p className={COMPOSER_MENU_HEADING}>{t('attach.tools')}</p>
+              <div role="group" aria-label={t('attach.tools')}>
+                <p className={GROUP_HEADING}>{t('attach.tools')}</p>
                 <button
                   type="button"
                   role="menuitem"
@@ -502,7 +538,7 @@ export function ComposerPlusMenu({
                       onOpenPlugins();
                     }}
                   >
-                    <McpIcon />
+                    <PluginIcon />
                     <span className="shrink-0">{t('plugins.title')}</span>
                     <span className={COMPOSER_MENU_DETAIL}>{pluginSummary}</span>
                     <ChevronIcon />
@@ -510,8 +546,8 @@ export function ComposerPlusMenu({
                 ) : null}
               </div>
               {onOpenEnvironment ? (
-                <div role="group" aria-label={t('attach.workspace')} className="mt-2">
-                  <p className={COMPOSER_MENU_HEADING}>{t('attach.workspace')}</p>
+                <div role="group" aria-label={t('attach.workspace')}>
+                  <p className={GROUP_HEADING}>{t('attach.workspace')}</p>
                   <button
                     type="button"
                     role="menuitem"

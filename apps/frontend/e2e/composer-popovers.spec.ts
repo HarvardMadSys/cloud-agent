@@ -88,6 +88,12 @@ for (const size of [LAPTOP, PHONE, { width: 1084, height: 520 }]) {
     // It opens over the page: the composer stays where it was.
     expect(await box(composer)).toEqual(before);
 
+    // On a laptop screen every row shows at once, above the button.
+    if (size === LAPTOP) {
+      expect(await menu.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+      expect(placed.y + placed.height).toBeLessThanOrEqual((await box(plus)).y);
+    }
+
     // The last row, whether the menu shows it whole or scrolls to it.
     await page.keyboard.press('End');
     const last = menu.getByRole('menuitem', { name: /Environment/ });
