@@ -505,7 +505,9 @@ describe('Side Chat', () => {
       ),
     );
     await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue(''));
-    expect(screen.queryByText(/Your message sends once the side chat is ready/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Your message sends once the side chat is ready/),
+    ).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -538,7 +540,9 @@ describe('Side Chat', () => {
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
     await screen.findByText(/Your message sends once the side chat is ready/);
     fireEvent.change(screen.getByRole('textbox'), { target: { value: '' } });
-    expect(screen.queryByText(/Your message sends once the side chat is ready/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Your message sends once the side chat is ready/),
+    ).not.toBeInTheDocument();
     await act(async () => created(copied));
     await ready();
     expect(submitThreadMessage).not.toHaveBeenCalled();
@@ -553,7 +557,9 @@ describe('Side Chat', () => {
     await screen.findByText(/Your message sends once the side chat is ready/);
     await act(async () => refused(new Error('The host is gone')));
     expect(await screen.findByRole('alert')).toHaveTextContent('The host is gone');
-    expect(screen.queryByText(/Your message sends once the side chat is ready/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Your message sends once the side chat is ready/),
+    ).not.toBeInTheDocument();
     expect(screen.getByRole('textbox')).toHaveValue('Held');
     expect(submitThreadMessage).not.toHaveBeenCalled();
   });
