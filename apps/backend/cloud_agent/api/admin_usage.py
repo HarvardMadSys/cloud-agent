@@ -5,12 +5,16 @@ what each turn's agent reported about its own tokens (see
 :mod:`cloud_agent.usage.runtime_usage`). It never reads content and never asks a
 model provider; a turn that reported nothing stays missing and is visible as
 coverage rather than as zero usage. Cost belongs to each owner's provider.
+
+Beside the numbers it names, the response carries the states of the accounts
+its user breakdown ranks, and what the model relay recorded for the
+deployment's provided models over the same UTC days, at their listed prices.
 """
 
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any, Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -28,6 +32,8 @@ from cloud_agent.usage.admin_usage import (
     MAX_USAGE_ATTEMPTS,
     MAX_USAGE_RESPONSE_BYTES,
     MAX_USAGE_RUNS,
+    AdminUsageAccount,
+    AdminUsageProvidedCost,
     AdminUsageResponse,
     AdminUsageSelection,
     aggregate_prepared,
@@ -36,6 +42,7 @@ from cloud_agent.usage.admin_usage import (
     days_breakdown,
     prepare_jobs,
     resolve_usage_window,
+    window_days,
 )
 
 logger = get_logger(__name__)
@@ -141,17 +148,19 @@ async def get_admin_usage(
     # Resolving the stored reports is CPU work that grows with the selection:
     # seconds at the published bounds. This process serves every request, host
     # heartbeat and event stream from one event loop, so it runs on a thread.
-    response, size = await asyncio.to_thread(
-        _summarize,
-        cohort,
-        rows,
-        selection=AdminUsageSelection(
-            since=since, until=until, user_id=user_id, model=model, runtime=runtime, repo=repo
-        ),
-        generated_at=generated_at,
-        since=since,
-        until=until,
+    selection = AdminUsageSelection(
+        since=since, until=until, user_id=user_id, model=model, runtime=runtime, repo=repo
     )
+    response, size = await asyncio.to_thread(
+        _summarize, cohort, rows, selection=selection, generated_at=generated_at
+    )
+    try:
+        size += await _annotate(response, queries, selection)
+    except UsageQueryUnavailable:
+        logger.warning("agent_admin_usage_read_failed")
+        raise _error(
+            503, _UNAVAILABLE, "Usage could not be read right now. Please try again."
+        ) from None
     # The byte bound is on what actually leaves: a selection inside its row and
     # attempt budgets can still serialize past it when a report carries very
     # wide counters. Refuse the whole response rather than trimming days or
@@ -167,8 +176,6 @@ def _summarize(
     *,
     selection: AdminUsageSelection,
     generated_at: datetime,
-    since: datetime,
-    until: datetime,
 ) -> tuple[AdminUsageResponse, int]:
     """Reduce one selection to its response and that response's size in bytes.
 
@@ -187,8 +194,64 @@ def _summarize(
         selection=selection,
         generated_at=generated_at,
         summary=aggregate_prepared(prepared),
-        days=days_breakdown(prepared, buckets=day_buckets(since=since, until=until)),
+        days=days_breakdown(
+            prepared, buckets=day_buckets(since=selection.since, until=selection.until)
+        ),
         by_user=breakdown(prepared, dimension="user_id"),
         by_model=breakdown(prepared, dimension="model"),
     )
     return response, len(response.model_dump_json().encode())
+
+
+async def _annotate(
+    response: AdminUsageResponse, queries: AdminUsageQueries, selection: AdminUsageSelection
+) -> int:
+    """Add the ranked accounts' states and the provided models' cost; return their bytes.
+
+    Both name only what the breakdowns already rank, so they add at most a few
+    entries per ranked group to the response.
+
+    Raises:
+        UsageQueryUnavailable: If either read fails.
+    """
+    users = [group.key for group in response.by_user.groups if group.key is not None]
+    models = [group.key for group in response.by_model.groups if group.key is not None]
+    states = await queries.account_states(users)
+    response.accounts = {
+        account: AdminUsageAccount.model_validate({"status": status, "admission": admission})
+        for account, (status, admission) in states.items()
+    }
+    # The relay records requests by account and model only: narrowed by agent
+    # or repository, its record would answer for a wider selection.
+    if selection.runtime is None and selection.repo is None:
+        first_day, last_day = window_days(since=selection.since, until=selection.until)
+        rows = await queries.provided_cost(
+            first_day=first_day,
+            last_day=last_day,
+            user_id=selection.user_id,
+            model=selection.model,
+            user_ids=users,
+            models=models,
+        )
+        response.provided_cost = _provided_cost(rows, first_day=first_day, last_day=last_day)
+    return len(response.model_dump_json(include={"accounts", "provided_cost"}).encode())
+
+
+def _provided_cost(
+    rows: list[dict[str, Any]], *, first_day: date, last_day: date
+) -> AdminUsageProvidedCost:
+    """Shape the relay's rows: their sum, and the part for each ranked account and model."""
+    total = next((row for row in rows if row["level"] == "total"), None)
+    return AdminUsageProvidedCost(
+        first_day=first_day,
+        last_day=last_day,
+        cost_microusd=int(total["cost_microusd"]) if total else 0,
+        requests=int(total["requests"]) if total else 0,
+        estimated_requests=int(total["estimated_requests"]) if total else 0,
+        by_user={
+            str(row["user_id"]): int(row["cost_microusd"]) for row in rows if row["level"] == "user"
+        },
+        by_model={
+            str(row["model"]): int(row["cost_microusd"]) for row in rows if row["level"] == "model"
+        },
+    )

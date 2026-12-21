@@ -6,11 +6,16 @@ number is the agent's own report, reduced per turn by
 :mod:`cloud_agent.usage.runtime_usage`. A turn that reported nothing stays missing:
 this module never converts it into zeroes. Cost and model calls belong to the
 owner's provider and are never known here.
+
+The admin response also carries what the model relay recorded for the
+deployment's provided models (:class:`AdminUsageProvidedCost`). That is the
+relay's own record at listed prices, read beside the selection, never a cost
+derived from the agents' reports.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, localcontext
 from typing import Any, Literal
 
@@ -45,6 +50,9 @@ BREAKDOWN_TOP_GROUPS = 20
 UNKNOWN_MODEL_GROUP = None
 
 UsageStatus = Literal["pending", "available", "partial", "unavailable"]
+#: An account's own state and its application's, as the People page names them.
+AccountStatus = Literal["active", "suspended", "deleted"]
+AccountAdmission = Literal["not_applied", "pending", "approved", "rejected", "revoked"]
 BreakdownDimension = Literal["user_id", "model"]
 DayBucket = tuple[datetime, datetime]
 
@@ -136,6 +144,40 @@ class AdminUsageSelection(BaseModel):
     repo: str | None = None
 
 
+class AdminUsageAccount(BaseModel):
+    """The two states of an account a user breakdown ranks, as People shows them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: AccountStatus
+    admission: AccountAdmission
+
+
+class AdminUsageProvidedCost(BaseModel):
+    """What the deployment's provided models cost, as the model relay recorded it.
+
+    The relay records each request a provided connection served, per account,
+    model and UTC day, with its tokens at the model's listed prices then. So
+    this covers whole UTC days, from the one the window starts in to the one
+    it ends in, and only the account and model filters narrow it. It is
+    arithmetic on listed prices, not the provider's bill. A turn on an owner's
+    own connection is billed by that owner's provider and is not in it.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    first_day: date
+    last_day: date
+    cost_microusd: int = Field(ge=0)
+    requests: int = Field(ge=0)
+    #: Of ``requests``: recorded by estimate, the provider's answer naming no usage.
+    estimated_requests: int = Field(ge=0)
+    #: Micro-dollars for each account the user breakdown ranks that the relay recorded.
+    by_user: dict[str, int] = Field(default_factory=dict)
+    #: Micro-dollars for each model the model breakdown ranks that the relay recorded.
+    by_model: dict[str, int] = Field(default_factory=dict)
+
+
 class AdminUsageResponse(BaseModel):
     """One read view's totals, UTC day buckets and two independent breakdowns."""
 
@@ -152,6 +194,11 @@ class AdminUsageResponse(BaseModel):
     days: list[AdminUsageDay]
     by_user: AdminUsageBreakdown
     by_model: AdminUsageBreakdown
+    #: Each account ``by_user`` ranks; an owner with no local account is absent.
+    accounts: dict[str, AdminUsageAccount] = Field(default_factory=dict)
+    #: Null while the selection is narrowed by agent or repository, which the
+    #: relay does not record.
+    provided_cost: AdminUsageProvidedCost | None = None
 
 
 def resolve_usage_window(
@@ -191,6 +238,11 @@ def resolve_usage_window(
     if until - since > timedelta(days=MAX_USAGE_WINDOW_DAYS):
         raise ValueError(f"Use a time window of at most {MAX_USAGE_WINDOW_DAYS} days.")
     return since, until
+
+
+def window_days(*, since: datetime, until: datetime) -> tuple[date, date]:
+    """The first and last UTC day ``[since, until)`` touches, as :func:`day_buckets` has them."""
+    return _day_start(since).date(), _day_start(until - timedelta(microseconds=1)).date()
 
 
 def _day_start(value: datetime) -> datetime:
