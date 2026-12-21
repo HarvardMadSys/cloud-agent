@@ -38,6 +38,7 @@ function team(overrides: Partial<AdminTeamSummary> = {}): AdminTeamSummary {
       email: 'alice@example.com',
       avatar_data_url: 'data:image/svg+xml,<svg/>',
     },
+    owner_standing: 'active',
     member_count: 3,
     admin_count: 1,
     pending_request_count: 2,
@@ -104,6 +105,37 @@ describe('Admin → Teams', () => {
     const carol = await ownerCell('Data');
     expect(carol).toHaveTextContent(/^Unnamed user01CAROL$/);
     expect(within(carol).getByText('01CAROL')).toHaveClass('font-mono');
+  });
+
+  it('says beside the owner of an active team when the owner cannot use Agent', async () => {
+    vi.mocked(listAdminTeams).mockResolvedValue({
+      teams: [
+        team({ owner_standing: 'suspended' }),
+        team({ id: 'ateam_2', name: 'Data', owner_standing: 'access_withdrawn' }),
+        // An owner whose account could not be read is not flagged.
+        team({ id: 'ateam_3', name: 'Ops', owner_standing: null }),
+        // A deleted team needs no owner.
+        team({
+          id: 'ateam_4',
+          name: 'Old',
+          state: 'deleted',
+          deleted_at: '2026-10-16T00:00:00Z',
+          owner_standing: 'deleted',
+        }),
+      ],
+      next_before: null,
+    });
+    render(<AdminTeamsPage />);
+    const ownerCell = async (name: string) =>
+      within((await screen.findByRole('link', { name })).closest('tr')!).getAllByRole('cell')[1];
+
+    expect(within(await ownerCell('Platform')).getByText('Suspended')).toHaveAttribute(
+      'title',
+      'The owner cannot use Agent. Only the owner can appoint or remove admins, transfer ownership or delete the team.',
+    );
+    expect(await ownerCell('Data')).toHaveTextContent(/^Alice LiddellAccess withdrawnalice@/);
+    expect(await ownerCell('Ops')).toHaveTextContent(/^Alice Liddellalice@example\.com$/);
+    expect(await ownerCell('Old')).toHaveTextContent(/^Alice Liddellalice@example\.com$/);
   });
 
   it('names the member count of a team of one in the singular', async () => {

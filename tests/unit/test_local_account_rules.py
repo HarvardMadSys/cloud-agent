@@ -11,6 +11,7 @@ from cloud_agent.domain.accounts import (
     AccountRecord,
     AccountTransitionRefused,
     WaitlistNotResubmittable,
+    account_standing,
     keeps_a_way_in,
     may_sign_in,
     permissions_for,
@@ -74,6 +75,27 @@ def test_approval_grants_use_and_only_the_flag_adds_administration():
 def test_the_admin_flag_alone_grants_nothing(changes):
     record = _account(**{"admission_status": "approved", "is_admin": True, **changes})
     assert permissions_for(record) == []
+
+
+@pytest.mark.parametrize(
+    ("changes", "standing"),
+    [
+        ({"admission_status": "approved"}, "active"),
+        ({"admission_status": "approved", "is_admin": True}, "active"),
+        # The account's own state comes first: suspension and deletion withdraw access too.
+        ({"admission_status": "revoked", "status": "suspended"}, "suspended"),
+        ({"admission_status": "revoked", "status": "deleted"}, "deleted"),
+        ({"admission_status": "revoked"}, "access_withdrawn"),
+        # Reapplied after a withdrawal, or declined then: no use, for another reason.
+        ({"admission_status": "pending"}, "no_access"),
+        ({"admission_status": "rejected"}, "no_access"),
+        ({"admission_status": "approved", "email_verified": False}, "no_access"),
+    ],
+)
+def test_an_accounts_standing_says_whether_it_may_use_agent_and_why_not(changes, standing):
+    record = _account(**changes)
+    assert account_standing(record) == standing
+    assert (standing == "active") == bool(permissions_for(record))
 
 
 def test_an_unverified_account_cannot_sign_in():

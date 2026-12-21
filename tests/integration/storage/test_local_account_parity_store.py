@@ -813,6 +813,94 @@ async def test_last_activity_is_the_latest_sign_in_turn_or_audited_change(storag
     assert await accounts.last_activity([lead]) == {lead: later}
 
 
+async def test_an_application_names_the_other_accounts_that_have_its_name(storage, pool):
+    """Admin → Users → review: an applicant giving the name of someone already here,
+    an administrator first, is shown with how each of them signs in."""
+    accounts = storage.local_accounts
+    member = await make_account(storage, "member@example.edu", admission="approved")
+    lead = await make_account(storage, "lead@example.edu", admission="approved", admin=True)
+    await accounts.create_login_name_account(
+        account_id=_ULID_A,
+        login_name="grace-ops",
+        password_hash=await hash_password(PASSWORD),
+        user_name="Grace Hopper",
+    )
+    later = await make_account(storage, "later@example.edu")
+    applicant = await make_account(storage, "applicant@example.net", admission="pending")
+    other = await make_account(storage, "other@example.net", admission="pending")
+    unnamed = await make_account(storage, "unnamed@example.net", admission="pending")
+
+    async def name(account_id: str, user_name: str) -> None:
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_local_accounts SET user_name = $2 WHERE id = $1",
+                account_id,
+                user_name,
+            )
+
+    await name(member, "Grace Hopper")
+    await name(lead, "grace hopper")
+    await name(later, "GRACE\tHOPPER")
+    # Case and white space do not tell two names apart.
+    await name(applicant, " Grace  Hopper ")
+    await name(other, "Grace Hopper Jr")
+
+    found = await accounts.same_name_accounts([applicant, other, unnamed])
+
+    # Administrators first, then the oldest; the total counts those not named too.
+    assert found == {
+        applicant: {
+            "total": 4,
+            "accounts": [
+                {"id": lead, "label": "lead@example.edu", "is_admin": True},
+                {"id": member, "label": "member@example.edu", "is_admin": False},
+                {"id": _ULID_A, "label": "grace-ops", "is_admin": False},
+            ],
+        }
+    }
+    # The account asked about is never its own namesake.
+    assert (await accounts.same_name_accounts([member]))[member]["total"] == 4
+    assert await accounts.same_name_accounts([]) == {}
+
+
+async def test_people_search_finds_every_account_with_the_same_name(storage, pool):
+    """Admin → Users → review: when more accounts share an applicant's name than
+    the review names, it links to a People search for that name. The search
+    compares names as the count does, so it lists every account counted
+    whatever the spaces in either name."""
+    accounts = storage.local_accounts
+    single = await make_account(storage, "single@example.edu")
+    tabbed = await make_account(storage, "tabbed@example.edu")
+    applicant = await make_account(storage, "applicant@example.net", admission="pending")
+    another = await make_account(storage, "another@example.edu")
+
+    for account_id, user_name in (
+        (single, "Grace Hopper"),
+        (tabbed, "GRACE\tHOPPER"),
+        (applicant, "Grace  Hopper"),
+        (another, "Grace Hopkins"),
+    ):
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_local_accounts SET user_name = $2 WHERE id = $1",
+                account_id,
+                user_name,
+            )
+
+    async def found(query: str) -> set[str]:
+        records, total = await accounts.list_accounts(
+            admission_status=None, limit=10, offset=0, query=query
+        )
+        assert total == len(records)
+        return {record.id for record in records}
+
+    assert (await accounts.same_name_accounts([applicant]))[applicant]["total"] == 2
+    # The review searches for the name as the applicant gave it.
+    assert await found("Grace  Hopper") == {single, tabbed, applicant}
+    assert await found("grace hopper") == {single, tabbed, applicant}
+    assert await found("grace hop") == {single, tabbed, applicant, another}
+
+
 @pytest.mark.parametrize(
     ("kind", "value"),
     [

@@ -27,6 +27,11 @@ if TYPE_CHECKING:
 
 AccountStatus = Literal["active", "suspended", "deleted"]
 AdmissionStatus = Literal["not_applied", "pending", "approved", "rejected", "revoked"]
+#: Whether an account may use Agent and, when it may not, the first reason an
+#: administrator acts on: the account's own state, then withdrawn access, then
+#: anything else that keeps ``agent.use`` from it (an application not approved,
+#: an identity not verified).
+AccountStanding = Literal["active", "suspended", "deleted", "access_withdrawn", "no_access"]
 AdminAction = Literal[
     "approve",
     "reject",
@@ -160,6 +165,15 @@ def permissions_for(record: AccountRecord) -> list[str]:
 def may_sign_in(record: AccountRecord) -> bool:
     """Whether the account may hold a session: verified, and neither suspended nor deleted."""
     return record.identity_verified and record.status == "active"
+
+
+def account_standing(record: AccountRecord) -> AccountStanding:
+    """Whether the account may use Agent now, by :func:`permissions_for`, and if not, why."""
+    if record.status != "active":
+        return record.status
+    if permissions_for(record):
+        return "active"
+    return "access_withdrawn" if record.admission_status == "revoked" else "no_access"
 
 
 def keeps_a_way_in(record: AccountRecord, *, without: Literal["phone", "provider"]) -> bool:
@@ -386,6 +400,7 @@ __all__ = [
     "UNDONE_BY_ADMIN_LIST",
     "AccountNotFound",
     "AccountRecord",
+    "AccountStanding",
     "AccountStatus",
     "AccountTransitionRefused",
     "AccountVersionConflict",
@@ -396,6 +411,7 @@ __all__ = [
     "IdentifierTaken",
     "SelfDeleteRefused",
     "WaitlistNotResubmittable",
+    "account_standing",
     "deletion_edit",
     "keeps_a_way_in",
     "may_sign_in",

@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from typing import Any
 
+    from cloud_agent.domain.accounts import AccountStanding
     from cloud_agent.domain.teams import (
         AdminAuditRecord,
         AdminTeamDetail,
@@ -108,6 +109,21 @@ async def _account_names(owners: Any, emails: dict[str, str | None]) -> dict[str
 
     without_email = [user_id for user_id, email in emails.items() if email == ""]
     return dict(await asyncio.gather(*(one(user_id) for user_id in without_email)))
+
+
+async def _standings(owners: Any, user_ids: Iterable[str]) -> dict[str, AccountStanding | None]:
+    """Whether each account may use Agent, for the admin pages; one not read is ``None``."""
+    limit = asyncio.Semaphore(_EMAIL_CONCURRENCY)
+
+    async def one(user_id: str) -> tuple[str, AccountStanding | None]:
+        async with limit:
+            try:
+                return user_id, await owners.account_standing(user_id)
+            except OwnerDirectoryError:
+                return user_id, None
+
+    unique = list(dict.fromkeys(user_ids))
+    return dict(await asyncio.gather(*(one(user_id) for user_id in unique)))
 
 
 async def _identities(
@@ -311,7 +327,10 @@ def _person(
 
 
 def _summary(
-    team: AdminTeamRecord, emails: dict[str, str | None], names: dict[str, str]
+    team: AdminTeamRecord,
+    emails: dict[str, str | None],
+    names: dict[str, str],
+    standings: dict[str, AccountStanding | None],
 ) -> AdminTeamSummary:
     return AdminTeamSummary(
         id=team.id,
@@ -320,6 +339,7 @@ def _summary(
         owner=_person(
             team.owner_user_id, team.owner_first_name, team.owner_last_name, emails, names
         ),
+        owner_standing=standings.get(team.owner_user_id),
         member_count=team.member_count,
         admin_count=team.admin_count,
         pending_request_count=team.pending_request_count,
@@ -329,16 +349,20 @@ def _summary(
 
 
 async def admin_team_summaries(owners: Any, teams: list[AdminTeamRecord]) -> list[AdminTeamSummary]:
-    """Name each team's owner; an email that cannot be read is left out."""
-    emails, names = await _identities(owners, (team.owner_user_id for team in teams))
-    return [_summary(team, emails, names) for team in teams]
+    """Name each team's owner and say whether it may use Agent; what cannot be read is left out."""
+    owner_ids = [team.owner_user_id for team in teams]
+    emails, names = await _identities(owners, owner_ids)
+    standings = await _standings(owners, owner_ids)
+    return [_summary(team, emails, names, standings) for team in teams]
 
 
 async def admin_team_detail(owners: Any, detail: AdminTeamDetail) -> AdminTeamDetailResponse:
     """The roster in every membership state, open requests and link counts.
 
     Asks the directory about the people listed only, which the store bounds:
-    departures past the latest few are counted, not named.
+    departures past the latest few are counted, not named. Whether an account
+    may use Agent is read for the owner and the active members, the people
+    who can still act in the team.
     """
     emails, names = await _identities(
         owners,
@@ -348,8 +372,15 @@ async def admin_team_detail(owners: Any, detail: AdminTeamDetail) -> AdminTeamDe
             *(request.user_id for request in detail.join_requests),
         ],
     )
+    standings = await _standings(
+        owners,
+        [
+            detail.team.owner_user_id,
+            *(member.user_id for member in detail.members if member.state == "active"),
+        ],
+    )
     return AdminTeamDetailResponse(
-        team=_summary(detail.team, emails, names),
+        team=_summary(detail.team, emails, names, standings),
         members=[
             AdminTeamMember(
                 **_person(
@@ -357,6 +388,7 @@ async def admin_team_detail(owners: Any, detail: AdminTeamDetail) -> AdminTeamDe
                 ).model_dump(),
                 role=member.role,
                 state=member.state,
+                standing=standings.get(member.user_id) if member.state == "active" else None,
                 joined_at=member.joined_at,
                 departed_at=member.departed_at,
             )

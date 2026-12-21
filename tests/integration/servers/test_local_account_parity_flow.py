@@ -731,6 +731,32 @@ async def test_an_account_page_lists_what_it_connected_and_suspension_keeps_it(e
         assert missing.json()["detail"]["error"]["type"] == "not_found"
 
 
+async def test_an_application_with_an_administrators_name_names_that_administrator(env, pool):
+    """Admin → Users → review: the applicant signed up under a name an administrator has."""
+    storage = env.state.storage
+    lead = await make_account(storage, "lead@example.edu", admission="approved", admin=True)
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_local_accounts SET user_name = 'Grace Hopper' WHERE id = $1", lead
+        )
+    async with _client(env) as http:
+        signed_up = await _sign_up(
+            http, "grace@elsewhere.edu", user_name="grace hopper", use_case="Research"
+        )
+        assert signed_up.status_code == 200, signed_up.text
+        waiting = await http.get("/v1/admin/accounts", params={"status": "pending"}, headers=_ADMIN)
+        (applicant,) = waiting.json()["accounts"]
+        assert applicant["same_name"] == {
+            "total": 1,
+            "accounts": [{"id": lead, "label": "lead@example.edu", "is_admin": True}],
+        }
+        one = await http.get(f"/v1/admin/accounts/{applicant['id']}", headers=_ADMIN)
+        assert one.json()["same_name"] == applicant["same_name"]
+        # Only an application waiting for review is compared.
+        named = await http.get(f"/v1/admin/accounts/{lead}", headers=_ADMIN)
+        assert named.json()["same_name"] is None
+
+
 async def test_administrator_mail_previews_tests_and_sends_to_its_audience(env):
     storage = env.state.storage
     mailer = env.state.account_mailer
@@ -816,6 +842,42 @@ async def test_teams_of_a_deleted_owner_are_handed_over_before_it_is_erased(env,
         assert erased.status_code == 200, erased.text
     team = await storage.teams.get_team(member, "team-lab")
     assert team.owner_user_id == member
+
+
+async def test_the_team_pages_say_when_its_owner_may_no_longer_use_agent(env, pool):
+    """Admin → Users → Teams: a team whose owner was suspended says so, by the owner's account."""
+    storage = env.state.storage
+    owner = await make_account(storage, "lab-owner@example.edu", admission="approved")
+    member = await make_account(storage, "lab-member@example.edu", admission="approved")
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute(
+            "INSERT INTO agent_teams (id, name, owner_user_id, created_by_user_id, "
+            "create_request_key) VALUES ('team-lab', 'Lab', $1, $1, 'k')",
+            owner,
+        )
+        await conn.execute(
+            "INSERT INTO agent_team_members (team_id, user_id, role) VALUES "
+            "('team-lab', $1, 'admin'), ('team-lab', $2, 'member')",
+            owner,
+            member,
+        )
+    async with _client(env) as http:
+
+        async def owners() -> list[tuple[str, str | None]]:
+            listed = await http.get("/admin/agent/teams", headers=_ADMIN)
+            assert listed.status_code == 200, listed.text
+            return [(team["id"], team["owner_standing"]) for team in listed.json()["teams"]]
+
+        assert await owners() == [("team-lab", "active")]
+        assert (await _admin(http, env, owner, "suspend")).status_code == 200
+        assert (await _admin(http, env, member, "revoke")).status_code == 200
+        assert await owners() == [("team-lab", "suspended")]
+        page = await http.get("/admin/agent/teams/team-lab", headers=_ADMIN)
+        assert page.json()["team"]["owner_standing"] == "suspended"
+        assert [(m["user_id"], m["role"], m["standing"]) for m in page.json()["members"]] == [
+            (owner, "owner", "suspended"),
+            (member, "member", "access_withdrawn"),
+        ]
 
 
 async def test_mail_the_transport_would_refuse_is_refused_before_it_is_queued(env, monkeypatch):

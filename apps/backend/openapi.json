@@ -186,6 +186,16 @@
             ],
             "title": "Reviewed By"
           },
+          "same_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SameNameAccounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "enum": [
               "active",
@@ -3400,6 +3410,25 @@
             "title": "Role",
             "type": "string"
           },
+          "standing": {
+            "anyOf": [
+              {
+                "enum": [
+                  "active",
+                  "suspended",
+                  "deleted",
+                  "access_withdrawn",
+                  "no_access"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether an active member's account may use Agent, as the owner's standing says. Null for a member who left or was removed, and when the account could not be read.",
+            "title": "Standing"
+          },
           "state": {
             "enum": [
               "active",
@@ -3421,6 +3450,7 @@
           "avatar_data_url",
           "role",
           "state",
+          "standing",
           "joined_at",
           "departed_at"
         ],
@@ -3467,6 +3497,25 @@
           "owner": {
             "$ref": "#/components/schemas/TeamPerson"
           },
+          "owner_standing": {
+            "anyOf": [
+              {
+                "enum": [
+                  "active",
+                  "suspended",
+                  "deleted",
+                  "access_withdrawn",
+                  "no_access"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the owner's account may use Agent (active) or why not: suspended, deleted, access_withdrawn or no_access. Null when the account could not be read.",
+            "title": "Owner Standing"
+          },
           "pending_request_count": {
             "description": "Join requests waiting for a decision.",
             "title": "Pending Request Count",
@@ -3486,6 +3535,7 @@
           "name",
           "state",
           "owner",
+          "owner_standing",
           "member_count",
           "admin_count",
           "pending_request_count",
@@ -23033,6 +23083,55 @@
           "runtime"
         ],
         "title": "RuntimeVersionsResponse",
+        "type": "object"
+      },
+      "SameNameAccount": {
+        "description": "Another account with the name an application gave.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_admin": {
+            "title": "Is Admin",
+            "type": "boolean"
+          },
+          "label": {
+            "description": "How it signs in: its email, else login name or phone, else id.",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "is_admin"
+        ],
+        "title": "SameNameAccount",
+        "type": "object"
+      },
+      "SameNameAccounts": {
+        "description": "The other accounts that have an application's name, compared without case.",
+        "properties": {
+          "accounts": {
+            "description": "The first few of them, administrators first.",
+            "items": {
+              "$ref": "#/components/schemas/SameNameAccount"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "total": {
+            "description": "How many other accounts have the name.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "accounts"
+        ],
+        "title": "SameNameAccounts",
         "type": "object"
       },
       "SandboxArchiveSettingsResponse": {

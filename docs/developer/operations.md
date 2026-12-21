@@ -877,10 +877,21 @@ administrators see every team, read-only, under **Admin → Users → Teams**:
   counts. `GET /admin/agent/teams/{team_id}/audit-events` pages the team's audit
   history with `before`.
 
-**Show in People** opens a team's members in **Admin → Users → People**. Names
-and emails are read on each request and never stored. These pages change
-nothing, so they leave no audit record. You cannot yet move ownership of a team
-whose owner lost access.
+Only a team's owner can appoint or remove its admins, transfer it or delete it.
+An active team whose owner cannot use Agent is flagged by the owner in the list
+and at the top of its page, with the reason: **Suspended**, **Deleted**,
+**Access withdrawn**, or **No Agent access** for an application not approved
+or an identity not verified (`owner_standing`). The page also says when no team
+admin can use Agent, and gives the reason of each active member who cannot in
+place of **Member** (`standing`).
+
+**Show in People** opens a team's members in **Admin → Users → People**. Names,
+emails and whether each account may use Agent are read on each request and
+never stored. These pages change nothing, so they leave no audit record. An
+administrator hands a deleted owner's team to a member from the owner's account
+in People, before erasing it
+([Deleting and erasing](local-accounts.md#deleting-and-erasing)); a team whose
+owner is suspended or lost access cannot yet be moved.
 
 ## MCP servers
 

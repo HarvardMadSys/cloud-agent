@@ -1,11 +1,13 @@
 'use client';
 // One account in full, as its row opens it under the row in People and as its
-// own page shows it: who it is and how it came in, the decision to take, the
-// administrator's notes, and its sign-in and audit history.
+// own page shows it: who it is and how it came in (with the other accounts
+// that have an applicant's name), the decision to take, the administrator's
+// notes, and its sign-in and audit history.
 import type { AccountEntry } from '@/lib/api/accounts';
 import type { ErasureResult } from '@/lib/api/accountAdmin';
 import { ActionEditor } from './AccountActions';
 import { AccountNotes, SignInHistory } from './AccountDetails';
+import { SameNameNotice } from './SameNameNotice';
 import { AccountFacts } from './UserTable';
 
 export function AccountPanel({
@@ -28,6 +30,7 @@ export function AccountPanel({
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <div className="min-w-0 space-y-4">
+        <SameNameNotice account={account} />
         <div className="rounded-lg border border-border bg-surface p-4">
           <AccountFacts account={account} />
         </div>

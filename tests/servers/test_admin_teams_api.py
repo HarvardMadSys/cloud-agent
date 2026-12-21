@@ -98,7 +98,10 @@ class FakeOwners:
         self.unreadable: set[str] = set()
         #: Accounts that sign in with a username and have no email.
         self.login_names: dict[str, str] = {}
+        #: Accounts that may not use Agent, and why; every other one may.
+        self.standings: dict[str, str] = {}
         self.asked: list[str] = []
+        self.asked_standing: list[str] = []
 
     async def user_email(self, user_id: str) -> str:
         self.asked.append(user_id)
@@ -110,6 +113,12 @@ class FakeOwners:
 
     async def user_name(self, user_id: str) -> str:
         return self.login_names[user_id]
+
+    async def account_standing(self, user_id: str) -> str:
+        self.asked_standing.append(user_id)
+        if user_id in self.unreadable:
+            raise OwnerDirectoryError("unavailable")
+        return self.standings.get(user_id, "active")
 
 
 @pytest.fixture
@@ -156,11 +165,37 @@ async def test_the_list_names_owners_and_offers_the_next_page(api) -> None:
         "email": "alice@example.com",
         "avatar_data_url": generate_user_avatar("alice").data_url,
     }
+    assert summary["owner_standing"] == "active"
     assert (summary["member_count"], summary["admin_count"], summary["pending_request_count"]) == (
         3,
         1,
         1,
     )
+
+
+async def test_the_list_says_when_an_owner_may_not_use_agent(api) -> None:
+    client, teams, gateway = api
+    teams.rows = [
+        team(id="ateam_3", owner_user_id="alice"),
+        team(id="ateam_2", owner_user_id="bob"),
+        team(id="ateam_1", owner_user_id="carol"),
+        team(id="ateam_0", owner_user_id="alice"),
+    ]
+    gateway.standings = {"alice": "suspended", "bob": "access_withdrawn"}
+    gateway.unreadable = {"carol"}
+
+    response = await client.get("/admin/agent/teams", headers=ADMIN)
+
+    assert response.status_code == 200
+    assert [(t["id"], t["owner_standing"]) for t in response.json()["teams"]] == [
+        ("ateam_3", "suspended"),
+        ("ateam_2", "access_withdrawn"),
+        # An account that cannot be read says nothing about its standing.
+        ("ateam_1", None),
+        ("ateam_0", "suspended"),
+    ]
+    # Each owner is asked once, however many teams it owns.
+    assert sorted(gateway.asked_standing) == ["alice", "bob", "carol"]
 
 
 async def test_a_blank_search_lists_everything_and_a_bad_state_is_refused(api) -> None:
@@ -206,9 +241,41 @@ async def test_a_team_lists_everyone_and_survives_an_unreadable_email(api) -> No
         ("erin", "erin-login", "", "member", "active"),
     ]
     assert body["members"][2]["departed_at"] is not None
+    # Standing is read for the people who can still act in the team.
+    assert [m["standing"] for m in body["members"]] == ["active", "active", None, "active"]
+    assert sorted(gateway.asked_standing) == ["alice", "bob", "erin"]
+    assert body["team"]["owner_standing"] == "active"
     assert [(r["id"], r["display_name"]) for r in body["join_requests"]] == [("atjr_1", "Dave")]
     assert body["invitations"] == {"open": 1, "expired": 2, "claimed": 3, "revoked": 0}
     assert body["departed_member_count"] == 1
+
+
+async def test_a_team_says_which_members_may_not_use_agent(api) -> None:
+    client, teams, gateway = api
+    gateway.standings = {"alice": "deleted", "bob": "no_access", "carol": "suspended"}
+    teams.detail = AdminTeamDetail(
+        team=team(),
+        members=[
+            AdminMemberRecord("alice", "Alice", "", "owner", "active", NOW, None),
+            AdminMemberRecord("bob", "", "", "admin", "active", NOW, None),
+            AdminMemberRecord("carol", "", "", "member", "left", NOW, NOW),
+        ],
+        join_requests=[],
+        invitations={"open": 0, "expired": 0, "claimed": 0, "revoked": 0},
+        departed_count=1,
+    )
+
+    response = await client.get("/admin/agent/teams/ateam_1", headers=ADMIN)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["team"]["owner_standing"] == "deleted"
+    assert [(m["user_id"], m["standing"]) for m in body["members"]] == [
+        ("alice", "deleted"),
+        ("bob", "no_access"),
+        # Someone who left is not asked: the team no longer depends on them.
+        ("carol", None),
+    ]
 
 
 async def test_an_unknown_team_is_not_found(api) -> None:

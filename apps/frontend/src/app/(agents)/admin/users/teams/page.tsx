@@ -4,7 +4,8 @@
 //
 // Read-only. Owners and admins manage their teams from Settings; this view is
 // for answering "which teams are there, and who is in them" across all of
-// them, deleted teams included. A team's member count opens its members in
+// them, deleted teams included. An active team whose owner can no longer use
+// Agent says so by the owner. A team's member count opens its members in
 // the People view. The search and the state shown stay in the address bar, as
 // People's filters do, so Back from a team, a reload or a link keeps them.
 
@@ -15,7 +16,6 @@ import {
   listAdminTeams,
   personName,
   UNNAMED_PERSON,
-  type AdminTeamPerson,
   type AdminTeamStateFilter,
   type AdminTeamSummary,
 } from '@/lib/api/adminTeams';
@@ -25,6 +25,7 @@ import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
 import { useQueryFilters } from '../filters';
 import { UsersTabs } from '../UsersTabs';
+import { OWNER_HINT, OwnerStanding } from './standing';
 import { accessDenied, AdminRequired, BUTTON, CARD, ErrorNotice, INPUT, Time } from '../../shared';
 
 const STATES: { key: AdminTeamStateFilter; label: string }[] = [
@@ -60,12 +61,19 @@ function nothingFound(state: AdminTeamStateFilter, query: string): string {
   return state === 'all' ? 'No teams yet.' : `No ${kind}teams.`;
 }
 
-/** A team's owner: their name, or Unnamed user, over their email or account id. */
-function Owner({ owner }: { owner: AdminTeamPerson }) {
+/**
+ * A team's owner: their name, or Unnamed user, over their email or account id.
+ * An owner who cannot use Agent, of a team still active, says why beside the name.
+ */
+function Owner({ team }: { team: AdminTeamSummary }) {
+  const owner = team.owner;
   const name = personName(owner);
   return (
     <>
-      <div className={name ? 'text-foreground' : 'text-muted'}>{name ?? UNNAMED_PERSON}</div>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className={name ? 'text-foreground' : 'text-muted'}>{name ?? UNNAMED_PERSON}</span>
+        <OwnerStanding team={team} title={OWNER_HINT} />
+      </div>
       {owner.email ? (
         <div className="text-xs text-muted">{owner.email}</div>
       ) : (
@@ -250,7 +258,7 @@ function AdminTeams() {
                       <div className="font-mono text-xs text-muted">{team.id}</div>
                     </td>
                     <td className="px-4 py-3">
-                      <Owner owner={team.owner} />
+                      <Owner team={team} />
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums">
                       <Link

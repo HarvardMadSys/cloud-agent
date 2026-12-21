@@ -71,13 +71,22 @@ if TYPE_CHECKING:
 #: its lock and borrows one more at a time, so two leave most of the pool free.
 TERMINATION_CONCURRENCY = 2
 
+
+def _same_name(column: str) -> str:
+    """The name in ``column`` as two names are compared: without case, white space collapsed."""
+    return f"lower(btrim(regexp_replace({column}, '\\s+', ' ', 'g')))"
+
+
 #: Searched by the administration page: identifiers, display name, id prefix.
-_SEARCH_SQL = """
+#: A display name is compared as :data:`_SAME_NAME_SQL` compares two names, so
+#: the People search an application's review links to lists every account the
+#: review counts as having its name.
+_SEARCH_SQL = f"""
 ($3::text IS NULL OR a.id LIKE upper($3) || '%' ESCAPE '\\'
  OR e.value_normalized LIKE '%' || lower($3) || '%' ESCAPE '\\'
  OR n.value_normalized LIKE '%' || lower($3) || '%' ESCAPE '\\'
  OR p.value_normalized LIKE '%' || $3 || '%' ESCAPE '\\'
- OR lower(a.user_name) LIKE '%' || lower($3) || '%' ESCAPE '\\')
+ OR {_same_name("a.user_name")} LIKE '%' || {_same_name("$3")} || '%' ESCAPE '\\')
 """
 
 #: Narrowed by the administration page to one team's active members.
@@ -112,6 +121,33 @@ LEFT JOIN (
 ) audit ON audit.account_id = a.id
 WHERE a.id = ANY($1::text[])
 """
+
+
+#: The other accounts with each listed account's name, administrators first,
+#: each by how it signs in. ``LIMIT`` names a few; ``total`` counts them all.
+_SAME_NAME_SQL = f"""
+SELECT asked.id AS account_id, other.id, other.is_admin, other.label, other.total
+FROM (
+    SELECT a.id, {_same_name("a.user_name")} AS name
+    FROM agent_local_accounts a
+    WHERE a.id = ANY($1::text[]) AND {_same_name("a.user_name")} <> ''
+) asked
+CROSS JOIN LATERAL (
+    SELECT o.id, o.is_admin, o.created_at, coalesce(e.value, n.value, p.value, o.id) AS label,
+           count(*) OVER () AS total
+    FROM agent_local_accounts o
+    LEFT JOIN agent_local_login_identities e ON e.account_id = o.id AND e.kind = 'email'
+    LEFT JOIN agent_local_login_identities n ON n.account_id = o.id AND n.kind = 'login_name'
+    LEFT JOIN agent_local_login_identities p ON p.account_id = o.id AND p.kind = 'phone'
+    WHERE o.id <> asked.id AND {_same_name("o.user_name")} = asked.name
+    ORDER BY o.is_admin DESC, o.created_at, o.id
+    LIMIT $2
+) other
+ORDER BY asked.id, other.is_admin DESC, other.created_at, other.id
+"""
+
+#: How many other accounts with the same name one account names.
+SAME_NAME_LISTED = 3
 
 
 def _like_term(query: str | None) -> str | None:
@@ -568,6 +604,27 @@ class PostgresLocalAccountRepository(
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(_LAST_ACTIVE_SQL, list(account_ids))
         return {row["id"]: row["at"] for row in rows if row["at"] is not None}
+
+    async def same_name_accounts(self, account_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """The other accounts that have each listed account's name, for its review.
+
+        Names are compared without case and with white space collapsed. Each
+        listed account that shares its name maps to ``total``, how many others
+        have it, and ``accounts``, the first :data:`SAME_NAME_LISTED` of them
+        (administrators first) with the identifier each signs in with. An
+        account without a name, or whose name no other account has, is left out.
+        """
+        if not account_ids:
+            return {}
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(_SAME_NAME_SQL, list(account_ids), SAME_NAME_LISTED)
+        found: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            entry = found.setdefault(row["account_id"], {"total": row["total"], "accounts": []})
+            entry["accounts"].append(
+                {"id": row["id"], "label": row["label"], "is_admin": row["is_admin"]}
+            )
+        return found
 
     # ── The waiting list and administration ──────────────────────────────
 

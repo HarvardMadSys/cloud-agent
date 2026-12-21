@@ -12,10 +12,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.accounts.agent_access import AgentAccessDecision
-from cloud_agent.domain.accounts import may_sign_in, permissions_for
+from cloud_agent.domain.accounts import account_standing, may_sign_in, permissions_for
 from cloud_agent.logging_utils import get_logger
 
 if TYPE_CHECKING:
+    from cloud_agent.domain.accounts import AccountStanding
     from cloud_agent.ports.accounts import LocalAccountRepository
 
 logger = get_logger(__name__)
@@ -92,6 +93,17 @@ class LocalOwnerDirectory:
         if record is None:
             raise OwnerDirectoryError("account not found", status_code=404)
         return str(record.user_name or record.login_name or "")
+
+    async def account_standing(self, user_id: str) -> AccountStanding:
+        """Whether the account may use Agent and, if not, why, for the admin team pages.
+
+        A verdict to show, never an admission check: those ask
+        :meth:`agent_access`.
+        """
+        record = await self._account(user_id)
+        if record is None:
+            raise OwnerDirectoryError("account not found", status_code=404)
+        return account_standing(record)
 
 
 __all__ = [

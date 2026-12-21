@@ -347,6 +347,10 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """When each listed account last signed in, started a turn or made an audited change."""
         ...
 
+    async def same_name_accounts(self, account_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """For each listed account whose name others have: ``total`` and the first few ``accounts``."""
+        ...
+
     async def issue_email_token(
         self,
         *,

@@ -2,7 +2,9 @@
 
 // Admin → Users → Teams → one team: its members past and present, the
 // requests waiting on its owner, its invitation links and its audit history.
-// Read-only. Each person opens their account in the People view.
+// Read-only. Each person opens their account in the People view. A member
+// who can no longer use Agent shows why in place of the plain membership, and
+// an owner who cannot is said first.
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -16,6 +18,7 @@ import {
   UNNAMED_PERSON,
   type AdminTeamAuditEvent,
   type AdminTeamDetail,
+  type AdminTeamMember,
   type AdminTeamPerson,
   type AdminTeamSummary,
 } from '@/lib/api/adminTeams';
@@ -23,11 +26,24 @@ import { getErrorMessage } from '@/lib/utils/errors';
 
 import { AdminNavigation } from '../../../AdminNavigation';
 import { describeTeamEvent } from '../describe';
+import { cannotAct, OwnerNotice, OwnerStanding, StandingPill } from '../standing';
 import { ADMIN_PAGE } from '../../../AdminPageHeader';
 import { accessDenied, AdminRequired, BUTTON, CARD, ErrorNotice, Time } from '../../../shared';
 
 const ROLE_LABELS = { owner: 'Owner', admin: 'Admin', member: 'Member' } as const;
 const STATE_LABELS = { active: 'Member', left: 'Left', removed: 'Removed' } as const;
+
+/** A membership's status: why an active member's account cannot act, else its own state. */
+function MemberStatus({ member }: { member: AdminTeamMember }) {
+  if (member.state !== 'active')
+    return (
+      <span className="text-muted">
+        {STATE_LABELS[member.state]} <Time value={member.departed_at} />
+      </span>
+    );
+  if (cannotAct(member.standing)) return <StandingPill standing={member.standing} />;
+  return <span className="text-foreground">{STATE_LABELS.active}</span>;
+}
 
 function Person({ person }: { person: AdminTeamPerson }) {
   const name = personName(person);
@@ -155,6 +171,7 @@ export default function AdminTeamPage() {
           <p className="mt-0.5 font-mono text-[13px] text-muted">{teamId}</p>
         </header>
         <AdminNavigation current="users" />
+        <OwnerNotice detail={detail} />
 
         {error && (
           <div className="mt-6">
@@ -211,13 +228,7 @@ export default function AdminTeamPage() {
                           <Time value={member.joined_at} />
                         </td>
                         <td className="px-4 py-3 text-xs">
-                          {member.state === 'active' ? (
-                            <span className="text-foreground">{STATE_LABELS.active}</span>
-                          ) : (
-                            <span className="text-muted">
-                              {STATE_LABELS[member.state]} <Time value={member.departed_at} />
-                            </span>
-                          )}
+                          <MemberStatus member={member} />
                         </td>
                       </tr>
                     ))}
@@ -277,8 +288,9 @@ export default function AdminTeamPage() {
                 </h2>
                 <dl className="mt-3 grid grid-cols-[7rem_1fr] gap-x-3 gap-y-2 text-sm">
                   <dt className="text-muted">Owner</dt>
-                  <dd className="min-w-0">
+                  <dd className="min-w-0 space-y-1">
                     <Person person={team.owner} />
+                    <OwnerStanding team={team} />
                   </dd>
                   <dt className="text-muted">Created</dt>
                   <dd>

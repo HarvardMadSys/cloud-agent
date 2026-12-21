@@ -62,6 +62,17 @@ export interface AccountEntry {
    * the admin list and the admin read of one account only.
    */
   last_active_at?: string | null;
+  /**
+   * The other accounts with this account's name, for an application waiting
+   * for review. Read by the admin list and the admin read of one account only;
+   * absent or null when no other account has the name.
+   */
+  same_name?: SameNameAccounts | null;
+}
+/** The other accounts with an application's name: how many, and the first few, admins first. */
+export interface SameNameAccounts {
+  total: number;
+  accounts: { id: string; label: string; is_admin: boolean }[];
 }
 export interface AccountTeam {
   id: string;

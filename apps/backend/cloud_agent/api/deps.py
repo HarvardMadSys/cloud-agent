@@ -120,6 +120,9 @@ class _NoDirectory:
     async def user_name(self, user_id: str) -> str:
         raise LocalDirectoryUnavailable("no account store is configured")
 
+    async def account_standing(self, user_id: str) -> str:
+        raise LocalDirectoryUnavailable("no account store is configured")
+
 
 def app_owner_directory(request: Request) -> LocalOwnerDirectory | _NoDirectory:
     """What :func:`get_owner_directory` hands a route, for a caller outside ``Depends``."""

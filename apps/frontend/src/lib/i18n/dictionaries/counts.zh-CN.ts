@@ -47,6 +47,8 @@ export const countsZhCN: Record<keyof typeof countsEn, string> = {
   'dashboard.timing.toolCallsOne': '1 次工具调用',
   'dashboard.timing.toolCalls': '{count} 次工具调用',
   'dashboard.timing.unpairedOne': '1 次调用没有结果，也就没有时长。',
+  'adminAccounts.waitedOne': '1 天',
+  'adminAccounts.sameNameOne': '另有 1 个账号也叫“{name}”：',
   'adminAccounts.erase.archivesOne': '1 个沙箱归档仍留在对象存储中，按其保留策略处理。',
   'adminAccounts.erase.teamsOne': '已删除它独自拥有的 1 个团队。',
   'adminAccounts.erase.environmentsOne': '它创建的 1 个团队环境保留在所属团队中。',

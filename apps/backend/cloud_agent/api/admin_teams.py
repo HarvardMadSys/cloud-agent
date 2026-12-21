@@ -8,7 +8,10 @@ not offer.
 
 Members are named by their own profile and their account email, read per
 request and never stored, the way the team's own pages name them. An email
-that cannot be read is left out rather than failing the page.
+that cannot be read is left out rather than failing the page. The owner, and
+each active member on a team's page, also carry their account's standing,
+read the same way: a team whose owner was suspended, deleted or lost Agent
+access has nobody who can appoint admins, transfer it or delete it.
 """
 
 from __future__ import annotations

@@ -372,6 +372,23 @@ class AccountTeam(BaseModel):
     role: Literal["owner", "admin", "member"]
 
 
+class SameNameAccount(BaseModel):
+    """Another account with the name an application gave."""
+
+    id: str
+    label: str = Field(description="How it signs in: its email, else login name or phone, else id.")
+    is_admin: bool
+
+
+class SameNameAccounts(BaseModel):
+    """The other accounts that have an application's name, compared without case."""
+
+    total: int = Field(description="How many other accounts have the name.")
+    accounts: list[SameNameAccount] = Field(
+        description="The first few of them, administrators first."
+    )
+
+
 class AccountEntry(BaseModel):
     """One account as the administration page lists it."""
 
@@ -396,6 +413,10 @@ class AccountEntry(BaseModel):
     #: administration list and the one-account read only; ``None`` elsewhere,
     #: and for an account that has done none of the three.
     last_active_at: datetime | None = None
+    #: The other accounts with this name, for an application waiting for
+    #: review. Read by the administration list and the one-account read only;
+    #: ``None`` elsewhere, and when no other account has the name.
+    same_name: SameNameAccounts | None = None
 
 
 class AdminAccountsResponse(BaseModel):
@@ -710,6 +731,8 @@ __all__ = [
     "RemovePhoneRequest",
     "ResetPasswordRequest",
     "ResetPasswordResponse",
+    "SameNameAccount",
+    "SameNameAccounts",
     "SetupAdminRequest",
     "SignInProviderOffer",
     "SignupDomainEntry",

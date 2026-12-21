@@ -5,8 +5,8 @@
 // and its chevron (or a click anywhere else on the row) opens the rest of the
 // account, and its decisions and records, under the row. Its name opens the
 // same on the account's own page, an address an administrator can share, which
-// goes back to the view it was opened from. An application waiting also offers
-// Review; a team opens that team.
+// goes back to the view it was opened from. An application waiting says for how
+// long and offers Review; a team opens that team.
 
 import Link from 'next/link';
 import { Fragment, type MouseEvent, type ReactNode } from 'react';
@@ -88,12 +88,24 @@ function lastActive(account: AccountEntry, t: Translator, locale: Locale): React
     : t('adminAccounts.neverActive');
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** When the application waiting was sent: an account without the day, when it was made. */
+function waitingSince(account: AccountEntry): string {
+  return account.waitlist.submitted_at ?? account.created_at;
+}
+
+/** Whole days an application has waited for review, counted from when it was sent. */
+export function daysWaiting(account: AccountEntry, now: number = Date.now()): number {
+  return Math.max(0, Math.floor((now - Date.parse(waitingSince(account))) / DAY_MS));
+}
+
 /**
  * The account's own page, which shows what its row opens under it. `from` is
  * the query of the People view it is opened from, which its Back and Close
  * return to.
  */
-export function accountPage(account: AccountEntry, from = ''): string {
+export function accountPage(account: Pick<AccountEntry, 'id'>, from = ''): string {
   const page = `/admin/users/${encodeURIComponent(account.id)}`;
   return from ? `${page}?${new URLSearchParams({ from })}` : page;
 }
@@ -132,6 +144,37 @@ function Hinted({ hint, children }: { hint: string; children: ReactNode }) {
         {children}
       </button>
     </Tooltip>
+  );
+}
+
+/** How long an application has waited for review, beside its state; the day sent on hover. */
+function Waited({ account }: { account: AccountEntry }) {
+  const { locale, t } = useLocale();
+  const days = daysWaiting(account);
+  const label =
+    days === 0
+      ? t('adminAccounts.waitedUnderADay')
+      : t(days === 1 ? 'adminAccounts.waitedOne' : 'adminAccounts.waited', { count: days });
+  const sent = dateTime(waitingSince(account), { locale, form: 'day' });
+  return (
+    <span
+      title={t('adminAccounts.waitingSince', { date: sent })}
+      className="shrink-0 rounded-md border border-border px-1.5 py-px text-[12px] tabular-nums text-muted"
+    >
+      {label}
+    </span>
+  );
+}
+
+/** An account's access, and for an application waiting, how long it has waited. */
+function AccessState({ account }: { account: AccountEntry }) {
+  const t = useT();
+  const status = account.waitlist.status;
+  return (
+    <>
+      <Status tone={ACCESS_TONES[status]} label={stateLabel(FILTERS, status, t)} />
+      {waiting(account) && <Waited account={account} />}
+    </>
   );
 }
 
@@ -274,10 +317,9 @@ function Access({
   onToggle: () => void;
 }) {
   const t = useT();
-  const status = account.waitlist.status;
   return (
     <div className="inline-flex items-center gap-1.5">
-      <Status tone={ACCESS_TONES[status]} label={stateLabel(FILTERS, status, t)} />
+      <AccessState account={account} />
       {waiting(account) && (
         <button
           type="button"
@@ -479,11 +521,14 @@ const SUMMARY_LABEL = 'text-[12px] font-medium uppercase tracking-wide text-mute
 /** What an account's row says, for its own page: its access, its state, its teams and its days. */
 export function AccountSummary({ account }: { account: AccountEntry }) {
   const { locale, t } = useLocale();
-  const status = account.waitlist.status;
   const items: { label: TranslationKey; value: ReactNode }[] = [
     {
       label: 'adminAccounts.column.access',
-      value: <Status tone={ACCESS_TONES[status]} label={stateLabel(FILTERS, status, t)} />,
+      value: (
+        <span className="inline-flex items-center gap-1.5">
+          <AccessState account={account} />
+        </span>
+      ),
     },
     {
       label: 'adminAccounts.column.account',

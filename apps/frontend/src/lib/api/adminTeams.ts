@@ -9,11 +9,20 @@ export interface AdminTeamPerson {
   avatar_data_url: string;
 }
 
+/**
+ * Whether an account may use Agent now and, when it may not, why: its own
+ * state first, then access withdrawn, then anything else (an application not
+ * approved, an identity not verified).
+ */
+export type AccountStanding = 'active' | 'suspended' | 'deleted' | 'access_withdrawn' | 'no_access';
+
 export interface AdminTeamSummary {
   id: string;
   name: string;
   state: 'active' | 'deleted';
   owner: AdminTeamPerson;
+  /** The owner's account's standing; null when it could not be read. */
+  owner_standing: AccountStanding | null;
   member_count: number;
   /** Active admins, not counting the owner. */
   admin_count: number;
@@ -29,9 +38,11 @@ interface AdminTeamsPage {
   next_before: string | null;
 }
 
-interface AdminTeamMember extends AdminTeamPerson {
+export interface AdminTeamMember extends AdminTeamPerson {
   role: 'owner' | 'admin' | 'member';
   state: 'active' | 'left' | 'removed';
+  /** An active member's account's standing; null for one who left or was removed, or not read. */
+  standing: AccountStanding | null;
   joined_at: string;
   departed_at: string | null;
 }
