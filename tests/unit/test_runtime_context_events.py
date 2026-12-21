@@ -140,6 +140,53 @@ def test_a_synthetic_user_part_is_one_injection_and_never_the_answer(tmp_path, r
 
 
 @pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
+def test_a_synthetic_assistant_part_is_never_previewed_as_the_answer(tmp_path, runtime):
+    """Kilo 7.4.17 writes its "Initializing snapshot…" spinner into the assistant's message.
+
+    It is a text part marked ``synthetic`` (and ``kilocode.lifecycle: transient``),
+    updated with a new spinner frame every 120 ms and removed once the snapshot
+    is taken. It is the server's own text, not the model's answer: no preview of
+    it may reach the run, where it would stay as a reply nothing replaces.
+    """
+    process, turn, turn_id = _bridge_turn(tmp_path, runtime)
+
+    def part(part_id, text, **extra):
+        return _event(
+            turn_id,
+            "message.part.updated",
+            {"part": {"id": part_id, "messageID": "a1", "type": "text", "text": text, **extra}},
+        )
+
+    progress = {"synthetic": True, "metadata": {"kilocode.lifecycle": "transient"}}
+    process.feed = _turn_lines(
+        _event(turn_id, "message.updated", {"info": {"id": "a1", "role": "assistant"}}),
+        part("spin", "⠋ Initializing snapshot…", **progress),
+        part("spin", "⠙ Initializing snapshot…", **progress),
+        # A synthetic part written token by token is not previewed either.
+        part("spin-2", "", **progress),
+        _event(
+            turn_id,
+            "message.part.delta",
+            {"partID": "spin-2", "messageID": "a1", "field": "text", "delta": "⠹ Initializing"},
+        ),
+        _event(
+            turn_id,
+            "message.part.removed",
+            {"sessionID": "session-a", "messageID": "a1", "partID": "spin"},
+        ),
+        part("ans", "pong", time={"start": 1, "end": 2}),
+        {"bridge": "settled", "turn_id": turn_id, "status": "completed"},
+    )
+    events = list(turn.iter_events())
+    previews = [e.payload for e in events if e.payload.get("protocol") == "reply-preview"]
+    assert previews and {p["preview_id"] for p in previews} == {"ans"}
+    assert not any("Initializing snapshot" in json.dumps(p) for p in previews)
+    messages = [e.payload for e in events if e.event_type == "message"]
+    assert [(m["text"], m["preview_id"]) for m in messages] == [("pong", "ans")]
+    assert turn.wait().final_output == "pong"
+
+
+@pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
 def test_a_pruned_tool_output_is_a_prune_once_and_not_a_new_result(tmp_path, runtime):
     process, turn, turn_id = _bridge_turn(tmp_path, runtime)
 
