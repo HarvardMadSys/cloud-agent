@@ -311,6 +311,7 @@ class PostgresConversationQueries:
         ``repo`` narrows the page to one project, which is how the sidebar
         pages a single project past the global newest-first window.
         ``temporary`` narrows it to the conversations without a repository.
+        A side chat's turns are left out, as the conversation list leaves it.
         """
         async with self._pool.acquire() as conn, conn.transaction(readonly=True):
             await conn.execute(CUSTOM_PLANS_SQL)
@@ -321,6 +322,7 @@ class PostgresConversationQueries:
                 JOIN agent_threads t ON t.id = j.thread_id AND t.user_id = $1
                 WHERE j.user_id = $1
                   AND t.deleted_at IS NULL
+                  AND t.side_chat_of IS NULL
                   AND ($4::text IS NULL OR t.repo = $4)
                   AND (NOT $5::boolean OR t.repo IS NULL)
                   AND (($3 AND t.archived_at IS NOT NULL)
@@ -350,7 +352,9 @@ class PostgresConversationQueries:
     ) -> dict[str, Any]:
         """Page complete owned conversations, searching their canonical title.
 
-        ``temporary`` keeps only the conversations without a repository.
+        ``temporary`` keeps only the conversations without a repository. A
+        side chat (``side_chat_of``) is never listed: it belongs to the
+        conversation it was opened beside.
 
         Activity is the thread's own update or the most recently updated of
         its turns, whichever is later. Any turn counts, not only the newest:
@@ -394,6 +398,7 @@ class PostgresConversationQueries:
                     FROM agent_threads t
                     WHERE t.user_id = $1 AND t.deleted_at IS NULL
                       AND t.last_activity_at IS NOT NULL
+                      AND t.side_chat_of IS NULL
                       AND ($2::text IS NULL OR t.repo = $2)
                       AND (NOT $11::boolean OR t.repo IS NULL)
                       AND ($3::text = '' OR POSITION(LOWER($3) IN LOWER(t.title)) > 0
@@ -465,7 +470,8 @@ class PostgresConversationQueries:
 
         The sidebar groups tasks by project, so it needs every repo the user
         has ever run in — not just those represented in the newest-first job
-        page, which would silently drop dormant projects from the tree.
+        page, which would silently drop dormant projects from the tree. Side
+        chats are not counted, as the conversation list does not show them.
 
         The order-independent refresh fingerprint folds fixed-width row hashes,
         not bodies or a growing string aggregate. IDs cover membership changes;
@@ -494,6 +500,7 @@ class PostgresConversationQueries:
                 JOIN agent_threads t ON t.id = j.thread_id AND t.user_id = $1
                 WHERE j.user_id = $1
                   AND t.deleted_at IS NULL
+                  AND t.side_chat_of IS NULL
                   AND (($2 AND t.archived_at IS NOT NULL)
                        OR (NOT $2 AND t.archived_at IS NULL))
                 GROUP BY t.repo
@@ -538,6 +545,8 @@ class PostgresConversationQueries:
         repo. The page and its counts share a database snapshot; the opaque
         keyset remains valid when earlier rows are unarchived or deleted.
         Row-only requests skip the full-history aggregate and return null counts.
+        Side chats are left out: archiving or deleting their conversation
+        archives or deletes them with it.
         """
         scope = session_cursor_scope(user_id, archived, search, repo, state, temporary=temporary)
         after_at, after_id = decode_session_cursor(cursor, scope)

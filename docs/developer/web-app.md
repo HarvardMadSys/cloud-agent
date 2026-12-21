@@ -135,6 +135,15 @@ row carries the latest `job`, the canonical `title`, `archived` and
 the one a Fork copied, with `(fork)` added; the sidebar then marks the row Fork
 before its title, which a narrow row cuts short.
 
+A side chat is not listed. It is the Fork a workspace's **Side chat** or
+**Review** tab makes, with `{"side_chat": true}` as the body of
+`POST /v1/agent/jobs/{job_id}/fork`, and it belongs to the conversation it was
+opened beside. The project counts, `/jobs` and `/sessions` leave it out too,
+and archiving, restoring or deleting that conversation does the same to its
+side chats. Restoring it restores every one of them, including one archived on
+its own, which no list showed. The tab, and the side chat's own page, still
+open it.
+
 | Parameter | Meaning |
 | --- | --- |
 | `q` | Case-insensitive literal substring of the title or full repository name, at most 200 characters; `%` and `_` match themselves |

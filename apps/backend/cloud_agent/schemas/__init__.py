@@ -211,6 +211,7 @@ from cloud_agent.schemas.config import (
 from cloud_agent.schemas.conversations import (
     AgentConversation,
     AgentConversationListResponse,
+    AgentForkRequest,
     AgentNotificationJob,
     AgentNotificationStateResponse,
     AgentNotificationThread,
@@ -524,6 +525,7 @@ __all__ = [
     "AgentConfigResponse",
     "AgentConversation",
     "AgentConversationListResponse",
+    "AgentForkRequest",
     "AgentGitChange",
     "AgentGitCommit",
     "AgentGitWorkspaceMetadataResponse",

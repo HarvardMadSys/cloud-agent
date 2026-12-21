@@ -1113,6 +1113,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         source_job_id: str,
         user_id: str,
         idempotency_key: str,
+        side_chat: bool = False,
     ) -> dict[str, Any] | None:
         """Model the new same-container native-fork saga for route tests."""
         source = self.jobs.get(source_job_id)
@@ -1139,6 +1140,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "state": "preparing",
             "user_id": user_id,
             "idempotency_key": idempotency_key,
+            "target_side_chat_of": source["thread_id"] if side_chat else None,
             "host": sandbox.get("host", "runner-a"),
             "sandbox_id": sandbox["sandbox_id"],
             "sandbox_generation": sandbox.get("generation", 1),

@@ -291,6 +291,24 @@ describe('agents api', () => {
     ]);
   });
 
+  it('marks a side chat’s fork as one, and asks nothing of an ordinary fork', async () => {
+    fetchWithAuth.mockImplementation(async () => jsonResponse({ id: 'child' }));
+    await forkAgentJob('anchor', { requestId: 'side-operation', sideChat: true });
+    await forkAgentJob('anchor', { requestId: 'manual-operation' });
+    const [side, manual] = fetchWithAuth.mock.calls.map(
+      (call: Parameters<typeof client.fetchWithAuth>) => call[2],
+    );
+    expect(side).toMatchObject({
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'side-operation', 'Content-Type': 'application/json' },
+    });
+    expect(JSON.parse(side?.body as string)).toEqual({ side_chat: true });
+    expect(manual).toEqual({
+      method: 'POST',
+      headers: { 'Idempotency-Key': 'manual-operation' },
+    });
+  });
+
   it.each([
     ['github', connectGitHub],
     ['gitlab', connectGitLab],

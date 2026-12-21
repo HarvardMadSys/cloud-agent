@@ -20,6 +20,14 @@ AgentSessionState = Literal[
 AgentSessionDeleteBlockReason = Literal["fork_in_progress"]
 
 
+class AgentForkRequest(BaseModel):
+    """What a Fork is for; the body may be left out for an ordinary Fork."""
+
+    #: A side chat of the source's conversation: the owner's lists leave it
+    #: out, and archiving or deleting that conversation does the same to it.
+    side_chat: bool = False
+
+
 class AgentSessionResponse(BaseModel):
     """One conversation with its stable title and latest turn."""
 
