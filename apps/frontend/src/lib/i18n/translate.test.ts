@@ -61,23 +61,25 @@ describe('loadDictionary', () => {
   });
 });
 
-describe('seedDictionary', () => {
-  it('answers with the strings the server sent until the dictionary itself is in', async () => {
-    const { isDictionaryLoaded, loadDictionary, seedDictionary, translate } =
-      await freshTranslate();
-    seedDictionary('zh-CN', { 'settings.title': '我的设置' });
-    expect(translate('zh-CN', 'settings.title')).toBe('我的设置');
+describe('strings the server sent', () => {
+  it('answer until the dictionary itself is in, for their caller alone', async () => {
+    const { isDictionaryLoaded, loadDictionary, translate } = await freshTranslate();
+    const sent = { 'settings.title': '我的设置' } as const;
+    expect(translate('zh-CN', 'settings.title', undefined, sent)).toBe('我的设置');
+    // A caller without them, such as another request's page, reads English.
+    expect(translate('zh-CN', 'settings.title')).toBe('My settings');
     // A string the server did not send is English until then.
-    expect(translate('zh-CN', 'settings.usage.showMore', { count: 7 })).toBe('Show 7 more');
+    expect(translate('zh-CN', 'settings.usage.showMore', { count: 7 }, sent)).toBe('Show 7 more');
     // English is untouched, and the language still counts as not loaded.
-    expect(translate('en', 'settings.title')).toBe('My settings');
+    expect(translate('en', 'settings.title', undefined, sent)).toBe('My settings');
     expect(isDictionaryLoaded('zh-CN')).toBe(false);
 
     await loadDictionary('zh-CN');
-    expect(translate('zh-CN', 'settings.usage.showMore', { count: 7 })).toBe('再显示 7 个');
-    // Once it is in, the dictionary answers, and later seeds change nothing.
-    seedDictionary('zh-CN', { 'settings.title': 'stale' });
-    expect(translate('zh-CN', 'settings.title')).toBe('我的设置');
+    expect(translate('zh-CN', 'settings.usage.showMore', { count: 7 }, sent)).toBe('再显示 7 个');
+    // Once it is in, the dictionary answers, whatever was sent.
+    expect(translate('zh-CN', 'settings.title', undefined, { 'settings.title': 'stale' })).toBe(
+      '我的设置',
+    );
   });
 });
 

@@ -151,6 +151,33 @@ describe('the server-rendered home page in the browser', () => {
     expect(html.querySelector('h1')).toHaveTextContent('Agents learn.So do you.');
   });
 
+  it("holds the demo's controls in place, so nothing under them moves when it enters", async () => {
+    const request = { sessionCookie: false, locale: 'en' } as const;
+    const html = serverRender(request);
+    const labels = (cell: Element) =>
+      [...cell.querySelectorAll('button')].map((button) => button.textContent);
+
+    // The features and steps as they first show, laid out but not drawn, and
+    // out of reach of a pointer, the keyboard and a screen reader.
+    const placeholder = html.querySelector('[data-demo="controls-placeholder"]');
+    expect(placeholder).not.toBeNull();
+    expect(placeholder).toHaveAttribute('aria-hidden', 'true');
+    expect(placeholder).toHaveClass('invisible');
+    const held = labels(placeholder!);
+    expect(held).toHaveLength(5);
+    expect(held[0]).toContain('Auto-memory');
+    expect(held[2]).toContain('Give it a task');
+
+    await act(async () => {
+      root = hydrateRoot(html, page(request));
+    });
+    // The demo's own controls take the cell, with the same buttons.
+    expect(html.querySelector('[data-demo="controls-placeholder"]')).toBeNull();
+    const controls = html.querySelector('[role="group"][aria-label="Watch a feature"]');
+    expect(controls).not.toBeNull();
+    expect(labels(controls!.parentElement!)).toEqual(held);
+  });
+
   it('hydrates a page the server rendered in Chinese before the Chinese chunk is in', async () => {
     window.localStorage.setItem('agents.locale', 'zh-CN');
     const request = { sessionCookie: false, locale: 'zh-CN' } as const;

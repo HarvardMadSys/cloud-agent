@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   LOCALE_COOKIE,
@@ -246,6 +246,34 @@ describe('a page the server rendered in its language', () => {
     expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
     expect(screen.getByTestId('unseeded')).toHaveTextContent('任务');
     expectSettling(false);
+  });
+
+  it('keeps the strings it was sent to itself, as each request on a server needs', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    const { LocaleProvider, useT } = await import('./LocaleProvider');
+    function Title() {
+      return <h1>{useT()('settings.title')}</h1>;
+    }
+    // Two pages in one module, as two requests are on one server: only the one
+    // the strings were sent with reads them.
+    render(
+      <>
+        <LocaleProvider initialLocale="zh-CN" strings={{ 'settings.title': '我的设置' }}>
+          <section aria-label="sent">
+            <Title />
+          </section>
+        </LocaleProvider>
+        <LocaleProvider initialLocale="zh-CN">
+          <section aria-label="not sent">
+            <Title />
+          </section>
+        </LocaleProvider>
+      </>,
+    );
+    const title = (name: string) =>
+      within(screen.getByRole('region', { name })).getByRole('heading');
+    expect(title('sent')).toHaveTextContent('我的设置');
+    expect(title('not sent')).toHaveTextContent('My settings');
   });
 
   it('opens in English and changes in place when the browser chose Chinese before the cookie', async () => {

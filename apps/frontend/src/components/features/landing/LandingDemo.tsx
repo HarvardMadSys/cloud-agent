@@ -148,10 +148,17 @@ function FlowSteps({
   );
 }
 
+// How the steps stand before the demo starts: on the first, not yet playing.
+const NOT_STARTED: DemoView['flow'] = { stage: 0, duration: 0, run: 0 };
+const ignore = () => undefined;
+
 /**
- * The window frame without its contents, where the demo will stand: the same
- * box, so the headline beside it does not move when the demo enters. Like the
- * window before its entrance, it is not drawn.
+ * The window frame without its contents, where the demo will stand, and its
+ * features and steps as they first show, laid out but not drawn: the same
+ * boxes, so nothing beside or under them moves when the demo enters. Under
+ * 1101px the controls sit under the window and above the rest of the page,
+ * which an empty cell would push down once they came in. Like the window
+ * before its entrance, none of it is drawn, and none of it can be reached.
  */
 export function LandingDemoPlaceholder() {
   return (
@@ -166,17 +173,41 @@ export function LandingDemoPlaceholder() {
           </div>
         </div>
       </div>
-      <div className="relative min-w-0 sm:mx-3 min-[1101px]:col-start-2 min-[1101px]:row-start-2" />
+      <div
+        aria-hidden="true"
+        data-demo="controls-placeholder"
+        className="invisible relative min-w-0 sm:mx-3 min-[1101px]:col-start-2 min-[1101px]:row-start-2"
+      >
+        <FeatureSwitch current={0} onChoose={ignore} />
+        <FlowSteps example={EXAMPLES[0]} flow={NOT_STARTED} onPlay={ignore} />
+      </div>
     </>
   );
 }
 
 /**
- * The demo, as the two cells of the hero's grid it fills: the window, and the
- * features and steps under it. `replay` is set to what the hero's "See it
- * work" button does: play the current example again, bringing it into view.
+ * What the hero's "See it work" button reaches: `run` is set once the demo is
+ * there, and `asked` remembers a press that came before, for the demo to play
+ * as soon as it can.
  */
-export function LandingDemo({ replay }: { replay: MutableRefObject<(() => void) | null> }) {
+export interface DemoReplay {
+  run: (() => void) | null;
+  asked: boolean;
+}
+
+/** Play the demo again, or have it played once it is there. */
+export function askReplay(replay: DemoReplay): void {
+  if (replay.run) replay.run();
+  else replay.asked = true;
+}
+
+/**
+ * The demo, as the two cells of the hero's grid it fills: the window, and the
+ * features and steps under it. `replay.run` is set to what the hero's "See it
+ * work" button does: play the current example again, bringing it into view. A
+ * press that came before the demo was there (`replay.asked`) is played now.
+ */
+export function LandingDemo({ replay }: { replay: MutableRefObject<DemoReplay> }) {
   const t = useT();
   const { branding } = useSiteConfig();
   const calm = usePrefersReducedMotion();
@@ -198,15 +229,21 @@ export function LandingDemo({ replay }: { replay: MutableRefObject<(() => void) 
   }, [scene, pause]);
 
   useEffect(() => {
-    replay.current = () => {
+    const target = replay.current;
+    const run = () => {
       void player.replay();
       const box = scene.current?.getBoundingClientRect();
       if (box && (box.top > window.innerHeight * 0.6 || box.bottom < 0)) {
         scene.current?.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
       }
     };
+    target.run = run;
+    if (target.asked) {
+      target.asked = false;
+      run();
+    }
     return () => {
-      replay.current = null;
+      target.run = null;
     };
   }, [replay, player, scene, calm]);
 

@@ -3,7 +3,7 @@
 import { useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
-import { LandingDemo, LandingDemoPlaceholder } from './LandingDemo';
+import { askReplay, LandingDemo, LandingDemoPlaceholder, type DemoReplay } from './LandingDemo';
 
 // The course whose teaching the agentability portrait draws on.
 const COURSE_URL = 'https://cs2680.com';
@@ -62,7 +62,8 @@ function Eyebrow() {
  *
  * The server renders the text, and the browser hydrates it (#1678); the demo
  * beside it is the browser's alone (`LandingDemo`), with an empty frame of its
- * size in its place until then.
+ * size in its place until then. A press of "See it work" in that time is kept,
+ * and the demo plays once it is there (`askReplay`).
  */
 export function LandingHero({
   actions,
@@ -73,7 +74,7 @@ export function LandingHero({
 }) {
   const t = useT();
   const inBrowser = useDrawnInBrowser();
-  const replay = useRef<(() => void) | null>(null);
+  const replay = useRef<DemoReplay>({ run: null, asked: false });
 
   // On a wide screen the text sits beside the window, centred on it rather than
   // on the window and its controls together.
@@ -108,7 +109,7 @@ export function LandingHero({
           {actions}
           <button
             type="button"
-            onClick={() => replay.current?.()}
+            onClick={() => askReplay(replay.current)}
             className="ui-focus-ring inline-flex h-[46px] items-center gap-2 rounded-lg border border-border-strong/60 bg-surface px-4 text-sm font-medium text-foreground transition-colors hover:bg-surface-hover"
           >
             <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">

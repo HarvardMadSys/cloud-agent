@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { signedInState } from './e2e/session';
 
 const port = Number(process.env.CLOUD_AGENT_E2E_PORT);
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -31,6 +32,9 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     serviceWorkers: 'block',
+    // The fixture's browser is signed in, and holds the cookie that says so
+    // (e2e/session.ts); a spec of the signed-out pages takes it away.
+    storageState: signedInState(baseURL),
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {

@@ -21,7 +21,6 @@ import {
 import {
   isDictionaryLoaded,
   loadDictionary,
-  seedDictionary,
   translate,
   type Dictionary,
   type Translator,
@@ -95,7 +94,10 @@ export function LocaleProvider({
    * screen. Should the browser's own choice differ, the page changes in place.
    */
   initialLocale?: Locale;
-  /** Strings of `initialLocale` sent with the page (`seedDictionary`). */
+  /**
+   * Strings of `initialLocale` sent with the page, read until its dictionary
+   * is in. They stay with this provider, so no other page or request sees them.
+   */
   strings?: Partial<Dictionary>;
 }) {
   // Same reason as the theme: without `initialLocale` the server cannot know,
@@ -120,10 +122,10 @@ export function LocaleProvider({
   const first = initialLocale ?? DEFAULT_LOCALE;
   // `complete` is whether `locale`'s own dictionary is in, rather than only the
   // strings the server sent: its arrival renders the page again, in full.
-  const [shown, setShown] = useState(() => {
-    if (strings) seedDictionary(first, strings);
-    return { locale: first, complete: isDictionaryLoaded(first) };
-  });
+  const [shown, setShown] = useState(() => ({
+    locale: first,
+    complete: isDictionaryLoaded(first),
+  }));
   const locale = shown.locale;
   const [requestedLocale, setRequestedLocale] = useState<Locale>(first);
   // True on the server and in the first client render alike, so hydration
@@ -202,8 +204,12 @@ export function LocaleProvider({
   );
 
   // A new `t` for each `shown`, so the dictionary's arrival renders anew what
-  // the server's strings left in English.
-  const t = useCallback<Translator>((key, vars) => translate(shown.locale, key, vars), [shown]);
+  // the server's strings left in English. Those strings are of `first` alone.
+  const sent = shown.locale === first ? strings : undefined;
+  const t = useCallback<Translator>(
+    (key, vars) => translate(shown.locale, key, vars, sent),
+    [shown, sent],
+  );
 
   // The client's own words for a failed request (`ERROR_MESSAGES`, and the
   // refusals it words itself) follow the language on screen too, also where a
