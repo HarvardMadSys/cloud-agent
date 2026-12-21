@@ -942,6 +942,11 @@ a picture the server will not keep, such as one that is not a PNG, JPEG or
 WebP image of up to 2 MB). Any other field it refuses, such as a name with a
 control character, gets a 422 without a type. Nothing is saved either way.
 
+The account menu and the header of **Settings → Account** show the same name
+and picture: the name saved under **My settings → Profile**, else the name
+given at sign-up, else how the account signs in (`accountDisplayName`). Until a
+name is saved there, **Profile** says which sign-up name stands in for it.
+
 ## Workspace files
 
 The **Files** pane shows the retained sandbox's repository, read-only. Paths

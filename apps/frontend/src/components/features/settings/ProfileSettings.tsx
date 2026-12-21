@@ -6,6 +6,7 @@ import { getUserProfile, saveUserProfile, type UserProfile } from '@/lib/api/use
 import { APIError } from '@/lib/utils/errors';
 import { AvatarGuide } from '@/components/features/profile/AvatarGuide';
 import { AvatarImage } from '@/components/features/profile/AvatarImage';
+import { profileName } from '@/components/features/profile/accountName';
 import { cacheUserProfile } from '@/components/features/profile/useUserProfile';
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
@@ -149,7 +150,12 @@ export function ProfileSettings() {
       </h2>
       {state.user?.id ? (
         <>
-          <ProfileEditor key={state.user.id} userId={state.user.id} heading={heading} />
+          <ProfileEditor
+            key={state.user.id}
+            userId={state.user.id}
+            signUpName={state.user.identity?.user_name}
+            heading={heading}
+          />
           <AvatarGuide />
         </>
       ) : (
@@ -159,11 +165,36 @@ export function ProfileSettings() {
   );
 }
 
+/**
+ * The name given at sign-up, which the app shows for the account until a name
+ * is saved here (`accountDisplayName`). Said while the saved profile has none,
+ * so the name the Account page and the account menu show is never a mystery.
+ */
+function SignUpNameHint({
+  saved,
+  signUpName,
+}: {
+  saved: UserProfile | null;
+  signUpName: string | null | undefined;
+}) {
+  const t = useT();
+  const name = signUpName?.trim();
+  if (!saved || !name || profileName(saved)) return null;
+  return (
+    <p className="pb-1 text-xs leading-5 text-muted">
+      {t('settings.profile.signUpName', { name })}
+    </p>
+  );
+}
+
 function ProfileEditor({
   userId,
+  signUpName,
   heading,
 }: {
   userId: string;
+  /** The name given at sign-up, shown for the account until one is saved here. */
+  signUpName?: string | null;
   /** Takes focus once the alert's Reload or Try again has read the profile. */
   heading: RefObject<HTMLHeadingElement>;
 }) {
@@ -468,6 +499,7 @@ function ProfileEditor({
           }}
         />
       </div>
+      <SignUpNameHint saved={saved} signUpName={signUpName} />
       <div className="flex flex-wrap items-center justify-end gap-3 pb-5 pt-2">
         {error ? (
           <div

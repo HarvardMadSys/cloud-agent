@@ -8,7 +8,7 @@ export default function AccountSettingsPage() {
   const { state } = useAuth();
   return (
     <SettingsPage title={t('security.title')} description={t('security.description')}>
-      <AccountSecurity isAdmin={state.user?.is_local_admin === true} />
+      <AccountSecurity isAdmin={state.user?.is_local_admin === true} userId={state.user?.id} />
     </SettingsPage>
   );
 }

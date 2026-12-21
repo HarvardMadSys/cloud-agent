@@ -11,7 +11,9 @@ import { useLocale } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { useTheme } from '@/components/providers/ThemeProvider';
 import { AvatarImage } from '@/components/features/profile/AvatarImage';
+import { accountDisplayName } from '@/components/features/profile/accountName';
 import { useUserProfile } from '@/components/features/profile/useUserProfile';
+import type { AccountIdentity } from '@/lib/api/accounts';
 import type { UserProfile } from '@/lib/api/userProfile';
 import {
   BookIcon,
@@ -70,14 +72,13 @@ const SEPARATOR = MENU_DIVIDER;
 /**
  * How the menu names the signed-in account once its profile has answered:
  * `signedInAs` is its email, else the name it signs in with (its login name or
- * phone, as Accounts on this browser lists it); `label` puts its profile name
- * first.
+ * phone, as Accounts on this browser lists it); `label` is the account's one
+ * name (`accountDisplayName`), as the Account page's header shows it too.
  */
-function accountNames(profile: UserProfile | null, signInLabel: string | undefined) {
+function accountNames(profile: UserProfile | null, identity: AccountIdentity | undefined) {
   if (!profile) return { label: '', signedInAs: '' };
-  const signedInAs = profile.email || signInLabel || '';
-  const name = [profile.first_name, profile.last_name].filter(Boolean).join(' ').trim();
-  return { label: name || signedInAs, signedInAs };
+  const signedInAs = profile.email || identity?.label || '';
+  return { label: accountDisplayName(profile, identity?.user_name, signedInAs), signedInAs };
 }
 
 /**
@@ -115,7 +116,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
   );
   const showAbout = useOpenAbout(trigger);
 
-  const { label, signedInAs } = accountNames(profile, state.user?.identity?.label);
+  const { label, signedInAs } = accountNames(profile, state.user?.identity);
   const imageDataUrl = profile?.image_data_url ?? undefined;
   const companionDataUrl = profile?.companion_data_url || undefined;
   const docsLabel =

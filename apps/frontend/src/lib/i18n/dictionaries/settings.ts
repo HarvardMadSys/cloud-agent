@@ -65,6 +65,8 @@ export const settingsEn = {
     'Your Pokémon companion is used when you have no uploaded image.',
   'settings.profile.firstName': 'First name',
   'settings.profile.lastName': 'Last name',
+  'settings.profile.signUpName':
+    'Until you save a name here, you’re shown as “{name}”, the name you signed up with.',
   'settings.profile.save': 'Save',
   'settings.profile.saving': 'Saving…',
   'settings.profile.saved': 'Profile saved.',

@@ -24,7 +24,7 @@ beforeAll(async () => {
 const router = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
 const logout = vi.hoisted(() => vi.fn());
 const auth = vi.hoisted(() => ({
-  user: { id: 'ada' } as { id: string; identity?: { label: string } },
+  user: { id: 'ada' } as { id: string; identity?: { label: string; user_name?: string | null } },
 }));
 let pathname = '/';
 
@@ -149,6 +149,19 @@ describe('account menu', () => {
     renderMenu();
     const trigger = await screen.findByRole('button', { name: 'Account menu: ada@example.com' });
     expect(trigger.querySelector('img')).toHaveAttribute('src', 'data:image/png;base64,AAAA');
+  });
+
+  it('names an account with no saved name by its sign-up name, as the Account page does', async () => {
+    auth.user = { id: 'ada', identity: { label: 'ada@example.com', user_name: 'Jason' } };
+    vi.mocked(getUserProfile).mockResolvedValue({ ...PROFILE, first_name: '', last_name: '' });
+    renderMenu();
+    const trigger = await screen.findByRole('button', { name: 'Account menu: Jason' });
+    fireEvent.click(trigger);
+    const menu = screen.getByRole('menu', { name: 'Account menu' });
+    expect(within(menu).getByText('ada@example.com')).toBeInTheDocument();
+    // A name saved in My settings comes first, here as on the Account page.
+    act(() => announceProfileSaved({ ...PROFILE, last_name: '', revision: 2 }));
+    expect(screen.getByRole('button', { name: 'Account menu: Ada' })).toBeInTheDocument();
   });
 
   it('names an account without an email or a name by the name it signs in with', async () => {
