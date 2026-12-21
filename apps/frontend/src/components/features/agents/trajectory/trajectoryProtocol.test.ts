@@ -446,9 +446,13 @@ describe('Codex trajectory projection', () => {
       'result',
       'setup',
     ]);
-    expect(steps.filter((step) => !step.diagnostic).every((step) => step.actor === 'runtime')).toBe(
-      true,
-    );
+    // The runtime's own records, and a failed workspace setup as the platform's.
+    expect(steps.filter((step) => !step.diagnostic).map((step) => step.actor)).toEqual([
+      'runtime',
+      'runtime',
+      'runtime',
+      'workspace',
+    ]);
     expect(steps.at(-1)?.status).toBe('failed');
     expect(steps.filter((step) => step.diagnostic).every((step) => step.stepNo === 0)).toBe(true);
   });

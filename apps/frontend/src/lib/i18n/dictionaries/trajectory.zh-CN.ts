@@ -73,6 +73,7 @@ export const trajectoryZhCN: Record<keyof typeof trajectoryEn, string> = {
   'trajectory.actor.context': '上下文',
   'trajectory.actor.system': '系统',
   'trajectory.actor.runtime': '运行时',
+  'trajectory.actor.workspace': '工作区',
   'trajectory.generatingText': '正在生成…',
   'trajectory.noText': '（未记录文本）',
   'trajectory.noOutput': '（无输出）',
@@ -229,14 +230,14 @@ export const trajectoryZhCN: Record<keyof typeof trajectoryEn, string> = {
   'stepDetails.thinkingBlocks.other': '{count} 个已记录的思考块，打开“预览”查看。',
   'stepDetails.noHarness': '此步骤没有记录 CLI 的启动报告。',
   'stepDetails.noTools': '运行时没有列出任何工具。',
-  'stepDetails.toolsReported': '报告的工具（{count}）',
+  'stepDetails.toolsReported': 'CLI 列出的名称（{count}）',
   'stepDetails.toolsTruncated.one':
     '平台只存储了前 {count} 个工具名称。运行时报告了更多，其余的没有保留。',
   'stepDetails.toolsTruncated.other':
     '平台只存储了前 {count} 个工具名称。运行时报告了更多，其余的没有保留。',
   'stepDetails.mcpServers': '报告的 MCP 服务器',
   'stepDetails.toolsNote':
-    '这些是 CLI 启动时列出的名称。它不报告每个工具接受什么参数，所以这里不显示参数或 Schema。',
+    '这些是 CLI 启动时列出的名称：它的完整菜单，而不是本轮用到的工具。平台不检查每个工具能否在这个沙箱中使用，CLI 也不报告每个工具接受什么参数，所以这里不显示参数或 Schema。',
   'stepDetails.systemPromptNote':
     '运行时在 CLI 内部构建系统提示词，不对外报告，所以平台没有可显示的内容。下面是 CLI 对它所启动会话的报告。',
   'stepDetails.runtimeVersion': '运行时版本',
