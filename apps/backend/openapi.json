@@ -952,6 +952,19 @@
             "title": "Outcome",
             "type": "string"
           },
+          "progress_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a requested server operation that has no result yet, when the operation last changed; null for any other row.",
+            "title": "Progress At"
+          },
           "reason": {
             "anyOf": [
               {
@@ -30218,6 +30231,120 @@
                 }
               ],
               "title": "Target Id"
+            }
+          },
+          {
+            "description": "Only this exact action, e.g. ``agent.runner_host.drain``.",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this exact action, e.g. ``agent.runner_host.drain``.",
+              "title": "Action"
+            }
+          },
+          {
+            "description": "Only rows whose actor id or recorded name contains this text.",
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only rows whose actor id or recorded name contains this text.",
+              "title": "Actor"
+            }
+          },
+          {
+            "description": "Only rows whose target type, id or name, or the affected user's id or name, contains this text. ``target_type`` with ``target_id`` match one target exactly.",
+            "in": "query",
+            "name": "target",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only rows whose target type, id or name, or the affected user's id or name, contains this text. ``target_type`` with ``target_id`` match one target exactly.",
+              "title": "Target"
+            }
+          },
+          {
+            "description": "Only rows that contain this text in the action, the actor, the target, the affected user, the caller's address, the reason or the details.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only rows that contain this text in the action, the actor, the target, the affected user, the caller's address, the reason or the details.",
+              "title": "Q"
+            }
+          },
+          {
+            "description": "Only rows recorded at or after this instant (UTC when no zone is given).",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only rows recorded at or after this instant (UTC when no zone is given).",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "Only rows recorded before this instant (UTC when no zone is given).",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only rows recorded before this instant (UTC when no zone is given).",
+              "title": "Until"
             }
           },
           {

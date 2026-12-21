@@ -6,7 +6,8 @@ with what result": newest first, a page at a time, by default only what
 people did — an administrator's session or break-glass access — and on request
 everything, the automation, the control plane's own policy and accounts
 changing themselves included. It narrows to one filter, one affected user or
-one target.
+one target, one action, a stretch of time, and text in who acted, what was
+acted on or anywhere in the row; the page's export reads the same pages.
 """
 
 from __future__ import annotations
@@ -33,6 +34,9 @@ MAX_PAGE = 100
 #: How far back the page's "audit writes failed" notice looks.
 FAILURE_WINDOW = timedelta(days=7)
 
+#: The longest text a text filter takes.
+MAX_TEXT = 200
+
 
 class _AdminAuditStorage(Protocol):
     """The one capability this module reaches the storage layer for."""
@@ -56,6 +60,18 @@ router = APIRouter(
     prefix="/admin/agent/audit-log",
     dependencies=[Depends(_no_store), Depends(verify_admin_access)],
 )
+
+
+def _text(value: str | None) -> str | None:
+    """A text filter as typed, or ``None`` for one left blank."""
+    return (value or "").strip() or None
+
+
+def _instant(value: datetime | None) -> datetime | None:
+    """An instant to compare with ``created_at``; one with no zone is read as UTC."""
+    if value is None or value.tzinfo is not None:
+        return value
+    return value.replace(tzinfo=UTC)
 
 
 def _entry(row: dict[str, Any]) -> AdminAuditLogEntry:
@@ -84,6 +100,7 @@ def _entry(row: dict[str, Any]) -> AdminAuditLogEntry:
         outcome=row["outcome"],
         result=row.get("result"),
         result_at=row.get("result_at"),
+        progress_at=row.get("progress_at"),
         reason=row.get("reason"),
         created_at=row["created_at"],
     )
@@ -104,6 +121,38 @@ async def list_admin_audit_log(
     ),
     target_type: str | None = Query(None, max_length=64),
     target_id: str | None = Query(None, max_length=512),
+    action: str | None = Query(
+        None,
+        max_length=MAX_TEXT,
+        description="Only this exact action, e.g. ``agent.runner_host.drain``.",
+    ),
+    actor: str | None = Query(
+        None,
+        max_length=MAX_TEXT,
+        description="Only rows whose actor id or recorded name contains this text.",
+    ),
+    target: str | None = Query(
+        None,
+        max_length=MAX_TEXT,
+        description=(
+            "Only rows whose target type, id or name, or the affected user's id or name, "
+            "contains this text. ``target_type`` with ``target_id`` match one target exactly."
+        ),
+    ),
+    q: str | None = Query(
+        None,
+        max_length=MAX_TEXT,
+        description=(
+            "Only rows that contain this text in the action, the actor, the target, the "
+            "affected user, the caller's address, the reason or the details."
+        ),
+    ),
+    since: datetime | None = Query(
+        None, description="Only rows recorded at or after this instant (UTC when no zone is given)."
+    ),
+    until: datetime | None = Query(
+        None, description="Only rows recorded before this instant (UTC when no zone is given)."
+    ),
     before: int | None = Query(None, ge=1, description="Return entries older than this id."),
     limit: int = Query(50, ge=1, le=MAX_PAGE),
     queries: AuditLogQueries = Depends(get_audit_log_queries),
@@ -113,11 +162,20 @@ async def list_admin_audit_log(
         raise HTTPException(
             status_code=422, detail="Pass target_type and target_id together, or neither."
         )
+    since, until = _instant(since), _instant(until)
+    if since is not None and until is not None and since >= until:
+        raise HTTPException(status_code=422, detail="since must be before until.")
     rows = await queries.list_admin_actions(
         actions=actions_in(category) if category is not None else (),
         actor_types=PEOPLE if actors == "people" else (),
         subject_user_id=user,
         target=(target_type, target_id) if target_type and target_id else None,
+        action=_text(action),
+        actor=_text(actor),
+        target_text=_text(target),
+        text=_text(q),
+        since=since,
+        until=until,
         before_id=before,
         # One more than asked for says whether an older page exists without
         # counting the whole table.
