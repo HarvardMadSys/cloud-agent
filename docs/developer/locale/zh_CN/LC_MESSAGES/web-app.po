@@ -1696,29 +1696,33 @@ msgid ""
 " **Delta**, **Adaptive**, **Model + harness**, **Rest of the input, not "
 "itemized** and **not recorded**, has a dotted underline and explains "
 "itself in its hover text. A run's details in the Trajectory explain "
-"**Continuity** the same way."
-msgstr "Context 标签页按自己的含义使用的术语，例如 **Areas**、**DNA**、**Delta**、**Adaptive**、**Model + harness**、**Rest of the input, not itemized** 和 **not recorded**，带有点状下划线，并在悬停提示中解释自己。Trajectory 中运行详情里的 **Continuity** 也是这样解释的。"
+"**Continuity** the same way. Like the tab's numbers, the explanations are"
+" `title` text, so only a mouse reaches them; keyboard and touch do not."
+msgstr "Context 标签页按自己的含义使用的术语，例如 **Areas**、**DNA**、**Delta**、**Adaptive**、**Model + harness**、**Rest of the input, not itemized** 和 **not recorded**，带有点状下划线，并在悬停提示中解释自己。Trajectory 中运行详情里的 **Continuity** 也是这样解释的。与这个标签页里的数字一样，这些解释是 `title` 文本，所以只有鼠标能看到；键盘和触屏都看不到。"
 
-#: ../developer/web-app.md:638
+#: ../developer/web-app.md:639
 msgid ""
 "The Context trend always offers per request or per run, and **Overview**."
 " Its views for a closer look are behind **Advanced**: **Total** or "
 "**Delta**, **Areas** or **DNA**, the **Duration** overlay and the "
 "**Adaptive** scale. While it is closed, the button counts the ones set "
-"away from their default, as **Advanced (1 on)**."
-msgstr "Context trend 始终提供按请求或按运行查看，以及 **Overview**。用于细看的视图收在 **Advanced** 后面：**Total** 或 **Delta**、**Areas** 或 **DNA**、**Duration** 叠加层和 **Adaptive** 刻度。它收起时，按钮会统计其中偏离默认设置的个数，例如 **Advanced (1 on)**。"
+"away from their default that apply to the plot, as **Advanced (1 on)**; "
+"DNA kept on while the trend shows runs is not counted."
+msgstr "Context trend 始终提供按请求或按运行查看，以及 **Overview**。用于细看的视图收在 **Advanced** 后面：**Total** 或 **Delta**、**Areas** 或 **DNA**、**Duration** 叠加层和 **Adaptive** 刻度。它收起时，按钮会统计其中偏离默认设置、并且作用于图表的个数，例如 **Advanced (1 on)**；趋势按运行显示时仍保持开启的 DNA 不计入。"
 
-#: ../developer/web-app.md:644
+#: ../developer/web-app.md:646
 #, python-format
 msgid ""
 "The window card of the latest request says what the next request will "
-"carry: the same parts again, with this request's reply and what came "
-"after it, unless the agent compacts the conversation first. Nothing "
-"records the next request, so the card gives it no size. From 70% of a "
-"reported window (`COMPACTION_WARNING_SHARE`), the card warns that the "
-"agent may compact the conversation and what that removes. With an earlier"
-" request selected, the card offers **Show the latest request** instead."
-msgstr "最新请求的窗口卡片说明下一个请求会带上什么：同样的各部分再发一次，加上这个请求的回复和之后的内容，除非 agent 先压缩了对话。没有任何记录保存下一个请求，所以卡片不给出它的大小。从已报告窗口的 70% 起（`COMPACTION_WARNING_SHARE`），卡片会提醒 agent 可能压缩对话，并说明压缩会去掉什么。选中较早的请求时，卡片改为提供 **Show the latest request**。"
+"carry if the conversation continues: the same parts again, with this "
+"request's reply and what came after it, unless the agent compacts the "
+"conversation first. Nothing records the next request, so the card gives "
+"it no size. From 70% of a reported window (`COMPACTION_WARNING_SHARE`), "
+"the card warns that the agent may then compact the conversation and what "
+"that removes. A finished run can still get a follow-up, so both stay "
+"after it ends. With an earlier request selected, the card offers **Show "
+"the latest request** instead."
+msgstr "最新请求的窗口卡片说明对话继续时下一个请求会带上什么：同样的各部分再发一次，加上这个请求的回复和之后的内容，除非 agent 先压缩了对话。没有任何记录保存下一个请求，所以卡片不给出它的大小。从已报告窗口的 70% 起（`COMPACTION_WARNING_SHARE`），卡片会提醒 agent 随后可能压缩对话，并说明压缩会去掉什么。已结束的运行仍可能收到后续消息，所以运行结束后这两项也保留。选中较早的请求时，卡片改为提供 **Show the latest request**。"
 
 #: ../developer/web-app.md:652
 msgid ""

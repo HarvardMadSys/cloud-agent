@@ -6,8 +6,8 @@
 // request or per run, and Overview (the whole task in the plot), are always
 // shown. The views for a closer look (Total or Delta, Areas or DNA, the
 // Duration overlay and the Adaptive scale) wait behind Advanced, which counts
-// those set away from their default while it is closed. Each control with a
-// term of its own explains it on hover.
+// those set away from their default and in effect while it is closed. Each
+// control with a term of its own explains it on hover.
 
 import { useLocale } from '@/components/providers';
 import { TERM_CLASS } from '@/components/ui/Term';
@@ -26,13 +26,24 @@ export interface TrendState {
   view: View;
 }
 
-/** How many Advanced views are set away from their default, for the closed button. */
-function advancedInUse(state: TrendState): number {
+/** Where the views that can be switched off on their own apply to the plot. */
+interface Applies {
+  overview: boolean;
+  dnaAllowed: boolean;
+  hasDuration: boolean;
+}
+
+/**
+ * How many Advanced views are set away from their default and apply to the
+ * plot, for the closed button. A setting kept while its view is disabled, such
+ * as DNA per run, draws nothing and is not counted.
+ */
+export function advancedInUse(state: TrendState, applies: Applies): number {
   const changed = [
     state.mode !== 'total',
-    state.view !== 'areas',
-    state.overlay !== 'none',
-    state.adaptive,
+    state.view === 'dna' && applies.dnaAllowed,
+    state.overlay === 'duration' && applies.hasDuration,
+    state.adaptive && !applies.overview,
   ];
   return changed.filter(Boolean).length;
 }
@@ -56,10 +67,14 @@ export function TrendControls({
   advanced,
   onAdvanced,
   advancedId,
+  dnaAllowed,
+  hasDuration,
 }: {
   state: TrendState;
   overview: boolean;
   hasPoints: boolean;
+  dnaAllowed: boolean;
+  hasDuration: boolean;
   onOverview: (overview: boolean) => void;
   update: (patch: Partial<TrendState>) => void;
   advanced: boolean;
@@ -67,7 +82,7 @@ export function TrendControls({
   advancedId: string;
 }) {
   const { t } = useLocale();
-  const inUse = advancedInUse(state);
+  const inUse = advancedInUse(state, { overview, dnaAllowed, hasDuration });
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       <Toggle
@@ -135,8 +150,8 @@ export function AdvancedControls({
     <div
       id={id}
       hidden={!open}
-      role="group"
-      aria-label={t('dashboard.trend.advanced')}
+      // No role or name of its own: the Advanced button names it through
+      // aria-controls, and each toggle in it is a named group.
       // A display class would override `hidden`, so the closed group has none.
       className={open ? 'mb-2 flex flex-wrap items-center gap-1.5' : undefined}
     >

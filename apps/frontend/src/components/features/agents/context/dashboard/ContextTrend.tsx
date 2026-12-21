@@ -275,6 +275,8 @@ export function ContextTrend({
       advanced={advanced}
       onAdvanced={setAdvanced}
       advancedId={advancedId}
+      dnaAllowed={dnaAllowed}
+      hasDuration={scale.durationMs > 0}
     />
   );
   return (

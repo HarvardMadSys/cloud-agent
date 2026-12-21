@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatBytes } from '@/lib/attachmentLimits';
 import { useT } from '@/components/providers';
+import type { Translator } from '@/lib/i18n/translate';
 import type { AttachmentEntry } from './useAttachments';
 import { useCollapseHeight } from './useCollapseHeight';
 
@@ -15,6 +16,11 @@ import { useCollapseHeight } from './useCollapseHeight';
  * one. A picture is drawn as the picture: a pasted screenshot is what the agent
  * will look at, and its generated upload name says nothing a reader wants.
  */
+
+/** A folder's file count, with one file named as one. */
+export function fileCountText(t: Translator, count: number): string {
+  return count === 1 ? t('attach.fileCountOne') : t('attach.fileCount', { count });
+}
 
 /** A folder upload arrives as one entry per file; the strip shows the folder. */
 interface Group {
@@ -173,7 +179,7 @@ function FileChip({
         {rejected
           ? entry.error
           : group.folder
-            ? t('attach.fileCount', { count: group.members.length })
+            ? fileCountText(t, group.members.length)
             : uploading
               ? t('attach.uploading')
               : formatBytes(group.bytes)}

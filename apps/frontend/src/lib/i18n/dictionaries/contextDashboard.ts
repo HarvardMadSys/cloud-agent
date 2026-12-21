@@ -92,11 +92,11 @@ export const contextDashboardEn = {
   'dashboard.window.exceeds':
     'The estimate (≈{estimate}) exceeds the observed {observed}: the estimate is rough, or the CLI sent less than was stored.',
   'dashboard.window.noRecorded': 'No recorded composition for this request.',
-  'dashboard.window.nextLead': 'Next request',
+  'dashboard.window.nextLead': 'Next request:',
   'dashboard.window.next':
-    'sends these parts again, with this request’s reply and what came after it, unless the agent compacts the conversation first. Nothing records the next request itself.',
+    'if the conversation continues, it sends these parts again, with this request’s reply and what came after it, unless the agent compacts the conversation first. Nothing records the next request itself.',
   'dashboard.window.nearFull':
-    '{pct} of the reported window is in use. Close to the limit, the agent may compact the conversation: it replaces earlier turns with a summary, and their details leave the context.',
+    '{pct} of the reported window is in use. If the conversation continues, the agent may compact it close to the limit: it replaces earlier turns with a summary, and their details leave the context.',
   'dashboard.window.showLatest': 'Show the latest request',
 
   'dashboard.trend.title': 'Context trend',

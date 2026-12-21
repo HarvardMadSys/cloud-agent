@@ -16,10 +16,12 @@
 //    card says so. A part nothing measured is named as not recorded.
 //
 // It is the latest *observed* request (or the one selected), never live. For
-// the latest it says what the next request sends: these parts again, with
-// this request's reply and what came after it. Nothing records the next
-// request itself. From 70% of a reported window it warns that the agent may
-// compact the conversation. For another request it offers the latest.
+// the latest it says what the next request sends if the conversation
+// continues: these parts again, with this request's reply and what came after
+// it. Nothing records the next request itself. From 70% of a reported window
+// it warns that the agent may then compact the conversation. A finished run
+// can still get a follow-up, so both stay after it ends. For another request
+// it offers the latest.
 
 import { useLocale } from '@/components/providers';
 import { TERM_CLASS } from '@/components/ui/Term';

@@ -57,6 +57,16 @@ describe('the files a sent prompt carried', () => {
     ).toBeTruthy();
   });
 
+  it('counts a folder of one file as one file', () => {
+    render(
+      <UserMessage text="See the notes." attachments={[{ path: 'notes/a.md', sizeBytes: 10 }]} />,
+    );
+    const chip = within(screen.getByRole('list', { name: 'Attached files' })).getByRole('listitem');
+    expect(chip).toHaveTextContent('notes/');
+    expect(chip).toHaveTextContent('1 file');
+    expect(chip).not.toHaveTextContent('1 files');
+  });
+
   it('shows nothing for a prompt without files', () => {
     render(<UserMessage text="No files." />);
     expect(screen.queryByRole('list', { name: 'Attached files' })).not.toBeInTheDocument();

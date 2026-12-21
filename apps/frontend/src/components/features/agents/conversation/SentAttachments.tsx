@@ -7,7 +7,7 @@
 
 import { useT } from '@/components/providers';
 import { formatBytes } from '@/lib/attachmentLimits';
-import { FileIcon, FolderIcon } from '../attachments/AttachmentStrip';
+import { FileIcon, FolderIcon, fileCountText } from '../attachments/AttachmentStrip';
 import type { AgentThreadMessage, AttachedFile } from '../types';
 import type { ConversationTurnDescription } from './conversationTurnNavigation';
 
@@ -90,7 +90,7 @@ export function SentAttachments({ files }: { files: AttachedFile[] }) {
             {chip.label}
           </span>
           <span className="shrink-0 text-[12px] text-muted">
-            {chip.folder ? t('attach.fileCount', { count: chip.files }) : formatBytes(chip.bytes)}
+            {chip.folder ? fileCountText(t, chip.files) : formatBytes(chip.bytes)}
           </span>
         </li>
       ))}

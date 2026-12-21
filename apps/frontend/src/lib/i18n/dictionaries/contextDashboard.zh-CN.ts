@@ -92,11 +92,11 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.window.exceeds':
     '估算（约 {estimate}）超过了观测的 {observed}：估算只是粗略值，或者 CLI 实际发送的比存下的少。',
   'dashboard.window.noRecorded': '这次请求没有记录的构成。',
-  'dashboard.window.nextLead': '下一次请求',
+  'dashboard.window.nextLead': '下一次请求：',
   'dashboard.window.next':
-    '会再次发送这些部分，再加上这次请求的回复和之后的内容，除非 agent 先压缩了对话。下一次请求本身没有记录。',
+    '如果对话继续，它会再次发送这些部分，再加上这次请求的回复和之后的内容，除非 agent 先压缩了对话。下一次请求本身没有记录。',
   'dashboard.window.nearFull':
-    '报告的窗口已用 {pct}。接近上限时，agent 可能会压缩对话：用摘要替换较早的轮次，那些细节会离开上下文。',
+    '报告的窗口已用 {pct}。如果对话继续，agent 可能在接近上限时压缩对话：用摘要替换较早的轮次，那些细节会离开上下文。',
   'dashboard.window.showLatest': '查看最近的请求',
 
   'dashboard.trend.title': '上下文趋势',

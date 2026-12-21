@@ -40,6 +40,7 @@ export const attachmentsEn = {
   'attach.skillsDefaults': 'defaults',
   'attach.uploading': 'uploading…',
   'attach.fileCount': '{count} files',
+  'attach.fileCountOne': '1 file',
   'attach.remove': 'Remove {name}',
   'attach.dropUnreadableOne': '1 dropped item was not attached: it could not be read.',
   'attach.dropUnreadable': '{count} dropped items were not attached: they could not be read.',

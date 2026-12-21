@@ -18,6 +18,7 @@ import {
 } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { ContextDashboard } from './ContextDashboard';
+import { advancedInUse, type TrendState } from './TrendControls';
 
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
@@ -937,6 +938,10 @@ describe('ContextDashboard', () => {
     expect(within(trend).getByRole('button', { name: 'Overview' })).toBeInTheDocument();
     fireEvent.click(advanced);
     expect(advanced).toHaveAttribute('aria-expanded', 'true');
+    // The button names what it opens; the opened views are not a second "Advanced".
+    const views = document.getElementById(advanced.getAttribute('aria-controls')!)!;
+    expect(within(views).getByRole('button', { name: 'Delta' })).toBeInTheDocument();
+    expect(within(trend).queryByRole('group', { name: 'Advanced' })).not.toBeInTheDocument();
     fireEvent.click(within(trend).getByRole('button', { name: 'Delta' }));
     fireEvent.click(advanced);
     // Closed again, it says a view is on, and the chart still shows changes.
@@ -946,6 +951,31 @@ describe('ContextDashboard', () => {
     );
     expect(within(trend).queryByRole('button', { name: 'Delta' })).not.toBeInTheDocument();
     expect(within(trend).getByText(/run 2 · observed \+1k/)).toBeInTheDocument();
+  });
+
+  it('counts a closed Advanced view only while it applies to the plot', () => {
+    show();
+    const trend = card('Context trend');
+    openAdvanced(trend);
+    fireEvent.click(within(trend).getByRole('button', { name: 'DNA' }));
+    fireEvent.click(within(trend).getByRole('button', { name: 'Advanced' }));
+    expect(within(trend).getByRole('button', { name: 'Advanced (1 on)' })).toBeInTheDocument();
+    // Per run DNA is disabled and draws nothing, so the closed button counts none.
+    fireEvent.click(within(trend).getByRole('button', { name: 'Run' }));
+    expect(within(trend).getByRole('button', { name: 'Advanced' })).toBeInTheDocument();
+    // The same for a kept Adaptive scale under Overview and Duration with no step times.
+    const state: TrendState = {
+      granularity: 'step',
+      mode: 'total',
+      view: 'areas',
+      adaptive: true,
+      overlay: 'duration',
+    };
+    const applies = { overview: false, dnaAllowed: true, hasDuration: true };
+    expect(advancedInUse(state, applies)).toBe(2);
+    expect(advancedInUse(state, { ...applies, overview: true })).toBe(1);
+    expect(advancedInUse(state, { ...applies, hasDuration: false })).toBe(1);
+    expect(advancedInUse({ ...state, mode: 'delta' }, { ...applies, overview: true })).toBe(2);
   });
 
   it('explains its terms on hover, and marks each one that does', async () => {
@@ -984,19 +1014,24 @@ describe('ContextDashboard', () => {
     data.latest = { ...data.latest!, point: nearlyFull };
     show({ data });
     const latest = card('Latest observed request');
-    expect(within(latest).getByText('Next request')).toBeInTheDocument();
+    // Nothing says the conversation continues, so both say what follows if it does.
+    expect(within(latest).getByText('Next request:')).toBeInTheDocument();
     expect(
-      within(latest).getByText(/sends these parts again, with this request’s reply/),
+      within(latest).getByText(
+        /^if the conversation continues, it sends these parts again, with this request’s reply/,
+      ),
     ).toBeInTheDocument();
     expect(
-      within(latest).getByText(/^75% of the reported window is in use\. Close to the limit/),
+      within(latest).getByText(
+        /^75% of the reported window is in use\. If the conversation continues, the agent may compact it/,
+      ),
     ).toBeInTheDocument();
     // Another request is not the next one's starting point; the card leads back.
     fireEvent.keyDown(screen.getByRole('group', { name: /Context chart\. Columns: 4\./ }), {
       key: 'ArrowLeft',
     });
     const selected = card('Selected request');
-    expect(within(selected).queryByText('Next request')).not.toBeInTheDocument();
+    expect(within(selected).queryByText('Next request:')).not.toBeInTheDocument();
     expect(
       within(selected).queryByText(/of the reported window is in use/),
     ).not.toBeInTheDocument();
@@ -1005,10 +1040,28 @@ describe('ContextDashboard', () => {
     expect(within(card('Context browser')).getByText('Request 4 · run 2')).toBeInTheDocument();
   });
 
+  it('warns from exactly 70% of the window, and not just under it', () => {
+    const at = (prompt_tokens: number) => {
+      const data = view();
+      const latest = point(3, { prompt_tokens });
+      data.requests = [...data.requests.slice(0, 3), latest];
+      data.latest = { ...data.latest!, point: latest };
+      return data;
+    };
+    // 140k of 200k is the threshold itself.
+    show({ data: at(140_000) });
+    expect(screen.getByText(/^70% of the reported window is in use\./)).toBeInTheDocument();
+    cleanup();
+    // One token under it rounds to 70% but is below the share: no warning.
+    show({ data: at(139_999) });
+    expect(screen.queryByText(/of the reported window is in use/)).not.toBeInTheDocument();
+    expect(within(card('Latest observed request')).getByText('Next request:')).toBeInTheDocument();
+  });
+
   it('warns of a compaction only from 70% of a reported window, and not after one', () => {
     // 2% of the window: the next request is described, with no warning.
     show();
-    expect(within(card('Latest observed request')).getByText('Next request')).toBeInTheDocument();
+    expect(within(card('Latest observed request')).getByText('Next request:')).toBeInTheDocument();
     expect(screen.queryByText(/of the reported window is in use/)).not.toBeInTheDocument();
     cleanup();
     // No reported window: no share to warn about.
@@ -1029,7 +1082,7 @@ describe('ContextDashboard', () => {
     expect(
       within(latest).getByText(/compacted the context after this request/),
     ).toBeInTheDocument();
-    expect(within(latest).queryByText('Next request')).not.toBeInTheDocument();
+    expect(within(latest).queryByText('Next request:')).not.toBeInTheDocument();
     expect(within(latest).queryByText(/of the reported window is in use/)).not.toBeInTheDocument();
   });
 

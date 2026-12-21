@@ -38,6 +38,7 @@ export const attachmentsZhCN: Record<keyof typeof attachmentsEn, string> = {
   'attach.skillsDefaults': '账户默认',
   'attach.uploading': '上传中…',
   'attach.fileCount': '{count} 个文件',
+  'attach.fileCountOne': '1 个文件',
   'attach.remove': '移除 {name}',
   'attach.dropUnreadableOne': '1 个拖入的项目无法读取，未附加。',
   'attach.dropUnreadable': '{count} 个拖入的项目无法读取，未附加。',
