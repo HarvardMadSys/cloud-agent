@@ -121,6 +121,49 @@ describe('UserFilter', () => {
     expect(onChange).toHaveBeenLastCalledWith('acct-gone');
   });
 
+  it('waits on Enter for the search of exactly the typed text', async () => {
+    const onChange = vi.fn();
+    vi.mocked(listAccounts).mockResolvedValue({ accounts: [ADA], total: 1 });
+    render(<Filter onChange={onChange} />);
+    type('Lovelace');
+    // Enter before typing paused long enough for a search: it runs one now.
+    fireEvent.submit(screen.getByLabelText('User').closest('form')!);
+    expect(onChange).not.toHaveBeenCalled();
+    await waitFor(() => expect(onChange).toHaveBeenCalledExactlyOnceWith('acct-ada'));
+    expect(vi.mocked(listAccounts).mock.calls[0][3]).toEqual({ q: 'Lovelace' });
+    expect(screen.getByTitle('Ada Lovelace · ada@example.com · acct-ada')).toBeVisible();
+
+    // A letter typed after the results for the shorter text arrived.
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the user filter' }));
+    vi.mocked(listAccounts).mockResolvedValue({ accounts: [ADA, ALAN], total: 2 });
+    type('al');
+    await waitFor(() => expect(field()).toHaveAttribute('aria-expanded', 'true'));
+    vi.mocked(listAccounts).mockResolvedValue({ accounts: [ALAN], total: 1 });
+    fireEvent.change(field(), { target: { value: 'ala' } });
+    // The results for 'al' are no longer offered.
+    fireEvent.submit(screen.getByRole('textbox', { name: 'User' }).closest('form')!);
+    // Still the removal: nothing is applied before the search for 'ala' answers.
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('acct-alan'));
+    expect(vi.mocked(listAccounts).mock.lastCall?.[3]).toEqual({ q: 'ala' });
+  });
+
+  it('drops a waiting Enter when typing goes on', async () => {
+    const onChange = vi.fn();
+    let answer: (page: { accounts: AccountEntry[]; total: number }) => void = () => undefined;
+    vi.mocked(listAccounts).mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    render(<Filter onChange={onChange} />);
+    type('Lovelace');
+    fireEvent.submit(screen.getByLabelText('User').closest('form')!);
+    type('Lovelace, Ada');
+    answer({ accounts: [ADA], total: 1 });
+    await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(2));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('User')).toHaveValue('Lovelace, Ada');
+  });
+
   it('applies typed text that several accounts match as typed, without guessing one', async () => {
     const onChange = vi.fn();
     render(<Filter onChange={onChange} />);
@@ -159,5 +202,11 @@ describe('UserFilter', () => {
     expect(screen.getByRole('textbox', { name: 'User' })).not.toHaveAttribute('aria-expanded');
     fireEvent.submit(screen.getByLabelText('User').closest('form')!);
     expect(onChange).toHaveBeenLastCalledWith('acct-7');
+
+    // Also when Enter waited for that search.
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the user filter' }));
+    type('acct-8');
+    fireEvent.submit(screen.getByLabelText('User').closest('form')!);
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('acct-8'));
   });
 });

@@ -195,6 +195,13 @@ test.describe('beside the task list at 1,100px', () => {
     await expect(field).toBeFocused();
     await expect(page).not.toHaveURL(/user_id=/);
     await expect(table.getByRole('rowheader')).toHaveCount(2);
+
+    // Enter right after typing waits for the search and applies the account it finds.
+    await field.fill('ada@');
+    await field.press('Enter');
+    await expect(remove).toBeFocused();
+    await expect(page).toHaveURL(new RegExp(`user_id=${ADA}`));
+    await expect(table.getByRole('rowheader')).toHaveCount(1);
   });
 
   test('a row narrows Activity to its user, and the toolbar stays on the card', async ({

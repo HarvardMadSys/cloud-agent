@@ -26,28 +26,66 @@ interface Found {
   accounts: AccountEntry[];
 }
 
+function searchAccounts(text: string, signal: AbortSignal): Promise<AccountEntry[]> {
+  return listAccounts('', 0, signal, { q: text }).then((page) => page.accounts.slice(0, OFFERED));
+}
+
 /**
  * Accounts that match the typed text by name, email, login name, phone or ID
  * prefix, once typing pauses. A failed search offers nothing: the typed text
  * can still be applied as an account ID.
+ *
+ * `settle` gives an Enter that came before its search the accounts its text
+ * finds: the last search's, if it was for that text, or those of a search it
+ * runs at once. Typing (`cancel`) or another Enter drops the search an Enter
+ * waits for.
  */
-function useAccountSearch(text: string): AccountEntry[] {
+function useAccountSearch(text: string) {
   const [found, setFound] = useState<Found>({ text: '', accounts: [] });
+  // The last search's accounts as soon as they arrive, before they render.
+  const last = useRef(found);
+  const settling = useRef<AbortController | null>(null);
   const query = text.trim();
   useEffect(() => {
     if (query.length < 2) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      listAccounts('', 0, controller.signal, { q: query })
-        .then((page) => setFound({ text: query, accounts: page.accounts.slice(0, OFFERED) }))
-        .catch(() => undefined);
+      searchAccounts(query, controller.signal)
+        .catch((): AccountEntry[] => [])
+        .then((accounts) => {
+          if (controller.signal.aborted) return;
+          last.current = { text: query, accounts };
+          setFound(last.current);
+        });
     }, SEARCH_DELAY_MS);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
   }, [query]);
-  return found.text === query ? found.accounts : [];
+  useEffect(() => () => settling.current?.abort(), []);
+
+  function cancel() {
+    settling.current?.abort();
+    settling.current = null;
+  }
+
+  function settle(typed: string, then: (accounts: AccountEntry[]) => void) {
+    cancel();
+    if (last.current.text === typed) {
+      then(last.current.accounts);
+      return;
+    }
+    const controller = new AbortController();
+    settling.current = controller;
+    searchAccounts(typed, controller.signal)
+      .catch((): AccountEntry[] => [])
+      .then((accounts) => {
+        if (!controller.signal.aborted) then(accounts);
+      });
+  }
+
+  return { accounts: found.text === query ? found.accounts : [], settle, cancel };
 }
 
 /** The account a typed or chosen text stands for, if the search found one. */
@@ -92,7 +130,7 @@ export function UserFilter({
 }) {
   const [text, setText] = useState('');
   const [known, setKnown] = useState<{ id: string; label: string } | null>(null);
-  const accounts = useAccountSearch(text);
+  const { accounts, settle, cancel } = useAccountSearch(text);
   const label = useAccountLabel(userId, known);
   const field = useRef<HTMLInputElement>(null);
   const remove = useRef<HTMLButtonElement>(null);
@@ -103,14 +141,24 @@ export function UserFilter({
     (userId ? remove.current : field.current)?.focus();
   }, [userId]);
 
-  function apply(value: string) {
-    const typed = value.trim();
-    if (!typed) return;
-    const account = accountFor(typed, accounts);
+  function applied(typed: string, account: AccountEntry | undefined) {
     setKnown(account ? { id: account.id, label: accountChoice(account) } : null);
     setText('');
     moveFocus.current = true;
     onChange(account?.id ?? typed);
+  }
+
+  function apply(value: string) {
+    const typed = value.trim();
+    if (!typed) return;
+    // A chosen suggestion, or the one account the shown search found.
+    const offered = accountFor(typed, accounts);
+    if (offered) {
+      applied(typed, offered);
+      return;
+    }
+    // Otherwise what the search for exactly this text finds decides.
+    settle(typed, (found) => applied(typed, accountFor(typed, found)));
   }
 
   if (userId) {
@@ -162,7 +210,10 @@ export function UserFilter({
         spellCheck={false}
         className={`${TOOLBAR_SELECT} w-52 max-w-full placeholder:text-muted`}
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          cancel();
+          setText(event.target.value);
+        }}
         suggestions={accounts.map(accountChoice)}
         onChoose={apply}
       />
