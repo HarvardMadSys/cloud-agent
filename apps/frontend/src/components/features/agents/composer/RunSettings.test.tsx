@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { useState } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { RunSetting, RunSettings } from './RunSettings';
 import { PickerList } from './PickerList';
@@ -26,7 +26,8 @@ function Settings({ models, unseen = false }: { models: string[]; unseen?: boole
           name="agent"
           label="Agent"
           value={agent}
-          options={['claude-code', 'codex']}
+          options={['claude-code', 'codex', 'pi']}
+          manual
           onChange={setAgent}
         />
       </RunSetting>
@@ -37,7 +38,6 @@ function Settings({ models, unseen = false }: { models: string[]; unseen?: boole
           value={model}
           options={models}
           onChoose={setModel}
-          focus="list"
           focusNow={false}
         />
       </RunSetting>
@@ -87,6 +87,40 @@ describe('RunSettings', () => {
     expect(chip()).toHaveAccessibleDescription('claude-code · Choose model');
   });
 
+  it('opens a long model list on its search field, which alone carries the highlight', () => {
+    const models = ['m-1', 'm-2', 'm-3', 'm-4', 'm-5', 'm-6', 'm-7', 'm-8'];
+    render(<Settings models={models} />);
+    openPanel();
+    const search = screen.getByRole('combobox', { name: 'Search…' });
+    const list = screen.getByRole('listbox', { name: 'Model' });
+    expect(search).toHaveFocus();
+    expect(search).toHaveAttribute('aria-activedescendant', screen.getAllByRole('option')[0].id);
+    // The list takes no focus of its own while the field speaks for it.
+    expect(list).not.toHaveAttribute('aria-activedescendant');
+    expect(list).not.toHaveAttribute('tabindex');
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(chip()).toHaveAccessibleDescription('codex · m-2');
+  });
+
+  it('moves between agents with the arrow keys without choosing, and chooses on Enter', () => {
+    render(<Settings models={['glm-5.4']} />);
+    openPanel();
+    const codex = screen.getByRole('radio', { name: 'codex' });
+    act(() => codex.focus());
+    // Passing an agent does not choose it: choosing one can change more than the agent.
+    expect(fireEvent.keyDown(codex, { key: 'ArrowRight' })).toBe(false);
+    const pi = screen.getByRole('radio', { name: 'pi' });
+    expect(pi).toHaveFocus();
+    expect(fireEvent.keyDown(pi, { key: 'ArrowRight' })).toBe(false);
+    expect(screen.getByRole('radio', { name: 'claude-code' })).toHaveFocus();
+    expect(codex).toBeChecked();
+    expect(chip()).toHaveAccessibleDescription('codex · Choose model');
+    fireEvent.keyDown(screen.getByRole('radio', { name: 'claude-code' }), { key: 'Enter' });
+    expect(screen.getByRole('radio', { name: 'claude-code' })).toBeChecked();
+    expect(chip()).toHaveAccessibleDescription('claude-code · Choose model');
+  });
+
   it('closes on Escape and gives focus back to the chip', () => {
     render(<Settings models={['glm-5.4']} />);
     openPanel();
@@ -100,6 +134,9 @@ describe('RunSettings', () => {
     expect(chip()).toHaveAccessibleDescription('codex · Choose model New models available');
     expect(chip()).toHaveAttribute('title', expect.stringMatching(/· New models available$/));
     expect(container.querySelector('[data-new-models]')).not.toBeNull();
+    // The panel says so too, as focus enters it.
+    expect(openPanel()).toHaveAccessibleDescription('New models available');
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     rerender(<Settings models={['glm-5.4']} />);
     expect(container.querySelector('[data-new-models]')).toBeNull();
     expect(chip()).toHaveAccessibleDescription('codex · Choose model');

@@ -47,7 +47,7 @@ function offer(on: api.ModelConnection, models: string[]): api.KeptModelOffer {
 /** The new task's run settings chip, closed, as the composer draws it. */
 function ComposerChip() {
   const config = agentConfig({ model_connections_enabled: true, kept_models: true });
-  const { unseen } = useNewModels(config, false, false);
+  const { unseen } = useNewModels(config, false);
   return (
     <RunSettings open={false} onOpenChange={() => undefined} unseen={unseen} summary={['Codex']}>
       {null}

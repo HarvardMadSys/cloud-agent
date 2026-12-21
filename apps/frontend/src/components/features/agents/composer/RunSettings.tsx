@@ -37,10 +37,14 @@ export function runSettingsSummary(
 
 /**
  * Where focus goes as the panel opens: the model list, where a choice is most
- * often made, while it has one to make; else the chosen agent.
+ * often made, or its search field once it has one, while it has a choice to
+ * make; else the chosen agent.
  */
 function initialFocus(panel: HTMLElement | null): HTMLElement | null | undefined {
-  const list = panel?.querySelector<HTMLElement>('[data-run-setting="model"] [role="listbox"]');
+  const models = panel?.querySelector<HTMLElement>('[data-run-setting="model"]');
+  const search = models?.querySelector<HTMLElement>('[role="combobox"]');
+  if (search) return search;
+  const list = models?.querySelector<HTMLElement>('[role="listbox"]');
   if (list?.querySelector('[role="option"]:not([aria-disabled="true"])')) return list;
   return (
     panel?.querySelector<HTMLElement>('input[type="radio"]:checked') ??
@@ -53,15 +57,17 @@ function initialFocus(panel: HTMLElement | null): HTMLElement | null | undefined
  * like a sentence ("Claude Code · glm-5.4 · Auto"). The defaults run a task
  * as they are, so the first screen shows what they are without asking for
  * three decisions. While new models are on offer and unseen, a dot on the
- * chip says so (`useNewModels`).
+ * chip says so (`useNewModels`), and so do the chip's and the panel's
+ * descriptions, for a screen reader.
  *
  * The chip opens one panel, a non-modal dialog drawn only while open: the
- * agent as segments at the top, the models as a list to search below them,
- * and the reasoning level as segments at the bottom. Nothing in it opens a
- * menu of its own, so changing the model is two clicks, the chip and the
- * model, and a choice leaves the panel open for the next. The model list
- * takes focus, where the arrow keys move and typing searches. Escape, or a
- * press or focus elsewhere, closes it; Escape gives focus back to the chip.
+ * agent as segments at the top, any new models on offer, the models as a
+ * list to search, and the reasoning level as segments at the bottom. Nothing
+ * in it opens a menu of its own, so changing the model is two clicks, the
+ * chip and the model, and a choice leaves the panel open for the next. The
+ * model list, or its search field once it has one, takes focus; the arrow
+ * keys move in the list. Escape, or a press or focus elsewhere, closes it;
+ * Escape gives focus back to the chip.
  */
 export function RunSettings({
   open,
@@ -149,7 +155,7 @@ export function RunSettings({
               data-new-models=""
               className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
             />
-            <span id={`${id}-new`} hidden>
+            <span id={`${id}-new`} className="sr-only">
               {fresh}
             </span>
           </>
@@ -171,6 +177,8 @@ export function RunSettings({
           id={id}
           role="dialog"
           aria-label={label}
+          // Says, as focus enters, that new models wait at the top of the panel.
+          aria-describedby={unseen ? `${id}-new` : undefined}
           // A press on text in the panel, such as a segment's label, focuses
           // the panel rather than the page behind it, which would close it.
           tabIndex={-1}
@@ -254,7 +262,7 @@ export function TaskRunSettings({
   const t = useT();
   const id = useId();
   const { picker } = model;
-  const newModels = useNewModels(config, modes.mode === 'subscription', open);
+  const newModels = useNewModels(config, modes.mode === 'subscription');
   return (
     <>
       <RunSettings
@@ -276,6 +284,9 @@ export function TaskRunSettings({
             options={modes.agents}
             optionLabels={modes.agentLabels}
             optionNotes={modes.agentNotes}
+            // Choosing an agent can move the composer onto a plan or drop a
+            // level, so passing one with the arrow keys must not choose it.
+            manual
             onChange={modes.chooseAgent}
           />
         </RunSetting>

@@ -89,32 +89,28 @@ function movesActive(key: string, inSearch: boolean): boolean {
 
 /**
  * The list's keyboard contract. In the search field, keys type; on the list,
- * Space chooses, Home and End move, and a character either jumps to a row
- * that starts with it or, where there is a search field, starts a search
- * there. Escape and Tab belong to a popup that closes (`close`); a list
- * inside a panel leaves them to the panel.
+ * which takes focus only while it has no search field, Space chooses, Home
+ * and End move, and a character jumps to a row that starts with it. Escape
+ * and Tab belong to a popup that closes (`close`); a list inside a panel
+ * leaves them to the panel.
  */
 function listKeyDown(
   event: KeyboardEvent,
   {
     inSearch,
-    searchable,
     matches,
     current,
     choose,
     close,
     setActive,
-    search,
     typeahead,
   }: {
     inSearch: boolean;
-    searchable: boolean;
     matches: string[];
     current: string;
     choose: (value: string) => void;
     close?: () => void;
     setActive: (value: string) => void;
-    search: (key: string) => void;
     typeahead: (key: string) => void;
   },
 ) {
@@ -129,8 +125,7 @@ function listKeyDown(
     moveActive(event.key, matches, current, setActive);
   } else if (!inSearch && typesCharacter(event)) {
     event.preventDefault();
-    if (searchable) search(event.key);
-    else typeahead(event.key);
+    typeahead(event.key);
   }
 }
 
@@ -177,8 +172,7 @@ export interface PickerListProps {
   onChoose: (option: string) => void;
   /** A popup's own close: Escape and Tab call it. A list in a panel leaves them to the panel. */
   close?: () => void;
-  /** Which part takes focus once `focusNow` is true: the search field, if any, or the list. */
-  focus: 'search' | 'list';
+  /** Once true, the search field takes focus, or the list where it has none. */
   focusNow: boolean;
   /**
    * Changes when the surrounding popup is placed or resized, to bring the
@@ -191,10 +185,11 @@ export interface PickerListProps {
 
 /**
  * A list to choose one option from, with a search field above it once it is
- * long. The keyboard moves a highlight (`aria-activedescendant`) while focus
- * stays in the search field or on the list; Enter, a click, or Space on the
- * list chooses. Used by `Picker`'s popup and by the new task's run settings
- * panel, which shows the models in it directly.
+ * long. Focus is in that search field, or on the list where it has none, and
+ * the keyboard moves a highlight there (`aria-activedescendant`, on whichever
+ * of the two takes focus); Enter, a click, or Space on the list chooses. Used
+ * by `Picker`'s popup and by the new task's run settings panel, which shows
+ * the models in it directly.
  */
 export function PickerList({
   id,
@@ -210,7 +205,6 @@ export function PickerList({
   disabledOptions = [],
   onChoose,
   close,
-  focus,
   focusNow,
   layout,
   children,
@@ -241,8 +235,8 @@ export function PickerList({
   useLayoutEffect(() => {
     // A hidden popup cannot take focus; focus only once it is placed.
     if (!focusNow) return;
-    (focus === 'search' ? (searchField.current ?? list.current) : list.current)?.focus();
-  }, [focusNow, focus]);
+    (searchField.current ?? list.current)?.focus();
+  }, [focusNow]);
 
   useLayoutEffect(() => {
     revealActive(scroller.current, activeId);
@@ -259,18 +253,11 @@ export function PickerList({
     if (event.target !== list.current && event.target !== searchField.current) return;
     listKeyDown(event, {
       inSearch: event.target === searchField.current,
-      searchable,
       matches: enabled,
       current,
       choose,
       close,
       setActive,
-      // A character typed on the list starts a search with it.
-      search: (key) => {
-        setQuery((text) => text + key);
-        setActive('');
-        searchField.current?.focus();
-      },
       typeahead: (key) =>
         typeAhead(
           key,
@@ -323,8 +310,9 @@ export function PickerList({
           id={`${id}-list`}
           role="listbox"
           aria-label={label}
-          tabIndex={options.length ? 0 : -1}
-          aria-activedescendant={activeId}
+          // With a search field, focus stays in it, and it names the highlight.
+          tabIndex={searchable ? undefined : options.length ? 0 : -1}
+          aria-activedescendant={searchable ? undefined : activeId}
           onFocus={() => revealActive(scroller.current, activeId)}
           className="rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent/40"
         >

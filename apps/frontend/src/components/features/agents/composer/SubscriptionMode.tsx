@@ -28,7 +28,7 @@ type Modes = Pick<
 /**
  * Above the composer: what the owner's model connections need before anything
  * can run, which a plan does not use. New models a connection could add are
- * in the run settings panel, under its model list (`useNewModels`).
+ * in the run settings panel, above its model list (`useNewModels`).
  */
 export function ComposerModeNotices({
   config,

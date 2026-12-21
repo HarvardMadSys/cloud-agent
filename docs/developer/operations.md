@@ -3397,18 +3397,19 @@ those one of the owner's connections already lists. Each appears on the
 connection that can add it, with an **Add** button. Adding one verifies that
 model with the connection's saved key, as saving the connection does. It uses
 one of the owner's hourly checks, and the provider may bill the few requests.
-Nothing is added, and no model runs, until the owner clicks. The new-task
-composer counts these models in one line under the task box. The line opens a
-list of them, each with an **Add** and the same note on what adding costs, and
-links to **Settings → Models**, where they are marked **New**.
+Nothing is added, and no model runs, until the owner clicks. In the new-task
+composer, a dot on the run settings chip says that some of these models are
+new, and its panel lists them above the models, each with an **Add** and the
+same note on what adding costs, with a link to **Settings → Models**, where
+they are marked **New** until the owner has seen them in the panel.
 
 Reading the offer runs no model, spends no check and writes nothing. It lists
 the provider's models twice with the saved key, with and without the secret,
 for at most four of the owner's enabled connections on that host. Each
 connection's answer is kept for 15 minutes in each control-plane process, so a
-model the provider starts keeping is offered within about that time. **Not
-now** hides the composer's line in that browser. **Settings → Models** still
-offers the models.
+model the provider starts keeping is offered within about that time. Once the
+owner has seen a model in the composer's panel, that browser no longer marks it
+new. **Settings → Models** still offers it.
 
 Setting or clearing the secret starts a new agent process on each
 connection's next task; a task already running keeps the way it started.

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { AgentConfigApi } from '@/lib/api/agents';
 import type { KeptModelOffer } from '@/lib/api/modelConnections';
 import {
@@ -17,14 +17,16 @@ import { useKeptModels } from '@/components/features/settings/useKeptModels';
  * new task's run settings (`newModels`): a dot on the chip while some are
  * unseen, and the models themselves in the panel, each marked New with an Add.
  *
- * Opening the panel sees them: they are remembered in this browser, as Not
- * now on the old line under the composer remembered them, so the dot goes and
+ * A model is seen once its row has been in view in the panel, its Add has
+ * had focus, or it was added (`markSeen`, from `NewModelsSection`). Seen
+ * models are remembered in this browser, as Not now on the old line under
+ * the composer remembered them, so the dot goes once all are seen and
  * Settings → Models no longer marks them New. The panel keeps listing the
  * ones seen on this visit until the page is left; after that they are offered
  * in Settings → Models alone. `hidden` reads nothing: the agent then runs on
  * its owner's own plan, not on a connection.
  */
-export function useNewModels(config: AgentConfigApi | null, hidden: boolean, open: boolean) {
+export function useNewModels(config: AgentConfigApi | null, hidden: boolean) {
   const offers = useKeptModels(
     !hidden && config?.model_connections_enabled === true && config.kept_models,
   );
@@ -40,34 +42,45 @@ export function useNewModels(config: AgentConfigApi | null, hidden: boolean, ope
   );
   if (counted.length !== added.length) setAdded(counted);
   const unseen = newModels(offersShown(offers, seen, counted), []);
-  const unseenKey = unseen.join('\n');
 
-  useEffect(() => {
-    if (!open || !unseenKey) return;
-    const models = unseenKey.split('\n');
+  const markSeen = useCallback((models: readonly string[]) => {
     // What another tab remembered meanwhile is kept too.
-    const next = [...new Set([...setAsideModels(), ...models])];
-    rememberSetAside(next);
-    setSeen(next);
-    setFresh((current) => [...new Set([...current, ...models])]);
-  }, [open, unseenKey]);
+    const stored = setAsideModels();
+    const more = models.filter((model) => !stored.includes(model));
+    if (more.length) rememberSetAside([...stored, ...more]);
+    setSeen((current) =>
+      models.every((model) => current.includes(model))
+        ? current
+        : [...new Set([...current, ...stored, ...models])],
+    );
+    setFresh((current) =>
+      models.every((model) => current.includes(model))
+        ? current
+        : [...new Set([...current, ...models])],
+    );
+  }, []);
 
   const offered = offers.flatMap((offer) => offer.models);
   const listed: KeptModelOffer[] = offersShown(
     offers,
-    offered.filter((model) => !fresh.includes(model)),
+    offered.filter((model) => seen.includes(model) && !fresh.includes(model)),
     counted,
   );
-  const onAdded = useCallback((connection: string, model: string) => {
-    setAdded((current) => [...current, { connection, model }]);
-  }, []);
+  const onAdded = useCallback(
+    (connection: string, model: string) => {
+      markSeen([model]);
+      setAdded((current) => [...current, { connection, model }]);
+    },
+    [markSeen],
+  );
 
   return {
     /** Whether the chip shows its dot: some new model has not been seen. */
     unseen: unseen.length > 0,
-    /** What the panel lists, each marked New. */
+    /** What the panel lists, each marked New: the new models, seen or not on this visit. */
     offers: listed,
     onAdded,
+    markSeen,
   };
 }
 

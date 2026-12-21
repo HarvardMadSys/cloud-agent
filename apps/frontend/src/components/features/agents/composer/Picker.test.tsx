@@ -115,22 +115,14 @@ describe('Picker', () => {
     expect(screen.queryByText(String(models.length))).toBeNull();
   });
 
-  it('starts a search with a character typed on a long list, and chooses what fits it best', () => {
-    const onChange = vi.fn();
-    render(<ControlledPicker onChange={onChange} />);
+  it('names the highlight from the search field alone on a long list, where the list takes no focus', () => {
+    render(<ControlledPicker />);
     fireEvent.click(screen.getByRole('button', { name: 'Model' }));
+    const search = screen.getByRole('combobox', { name: 'Search…' });
     const list = screen.getByRole('listbox');
-    list.focus();
-    fireEvent.keyDown(list, { key: 'k' });
-    const search = screen.getByRole('combobox');
-    expect(search).toHaveValue('k');
-    expect(search).toHaveFocus();
-    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
-      'kimi-k2.7-code-highspeed',
-      'deepseek-v4-flash',
-    ]);
-    fireEvent.keyDown(search, { key: 'Enter' });
-    expect(onChange).toHaveBeenCalledExactlyOnceWith('kimi-k2.7-code-highspeed');
+    expect(search).toHaveAttribute('aria-activedescendant', screen.getAllByRole('option')[0].id);
+    expect(list).not.toHaveAttribute('aria-activedescendant');
+    expect(list).not.toHaveAttribute('tabindex');
   });
 
   it('shows an empty result without selecting or submitting, and clears search on reopening', () => {
@@ -238,10 +230,15 @@ describe('Picker', () => {
       'Sign in once the chat starts.',
     );
     expect(screen.getByRole('option', { name: 'gpt-6' })).not.toHaveAttribute('title');
-    // The label keeps its sentence case, with the short state beside it.
+    // The label keeps its sentence case, with the short state beside it,
+    // which each of the group's options says to a screen reader too.
     const label = screen.getByText('Your Claude plan');
     expect(label.parentElement).not.toHaveClass('uppercase');
     expect(label.parentElement).toHaveTextContent(/^Your Claude plan· Sign in to use$/);
+    expect(screen.getByRole('option', { name: 'opus' })).toHaveAccessibleDescription(
+      'Sign in to use',
+    );
+    expect(screen.getByRole('option', { name: 'gpt-6' })).not.toHaveAccessibleDescription();
     expect(
       Array.from(plan.querySelectorAll('[role="option"]')).map((option) => option.textContent),
     ).toEqual(['opus', 'haiku']);

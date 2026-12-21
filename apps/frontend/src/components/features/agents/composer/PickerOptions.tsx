@@ -69,10 +69,13 @@ function Checkmark() {
 
 function PickerOption({
   rowId,
+  groupTagId,
   option,
   props,
 }: {
   rowId: string;
+  /** The id of its group's short state, such as "Sign in to use", if it has one. */
+  groupTagId?: string;
   option: string;
   props: OptionsProps;
 }) {
@@ -81,7 +84,10 @@ function PickerOption({
   const note = props.optionNotes[option];
   const tag = props.optionTags[option];
   const group = props.optionGroups[option];
-  const described = [tag ? `${rowId}-tag` : '', note ? `${rowId}-note` : ''].filter(Boolean);
+  // The group's state first, so each of a plan's models says whether the owner is signed in.
+  const described = [groupTagId, tag ? `${rowId}-tag` : '', note ? `${rowId}-note` : ''].filter(
+    Boolean,
+  );
   return (
     <div
       id={rowId}
@@ -128,11 +134,12 @@ function PickerOption({
 
 /** The list's rows: each group under its label, in the order the options came. */
 export function PickerOptions(props: OptionsProps) {
-  const rows = (run: Run) =>
+  const rows = (run: Run, groupTagId?: string) =>
     run.entries.map(({ option, index }) => (
       <PickerOption
         key={option}
         rowId={`${props.id}-option-${index}`}
+        groupTagId={groupTagId}
         option={option}
         props={props}
       />
@@ -160,7 +167,7 @@ export function PickerOptions(props: OptionsProps) {
               {tag ? (
                 <span className="shrink-0 font-normal">
                   <span aria-hidden>· </span>
-                  {tag}
+                  <span id={`${headingId}-tag`}>{tag}</span>
                 </span>
               ) : null}
             </div>
@@ -169,7 +176,7 @@ export function PickerOptions(props: OptionsProps) {
                 {note}
               </span>
             ) : null}
-            {rows(run)}
+            {rows(run, tag ? `${headingId}-tag` : undefined)}
           </div>
         );
       })}

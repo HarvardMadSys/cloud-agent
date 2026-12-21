@@ -155,7 +155,7 @@ test('a model is two clicks away, and the panel stays for the next choice', asyn
   await expect(chip).toHaveAccessibleDescription(/^Codex · /);
 });
 
-test('the keyboard moves, searches and chooses in the list, and Escape hands focus back', async ({
+test('the keyboard searches, moves and chooses in the list, and Escape hands focus back', async ({
   page,
 }) => {
   await page.setViewportSize(LAPTOP);
@@ -164,8 +164,11 @@ test('the keyboard moves, searches and chooses in the list, and Escape hands foc
   await page.keyboard.press('Enter');
   const panel = page.getByRole('dialog', { name: CHIP });
   const models = panel.getByRole('listbox', { name: 'Model', exact: true });
-  await expect(models).toBeFocused();
-  const active = () => models.evaluate((list) => list.getAttribute('aria-activedescendant'));
+  // A long list opens on its search field, which names the highlight.
+  const search = panel.getByRole('combobox', { name: 'Search…' });
+  await expect(search).toBeFocused();
+  await expect(models).not.toHaveAttribute('aria-activedescendant');
+  const active = () => search.getAttribute('aria-activedescendant');
   const chosen = await panel
     .getByRole('option', { name: 'model-a', exact: true })
     .getAttribute('id');
@@ -174,23 +177,25 @@ test('the keyboard moves, searches and chooses in the list, and Escape hands foc
   const next = await panel.getByRole('option', { name: 'model-b', exact: true }).getAttribute('id');
   expect(await active()).toBe(next);
 
-  // A character starts a search, and Enter takes the first that fits.
+  // Typing searches, and Enter takes the first that fits.
   await page.keyboard.type('kim');
-  const search = panel.getByRole('combobox', { name: 'Search…' });
-  await expect(search).toBeFocused();
   await expect(search).toHaveValue('kim');
   await expect(models.getByRole('option')).toHaveText(['kimi-k2.7']);
   await page.keyboard.press('Enter');
   await expect(chip).toHaveAccessibleDescription(/^Claude Code · kimi-k2\.7 · Auto$/);
 
-  // The agent is a group of segments the arrow keys move through.
-  await models.focus();
-  await page.keyboard.press('Shift+Tab');
+  // The arrow keys move between agents without choosing one; Space chooses.
   await page.keyboard.press('Shift+Tab');
   const claude = panel.getByRole('radio', { name: 'Claude Code', exact: true });
+  const codex = panel.getByRole('radio', { name: 'Codex', exact: true });
   await expect(claude).toBeFocused();
   await page.keyboard.press('ArrowRight');
-  await expect(panel.getByRole('radio', { name: 'Codex', exact: true })).toBeChecked();
+  await expect(codex).toBeFocused();
+  await expect(claude).toBeChecked();
+  await expect(chip).toHaveAccessibleDescription(/^Claude Code · /);
+  await page.keyboard.press('Space');
+  await expect(codex).toBeChecked();
+  await expect(chip).toHaveAccessibleDescription(/^Codex · /);
 
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);

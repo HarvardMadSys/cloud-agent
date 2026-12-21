@@ -21,10 +21,12 @@ import { ModelChoices } from './RunSettingsChoices';
 import { useNewModels } from './useNewModels';
 
 // The new models in the new task's run settings: a dot on the chip while some
-// are unseen, and in the panel, under the model list, each marked New with an
-// Add that does what Settings → Models' Add does, what adding costs beside
-// them, and a link to the same models in Settings. The calls are mocked; the
-// rest, the error vocabulary included, is real.
+// are unseen, and in the panel, above the model list, each marked New with an
+// Add that does what Settings → Models' Add does, what adding costs under
+// them, and a link to the same models in Settings. A model is seen once its
+// row has been in view, its Add had focus, or it was added. The calls and
+// IntersectionObserver are faked; the rest, the error vocabulary included, is
+// real.
 
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
@@ -51,7 +53,7 @@ function Composer({
 }) {
   const [open, setOpen] = useState(false);
   const config = agentConfig({ model_connections_enabled: true, kept_models: true });
-  const newModels = useNewModels(config, hidden, open);
+  const newModels = useNewModels(config, hidden);
   return (
     <>
       <RunSettings
@@ -115,12 +117,49 @@ function held<T>() {
 
 const seen = () => JSON.parse(localStorage.getItem(DISMISSED_KEPT_MODELS) ?? '[]') as string[];
 
+/** IntersectionObserver as the browser gives it, driven by the test. */
+const observers: { callback: IntersectionObserverCallback; targets: Element[] }[] = [];
+class FakeIntersectionObserver {
+  private record: (typeof observers)[number];
+  constructor(callback: IntersectionObserverCallback) {
+    this.record = { callback, targets: [] };
+    observers.push(this.record);
+  }
+  observe(target: Element) {
+    this.record.targets.push(target);
+  }
+  disconnect() {
+    observers.splice(observers.indexOf(this.record), 1);
+  }
+  unobserve() {}
+  takeRecords() {
+    return [];
+  }
+}
+
+/** Scroll a model's row that far into view (1 is whole). */
+function inView(model: string, ratio = 1) {
+  const add = screen.getByRole('button', { name: `Add ${model}` });
+  act(() => {
+    for (const { callback, targets } of [...observers]) {
+      if (!targets.includes(add)) continue;
+      const entry = { target: add, isIntersecting: ratio > 0, intersectionRatio: ratio };
+      callback([entry as unknown as IntersectionObserverEntry], {} as IntersectionObserver);
+    }
+  });
+}
+
 beforeEach(() => {
+  observers.length = 0;
+  vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
   localStorage.clear();
   vi.mocked(listKeptModels).mockReset().mockResolvedValue([OFFER]);
   vi.mocked(addConnectionModel).mockReset();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe('new models in the run settings', () => {
   it('put a dot on the chip, and in the panel each is marked New with an Add, what adding costs and the way to Settings', async () => {
@@ -152,24 +191,59 @@ describe('new models in the run settings', () => {
       'href',
       '/settings/models#settings-new-models',
     );
-    // They are below the models that run now, which keep focus.
-    expect(screen.getByRole('listbox', { name: 'Model' })).toHaveFocus();
+    // Above the models, where the panel opens; the models keep focus, and the
+    // panel tells a screen reader that new models wait in it.
+    const list = screen.getByRole('listbox', { name: 'Model' });
+    expect(section.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(list).toHaveFocus();
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription('New models available');
     expect(addConnectionModel).not.toHaveBeenCalled();
   });
 
-  it('are seen once the panel opens: the dot goes, and the panel keeps them for this visit', async () => {
+  it('are not seen by opening the panel alone: a panel closed before they were in view leaves them new', async () => {
     render(<Composer />);
     await waitFor(() => expect(chip()).toHaveAccessibleDescription(/New models available$/));
     await openPanel();
+    // Half a row's Add is not enough.
+    inView('kept-b', 0.3);
+    fireEvent.keyDown(screen.getByRole('listbox', { name: 'Model' }), { key: 'Escape' });
 
+    expect(seen()).toEqual([]);
+    expect(await hasDot()).toBe(true);
+  });
+
+  it('are seen row by row as each comes into view or its Add has focus, and the panel keeps them for this visit', async () => {
+    render(<Composer />);
+    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/New models available$/));
+    const { section } = await openPanel();
+
+    inView('kept-b');
+    expect(seen()).toEqual(['kept-b']);
+    expect(await hasDot()).toBe(true);
+    // A keyboard or a screen reader reaching an Add sees its model.
+    act(() => within(section).getByRole('button', { name: 'Add kept-c' }).focus());
+    expect(seen()).toEqual(['kept-b', 'kept-c']);
+    expect(await hasDot()).toBe(true);
+    inView('kept-d');
     expect(seen()).toEqual(OFFER.models);
     expect(await hasDot()).toBe(false);
     expect(chip()).toHaveAccessibleDescription('Codex · own-model');
+    expect(screen.getByRole('dialog')).not.toHaveAccessibleDescription();
 
     fireEvent.keyDown(screen.getByRole('listbox', { name: 'Model' }), { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
-    const { section } = await openPanel();
-    expect(within(section).getAllByRole('listitem')).toHaveLength(3);
+    const reopened = await openPanel();
+    expect(within(reopened.section).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(reopened.section).getAllByText('New')).toHaveLength(3);
+  });
+
+  it('count every listed row as seen where IntersectionObserver is missing', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined);
+    render(<Composer />);
+    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/New models available$/));
+    await openPanel();
+    expect(seen()).toEqual(OFFER.models);
+    expect(await hasDot()).toBe(false);
   });
 
   it('leave out the models seen in this browser before, and show no dot when all were', async () => {
@@ -180,6 +254,8 @@ describe('new models in the run settings', () => {
     expect(within(section).getByRole('button', { name: 'Add kept-b' })).toBeInTheDocument();
     expect(within(section).getByRole('button', { name: 'Add kept-d' })).toBeInTheDocument();
     expect(within(section).queryByRole('button', { name: 'Add kept-c' })).toBeNull();
+    inView('kept-b');
+    inView('kept-d');
     first.unmount();
 
     // A later visit: every model has been seen.
@@ -257,6 +333,18 @@ describe('new models in the run settings', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'New models' })).toBeNull());
     expect(screen.getByRole('listbox', { name: 'Model' })).toHaveFocus();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('are seen once added, whether or not their row was in view', async () => {
+    vi.mocked(addConnectionModel).mockResolvedValue(saved);
+    render(<Composer />);
+    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/New models available$/));
+    const { section } = await openPanel();
+
+    fireEvent.click(within(section).getByRole('button', { name: 'Add kept-d' }));
+
+    await waitFor(() => expect(seen()).toEqual(['kept-d']));
+    expect(await hasDot()).toBe(true);
   });
 
   it('say why a model was not added, and still offer it', async () => {

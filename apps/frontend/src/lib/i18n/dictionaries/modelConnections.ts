@@ -172,7 +172,7 @@ export const modelConnectionsEn = {
     'Enter the API key to load models from the changed Base URL.',
   'connections.suggest.problem.failed':
     'Couldn’t load the model list. You can still type the model ID.',
-  // The new models under the model list in the new task's run settings, with
+  // The new models above the model list in the new task's run settings, with
   // an Add for each; Settings → Models offers them too.
   'connections.kept.listTitle': 'New models',
   'connections.kept.settings': 'Open Settings → Models',

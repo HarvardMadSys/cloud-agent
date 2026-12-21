@@ -247,7 +247,6 @@ export function Picker({
                 close();
               }}
               close={close}
-              focus="search"
               focusNow={style.visibility !== 'hidden'}
               layout={style}
             />

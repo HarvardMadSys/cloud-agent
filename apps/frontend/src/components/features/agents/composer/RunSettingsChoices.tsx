@@ -12,18 +12,18 @@ import type { useComposerModel } from './useComposerModel';
 import type { NewModels } from './useNewModels';
 
 /**
- * The run settings panel's models: one list to search, each source's models
- * under its label (`modelMenuSections`), with the new models on offer under
- * it (`NewModelsSection`). A click or Enter chooses and leaves the panel open.
- * Once the last new model is added its section goes, and focus that was on
- * it comes back to the list.
+ * The run settings panel's models: the new models on offer, if any, where the
+ * panel opens (`NewModelsSection`), then one list to search, each source's
+ * models under its label (`modelMenuSections`). A click or Enter chooses and
+ * leaves the panel open. Once the last new model is added its section goes,
+ * and focus that was on it comes to the list, or its search field.
  */
 export function ModelChoices({
   picker,
   newModels,
 }: {
   picker: ReturnType<typeof useComposerModel>['picker'];
-  newModels: Pick<NewModels, 'offers' | 'onAdded'>;
+  newModels: Pick<NewModels, 'offers' | 'onAdded' | 'markSeen'>;
 }) {
   const t = useT();
   const id = useId();
@@ -36,11 +36,21 @@ export function ModelChoices({
     setRefocus(false);
     const active = document.activeElement;
     if (active && active !== document.body) return;
-    wrapper.current?.querySelector<HTMLElement>('[role="listbox"]')?.focus();
+    wrapper.current
+      ?.querySelector<HTMLElement>('[role="combobox"], [role="listbox"][tabindex="0"]')
+      ?.focus();
   }, [refocus]);
 
   return (
     <div ref={wrapper} className="flex min-h-0 flex-1 flex-col">
+      <NewModelsSection
+        offers={newModels.offers}
+        onSeen={newModels.markSeen}
+        onAdded={(connection, model) => {
+          newModels.onAdded(connection, model);
+          setRefocus(true);
+        }}
+      />
       <PickerList
         id={id}
         label={t('composer.model')}
@@ -49,19 +59,11 @@ export function ModelChoices({
         optionLabels={optionLabels}
         {...sections}
         onChoose={onChange}
-        focus="list"
         focusNow={false}
       >
         {options.length ? null : (
           <p className="px-2.5 py-2 text-[13px] text-muted">{t('composer.noModels')}</p>
         )}
-        <NewModelsSection
-          offers={newModels.offers}
-          onAdded={(connection, model) => {
-            newModels.onAdded(connection, model);
-            setRefocus(true);
-          }}
-        />
       </PickerList>
     </div>
   );

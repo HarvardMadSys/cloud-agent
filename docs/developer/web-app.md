@@ -203,8 +203,8 @@ starts in the top third, with its controls and **Run** above the fold, and a
 414px phone shows the whole box on its first screen. Above the box are only
 the heading, with the avatar beside it, and what must be dealt with before a
 task can run: the model set-up notice and GitHub's unavailable or
-no-repository steps. The keys hint, the new-models line, the Getting started
-checklist and the suggestions are below it.
+no-repository steps. The keys hint, the Getting started checklist and the
+suggestions are below it.
 
 The box carries its own `aria-label`, in the heading's words, and a placeholder
 with an example task. Where the main pointer is fine (`(pointer: fine)`), the
@@ -225,10 +225,13 @@ It opens one panel: the agent as segments at the top, the models as one list
 to search below them, and the reasoning effort as segments at the bottom.
 Nothing in the panel opens a layer of its own, so a model takes two clicks,
 and a choice leaves the panel open. The panel opens with focus on the model
-list, where the arrow keys move and a typed character starts a search; Escape
-closes the panel and gives focus back to the chip. **Run** with no model opens
-the panel on the model list. A dot on the chip says that new models are on
-offer (see [Models and the composer picker](#models-and-the-composer-picker)).
+list, or on its search field once it lists eight models or more, and the arrow
+keys move in the list. Among the agents, the arrow keys move without choosing
+and Space or Enter chooses, since choosing an agent can move the composer onto
+a plan or drop a reasoning level. Escape closes the panel and gives focus back
+to the chip. **Run** with no model opens the panel on the model list. A dot on
+the chip says that new models are on offer, which the panel lists above the
+models (see [Models and the composer picker](#models-and-the-composer-picker)).
 **Improve prompt** and its clarifying questions are behind **Prompt options**,
 as in a conversation.
 
@@ -1188,13 +1191,15 @@ lists, each on a row with an **Add** button and, above them, what adding one
 costs. A model is new when it is offered and the browser has not yet shown it
 in the new-task composer's run settings panel; the cards mark these **New**,
 and the run settings chip shows a dot while there are any. The panel lists them
-under its models, each marked **New**, with an **Add** that does what the
+above its models, each marked **New**, with an **Add** that does what the
 card's does, what adding costs, and **Open Settings → Models**, which links to
-`/settings/models#settings-new-models`. Opening the panel marks them seen in
-this browser, so the dot goes and the cards no longer mark them **New**; the
-panel keeps listing them until the page is left. Once a model is added, the
-next **Add** takes focus, and once the last is added the list goes and focus
-returns to the models. The Models page opens the connections section for that address, and once the
+`/settings/models#settings-new-models`; past a few models the list scrolls on
+its own. A model is seen once its row has been in view, its **Add** has had
+focus, or it was added. A seen model is remembered in this browser, so the
+cards no longer mark it **New**, and the dot goes once every model is seen;
+the panel keeps listing them until the page is left. Once a model is added,
+the next **Add** takes focus, and once the last is added the list goes and
+focus returns to the models. The Models page opens the connections section for that address, and once the
 offers are read scrolls to the first card's offered models with a new one,
 unless the owner has scrolled, pressed a key or clicked since. The Models page
 asks `GET /v1/agent/model-connections/kept-models` only while one of the

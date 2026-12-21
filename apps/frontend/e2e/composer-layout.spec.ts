@@ -140,8 +140,8 @@ test('a composer narrower than the viewport wraps by its own width', async ({ pa
   });
   await expectLaidOut(page);
 
-  // The chip opens its panel from the keyboard, arrow keys change the agent
-  // in place, and Escape hands focus back.
+  // The chip opens its panel from the keyboard, the arrow keys and Space
+  // change the agent in place, and Escape hands focus back.
   const chip = page.getByRole('button', { name: chipName });
   await chip.focus();
   await page.keyboard.press('ArrowDown');
@@ -152,6 +152,7 @@ test('a composer narrower than the viewport wraps by its own width', async ({ pa
   await page.keyboard.press('ArrowRight');
   const codex = settings.getByRole('radio', { name: 'Codex', exact: true });
   await expect(codex).toBeFocused();
+  await page.keyboard.press('Space');
   await expect(codex).toBeChecked();
   await expect(chip).toHaveAccessibleDescription(/^Codex · /);
   await page.keyboard.press('Escape');

@@ -330,7 +330,7 @@ describe('around the task box', () => {
     expect(screen.queryByRole('button', { name: /new models? available/ })).toBeNull();
     expect(screen.queryByRole('region', { name: 'New models' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Add kept/ })).toBeNull();
-    // The panel lists them under its models, marked New.
+    // The panel lists them above its models, marked New.
     fireEvent.click(chip);
     const section = await screen.findByRole('region', { name: 'New models' });
     expect(within(section).getAllByText('New')).toHaveLength(2);
