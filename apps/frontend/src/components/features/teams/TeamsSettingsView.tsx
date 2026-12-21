@@ -13,6 +13,7 @@ import {
 } from '@/lib/api/teams';
 import { TeamDetails } from './TeamDetails';
 import { CARD, INPUT, SECONDARY, formatTeamTime, teamErrorMessage } from './teamUi';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 export function TeamsSettingsView() {
   const t = useT();
@@ -90,8 +91,8 @@ function Teams() {
       />
 
       {failed ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-status-error">
-          {t('teams.loadFailed')}
+        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
+          <ErrorText as="span">{t('teams.loadFailed')}</ErrorText>
           <button type="button" className={SECONDARY} onClick={refresh}>
             {t('teams.retry')}
           </button>
@@ -190,9 +191,9 @@ function CreateTeam({ onCreated }: { onCreated: (team: Team) => void }) {
         {saving ? t('teams.create.saving') : t('teams.create.submit')}
       </button>
       {error ? (
-        <p role="alert" className="w-full text-sm text-status-error">
+        <ErrorText role="alert" className="w-full text-sm">
           {error}
-        </p>
+        </ErrorText>
       ) : null}
     </form>
   );

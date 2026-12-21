@@ -99,7 +99,7 @@ export function ToolChipList<Item>({
       role="list"
       aria-label={t('transcript.calls')}
       tabIndex={0}
-      className="flex min-w-0 flex-[0_1_auto] flex-wrap items-center gap-1.5 rounded-md focus-visible:outline-crimson"
+      className="flex min-w-0 flex-[0_1_auto] flex-wrap items-center gap-1.5 rounded-md focus-visible:outline-focus"
     >
       {items.map((item, index) => {
         const fold = folded.find(({ start, end }) => index >= start && index < end);

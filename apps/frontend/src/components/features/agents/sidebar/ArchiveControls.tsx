@@ -13,9 +13,10 @@ import { AGENT_SESSION_SELECTION_LIMIT } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 export const ARCHIVE_FOCUS =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson/40 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900';
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900';
 
 /** Why the server refused to archive or delete a selected session. */
 export const SESSION_ERROR_KEYS = {
@@ -335,9 +336,9 @@ export function ArchiveDeleteDialog({
           ) : null}
           <ScratchFilesNotice count={count} jobIds={scratchJobIds} />
           {limitExceeded ? (
-            <p className="text-red-600 dark:text-red-300">
+            <ErrorText>
               {t('archive.bulkLimit', { count: AGENT_SESSION_SELECTION_LIMIT })}
-            </p>
+            </ErrorText>
           ) : null}
         </div>
         {titles.length > 0 ? (
@@ -355,9 +356,9 @@ export function ArchiveDeleteDialog({
           </ul>
         ) : null}
         {error ? (
-          <p className="mt-4 text-xs text-red-600 dark:text-red-300" role="alert">
+          <ErrorText className="mt-4 text-xs" role="alert">
             {error}
-          </p>
+          </ErrorText>
         ) : null}
         <div className="mt-6 flex flex-wrap justify-end gap-2">
           <button

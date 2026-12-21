@@ -73,7 +73,7 @@ export function TurnBackgroundCommands({
         <button
           type="button"
           onClick={onOpenTerminal}
-          className="rounded-md px-1.5 py-0.5 text-xs font-medium text-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus [@media(pointer:coarse)]:min-h-11"
+          className="rounded-md px-1.5 py-0.5 text-xs font-medium ui-link focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus [@media(pointer:coarse)]:min-h-11"
         >
           {t('backgroundCommands.openTerminal')}
         </button>

@@ -183,7 +183,7 @@ function SkillDetails({
               href={skill.source_url}
               target="_blank"
               rel="noreferrer"
-              className="ui-focus-ring mt-2 block break-all rounded text-xs text-accent underline underline-offset-2"
+              className="ui-focus-ring mt-2 block break-all rounded text-xs ui-link"
             >
               {skill.source_url}
             </a>

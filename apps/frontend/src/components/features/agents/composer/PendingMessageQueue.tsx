@@ -10,6 +10,7 @@ import type { PendingMessageApi } from '@/lib/api/pendingMessages';
 import { isComposerSubmit } from './composerKeys';
 import { sameChoice, turnChoice } from './modelSource';
 import type { PendingQueue } from './usePendingMessages';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 type Translate = ReturnType<typeof useT>;
 
@@ -154,9 +155,9 @@ function FoldedRefusal({
 }) {
   if (!shut || !messages.some(isRefused)) return null;
   return (
-    <span className="truncate text-xs text-red-600 dark:text-red-400">
+    <ErrorText as="span" className="truncate text-xs">
       {t('queue.state.refused')}
-    </span>
+    </ErrorText>
   );
 }
 
@@ -420,9 +421,9 @@ export function PendingMessageQueue({
                     </p>
                   ) : null}
                   {refused ? (
-                    <p className="mb-1.5 text-[12px] text-red-600 dark:text-red-400">
+                    <ErrorText className="mb-1.5 text-[12px]">
                       {t('queue.state.refused')} · {message.last_error}
-                    </p>
+                    </ErrorText>
                   ) : null}
                   <textarea
                     autoFocus
@@ -447,7 +448,7 @@ export function PendingMessageQueue({
                       event.preventDefault();
                       void settle(message, editor.draft);
                     }}
-                    className="w-full resize-none rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs leading-5 text-gray-900 focus:border-crimson/30 focus:outline-none focus:ring-2 focus:ring-crimson/[0.08] dark:border-white/10 dark:bg-gray-950 dark:text-gray-50"
+                    className="w-full resize-none rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs leading-5 text-gray-900 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus dark:border-white/10 dark:bg-gray-950 dark:text-gray-50"
                   />
                   <div className="mt-1.5 flex items-center gap-1.5">
                     <span className="min-w-0 flex-1 truncate text-[12px] text-muted">
@@ -473,9 +474,9 @@ export function PendingMessageQueue({
                     </button>
                   </div>
                   {editor.note ? (
-                    <p role="alert" className="mt-1.5 text-[12px] text-red-600 dark:text-red-400">
+                    <ErrorText role="alert" className="mt-1.5 text-[12px]">
                       {editor.note}
-                    </p>
+                    </ErrorText>
                   ) : null}
                 </li>
               );
@@ -502,9 +503,9 @@ export function PendingMessageQueue({
                     {message.prompt}
                   </p>
                   {refused ? (
-                    <p className="pb-0.5 text-[12px] leading-4 text-red-600 dark:text-red-400">
+                    <ErrorText className="pb-0.5 text-[12px] leading-4">
                       {t('queue.state.refused')} · {message.last_error}
-                    </p>
+                    </ErrorText>
                   ) : null}
                   {notes[message.id] ? (
                     <p
@@ -617,9 +618,9 @@ export function PendingMessageQueue({
         </ul>
       ) : null}
       {notice ? (
-        <p role="alert" className="px-3 pb-2 text-[12px] text-red-600 dark:text-red-400">
+        <ErrorText role="alert" className="px-3 pb-2 text-[12px]">
           {notice}
-        </p>
+        </ErrorText>
       ) : null}
     </section>
   );

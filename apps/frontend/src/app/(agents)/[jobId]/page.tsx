@@ -64,10 +64,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
         <button type="button" onClick={reload} className="text-sm underline">
           {t('common.retry')}
         </button>
-        <Link
-          href="/"
-          className="text-sm font-medium text-crimson dark:text-crimson-light hover:underline"
-        >
+        <Link href="/" className="text-sm font-medium ui-link">
           {t('jobPage.backHome')}
         </Link>
       </div>
@@ -81,10 +78,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
           {t('jobPage.notFound')}
         </h1>
         <p className="text-sm text-gray-500 dark:text-gray-400">{t('jobPage.notFoundBody')}</p>
-        <Link
-          href="/"
-          className="text-sm font-medium text-crimson dark:text-crimson-light hover:underline"
-        >
+        <Link href="/" className="text-sm font-medium ui-link">
           {t('jobPage.backHome')}
         </Link>
       </div>

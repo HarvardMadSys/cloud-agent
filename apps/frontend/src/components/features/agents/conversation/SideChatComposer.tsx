@@ -77,7 +77,7 @@ export function SideChatComposer({
   return (
     <form
       onSubmit={(event) => void send(event)}
-      className="rounded-xl border border-gray-200 bg-white focus-within:border-crimson/30 dark:border-white/10 dark:bg-gray-900"
+      className="rounded-xl border border-gray-200 bg-white focus-within:border-focus focus-within:ring-1 focus-within:ring-focus dark:border-white/10 dark:bg-gray-900"
     >
       <AttachmentStrip
         entries={attachments.entries}

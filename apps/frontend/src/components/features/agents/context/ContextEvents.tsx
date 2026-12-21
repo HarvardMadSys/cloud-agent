@@ -129,7 +129,7 @@ export function ContextEvents({
               <button
                 type="button"
                 onClick={() => setAll(true)}
-                className="ui-focus-ring rounded text-accent hover:underline"
+                className="ui-focus-ring rounded ui-link"
               >
                 {t('context.events.showEarlier', {
                   count: (shown.length - drawn.length).toLocaleString(locale),
@@ -346,7 +346,7 @@ function EventCoverage({ view }: { view: ThreadContextApi }) {
   if (rows.length === 0) return null;
   return (
     <details className="mt-2 text-xs">
-      <summary className="ui-focus-ring cursor-pointer rounded text-accent">
+      <summary className="ui-focus-ring cursor-pointer rounded text-foreground">
         {t('context.events.coverage')}
       </summary>
       <ul className="mt-1 space-y-1 text-muted">

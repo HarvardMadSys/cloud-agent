@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/menuStyles';
 import { SkillSwitch } from '../skills/SkillDialog';
 import type { SshChoice } from './useComposerSsh';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 // Which of the owner's SSH servers this chat can reach. Nothing is on by
 // default: registering a server and opening it to a chat are separate choices.
@@ -68,7 +69,7 @@ export function SshSubmenu({
           </p>
         ) : error ? (
           <div className="px-2 py-3">
-            <p className="text-[13px] text-status-error">{error}</p>
+            <ErrorText className="text-[13px]">{error}</ErrorText>
             <button
               type="button"
               onClick={onRetry}

@@ -46,7 +46,7 @@ export function SearchControls({
         }
       }}
     >
-      <div className="flex min-w-0 items-center gap-1 rounded-lg border border-border bg-surface pl-2.5 pr-1 transition-colors focus-within:border-accent/50 focus-within:ring-2 focus-within:ring-accent/10">
+      <div className="flex min-w-0 items-center gap-1 rounded-lg border border-border bg-surface pl-2.5 pr-1 transition-colors focus-within:border-focus focus-within:ring-1 focus-within:ring-focus">
         <svg
           className="h-3.5 w-3.5 shrink-0 text-muted"
           viewBox="0 0 24 24"

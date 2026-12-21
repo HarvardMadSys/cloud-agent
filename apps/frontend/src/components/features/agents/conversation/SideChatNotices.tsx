@@ -3,6 +3,7 @@
 import { useT } from '@/components/providers/LocaleProvider';
 import type { useAttachments } from '../attachments/useAttachments';
 import type { AgentJob } from '../types';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 /**
  * What the side chat says below its message box: that it waits for the main
@@ -69,7 +70,7 @@ export function SideChatNotices({
         </button>
       ) : null}
       {failure ? (
-        <div role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">
+        <ErrorText as="div" role="alert" className="mt-2 text-xs">
           {failure.startsWith('sideChat.') ? t(failure as Parameters<typeof t>[0]) : failure}
           {recoverable ? (
             <button type="button" onClick={() => void restart()} className="ml-2 underline">
@@ -81,7 +82,7 @@ export function SideChatNotices({
               {t('sideChat.retry')}
             </button>
           ) : null}
-        </div>
+        </ErrorText>
       ) : null}
     </>
   );

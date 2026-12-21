@@ -39,7 +39,7 @@ export function SourceControlNotice({
         onClick={() => {
           if (!submitting) setCreateRepositoryOpen(true);
         }}
-        className="mt-3 rounded-lg px-3 py-2 text-sm font-medium text-crimson-dark hover:bg-crimson/5 disabled:cursor-not-allowed disabled:opacity-50 dark:text-rose-300 dark:hover:bg-white/5"
+        className="mt-3 rounded-lg px-3 py-2 text-sm font-medium text-foreground hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
       >
         {t('repositoryCreate.title')}
       </button>

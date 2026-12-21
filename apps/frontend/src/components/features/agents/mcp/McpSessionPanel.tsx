@@ -23,6 +23,7 @@ import { pollWhileVisible } from '@/lib/visiblePolling';
 import { McpInvocationCard } from './McpInvocationCard';
 
 import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '../agentPush';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 /** The answers an owner can give a capability. Agents run without tool approvals. */
 const POLICIES: Array<{ value: McpPolicy; label: string }> = [
@@ -657,9 +658,9 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
           </p>
         ) : null}
         {error ? (
-          <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
+          <ErrorText role="alert" className="mt-3 text-sm">
             {error}
-          </p>
+          </ErrorText>
         ) : null}
         {loading && !loaded ? (
           <p role="status" className="mt-3 text-sm text-gray-500 dark:text-gray-400">

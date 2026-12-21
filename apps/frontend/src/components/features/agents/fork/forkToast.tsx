@@ -22,7 +22,7 @@ export function showForkReady(progress: string, forkJobId: string, t: Translator
         <Link
           href={`/${encodeURIComponent(forkJobId)}`}
           onClick={() => toast.dismiss(shown.id)}
-          className="ui-focus-ring rounded-sm text-accent underline-offset-2 hover:underline"
+          className="ui-focus-ring rounded-sm ui-link"
         >
           {t('fork.open')}
         </Link>

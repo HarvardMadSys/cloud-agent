@@ -361,7 +361,7 @@ export function CommandExecutions({
               <button
                 type="button"
                 onClick={() => selectProgram(null)}
-                className="ui-focus-ring mt-1 w-fit rounded px-1 text-left text-[12px] text-accent hover:underline"
+                className="ui-focus-ring mt-1 w-fit rounded px-1 text-left text-[12px] ui-link"
               >
                 {t('executions.rail.programTipOn', { name: query.program })}
               </button>

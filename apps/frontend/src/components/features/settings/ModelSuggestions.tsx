@@ -94,7 +94,7 @@ export function ModelSuggestions({
           onClick={onLoad}
           disabled={disabled || loading || missing !== null}
           aria-describedby={`${id}-hint`}
-          className="ui-focus-ring inline-flex min-h-9 items-center rounded text-sm font-medium text-accent hover:underline disabled:cursor-not-allowed disabled:text-muted disabled:no-underline"
+          className="ui-focus-ring inline-flex min-h-9 items-center rounded text-sm font-medium ui-link disabled:cursor-not-allowed disabled:text-muted disabled:no-underline"
         >
           {t(loading ? 'connections.suggest.loadingShort' : 'connections.suggest.load')}
         </button>
@@ -123,7 +123,7 @@ export function ModelSuggestions({
                 disabled={disabled || full}
                 aria-label={t('connections.suggest.pick', { model })}
                 onClick={() => onPick(model)}
-                className="ui-focus-ring inline-flex min-h-9 max-w-full items-center rounded-md border border-dashed border-border px-2 text-left font-mono text-[12px] break-all hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
+                className="ui-focus-ring inline-flex min-h-9 max-w-full items-center rounded-md border border-dashed border-border px-2 text-left font-mono text-[12px] break-all hover:border-border-strong hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {model}
               </button>

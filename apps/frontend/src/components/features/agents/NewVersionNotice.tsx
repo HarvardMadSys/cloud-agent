@@ -101,7 +101,7 @@ export function NewVersionNotice() {
       <button
         type="button"
         onClick={() => window.location.reload()}
-        className="ui-focus-ring rounded-md px-1.5 py-0.5 font-medium text-accent hover:underline [@media(pointer:coarse)]:min-h-11"
+        className="ui-focus-ring rounded-md px-1.5 py-0.5 font-medium ui-link [@media(pointer:coarse)]:min-h-11"
       >
         {t('deployment.reload')}
       </button>

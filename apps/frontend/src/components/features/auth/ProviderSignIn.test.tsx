@@ -143,9 +143,9 @@ describe('the sign-in page', () => {
     expect(comesAfter(screen.getByLabelText('Password'), button)).toBe(true);
     expect(comesAfter(screen.getByRole('link', { name: 'Create account' }), button)).toBe(true);
     expect(button).not.toHaveClass('ui-button');
-    // Quiet, but still something to press: coloured and underlined like a link,
-    // not grey caption text.
-    expect(button).toHaveClass('text-accent', 'underline');
+    // Quiet, but still something to press: drawn as a link, in the foreground
+    // ink and underlined, not grey caption text.
+    expect(button).toHaveClass('ui-link');
     expect(button).not.toHaveClass('text-muted');
 
     fireEvent.click(button);
@@ -206,7 +206,7 @@ describe('the sign-up page', () => {
     expect(comesAfter(screen.getByLabelText('Email'), button)).toBe(true);
     expect(comesAfter(screen.getByRole('link', { name: 'Sign in' }), button)).toBe(true);
     expect(button).not.toHaveClass('ui-button');
-    expect(button).toHaveClass('text-accent', 'underline');
+    expect(button).toHaveClass('ui-link');
     expect(button).not.toHaveClass('text-muted');
     expect(
       screen.getByText(/By continuing with Example Inference, you agree to the/),

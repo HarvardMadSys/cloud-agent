@@ -91,10 +91,7 @@ function HaveAccount() {
   return (
     <p className="border-t border-border pt-5 text-center text-sm text-muted">
       {t('signup.haveAccount')}{' '}
-      <Link
-        className="ui-focus-ring rounded-sm font-medium text-accent hover:underline"
-        href="/login"
-      >
+      <Link className="ui-focus-ring rounded-sm font-medium ui-link" href="/login">
         {t('account.login')}
       </Link>
     </p>
@@ -181,7 +178,7 @@ function SignupCompleted({
       )}
       {withCode && <EmailCodeForm email={email} onVerified={onVerified} />}
       {!verified && (
-        <Link href="/resend-verification" className="block text-sm text-accent underline">
+        <Link href="/resend-verification" className="block text-sm ui-link">
           {t('account.resend')}
         </Link>
       )}

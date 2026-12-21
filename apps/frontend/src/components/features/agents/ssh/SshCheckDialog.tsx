@@ -5,6 +5,7 @@ import { useT } from '@/components/providers';
 import { scanSshServer, verifySshServer, type SshServerApi } from '@/lib/api/sshServers';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { BUTTON, PRIMARY, SshDialogFrame, WAITING } from './SshDialogFrame';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 /** Where each host key type lives on a stock OpenSSH server. */
 const HOST_KEY_FILES: Record<string, string> = {
@@ -197,9 +198,9 @@ export function SshCheckDialog({
             </>
           )}
           {error ? (
-            <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+            <ErrorText role="alert" className="text-sm">
               {error}
-            </p>
+            </ErrorText>
           ) : null}
         </div>
       )}

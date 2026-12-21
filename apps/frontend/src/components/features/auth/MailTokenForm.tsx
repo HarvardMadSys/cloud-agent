@@ -39,7 +39,7 @@ function VerifyFields({
           label={t('account.password')}
           action={
             <Link
-              className="ui-focus-ring rounded-sm text-[13px] font-medium text-accent hover:underline"
+              className="ui-focus-ring rounded-sm text-[13px] font-medium ui-link"
               href="/forgot-password"
             >
               {t('account.forgot')}
@@ -176,7 +176,7 @@ export function MailTokenForm({ purpose }: { purpose: 'reset' | 'verify' }) {
           )}
           <Link
             href={purpose === 'reset' ? '/forgot-password' : '/resend-verification'}
-            className="block text-sm text-accent underline"
+            className="block text-sm ui-link"
           >
             {t('account.newLink')}
           </Link>

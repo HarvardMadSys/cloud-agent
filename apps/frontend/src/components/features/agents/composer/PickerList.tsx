@@ -339,7 +339,7 @@ export function PickerList({
           aria-activedescendant={searchable ? undefined : activeId}
           aria-describedby={searchable ? undefined : noteId}
           onFocus={() => reveal(scroller.current, activeId)}
-          className="rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent/40"
+          className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
         >
           <PickerOptions
             id={id}

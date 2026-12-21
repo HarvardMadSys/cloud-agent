@@ -12,6 +12,7 @@ import { useGoalWrite } from './useGoalWrite';
 import { GoalActionsMenu } from './GoalActionsMenu';
 import type { GoalLimitsApi } from '@/lib/api/agents';
 import { hasPrimaryModifier } from '@/lib/keyboardShortcuts';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 /** What the band needs that the goal row does not carry. */
 interface GoalBandState {
@@ -107,7 +108,7 @@ export function GoalBar({
               onClick={() => setExpanded((value) => !value)}
               aria-expanded={expanded}
               title={goal.objective}
-              className={`block w-full min-w-0 rounded py-0.5 text-left text-sm font-medium text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-crimson dark:text-gray-100 ${
+              className={`block w-full min-w-0 rounded py-0.5 text-left text-sm font-medium text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus dark:text-gray-100 ${
                 expanded ? 'whitespace-pre-wrap break-words' : 'truncate'
               }`}
             >
@@ -206,7 +207,7 @@ export function GoalBar({
             autoFocus
             disabled={busy}
             onClick={cancelClear}
-            className="inline-flex min-h-8 items-center rounded-lg px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-200/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-crimson disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-300 dark:hover:bg-white/10 [@media(pointer:coarse)]:min-h-11"
+            className="inline-flex min-h-8 items-center rounded-lg px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-200/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-300 dark:hover:bg-white/10 [@media(pointer:coarse)]:min-h-11"
           >
             {t('goal.editCancel')}
           </button>
@@ -222,7 +223,7 @@ export function GoalBar({
                 else trigger.current?.focus();
               });
             }}
-            className="inline-flex min-h-8 items-center rounded-lg bg-status-error px-3 py-1.5 text-xs font-medium text-white hover:bg-status-error/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-crimson disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+            className="inline-flex min-h-8 items-center rounded-lg bg-status-error px-3 py-1.5 text-xs font-medium text-white hover:bg-status-error/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
           >
             {t('goal.clear')}
           </button>
@@ -250,9 +251,9 @@ export function GoalBar({
         </div>
       ) : null}
       {error && !editing ? (
-        <p role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">
+        <ErrorText role="alert" className="mt-2 text-xs">
           {say(t, error)}
-        </p>
+        </ErrorText>
       ) : null}
     </section>
   );
@@ -336,14 +337,14 @@ function GoalEditor({
             if (canSave) onSave(trimmed);
           }
         }}
-        className="block w-full resize-y rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-base leading-relaxed text-gray-900 focus:border-crimson/40 focus:outline-none focus:ring-2 focus:ring-crimson/10 dark:border-white/10 dark:bg-gray-900 dark:text-gray-100 sm:text-sm"
+        className="block w-full resize-y rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-base leading-relaxed text-gray-900 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus dark:border-white/10 dark:bg-gray-900 dark:text-gray-100 sm:text-sm"
       />
       <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
         <button
           type="button"
           disabled={busy}
           onClick={onCancel}
-          className="inline-flex min-h-8 items-center rounded-lg px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-200/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-crimson disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-300 dark:hover:bg-white/10 [@media(pointer:coarse)]:min-h-11"
+          className="inline-flex min-h-8 items-center rounded-lg px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-200/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-300 dark:hover:bg-white/10 [@media(pointer:coarse)]:min-h-11"
         >
           {t('goal.editCancel')}
         </button>
@@ -351,19 +352,19 @@ function GoalEditor({
           type="button"
           disabled={!canSave}
           onClick={() => onSave(trimmed)}
-          className="inline-flex min-h-8 items-center rounded-lg bg-crimson px-3 py-1.5 text-xs font-medium text-white hover:bg-crimson-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-crimson disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+          className="inline-flex min-h-8 items-center rounded-lg bg-crimson px-3 py-1.5 text-xs font-medium text-white hover:bg-crimson-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
         >
           {busy ? t('goal.editSaving') : t('goal.editSave')}
         </button>
         {tooLong ? (
-          <span role="alert" className="w-full text-xs text-red-600 dark:text-red-400">
+          <ErrorText as="span" role="alert" className="w-full text-xs">
             {t('goal.objectiveTooLong', { max: maxChars })}
-          </span>
+          </ErrorText>
         ) : null}
         {error ? (
-          <span role="alert" className="w-full text-xs text-red-600 dark:text-red-400">
+          <ErrorText as="span" role="alert" className="w-full text-xs">
             {say(t, error)}
-          </span>
+          </ErrorText>
         ) : null}
       </div>
     </div>
@@ -412,7 +413,7 @@ function GoalAction({
       disabled={disabled}
       aria-label={label}
       title={hint}
-      className={`inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-crimson disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 ${
+      className={`inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 ${
         tone === 'primary'
           ? 'bg-crimson text-white hover:bg-crimson-dark'
           : 'text-gray-500 hover:bg-gray-200/60 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100'

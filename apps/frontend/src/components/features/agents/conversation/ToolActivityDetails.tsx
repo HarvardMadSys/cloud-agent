@@ -346,7 +346,7 @@ export function DelegationReplyDetails({
           aria-expanded={expanded}
           aria-controls={bodyId}
           onClick={() => setExpanded((value) => !value)}
-          className="rounded text-[12px] font-medium text-gray-500 hover:text-gray-800 focus-visible:outline-crimson dark:text-gray-400 dark:hover:text-gray-100"
+          className="rounded text-[12px] font-medium text-gray-500 hover:text-gray-800 focus-visible:outline-focus dark:text-gray-400 dark:hover:text-gray-100"
         >
           {t(expanded ? 'toolActivity.showLess' : 'toolActivity.showFull')}
         </button>

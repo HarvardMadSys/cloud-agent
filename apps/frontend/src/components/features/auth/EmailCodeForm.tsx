@@ -113,7 +113,7 @@ export function EmailCodeForm({
           label={t('account.password')}
           action={
             <Link
-              className="ui-focus-ring rounded-sm text-[13px] font-medium text-accent hover:underline"
+              className="ui-focus-ring rounded-sm text-[13px] font-medium ui-link"
               href="/forgot-password"
             >
               {t('account.forgot')}

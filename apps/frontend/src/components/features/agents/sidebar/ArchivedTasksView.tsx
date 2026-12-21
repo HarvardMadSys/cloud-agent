@@ -30,12 +30,13 @@ import { ArchiveProjectSection, type ArchiveProject } from './ArchiveProjectSect
 import { projectTitle } from './conversations';
 import { CONVERSATION_STATE_KEYS } from './conversationState';
 import type { ConversationState } from '../types';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 const FILTER_SELECT = 'ui-input flex min-w-0 py-2.5 text-xs';
 const GROUPS_PER_PAGE = 6;
 const BULK_PAGE_SIZE = 100;
 const SOFT_BUTTON = `inline-flex items-center justify-center gap-1.5 rounded-lg bg-gray-100 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-200 disabled:opacity-50 dark:bg-white/5 dark:text-gray-200 dark:hover:bg-white/10 ${ARCHIVE_FOCUS}`;
-const TEXT_BUTTON = `rounded px-1 py-1 text-xs font-medium text-crimson hover:underline disabled:opacity-50 dark:text-rose-300 ${ARCHIVE_FOCUS}`;
+const TEXT_BUTTON = `rounded px-1 py-1 text-xs font-medium ui-link disabled:opacity-50 ${ARCHIVE_FOCUS}`;
 
 interface DeleteSnapshot {
   sessions: AgentSessionApi[];
@@ -421,16 +422,13 @@ export function ArchivedTasksView() {
         </div>
       ) : null}
       {actionError ? (
-        <p role="alert" className="mt-4 text-xs text-red-600 dark:text-red-300">
+        <ErrorText role="alert" className="mt-4 text-xs">
           {actionError}
-        </p>
+        </ErrorText>
       ) : null}
       {error && hasCurrentIndex ? (
-        <div
-          role="alert"
-          className="mt-4 flex flex-wrap items-center gap-2 text-xs text-red-600 dark:text-red-300"
-        >
-          <p>{t('archive.refreshFailed')}</p>
+        <div role="alert" className="mt-4 flex flex-wrap items-center gap-2 text-xs">
+          <ErrorText>{t('archive.refreshFailed')}</ErrorText>
           <button
             type="button"
             onClick={() => setRevision((current) => current + 1)}
@@ -447,7 +445,7 @@ export function ArchivedTasksView() {
       ) : null}
 
       <div className="my-7 grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(130px,auto)_minmax(140px,auto)]">
-        <label className="col-span-2 flex min-w-0 items-center gap-2 rounded-lg border border-border bg-surface px-3 text-muted focus-within:border-accent/50 focus-within:ring-2 focus-within:ring-accent/10 sm:col-span-1">
+        <label className="col-span-2 flex min-w-0 items-center gap-2 rounded-lg border border-border bg-surface px-3 text-muted focus-within:border-focus focus-within:ring-1 focus-within:ring-focus sm:col-span-1">
           <ArchiveIcon name="search" className="h-4 w-4 shrink-0" />
           <span className="sr-only">{t('archive.search')}</span>
           <input
@@ -505,7 +503,7 @@ export function ArchivedTasksView() {
           role="alert"
           className="rounded-xl border border-red-100 p-6 text-center dark:border-red-500/20"
         >
-          <p className="text-xs text-red-600 dark:text-red-300">{t('archive.loadFailed')}</p>
+          <ErrorText className="text-xs">{t('archive.loadFailed')}</ErrorText>
           <button
             type="button"
             onClick={() => setRevision((current) => current + 1)}

@@ -32,6 +32,7 @@ import {
   TestBadge,
   variableCount,
 } from './EnvironmentStatus';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 export function emptyEnvironment(repo: string | null): EnvironmentConfig {
   return {
@@ -341,7 +342,7 @@ export function EnvironmentManager() {
                       onClick={() => setEditing(item)}
                     >
                       <span className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-sm font-medium text-foreground group-hover:text-accent">
+                        <span className="truncate text-sm font-medium text-foreground group-hover:underline">
                           {item.name}
                         </span>
                         {item.team ? <TeamBadge name={item.team.name} /> : null}
@@ -550,9 +551,9 @@ export function EnvironmentManager() {
         </div>
       ))}
       {error ? (
-        <p role="alert" className="mt-3 text-sm text-status-error">
+        <ErrorText role="alert" className="mt-3 text-sm">
           {say(t, error)}
-        </p>
+        </ErrorText>
       ) : null}
       {editing ? (
         <EnvironmentDialog

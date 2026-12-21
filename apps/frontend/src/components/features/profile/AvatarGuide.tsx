@@ -36,7 +36,7 @@ export function AvatarGuide() {
   const t = useT();
   return (
     <details className="group mt-3 rounded-xl border border-border bg-surface-raised shadow-xs">
-      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-4 py-3 text-sm font-medium text-foreground transition-colors hover:bg-surface-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-4 py-3 text-sm font-medium text-foreground transition-colors hover:bg-surface-hover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus [&::-webkit-details-marker]:hidden">
         <svg
           aria-hidden="true"
           className="h-4 w-4 shrink-0 text-muted transition-transform group-open:rotate-90"

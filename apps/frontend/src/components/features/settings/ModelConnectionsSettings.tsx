@@ -21,6 +21,7 @@ import {
 import { setAsideModels, useNewModelsLanding } from './newModels';
 import { useKeptModels } from './useKeptModels';
 import { announceModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 const BODY_ID = 'settings-connections-body';
 
@@ -236,7 +237,7 @@ function Connections() {
       </p>
       {failed ? (
         <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 text-sm">
-          <span className="text-status-error">{t('connections.loadError')}</span>
+          <ErrorText as="span">{t('connections.loadError')}</ErrorText>
           <button
             type="button"
             className="ui-button ui-button-secondary min-h-11"

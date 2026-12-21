@@ -21,6 +21,7 @@ import { ERROR_MESSAGES, getErrorMessage } from '@/lib/utils/errors';
 import { SshCheckDialog } from './SshCheckDialog';
 import { WAITING } from './SshDialogFrame';
 import { SshServerDialog } from './SshServerDialog';
+import { ErrorIcon } from '@/components/ui/ErrorText';
 
 const ACTION = 'ui-button ui-button-secondary min-h-11';
 
@@ -323,6 +324,7 @@ export function SshServersSection({ heading }: { heading?: RefObject<HTMLHeading
         >
           {/* Put there anew by each failed read, to be said again in the same words. */}
           <span key={failedReads} className="min-w-0 break-words">
+            <ErrorIcon className="mr-1.5 align-[-0.15em]" />
             {say(t, error)}
           </span>
           <button

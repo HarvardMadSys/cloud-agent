@@ -2,6 +2,7 @@
 
 import type { RefObject } from 'react';
 import { useT } from '@/components/providers';
+import { StatusLine } from '@/components/ui/ErrorText';
 import { say, type Message } from '@/lib/i18n/translate';
 
 /**
@@ -69,9 +70,9 @@ export function EnvironmentDialogFooter({
         </>
       ) : (
         <>
-          <p
-            role={error ? 'alert' : 'status'}
-            className={`mr-auto min-w-0 whitespace-pre-wrap text-sm ${error ? 'text-status-error' : 'text-muted'}`}
+          <StatusLine
+            error={Boolean(error)}
+            className="mr-auto min-w-0 whitespace-pre-wrap text-sm"
           >
             {error
               ? say(t, error)
@@ -80,7 +81,7 @@ export function EnvironmentDialogFooter({
                 : saved
                   ? t(global ? 'environment.savedGlobal' : 'environment.savedForNew')
                   : ''}
-          </p>
+          </StatusLine>
           {global ? null : (
             <button
               ref={testButton}

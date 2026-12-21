@@ -255,7 +255,7 @@
     {
       "files": ["src/components/features/agents/workspace/WorkspaceFiles.tsx"],
       "rules": {
-        "complexity": ["error", 42]
+        "complexity": ["error", 40]
       }
     },
     {

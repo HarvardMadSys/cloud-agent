@@ -535,7 +535,7 @@ export function ExecutionOverview({
           onContextMenu={(event) => {
             event.preventDefault();
           }}
-          className={`relative min-w-0 flex-1 touch-none select-none overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-700 focus-visible:ring-offset-2 dark:focus-visible:ring-gray-200 dark:focus-visible:ring-offset-gray-900 ${
+          className={`relative min-w-0 flex-1 touch-none select-none overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900 ${
             panning ? 'cursor-grabbing' : 'cursor-crosshair'
           }`}
           style={{ height: plotHeight }}
@@ -611,7 +611,7 @@ export function ExecutionOverview({
                     aria-pressed={open}
                     title={markTitle(t, span)}
                     onClick={() => onSelect(span.key)}
-                    className={`absolute rounded-[3px] border-r border-transparent bg-clip-padding transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-700 focus-visible:ring-offset-2 dark:focus-visible:ring-gray-200 dark:focus-visible:ring-offset-gray-900 ${
+                    className={`absolute rounded-[3px] border-r border-transparent bg-clip-padding transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900 ${
                       span.isError
                         ? 'bg-rose-400'
                         : LANES.find((entry) => entry.key === span.lane)?.tone

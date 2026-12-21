@@ -1,6 +1,7 @@
 'use client';
 
 import { Toaster } from 'react-hot-toast';
+import { ERROR_SCALE } from '@/styles/errorPalette';
 import { useTheme } from './ThemeProvider';
 
 // `react-hot-toast` takes a style object rather than class names, so — like the
@@ -45,7 +46,7 @@ export function ToastProvider() {
         },
         error: {
           iconTheme: {
-            primary: '#ef4444',
+            primary: ERROR_SCALE[500],
             secondary: palette.background,
           },
         },

@@ -4,6 +4,7 @@ import { useModalDialog } from '@/components/ui/useModalDialog';
 
 import { useId, useRef, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 export const SKILL_FIELD =
   'mt-1 w-full rounded-lg border border-gray-200 dark:border-white/10 bg-transparent px-3 py-2 text-sm text-gray-900 dark:text-gray-100 disabled:opacity-60';
@@ -57,7 +58,7 @@ export function SkillSwitch({
       onClick={() => {
         if (!busy) onChange(!checked);
       }}
-      className={`inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-crimson ${SKILL_BUSY} ${checked ? 'bg-gray-900 dark:bg-gray-100' : 'bg-gray-200 dark:bg-gray-700'}`}
+      className={`inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${SKILL_BUSY} ${checked ? 'bg-gray-900 dark:bg-gray-100' : 'bg-gray-200 dark:bg-gray-700'}`}
     >
       <span
         aria-hidden="true"
@@ -186,8 +187,8 @@ export function SkillDefault({
 
 export function SkillErrorMessage({ message }: { message: string | null }) {
   return message ? (
-    <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
+    <ErrorText role="alert" className="mt-3 text-sm">
       {message}
-    </p>
+    </ErrorText>
   ) : null;
 }

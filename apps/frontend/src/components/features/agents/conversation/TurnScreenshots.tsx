@@ -137,7 +137,7 @@ function Thumbnail({
       disabled={!url}
       onClick={() => url && onOpen(url)}
       aria-label={t('turnScreenshots.open', { name: basename(image.path) })}
-      className="block h-24 w-36 overflow-hidden rounded-md border border-gray-200 bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-default dark:border-white/10 dark:bg-white/5"
+      className="block h-24 w-36 overflow-hidden rounded-md border border-gray-200 bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-default dark:border-white/10 dark:bg-white/5"
     >
       {url ? (
         // An authorized Blob from the workspace, not a remote image to optimize.

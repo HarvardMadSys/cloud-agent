@@ -25,6 +25,7 @@ import {
 } from '@/lib/api/teams';
 import { APIError } from '@/lib/utils/errors';
 import { DANGER, GHOST, INPUT, SECONDARY, formatTeamTime, teamErrorMessage } from './teamUi';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 type Confirming =
   | { kind: 'remove' | 'transfer' | 'promote' | 'demote'; userId: string }
@@ -114,11 +115,8 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
 
   if (loadFailed) {
     return (
-      <div
-        role="alert"
-        className="mt-4 flex flex-wrap items-center gap-3 text-sm text-status-error"
-      >
-        {t('teams.loadFailed')}
+      <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+        <ErrorText as="span">{t('teams.loadFailed')}</ErrorText>
         <button type="button" className={SECONDARY} onClick={() => setReload((v) => v + 1)}>
           {t('teams.retry')}
         </button>
@@ -136,9 +134,9 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
   return (
     <div className="space-y-6 pt-4" aria-busy={busy}>
       {error ? (
-        <p role="alert" className="text-sm text-status-error">
+        <ErrorText role="alert" className="text-sm">
           {error}
-        </p>
+        </ErrorText>
       ) : null}
 
       {manager ? (
@@ -305,9 +303,9 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
           <p className="mt-1 text-xs leading-5 text-muted">{t('teams.invitations.help')}</p>
           {link ? <NewLink link={link} onDone={() => setLink(null)} /> : null}
           {linkLost ? (
-            <p role="alert" className="mt-2 text-sm text-status-error">
+            <ErrorText role="alert" className="mt-2 text-sm">
               {t('teams.invitations.lost')}
-            </p>
+            </ErrorText>
           ) : null}
           <InvitationList
             invitations={invitations}

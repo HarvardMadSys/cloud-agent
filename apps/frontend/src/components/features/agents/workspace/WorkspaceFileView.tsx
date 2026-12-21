@@ -186,7 +186,7 @@ function ImagePreview({ path, url }: { path: string; url: string }) {
 }
 
 const META_ACTION =
-  'rounded px-2 py-1 font-medium text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-white/10';
+  'rounded px-2 py-1 font-medium text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50 dark:text-gray-300 dark:hover:bg-white/10';
 
 /** Rendered or source: the choice a Markdown file offers, GitHub's Preview and Code. */
 function MarkdownViewToggle({
@@ -209,7 +209,7 @@ function MarkdownViewToggle({
           type="button"
           aria-pressed={view === option}
           onClick={() => onChange(option)}
-          className="rounded px-2 py-0.5 font-medium text-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 aria-pressed:bg-surface aria-pressed:text-foreground aria-pressed:shadow-xs"
+          className="rounded px-2 py-0.5 font-medium text-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus aria-pressed:bg-surface aria-pressed:text-foreground aria-pressed:shadow-xs"
         >
           {t(option === 'preview' ? 'workspaceFiles.preview' : 'workspaceFiles.source')}
         </button>

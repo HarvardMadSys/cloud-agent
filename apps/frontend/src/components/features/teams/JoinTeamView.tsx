@@ -22,6 +22,7 @@ import { SETTINGS_PATHS } from '@/components/features/settings/navigation';
 import { formatTeamTime, teamErrorMessage } from './teamUi';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { TeamJoinIcon } from './TeamJoinIcon';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 const JOIN_PATH = '/teams/join';
 
@@ -268,12 +269,12 @@ export function JoinTeamView() {
           <div className="flex flex-col gap-4 px-6 pb-7 pt-5 sm:px-8 sm:pb-8" aria-busy={busy}>
             {body}
             {error ? (
-              <p
+              <ErrorText
                 role="alert"
-                className="rounded-xl bg-status-error/5 px-4 py-3 text-sm leading-6 text-status-error"
+                className="rounded-xl bg-status-error/5 px-4 py-3 text-sm leading-6"
               >
                 {error}
-              </p>
+              </ErrorText>
             ) : null}
           </div>
         </section>

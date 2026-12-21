@@ -8,6 +8,7 @@ import type { EnvironmentConfig, EnvironmentTeam, VariableEdit } from '@/lib/api
 import { ArrowIcon } from './EnvironmentActions';
 import { variableCount } from './EnvironmentStatus';
 import { kindOptions, VariableEditor } from './VariableEditor';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 /** A variable a .env import would add or replace, as its preview lists it. */
 export type ImportPreview = {
@@ -133,9 +134,9 @@ export function VariablesTab({
                       options={kindOptions(t)}
                     />
                     {v.secret && !v.secret_allowed ? (
-                      <span role="alert" className="w-full text-xs text-status-error">
+                      <ErrorText as="span" role="alert" className="w-full text-xs">
                         {t('environment.shortSecret')}
-                      </span>
+                      </ErrorText>
                     ) : null}
                   </li>
                 ))}

@@ -23,6 +23,7 @@ import { ModelEffortList, ModelStatusList } from './ModelStatusList';
 import { nearby, OfferedModels } from './OfferedModels';
 import type { Operate } from './connectionOps';
 import { ChevronIcon } from './icons';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 // While an action on the card runs, its buttons are marked aria-disabled, not
 // disabled: a browser takes focus from a disabled button, and one of them was
@@ -461,9 +462,9 @@ export function ModelConnectionCard({
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="mt-3 text-sm text-status-error">
+        <ErrorText role="alert" className="mt-3 text-sm">
           {t(error)}
-        </p>
+        </ErrorText>
       ) : null}
     </article>
   );
