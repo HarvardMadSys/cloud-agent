@@ -1140,7 +1140,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "state": "preparing",
             "user_id": user_id,
             "idempotency_key": idempotency_key,
-            "side_chat": side_chat,
+            "target_side_chat_of": source["thread_id"] if side_chat else None,
             "host": sandbox.get("host", "runner-a"),
             "sandbox_id": sandbox["sandbox_id"],
             "sandbox_generation": sandbox.get("generation", 1),

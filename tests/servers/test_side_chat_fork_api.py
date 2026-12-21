@@ -8,6 +8,8 @@ Postgres in ``tests/integration/storage/test_side_chat_threads.py``.
 # ruff: noqa: F811
 from __future__ import annotations
 
+import logging
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -17,6 +19,8 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     client,
     store,
 )
+
+from cloud_agent.application import session_fork
 
 if TYPE_CHECKING:
     from httpx import AsyncClient
@@ -80,3 +84,39 @@ async def test_a_fork_request_with_an_unknown_purpose_is_refused(client: AsyncCl
     )
 
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize("requested", [True, False])
+async def test_the_fork_log_names_the_mark_the_child_was_made_with(
+    caplog: pytest.LogCaptureFixture, requested: bool
+) -> None:
+    """A replay returns the child its key made, so the log reports that child's mark."""
+
+    class _SessionFork:
+        async def prepare_session_fork(self, **_: Any) -> dict[str, Any]:
+            # The key's earlier request made a side chat; this one is a replay.
+            return {"id": "asfork_1", "state": "ready", "target_side_chat_of": "athr_main"}
+
+        async def finalize_session_fork(self, *, operation_id: str) -> dict[str, Any]:
+            return {"id": "ajob_child", "thread_id": "athr_side"}
+
+    store = SimpleNamespace(session_fork=_SessionFork())
+    source = {
+        "runtime": "claude-code",
+        "state": "succeeded",
+        "thread_sandbox": {"sandbox_id": "asbx_shared"},
+    }
+
+    with caplog.at_level(logging.INFO, logger=session_fork.logger.name):
+        forked = await session_fork.fork_settled_turn(
+            store,  # type: ignore[arg-type]
+            source,
+            job_id="ajob_source",
+            user_id="user-1",
+            idempotency_key="side-chat-request",
+            side_chat=requested,
+        )
+
+    assert forked["id"] == "ajob_child"
+    [record] = [r for r in caplog.records if getattr(r, "event", None) == "agent_job_forked"]
+    assert getattr(record, "side_chat", None) is True

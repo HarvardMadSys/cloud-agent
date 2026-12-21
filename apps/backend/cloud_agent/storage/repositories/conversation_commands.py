@@ -53,20 +53,50 @@ async def _lock_with_side_chats(
     ``None`` when a selected conversation is not the owner's or is deleted. A
     side chat (``agent_threads.side_chat_of``) is in no list the owner sees, so
     what is done to its conversation is done to it as well.
+
+    A Fork that makes a side chat holds its source (the conversation or one of
+    its side chats) while it inserts the child. A locking statement that waits
+    for that source resumes once the Fork commits, but it returns only rows its
+    own snapshot had, so the new side chat is not among them. So the side
+    chats are read again once the locks are held, by a new statement that sees
+    the Fork's commit. Every Fork that starts later waits for these locks and
+    then finds its source archived or deleted. When the second read finds a
+    side chat that is not locked, the locks are given back to a savepoint and
+    taken again, the new side chat with them, in one statement in id order, so
+    the storage lock order holds however its id sorts.
+
+    The rows are taken ``FOR NO KEY UPDATE``, the lock an archive or a delete
+    needs for what it writes. The Fork the statement waits for inserts its
+    child with a foreign key to the main conversation, which may already be
+    held here, and that key-share lock must not wait for this one.
     """
-    rows = await conn.fetch(
-        "SELECT id FROM agent_threads "
-        "WHERE user_id = $2 AND deleted_at IS NULL "
-        "AND (id = ANY($1::text[]) OR side_chat_of = ANY($1::text[])) "
-        "ORDER BY id FOR UPDATE",
-        thread_ids,
-        user_id,
-    )
-    found = {str(row["id"]) for row in rows}
-    if not found.issuperset(thread_ids):
-        return None
-    selected = set(thread_ids)
-    return [*thread_ids, *(str(row["id"]) for row in rows if row["id"] not in selected)]
+    while True:
+        savepoint = conn.transaction()
+        await savepoint.start()
+        rows = await conn.fetch(
+            "SELECT id FROM agent_threads "
+            "WHERE user_id = $2 AND deleted_at IS NULL "
+            "AND (id = ANY($1::text[]) OR side_chat_of = ANY($1::text[])) "
+            "ORDER BY id FOR NO KEY UPDATE",
+            thread_ids,
+            user_id,
+        )
+        locked = {str(row["id"]) for row in rows}
+        if not locked.issuperset(thread_ids):
+            await savepoint.commit()
+            return None
+        current = await conn.fetch(
+            "SELECT id FROM agent_threads "
+            "WHERE user_id = $2 AND deleted_at IS NULL "
+            "AND side_chat_of = ANY($1::text[])",
+            thread_ids,
+            user_id,
+        )
+        if locked.issuperset(str(row["id"]) for row in current):
+            await savepoint.commit()
+            selected = set(thread_ids)
+            return [*thread_ids, *(str(row["id"]) for row in rows if row["id"] not in selected)]
+        await savepoint.rollback()
 
 
 class PostgresConversationCommands:

@@ -499,7 +499,9 @@ async def fork_settled_turn(
             "thread_id": forked.get("thread_id"),
             "source_job_id": job_id,
             "sandbox_clone": False,
-            "side_chat": side_chat,
+            # Whether the child is a side chat, as it was made: a replay of
+            # the key returns that child whatever this request asked for.
+            "side_chat": operation.get("target_side_chat_of") is not None,
             "workspace_shared": True,
             "fork_operation_id": operation_id,
         },

@@ -1173,6 +1173,12 @@ class PostgresSessionForkRepository:
         )
         result = dict(operation)
         result["host_receipt"] = load_json(result.get("host_receipt"))
+        # The conversation the child is a side chat of, as the child was made:
+        # a replay keeps it whatever its own request asked for.
+        result["target_side_chat_of"] = await conn.fetchval(
+            "SELECT side_chat_of FROM agent_threads WHERE id = $1",
+            operation["target_thread_id"],
+        )
         if sandbox is not None:
             sandbox_dict = sandbox_row_to_dict(sandbox)
             result["thread_sandbox"] = sandbox_dict
