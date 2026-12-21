@@ -88,6 +88,12 @@ for (const size of [LAPTOP, PHONE, { width: 1084, height: 520 }]) {
     // It opens over the page: the composer stays where it was.
     expect(await box(composer)).toEqual(before);
 
+    // On a laptop screen every row shows at once, above the button.
+    if (size === LAPTOP) {
+      expect(await menu.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+      expect(placed.y + placed.height).toBeLessThanOrEqual((await box(plus)).y);
+    }
+
     // The last row, whether the menu shows it whole or scrolls to it.
     await page.keyboard.press('End');
     const last = menu.getByRole('menuitem', { name: /Environment/ });
@@ -306,7 +312,7 @@ for (const size of [LAPTOP, PHONE]) {
       await expect(toggle).toBeVisible();
       expect(Math.abs((await box(panel)).width - 280)).toBeLessThan(1);
       await expectInWindow(page, panel);
-      // The back row, the search field and each row's switch stay inside it.
+      // The back row and each row's switch stay inside it.
       const spill = await panel.evaluate((element) => {
         const outer = element.getBoundingClientRect();
         return [...element.querySelectorAll<HTMLElement>('button, input, a, li, [role="switch"]')]
@@ -322,15 +328,71 @@ for (const size of [LAPTOP, PHONE]) {
       expect(await panel.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
       await expect(toggle).toBeInViewport({ ratio: 1 });
       await expect(panel.getByRole('button', { name: /Back/ })).toBeInViewport({ ratio: 1 });
-      if (name === 'MCP servers') {
-        await expect(panel.getByRole('searchbox')).toBeInViewport({ ratio: 1 });
-      }
+      // One server is no list to search.
+      await expect(panel.getByRole('searchbox')).toHaveCount(0);
       await page.keyboard.press('Escape');
       await page.keyboard.press('Escape');
       await expect(panel).toBeHidden();
     }
   });
 }
+
+test('the MCP list has a search field from six servers on, and offers adding one at none', async ({
+  page,
+}) => {
+  await page.setViewportSize(LAPTOP);
+  let count = 0;
+  await page.route('**/api/v1/agent/mcp/connections', (route) =>
+    route.fulfill({
+      json: {
+        connections: Array.from({ length: count }, (_, index) => ({
+          ...mcpConnection(`Server ${index + 1}`),
+          id: index + 1,
+        })),
+        templates: [],
+      },
+    }),
+  );
+  const openList = async () => {
+    await newTask(page);
+    await page.getByRole('button', { name: 'Add to message' }).click();
+    await page.getByRole('menuitem', { name: /MCP servers/ }).click();
+    return page.getByRole('dialog', { name: 'MCP servers' });
+  };
+
+  let panel = await openList();
+  await expect(panel.getByRole('link', { name: 'Add MCP server' })).toBeInViewport({ ratio: 1 });
+  await expect(panel.getByRole('searchbox')).toHaveCount(0);
+  await expectInWindow(page, panel);
+
+  count = 6;
+  panel = await openList();
+  await expect(panel.getByRole('switch')).toHaveCount(6);
+  await expect(panel.getByRole('searchbox')).toBeFocused();
+  await expect(panel.getByRole('searchbox')).toBeInViewport({ ratio: 1 });
+  await expect(panel.getByRole('link', { name: 'Add MCP server' })).toBeInViewport({ ratio: 1 });
+  await expectInWindow(page, panel);
+});
+
+test('focus moves from Back to the first server once a slow MCP list has loaded', async ({
+  page,
+}) => {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/v1/agent/mcp/connections', async (route) => {
+    await held;
+    await route.fulfill({ json: { connections: [mcpConnection('Slow')], templates: [] } });
+  });
+  await newTask(page);
+  await page.getByRole('button', { name: 'Add to message' }).click();
+  await page.getByRole('menuitem', { name: /MCP servers/ }).click();
+  const panel = page.getByRole('dialog', { name: 'MCP servers' });
+  await expect(panel.getByRole('button', { name: /Back/ })).toBeFocused();
+  answer();
+  await expect(panel.getByRole('switch', { name: 'Slow' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitem', { name: /MCP servers/ })).toBeFocused();
+});
 
 test('in a window too short beside the composer, Prompt options opens over it, on screen', async ({
   page,

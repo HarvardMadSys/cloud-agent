@@ -126,6 +126,30 @@ describe('ComposerPlusMenu', () => {
     expect(screen.getByRole('menuitem', { name: /SSH servers/ })).toHaveFocus();
   });
 
+  it('draws a different icon on every row', () => {
+    const noop = vi.fn();
+    renderMenu({
+      onFiles: noop,
+      mcp: { choices: [], loading: false, error: null, count: 0, reload: noop, toggle: noop },
+      ssh: {
+        choices: [],
+        loading: false,
+        saving: false,
+        error: null,
+        count: 0,
+        reload: noop,
+        toggle: noop,
+      },
+      onOpenPlugins: noop,
+      onOpenEnvironment: noop,
+    });
+    const icons = within(open())
+      .getAllByRole('menuitem')
+      .map((row) => row.querySelector('svg')?.innerHTML);
+    expect(icons).toHaveLength(7);
+    expect(new Set(icons).size).toBe(7);
+  });
+
   it('keeps MCP navigation inside the panel and resets it after dismissal', () => {
     renderMenu({
       mcp: { choices: [], loading: false, error: null, count: 0, reload: vi.fn(), toggle: vi.fn() },
@@ -133,9 +157,10 @@ describe('ComposerPlusMenu', () => {
     fireEvent.click(within(open()).getByRole('menuitem', { name: 'MCP servers' }));
     const panel = screen.getByRole('dialog', { name: 'MCP servers' });
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-    const search = within(panel).getByRole('searchbox');
-    expect(search).toHaveFocus();
-    fireEvent.keyDown(search, { key: 'Escape' });
+    // No server yet, so no search field: focus starts on the way back.
+    const back = within(panel).getByRole('button', { name: /Back/ });
+    expect(back).toHaveFocus();
+    fireEvent.keyDown(back, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'MCP servers' })).toHaveFocus();
 
