@@ -8,11 +8,8 @@ export const backgroundCommandsEn = {
   'backgroundCommands.openTerminal': 'Open terminal',
   'backgroundCommands.output': 'Output: {path}',
   'backgroundCommands.more': '{count} more',
-  'backgroundCommands.status.one':
-    'This run recorded no end for it, so it may still be running. It stops when the sandbox stops after a while without activity.',
+  'backgroundCommands.status.one': 'This run recorded no end for it, so it may still be running.',
   'backgroundCommands.status.other':
-    'This run recorded no end for them, so they may still be running. They stop when the sandbox stops after a while without activity.',
-  'backgroundCommands.askAgent':
-    'Only the agent can read its output file, so ask it for the output.',
-  'backgroundCommands.checkTerminal': 'In the Terminal, ps -ef lists the processes still running.',
+    'This run recorded no end for them, so they may still be running.',
+  'backgroundCommands.askAgent': 'Only the agent can read its output file.',
 };
