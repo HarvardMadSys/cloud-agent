@@ -299,7 +299,7 @@
     {
       "files": ["src/app/(agents)/admin/sandboxes/\\[sandboxId\\]/page.tsx"],
       "rules": {
-        "complexity": ["error", 49]
+        "complexity": ["error", 34]
       }
     },
     {

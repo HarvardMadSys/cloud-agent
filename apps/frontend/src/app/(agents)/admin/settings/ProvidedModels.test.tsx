@@ -539,11 +539,13 @@ describe('enabling, disabling and deleting', () => {
     expect(within(house).queryByRole('group', { name: 'Confirm' })).not.toBeInTheDocument();
 
     fireEvent.click(within(house).getByRole('button', { name: 'Disable' }));
-    fireEvent.click(
-      within(within(house).getByRole('group', { name: 'Confirm' })).getByRole('button', {
-        name: 'Confirm',
-      }),
+    // The red button names what it does to which connection.
+    const disable = within(within(house).getByRole('group', { name: 'Confirm' })).getByRole(
+      'button',
+      { name: 'Disable House models' },
     );
+    expect(disable).toHaveClass('ui-button-danger');
+    fireEvent.click(disable);
     expect(await within(house).findByText('Disabled')).toBeInTheDocument();
     expect(api.updateOperatorModelConnection).toHaveBeenCalledExactlyOnceWith(PROVIDED_ID, {
       enabled: false,
@@ -560,7 +562,9 @@ describe('enabling, disabling and deleting', () => {
     expect(confirm).toHaveTextContent('Delete House models?');
     expect(confirm).toHaveTextContent('This does not revoke the key at the provider.');
     expect(api.deleteOperatorModelConnection).not.toHaveBeenCalled();
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Confirm' }));
+    const remove = within(confirm).getByRole('button', { name: 'Delete House models' });
+    expect(remove).toHaveClass('ui-button-danger');
+    fireEvent.click(remove);
     await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument());
     expect(api.deleteOperatorModelConnection).toHaveBeenCalledExactlyOnceWith(PROVIDED_ID);
     expect(screen.getByText('No provided connections yet.')).toBeInTheDocument();
@@ -575,7 +579,7 @@ describe('enabling, disabling and deleting', () => {
     fireEvent.click(within(house).getByRole('button', { name: 'Delete' }));
     fireEvent.click(
       within(within(house).getByRole('group', { name: 'Confirm' })).getByRole('button', {
-        name: 'Confirm',
+        name: 'Delete House models',
       }),
     );
     expect(await within(house).findByRole('alert')).toHaveTextContent(

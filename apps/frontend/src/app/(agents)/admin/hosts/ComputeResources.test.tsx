@@ -13,7 +13,7 @@ import type {
   ComputeOperation,
 } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
-import { passingCheck, renewalPolicy } from '@/test/compute';
+import { confirmServerRemoval, passingCheck, renewalPolicy } from '@/test/compute';
 
 import AddComputeServer from './AddComputeServer';
 import ComputeConnectionForm from './ComputeConnectionForm';
@@ -709,9 +709,9 @@ describe('resource management', () => {
     expect(
       await screen.findByText('1 running attempt · 2 retained sandbox groups'),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Start retirement for entire resource' }),
-    ).toBeDisabled();
+    const start = screen.getByRole('button', { name: 'Start retirement for entire resource' });
+    expect(start).toBeDisabled();
+    expect(start).toHaveClass('text-status-error'); // Releasing ends the machines: red.
     expect(api.retireComputeAllocation).not.toHaveBeenCalled();
   });
 
@@ -1312,7 +1312,7 @@ describe('resource dashboard', () => {
     const remove = within(dialog).getByRole('button', { name: 'Permanently remove server' });
     expect(remove).toBeDisabled();
     expect(api.removeComputeServer).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: /I confirm permanent removal/ }));
+    confirmServerRemoval(dialog, 'Pending server');
     fireEvent.click(remove);
 
     await waitFor(() => expect(api.removeComputeServer).toHaveBeenCalledWith('resource-a', 2));
@@ -1339,7 +1339,7 @@ describe('resource dashboard', () => {
     fireEvent.click(within(dialog).getByLabelText('Server actions'));
     fireEvent.click(within(dialog).getByRole('menuitem', { name: 'Remove server' }));
     expect(within(dialog).getByText(/Release this cloud resource first/)).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: /I confirm permanent removal/ }));
+    confirmServerRemoval(dialog, 'CloudLab experiment');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently remove server' }));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
@@ -1402,7 +1402,7 @@ describe('resource dashboard', () => {
     const dialog = screen.getByRole('dialog', { name: 'CloudLab experiment' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remove server' }));
     expect(within(dialog).queryByRole('button', { name: 'Open activity' })).not.toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: /I confirm permanent removal/ }));
+    confirmServerRemoval(dialog, 'CloudLab experiment');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently remove server' }));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
@@ -1431,7 +1431,7 @@ describe('resource dashboard', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Manage CloudLab experiment' }));
     const dialog = screen.getByRole('dialog', { name: 'CloudLab experiment' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remove server' }));
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: /I confirm permanent removal/ }));
+    confirmServerRemoval(dialog, 'CloudLab experiment');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently remove server' }));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
@@ -1477,7 +1477,7 @@ describe('resource dashboard', () => {
     fireEvent.click(within(dialog).getByLabelText('Server actions'));
     fireEvent.click(within(dialog).getByRole('menuitem', { name: 'Remove server' }));
     expect(within(dialog).getByText(/Stop the host agent first/)).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: /I confirm permanent removal/ }));
+    confirmServerRemoval(dialog, 'Team server');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently remove server' }));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(

@@ -82,6 +82,17 @@ function detail(overrides: Partial<AdminSandbox> = {}): AdminSandboxDetail {
 
 const onDenied = vi.fn();
 const onChanged = vi.fn();
+/** Delete without archive asks for its phrase typed out before its red button. */
+function deleteWithoutArchive(control: HTMLElement) {
+  fireEvent.click(control);
+  fireEvent.change(screen.getByLabelText('Type the phrase below to confirm'), {
+    target: { value: 'delete 1 sandbox' },
+  });
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Permanently delete 1 sandbox owned by owner-one' }),
+  );
+}
+
 function mount(autoRefresh = true) {
   return render(
     <SandboxManagement
@@ -1065,7 +1076,7 @@ describe('a cold sandbox, which only its checkpoint holds', () => {
     expect(screen.getByText(/so deleting it asks no host/)).toBeInTheDocument();
     expect(screen.queryByText(/clean stop/)).not.toBeInTheDocument();
 
-    fireEvent.click(discard);
+    deleteWithoutArchive(discard);
     await waitFor(() => expect(deleteAdminSandbox).toHaveBeenCalledOnce());
     expect(window.confirm).toHaveBeenCalledWith(
       expect.stringContaining('it is deleted at once and no host is asked'),
@@ -1093,7 +1104,7 @@ describe('a cold sandbox, which only its checkpoint holds', () => {
     );
     mount();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete without archive' }));
+    deleteWithoutArchive(await screen.findByRole('button', { name: 'Delete without archive' }));
     await waitFor(() => expect(deleteAdminSandbox).toHaveBeenCalledOnce());
     expect(vi.mocked(deleteAdminSandbox).mock.calls[0][1]).toEqual({
       generation: 4,

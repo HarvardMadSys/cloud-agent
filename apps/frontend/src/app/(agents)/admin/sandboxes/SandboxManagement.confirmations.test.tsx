@@ -254,6 +254,17 @@ describe('what the administrator confirms before each sandbox action', () => {
     const control = await screen.findByRole('button', { name: button });
     expect(control).toBeEnabled();
     fireEvent.click(control);
+    if (button === 'Delete without archive') {
+      // The files are lost for good: the phrase typed out comes first, and
+      // the red button then asks the browser's confirmation as before.
+      expect(window.confirm).not.toHaveBeenCalled();
+      fireEvent.change(screen.getByLabelText('Type the phrase below to confirm'), {
+        target: { value: 'delete 1 sandbox' },
+      });
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Permanently delete 1 sandbox owned by owner-one' }),
+      );
+    }
 
     if (confirmation === null) {
       await waitFor(() => expect(restoreAdminSandbox).toHaveBeenCalledOnce());

@@ -1,7 +1,18 @@
+import { useState } from 'react';
+
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 
-import { BUTTON } from '../shared';
+import { useAccountNames } from '../accountNames';
+import { BUTTON, DANGER_BUTTON } from '../shared';
+import { TypedConfirmation } from '../TypedConfirmation';
 
+import {
+  DISCARD_PROMPT,
+  DISCARD_WARNING,
+  discardPhrase,
+  discardSummary,
+  sandboxActionButton,
+} from './actionLabels';
 import { discardHint, type SandboxAction, type sandboxActionState } from './sandboxActions';
 import { deletedRemains } from './sandboxConfirmations';
 
@@ -119,7 +130,7 @@ function DeleteControl({ actionState, pendingAction, busy, loading, onAction }: 
     <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-gray-200 pt-4 dark:border-white/10">
       <button
         type="button"
-        className={`${BUTTON} text-red-700 dark:text-red-400`}
+        className={DANGER_BUTTON}
         disabled={busy || loading || deleteBlocked !== null}
         onClick={() => void onAction('delete')}
       >
@@ -145,7 +156,11 @@ function DeleteControl({ actionState, pendingAction, busy, loading, onAction }: 
   );
 }
 
-/** Delete without archive, which stays disabled while a deletion's retries are stopped. */
+/**
+ * Delete without archive, which stays disabled while a deletion's retries are
+ * stopped. The files are lost for good, so it opens a typed confirmation; its
+ * red button then asks the browser's confirmation with the full consequences.
+ */
 function DiscardControl({
   sandbox,
   actionState,
@@ -155,19 +170,42 @@ function DiscardControl({
   onAction,
 }: ControlProps) {
   const { deleteBlocked, discardBlocked, controlsBlocked, deletionRetryExhausted } = actionState;
+  const [typing, setTyping] = useState(false);
+  const nameOf = useAccountNames([sandbox.user_id]);
   const discardText = discardHint(sandbox, deleteBlocked, discardBlocked);
+  const blocked = discardBlocked !== null || deletionRetryExhausted;
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-3">
-      <button
-        type="button"
-        className={`${BUTTON} text-red-700 dark:text-red-400`}
-        disabled={busy || loading || discardBlocked !== null || deletionRetryExhausted}
-        onClick={() => void onAction('discard')}
-      >
-        {pendingAction === 'discard' ? 'Requesting deletion…' : 'Delete without archive'}
-      </button>
-      {!controlsBlocked && discardText !== null && (
-        <p className="text-xs text-gray-500 dark:text-gray-400">{discardText}</p>
+    <div className="mt-3 space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          className={DANGER_BUTTON}
+          aria-expanded={typing}
+          disabled={busy || loading || blocked}
+          onClick={() => setTyping(true)}
+        >
+          {pendingAction === 'discard' ? 'Requesting deletion…' : 'Delete without archive'}
+        </button>
+        {!controlsBlocked && discardText !== null && (
+          <p className="text-xs text-gray-500 dark:text-gray-400">{discardText}</p>
+        )}
+      </div>
+      {typing && (
+        <TypedConfirmation
+          label="Delete without archive"
+          consequence={discardSummary(1)}
+          warning={DISCARD_WARNING}
+          prompt={DISCARD_PROMPT}
+          phrase={discardPhrase(1)}
+          confirm={sandboxActionButton('discard', 1, [nameOf(sandbox.user_id) ?? sandbox.user_id])}
+          cancel="Cancel"
+          busy={busy}
+          // A detail read keeps the field: only the button waits for it.
+          blocked={blocked || loading}
+          autoFocus
+          onConfirm={() => void onAction('discard').finally(() => setTyping(false))}
+          onCancel={() => setTyping(false)}
+        />
       )}
     </div>
   );

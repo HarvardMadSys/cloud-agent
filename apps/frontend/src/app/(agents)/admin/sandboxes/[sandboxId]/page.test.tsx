@@ -187,6 +187,20 @@ function deletedNote(_: string, element: Element | null): boolean {
   );
 }
 
+/**
+ * Delete without archive: the phrase typed out enables the red button, which
+ * then asks the browser's confirmation.
+ */
+function deleteWithoutArchive(control: HTMLElement) {
+  fireEvent.click(control);
+  fireEvent.change(screen.getByLabelText('Type the phrase below to confirm'), {
+    target: { value: 'delete 1 sandbox' },
+  });
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Permanently delete 1 sandbox owned by owner-one' }),
+  );
+}
+
 describe('admin sandbox trajectory', () => {
   it.each<AgentAccessApi | undefined>([
     undefined,
@@ -519,6 +533,31 @@ describe('admin sandbox trajectory', () => {
     expect(deleteAdminSandbox).not.toHaveBeenCalled();
   });
 
+  it('asks for the phrase before deleting without an archive, and sends nothing until then', async () => {
+    render(<AdminSandboxTrajectoryPage />);
+    const control = await screen.findByRole('button', { name: 'Delete without archive' });
+    expect(control).toHaveClass('ui-button-danger');
+    expect(screen.getByRole('button', { name: 'Archive to S3 and delete' })).toHaveClass(
+      'ui-button-danger',
+    );
+    fireEvent.click(control);
+    const panel = screen.getByRole('group', { name: 'Delete without archive' });
+    expect(panel).toHaveTextContent('cannot be recovered');
+    const typed = within(panel).getByLabelText('Type the phrase below to confirm');
+    expect(typed).toHaveFocus();
+    const remove = within(panel).getByRole('button', {
+      name: 'Permanently delete 1 sandbox owned by owner-one',
+    });
+    expect(remove).toBeDisabled();
+    fireEvent.change(typed, { target: { value: 'delete sandbox' } });
+    expect(remove).toBeDisabled();
+    fireEvent.submit(typed);
+    expect(window.confirm).not.toHaveBeenCalled();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('group', { name: 'Delete without archive' })).not.toBeInTheDocument();
+    expect(deleteAdminSandbox).not.toHaveBeenCalled();
+  });
+
   it('deletes the stopped sandbox without an archive after confirmation', async () => {
     vi.mocked(deleteAdminSandbox).mockResolvedValue({
       sandbox: sandbox({
@@ -532,7 +571,7 @@ describe('admin sandbox trajectory', () => {
     });
     render(<AdminSandboxTrajectoryPage />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete without archive' }));
+    deleteWithoutArchive(await screen.findByRole('button', { name: 'Delete without archive' }));
     expect(window.confirm).toHaveBeenCalledWith(
       expect.stringMatching(/without uploading it to S3/),
     );
@@ -548,7 +587,11 @@ describe('admin sandbox trajectory', () => {
       false,
       true,
     );
-    expect(await screen.findByText(/without an S3 archive/)).toBeInTheDocument();
+    // The status, not the confirmation that asked for the phrase, which closes once sent.
+    expect(
+      await screen.findByText(/Deleting the retained container without an S3 archive/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Delete without archive' })).not.toBeInTheDocument();
     expect(screen.getByText(/No S3 archive is being uploaded/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Deleting without archive…' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Deletion in progress' })).toBeDisabled();
@@ -595,11 +638,11 @@ describe('admin sandbox trajectory', () => {
       );
       render(<AdminSandboxTrajectoryPage />);
 
-      fireEvent.click(
-        await screen.findByRole('button', {
-          name: discard ? 'Delete without archive' : 'Verify stopped and force delete',
-        }),
-      );
+      const control = await screen.findByRole('button', {
+        name: discard ? 'Delete without archive' : 'Verify stopped and force delete',
+      });
+      if (discard) deleteWithoutArchive(control);
+      else fireEvent.click(control);
       expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('stopped or dead'));
       expect(window.confirm).toHaveBeenCalledWith(
         expect.stringContaining('does not stop a running container'),
@@ -691,7 +734,7 @@ describe('admin sandbox trajectory', () => {
     expect(screen.getByText(/so deleting it asks no host/)).toBeInTheDocument();
     expect(screen.queryByText(/clean stop/)).not.toBeInTheDocument();
 
-    fireEvent.click(discard);
+    deleteWithoutArchive(discard);
     expect(window.confirm).toHaveBeenCalledWith(
       expect.stringContaining('it is deleted at once and no host is asked'),
     );

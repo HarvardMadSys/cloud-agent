@@ -92,7 +92,7 @@ describe('mail to one account', () => {
     await previewToOne();
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(screen.getByText('Send this message to 1 account now?')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm send' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send to 1 account' }));
     expect(await screen.findByText('Queued for 1 account.')).toBeInTheDocument();
   });
 

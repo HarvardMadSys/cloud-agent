@@ -13,6 +13,7 @@ import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { ConfirmBar } from './AccountDetails';
 import { accountLabel } from './naming';
 import { OwnedTeams } from './OwnedTeams';
+import { TypedConfirmation } from '../TypedConfirmation';
 
 const LABELS: Record<AccountAction, TranslationKey> = {
   approve: 'adminAccounts.action.approve',
@@ -143,12 +144,10 @@ export function ActionEditor({
 }) {
   const t = useT();
   const actions = actionsFor(account);
-  // An application's approval, or a suspended account's restore, comes ready;
-  // an action that takes something away is never chosen for the administrator,
-  // who may have opened the row only to read it.
-  const [action, setAction] = useState<AccountAction | ''>(() =>
-    actions[0] && !TAKES_AWAY.has(actions[0]) ? actions[0] : '',
-  );
+  // No action comes ready, not even an approval: the administrator may have
+  // opened the row only to read it, and every admin action menu starts on
+  // "Choose an action…" with its button held until one is chosen.
+  const [action, setAction] = useState<AccountAction | ''>('');
   const [confirming, setConfirming] = useState(false);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -237,7 +236,10 @@ export function ActionEditor({
   );
 }
 
-/** Permanent erasure of a deleted account: its id typed out again confirms it. */
+/**
+ * Permanent erasure of a deleted account: its id typed out again confirms it,
+ * the phrase the service itself checks.
+ */
 function ErasePanel({
   account,
   onDone,
@@ -248,16 +250,15 @@ function ErasePanel({
   onErased?: (result: ErasureResult) => void;
 }) {
   const t = useT();
-  const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ErasureResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
-  async function erase() {
+  async function erase(typed: string) {
     setBusy(true);
     setError(null);
     try {
-      const erased = await eraseAccount(account.id, confirm.trim());
+      const erased = await eraseAccount(account.id, typed);
       if (onErased) onErased(erased);
       else setResult(erased);
       onDone();
@@ -272,20 +273,17 @@ function ErasePanel({
   return (
     <div className="space-y-2 border-t border-border pt-3">
       <p className="text-sm font-medium">{t('adminAccounts.erase.title')}</p>
-      <p className="text-xs text-muted">{t('adminAccounts.erase.explain')}</p>
+      {/* Teams are handed over first, outside the confirmation they would otherwise submit. */}
       <OwnedTeams accountId={account.id} reload={reload} />
-      <p className="text-xs text-muted">
-        {t('adminAccounts.erase.accountId')}{' '}
-        <code className="select-all break-all font-mono text-foreground">{account.id}</code>
-      </p>
-      <label className="block text-sm" htmlFor="erase-confirm">
-        {t('adminAccounts.erase.confirm')}
-      </label>
-      <input
-        id="erase-confirm"
-        className="ui-input w-full font-mono"
-        value={confirm}
-        onChange={(e) => setConfirm(e.target.value)}
+      <TypedConfirmation
+        label={t('adminAccounts.erase.title')}
+        consequence={t('adminAccounts.erase.explain')}
+        warning={t('adminAccounts.erase.unrecoverable')}
+        prompt={t('adminAccounts.erase.confirm')}
+        phrase={account.id}
+        confirm={t('adminAccounts.erase.button')}
+        busy={busy}
+        onConfirm={(typed) => void erase(typed)}
       />
       {error && <AccountNotice error>{error}</AccountNotice>}
       {result && (
@@ -293,13 +291,6 @@ function ErasePanel({
           <ErasureSummary result={result} />
         </div>
       )}
-      <button
-        className="ui-button ui-button-danger"
-        disabled={busy || confirm.trim() !== account.id}
-        onClick={() => void erase()}
-      >
-        {t('adminAccounts.erase.button')}
-      </button>
     </div>
   );
 }
@@ -348,7 +339,9 @@ function ActionButtons({
           disabled={busy || stale || !action}
           onClick={() => (takes ? onConfirm(true) : onApply())}
         >
-          {busy ? t('adminAccounts.applying') : t(action ? LABELS[action] : 'adminAccounts.apply')}
+          {busy
+            ? t('adminAccounts.applying')
+            : t(action ? LABELS[action] : 'adminAccounts.chooseFirst')}
         </button>
       )}
       <button className="ui-button ui-button-secondary" disabled={busy} onClick={onCancel}>

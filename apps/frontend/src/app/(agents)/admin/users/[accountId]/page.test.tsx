@@ -9,6 +9,7 @@ import * as admin from '@/lib/api/accountAdmin';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { LanguageMenu } from '@/test/locale';
+import { chooseOption } from '@/components/ui/__tests__/select';
 import AccountPage from './page';
 
 const auth = vi.hoisted(() => ({
@@ -142,7 +143,8 @@ describe("an account's own page", () => {
   it('reads the account again after an action, and Close returns to People', async () => {
     vi.mocked(accounts.updateAccount).mockResolvedValue(withdrawn);
     render(<AccountPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Approve access' }));
+    chooseOption(await screen.findByRole('combobox', { name: 'Action' }), 'Approve access');
+    fireEvent.click(screen.getByRole('button', { name: 'Approve access' }));
     await waitFor(() =>
       expect(accounts.updateAccount).toHaveBeenCalledWith(withdrawn, 'approve', ''),
     );
@@ -158,7 +160,8 @@ describe("an account's own page", () => {
     render(<AccountPage />);
     const back = await screen.findByRole('link', { name: 'Back to users' });
     expect(back).toHaveAttribute('href', '/admin/users?status=revoked&state=active&q=former');
-    fireEvent.click(await screen.findByRole('button', { name: 'Approve access' }));
+    chooseOption(await screen.findByRole('combobox', { name: 'Action' }), 'Approve access');
+    fireEvent.click(screen.getByRole('button', { name: 'Approve access' }));
     await waitFor(() => expect(admin.getAccount).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(router.push).toHaveBeenCalledWith('/admin/users?status=revoked&state=active&q=former');

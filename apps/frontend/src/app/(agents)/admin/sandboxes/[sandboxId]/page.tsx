@@ -16,9 +16,10 @@ import type {
 import { AdminNavigation } from '../../AdminNavigation';
 import { countOf } from '../../hosts/format';
 import { formatBytes } from '../present';
-import { discardDescription, isDeletionPending, observedAt } from '../sandboxActions';
+import { isDeletionPending, observedAt } from '../sandboxActions';
 import { AdminRequired, BUTTON, CARD, ErrorNotice, number, Time, TimeWithUtc } from '../../shared';
 
+import { DeleteSandboxSection } from './DeleteSandboxSection';
 import { deletionControls, deletionRequest } from './deletionRequest';
 import { orderedEvents } from './trajectoryEvents';
 import { useDeletionPoll } from './useDeletionPoll';
@@ -261,71 +262,16 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
               ))}
             </dl>
 
-            <section className={`${CARD} mt-6 p-5`} aria-labelledby="sandbox-delete-heading">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="max-w-2xl">
-                  <h3
-                    id="sandbox-delete-heading"
-                    className="text-sm font-semibold text-gray-900 dark:text-gray-100"
-                  >
-                    Archive and delete sandbox
-                  </h3>
-                  <p className="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-                    Uploads and verifies workspace files and native session history in S3 before
-                    deleting the retained container. Live native resume will no longer be available.
-                    A sandbox still recorded as running is deleted only after the host proves that
-                    exact container is already stopped or dead, and idle.
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={deleting || deleteBlocked !== null}
-                    onClick={() => void requestDeletion(false)}
-                    className="rounded-lg border border-red-300 px-3 py-1.5 text-sm font-medium text-red-700 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 disabled:cursor-not-allowed disabled:opacity-40 dark:border-red-500/40 dark:text-red-300 dark:hover:bg-red-500/10"
-                  >
-                    {deleting
-                      ? forceDelete
-                        ? 'Verifying stopped state…'
-                        : 'Requesting deletion…'
-                      : deletionComplete
-                        ? 'Sandbox deleted'
-                        : deletionRetryExhausted
-                          ? 'Resume deletion'
-                          : deletionState === 'pending'
-                            ? sandbox.deletion_discard
-                              ? 'Deletion in progress'
-                              : 'Archiving to S3…'
-                            : deletionState === 'archived'
-                              ? 'Deleting archived sandbox…'
-                              : deletionState === 'failed'
-                                ? 'Retry archive and delete'
-                                : forceDelete
-                                  ? 'Verify stopped and force delete'
-                                  : 'Archive to S3 and delete'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={deleting || discardBlocked !== null || deletionRetryExhausted}
-                    onClick={() => void requestDeletion(true)}
-                    className="rounded-lg border border-red-300 px-3 py-1.5 text-sm font-medium text-red-700 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 disabled:cursor-not-allowed disabled:opacity-40 dark:border-red-500/40 dark:text-red-300 dark:hover:bg-red-500/10"
-                  >
-                    {deletionState === 'pending' && sandbox.deletion_discard
-                      ? 'Deleting without archive…'
-                      : 'Delete without archive'}
-                  </button>
-                </div>
-              </div>
-              <p className="mt-3 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-                {discardDescription(
-                  sandbox,
-                  'Delete without archive destroys the host copy. It does not upload workspace files or native session history.',
-                )}
-              </p>
-              {deleteBlocked && (
-                <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">{deleteBlocked}</p>
-              )}
-            </section>
+            <DeleteSandboxSection
+              sandbox={sandbox}
+              deleting={deleting}
+              forceDelete={forceDelete}
+              deleteBlocked={deleteBlocked}
+              discardBlocked={discardBlocked}
+              deletionComplete={deletionComplete}
+              deletionRetryExhausted={deletionRetryExhausted}
+              onDelete={requestDeletion}
+            />
 
             <Members
               members={trajectory.members}

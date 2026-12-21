@@ -211,7 +211,9 @@ describe('running sandbox inventory', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Review selected sandboxes' }));
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Apply to 2 sandboxes' })).toBeEnabled(),
+      expect(
+        screen.getByRole('button', { name: 'Stop 2 idle sandboxes owned by owner-one' }),
+      ).toBeEnabled(),
     );
     expect(getAdminSandbox).toHaveBeenCalledTimes(2);
     expect(
@@ -220,7 +222,9 @@ describe('running sandbox inventory', () => {
         .mock.calls.map(([id]) => id)
         .sort(),
     ).toEqual(['target-one', 'target-two']);
-    fireEvent.click(screen.getByRole('button', { name: 'Apply to 2 sandboxes' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Stop 2 idle sandboxes owned by owner-one' }),
+    );
     await waitFor(() => expect(stopAdminSandbox).toHaveBeenCalledTimes(2));
     expect(
       vi
@@ -245,6 +249,10 @@ describe('running sandbox inventory', () => {
     vi.mocked(getAdminSandbox).mockReturnValue(pending.promise);
     render(<AdminSandboxesPage />);
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Select sandbox sandbox-one' }));
+    chooseOption(
+      screen.getByRole('combobox', { name: 'Batch sandbox action' }),
+      'Stop idle sandboxes',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Review selected sandboxes' }));
     await waitFor(() =>
       expect(screen.getByRole('checkbox', { name: 'Select sandbox sandbox-one' })).toBeDisabled(),
@@ -295,9 +303,13 @@ describe('running sandbox inventory', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Review selected sandboxes' }));
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Apply to 2 sandboxes' })).toBeEnabled(),
+      expect(
+        screen.getByRole('button', { name: 'Stop 2 idle sandboxes owned by owner-one' }),
+      ).toBeEnabled(),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Apply to 2 sandboxes' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Stop 2 idle sandboxes owned by owner-one' }),
+    );
     await waitFor(() =>
       expect(screen.getByRole('checkbox', { name: 'Select sandbox success' })).not.toBeChecked(),
     );

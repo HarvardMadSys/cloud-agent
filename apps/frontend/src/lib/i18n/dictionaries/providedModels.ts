@@ -83,6 +83,8 @@ export const providedModelsEn = {
     'The provider has refused the stored API key since {since}. Requests on this connection fail until a working key is saved.',
   'adminModels.card.confirmDelete':
     'Delete {name}? Agent processes running on it stop for every account, and tasks that used it will need another model. This does not revoke the key at the provider.',
+  'adminModels.card.delete': 'Delete {name}',
+  'adminModels.card.disable': 'Disable {name}',
   'adminModels.card.confirmDisable':
     'Disable {name}? Agent processes running on it stop for every account, and no run can start on it until it is enabled again.',
   'adminModels.error.listingFailed':

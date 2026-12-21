@@ -132,8 +132,14 @@ function ConfirmPanel({
         )}
       </p>
       <div className="flex gap-2">
-        <button type="button" className={buttonClass} disabled={busy} onClick={onConfirm}>
-          {t('connections.confirm')}
+        {/* Both stop agent processes for every account: the red button names what it does. */}
+        <button
+          type="button"
+          className="ui-button ui-button-danger min-h-11"
+          disabled={busy}
+          onClick={onConfirm}
+        >
+          {t(kind === 'delete' ? 'adminModels.card.delete' : 'adminModels.card.disable', { name })}
         </button>
         <button type="button" className={buttonClass} disabled={busy} onClick={onCancel}>
           {t('connections.cancel')}

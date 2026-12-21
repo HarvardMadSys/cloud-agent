@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/accounts';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { APIError } from '@/lib/utils/errors';
+import { chooseOption } from '@/components/ui/__tests__/select';
 import AccountsPage from './page';
 const auth = vi.hoisted(() => ({
   state: { user: { id: 'admin' } },
@@ -69,6 +70,11 @@ describe('independent account review', () => {
     render(<AccountsPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Review user@example.test' }));
     expect(screen.getByText('Research project')).toBeInTheDocument();
+    // A pending application opens on no action, with nothing ready to apply.
+    const action = screen.getByRole('combobox', { name: 'Action' });
+    expect(action).toHaveTextContent('Choose an action…');
+    expect(screen.getByRole('button', { name: 'Choose an action first' })).toBeDisabled();
+    chooseOption(action, 'Approve access');
     fireEvent.click(screen.getByRole('button', { name: 'Approve access' }));
     await waitFor(() => expect(api.updateAccount).toHaveBeenCalledWith(account, 'approve', ''));
     expect(api.listAccounts).toHaveBeenCalledTimes(2);
@@ -80,6 +86,7 @@ describe('independent account review', () => {
     );
     render(<AccountsPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Review user@example.test' }));
+    chooseOption(screen.getByRole('combobox', { name: 'Action' }), 'Approve access');
     fireEvent.click(screen.getByRole('button', { name: 'Approve access' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('changed while you were reviewing');
     expect(screen.getByRole('button', { name: 'Approve access' })).toBeDisabled();
