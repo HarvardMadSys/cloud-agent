@@ -1848,7 +1848,12 @@ jobs:
   compose:
     name: Compose resolves
     needs: changes
-    if: needs.changes.outputs.docker == 'true'
+    # Not for a change whose image inputs are all web app sources, the rule
+    # `mcp` uses. Nothing here reads apps/frontend/: the stacks it renders and
+    # the nginx configurations its tests start are under deploy/, and its tests
+    # import backend code. A change to any of those, to the tests or to the
+    # locks selects a wider scope, and this job with it.
+    if: needs.changes.outputs.docker == 'true' && needs.changes.outputs.image_scope != 'web'
     # The one docker job with no architecture to match: `docker compose config`
     # parses and interpolates, it does not build or start anything. Trusted
     # events take the ARM64 pool so this does not queue behind x64 builds;
