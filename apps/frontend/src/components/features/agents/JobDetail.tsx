@@ -1,8 +1,7 @@
 'use client';
 
 import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import toast from 'react-hot-toast';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { JobComposer } from './job-detail/JobComposer';
 import { JobDetailHeader } from './job-detail/JobDetailHeader';
 import { JobDetailProviders } from './job-detail/JobDetailProviders';
@@ -10,29 +9,23 @@ import { JobDetailSidePanels } from './job-detail/JobDetailSidePanels';
 import { JobSubagentPane, useSubagentPane } from './job-detail/JobSubagentPane';
 import { JobTranscript } from './job-detail/JobTranscript';
 import { ContextView, TrajectoryView } from './job-detail/LazyPanels';
-import { inheritedFrom, useJobComposerSettings } from './job-detail/useJobComposerSettings';
 import { useJobConversation } from './job-detail/useJobConversation';
-import { useConversationQueue, useOutgoingMessage } from './job-detail/useConversationQueue';
 import { useJobDetailPanels, type SubagentTarget } from './job-detail/useJobDetailPanels';
 import { useJobRunActions } from './job-detail/useJobRunActions';
 import { useSignInAgain } from './job-detail/useSignInAgain';
 import { useTerminalWorkspaceReady } from './job-detail/terminalWorkspaceReady';
 import { trajectorySubagentOptions } from './job-detail/trajectorySubagentOptions';
 import { subagentSteps, subagentTranscript } from './job-detail/subagentTranscripts';
+import { useFollowUpSend } from './job-detail/useFollowUpSend';
+import { useFollowUpState } from './job-detail/useFollowUpState';
 import { questionTurnOf } from './job-detail/questionTurn';
-import { offersWatchPr } from './job-detail/watchPrOffer';
 import { useT } from '@/components/providers';
-import { submitThreadMessage, type ThreadMessageResultApi } from '@/lib/api/pendingMessages';
-import { APIError, failureText } from '@/lib/utils/errors';
 import { useMountedRef } from '@/lib/useMountedRef';
 
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
-import type { SelectedSkillApi } from '@/lib/api/skills';
 import { ActivityWindow } from './conversation/ActivityWindow';
 import { SubagentLinks, type SubagentOfCall } from './conversation/SubagentSwitch';
-import { composerOverrides } from './composer/ConversationComposer';
 import { FloatingActivityWindow } from './conversation/FloatingActivityWindow';
-import { notDeliveredText } from './composer/PendingMessageQueue';
 import { SubagentConversation } from './conversation/SubagentConversation';
 import { BackToBottom, TurnRail } from './conversation/TurnNavigator';
 import {
@@ -40,27 +33,17 @@ import {
   subagentStartedBy,
   turnActivityOverview,
 } from './conversation/activityOverview';
-import { useAttachments } from './attachments/useAttachments';
 import { codeReviewPrompt } from './conversation/codeReview';
-import { withGoalCommand } from './composer/composerCommands';
-import { hasLostContext, laterTurn } from './conversationJob';
+import { hasLostContext } from './conversationJob';
 import { useFirstRun } from './firstRun';
-import { isGoalRevisionConflict, writeGoal } from './goal/goalApi';
-import type { GoalCommandControls } from './goal/useGoalCommand';
 import { mcpBlockedReason } from './mcp/useComposerMcp';
-import { useThreadComposerMcp } from './mcp/useThreadComposerMcp';
-import { useThreadComposerSsh } from './ssh/useComposerSsh';
 import { createRecordedOutputsSelector } from './conversation/recordedTurnOutputs';
 import { changesMode, useTranscriptPresentation } from './conversation/transcriptPresentation';
 import type { AgentJob } from './types';
 import { useComposerDraftStore } from './composer/useComposerDraft';
-import { watchPullRequestPrompt, watchPullRequestRequestId } from './conversation/watchPullRequest';
 
 const EMPTY_STORED_EVENTS: (AgentJobEventApi | AgentThreadEventApi)[] = [];
 const EMPTY_THREAD_JOBS: AgentJobApi[] = [];
-
-/** The composer's `/goal` command, run before a send: true when the draft was one. */
-type GoalCommand = GoalCommandControls['submit'];
 
 // The rail needs room to sit beside the text rather than over it, and a band
 // tall enough that its marks mean something. Otherwise the transcript keeps
@@ -141,42 +124,15 @@ export function JobDetail({
     () => recordedOutputsSelector.select(threadJobs, events),
     [recordedOutputsSelector, threadJobs, events],
   );
-  const [chosenSkills, setChosenSkills] = useState<SelectedSkillApi[] | null>(null);
-  // What to say when `/goal` was typed with nothing after it. Guidance, not a
-  // failure: nothing was created and nothing was sent.
-  const [goalHint, setGoalHint] = useState<string | null>(null);
-  const followUpBox = useRef<HTMLTextAreaElement | null>(null);
-  const [readingFiles, setReadingFiles] = useState(false);
-  // Follow-ups append to the thread's latest turn, even from an older URL, and
-  // an omitted skill set, model (with its source) or effort is inherited from it.
-  const parentTurn = laterTurn(threadJobs, job.turnNo);
-  const inheritedSkills = parentTurn ? (parentTurn.skills ?? []) : (job.skills ?? []);
-  const inherited = inheritedFrom(parentTurn, job);
-  // Unsent choices (skills here; model and effort in the composer settings) belong
-  // to the conversation, even when a PR action advances it without the draft.
-  useEffect(() => setChosenSkills(null), [threadId]);
-  // The same rule for the goal guidance. This component is deliberately not
-  // remounted when the conversation moves to its next turn, so anything that
-  // belongs to *one* message has to be reset explicitly when that turn does.
-  useEffect(() => setGoalHint(null), [job.id]);
-  const settings = useJobComposerSettings(job, inherited);
-  const { config, choice, effort } = settings;
-  const attachments = useAttachments(t, config?.attachment_limits);
-  const mcp = useThreadComposerMcp(job.threadId);
-  const ssh = useThreadComposerSsh(job.threadId);
-  const selectedSkills = chosenSkills ?? inheritedSkills;
-  const [submitting, setSubmitting] = useState<'draft' | 'watchPr' | null>(null);
-  const sendRequestedRef = useRef(false);
-  const watchPrRequestedRef = useRef(false);
-  const [watchPrAcceptedJobId, setWatchPrAcceptedJobId] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const followUp = useFollowUpState({ job, threadId, threadJobs, t });
+  const { parentTurn, settings, attachments, mcp, ssh, followUpBox, goalHint, setGoalHint } =
+    followUp;
+  const { selectedSkills, setChosenSkills, submitting, readingFiles, setReadingFiles } = followUp;
+  const { actionError, setActionError, setWatchPrAcceptedJobId } = followUp;
+  const { config } = settings;
   const runActions = useJobRunActions({ job, userId, onReload, onError: setActionError });
   const { stopping, forking, stop, forkFrom, canForkWorkspace, canForkCurrent, canReview } =
     runActions;
-  // The goal this conversation already has, as the page last read it. Every
-  // goal write travels with this revision, so an edit made in another tab is
-  // refused rather than silently overwritten.
-  const currentGoal = job.goal ?? null;
   // The first turn of the owner's first conversation explains itself as it
   // goes, and says where its pull request is when it has one.
   const { onlyThreadId } = useFirstRun();
@@ -205,127 +161,7 @@ export function JobDetail({
   const questionTurn = questionTurnOf(job, threadJobs, contextLost);
   const terminalWorkspaceReady = useTerminalWorkspaceReady(job);
 
-  useEffect(() => setWatchPrAcceptedJobId(null), [job.id]);
-
-  /**
-   * The plus menu's Goal row: put `/goal ` in the box and leave the caret after
-   * it. Nothing opens, because there is nothing left to open — the band above
-   * the messages is where a goal is read and managed, and this row is how the
-   * sentence that sets one gets started.
-   */
-  function insertGoalCommand() {
-    setGoalHint(null);
-    setFollowUp(withGoalCommand);
-    followUpBox.current?.focus();
-  }
-
-  /**
-   * `/goal <objective>` on a conversation that already exists.
-   *
-   * The thread's own endpoint, not a message: the owner's set *is* the
-   * authorization, and the platform schedules the first round from it, so
-   * nothing has to be sent that says "begin". A refusal is thrown rather than
-   * drawn here — the command reports it and keeps the text, because the retry
-   * is the same command.
-   */
-  async function applyGoalObjective(objective: string): Promise<void> {
-    try {
-      // No round bound travels with it: the goal the owner asked for is
-      // bounded by nothing. A bound the conversation already carries is a
-      // choice somebody made elsewhere, and replacing the objective does not
-      // silently restate it — nor silently drop it, which is why the field is
-      // simply absent here rather than echoed back.
-      await writeGoal(threadId, objective, currentGoal?.revision);
-    } catch (cause) {
-      // The revision this page held is the stale thing the server just
-      // refused, so the conversation has to be read back before the owner
-      // tries again. The refusal itself still travels: the command keeps the
-      // text, and the retry is the same command.
-      if (isGoalRevisionConflict(cause)) onReload?.();
-      throw cause;
-    }
-    setGoalHint(null);
-    setActionError(null);
-    onReload?.();
-  }
-
-  async function submitFollowUp(event: FormEvent<HTMLFormElement>, command: GoalCommand) {
-    event.preventDefault();
-    await sendDraft(command);
-  }
-
-  /** Send what the composer holds; the result, or `null` if nothing went. */
-  async function sendDraft(command: GoalCommand): Promise<ThreadMessageResultApi | null> {
-    if (
-      sendRequestedRef.current ||
-      watchPrRequestedRef.current ||
-      contextLost ||
-      isArchived ||
-      attachments.uploading ||
-      readingFiles ||
-      mcp.saving ||
-      ssh.saving
-    )
-      return null;
-    const snapshot = draft.capture();
-    const prompt = snapshot.value.trim();
-    if (!prompt) return null;
-    sendRequestedRef.current = true;
-    setSubmitting('draft');
-    setActionError(null);
-    try {
-      // Commands use their own operation and are never queued as messages.
-      if (await command()) return null;
-      if (settings.inheritedUnavailable) return null;
-      // One request whatever the conversation is doing: idle, the message is the
-      // next turn, which ``outgoing`` shows until the page does; busy, it waits in
-      // the queue above the composer. ``queue.apply`` shows the card or moves to the turn.
-      const request = submitThreadMessage(threadId, {
-        prompt,
-        ...(chosenSkills !== null ? { skill_ids: chosenSkills.map((skill) => skill.id) } : {}),
-        ...(attachments.ids.length ? { attachment_ids: attachments.ids } : {}),
-        // Omitted controls inherit the parent's model, source and effort: the
-        // latest turn's, which need not be the one on screen.
-        ...composerOverrides(inherited, choice, effort),
-      });
-      const result = await attachments.whileSending(outgoing.send(snapshot, request));
-      if (!composerMounted.current || currentDraftScope.current !== snapshot.scope) return result;
-      queue.apply(result);
-      // The queued message retains its uploads; the next draft starts without them.
-      setChosenSkills(null);
-      attachments.reset();
-      return result;
-    } catch (cause: unknown) {
-      if (!composerMounted.current || currentDraftScope.current !== snapshot.scope) return null;
-      setActionError(failureText(cause, t('transcript.sendFailed')));
-      return null;
-    } finally {
-      sendRequestedRef.current = false;
-      if (composerMounted.current) setSubmitting(null);
-    }
-  }
-
-  /**
-   * Cmd/Ctrl+Enter while a turn that can take it is live: the draft goes into
-   * that turn, before the model's next tool call, instead of after it. Only the
-   * draft: what already waits was left for after the turn, and each has its
-   * own ↑ for changing that.
-   */
-  async function steerNow(command: GoalCommand) {
-    const { scope, value } = draft.capture();
-    const drafted = value.trim() ? await sendDraft(command) : null;
-    if (!composerMounted.current || currentDraftScope.current !== scope) return;
-    // Nothing to add, or nothing running: the draft simply became the next turn.
-    if (!drafted?.pending || (drafted.pending.attachments ?? []).length) return;
-    const sent = await queue.sendNow(drafted.pending);
-    if (!composerMounted.current || currentDraftScope.current !== scope) return;
-    if (!sent.ok) {
-      setActionError(sent.error);
-      return;
-    }
-    const reason = sent.result.not_delivered_reason;
-    if (reason) toast(notDeliveredText(reason, t));
-  }
+  useEffect(() => setWatchPrAcceptedJobId(null), [job.id, setWatchPrAcceptedJobId]);
 
   function openReview() {
     if (!canReview) return;
@@ -462,56 +298,23 @@ export function JobDetail({
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [activityVisible, closeActivity, setWorkspaceOpen]);
-  // The conversation's waiting messages, and the page moved to each new turn.
-  const queue = useConversationQueue(job, scroll.followLatest);
-  const outgoing = useOutgoingMessage({ job, queue, draft, followLatest: scroll.followLatest });
-  const signInAgain = useSignInAgain({ job, config, queue, panels, onError: setActionError });
-  const watchPrPrompt = watchPullRequestPrompt(job);
-  const canWatchPr = offersWatchPr({
-    userId,
+  const send = useFollowUpSend({
     job,
-    isArchived,
+    threadId,
+    userId,
+    onReload,
+    t,
+    draft,
+    currentDraftScope,
+    composerMounted,
+    followUp,
     contextLost,
-    submitting,
-    mcp,
-    ssh,
-    watchPrAcceptedJobId,
-    queue,
+    isArchived,
+    scroll,
   });
-
-  async function watchPr() {
-    const latestJobId = queue.latestJobId;
-    if (!canWatchPr || !latestJobId || watchPrRequestedRef.current || sendRequestedRef.current)
-      return;
-    const watchScope = currentDraftScope.current;
-    watchPrRequestedRef.current = true;
-    setSubmitting('watchPr');
-    setActionError(null);
-    try {
-      // This action sends its own message. Unsent text, uploads and composer
-      // selections belong to the owner's next message and stay in place.
-      // The server replays this receipt under the thread lock, including for
-      // another tab viewing a different turn of the same conversation. Fresh
-      // requests refuse atomically if its queue changes.
-      const result = await submitThreadMessage(
-        threadId,
-        { prompt: watchPrPrompt, require_idle: true, expected_latest_job_id: latestJobId },
-        { requestId: watchPullRequestRequestId(threadId, latestJobId) },
-      );
-      if (!composerMounted.current || currentDraftScope.current !== watchScope) return;
-      // Keep the completed source action closed while the next turn loads.
-      if (result.job && !result.pending) setWatchPrAcceptedJobId(job.id);
-      queue.apply(result);
-    } catch (cause: unknown) {
-      if (!composerMounted.current || currentDraftScope.current !== watchScope) return;
-      if (cause instanceof APIError && cause.code === 'conversation_changed') void queue.refresh();
-      setActionError(failureText(cause, t('watchPr.sendFailed')));
-    } finally {
-      watchPrRequestedRef.current = false;
-      if (composerMounted.current) setSubmitting(null);
-    }
-  }
-
+  const { queue, outgoing, canWatchPr, watchPr } = send;
+  const { insertGoalCommand, applyGoalObjective, submitFollowUp, steerNow } = send;
+  const signInAgain = useSignInAgain({ job, config, queue, panels, onError: setActionError });
   const showRail =
     tab === 'chat' &&
     !showingSubagent &&

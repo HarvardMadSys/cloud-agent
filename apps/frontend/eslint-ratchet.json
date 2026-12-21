@@ -346,7 +346,7 @@
     {
       "files": ["src/components/features/agents/JobDetail.tsx"],
       "rules": {
-        "complexity": ["error", 41]
+        "complexity": ["error", 36]
       }
     },
     {
