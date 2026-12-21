@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 import pytest
 
+from cloud_agent.application import model_connection_check
 from cloud_agent.application.model_connection_check import (
     CheckStop,
     check_connection,
@@ -124,8 +125,14 @@ async def test_a_round_trip_uses_the_cli_url_and_headers_and_no_bearer_token():
     ],
 )
 async def test_an_http_refusal_is_its_own_category_and_never_echoes_the_body(
-    status, category, outcome
+    status, category, outcome, monkeypatch
 ):
+    async def no_pause(seconds: float) -> None:
+        del seconds
+
+    # A 429 is asked again before it is kept; the waits are not this test's subject.
+    monkeypatch.setattr(model_connection_check, "_pause", no_pause)
+
     def respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(status, json={"type": "error", "error": {"message": f"bad {_KEY}"}})
 
