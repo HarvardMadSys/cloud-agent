@@ -272,6 +272,20 @@ msgstr ""
 "加上 `(fork)` 的那个时，`job` 的 `title_source` 为 `inherited`；侧边栏会在标题前把这一行标为"
 " Fork，因为较窄的行会截断标题。"
 
+#: ../developer/web-app.md:110
+msgid ""
+"A side chat is not listed. It is the Fork a workspace's **Side chat** or "
+"**Review** tab makes, with `{\"side_chat\": true}` as the body of `POST "
+"/v1/agent/jobs/{job_id}/fork`, and it belongs to the conversation it was "
+"opened beside. The project counts, `/jobs` and `/sessions` leave it out "
+"too, and archiving, restoring or deleting that conversation does the same"
+" to its side chats. The tab, and the side chat's own page, still open it."
+msgstr ""
+"侧聊不会被列出。它是工作区的 **Side chat** 或 **Review** 标签页创建的 Fork，请求 `POST "
+"/v1/agent/jobs/{job_id}/fork` 时以 `{\"side_chat\": true}` 作为请求体，属于它旁边的那个对话。"
+"项目计数、`/jobs` 和 `/sessions` 同样不包括它；归档、恢复或删除那个对话时，它的侧聊也会随之归档、恢复或删除。"
+"标签页和侧聊自己的页面仍然可以打开它。"
+
 #: ../developer/web-app.md
 msgid "Parameter"
 msgstr "参数"

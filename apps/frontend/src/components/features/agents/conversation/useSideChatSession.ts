@@ -214,7 +214,12 @@ export function useSideChatSession(
           saved.operation.state = 'unknown';
           save(key, saved);
           try {
-            const child = await forkAgentJob(saved.anchorJobId, { requestId: saved.operation.id });
+            // A side chat's Fork is marked as one, so the task lists leave it
+            // out: it belongs to the conversation it was opened beside.
+            const child = await forkAgentJob(saved.anchorJobId, {
+              requestId: saved.operation.id,
+              sideChat: true,
+            });
             // Persist the receipt before validating it. Neither a validation
             // error nor a reload can turn this committed operation into a fork.
             if (child.id) saved = { ...saved, jobId: child.id, threadId: child.thread_id };

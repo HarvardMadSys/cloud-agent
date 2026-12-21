@@ -211,8 +211,15 @@ class PostgresSessionForkRepository:
         source_job_id: str,
         user_id: str,
         idempotency_key: str,
+        side_chat: bool = False,
     ) -> dict[str, Any] | None:
-        """Fence a settled native boundary and reserve an invisible child."""
+        """Fence a settled native boundary and reserve an invisible child.
+
+        ``side_chat`` marks the child as a side chat of the source's
+        conversation (``agent_threads.side_chat_of``), which the owner's lists
+        leave out. A side chat of a side chat belongs to the same conversation.
+        A replay keeps the child its key made, marked as it was.
+        """
         if not idempotency_key or len(idempotency_key) > 256 or "\x00" in idempotency_key:
             raise ValueError("session fork idempotency key is invalid")
         operation_id = new_session_fork_id()
@@ -372,7 +379,7 @@ class PostgresSessionForkRepository:
             # slot and can carry the residency the host is about to open.
             source_thread = await conn.fetchrow(
                 "SELECT repo, title, setup_script, execution_profile, plugins, environment_binding_id, "
-                "goal_objective, goal_max_rounds "
+                "goal_objective, goal_max_rounds, side_chat_of "
                 "FROM agent_threads WHERE id = $1",
                 source["thread_id"],
             )
@@ -390,7 +397,8 @@ class PostgresSessionForkRepository:
                      setup_script, execution_profile,
                      goal_id, goal_objective, goal_state, goal_pause_reason,
                      goal_pause_detail, goal_max_rounds, goal_revision,
-                     goal_created_at, goal_updated_at, plugins, environment_binding_id)
+                     goal_created_at, goal_updated_at, plugins, environment_binding_id,
+                     side_chat_of)
                 VALUES ($1, $2, $3, $4, 'inherited', $5, $6,
                         CASE WHEN $7::text IS NULL THEN NULL ELSE $9 END,
                         $7, CASE WHEN $7::text IS NULL THEN NULL ELSE 'paused' END,
@@ -399,7 +407,8 @@ class PostgresSessionForkRepository:
                              ELSE 'copied from another conversation; resume it to start working' END,
                         $8, CASE WHEN $7::text IS NULL THEN 0 ELSE 1 END,
                         CASE WHEN $7::text IS NULL THEN NULL ELSE NOW() END,
-                        CASE WHEN $7::text IS NULL THEN NULL ELSE NOW() END, $10::jsonb, $11)
+                        CASE WHEN $7::text IS NULL THEN NULL ELSE NOW() END, $10::jsonb, $11,
+                        $12)
                 """,
                 target_thread_id,
                 user_id,
@@ -412,6 +421,7 @@ class PostgresSessionForkRepository:
                 new_goal_id(),
                 json.dumps(load_json(source_thread["plugins"]) or []),
                 source_thread["environment_binding_id"],
+                (source_thread["side_chat_of"] or source["thread_id"]) if side_chat else None,
             )
             await conn.execute(
                 """

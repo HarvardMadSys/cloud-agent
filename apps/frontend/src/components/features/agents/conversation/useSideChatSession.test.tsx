@@ -87,6 +87,7 @@ describe('native side chat session', () => {
     await waitFor(() => expect(result.current.status).toBe('ready'));
     expect(forkAgentJob).toHaveBeenCalledExactlyOnceWith(pinned.id, {
       requestId: expect.any(String),
+      sideChat: true,
     });
     expect(localStorage.getItem(sideChatKeys(userId, 'main', 'side-chat-new').session)).toContain(
       'side-copy',
@@ -107,6 +108,7 @@ describe('native side chat session', () => {
     await waitFor(() => expect(result.current.status).toBe('ready'));
     expect(forkAgentJob).toHaveBeenCalledExactlyOnceWith(anchor.id, {
       requestId: expect.any(String),
+      sideChat: true,
     });
     rerender({ active: false });
     rerender({ active: true });
@@ -241,6 +243,43 @@ describe('native side chat session', () => {
     await waitFor(() => expect(second.result.current.status).toBe('ready'));
     expect(second.result.current.session?.jobId).toBe('side-3');
     expect(forkAgentJob).toHaveBeenCalledTimes(1);
+  });
+
+  it('becomes ready from a fork that finishes after the panel was hidden and shown again', async () => {
+    // #1691: the fork was made, but the side chat must still open without a
+    // reload when the run that issued it was disposed before its answer came.
+    let resolve!: (job: AgentJobApi) => void;
+    vi.mocked(forkAgentJob).mockReturnValueOnce(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
+    const { result, rerender } = renderHook(
+      ({ active }) => useSideChatSession(source, userId, active, [], sideTab),
+      { initialProps: { active: true } },
+    );
+    await waitFor(() => expect(forkAgentJob).toHaveBeenCalledTimes(1));
+    rerender({ active: false });
+    rerender({ active: true });
+    await flush();
+    expect(result.current.status).toBe('preparing');
+    await act(async () => {
+      resolve(copied);
+    });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.session?.jobId).toBe(copied.id);
+    expect(result.current.error).toBeNull();
+    expect(forkAgentJob).toHaveBeenCalledTimes(1);
+  });
+
+  it('becomes ready when its own announcement of the new fork arrives while it opens', async () => {
+    // The fork's announcement reaches this hook's own listener inside the
+    // lock; the wake it causes must not replace or drop the open in progress.
+    const { result } = renderHook(() => useSideChatSession(source, userId, true, [], sideTab));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.session).toMatchObject({ jobId: copied.id, threadId: 'side' });
+    expect(forkAgentJob).toHaveBeenCalledTimes(1);
+    expect(getAgentJobThread).not.toHaveBeenCalled();
   });
 
   it.each(['workspace', 'parent', 'thread'])(

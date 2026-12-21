@@ -4293,6 +4293,18 @@
         "title": "AgentConversationListResponse",
         "type": "object"
       },
+      "AgentForkRequest": {
+        "description": "What a Fork is for; the body may be left out for an ordinary Fork.",
+        "properties": {
+          "side_chat": {
+            "default": false,
+            "title": "Side Chat",
+            "type": "boolean"
+          }
+        },
+        "title": "AgentForkRequest",
+        "type": "object"
+      },
       "AgentGitChange": {
         "description": "One worktree status row.",
         "properties": {
@@ -41421,7 +41433,7 @@
     },
     "/v1/agent/jobs/{job_id}/fork": {
       "post": {
-        "description": "Fork one settled native session into the same shared Docker workspace.",
+        "description": "Fork one settled native session into the same shared Docker workspace.\n\nWith ``side_chat`` the child is a side chat of this conversation, which\nthe owner's lists leave out. A replay of an ``Idempotency-Key`` returns\nthe child that key made, as it was made.",
         "operationId": "fork_agent_job_v1_agent_jobs__job_id__fork_post",
         "parameters": [
           {
@@ -41467,6 +41479,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AgentForkRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "content": {

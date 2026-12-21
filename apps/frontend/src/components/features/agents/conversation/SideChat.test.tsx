@@ -488,7 +488,7 @@ describe('Side Chat', () => {
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
     // Said as progress, not as an error that stays after the side chat opens.
     expect(
-      await screen.findByText('Preparing side chat… Your message sends once it is ready.'),
+      await screen.findByText('Your message sends once the side chat is ready.'),
     ).toHaveAttribute('role', 'status');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('textbox')).toHaveValue('Still preparing');
@@ -505,8 +505,29 @@ describe('Side Chat', () => {
       ),
     );
     await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue(''));
-    expect(screen.queryByText(/Your message sends once it is ready/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Your message sends once the side chat is ready/)).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says a message held while the main task runs waits for that, not that it is preparing', async () => {
+    // The main task is still running: the side chat waits for it to finish.
+    vi.mocked(getAgentJob).mockImplementation(async (id) => {
+      if (id === anchor.id) return { ...anchor, state: 'running', conversation_state: 'running' };
+      const job = jobs.find((job) => job.id === id);
+      if (!job) throw new Error(`Unknown fixture job ${id}`);
+      return job;
+    });
+    render(<SideChat {...props()} />);
+    await screen.findByText('Waiting for the main task to finish…');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Held while waiting' } });
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+    expect(
+      await screen.findByText('Your message sends once the side chat is ready.'),
+    ).toHaveAttribute('role', 'status');
+    expect(screen.getByText('Waiting for the main task to finish…')).toBeInTheDocument();
+    expect(screen.queryByText(/Preparing side chat/)).not.toBeInTheDocument();
+    expect(forkAgentJob).not.toHaveBeenCalled();
+    expect(submitThreadMessage).not.toHaveBeenCalled();
   });
 
   it('sends nothing held once the box is emptied or the side chat cannot open', async () => {
@@ -515,9 +536,9 @@ describe('Side Chat', () => {
     const view = render(<SideChat {...props()} />);
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Never mind' } });
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
-    await screen.findByText(/Your message sends once it is ready/);
+    await screen.findByText(/Your message sends once the side chat is ready/);
     fireEvent.change(screen.getByRole('textbox'), { target: { value: '' } });
-    expect(screen.queryByText(/Your message sends once it is ready/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Your message sends once the side chat is ready/)).not.toBeInTheDocument();
     await act(async () => created(copied));
     await ready();
     expect(submitThreadMessage).not.toHaveBeenCalled();
@@ -529,10 +550,10 @@ describe('Side Chat', () => {
     render(<SideChat {...props()} tab={{ id: 'side-chat-2', number: 2 }} />);
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Held' } });
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
-    await screen.findByText(/Your message sends once it is ready/);
+    await screen.findByText(/Your message sends once the side chat is ready/);
     await act(async () => refused(new Error('The host is gone')));
     expect(await screen.findByRole('alert')).toHaveTextContent('The host is gone');
-    expect(screen.queryByText(/Your message sends once it is ready/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Your message sends once the side chat is ready/)).not.toBeInTheDocument();
     expect(screen.getByRole('textbox')).toHaveValue('Held');
     expect(submitThreadMessage).not.toHaveBeenCalled();
   });

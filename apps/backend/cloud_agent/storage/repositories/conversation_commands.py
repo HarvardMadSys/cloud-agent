@@ -44,6 +44,31 @@ if TYPE_CHECKING:
     from cloud_agent.schemas.goals import GoalInput
 
 
+async def _lock_with_side_chats(
+    conn: asyncpg.Connection, thread_ids: list[str], user_id: str
+) -> list[str] | None:
+    """Lock the owner's selected conversations and their side chats, in id order.
+
+    Returns the selection followed by the side chats it did not name, or
+    ``None`` when a selected conversation is not the owner's or is deleted. A
+    side chat (``agent_threads.side_chat_of``) is in no list the owner sees, so
+    what is done to its conversation is done to it as well.
+    """
+    rows = await conn.fetch(
+        "SELECT id FROM agent_threads "
+        "WHERE user_id = $2 AND deleted_at IS NULL "
+        "AND (id = ANY($1::text[]) OR side_chat_of = ANY($1::text[])) "
+        "ORDER BY id FOR UPDATE",
+        thread_ids,
+        user_id,
+    )
+    found = {str(row["id"]) for row in rows}
+    if not found.issuperset(thread_ids):
+        return None
+    selected = set(thread_ids)
+    return [*thread_ids, *(str(row["id"]) for row in rows if row["id"] not in selected)]
+
+
 class PostgresConversationCommands:
     """Submissions, follow-ups, and the thread metadata a person edits."""
 
@@ -299,17 +324,17 @@ class PostgresConversationCommands:
     async def set_sessions_archived(
         self, *, thread_ids: list[str], user_id: str, archived: bool
     ) -> dict[str, Any]:
-        """Set every owned selected thread's archive state, or change none."""
+        """Set every owned selected thread's archive state, or change none.
+
+        A selected conversation's side chats are archived or restored with it.
+        The sessions returned are the selection's, as the owner chose them.
+        """
+        selection = set(thread_ids)
         async with self._pool.acquire() as conn, conn.transaction():
-            rows = await conn.fetch(
-                "SELECT id FROM agent_threads "
-                "WHERE id = ANY($1::text[]) AND user_id = $2 AND deleted_at IS NULL "
-                "ORDER BY id FOR UPDATE",
-                thread_ids,
-                user_id,
-            )
-            if len(rows) != len(thread_ids):
+            locked = await _lock_with_side_chats(conn, thread_ids, user_id)
+            if locked is None:
                 return {"error": "not_found"}
+            thread_ids = locked
             updated = await conn.fetch(
                 """
                 UPDATE agent_threads
@@ -335,7 +360,7 @@ class PostgresConversationCommands:
                 # Messages the owner left waiting stay waiting, and stay
                 # stopped after a restore: continuing is their call.
                 await conn.execute(PAUSE_QUEUE_SQL, thread_ids, QUEUE_PAUSED_ARCHIVED)
-        return {"sessions": [dict(row) for row in updated]}
+        return {"sessions": [dict(row) for row in updated if row["thread_id"] in selection]}
 
     async def delete_sessions(self, *, thread_ids: list[str], user_id: str) -> dict[str, Any]:
         """Irreversibly hide chats from their owner while retaining audit rows.
@@ -356,17 +381,17 @@ class PostgresConversationCommands:
         Files the owner uploaded are the exception: those rows are deleted
         rather than hidden, because they are the owner's content rather than an
         audit trail, and nothing else would ever remove them.
+
+        A selected conversation's side chats are deleted with it, since no list
+        shows them; their residencies are among those released. The
+        ``thread_ids`` returned are the selection, as the owner chose it.
         """
+        selection = thread_ids
         async with self._pool.acquire() as conn, conn.transaction():
-            rows = await conn.fetch(
-                "SELECT id FROM agent_threads "
-                "WHERE id = ANY($1::text[]) AND user_id = $2 AND deleted_at IS NULL "
-                "ORDER BY id FOR UPDATE",
-                thread_ids,
-                user_id,
-            )
-            if len(rows) != len(thread_ids):
+            locked = await _lock_with_side_chats(conn, thread_ids, user_id)
+            if locked is None:
                 return {"error": "not_found"}
+            thread_ids = locked
             blocked = await conn.fetchrow(
                 f"""
                 WITH selected AS (
@@ -449,39 +474,43 @@ class PostgresConversationCommands:
                 thread_ids,
             )
         return {
-            "thread_ids": thread_ids,
+            "thread_ids": selection,
             "released_residencies": [dict(row) for row in released],
         }
 
     async def set_thread_archived(
         self, *, job_id: str, user_id: str, archived: bool
     ) -> dict[str, Any] | None:
-        """Archive or restore the owned thread containing ``job_id``."""
+        """Archive or restore the owned thread containing ``job_id``.
+
+        Its side chats are archived or restored with it.
+        """
         async with self._pool.acquire() as conn, conn.transaction():
-            row = await conn.fetchrow(
+            thread_id = await conn.fetchval(
+                "SELECT thread_id FROM agent_jobs WHERE id = $1 AND user_id = $2",
+                job_id,
+                user_id,
+            )
+            if thread_id is None:
+                return None
+            thread_ids = await _lock_with_side_chats(conn, [thread_id], user_id)
+            if thread_ids is None:
+                return None
+            rows = await conn.fetch(
                 """
                 UPDATE agent_threads t
                 SET archived_at = CASE
                     WHEN $3 THEN COALESCE(t.archived_at, NOW())
                     ELSE NULL
                 END
-                WHERE t.user_id = $2
-                  AND t.deleted_at IS NULL
-                  AND EXISTS (
-                      SELECT 1
-                      FROM agent_jobs j
-                      WHERE j.id = $1
-                        AND j.thread_id = t.id
-                        AND j.user_id = $2
-                  )
+                WHERE t.id = ANY($1::text[]) AND t.user_id = $2
                 RETURNING t.id AS thread_id, t.archived_at
                 """,
-                job_id,
+                thread_ids,
                 user_id,
                 archived,
             )
-            if row is None:
-                return None
+            row = next(row for row in rows if row["thread_id"] == thread_id)
             if archived:
                 # An archived conversation is not one automatic rounds belong
                 # in. Pausing here, rather than refusing the archive, keeps the
@@ -490,14 +519,14 @@ class PostgresConversationCommands:
                 # "still running itself" are never both true.
                 await conn.execute(
                     PAUSE_GOALS_SQL,
-                    [row["thread_id"]],
+                    thread_ids,
                     "archived",
                     "the conversation was archived; resume the goal to continue it",
                 )
-                await conn.execute(CANCEL_QUEUED_GOAL_ROUNDS_SQL, [row["thread_id"]])
+                await conn.execute(CANCEL_QUEUED_GOAL_ROUNDS_SQL, thread_ids)
                 # The same for the owner's waiting messages: archived, they do
                 # not send themselves, and restoring does not start them.
-                await conn.execute(PAUSE_QUEUE_SQL, [row["thread_id"]], QUEUE_PAUSED_ARCHIVED)
+                await conn.execute(PAUSE_QUEUE_SQL, thread_ids, QUEUE_PAUSED_ARCHIVED)
             return {"thread_id": row["thread_id"], "archived_at": row["archived_at"]}
 
     async def set_thread_title(
