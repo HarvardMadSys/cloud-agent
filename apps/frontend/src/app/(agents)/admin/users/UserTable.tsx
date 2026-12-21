@@ -2,9 +2,10 @@
 
 // Admin → Users → People: one row per account, as HybridInference's users
 // table. The identity column stays in view when the table scrolls sideways,
-// and its chevron (or a click anywhere on the row) opens the rest of the
-// account, and its decisions and records, under the row. An application
-// waiting also offers Review; a team opens that team.
+// and its chevron (or a click anywhere else on the row) opens the rest of the
+// account, and its decisions and records, under the row. Its name opens the
+// same on the account's own page, an address an administrator can share. An
+// application waiting also offers Review; a team opens that team.
 
 import Link from 'next/link';
 import { Fragment, type MouseEvent, type ReactNode } from 'react';
@@ -16,12 +17,14 @@ import type { Density } from './density';
 import { accountLabel, accountName, signInLabel } from './naming';
 import { FILTERS, STATES, stateLabel } from './options';
 
-const COLUMNS: TranslationKey[] = [
-  'adminAccounts.column.access',
-  'adminAccounts.column.account',
-  'adminAccounts.column.teams',
-  'adminAccounts.column.lastSignIn',
-  'adminAccounts.column.joined',
+/** The columns after the user's; one whose value needs explaining says what it counts on hover. */
+const COLUMNS: { label: TranslationKey; hint?: TranslationKey }[] = [
+  { label: 'adminAccounts.column.access' },
+  { label: 'adminAccounts.column.account' },
+  { label: 'adminAccounts.column.teams' },
+  { label: 'adminAccounts.column.lastSignIn' },
+  { label: 'adminAccounts.column.lastActive', hint: 'adminAccounts.lastActiveHint' },
+  { label: 'adminAccounts.column.joined' },
 ];
 const TEAM_ROLES: Partial<Record<AccountTeam['role'], TranslationKey>> = {
   owner: 'adminAccounts.team.owner',
@@ -60,11 +63,24 @@ const STATE_TONES: Partial<Record<string, Tone>> = {
 /** The interactive parts of a row, whose clicks are their own and not the row's. */
 const OWN_CLICKS = 'a, button, input, textarea, select, label, [role="combobox"]';
 const CELL = 'whitespace-nowrap px-2.5 py-1.5';
+const NAME_LINK = 'ui-focus-ring rounded hover:underline';
 const DATE = `${CELL} text-[12px] tabular-nums text-muted`;
 
 /** A day in the administrator's language, as the words around it are, not the browser's. */
 function date(value: string | null | undefined, t: Translator, locale: Locale): string {
   return value ? new Date(value).toLocaleDateString(locale) : t('adminAccounts.never');
+}
+
+/** The day the account last did something recorded, by the same rule as its other days. */
+function lastActive(account: AccountEntry, t: Translator, locale: Locale): string {
+  return account.last_active_at
+    ? date(account.last_active_at, t, locale)
+    : t('adminAccounts.neverActive');
+}
+
+/** The account's own page, which shows what its row opens under it. */
+export function accountPage(account: AccountEntry): string {
+  return `/admin/users/${encodeURIComponent(account.id)}`;
 }
 
 function verified(account: AccountEntry): boolean {
@@ -81,6 +97,15 @@ function StatusPill({ tone, children }: { tone: Tone; children: ReactNode }) {
       className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-medium ring-1 ring-inset ${PILLS[tone].pill}`}
     >
       <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${PILLS[tone].dot}`} />
+      {children}
+    </span>
+  );
+}
+
+/** A label whose meaning shows on hover, underlined with dots to say it has one. */
+function Hinted({ hint, children }: { hint: string; children: ReactNode }) {
+  return (
+    <span title={hint} className="cursor-help underline decoration-dotted underline-offset-2">
       {children}
     </span>
   );
@@ -163,12 +188,24 @@ function Identity({
       </button>
       <div className="min-w-0">
         <div className="flex min-w-0 items-center gap-1.5">
+          {/* The name opens the account's own page; the rest of the row opens it here. */}
           {name ? (
-            <span className="truncate text-[13px] font-medium text-foreground" title={name}>
+            <Link
+              href={accountPage(account)}
+              className={`truncate text-[13px] font-medium text-foreground ${NAME_LINK}`}
+              title={name}
+            >
               {name}
-            </span>
+            </Link>
           ) : (
-            <span className="truncate text-[13px] text-muted" title={`${unnamed} · ${label}`}>
+            <Link
+              href={accountPage(account)}
+              // Unnamed users' links would all read the same, so theirs also
+              // say how the account signs in.
+              aria-label={t('adminAccounts.unnamedWithId', { id: label })}
+              className={`truncate text-[13px] text-muted ${NAME_LINK}`}
+              title={`${unnamed} · ${label}`}
+            >
               <span className="font-medium">{unnamed}</span>
               {compact && (
                 <>
@@ -176,7 +213,7 @@ function Identity({
                   <span className={labelClass}>{label}</span>
                 </>
               )}
-            </span>
+            </Link>
           )}
           {account.is_admin && (
             <span className="shrink-0 rounded bg-foreground px-1.5 py-px text-[12px] font-semibold uppercase tracking-wide text-surface">
@@ -230,12 +267,21 @@ function Access({
   );
 }
 
-function TeamsCell({ teams, shown }: { teams: AccountTeam[]; shown: number }) {
+function TeamsCell({
+  teams,
+  shown,
+  wrap = false,
+}: {
+  teams: AccountTeam[];
+  shown: number;
+  /** Onto more lines when they do not fit, where there is no row to keep to one. */
+  wrap?: boolean;
+}) {
   const t = useT();
   if (teams.length === 0)
     return <span className="text-[13px] text-muted">{t('adminAccounts.noTeams')}</span>;
   return (
-    <ul className="flex items-center gap-1">
+    <ul className={`flex items-center gap-1 ${wrap ? 'flex-wrap' : ''}`}>
       {teams.slice(0, shown).map((team) => {
         const role = TEAM_ROLES[team.role];
         return (
@@ -314,6 +360,9 @@ function UserRow({
         <TeamsCell teams={account.teams ?? []} shown={compact ? 2 : 3} />
       </td>
       <td className={DATE}>{date(account.last_login_at, t, locale)}</td>
+      <td className={DATE} title={t('adminAccounts.lastActiveHint')}>
+        {lastActive(account, t, locale)}
+      </td>
       <td className={`${DATE} pr-4`}>{date(account.created_at, t, locale)}</td>
     </tr>
   );
@@ -378,6 +427,49 @@ export function AccountFacts({ account }: { account: AccountEntry }) {
   );
 }
 
+const SUMMARY_LABEL = 'text-[12px] font-medium uppercase tracking-wide text-muted';
+
+/** What an account's row says, for its own page: its access, its state, its teams and its days. */
+export function AccountSummary({ account }: { account: AccountEntry }) {
+  const { locale, t } = useLocale();
+  const status = account.waitlist.status;
+  const items: { label: TranslationKey; hint?: TranslationKey; value: ReactNode }[] = [
+    {
+      label: 'adminAccounts.column.access',
+      value: <Status tone={ACCESS_TONES[status]} label={stateLabel(FILTERS, status, t)} />,
+    },
+    {
+      label: 'adminAccounts.column.account',
+      value: (
+        <Status tone={STATE_TONES[account.status]} label={stateLabel(STATES, account.status, t)} />
+      ),
+    },
+    {
+      label: 'adminAccounts.column.teams',
+      value: <TeamsCell teams={account.teams ?? []} shown={account.teams?.length ?? 0} wrap />,
+    },
+    { label: 'adminAccounts.column.lastSignIn', value: date(account.last_login_at, t, locale) },
+    {
+      label: 'adminAccounts.column.lastActive',
+      hint: 'adminAccounts.lastActiveHint',
+      value: lastActive(account, t, locale),
+    },
+    { label: 'adminAccounts.column.joined', value: date(account.created_at, t, locale) },
+  ];
+  return (
+    <dl className="flex flex-wrap gap-x-8 gap-y-3 text-[13px]">
+      {items.map(({ label, hint, value }) => (
+        <div key={label} className="min-w-0">
+          <dt className={SUMMARY_LABEL}>
+            {hint ? <Hinted hint={t(hint)}>{t(label)}</Hinted> : t(label)}
+          </dt>
+          <dd className="mt-1 tabular-nums text-foreground">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export function UserTable({
   accounts,
   openId,
@@ -411,8 +503,12 @@ export function UserTable({
               {t('adminAccounts.column.user')}
             </th>
             {COLUMNS.map((column) => (
-              <th key={column} scope="col" className={`${head} last:pr-4`}>
-                {t(column)}
+              <th key={column.label} scope="col" className={`${head} last:pr-4`}>
+                {column.hint ? (
+                  <Hinted hint={t(column.hint)}>{t(column.label)}</Hinted>
+                ) : (
+                  t(column.label)
+                )}
               </th>
             ))}
           </tr>

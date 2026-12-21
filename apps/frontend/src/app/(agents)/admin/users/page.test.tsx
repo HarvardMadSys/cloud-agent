@@ -159,6 +159,70 @@ describe('the people table', () => {
       expect.objectContaining({ accountStatus: 'suspended' }),
     );
   });
+  it('a Withdrawn view finds the active accounts whose access was withdrawn', async () => {
+    vi.mocked(api.listAccounts).mockResolvedValue({
+      accounts: [account],
+      total: 1,
+      // Suspending or deleting an account withdraws its access too; those
+      // accounts have their own views, so Withdrawn counts the active ones.
+      counts: {
+        all: 4,
+        'admission:revoked': 3,
+        'admission:revoked,status:active': 1,
+        'status:suspended': 1,
+        'status:deleted': 1,
+      },
+    });
+    render(<AccountsPage />);
+    const counts = await screen.findByRole('group', { name: 'Account counts' });
+    const withdrawn = within(counts).getByRole('button', { name: /Withdrawn/ });
+    expect(withdrawn).toHaveTextContent(/^Withdrawn1$/);
+    fireEvent.click(withdrawn);
+    await waitFor(() => expect(window.location.search).toBe('?status=revoked&state=active'));
+    expect(api.listAccounts).toHaveBeenLastCalledWith(
+      'revoked',
+      0,
+      expect.any(AbortSignal),
+      expect.objectContaining({ accountStatus: 'active' }),
+    );
+    expect(withdrawn).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('combobox', { name: 'Application status' })).toHaveTextContent(
+      'Access withdrawn',
+    );
+    expect(screen.getByRole('combobox', { name: 'Account state' })).toHaveTextContent('Active');
+  });
+  it('says when each account was last active, and what that counts on hover', async () => {
+    vi.mocked(api.listAccounts).mockResolvedValue({
+      accounts: [
+        {
+          ...lead,
+          last_login_at: '2026-12-11T12:00:00Z',
+          last_active_at: '2026-12-19T12:00:00Z',
+        },
+        { ...account, last_login_at: null, last_active_at: null },
+      ],
+      total: 2,
+    });
+    render(<AccountsPage />);
+    const header = await screen.findByRole('columnheader', { name: 'Last active' });
+    const hint = within(header).getByText('Last active');
+    expect(hint).toHaveAttribute(
+      'title',
+      expect.stringMatching(/^When this account last signed in/),
+    );
+    const columns = screen.getAllByRole('columnheader').map((cell) => cell.textContent);
+    expect(columns.indexOf('Last active')).toBe(columns.indexOf('Last sign-in') + 1);
+    const cells = (label: string) => {
+      const row = screen.getByRole('button', { name: `Details for ${label}` }).closest('tr')!;
+      return within(row)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent);
+    };
+    const at = columns.indexOf('Last active');
+    expect(cells('lead@example.test')[at]).toBe('12/19/2026');
+    expect(cells('lead@example.test')[at - 1]).toBe('12/11/2026');
+    expect(cells('user@example.test')[at]).toBe('Never');
+  });
   it('opens a team link on its members and shows everyone again on request', async () => {
     window.history.replaceState(null, '', '/admin/users?team=team-lab&q=lead');
     vi.mocked(api.listAccounts).mockResolvedValue({ accounts: [lead], total: 1 });
@@ -375,21 +439,28 @@ describe('rows', () => {
       'font-mono',
     );
   });
-  it('opens from its chevron or a click on the row, but not from a team link or a selection', async () => {
+  it('opens from its chevron or a click on the row, but not from a link or a selection', async () => {
     render(<AccountsPage />);
     const chevron = await screen.findByRole('button', { name: 'Details for named@example.test' });
     expect(chevron).toHaveAttribute('aria-expanded', 'false');
+    const row = chevron.closest('tr')!;
     const lab = screen.getByRole('link', { name: 'Lab' });
     lab.addEventListener('click', (event) => event.preventDefault());
     fireEvent.click(lab);
     expect(chevron).toHaveAttribute('aria-expanded', 'false');
+    // The name opens the account's own page instead.
+    const name = screen.getByRole('link', { name: 'Named Person' });
+    expect(name).toHaveAttribute('href', '/admin/users/named');
+    name.addEventListener('click', (event) => event.preventDefault());
+    fireEvent.click(name);
+    expect(chevron).toHaveAttribute('aria-expanded', 'false');
     const selection = vi.spyOn(window, 'getSelection').mockReturnValue({
-      toString: () => 'Named',
+      toString: () => 'Approved',
     } as Selection);
-    fireEvent.click(screen.getByText('Named Person'));
+    fireEvent.click(within(row).getByText('Approved'));
     expect(chevron).toHaveAttribute('aria-expanded', 'false');
     selection.mockRestore();
-    fireEvent.click(screen.getByText('Named Person'));
+    fireEvent.click(within(row).getByText('Approved'));
     expect(chevron).toHaveAttribute('aria-expanded', 'true');
     expect(chevron).toHaveAttribute('aria-controls', 'account-detail-named');
     expect(document.getElementById('account-detail-named')).toHaveTextContent('Lab');

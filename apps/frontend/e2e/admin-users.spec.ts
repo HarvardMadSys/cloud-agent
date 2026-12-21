@@ -2,8 +2,9 @@ import { type Page } from '@playwright/test';
 import { expect, test } from './network-change';
 
 // Admin → Users in the production build: the old Accounts address lands on it,
-// it is the first admin section, its quick views write the address bar, and
-// on a phone the table scrolls inside its card rather than the page.
+// it is the first admin section, its quick views write the address bar, an
+// account opens at an address of its own, and on a phone the table scrolls
+// inside its card rather than the page.
 
 const lead = {
   id: '01LEAD',
@@ -21,6 +22,7 @@ const lead = {
   },
   created_at: '2026-10-20T00:00:00Z',
   last_login_at: '2026-11-02T00:00:00Z',
+  last_active_at: '2026-11-19T12:00:00Z',
   identity: { label: 'lead@example.test', user_name: 'Grace Hopper', identity_verified: true },
   teams: [
     { id: 'team-lab', name: 'Compiler lab', role: 'owner' },
@@ -39,6 +41,7 @@ const applicant = {
     reviewed_at: null,
   },
   last_login_at: null,
+  last_active_at: null,
   identity: { label: 'applicant@example.test', user_name: null, identity_verified: true },
   teams: [],
 };
@@ -75,6 +78,7 @@ async function asAdministrator(page: Page, listed: URL[]) {
       },
     });
   });
+  await page.route('**/api/v1/admin/accounts/01LEAD', (route) => route.fulfill({ json: lead }));
 }
 
 test.beforeEach(async ({ request }) => {
@@ -107,6 +111,21 @@ test('Users is the first admin section, and its filter survives a reload', async
   await expect(
     page.getByRole('group', { name: 'Account counts' }).getByRole('button', { name: /Waiting/ }),
   ).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('an account opens at an address of its own from its name', async ({ page }) => {
+  await asAdministrator(page, []);
+  await page.goto('/admin/users');
+  await page.getByRole('link', { name: 'Grace Hopper' }).click();
+  await expect(page).toHaveURL(/\/admin\/users\/01LEAD$/);
+  await expect(page.getByText('lead@example.test · 01LEAD')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Review lead@example.test' })).toBeVisible();
+  // A reload, as a shared link would, opens the same account.
+  await page.reload();
+  await expect(page.getByText('Last active', { exact: true })).toBeVisible();
+  await expect(page.getByText('11/19/2026')).toBeVisible();
+  await page.getByRole('link', { name: 'Back to users' }).click();
+  await expect(page).toHaveURL(/\/admin\/users$/);
 });
 
 test.describe('on a phone', () => {

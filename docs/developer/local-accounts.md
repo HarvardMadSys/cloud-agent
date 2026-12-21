@@ -8,11 +8,20 @@ their account there ([below](#signing-in-with-another-service)); what they get
 is an account of this system all the same. There is no mode to choose.
 
 Administrators work in **Admin → Users**. **People** lists every account with
-its application state, account state, teams and last sign-in, and **Review**
-opens an account's actions, note and sign-in history. **Teams** lists every
-team ([Teams](operations.md#teams)). The account pages follow the
-administrator's language (English or Simplified Chinese); most other admin
-pages are English only.
+its application state, account state, teams, last sign-in and last activity,
+and **Review** opens an account's actions, note and sign-in history. Each
+account also has a page of its own, `/admin/users/<account id>`, which its name
+in the list opens and which shows the same. **Withdrawn** lists the active
+accounts whose access was withdrawn; suspension and deletion withdraw access
+too, and those accounts are under **Suspended** and **Deleted**. **Last
+active** is the latest of the account's last sign-in, the last turn it started
+(a goal's automatic rounds excluded) and the last change the audit log records
+it making, as an administrator or to its own account. A session lasts 30 days
+by default, so the last sign-in alone can be weeks older than what the account
+did since.
+**Teams** lists every team ([Teams](operations.md#teams)). The account pages
+follow the administrator's language (English or Simplified Chinese); most
+other admin pages are English only.
 
 In **People** and **Teams**, an account without a name of its own is
 **Unnamed user**, shown with its email, login name or phone, or with its account
@@ -445,7 +454,8 @@ repeating a password or token.
 | `POST /v1/auth/setup/admin` | First-run setup |
 | `GET /v1/session/me`, `POST /v1/session/logout` | The account (`id`, `agent_access`, `email`, `waitlist`, `identity`, `is_local_admin`); sign the browser's active account out |
 | `GET`/`POST /v1/waitlist` | A verified account's application. Submitting again while pending changes nothing |
-| `GET /v1/admin/accounts` | Search (`q`) and filter (`status`, `account_status`, `team`, `sort`), with counts per state |
+| `GET /v1/admin/accounts` | Search (`q`) and filter (`status`, `account_status`, `team`, `sort`), with counts per state and per pair of states (`admission:revoked,status:active`). Each account has its teams and `last_active_at` |
+| `GET /v1/admin/accounts/{id}` | One account as the list shows it, for its page; 404 `not_found` for an id no account has |
 | `PATCH /v1/admin/accounts/{id}` | `approve`, `reject`, `revoke`, `suspend`, `restore`, `grant_admin`, `revoke_admin`, `delete` or `resume`, at `expected_version`. Approval and rejection are mailed |
 | `PATCH /v1/admin/accounts/{id}/notes`, `GET /{id}/login-events`, `POST /{id}/erase`, `GET /{id}/teams`, `POST /{id}/teams/{team}/transfer` | The note (never shown to the account) and the suspension message (shown at sign-in), sign-in history, erasure, and the teams a deleted account owns |
 | `GET`/`POST /v1/admin/accounts/signup-domains`, `DELETE /v1/admin/accounts/signup-domains/{domain}`, `DELETE /v1/admin/accounts/login-events` | The signup domain list; purging sign-in events |

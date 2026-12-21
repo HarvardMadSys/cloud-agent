@@ -333,7 +333,14 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         ...
 
     async def account_counts(self) -> dict[str, int]:
-        """Accounts per ``status:<s>`` and ``admission:<s>``, and ``all``."""
+        """Accounts per ``status:<s>``, ``admission:<a>`` and their pairs, and ``all``.
+
+        A pair is keyed ``admission:<a>,status:<s>``.
+        """
+        ...
+
+    async def last_activity(self, account_ids: list[str]) -> dict[str, datetime]:
+        """When each listed account last signed in, started a turn or made an audited change."""
         ...
 
     async def issue_email_token(

@@ -151,6 +151,18 @@
             "title": "Is Admin",
             "type": "boolean"
           },
+          "last_active_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Active At"
+          },
           "last_login_at": {
             "anyOf": [
               {
@@ -37479,6 +37491,63 @@
       }
     },
     "/v1/admin/accounts/{account_id}": {
+      "get": {
+        "description": "One account as the list shows it, for its own page; 404 for an id no account has.",
+        "operationId": "read_account_v1_admin_accounts__account_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Account",
+        "tags": [
+          "admin-accounts"
+        ]
+      },
       "patch": {
         "description": "Apply one action at the version the administrator read.\n\nWhat the administrator address list would grant back is refused in the\naction's own transaction (``listed_admin_address``; see\n:func:`cloud_agent.domain.accounts.refuse_undone_by_admin_list`).",
         "operationId": "change_account_v1_admin_accounts__account_id__patch",

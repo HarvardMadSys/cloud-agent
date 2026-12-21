@@ -674,6 +674,30 @@ async def test_administrators_search_annotate_mail_outcomes_and_erase(env):
         assert (await _admin(http, env, applicant, "resume")).status_code == 409
 
 
+async def test_an_account_has_an_address_of_its_own_with_its_last_activity(env):
+    """Admin → Users: one account as the list shows it, and access withdrawn counted apart."""
+    storage = env.state.storage
+    member = await make_account(storage, "member@example.edu", admission="approved")
+    async with _client(env) as http:
+        assert (await _login(http, "member@example.edu")).status_code == 200
+        # The member's own session is no administrator's.
+        assert (await http.get(f"/v1/admin/accounts/{member}")).status_code == 403
+        one = await http.get(f"/v1/admin/accounts/{member}", headers=_ADMIN)
+        assert one.status_code == 200, one.text
+        account = one.json()
+        assert (account["id"], account["teams"]) == (member, [])
+        # Signing in is all it has done.
+        assert account["last_active_at"] == account["last_login_at"] is not None
+        listed = await http.get("/v1/admin/accounts", params={"q": member}, headers=_ADMIN)
+        assert listed.json()["accounts"] == [account]
+        assert (await _admin(http, env, member, "revoke")).status_code == 200
+        counts = (await http.get("/v1/admin/accounts", headers=_ADMIN)).json()["counts"]
+        assert counts["admission:revoked,status:active"] == 1
+        missing = await http.get("/v1/admin/accounts/01NOSUCHACCOUNT", headers=_ADMIN)
+        assert missing.status_code == 404
+        assert missing.json()["detail"]["error"]["type"] == "not_found"
+
+
 async def test_administrator_mail_previews_tests_and_sends_to_its_audience(env):
     storage = env.state.storage
     mailer = env.state.account_mailer
