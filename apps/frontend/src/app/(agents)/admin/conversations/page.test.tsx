@@ -22,6 +22,8 @@ import type {
 } from '@/lib/api/adminConversations';
 import { getAdminConversation, getAdminConversations } from '@/lib/api/adminConversations';
 import { getAdminRuns } from '@/lib/api/adminRuns';
+import { lookupAccounts } from '@/lib/api/accountLookup';
+import type { AccountEntry } from '@/lib/api/accounts';
 import { APIError } from '@/lib/utils/errors';
 import { inTimeZone } from '@/test/timeZone';
 
@@ -406,12 +408,14 @@ describe('level switch', () => {
 
 describe('session turns', () => {
   it('links the session’s user to People', async () => {
+    vi.mocked(lookupAccounts).mockResolvedValueOnce({
+      accounts: [{ id: 'owner', email: 'owner@example.edu' } as AccountEntry],
+    });
     render(<Detail />);
     const label = await screen.findByText('User', { selector: 'dt' });
-    expect(within(label.parentElement!).getByRole('link', { name: 'owner' })).toHaveAttribute(
-      'href',
-      '/admin/users?q=owner',
-    );
+    expect(
+      await within(label.parentElement!).findByRole('link', { name: 'owner@example.edu' }),
+    ).toHaveAttribute('href', '/admin/users?q=owner');
   });
 
   it('keeps all turns in order, marks matches and carries selection to execution details', async () => {

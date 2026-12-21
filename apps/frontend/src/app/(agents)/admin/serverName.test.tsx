@@ -5,7 +5,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { adminSandboxHref, adminUserHref } from './adminLinks';
-import { serverChoices, serverName, ServerName, serverTitle } from './serverName';
+import { serverName, ServerName, serverTitle } from './serverName';
 
 afterEach(cleanup);
 
@@ -24,28 +24,6 @@ describe('server names', () => {
       'box-a, box-b · host IDs runner-a, runner-b',
     );
     expect(serverTitle(['runner-host-a'], ['runner-host-a'])).toBe('runner-host-a');
-  });
-
-  it('offers each host once, by name, and tells hosts on one server apart by ID', () => {
-    expect(
-      serverChoices(
-        [
-          { host: 'gpu-kata', physical_host: 'gpu-box' },
-          { host: 'gpu-runc', physical_host: 'gpu-box' },
-          { host: 'gpu-kata', physical_host: 'gpu-box' },
-          { host: 'cpu-1', physical_host: 'atlas' },
-          { host: 'lonely', physical_host: null },
-        ],
-        'removed-host',
-      ),
-    ).toEqual([
-      { value: 'cpu-1', label: 'atlas' },
-      { value: 'gpu-kata', label: 'gpu-box · gpu-kata' },
-      { value: 'gpu-runc', label: 'gpu-box · gpu-runc' },
-      { value: 'lonely', label: 'lonely' },
-      // A chosen host no longer listed stays a choice, under its ID.
-      { value: 'removed-host', label: 'removed-host' },
-    ]);
   });
 
   it('shows one server by name, linking to the Servers page when asked', () => {

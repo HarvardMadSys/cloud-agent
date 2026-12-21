@@ -21,29 +21,6 @@ export function serverTitle(names: readonly string[], hosts: readonly string[]):
 }
 
 /**
- * A filter's choices for the hosts in a list, each named as the Servers page
- * names it. Hosts that share a server name add their host ID, so no two read
- * alike. A chosen host the list no longer has stays a choice under its ID.
- */
-export function serverChoices(
-  entries: readonly { host: string; physical_host?: string | null }[],
-  chosen = '',
-): { value: string; label: string }[] {
-  const names = new Map<string, string>();
-  for (const entry of entries) {
-    if (!names.has(entry.host)) names.set(entry.host, serverName(entry.host, entry.physical_host));
-  }
-  const counts = new Map<string, number>();
-  for (const name of names.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
-  const choices = [...names.entries()].map(([host, name]) => ({
-    value: host,
-    label: (counts.get(name) ?? 0) > 1 ? `${name} · ${host}` : name,
-  }));
-  if (chosen && !names.has(chosen)) choices.push({ value: chosen, label: chosen });
-  return choices.sort((left, right) => left.label.localeCompare(right.label));
-}
-
-/**
  * One server, named as the Servers page names it, with its host ID on hover.
  * `reported` is the name a read returned beside the ID (`physical_host`).
  */

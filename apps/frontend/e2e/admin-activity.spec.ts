@@ -136,6 +136,13 @@ async function asAdministrator(page: Page) {
     );
     return route.fulfill({ json: { accounts: found, total: found.length } });
   });
+  // Admin pages name the accounts behind the IDs they show.
+  await page.route('**/api/v1/admin/accounts/lookup?*', (route) => {
+    const ids = new URL(route.request().url()).searchParams.getAll('id');
+    return route.fulfill({
+      json: { accounts: accounts.filter((account) => ids.includes(account.id)) },
+    });
+  });
   await page.route('**/api/admin/agent/runs/ajob_failed', (route) =>
     route.fulfill({ json: failedTurn }),
   );
@@ -241,7 +248,8 @@ test.describe('beside the task list at 1,100px', () => {
     await expect(failure).toContainText(
       'The agent exited before it finished the turn. It exited with code 137',
     );
-    await expect(page.getByRole('link', { name: ADA })).toHaveAttribute(
+    // The user is named as People names them and opens People at their account.
+    await expect(page.getByRole('link', { name: 'ada@example.com' })).toHaveAttribute(
       'href',
       `/admin/users?q=${ADA}`,
     );
