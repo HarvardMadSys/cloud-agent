@@ -80,14 +80,28 @@ def test_each_shard_asks_for_its_pytest_tier_and_never_falls_back_to_the_whole_s
     assert len(commands) == 1 and "ci_shard.py" in commands[0]
 
 
-@pytest.mark.parametrize(
-    ("job", "step"),
-    [
-        ("check", "ESLint"),
-    ],
-)
-def test_once_per_commit_steps_run_in_the_first_shard(job: str, step: str) -> None:
-    assert _step(job, step)["if"] == "matrix.shard == 1"
+#: The web job's once-per-commit checks, by step id and name, and the shard each runs in.
+WEB_QUICK_CHECKS = {
+    "eslint": ("ESLint", 1),
+    "prettier": ("Prettier", 1),
+    "typescript": ("TypeScript", 2),
+}
+
+
+@pytest.mark.parametrize(("check", "step", "shard"), [(k, *v) for k, v in WEB_QUICK_CHECKS.items()])
+def test_once_per_commit_steps_run_in_the_shard_the_gate_expects(
+    check: str, step: str, shard: int
+) -> None:
+    """Each quick check runs in exactly one shard, the one `Every check passed` names."""
+    definition = _step("check", step)
+    assert definition["id"] == check
+    assert definition["if"] == f"matrix.shard == {shard}"
+    assert shard in SHARDS
+    gate = _step("check", "Every check passed")
+    assert gate["env"]["CHECK_SHARDS"].split() == [
+        f"{name}={owner}" for name, (_, owner) in WEB_QUICK_CHECKS.items()
+    ]
+    assert f"{check}=${{{{ steps.{check}.outcome }}}}" in gate["env"]["RESULTS"]
 
 
 DOCKER_CHECKS = (
@@ -162,26 +176,61 @@ def test_a_node_image_step_builds_the_image_its_test_builds(
 
 
 @pytest.mark.parametrize(
-    ("shard", "quick_checks", "tests", "passes"),
+    ("shard", "outcomes", "passes"),
     [
-        ("1/2", "success", "success", True),
-        ("1/2", "skipped", "success", False),
-        ("2/2", "skipped", "success", True),
-        ("2/2", "skipped", "failure", False),
-        ("1/1", "skipped", "success", False),
+        # What each shard really reports: its own checks ran, the others skipped.
+        ("1/2", {"eslint": "success", "prettier": "success", "typescript": "skipped"}, True),
+        ("2/2", {"eslint": "skipped", "prettier": "skipped", "typescript": "success"}, True),
+        # A shard skipping a check it owns hides that check from every shard.
+        ("1/2", {"eslint": "skipped", "prettier": "success", "typescript": "skipped"}, False),
+        ("1/2", {"eslint": "success", "prettier": "skipped", "typescript": "skipped"}, False),
+        ("2/2", {"eslint": "skipped", "prettier": "skipped", "typescript": "skipped"}, False),
+        ("2/2", {"eslint": "skipped", "prettier": "skipped", "typescript": "failure"}, False),
+        ("1/2", {"eslint": "failure", "prettier": "success", "typescript": "skipped"}, False),
+        # The tests run in every shard, so no shard may skip them.
+        (
+            "1/2",
+            {
+                "eslint": "success",
+                "prettier": "success",
+                "typescript": "skipped",
+                "tests": "skipped",
+            },
+            False,
+        ),
+        (
+            "2/2",
+            {
+                "eslint": "skipped",
+                "prettier": "skipped",
+                "typescript": "success",
+                "tests": "failure",
+            },
+            False,
+        ),
+        # Unsharded, every check runs.
+        ("1/1", {"eslint": "success", "prettier": "success", "typescript": "skipped"}, False),
+        ("1/1", {"eslint": "skipped", "prettier": "success", "typescript": "success"}, False),
+        ("1/1", {"eslint": "success", "prettier": "success", "typescript": "success"}, True),
     ],
 )
 def test_a_shard_cannot_report_checks_it_skipped(
-    shard: str, quick_checks: str, tests: str, passes: bool
+    shard: str, outcomes: dict[str, str], passes: bool
 ) -> None:
     """Execute the gate step; only a shard that never runs a check may skip it."""
     step = _step("check", "Every check passed")
-    results = (
-        f"eslint={quick_checks} prettier={quick_checks} typescript={quick_checks} tests={tests}"
+    outcomes = {"tests": "success", **outcomes}
+    results = " ".join(
+        f"{name}={outcomes[name]}" for name in ("eslint", "prettier", "typescript", "tests")
     )
     completed = subprocess.run(
         ["bash", "-c", step["run"]],
-        env={**os.environ, "RESULTS": results, "SHARD": shard},
+        env={
+            **os.environ,
+            "RESULTS": results,
+            "CHECK_SHARDS": step["env"]["CHECK_SHARDS"],
+            "SHARD": shard,
+        },
         capture_output=True,
         text=True,
         check=False,
