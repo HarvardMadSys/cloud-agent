@@ -662,7 +662,7 @@ describe('Side Chat', () => {
     render(<SideChat {...props()} />);
     await send();
     expect(await screen.findByRole('status', { name: 'Agent status' })).toHaveTextContent(
-      'Thinking…',
+      'Waiting for the first response…',
     );
     await waitFor(() => expect(streamAgentJob).toHaveBeenCalledWith(next.id, expect.anything()));
     const handler = vi.mocked(streamAgentJob).mock.calls.at(-1)![1];

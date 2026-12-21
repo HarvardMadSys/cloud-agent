@@ -90,6 +90,10 @@ export const conversationActivityEn = {
 
   'liveStatus.region': 'Agent status',
   'liveStatus.elapsed': 'Elapsed activity time',
+  // A CLI being started once its sandbox is ready, by the agent's name, then the
+  // wait from its having the prompt to its first output.
+  'liveStatus.starting': 'Starting {agent}…',
+  'liveStatus.firstResponse': 'Waiting for the first response…',
   'liveStatus.runningTool': 'Running tool call',
   // Before the command or call that runs, such as "Running npm test".
   'liveStatus.running': 'Running',
@@ -106,6 +110,8 @@ export const conversationActivityEn = {
   'runState.region': 'Run status',
   'runState.queued': 'Queued',
   'runState.settingUp': 'Setting up',
+  'runState.starting': 'Starting agent',
+  'runState.awaitingFirst': 'Awaiting reply',
   'runState.thinking': 'Thinking',
   'runState.runningTool': 'Running tool',
   'runState.finishing': 'Finishing',

@@ -5,7 +5,12 @@ import { asRecord } from './payload';
 import { projectProtocolEvents, rawNotification } from './trajectoryProtocol';
 
 /** The notes this module infers. `LiveAgentStatus` says each in the reader's language. */
-export type LiveNote = 'Running tool call' | 'Waiting for LLM response' | 'Receiving LLM response';
+export type LiveNote =
+  | 'Starting agent'
+  | 'Waiting for first response'
+  | 'Running tool call'
+  | 'Waiting for LLM response'
+  | 'Receiving LLM response';
 
 /** How much of a running call's output is kept: more than the few lines shown. */
 const OUTPUT_TAIL_CHARS = 2000;
@@ -36,7 +41,7 @@ export interface AgentLiveStatus {
   tool?: LiveTool;
 }
 
-type LiveJob = Pick<AgentJobApi, 'id' | 'state' | 'current_attempt_id'>;
+type LiveJob = Pick<AgentJobApi, 'id' | 'state' | 'current_attempt_id' | 'runtime'>;
 
 /**
  * The live attempt's status, read one projected event at a time, so that a
@@ -55,7 +60,14 @@ export function liveStatusReader(job: LiveJob): LiveStatusReader | null {
   if (job.state !== 'running' || job.current_attempt_id == null) return null;
   const attemptId = job.current_attempt_id;
   const pendingTools: PendingTools = new Map();
-  const activity: Activity = { response: undefined, settled: false, begun: false };
+  const activity: Activity = {
+    response: undefined,
+    settled: false,
+    begun: false,
+    processLive: false,
+    responded: false,
+    announcesItself: SELF_ANNOUNCING_RUNTIMES.has(job.runtime),
+  };
   let status: AgentLiveStatus | undefined;
   return {
     reads: (event) =>
@@ -70,11 +82,7 @@ export function liveStatusReader(job: LiveJob): LiveStatusReader | null {
       const note =
         pendingTools.size > 0
           ? 'Running tool call'
-          : activity.response === 'waiting'
-            ? 'Waiting for LLM response'
-            : activity.response === 'streaming'
-              ? 'Receiving LLM response'
-              : undefined;
+          : activity.response && RESPONSE_NOTES[activity.response];
       if (note !== status?.note) {
         const startedAt =
           event.created_at && Number.isFinite(Date.parse(event.created_at))
@@ -111,11 +119,37 @@ function withOutput(tool: LiveTool, text: string): LiveTool {
 }
 
 interface Activity {
-  response: 'waiting' | 'streaming' | undefined;
+  /**
+   * Where the attempt stands with the model: its agent CLI starting, the
+   * model's first response awaited, a later one awaited, or one arriving.
+   */
+  response: 'starting' | 'first' | 'waiting' | 'streaming' | undefined;
   settled: boolean;
   /** The sandbox is ready or the agent has recorded something: setup is over. */
   begun: boolean;
+  /** The attempt found the agent's CLI process of an earlier turn still running. */
+  processLive: boolean;
+  /** The agent has recorded something of its own work. */
+  responded: boolean;
+  /** Whether the CLI says it started with `init` (`SELF_ANNOUNCING_RUNTIMES`). */
+  announcesItself: boolean;
 }
+
+const RESPONSE_NOTES: Record<NonNullable<Activity['response']>, LiveNote> = {
+  starting: 'Starting agent',
+  first: 'Waiting for first response',
+  waiting: 'Waiting for LLM response',
+  streaming: 'Receiving LLM response',
+};
+
+/**
+ * The runtimes whose CLI has not said it started when `turn_started` is
+ * recorded. The host starts a CLI after `workspace_ready`, and records
+ * `turn_started` once it has handed over the prompt. Every other CLI answers a
+ * handshake before that. Claude Code is only spawned by then, and records
+ * `init` once it is up and has read the prompt.
+ */
+const SELF_ANNOUNCING_RUNTIMES: ReadonlySet<string> = new Set(['claude-code']);
 
 /** The milestones after which the sandbox is ready and the agent starts. */
 const BEGINNING_PHASES = ['workspace_ready', 'turn_started', 'init', 'system', 'api_retry'];
@@ -158,7 +192,10 @@ const AGENT_RECORDS = ['tool_use', 'tool_result', 'tool_output', 'message', 'thi
 
 function readActivity(event: AgentJobEventApi, pendingTools: PendingTools, activity: Activity) {
   const payload = asRecord(event.payload);
-  if (AGENT_RECORDS.includes(event.event_type)) activity.begun = true;
+  if (AGENT_RECORDS.includes(event.event_type)) {
+    activity.begun = true;
+    activity.responded = true;
+  }
   if (event.event_type === 'tool_use') {
     readCall(event, payload, pendingTools);
     activity.response = 'waiting';
@@ -182,6 +219,25 @@ function readActivity(event: AgentJobEventApi, pendingTools: PendingTools, activ
   }
 }
 
+/** The agent has the prompt: the model's first response is awaited, or its next. */
+function awaitResponse(activity: Activity) {
+  activity.response = activity.responded ? 'waiting' : 'first';
+}
+
+/** The records between the sandbox getting ready and the agent's first output. */
+function readStart(phase: string, payload: Record<string, unknown>, activity: Activity) {
+  if (phase === 'started') {
+    activity.processLive = payload.resident_state === 'live';
+  } else if (phase === 'workspace_ready' && !activity.responded) {
+    // A process still running from an earlier turn only takes the prompt.
+    activity.response = activity.processLive ? 'first' : 'starting';
+  } else if (phase === 'turn_started') {
+    if (activity.response !== 'starting' || !activity.announcesItself) awaitResponse(activity);
+  } else if (phase === 'init' || phase === 'system' || phase === 'api_retry') {
+    awaitResponse(activity);
+  }
+}
+
 function readBoundary(
   event: AgentJobEventApi,
   payload: Record<string, unknown>,
@@ -191,8 +247,7 @@ function readBoundary(
   if (event.event_type === 'lifecycle') {
     const phase = String(payload.phase);
     if (BEGINNING_PHASES.includes(phase)) activity.begun = true;
-    if (phase === 'turn_started' || phase === 'init' || phase === 'system' || phase === 'api_retry')
-      activity.response = 'waiting';
+    readStart(phase, payload, activity);
     if (SETTLING_PHASES.includes(phase)) {
       pendingTools.clear();
       activity.response = undefined;
@@ -202,7 +257,7 @@ function readBoundary(
     const notification = rawNotification(event);
     if (notification?.method === 'turn/started') {
       activity.begun = true;
-      activity.response = 'waiting';
+      awaitResponse(activity);
     }
     if (notification?.method === 'turn/completed') {
       pendingTools.clear();

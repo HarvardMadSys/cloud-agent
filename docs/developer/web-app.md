@@ -316,8 +316,8 @@ fit, as on a 320px phone or beside the open sidebar on a 768px screen, the
 controls still wrap onto a second row.
 
 The title row ends with one status pill for the shown turn's run
-(`RunStatusPill.tsx`). It reads **Queued**, **Setting up**, **Thinking**,
-**Running tool**, **Finishing**, **Stopping**, **Done**, **Stopped** or
+(`RunStatusPill.tsx`). It reads **Queued**, **Setting up**, **Starting agent**,
+**Awaiting reply**, **Thinking**, **Running tool**, **Finishing**, **Stopping**, **Done**, **Stopped** or
 **Failed**, followed by the run's time: from the message being sent while it
 is queued, from its start while it runs, and from its start to its end once
 it has ended. Its dot pulses while the run is live, except under reduced
@@ -559,12 +559,13 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   it is the last line of the Chat transcript. While a tool call runs, the line
   names it: a command by its text (**Running** `npm test`), another call by
   its summary. Otherwise it reads **Thinking…** or **Receiving LLM response**.
-  Before the agent's first record it reads **Setting up sandbox…**, and the
-  line is hidden while a setup row says the same. From the agent's closing
+  Before the sandbox is ready it reads **Setting up sandbox…**, and the line
+  is hidden while a setup row says the same. From there to the agent's first
+  output it names two steps, described below. From the agent's closing
   `result` record until the job ends it reads **Finishing…**, and after Stop
   **Stopping…**. Outside the **Detailed** view, which lists every record, the
   **Agent finished** row stays hidden until the job ends. Its timer counts from the recorded start of the named call or of the
-  thinking or receiving phase, during setup from the run's start, and
+  step it names, during setup from the run's start, and
   otherwise from when the page first showed the line. While a Codex command
   runs, the line shows the last three lines of the command's output in a box
   of fixed height, from the `item/commandExecution/outputDelta` notifications.
@@ -573,6 +574,25 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   and Context show the line above the composer, and Side chat after its
   turns. It hides while a retry row is the last row, since that row says what
   is happening.
+
+Between **Sandbox ready** and the agent's first output, the status line and
+the header's pill name each step from recorded events, never from a timer
+(`agentLiveStatus.ts`):
+
+- **Starting Claude Code…**, with the name of the turn's agent, counts from
+  `workspace_ready`, after which the host starts the agent's CLI. For Claude
+  Code it lasts until the CLI's `init` record: the host hands over the prompt
+  and records `turn_started` while the CLI may still be starting. Every other
+  CLI has answered a handshake by then, so for those it lasts until
+  `turn_started`. The pill reads **Starting agent**.
+- **Waiting for the first response…** counts from that record until the
+  agent's first recorded text, reasoning or tool call. The pill reads
+  **Awaiting reply**. A follow-up whose CLI process still runs
+  (`resident_state` is `live` in the attempt's `started` record) goes
+  straight to this step at `workspace_ready`.
+
+The line gives no prompt size, because no event reports one before the first
+response.
 
 In the Trajectory, the host's count of failed tool calls is the last step of
 its attempt, and it names how the run ended, read from the turn's row as Run

@@ -23,7 +23,12 @@ function event(id: number, event_type: string, payload: Record<string, unknown>,
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
 
 /** The fixture's job runs, started `seconds` ago, with these records so far. */
-async function run(request: APIRequestContext, events: unknown[], seconds = 60) {
+async function run(
+  request: APIRequestContext,
+  events: unknown[],
+  seconds = 60,
+  fields: Record<string, unknown> = {},
+) {
   const config = {
     jobs: {
       source: {
@@ -31,6 +36,7 @@ async function run(request: APIRequestContext, events: unknown[], seconds = 60) 
         conversation_state: 'running',
         current_attempt_id: 1,
         started_at: ago(seconds),
+        ...fields,
       },
     },
     threadEvents: { source: events },
@@ -82,6 +88,47 @@ test.describe('in a 1084px window', () => {
     await expect(page.getByRole('button', { name: /^Stop/ })).toBeVisible();
   });
 
+  test('from the sandbox being ready to the first output, the pill and the transcript name each step', async ({
+    page,
+    request,
+  }) => {
+    const claude = { runtime: 'claude-code' };
+    await run(
+      request,
+      [
+        event(1, 'lifecycle', { phase: 'started', resident_state: 'stopped' }, 12),
+        event(2, 'lifecycle', { phase: 'workspace_ready' }, 8),
+      ],
+      12,
+      claude,
+    );
+    await page.goto('/source');
+    const status = page.getByRole('status', { name: 'Agent status' });
+    const elapsed = page.getByRole('timer', { name: 'Elapsed activity time' });
+    const seconds = async () => Number.parseInt((await elapsed.textContent()) ?? '', 10);
+    await expect(transcript(page).getByText('Sandbox ready')).toBeVisible();
+    await expect(status).toHaveText('Starting Claude Code…');
+    await expect(pill(page)).toHaveText(/^Starting agent·\d+s$/);
+    await expect(sidebarIcon(page)).toHaveAccessibleName(/^Running/);
+    // Timed from the sandbox being ready, 8 seconds ago.
+    expect(await seconds()).toBeGreaterThanOrEqual(8);
+
+    // The host handed the prompt over; Claude Code has not said it is up.
+    await emit(request, [event(3, 'lifecycle', { phase: 'turn_started' })]);
+    await expect(transcript(page).getByText('Sandbox ready')).toBeVisible();
+    await expect(status).toHaveText('Starting Claude Code…');
+
+    await emit(request, [event(4, 'lifecycle', { phase: 'init' })]);
+    await expect(status).toHaveText('Waiting for the first response…');
+    await expect(pill(page)).toHaveText(/^Awaiting reply·\d+s$/);
+    expect(await seconds()).toBeLessThan(8);
+
+    await emit(request, [event(5, 'message', { text: 'I will list the files.' })]);
+    await expect(transcript(page).getByText('I will list the files.')).toBeVisible();
+    await expect(status).toHaveText('Thinking…');
+    await expect(pill(page)).toHaveText(/^Thinking·/);
+  });
+
   test('the run is finishing everywhere until its stream says it ended, then done everywhere', async ({
     page,
     request,
@@ -131,6 +178,25 @@ test.describe('in a 1084px window', () => {
     // follows the page.
     await expect(sidebarIcon(page)).toHaveAccessibleName(/^Done/);
   });
+});
+
+// The pill's longest words keep its fixed width where the title can wrap, so
+// the header stays still as a run starts.
+test('the pill keeps its width while a run starts in an 884px window', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 884, height: 685 });
+  await run(request, [event(1, 'lifecycle', { phase: 'started' }, 75)], 75);
+  await page.goto('/source');
+  await expect(pill(page)).toHaveText(/^Setting up·1m \d+s$/);
+  const { width } = await box(pill(page));
+  await emit(request, [event(2, 'lifecycle', { phase: 'workspace_ready' })]);
+  await expect(pill(page)).toHaveText(/^Starting agent·1m \d+s$/);
+  expect((await box(pill(page))).width).toBe(width);
+  await emit(request, [event(3, 'lifecycle', { phase: 'turn_started' })]);
+  await expect(pill(page)).toHaveText(/^Awaiting reply·1m \d+s$/);
+  expect((await box(pill(page))).width).toBe(width);
 });
 
 // The widths the layout specs use, and a 320px phone. The pill sits in the

@@ -38,12 +38,89 @@ describe('live agent status', () => {
     ];
     expect(liveNote(job, events)).toBeUndefined();
     events.push(event(4, 'lifecycle', { phase: 'turn_started' }));
-    expect(liveNote(job, events)).toBe('Waiting for LLM response');
+    expect(liveNote(job, events)).toBe('Waiting for first response');
+  });
+
+  describe('between the sandbox getting ready and the agent’s first output', () => {
+    /** The note and its start after each record of a turn that `runtime` runs. */
+    const phases = (runtime: string, records: AgentJobEventApi[]) => {
+      const reader = liveStatusReader({ ...job, runtime })!;
+      return records.map((record) => {
+        reader.read(record);
+        return reader.status();
+      });
+    };
+    const setUp = (resident_state: string) => [
+      timedEvent(1, 'lifecycle', start, { phase: 'started', resident_state }),
+      timedEvent(2, 'lifecycle', start, { phase: 'workspace_ready' }),
+    ];
+    const starting = { note: 'Starting agent', startedAt: start };
+    const firstResponse = (startedAt: string) => ({
+      note: 'Waiting for first response',
+      startedAt,
+    });
+
+    it('starts Claude Code until its init, which follows the prompt’s handover', () => {
+      expect(
+        phases('claude-code', [
+          ...setUp('stopped'),
+          timedEvent(3, 'lifecycle', later, { phase: 'turn_started' }),
+          timedEvent(4, 'lifecycle', end, { phase: 'init' }),
+          timedEvent(5, 'lifecycle', end, { phase: 'api_retry' }),
+          timedEvent(6, 'thinking', end, { text: 'Plan' }),
+        ]),
+      ).toEqual([
+        undefined,
+        starting,
+        starting,
+        firstResponse(end),
+        firstResponse(end),
+        { note: 'Waiting for LLM response', startedAt: end },
+      ]);
+    });
+
+    it.each(['codex', 'pi', 'opencode', 'kilo', 'grok', 'muse', 'antigravity'])(
+      'starts %s until the handover, which its handshake precedes',
+      (runtime) => {
+        expect(
+          phases(runtime, [
+            ...setUp('stopped'),
+            timedEvent(3, 'lifecycle', later, { phase: 'turn_started' }),
+            timedEvent(4, 'message', end, { text: 'Hello' }),
+          ]),
+        ).toEqual([
+          undefined,
+          starting,
+          firstResponse(later),
+          { note: 'Waiting for LLM response', startedAt: end },
+        ]);
+      },
+    );
+
+    it('does not say a process that still runs from an earlier turn is starting', () => {
+      expect(
+        phases('claude-code', [
+          ...setUp('live'),
+          timedEvent(3, 'lifecycle', later, { phase: 'turn_started' }),
+          timedEvent(4, 'lifecycle', end, { phase: 'init' }),
+        ]),
+      ).toEqual([undefined, firstResponse(start), firstResponse(start), firstResponse(start)]);
+    });
+
+    it('leaves the start at the agent’s first output, whatever the CLI recorded before it', () => {
+      expect(
+        phases('claude-code', [
+          ...setUp('stopped'),
+          timedEvent(3, 'tool_use', later, { id: 'a' }),
+          timedEvent(4, 'tool_result', end, { tool_use_id: 'a' }),
+        ]).map((status) => status?.note),
+      ).toEqual([undefined, 'Starting agent', 'Running tool call', 'Waiting for LLM response']);
+    });
   });
 
   it('switches between tool activity and model waiting, even after a tool error', () => {
     const events = [event(1, 'lifecycle', { phase: 'init' })];
-    expect(liveNote(job, events)).toBe('Waiting for LLM response');
+    expect(liveNote(job, events)).toBe('Waiting for first response');
     events.push(event(2, 'tool_use', { id: 'a', name: 'Bash' }));
     expect(liveNote(job, events)).toBe('Running tool call');
     events.push(event(3, 'tool_result', { tool_use_id: 'a', content: '', is_error: true }));
@@ -164,7 +241,7 @@ describe('live agent status', () => {
       notification: { method, params },
     });
     const events = [event(1, 'raw', notification('turn/started'))];
-    expect(liveNote(job, events)).toBe('Waiting for LLM response');
+    expect(liveNote(job, events)).toBe('Waiting for first response');
     events.push(
       event(2, 'raw', notification('item/agentMessage/delta', { itemId: 'r', delta: 'Hello' })),
     );
@@ -192,7 +269,7 @@ describe('live agent status', () => {
         { ...event(1, 'tool_use', { id: 'a' }), job_id: 'other' } as AgentJobEventApi,
         event(2, 'lifecycle', { phase: 'turn_started' }),
       ]),
-    ).toBe('Waiting for LLM response');
+    ).toBe('Waiting for first response');
   });
 
   // Every state but running clears it; succeeded is checked with settled timing below.
@@ -277,20 +354,27 @@ describe('live agent status', () => {
       toDisplayJob(api, {
         events: [timedEvent(1, 'lifecycle', start, { phase: 'turn_started' })],
       }),
-    ).toMatchObject({ liveNote: 'Waiting for LLM response', liveNoteStartedAt: start });
+    ).toMatchObject({ liveNote: 'Waiting for first response', liveNoteStartedAt: start });
   });
 
   it('anchors model waiting to its first visible boundary, including after a reload', () => {
     const events = [
       timedEvent(1, 'lifecycle', start, { phase: 'turn_started' }),
       timedEvent(2, 'lifecycle', later, { phase: 'init' }),
-      timedEvent(3, 'thinking', later, { text: 'Working' }),
-      timedEvent(4, 'usage', end, { output_tokens: 10 }),
     ];
+    expect(agentLiveStatus(job, events)).toEqual({
+      note: 'Waiting for first response',
+      startedAt: start,
+    });
 
+    events.push(
+      timedEvent(3, 'thinking', later, { text: 'Working' }),
+      timedEvent(4, 'thinking', end, { text: 'Still working' }),
+      timedEvent(5, 'usage', end, { output_tokens: 10 }),
+    );
     expect(agentLiveStatus(job, events)).toEqual({
       note: 'Waiting for LLM response',
-      startedAt: start,
+      startedAt: later,
     });
     expect(agentLiveStatus(job, [...events])).toEqual(agentLiveStatus(job, events));
   });
@@ -379,9 +463,9 @@ describe('live agent status', () => {
     (at) => {
       const events = [
         timedEvent(1, 'lifecycle', at, { phase: 'turn_started' }),
-        timedEvent(2, 'thinking', later),
+        timedEvent(2, 'usage', later),
       ];
-      expect(agentLiveStatus(job, events)).toEqual({ note: 'Waiting for LLM response' });
+      expect(agentLiveStatus(job, events)).toEqual({ note: 'Waiting for first response' });
 
       events.push(timedEvent(3, 'tool_use', end, { id: 'a' }));
       expect(agentLiveStatus(job, events)).toEqual({
@@ -402,7 +486,7 @@ describe('live agent status', () => {
         } as AgentJobEventApi,
         timedEvent(3, 'lifecycle', later, { phase: 'turn_started' }),
       ]),
-    ).toEqual({ note: 'Waiting for LLM response', startedAt: later });
+    ).toEqual({ note: 'Waiting for first response', startedAt: later });
   });
 
   it('names the newest call still running, by its command, and the one before once it returns', () => {

@@ -17,6 +17,8 @@ import type { AgentJob } from './types';
 export type RunState =
   | 'queued'
   | 'settingUp'
+  | 'starting'
+  | 'awaitingFirst'
   | 'thinking'
   | 'runningTool'
   | 'finishing'
@@ -30,6 +32,8 @@ export type RunStateJob = Pick<AgentJob, 'state' | 'cancelRequested' | 'liveNote
 /** How far a running turn has got, from its live attempt's records. */
 function runningState({ liveNote, liveStage }: RunStateJob): RunState {
   if (liveStage === 'settled') return 'finishing';
+  if (liveNote === 'Starting agent') return 'starting';
+  if (liveNote === 'Waiting for first response') return 'awaitingFirst';
   if (liveNote === 'Running tool call') return 'runningTool';
   if (liveNote !== undefined || liveStage === 'agent') return 'thinking';
   return 'settingUp';
@@ -59,6 +63,8 @@ export function isLiveRunState(state: RunState): boolean {
 export const RUN_STATE_LABELS: Record<RunState, TranslationKey> = {
   queued: 'runState.queued',
   settingUp: 'runState.settingUp',
+  starting: 'runState.starting',
+  awaitingFirst: 'runState.awaitingFirst',
   thinking: 'runState.thinking',
   runningTool: 'runState.runningTool',
   finishing: 'runState.finishing',
