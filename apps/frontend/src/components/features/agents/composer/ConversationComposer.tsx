@@ -104,6 +104,21 @@ export function ComposerSendButton({
   );
 }
 
+/** A send's key, drawn small beside its name. */
+function KeyHint({ keys }: { keys: string }) {
+  return (
+    // A touch screen has no Enter key, and a narrow composer gives the hint
+    // way first (`ui-composer-controls`).
+    <span
+      aria-hidden="true"
+      data-composer-optional
+      className="font-mono text-[12px] opacity-70 [@media(pointer:coarse)]:hidden"
+    >
+      {keys}
+    </span>
+  );
+}
+
 /** Visible send modes; the parent offers steering only when this draft can use it. */
 export function ComposerMessageActions({
   label,
@@ -113,6 +128,7 @@ export function ComposerMessageActions({
   steerLabel,
   steerTitle,
   onSteer,
+  labelled = false,
 }: {
   label: string;
   /** The send button's tooltip, which describes it. */
@@ -123,6 +139,11 @@ export function ComposerMessageActions({
   /** What steering does, in a tooltip that describes the button. */
   steerTitle?: string;
   onSteer?: () => void;
+  /**
+   * Name both sends with their keys, as during a run, when Enter queues and
+   * the chord steers: the choice is visible before the reader makes it.
+   */
+  labelled?: boolean;
 }) {
   const apple = useApplePlatform();
   return (
@@ -137,19 +158,28 @@ export function ComposerMessageActions({
             className="ui-button ui-button-secondary min-h-8 rounded-full border-border px-3 py-1 text-xs [@media(pointer:coarse)]:min-h-11"
           >
             {steerLabel}
+            {labelled ? <KeyHint keys={apple ? '⌘⏎' : 'Ctrl ⏎'} /> : null}
           </button>
         </Tooltip>
       ) : null}
-      {/* A round arrow; its name is the action it takes (Send or Queue). */}
+      {/* A round arrow, or its name and key while a run is live; its name is
+          the action it takes (Send or Queue). */}
       <Tooltip content={title}>
         <button
           type="submit"
           disabled={disabled || busy}
           aria-label={label}
           aria-busy={busy || undefined}
-          className="ui-focus-ring ui-button-primary inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+          className={`ui-focus-ring ui-button-primary inline-flex h-8 shrink-0 items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed [@media(pointer:coarse)]:h-11 ${
+            labelled ? 'gap-1.5 px-3 text-xs font-medium' : 'w-8 [@media(pointer:coarse)]:w-11'
+          }`}
         >
-          {busy ? (
+          {labelled && !busy ? (
+            <>
+              <span aria-hidden="true">{label}</span>
+              <KeyHint keys="⏎" />
+            </>
+          ) : busy ? (
             <span
               aria-hidden="true"
               className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent-foreground/40 border-t-accent-foreground motion-reduce:animate-none"

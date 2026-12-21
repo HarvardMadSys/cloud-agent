@@ -120,6 +120,7 @@
     {
       "files": [
         "src/components/features/agents/composer/ComposerPlusMenu.tsx",
+        "src/components/features/agents/composer/PendingMessageQueue.tsx",
         "src/components/features/agents/conversation/ToolActivityDetails.tsx",
         "src/components/features/agents/trajectory/TrajectoryView.tsx"
       ],
@@ -131,8 +132,7 @@
       "files": [
         "src/app/(agents)/admin/users/teams/\\[teamId\\]/page.tsx",
         "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx",
-        "src/app/(agents)/admin/sandboxes/SandboxResults.tsx",
-        "src/components/features/agents/composer/PendingMessageQueue.tsx"
+        "src/app/(agents)/admin/sandboxes/SandboxResults.tsx"
       ],
       "rules": {
         "complexity": ["error", 24]

@@ -169,8 +169,11 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   return next;
 }
 
-const ICON_BUTTON =
-  'rounded-md p-1 text-muted transition-colors hover:bg-gray-200/70 hover:text-gray-700 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-white/10 dark:hover:text-gray-200';
+/** A queued message's action word, which a narrow queue leaves to the icon and tooltip. */
+const ACTION_WORD = 'hidden [@container(min-width:30rem)]:inline';
+/** A queued message's action: its icon and its name, always shown. */
+const ACTION_BUTTON =
+  'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-muted transition-colors hover:bg-gray-200/70 hover:text-gray-700 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-white/10 dark:hover:text-gray-200';
 const TEXT_BUTTON =
   'rounded-md px-2 py-0.5 text-[12px] text-gray-600 transition-colors hover:bg-gray-200/70 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-white/10';
 const PRIMARY_BUTTON =
@@ -345,7 +348,8 @@ export function PendingMessageQueue({
     <section
       aria-label={t('queue.region')}
       data-testid="pending-message-queue"
-      className="mb-2 overflow-hidden rounded-xl border border-gray-200/80 bg-white shadow-[0_8px_24px_-20px_rgba(17,24,39,0.35)] dark:border-white/10 dark:bg-gray-900"
+      // A container, so a narrow queue keeps each action's icon and drops its word.
+      className="mb-2 overflow-hidden [container-type:inline-size] rounded-xl border border-gray-200/80 bg-white shadow-[0_8px_24px_-20px_rgba(17,24,39,0.35)] dark:border-white/10 dark:bg-gray-900"
     >
       {queue.refreshError && (
         <p role="status" className="px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
@@ -528,9 +532,9 @@ export function PendingMessageQueue({
                     {t(`queue.state.${tag}`)}
                   </span>
                 ) : null}
-                <div
-                  className={`flex h-6 shrink-0 items-center transition-opacity ${message.state === 'held' ? '' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100'}`}
-                >
+                {/* Named and always shown: hidden until hover, three bare icons
+                    left a reader guessing what each did. */}
+                <div className="flex h-6 shrink-0 items-center gap-0.5">
                   <button
                     type="button"
                     data-action="edit"
@@ -538,9 +542,12 @@ export function PendingMessageQueue({
                     title={t('queue.edit')}
                     disabled={locked || busy}
                     onClick={() => void openEditor(message)}
-                    className={ICON_BUTTON}
+                    className={ACTION_BUTTON}
                   >
                     <QueueIcon name="edit" className="h-3 w-3" />
+                    <span aria-hidden="true" className={ACTION_WORD}>
+                      {t('queue.edit')}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -549,9 +556,12 @@ export function PendingMessageQueue({
                     title={t('queue.delete')}
                     disabled={locked || busy}
                     onClick={() => void remove(message)}
-                    className={ICON_BUTTON}
+                    className={ACTION_BUTTON}
                   >
                     <QueueIcon name="delete" className="h-3 w-3" />
+                    <span aria-hidden="true" className={ACTION_WORD}>
+                      {t('queue.delete')}
+                    </span>
                   </button>
                   {queue.canSendNow ? (
                     <button
@@ -567,9 +577,12 @@ export function PendingMessageQueue({
                         choosesOtherModel(message, liveTurn)
                       }
                       onClick={() => void sendNow(message)}
-                      className={ICON_BUTTON}
+                      className={ACTION_BUTTON}
                     >
                       <QueueIcon name="send" className="h-3 w-3" />
+                      <span aria-hidden="true" className={ACTION_WORD}>
+                        {t('queue.sendNow')}
+                      </span>
                     </button>
                   ) : null}
                 </div>

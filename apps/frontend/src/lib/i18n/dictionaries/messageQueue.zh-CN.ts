@@ -24,7 +24,7 @@ export const messageQueueZhCN: Record<keyof typeof messageQueueEn, string> = {
   'queue.delete': '删除',
   'queue.deleteLabel': '删除待发送消息',
   'queue.sendNow': '插入本次运行',
-  'queue.sendNowLabel': '插入正在进行的运行',
+  'queue.sendNowLabel': '立即插入本次运行',
   'queue.sendNowFiles': '带附件的消息会单独开始一次运行，不能插入正在进行的运行。',
   'queue.notDelivered.turnEnded': '本次运行刚好结束，这条消息会开始下一次运行。',
   'queue.notDelivered.unreachable': '暂时连不上执行本次运行的主机，会在本次运行结束后发送。',
