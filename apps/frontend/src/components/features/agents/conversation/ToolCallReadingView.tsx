@@ -20,6 +20,14 @@ export const OUTPUT_TAIL_LINES = 12;
 export function DiffCounts({ reading }: { reading: ChangeReading }) {
   const t = useT();
   const { added, removed } = changeDiff(reading);
+  // An edit whose old and new text match changes nothing; `+0 −0` reads as a glitch.
+  if (!reading.write && added === 0 && removed === 0) {
+    return (
+      <span className="shrink-0 whitespace-nowrap font-sans text-muted">
+        {t('toolCall.noChange')}
+      </span>
+    );
+  }
   return (
     <span
       className="shrink-0 whitespace-nowrap font-mono tabular-nums"

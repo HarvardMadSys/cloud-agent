@@ -1,0 +1,176 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+
+import { cleanup, render, screen } from '@testing-library/react';
+import { useMemo, useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { AgentThreadEventApi } from '@/lib/api/agents';
+import { TrajectoryView } from './TrajectoryView';
+import { filterCounts, type StepFilter } from './trajectoryNavigation';
+import { buildTrajectorySteps, type StoredEvent } from './trajectorySteps';
+import { executionSteps } from './trajectoryStepText';
+
+// A row says what a call did in words: a task-list call names the to-do it
+// added or moved instead of printing its arguments as JSON, a failed call's
+// error drops the runtime's wrapper tag, an edit that changed nothing says so,
+// and an assistant step that only made calls says it did rather than show an
+// empty badge.
+
+afterEach(cleanup);
+
+function event(over: Partial<AgentThreadEventApi> & { id: number }): AgentThreadEventApi {
+  return {
+    attempt_id: 1,
+    seq: over.id,
+    event_type: 'message',
+    payload: {},
+    created_at: '2026-08-19T10:00:00.000Z',
+    job_id: 'ajob_1',
+    turn_no: 1,
+    ...over,
+  } as AgentThreadEventApi;
+}
+
+function call(
+  id: number,
+  name: string,
+  input: unknown,
+  result?: { content: string; is_error?: boolean },
+): AgentThreadEventApi[] {
+  const events = [
+    event({ id: id * 2, event_type: 'tool_use', payload: { id: `t${id}`, name, input } }),
+  ];
+  if (result) {
+    const payload = { tool_use_id: `t${id}`, ...result };
+    events.push(event({ id: id * 2 + 1, event_type: 'tool_result', payload }));
+  }
+  return events;
+}
+
+function Harness({ events }: { events: StoredEvent[] }) {
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<StepFilter | null>(null);
+  const steps = useMemo(() => buildTrajectorySteps(events), [events]);
+  return (
+    <TrajectoryView
+      events={events}
+      steps={steps}
+      query={query}
+      onQueryChange={setQuery}
+      filter={filter}
+      onFilterChange={setFilter}
+      selectedKey={null}
+      onSelectStep={vi.fn()}
+      onOpenRun={vi.fn()}
+    />
+  );
+}
+
+function row(label: string): HTMLElement {
+  return screen.getAllByText(label, { selector: 'span' })[0].closest('button')!;
+}
+
+describe('a readable trajectory row', () => {
+  it('reads a task-list call as the to-do it added, moved or wrote', () => {
+    render(
+      <Harness
+        events={[
+          ...call(
+            1,
+            'TaskCreate',
+            { subject: 'Write analyze.py', description: 'Parse the log', activeForm: 'Writing' },
+            { content: 'Task #2 created successfully: Write analyze.py' },
+          ),
+          ...call(2, 'TaskUpdate', { taskId: '2', status: 'in_progress' }, { content: 'ok' }),
+          ...call(
+            3,
+            'TodoWrite',
+            {
+              todos: [
+                { content: 'Generate logs', status: 'completed' },
+                { content: 'Write tests', status: 'pending' },
+              ],
+            },
+            { content: 'ok' },
+          ),
+        ]}
+      />,
+    );
+    expect(row('TaskCreate')).toHaveTextContent('Added to-do #2 · Write analyze.py');
+    expect(row('TaskCreate')).not.toHaveTextContent('"subject"');
+    expect(row('TaskUpdate')).toHaveTextContent('To-do #2 → In progress');
+    expect(row('TodoWrite')).toHaveTextContent('Wrote 2 to-dos · 1 done');
+  });
+
+  it('drops the wrapper tag from an error and says when an edit changed nothing', () => {
+    render(
+      <Harness
+        events={call(
+          1,
+          'Edit',
+          { file_path: 'src/a.ts', old_string: 'same', new_string: 'same' },
+          {
+            content:
+              '<tool_use_error>No changes to make: old_string and new_string are exactly the same.</tool_use_error>',
+            is_error: true,
+          },
+        )}
+      />,
+    );
+    const edit = row('Edit');
+    expect(edit).toHaveTextContent('no change');
+    expect(edit).not.toHaveTextContent('+0');
+    expect(edit).toHaveTextContent('No changes to make');
+    expect(edit).not.toHaveTextContent('<tool_use_error>');
+  });
+
+  it('says an assistant step without text made calls, rather than showing nothing', () => {
+    render(
+      <Harness
+        events={[
+          event({
+            id: 1,
+            event_type: 'tool_use',
+            payload: { id: 't1', name: 'Bash', input: { command: 'ls' }, usage_id: 'm1' },
+          }),
+          event({
+            id: 2,
+            event_type: 'message',
+            payload: { type: 'thinking', text: '', usage_id: 'm1' },
+          }),
+        ]}
+      />,
+    );
+    // The row exists only when the projection keeps the step; when it does, it has words.
+    for (const badge of screen.queryAllByText('Assistant', { selector: 'span' })) {
+      expect(badge.closest('button')!.textContent!.replace('Assistant', '').trim()).not.toBe('');
+    }
+  });
+});
+
+describe('the filter chips', () => {
+  it('split every step between Tools, Model, User/Steer and Other', () => {
+    const steps = executionSteps(
+      buildTrajectorySteps([
+        event({ id: 1, event_type: 'user_message', payload: { text: 'Go' } }),
+        event({ id: 2, event_type: 'message', payload: { text: 'On it.', usage_id: 'm1' } }),
+        ...call(2, 'Bash', { command: 'ls' }, { content: 'a' }),
+        event({ id: 9, event_type: 'lifecycle', payload: { phase: 'sandbox_ready' } }),
+        event({ id: 10, event_type: 'error', payload: { message: 'warning' } }),
+      ]),
+    );
+    const counts = filterCounts(steps);
+    expect(counts.tools + counts.model + counts.user + counts.other).toBe(steps.length);
+  });
+
+  it('show an Other chip that says what it holds', () => {
+    render(
+      <Harness
+        events={[event({ id: 1, event_type: 'message', payload: { text: 'Hi', usage_id: 'm' } })]}
+      />,
+    );
+    const other = screen.getByRole('button', { name: /^Other/ });
+    expect(other).toHaveAttribute('title', expect.stringContaining('Run outcomes'));
+  });
+});

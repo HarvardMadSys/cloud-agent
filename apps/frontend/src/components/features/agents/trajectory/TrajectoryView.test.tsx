@@ -157,7 +157,7 @@ describe('TrajectoryView', () => {
     ];
     render(<Harness events={events} />);
     expect(screen.getByText('Summarize this repo')).toBeInTheDocument();
-    const request = screen.getByRole('button', { name: 'assistant' });
+    const request = screen.getByRole('button', { name: 'assistantCalled a tool' });
     const tool = screen.getByText('Shell').closest('button')!;
     expect(within(tool).getByText('cat README.md')).toBeInTheDocument();
     expect(within(tool).getByText('→')).toBeInTheDocument();

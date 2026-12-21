@@ -200,6 +200,8 @@ export const conversationActivityEn = {
   'toolCall.change': 'File change',
   'toolCall.lines': 'lines {start}–{end}',
   'toolCall.fromLine': 'from line {start}',
+  // An edit whose old and new text are the same.
+  'toolCall.noChange': 'no change',
   'toolCall.addedLines': 'Lines added: {count}',
   'toolCall.changedLines': 'Lines added: {added}, removed: {removed}',
   'toolCall.diff': 'Change to {path}',

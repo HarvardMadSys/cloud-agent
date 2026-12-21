@@ -9,6 +9,7 @@ import {
   type ToolCallReading,
 } from '../conversation/toolCallReading';
 import { asRecord } from './payload';
+import { withoutErrorTag } from './taskStepText';
 import { preview } from './trajectory';
 import type { TrajectoryStep } from './trajectorySteps';
 
@@ -50,6 +51,7 @@ export function rowShowsResult(step: TrajectoryStep, reading: ToolCallReading | 
  * start of its result.
  */
 export function rowResultText(step: TrajectoryStep, reading: ToolCallReading | null): string {
-  const text = step.result?.text ?? step.outputPreview ?? '';
+  // A runtime's wrapper tag, such as `<tool_use_error>`, is left to the inspector.
+  const text = withoutErrorTag(step.result?.text ?? step.outputPreview ?? '');
   return preview(reading?.kind === 'command' ? lastLines(text, 1).lines.join('') : text);
 }
