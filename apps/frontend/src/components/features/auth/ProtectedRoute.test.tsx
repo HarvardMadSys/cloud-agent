@@ -8,7 +8,8 @@ import '@testing-library/jest-dom/vitest';
 // browser's half of the contract, and a real control plane would only add a
 // second thing that can be wrong.
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/api/session', () => ({
@@ -16,7 +17,7 @@ vi.mock('@/lib/api/session', () => ({
   endSession: vi.fn(),
 }));
 
-import { getSessionUser } from '@/lib/api/session';
+import { getSessionUser, type SessionUserApi } from '@/lib/api/session';
 import { AuthProvider } from '@/components/providers/AuthProvider';
 import { ProtectedRoute } from './ProtectedRoute';
 import { APIError } from '@/lib/utils/errors';
@@ -203,5 +204,101 @@ describe('ProtectedRoute', () => {
       'Sign-in is not configured for this deployment.',
     );
     expect(assign).not.toHaveBeenCalled();
+  });
+});
+
+// The request for the page carried no session cookie, so the read under way can
+// find nobody signed in: the home page shows at once rather than after it (#1678).
+describe('ProtectedRoute for a request with no session cookie', () => {
+  const spinner = () => document.querySelector('.animate-spin');
+  let answer: (user: SessionUserApi | null) => void;
+  let refuse: (error: unknown) => void;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    stubLocation('/', '');
+    vi.mocked(getSessionUser).mockReturnValue(
+      new Promise((resolve, reject) => {
+        answer = resolve;
+        refuse = reject;
+      }),
+    );
+  });
+  afterEach(cleanup);
+
+  function renderHome({ sessionCookie }: { sessionCookie: boolean }) {
+    let mounts = 0;
+    function Home() {
+      // Counted on mount, so a page torn down and built again shows.
+      useState(() => (mounts += 1));
+      return <h1>home page</h1>;
+    }
+    render(
+      <AuthProvider sessionCookie={sessionCookie}>
+        <ProtectedRoute signedOut={<Home />}>
+          <p>task list</p>
+        </ProtectedRoute>
+      </AuthProvider>,
+    );
+    return { mounts: () => mounts };
+  }
+
+  it('shows the home page before the read answers, and keeps it when it finds nobody', async () => {
+    const home = renderHome({ sessionCookie: false });
+
+    expect(screen.getByRole('heading', { name: 'home page' })).toBeInTheDocument();
+    expect(spinner()).toBeNull();
+    expect(getSessionUser).toHaveBeenCalledOnce();
+
+    await act(async () => answer(null));
+    expect(screen.getByRole('heading', { name: 'home page' })).toBeInTheDocument();
+    expect(home.mounts()).toBe(1);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('opens the app if the read finds someone after all', async () => {
+    renderHome({ sessionCookie: false });
+    await act(async () => answer({ id: 'u1' }));
+    expect(screen.getByText('task list')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'home page' })).not.toBeInTheDocument();
+  });
+
+  it('still shows the read’s failure in place of the home page', async () => {
+    renderHome({ sessionCookie: false });
+    await act(async () => refuse(new Error('Control plane unavailable')));
+    expect(screen.getByRole('alert')).toHaveTextContent('cannot confirm your access');
+    expect(screen.queryByRole('heading', { name: 'home page' })).not.toBeInTheDocument();
+
+    // Trying again after it is an ordinary read, with nothing to go on.
+    vi.mocked(getSessionUser).mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(spinner()).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'home page' })).not.toBeInTheDocument();
+  });
+
+  it('never shows a browser that holds a session cookie the home page first', async () => {
+    renderHome({ sessionCookie: true });
+    expect(spinner()).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'home page' })).not.toBeInTheDocument();
+
+    await act(async () => answer({ id: 'u1' }));
+    expect(screen.getByText('task list')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'home page' })).not.toBeInTheDocument();
+  });
+
+  it('changes nothing for a route with no signed-out page', async () => {
+    stubLocation('/task-1', '');
+    render(
+      <AuthProvider sessionCookie={false}>
+        <ProtectedRoute>
+          <p>task list</p>
+        </ProtectedRoute>
+      </AuthProvider>,
+    );
+    expect(spinner()).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
+
+    await act(async () => answer(null));
+    expect(assign).toHaveBeenCalledOnce();
   });
 });

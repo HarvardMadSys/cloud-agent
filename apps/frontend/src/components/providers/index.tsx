@@ -14,9 +14,12 @@ import { SiteConfigProvider } from './SiteConfigProvider';
 
 export function Providers({
   siteConfig,
+  sessionCookie,
   children,
 }: {
   siteConfig: RuntimeSiteConfig;
+  /** Whether the request for this page may have carried a session cookie. */
+  sessionCookie?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -26,7 +29,7 @@ export function Providers({
           scheme from context. */}
       <ThemeProvider>
         <LocaleProvider>
-          <AuthProvider>
+          <AuthProvider sessionCookie={sessionCookie}>
             {children}
             <AccountLocaleSync />
             <ToastProvider />

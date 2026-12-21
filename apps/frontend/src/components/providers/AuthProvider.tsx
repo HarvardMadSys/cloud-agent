@@ -55,6 +55,15 @@ interface AuthContextValue {
    */
   sessionSwitched: boolean;
   acknowledgeSessionSwitch: () => void;
+  /**
+   * True while the read of the session that loading the page started is
+   * unanswered, and the request for the page carried no session cookie. That
+   * read can only find nobody signed in (or fail), so a page may show its
+   * signed-out view without waiting for it. False once it answers, and from
+   * any other read on: that one may follow a sign-in the page's request knew
+   * nothing of, such as another tab's.
+   */
+  noSessionCookie: boolean;
 }
 
 export function hasAgentPermission(
@@ -80,7 +89,17 @@ const RECHECK_INTERVAL_MS = 5_000;
 
 const SIGNED_OUT: AuthState = { isAuthenticated: false, loading: false, user: null };
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
+export function AuthProvider({
+  children,
+  sessionCookie = true,
+}: {
+  children: React.ReactNode;
+  /**
+   * Whether the request for this page may have carried a session cookie, as
+   * the server rendering it saw. Unknown counts as yes.
+   */
+  sessionCookie?: boolean;
+}) {
   const accountId = useRef<string | undefined>(undefined);
   // Bumped by every read of the session and every sign-out this tab makes. A
   // reply to an older read describes a session that may no longer stand — a
@@ -94,16 +113,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     user: null,
   });
   const [sessionSwitched, setSessionSwitched] = useState(false);
+  const [noSessionCookie, setNoSessionCookie] = useState(!sessionCookie);
+  // The epoch of the read that loading the page started.
+  const loadRead = useRef(0);
   const acknowledgeSessionSwitch = useCallback(() => setSessionSwitched(false), []);
 
   const refreshUser = useCallback(async () => {
     const epoch = ++sessionEpoch.current;
+    if (epoch !== loadRead.current) setNoSessionCookie(false);
     reading.current = true;
     setState((previous) => ({ ...previous, loading: true, error: null }));
     try {
       const me = await getSessionUser();
       if (epoch !== sessionEpoch.current) return;
       reading.current = false;
+      setNoSessionCookie(false);
       if (!me) {
         clearAccountResources();
         accountId.current = undefined;
@@ -126,6 +150,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (error) {
       if (epoch !== sessionEpoch.current) return;
       reading.current = false;
+      setNoSessionCookie(false);
       // Do not retain permissions or mistake an outage for an expired session.
       const category =
         error instanceof APIError &&
@@ -141,6 +166,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    loadRead.current = sessionEpoch.current + 1;
     refreshUser().catch((error) => {
       console.error('Failed to refresh user:', error);
     });
@@ -237,6 +263,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     refreshUser,
     sessionSwitched,
     acknowledgeSessionSwitch,
+    noSessionCookie,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

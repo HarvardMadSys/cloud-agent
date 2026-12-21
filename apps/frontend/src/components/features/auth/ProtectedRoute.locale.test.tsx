@@ -13,9 +13,13 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 
 const SIGNED_IN = { isAuthenticated: true, loading: false, user: { id: 'reader' } };
 const SIGNED_OUT = { isAuthenticated: false, loading: false, user: null };
-const auth = vi.hoisted(() => ({ state: {} as Record<string, unknown> }));
+const auth = vi.hoisted(() => ({ state: {} as Record<string, unknown>, noSessionCookie: false }));
 vi.mock('@/components/providers', () => ({
-  useAuth: () => ({ state: auth.state, refreshUser: vi.fn() }),
+  useAuth: () => ({
+    state: auth.state,
+    refreshUser: vi.fn(),
+    noSessionCookie: auth.noSessionCookie,
+  }),
 }));
 
 // The Chinese dictionary is a chunk of its own. Here it arrives, or fails to,
@@ -44,6 +48,7 @@ beforeEach(() => {
   chunk.requests = 0;
   chunk.hold();
   auth.state = SIGNED_IN;
+  auth.noSessionCookie = false;
 });
 afterEach(() => {
   cleanup();
@@ -154,6 +159,31 @@ describe('ProtectedRoute and the reader’s language', () => {
     await page.deliver();
     expect(screen.getByRole('heading')).toHaveTextContent('登录');
     expect(new Set(page.seen)).toEqual(new Set(['登录']));
+  });
+
+  // With no session cookie the signed-out view need not wait for the session
+  // read (#1678), but it still waits for the reader's language.
+  it('holds the signed-out view of a request with no session cookie for the language too', async () => {
+    auth.state = { isAuthenticated: false, loading: true, user: null };
+    auth.noSessionCookie = true;
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    const page = await mount({ signedOut: true });
+    expect(spinner()).toBeInTheDocument();
+    expect(page.seen).toEqual([]);
+
+    await page.deliver();
+    expect(screen.getByRole('heading')).toHaveTextContent('登录');
+    expect(new Set(page.seen)).toEqual(new Set(['登录']));
+  });
+
+  it('shows a reader of English that signed-out view while the session is still being read', async () => {
+    auth.state = { isAuthenticated: false, loading: true, user: null };
+    auth.noSessionCookie = true;
+    const page = await mount({ signedOut: true });
+    expect(spinner()).toBeNull();
+    expect(screen.getByRole('heading')).toHaveTextContent('Sign in');
+    expect(chunk.requests).toBe(0);
+    expect(page.seen.length).toBeGreaterThan(0);
   });
 });
 
