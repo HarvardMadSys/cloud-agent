@@ -38,6 +38,7 @@ class BridgeTurn(Protocol):
     text_parts: dict[str, tuple[str, str]]
     message_roles: dict[str, str]
     preview: ReplyPreview
+    context: ContextRecords
 
 
 def tool_call_event(
@@ -58,13 +59,16 @@ def tool_call_event(
 
 
 def answer_preview(turn: BridgeTurn, part_id: str, *, ended: bool, line: str) -> HarnessEvent:
-    """Preview a text part, if it is already known to be the assistant's.
+    """Preview a text part, if it is already known to be the assistant's answer.
 
     A part whose message metadata arrives later is previewed from its next
-    update on, with all the text it has by then.
+    update on, with all the text it has by then. A part the server marked
+    ``synthetic`` is its own text, never the answer (settlement leaves it out
+    too), even in the assistant's message: Kilo 7.4.17 writes its
+    "Initializing snapshot…" spinner there, then removes it.
     """
     message_id, text = turn.text_parts[part_id]
-    if turn.message_roles.get(message_id) != "assistant":
+    if turn.message_roles.get(message_id) != "assistant" or turn.context.is_synthetic(part_id):
         return HarnessEvent(LINE, raw_line=line)
     piece = turn.preview.grow_to(part_id, text)
     if piece is None and ended:
