@@ -251,7 +251,12 @@ function PickerTrigger({
       className={classes.button}
     >
       {lead ? (
-        <span aria-hidden className={`shrink-0 text-muted ${leadFromSm ? 'hidden sm:inline' : ''}`}>
+        <span
+          aria-hidden
+          // A follow-up composer too narrow for every word leaves it out.
+          data-composer-optional=""
+          className={`shrink-0 text-muted ${leadFromSm ? 'hidden sm:inline' : ''}`}
+        >
           {lead}
         </span>
       ) : null}

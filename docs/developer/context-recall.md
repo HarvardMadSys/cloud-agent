@@ -24,6 +24,9 @@ its own native session, process and credentials in the same container. Fork
 copies no container, workspace or transcript, and makes no model request.
 **Edit & rewind** is the same operation started from a user message: it forks
 at the nearest earlier settled turn and puts the edited text in the composer.
+The web app asks before either, and says that the workspace is shared and
+that a rewind undoes no file change
+([Forking a task](web-app.md#forking-a-task)).
 
 After a Fork the histories diverge but the files do not. Parent and child can
 run turns at the same time on the one workspace, with no lock between them:

@@ -18,6 +18,22 @@ interface AgentJobAttachmentApi {
   size_bytes: number;
 }
 
+/**
+ * Why a turn is not a Fork anchor now, the first reason that applies: a run is
+ * still going, a fork of it is being made, it did not succeed, its agent has no
+ * native fork, it ran on the owner's own subscription, its host cannot fork, its
+ * native session is not ready, or it has no workspace.
+ */
+export type NativeForkBlockerApi =
+  | 'running'
+  | 'forking'
+  | 'not_succeeded'
+  | 'runtime'
+  | 'subscription'
+  | 'host'
+  | 'session'
+  | 'workspace';
+
 export interface AgentJobApi {
   /** History pages may omit large fields; the job detail remains complete. */
   thread_preview?: boolean;
@@ -89,8 +105,14 @@ export interface AgentJobApi {
   sandbox_id?: string | null;
   workspace_shared?: boolean;
   native_state?: 'new' | 'ready' | 'fork_preparing' | 'lost' | null;
+  /**
+   * On a fork, the turn of the conversation it was made from that it continues
+   * (`agent_thread_sandbox_memberships.fork_anchor_job_id`); null otherwise.
+   */
   fork_anchor_job_id?: string | null;
   native_fork_available?: boolean;
+  /** Why this turn cannot be forked now; null exactly when it can. */
+  native_fork_unavailable?: NativeForkBlockerApi | null;
   /** Whether a waiting message can be sent into this job's turn while it runs. */
   mid_turn_input_supported?: boolean;
   /** The newest pull request this conversation's agent opened. */

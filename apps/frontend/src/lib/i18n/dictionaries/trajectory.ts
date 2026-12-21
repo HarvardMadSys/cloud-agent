@@ -325,6 +325,8 @@ export const trajectoryEn = {
   'runDetails.reasoning': 'Reasoning effort',
   'runDetails.attempts': 'Attempts',
   'runDetails.noContinuity': 'continuity not recorded',
+  'runDetails.continuityTip':
+    'Continuity: how this attempt picked up the chat’s agent session. hot: the agent process was still running and took the message. warm_native: the agent was started again and reopened its saved session. Not recorded: the attempt reported neither, as on a chat’s first run.',
   'runDetails.noContext': 'context not recorded',
   'runDetails.noDuration': 'duration not recorded',
   'runDetails.workspace': 'Workspace',

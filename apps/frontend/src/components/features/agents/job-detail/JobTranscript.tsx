@@ -9,6 +9,7 @@ import { EventList, EventRow, HistoryTurn } from '../conversation/ChatMessages';
 import { UserMessage } from '../conversation/MessageBubbles';
 import { ThreadTurn } from '../conversation/ThreadTurn';
 import { isSuccessfulState, ownerRunNote } from '../conversationJob';
+import { hasForkWorkspace, offersCurrentFork, offersFork } from '../fork/forkAvailability';
 import {
   messageBlockKey,
   type ConversationTurnDescription,
@@ -20,6 +21,7 @@ import {
 } from '../conversation/recordedTurnOutputs';
 import type { TranscriptPresentation } from '../conversation/transcriptPresentation';
 import { TurnBackgroundCommands } from '../conversation/TurnBackgroundCommands';
+import { filesSentWith } from '../conversation/SentAttachments';
 import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { TurnScreenshots } from '../conversation/TurnScreenshots';
 import { useFooterDisclosure } from '../conversation/useFooterDisclosure';
@@ -27,6 +29,7 @@ import { isLiveTranscript, showsLiveStatus } from '../conversation/transcriptSta
 import type { AgentEvent, AgentJob } from '../types';
 import { OutgoingMessage, type OutgoingMessageView } from './OutgoingMessage';
 import { OutcomeCard, StoredTurnActions, offersDownload, type OutcomeSignIn } from './RunOutcome';
+import type { RunRecovery } from './runRecovery';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
 /**
@@ -220,8 +223,6 @@ export function JobTranscript({
   hasStoredEvents,
   rewindAnchors,
   currentRewindAnchor,
-  canForkWorkspace,
-  canForkCurrent,
   forking,
   forkFrom,
   attemptNo,
@@ -235,6 +236,7 @@ export function JobTranscript({
   signIn,
   inPane,
   laterTurn,
+  recovery,
   outgoing = null,
 }: {
   panels: JobDetailPanels;
@@ -245,8 +247,6 @@ export function JobTranscript({
   hasStoredEvents: boolean;
   rewindAnchors: (string | undefined)[];
   currentRewindAnchor?: string;
-  canForkWorkspace: boolean;
-  canForkCurrent: boolean;
   forking: boolean;
   forkFrom: (anchorJobId: string, draft?: string) => void;
   attemptNo: number;
@@ -263,6 +263,8 @@ export function JobTranscript({
   inPane?: (event: AgentEvent) => boolean;
   /** The page shows an earlier turn at its own URL: the conversation has a later one. */
   laterTurn: boolean;
+  /** What the shown turn's card offers when it stopped or failed (`runRecovery`). */
+  recovery?: RunRecovery;
   /** A sent message whose turn the page does not show yet, drawn where that turn will start. */
   outgoing?: OutgoingMessageView | null;
 }) {
@@ -306,6 +308,10 @@ export function JobTranscript({
   const selectedAttempt = job.attempts.find((attempt) => attempt.no === attemptNo);
   const runNote = noteAboveActivity(job);
   const isSuccessful = isSuccessfulState(job.state);
+  // Where a message offers Fork from here or Edit & rewind. A control that
+  // cannot fork yet stays, unavailable, and says why (`messageForkBlocked`).
+  const forkWorkspace = hasForkWorkspace(job);
+  const forkCurrent = offersCurrentFork(job);
   const currentReplyId = [...threadMessages]
     .reverse()
     .find((message) => message.role === 'assistant' && message.jobId === job.id)?.id;
@@ -341,8 +347,8 @@ export function JobTranscript({
             showActivityDetails={false}
             rewindAnchorJobId={rewindAnchorJobId}
             busy={forking}
-            onFork={turn.forkable && canForkWorkspace ? forkStoredTurn : undefined}
-            onRewind={rewindAnchorJobId && canForkWorkspace ? rewindStoredTurn : undefined}
+            onFork={forkWorkspace && offersFork(turn) ? forkStoredTurn : undefined}
+            onRewind={rewindAnchorJobId && forkWorkspace ? rewindStoredTurn : undefined}
             onOpenRun={openRun}
             workspaceChanges={workspaceChanges}
             workspaceDownload={workspaceDownload}
@@ -363,6 +369,7 @@ export function JobTranscript({
               message={message}
               goalTurn={currentTurn.goalTurn}
               presentation={presentation}
+              attachments={filesSentWith(currentTurn, message)}
               blockKey={messageBlockKey(message.jobId, message.id)}
               footer={
                 lastVisibleMessageIndex < 0 && message.id === currentReplyId
@@ -374,12 +381,12 @@ export function JobTranscript({
                 message.role === 'assistant' &&
                 message.id === lastThreadAssistantMessageId &&
                 isSuccessful &&
-                canForkCurrent
+                forkCurrent
                   ? () => void forkFrom(message.jobId)
                   : undefined
               }
               onRewind={
-                rewindAnchor && canForkWorkspace
+                rewindAnchor && forkWorkspace
                   ? (content) => void forkFrom(rewindAnchor, content ?? message.content)
                   : undefined
               }
@@ -391,9 +398,10 @@ export function JobTranscript({
           <UserMessage
             text={job.prompt || job.title}
             blockKey={`${job.id}:prompt`}
+            attachments={job.attachments}
             busy={forking}
             onRewind={
-              currentRewindAnchor && canForkWorkspace
+              currentRewindAnchor && forkWorkspace
                 ? () => void forkFrom(currentRewindAnchor, job.prompt || job.title)
                 : undefined
             }
@@ -470,7 +478,7 @@ export function JobTranscript({
                   event.kind === 'message' &&
                   index === lastVisibleMessageIndex &&
                   isSuccessful &&
-                  canForkCurrent &&
+                  forkCurrent &&
                   selectedAttemptIsCurrent
                     ? () => void forkFrom(job.id)
                     : undefined
@@ -503,6 +511,7 @@ export function JobTranscript({
           onWatchPr={onWatchPr}
           signIn={signIn}
           laterTurn={laterTurn}
+          recovery={recovery}
           // The inspector's Run details open on the turn the reader is
           // looking at, which is this one.
           onOpenRun={() => openRun(job.id, job.turnNo)}

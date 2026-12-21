@@ -10,6 +10,7 @@ import {
   toNavigationEntry,
   type ConversationTurnNavigationEntry,
 } from '../conversation/conversationTurnNavigation';
+import { offersFork } from '../fork/forkAvailability';
 import type { AgentJob } from '../types';
 import { shouldHoldReading } from '../conversation/readingPosition';
 import { useConversationScroll } from '../conversation/useConversationScroll';
@@ -43,7 +44,7 @@ export function useJobConversation({
     let previous: string | undefined;
     const rewindAnchors = historyTurns.map((turn) => {
       const anchor = previous;
-      if (turn.forkable) previous = turn.jobId;
+      if (offersFork(turn)) previous = turn.jobId;
       return anchor;
     });
     return { rewindAnchors, currentRewindAnchor: previous };

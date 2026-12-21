@@ -12,6 +12,7 @@ import type {
   AgentEvent,
   AgentHistoryTurn,
   AgentJob,
+  AttachedFile,
   AgentJobState,
   AgentThreadMessage,
   GoalTurn,
@@ -49,6 +50,8 @@ export interface ConversationTurnDescription {
    * than as one of `messages`; null when the prompt is not drawn separately.
    */
   promptCard: string | null;
+  /** The files attached to the turn's prompt, drawn under it; absent for none. */
+  attachments?: AttachedFile[];
   /**
    * How this turn came to exist and what it reported about the conversation's
    * goal. Absent for a person's turn on a conversation without one, which is
@@ -60,6 +63,8 @@ export interface ConversationTurnDescription {
    * stored turn can carry it; the newest turn answers the question elsewhere.
    */
   forkable: boolean;
+  /** Why the server cannot fork this stored turn now, when it cannot. */
+  forkUnavailable?: AgentHistoryTurn['forkUnavailable'];
   /** Tool calls the transcript renders for this turn, for its closing ruler. */
   toolCalls: number;
   /** The prompt text a preview should show, whatever owns its rendering. */
@@ -298,6 +303,13 @@ function fallbackRows(
   );
 }
 
+/** The prompt's files, as the turn's own field: absent for none. */
+function promptFiles(source: {
+  attachments?: AttachedFile[];
+}): Pick<ConversationTurnDescription, 'attachments'> {
+  return source.attachments ? { attachments: source.attachments } : {};
+}
+
 function historyTurnDescription(
   turn: AgentHistoryTurn,
   displayNo: number,
@@ -321,7 +333,9 @@ function historyTurnDescription(
     events: chatEvents(turn.events, displayNo),
     fallbackResponses,
     promptCard: null,
+    ...promptFiles(turn),
     forkable: turn.forkable,
+    ...(turn.forkUnavailable ? { forkUnavailable: turn.forkUnavailable } : {}),
     toolCalls: toolCallsIn(turn.events),
     prompt: firstUserMessage(turn.messages),
     lastResponse: unfinished
@@ -381,6 +395,7 @@ export function describeCurrentTurn(
       events,
       fallbackResponses: fallbackRows(messages, events),
       promptCard: job.prompt || job.title,
+      ...promptFiles(job),
       forkable: false,
       ...(job.goalTurn ? { goalTurn: job.goalTurn } : {}),
       toolCalls: toolCallsIn(events),
@@ -419,6 +434,7 @@ export function describeCurrentTurn(
     events,
     fallbackResponses: fallbackRows(messages, events),
     promptCard,
+    ...promptFiles(job),
     forkable: false,
     ...(job.goalTurn ? { goalTurn: job.goalTurn } : {}),
     toolCalls: toolCallsIn(events),

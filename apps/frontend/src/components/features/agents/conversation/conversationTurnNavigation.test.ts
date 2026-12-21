@@ -109,6 +109,19 @@ describe('describeConversationTurns', () => {
     ],
   );
 
+  it('carries each turn’s files with its prompt', () => {
+    const files = [{ path: 'style_guide.md', sizeBytes: 2048 }];
+    const job = makeJob({
+      historyTurns: [{ ...earlier, attachments: files }],
+      attachments: [{ path: 'data.csv', sizeBytes: 12 }],
+    });
+    const [stored, current] = describeConversationTurns(job);
+    expect(stored.attachments).toEqual(files);
+    expect(current.attachments).toEqual([{ path: 'data.csv', sizeBytes: 12 }]);
+    expect(describeCurrentTurn(makeJob()).attachments).toBeUndefined();
+    expect(describeHistoryTurns({ historyTurns: [earlier] })[0].attachments).toBeUndefined();
+  });
+
   it('renders one turn per job, however many attempts it ran', () => {
     const job = makeJob({
       historyTurns: [earlier],

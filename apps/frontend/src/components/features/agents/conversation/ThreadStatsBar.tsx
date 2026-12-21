@@ -10,7 +10,9 @@
 // time went.
 //
 // It stays one line however narrow the column: with the workspace open beside
-// the chat, it is cut short rather than wrapped under the composer. A screen
+// the chat, it is cut short rather than wrapped under the composer. The line
+// keeps its height while it has nothing to say yet, so the composer above it
+// does not move up when the first figure arrives. A screen
 // narrower than the `sm` breakpoint (640 px), a phone, does not draw it: the
 // composer's controls already wrap there, and each line of the sticky block
 // comes out of the transcript's height. The run's header keeps the Trajectory
@@ -27,9 +29,10 @@ import {
 /**
  * The line's words, or null when there is nothing to say yet.
  *
- * A turn still running has no elapsed time of its own, so the sum carries the
- * trajectory's "≥" until it ends; a conversation whose first turn is running
- * shows only its tool calls. The count is in the words a turn's own line uses.
+ * A running turn counts up from the start its row records, as the
+ * trajectory's Recorded execution does (`liveAttempts`). One whose row does
+ * not say when it started is left out, and the sum carries the trajectory's
+ * "≥" until it ends. The count is in the words a turn's own line uses.
  */
 export function statsText(
   { elapsed, toolCalls }: ConversationMetrics,
@@ -45,15 +48,16 @@ export function ThreadStatsBar() {
   const t = useT();
   const metrics = useConversationMetrics();
   const openContext = useOpenThreadContext();
-  const text = metrics ? statsText(metrics, t) : null;
-  if (!text) return null;
+  if (!metrics) return null;
+  const text = statsText(metrics, t);
   const title = t('threadStats.title');
   return (
+    // One line's height, filled or not.
     <div
-      className="mt-1.5 flex min-w-0 justify-center px-2 text-[12px] text-muted max-sm:hidden"
-      aria-label={t('threadStats.region')}
+      className="mt-1.5 flex h-[18px] min-w-0 justify-center px-2 text-[12px] leading-[18px] text-muted max-sm:hidden"
+      aria-label={text ? t('threadStats.region') : undefined}
     >
-      {openContext ? (
+      {!text ? null : openContext ? (
         <button
           type="button"
           onClick={openContext}

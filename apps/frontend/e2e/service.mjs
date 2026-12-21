@@ -171,10 +171,13 @@ export function createFixture() {
       return true;
     }
     if (path === '/__fixture/config') {
-      // `jobs` changes the named jobs' fields, such as a state of `running`.
+      // `jobs` changes the named jobs' fields, such as a state of `running`,
+      // and adds a named job it does not have, such as a conversation's later turn.
       const { jobs = {}, ...settings } = await body(req);
       Object.assign(state, settings);
-      for (const [id, fields] of Object.entries(jobs)) Object.assign(state.jobs.get(id), fields);
+      for (const [id, fields] of Object.entries(jobs)) {
+        state.jobs.set(id, Object.assign(state.jobs.get(id) ?? job(id), fields));
+      }
       json(res, {});
       return true;
     }
@@ -381,7 +384,16 @@ export function createFixture() {
         } else json(res, value, 201);
       }
     } else if (/^\/v1\/agent\/jobs\/[^/]+\/fork$/.test(api) && req.method === 'POST') {
-      const value = job(`fork-${state.forks.length + 1}`, 'Forked conversation');
+      // As the control plane answers: the new conversation's copy of the
+      // turn, named after its source, sharing the source's workspace.
+      const source = state.jobs.get(api.split('/')[4]);
+      const value = {
+        ...job(`fork-${state.forks.length + 1}`, source.task_prompt),
+        title: `${source.title} (fork)`,
+        turn_no: source.turn_no,
+        forked_from_job_id: source.id,
+        fork_anchor_job_id: source.id,
+      };
       state.jobs.set(value.id, value);
       state.forks.push(value.id);
       if (state.delayFork) held.set('fork', { res, value });

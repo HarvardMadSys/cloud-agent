@@ -288,6 +288,7 @@ from cloud_agent.schemas.jobs import (
     AgentJobCreate,
     AgentJobListResponse,
     AgentJobResponse,
+    NativeForkBlocker,
 )
 from cloud_agent.schemas.mcp import (
     McpBindingInput,
@@ -688,6 +689,7 @@ __all__ = [
     "ModelEffortOffer",
     "ModelPreferenceView",
     "ModelSignInOffer",
+    "NativeForkBlocker",
     "NotificationStateCursor",
     "OAuthConnectRequest",
     "OkResponse",

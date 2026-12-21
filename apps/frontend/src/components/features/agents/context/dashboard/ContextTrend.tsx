@@ -7,7 +7,8 @@
 // Total/Delta, Adaptive (the y-scale fits the visible window), Duration (a
 // curve over the columns), DNA (each request as the items it carried, keyed
 // by identity) and an Overview toggle that fits the whole conversation in the
-// plot while keeping the browsing window for when it is turned off.
+// plot while keeping the browsing window for when it is turned off. The
+// controls are in `TrendControls.tsx`, the closer-look views behind Advanced.
 //
 // Two kinds of number are drawn and labelled apart: the stacked areas are the
 // recorded content before each request (estimate); the line on top is the
@@ -15,13 +16,21 @@
 // no categories breaks the areas instead of drawing zero. Duration is the
 // event-derived step time.
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react';
 import { useLocale } from '@/components/providers';
 import type { ContextPointApi } from '@/lib/api/agents';
 import { formatTokens } from '@/lib/metricFormat';
 import { formatDuration } from '@/lib/metricFormat';
 import { signedTokens } from '../contextPresent';
-import { DashCard, Toggle } from './DashCard';
+import { DashCard } from './DashCard';
 import { labelOf, swatchOf } from './palette';
 import {
   clampWindow,
@@ -41,25 +50,14 @@ import {
   type DnaItems,
   type Granularity,
   type Maxima,
-  type Mode,
   type TrendColumn,
   windowAround,
 } from './trendModel';
+import { AdvancedControls, TrendControls, type Overlay, type TrendState } from './TrendControls';
 import { DNA_MAX_COLUMNS, FOLDED_KEY, useDnaBands } from './useDnaBands';
 
 const H = 168;
 const PAD_TOP = 8;
-
-type Overlay = 'none' | 'duration';
-type View = 'areas' | 'dna';
-
-interface TrendState {
-  granularity: Granularity;
-  mode: Mode;
-  adaptive: boolean;
-  overlay: Overlay;
-  view: View;
-}
 
 function useWidth(ref: React.RefObject<HTMLDivElement>): number {
   const [width, setWidth] = useState(600);
@@ -220,6 +218,9 @@ export function ContextTrend({
     view: 'areas',
   });
   const [hover, setHover] = useState<number | null>(null);
+  // The views for a closer look wait behind Advanced; what they are set to stays.
+  const [advanced, setAdvanced] = useState(false);
+  const advancedId = useId();
   const plotRef = useRef<HTMLDivElement>(null);
   const width = useWidth(plotRef);
   const columns = useMemo(() => {
@@ -267,16 +268,28 @@ export function ContextTrend({
   const controls = (
     <TrendControls
       state={state}
-      update={update}
-      dnaAllowed={dnaAllowed}
-      hasDuration={scale.durationMs > 0}
       overview={overview}
       hasPoints={n > 0}
       onOverview={showOverview}
+      update={update}
+      advanced={advanced}
+      onAdvanced={setAdvanced}
+      advancedId={advancedId}
+      dnaAllowed={dnaAllowed}
+      hasDuration={scale.durationMs > 0}
     />
   );
   return (
     <DashCard title={t('dashboard.trend.title')} aside={controls}>
+      <AdvancedControls
+        id={advancedId}
+        open={advanced}
+        state={state}
+        update={update}
+        dnaAllowed={dnaAllowed}
+        hasDuration={scale.durationMs > 0}
+        overview={overview}
+      />
       <div
         ref={plotRef}
         tabIndex={0}
@@ -332,102 +345,6 @@ export function ContextTrend({
       <p className="mt-1 text-[12px] text-muted">{t('dashboard.trend.note')}</p>
       {footer}
     </DashCard>
-  );
-}
-
-function TrendControls({
-  state,
-  update,
-  dnaAllowed,
-  hasDuration,
-  overview,
-  hasPoints,
-  onOverview,
-}: {
-  state: TrendState;
-  update: (patch: Partial<TrendState>) => void;
-  dnaAllowed: boolean;
-  hasDuration: boolean;
-  overview: boolean;
-  hasPoints: boolean;
-  onOverview: (overview: boolean) => void;
-}) {
-  const { t } = useLocale();
-  const dnaTip = dnaAllowed
-    ? t('dashboard.trend.dnaTip')
-    : overview
-      ? t('dashboard.trend.overviewTip')
-      : t('dashboard.trend.dnaDisabled', { max: DNA_MAX_COLUMNS });
-  const onClass = 'bg-accent-subtle font-semibold text-accent';
-  const offClass = 'bg-surface-muted text-muted';
-  const buttonClass = (on: boolean) =>
-    `ui-focus-ring rounded-md px-2 py-0.5 text-[12px] [@media(pointer:coarse)]:min-h-11 ${
-      on ? onClass : offClass
-    }`;
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <Toggle
-        label={t('dashboard.trend.granularity')}
-        value={state.granularity}
-        onChange={(granularity) => update({ granularity })}
-        options={[
-          { value: 'step', label: t('dashboard.trend.step') },
-          { value: 'turn', label: t('dashboard.trend.turn') },
-        ]}
-      />
-      <Toggle
-        label={t('dashboard.trend.mode')}
-        value={state.mode}
-        onChange={(mode) => update({ mode })}
-        options={[
-          { value: 'total', label: t('dashboard.trend.total') },
-          { value: 'delta', label: t('dashboard.trend.delta') },
-        ]}
-      />
-      <Toggle
-        label={t('dashboard.trend.view')}
-        value={state.view}
-        onChange={(view) => update({ view })}
-        options={[
-          { value: 'areas', label: t('dashboard.trend.areas') },
-          { value: 'dna', label: 'DNA', disabled: !dnaAllowed, tip: dnaTip },
-        ]}
-      />
-      <Toggle
-        label={t('dashboard.trend.extras')}
-        value={state.overlay}
-        onChange={(overlay) => update({ overlay })}
-        options={[
-          { value: 'none', label: t('dashboard.trend.noOverlay') },
-          {
-            value: 'duration',
-            label: t('dashboard.trend.duration'),
-            disabled: !hasDuration,
-            tip: t('dashboard.trend.durationTip'),
-          },
-        ]}
-      />
-      <button
-        type="button"
-        aria-pressed={overview}
-        disabled={!hasPoints}
-        onClick={() => onOverview(!overview)}
-        title={t('dashboard.trend.overviewTip')}
-        className={`${buttonClass(overview)} disabled:cursor-not-allowed disabled:opacity-50`}
-      >
-        {t('dashboard.trend.overview')}
-      </button>
-      <button
-        type="button"
-        aria-pressed={state.adaptive}
-        disabled={overview}
-        onClick={() => update({ adaptive: !state.adaptive })}
-        title={overview ? t('dashboard.trend.overviewTip') : t('dashboard.trend.adaptiveTip')}
-        className={`${buttonClass(state.adaptive)} disabled:cursor-not-allowed disabled:opacity-50`}
-      >
-        {t('dashboard.trend.adaptive')}
-      </button>
-    </div>
   );
 }
 

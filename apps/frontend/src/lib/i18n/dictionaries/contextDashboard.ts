@@ -62,7 +62,7 @@ export const contextDashboardEn = {
   'dashboard.timing.tools': 'Tool runs',
   'dashboard.timing.unsplit': 'Model + harness',
   'dashboard.timing.unsplitTip':
-    'Time outside tool runs: model requests and the harness together, as no request log splits them.',
+    'Model + harness: time outside tool runs, while the model worked on a request or the agent program around it (the harness) did its own work. No record splits the two.',
   'dashboard.timing.noBlocks': 'Only Claude Code streams block times, from this release on.',
   'dashboard.timing.strip': 'Execution time in order',
   'dashboard.timing.stripBounded': 'The longest stretches are drawn; short ones are left out.',
@@ -83,15 +83,21 @@ export const contextDashboardEn = {
   'dashboard.window.free': '{free} left in the reported window',
   'dashboard.window.noWindow': 'The window size was not reported, so no share is shown.',
   'dashboard.window.recordedTrack': 'Recorded before it (estimate)',
-  'dashboard.window.uncoveredShort': 'Not covered by records (no size)',
+  'dashboard.window.uncoveredShort': 'Rest of the input, not itemized',
   'dashboard.window.uncovered':
-    'Not covered by recorded content: system prompt, tool schemas, clipped text. No size claimed.',
+    'The part of the reported input that no record itemizes: here the system prompt and tool schemas, which nothing measured for this run, and text that was stored clipped. It is drawn without a size.',
   'dashboard.window.uncoveredMeasured':
-    'Not covered by recorded content or the measured system prompt and tool schemas: clipped text, runs a fork copied, and the error of the estimate. No size claimed.',
+    'The part of the reported input that no record itemizes: text that was stored clipped, runs a fork copied, and the error of the estimate. It is drawn without a size.',
   'dashboard.window.estimate': '≈{estimate} recorded of {observed} observed.',
   'dashboard.window.exceeds':
     'The estimate (≈{estimate}) exceeds the observed {observed}: the estimate is rough, or the CLI sent less than was stored.',
   'dashboard.window.noRecorded': 'No recorded composition for this request.',
+  'dashboard.window.nextLead': 'Next request:',
+  'dashboard.window.next':
+    'if the conversation continues, it sends these parts again, with this request’s reply and what came after it, unless the agent compacts the conversation first. Nothing records the next request itself.',
+  'dashboard.window.nearFull':
+    '{pct} of the reported window is in use. If the conversation continues, the agent may compact it close to the limit: it replaces earlier turns with a summary, and their details leave the context.',
+  'dashboard.window.showLatest': 'Show the latest request',
 
   'dashboard.trend.title': 'Context trend',
   'dashboard.trend.granularity': 'Per request or per run',
@@ -102,7 +108,12 @@ export const contextDashboardEn = {
   'dashboard.trend.delta': 'Delta',
   'dashboard.trend.view': 'Areas or items',
   'dashboard.trend.areas': 'Areas',
-  'dashboard.trend.dnaTip': 'Each request as the stored items it carried, keyed by item.',
+  'dashboard.trend.areasTip':
+    'Areas: the stored text each request carried, stacked by category (an estimate). The line is the input the provider reported.',
+  'dashboard.trend.deltaTip':
+    'Delta: how much each request’s stored text grew or shrank since the one before.',
+  'dashboard.trend.dnaTip':
+    'DNA: each request drawn as the stored items it carried, in order, one band per item. The same item lines up from request to request, so you can see what each one added.',
   'dashboard.trend.dnaDisabled':
     'DNA shows single requests (Step), up to {max} at a time: turn Overview off and keep the shown range within that many.',
   'dashboard.trend.extras': 'Overlay',
@@ -110,7 +121,10 @@ export const contextDashboardEn = {
   'dashboard.trend.duration': 'Duration',
   'dashboard.trend.durationTip': 'The step time between events (dashed).',
   'dashboard.trend.adaptive': 'Adaptive',
-  'dashboard.trend.adaptiveTip': 'Fit the scale to the requests shown.',
+  'dashboard.trend.adaptiveTip':
+    'Adaptive scale: fit the height to the requests shown, so small changes stay visible. Off, one scale covers the whole task.',
+  'dashboard.trend.advanced': 'Advanced',
+  'dashboard.trend.advancedInUse': 'Advanced ({count} on)',
   'dashboard.trend.overview': 'Overview',
   'dashboard.trend.overviewTip':
     'Fit the whole task in the plot. Turning Overview off restores the range you were browsing.',
@@ -146,6 +160,12 @@ export const contextDashboardEn = {
   'dashboard.browser.new': 'new',
   'dashboard.browser.prefix.measuredTip':
     'Measured as the request was sent, ahead of the messages; its text is not stored.',
+  'dashboard.browser.prefix.systemMeasured':
+    '{chars} characters in {parts} parts, measured as the request was sent.',
+  'dashboard.browser.prefix.systemMeasuredOne':
+    '{chars} characters in one part, measured as the request was sent.',
+  'dashboard.browser.prefix.systemNoText':
+    'The platform records only the system prompt’s size, never its text, so the text cannot be shown here.',
   'dashboard.browser.prefix.tools': '{count} tools',
   'dashboard.browser.prefix.toolList': 'Tool schemas by size',
   'dashboard.browser.prefix.omitted': '{count} smaller tools are not listed.',

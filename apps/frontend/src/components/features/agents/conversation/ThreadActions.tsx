@@ -14,22 +14,24 @@ import {
   unpinAgentJob,
 } from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
-import { failure, say, type Message } from '@/lib/i18n/translate';
+import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { saveFile } from '@/lib/saveFile';
+import { ForkMenuItem } from '../fork/ForkMenuItem';
 import { toSessionLog } from '../trajectory/trajectory';
 import type { AgentJob } from '../types';
 
 /** Conversation actions, with Escape reserved for dismissing their own overlays. */
 export function ThreadActions({
   job,
-  canFork,
+  forkBlocked,
   forking,
   onFork,
   onRename,
   onEnvironment,
 }: {
   job: AgentJob;
-  canFork: boolean;
+  /** Why Fork cannot fork the shown turn, or null when it can. */
+  forkBlocked: TranslationKey | null;
   forking: boolean;
   onFork: () => void;
   onRename: (title: string) => void;
@@ -243,18 +245,15 @@ export function ThreadActions({
           >
             {t(pinned ? 'taskActions.unpin' : 'taskActions.pin')}
           </button>
-          <button
-            role="menuitem"
-            tabIndex={-1}
-            disabled={!canFork || forking || busy}
-            className={itemClass(!canFork || forking || busy)}
-            onClick={() => {
+          <ForkMenuItem
+            blocked={forkBlocked}
+            forking={forking}
+            busy={busy}
+            onSelect={() => {
               close();
               onFork();
             }}
-          >
-            {t('taskActions.fork')}
-          </button>
+          />
           <button
             role="menuitem"
             tabIndex={-1}

@@ -152,6 +152,26 @@ export const taskPageEn = {
   'outcome.viewChanges': 'View changes',
   // Under an earlier run: its Git view and download read the workspace now.
   'outcome.workspaceNow': 'Shows the workspace as it is now; later runs may have changed it.',
+  // A stopped or failed run's own actions (`job-detail/RunRecoveryActions.tsx`)
+  // and `/retry`: why one cannot run now, and what Resume sends.
+  'outcome.resume': 'Resume',
+  'outcome.resumeHint': 'Ask the agent to continue from where this run stopped',
+  'outcome.resuming': 'Resuming…',
+  'outcome.resumePrompt': 'Continue from where you stopped.',
+  'outcome.resumeFailed': 'Could not resume this run.',
+  'outcome.retry': 'Retry',
+  'outcome.retryHint': 'Send this run’s message again as a new run',
+  'outcome.retrying': 'Retrying…',
+  'outcome.retryFailed': 'Could not send the message again.',
+  'outcome.forkFromRun': 'Fork from run {number}',
+  'outcome.wholeWorkspace':
+    'View changes shows every change in this task’s workspace, not only this run’s.',
+  'recovery.busy': 'Wait for the run to finish.',
+  'recovery.notLatest': 'A later run has started since this one.',
+  'recovery.waiting': 'Messages are waiting to be sent. Send or delete them first.',
+  'recovery.model': 'The model for the next run is not available. Choose another one.',
+  'recovery.files': 'Its files cannot be sent again. Send the message yourself and attach them.',
+  'recovery.noMessage': 'This run has no message of yours to send again.',
   'sideChat.new': 'New side chat',
   'sideChat.close': 'Close {name}',
   'sideChat.region': 'Side chat',

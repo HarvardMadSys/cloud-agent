@@ -290,6 +290,56 @@ Sources: [`useConversationQueue.ts`](../../apps/frontend/src/components/features
 [`useComposerDraft.ts`](../../apps/frontend/src/components/features/agents/composer/useComposerDraft.ts)
 and [`useTurnGitMetadata.ts`](../../apps/frontend/src/components/features/agents/workspace/useTurnGitMetadata.ts).
 
+### The composer's layout
+
+Under the message box, one row holds the **+** menu, **Prompt options**, the
+model and reasoning pickers, and **Steer now** or Send. The row is a size
+container (`composer-controls` in `globals.css`). From 640px, in a composer
+narrower than 36rem, as beside the workspace or the inspector, it hides the
+words that repeat a control's name, such as **Reasoning** and **Auto only**,
+and cuts the model's name short, so the row does not wrap. A phone keeps two
+rows.
+
+On the Trajectory tab the composer is one line high, with no controls, until
+it is used. Focus, a draft, an attachment or open prompt options keep it
+whole. It folds again once focus has left it and the press that moved focus
+has ended, so a click on a step row selects the row under the pointer
+(`composerRest.ts`). Skills and tool permissions, opened from the **+** menu,
+give focus back to the message box when they close, on either tab: the menu
+item that opened them is gone by then. The queue of messages waiting to be sent is one line
+there too until the reader opens it, and lists at most 8rem when open. While
+it is folded, that line says **Not sent** when the server refused a message,
+whose reason is in the list. Chat keeps the whole composer, and its queue
+stays open unless the reader folded it.
+
+The line under the composer keeps its height while it is empty, so the
+composer stays where it is when the first number arrives. **Back to bottom**
+is centered over the transcript, away from each row's **Show tool call** and
+**View execution** at the right edge.
+
+The row that holds the chat column and its side panels clips what overflows
+it and cannot scroll (`overflow: clip` in `JobDetail.tsx`). The transcript's
+visually hidden status text is positioned against the column, outside the
+transcript's scroller, so the row had content below its end. When something
+brought that text into view, the row scrolled: the chat column moved up and
+a blank band stayed under the composer until a reload.
+
+[`steady-layout.spec.ts`](../../apps/frontend/e2e/steady-layout.spec.ts)
+checks these in a browser at 1046x685, with a run streaming.
+
+### Files sent with a prompt
+
+A prompt that carried files shows them as chips over its bubble: a file's name
+and size, and an uploaded folder as one chip with its file count. The chips
+come from the job's `attachments`, which the conversation's history also
+returns for its earlier turns. The agent reads the files under the sandbox's
+`/uploads`, which the workspace browser does not list, so a chip gives that
+path in its hover text and opens nothing. A follow-up that is still being sent
+shows no chips until the page has read its turn.
+
+Sources: [`SentAttachments.tsx`](../../apps/frontend/src/components/features/agents/conversation/SentAttachments.tsx)
+and [`attachedFiles.ts`](../../apps/frontend/src/components/features/agents/adapt/attachedFiles.ts).
+
 ### The turn rail
 
 The rail sits in the Chat column's right gutter when the conversation has at
@@ -584,8 +634,89 @@ message box takes a follow-up at once (see
 [context recall](context-recall.md)). When it did not, the session is lost and
 the task continues in a new task, as the next section describes.
 
-Sources: [`useJobRunActions.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobRunActions.ts)
-and [`escapeStopsRun.ts`](../../apps/frontend/src/components/features/agents/job-detail/escapeStopsRun.ts).
+The card of the conversation's newest run, when that run stopped or failed,
+offers **Resume**, **Retry** and **Fork from run N**. Resume asks the agent to
+continue, and Retry sends the run's message again. Both send by themselves and
+leave the draft alone, with the skills, model and reasoning effort chosen in
+the message box. Like Watch PR and merge, each is an idle-only message bound to
+that run, so the server refuses it once a newer turn or a waiting message
+exists. Retry is not offered for a goal round or for a message the page holds
+only in part, and a message with files stays on the card disabled, since the
+files cannot be sent again. Fork from run N forks at the last earlier run a
+fork can start from and asks in the same dialog as Fork from here. It is shown
+and unavailable where that run's Fork from here is, with the same reason, as
+the next section describes. A failure that another message would meet again,
+such as a repository that is too large, offers none of these. When the run
+changed files, the card says that View changes shows the whole workspace and
+not only this run's changes.
+
+In the message box, `/stop`, `/retry`, `/fork`, `/model`, `/diff` and `/export`
+stop the run, send the newest run's message again by Retry's rules, fork the
+turn on screen, open the model picker, open the Git view and download the task
+log. Each is a command only when it is the whole message: `/diff is wrong` is
+sent to the agent as written. A command that cannot act now stays in the menu
+with its reason, and choosing it shows the reason under the box until the
+reason changes or the owner types.
+
+Sources: [`useJobRunActions.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobRunActions.ts),
+[`escapeStopsRun.ts`](../../apps/frontend/src/components/features/agents/job-detail/escapeStopsRun.ts),
+[`runRecovery.ts`](../../apps/frontend/src/components/features/agents/job-detail/runRecovery.ts)
+and [`useJobCommandActions.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobCommandActions.ts).
+
+### Forking a task
+
+**Fork** in the task menu forks the turn on screen, **Fork from here** on a
+reply forks at that reply's turn, and **Edit & rewind** on a prompt forks at
+the settled turn before it and carries the prompt
+([Sandbox groups and Fork](context-recall.md#sandbox-groups-and-fork)). Each
+asks first, in the page's own dialog, and nothing is sent before the owner
+confirms. The dialog says that the new task shares this task's workspace, and
+for a rewind that rewinding undoes no file change.
+
+While the fork is created, the control that asked reads **Creating fork…**
+with a spinner, the other Fork controls wait, and a toast says so. When the
+fork is ready, the toast links to it and the page opens it. A page the owner
+left meanwhile does not move, and the toast's link is the way there. The page
+tells the task list about the new conversation, so it is listed without a
+reload; after a failed request the list reads again, because a lost response
+can hide a fork the server made. Edit & rewind's message is saved as the new
+conversation's draft, so the message box has it however the fork is opened,
+and after a reload.
+
+The task menu's Fork stays on screen when it cannot fork the turn on screen.
+It is marked `aria-disabled`, so it keeps focus, and its tooltip says why: the
+run is still going, a fork is being created, the task is archived, or the
+server's reason. A job's `native_fork_unavailable` is that reason
+(`workspace`, `running`, `forking`, `not_succeeded`, `runtime`,
+`subscription`, `host` or `session`, in the order the server checks them), and
+it is null exactly when `native_fork_available` is true.
+
+Fork from here and Edit & rewind are unavailable in the same way, with the
+reason in their tooltip, while a run or a fork is going in the conversation's
+workspace and while the task is archived. A message offers neither control at
+a turn the server cannot fork for a lasting reason (the turn did not succeed,
+its agent, subscription or host cannot fork, or its session is not ready), and
+a task with no workspace offers neither on any message. For the turn on
+screen, the task menu's Fork says why.
+
+A fork's header has a **Shared workspace** badge, whose tooltip names the task
+it came from; from 900px the badge shows only its icon. A fork copies its
+source's turns but not their events, so its Trajectory reads them from the
+tasks that ran them: `GET /v1/agent/jobs/{job_id}/thread/events` for the turn
+it was forked from (`fork_anchor_job_id`), then up a chain of forks, at most
+four tasks. The inherited steps come first, faded, above a divider that says
+**Forked from “title” at turn N** and links to that task. If an earlier task in
+the chain cannot be read, or the chain is longer than four tasks, the divider
+says that the earliest steps are missing. If the read fails, the divider
+offers **Try again**, and opening the Trajectory again also reads again. Run
+details is offered for the fork's own turns only. Context's notes on copied runs link to
+the same task.
+
+Sources: [`useJobRunActions.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobRunActions.ts),
+[`ForkConfirmDialog.tsx`](../../apps/frontend/src/components/features/agents/fork/ForkConfirmDialog.tsx),
+[`forkAvailability.ts`](../../apps/frontend/src/components/features/agents/fork/forkAvailability.ts),
+[`useForkLineage.ts`](../../apps/frontend/src/components/features/agents/fork/useForkLineage.ts)
+and [`fork-lineage.spec.ts`](../../apps/frontend/e2e/fork-lineage.spec.ts).
 
 ### Idle sandboxes and tasks that can't continue
 
@@ -632,7 +763,8 @@ The line under the composer shows two numbers for the whole task, such as
 `Task 3m 44s · 12 tool calls`, and opens the Context tab, which has the rest.
 It starts with **Task** because the newest turn's own line, which starts with
 **This run**, is on screen with it. It stays on one line: with the workspace
-open beside the chat it is cut short, not wrapped. A screen narrower than
+open beside the chat it is cut short, not wrapped. It keeps that line's height
+while it has nothing to show. A screen narrower than
 640 px, such as a phone, does not show the line, because the composer's
 controls already take more rows there. The Trajectory tab shows the elapsed
 time on every screen as **Recorded execution**, and lists each tool call. A
@@ -643,7 +775,7 @@ says what it counts and names the other view's number where the two differ:
 
 | Number | Shown in | Source |
 |---|---|---|
-| Elapsed time | The line under the composer, and **Recorded execution** in the Trajectory | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded, and starts with `≥` while an attempt has not ended or while the steps include a turn the page has not loaded. In the Trajectory a running attempt counts instead, from the start its turn's row records to now, once a second, marked with a pulsing dot (`useTimeBreakdown.ts`). A turn's **This run** line shows its own attempt's part. |
+| Elapsed time | The line under the composer, and **Recorded execution** in the Trajectory | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded. A running attempt counts from the start its turn's row records to now, once a second, in both places from one value (`liveAttempts.ts`), and the Trajectory marks it with a pulsing dot. The number starts with `≥` while an attempt whose row records no start has not ended, or while the steps include a turn the page has not loaded. A turn's **This run** line shows its own attempt's part. |
 | Active time | Timing stats in Context | Each execution's first recorded event to its last, so it is shorter than the elapsed time. The card says so. |
 | Using tools, other work | **Using tools** and **Other work** in the Trajectory, and a turn's time split | The tool windows the sandbox measured (`tool_time_ms`), overlapping calls once. Other work is the elapsed time minus it. |
 | Tool runs | Timing stats in Context | Each call to its result as the platform received them, outside model requests, overlapping calls once. It times the same calls as **Using tools** from the stored events, so the two can differ by a few seconds of delivery. |
@@ -700,6 +832,41 @@ left out; the axis labels past a break go on from the real clock
 checks in a browser that the folded strip leaves several step rows in sight
 at 1046x685, with or without a side panel, and that model requests are bars
 in **Time**.
+
+### Reading the Context tab
+
+A term the Context tab uses in its own sense, such as **Areas**, **DNA**,
+**Delta**, **Adaptive**, **Model + harness**, **Rest of the input, not
+itemized** and **not recorded**, has a dotted underline and explains itself in
+its hover text. A run's details in the Trajectory explain **Continuity** the
+same way. Like the tab's numbers, the explanations are `title` text, so only a
+mouse reaches them; keyboard and touch do not.
+
+The Context trend always offers per request or per run, and **Overview**. Its
+views for a closer look are behind **Advanced**: **Total** or **Delta**,
+**Areas** or **DNA**, the **Duration** overlay and the **Adaptive** scale.
+While it is closed, the button counts the ones set away from their default that
+apply to the plot, as **Advanced (1 on)**; DNA kept on while the trend shows
+runs is not counted.
+
+The window card of the latest request says what the next request will carry
+if the conversation continues: the same parts again, with this request's reply
+and what came after it, unless the agent compacts the conversation first.
+Nothing records the next request, so the card gives it no size. From 70% of a
+reported window (`COMPACTION_WARNING_SHARE`), the card warns that the agent
+may then compact the conversation and what that removes. A finished run can
+still get a follow-up, so both stay after it ends. With an earlier request
+selected, the card offers **Show the latest request** instead.
+
+In the Context browser, the **System prompt** row opens to say what is known
+about the prompt: its size and number of parts where the request meter
+measured it, or why nothing did. The platform records only the size, never the
+text, so the row cannot show the text.
+
+Sources: [`TrendControls.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TrendControls.tsx),
+[`WindowCard.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/WindowCard.tsx),
+[`PrefixRows.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/PrefixRows.tsx)
+and [`Term.tsx`](../../apps/frontend/src/components/ui/Term.tsx).
 
 ### Commands left in the background
 

@@ -82,7 +82,12 @@ export function EffortPicker({
         optionLabels={labels}
         onChange={(next) => onChange(next === AUTO_EFFORT ? '' : next)}
       />
-      {note ? <span className="text-xs text-muted">{t('effort.autoOnly')}</span> : null}
+      {/* The title and the hidden note keep it where a narrow composer leaves it out. */}
+      {note ? (
+        <span data-composer-optional="" className="text-xs text-muted">
+          {t('effort.autoOnly')}
+        </span>
+      ) : null}
       {note ? <span className="sr-only">{note}</span> : null}
       {dropped ? (
         <span role="status" className="text-xs text-status-warning">

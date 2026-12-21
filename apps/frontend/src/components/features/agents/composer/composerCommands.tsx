@@ -1,6 +1,14 @@
 import type { ReactNode } from 'react';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
 import { GoalIcon } from '../goal/GoalIcon';
+import {
+  DiffCommandIcon,
+  ExportCommandIcon,
+  ForkCommandIcon,
+  ModelCommandIcon,
+  RetryCommandIcon,
+  StopCommandIcon,
+} from './commandIcons';
 
 // Slash commands, and the one rule that decides what is one.
 //
@@ -60,7 +68,59 @@ const COMPOSER_COMMANDS: readonly ComposerCommand[] = [
     detailKey: 'commands.contextHint',
     icon: <ContextIcon className="h-[17px] w-[17px] shrink-0" />,
   },
+  // The commands that act on the task (`ACTION_COMMANDS`). Like `/context`,
+  // none is sent: each does what a control on the page does.
+  {
+    name: 'stop',
+    labelKey: 'commands.stop',
+    detailKey: 'commands.stopHint',
+    icon: <StopCommandIcon className="h-[17px] w-[17px] shrink-0" />,
+  },
+  {
+    name: 'retry',
+    labelKey: 'commands.retry',
+    detailKey: 'commands.retryHint',
+    icon: <RetryCommandIcon className="h-[17px] w-[17px] shrink-0" />,
+  },
+  {
+    name: 'fork',
+    labelKey: 'commands.fork',
+    detailKey: 'commands.forkHint',
+    icon: <ForkCommandIcon className="h-[17px] w-[17px] shrink-0" />,
+  },
+  {
+    name: 'model',
+    labelKey: 'commands.model',
+    detailKey: 'commands.modelHint',
+    icon: <ModelCommandIcon className="h-[17px] w-[17px] shrink-0" />,
+  },
+  {
+    name: 'diff',
+    labelKey: 'commands.diff',
+    detailKey: 'commands.diffHint',
+    icon: <DiffCommandIcon className="h-[17px] w-[17px] shrink-0" />,
+  },
+  {
+    name: 'export',
+    labelKey: 'commands.export',
+    detailKey: 'commands.exportHint',
+    icon: <ExportCommandIcon className="h-[17px] w-[17px] shrink-0" />,
+  },
 ];
+
+/**
+ * The commands that act on the task: stop its run, send its last message
+ * again, fork it, choose the next message's model, open its Changes and
+ * download its log. A composer offers each one it is given an action for.
+ */
+export const ACTION_COMMANDS = ['stop', 'retry', 'fork', 'model', 'diff', 'export'] as const;
+
+export type ActionCommandName = (typeof ACTION_COMMANDS)[number];
+
+/** `name` when it is a command that acts on the task. */
+export function actionCommandName(name: string | undefined): ActionCommandName | undefined {
+  return ACTION_COMMANDS.find((candidate) => candidate === name);
+}
 
 /**
  * The partial name being typed, while a command is still being chosen.
@@ -99,6 +159,23 @@ export function composerCommandMatches(
 export function parseContextCommand(text: string): { rest: string } | null {
   const match = /^\s*\/context(?=\s|$)\s*([\s\S]*)$/i.exec(text);
   return match ? { rest: match[1] } : null;
+}
+
+/**
+ * One of `names`, when this input *is* that command and nothing else.
+ *
+ * None of these commands takes an argument, and their names are common
+ * words, so a draft that goes on after the token is a message: `/diff is
+ * wrong` and `/export the table to csv` are sent to the agent as written.
+ * Whitespace around the token is not text.
+ */
+export function parseActionCommand(
+  text: string,
+  names: readonly ActionCommandName[],
+): ActionCommandName | null {
+  const match = /^\s*\/([a-z]+)\s*$/i.exec(text);
+  const name = actionCommandName(match?.[1].toLowerCase());
+  return name && names.includes(name) ? name : null;
 }
 
 /** What a typed `/goal` holds: an objective, or nothing after the token. */

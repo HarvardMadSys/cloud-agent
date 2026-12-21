@@ -131,7 +131,8 @@
       "files": [
         "src/app/(agents)/admin/users/teams/\\[teamId\\]/page.tsx",
         "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx",
-        "src/app/(agents)/admin/sandboxes/SandboxResults.tsx"
+        "src/app/(agents)/admin/sandboxes/SandboxResults.tsx",
+        "src/components/features/agents/composer/PendingMessageQueue.tsx"
       ],
       "rules": {
         "complexity": ["error", 24]
@@ -140,8 +141,7 @@
     {
       "files": [
         "src/app/(agents)/admin/hosts/CapacityPanel.tsx",
-        "src/app/(agents)/admin/settings/AgentVersions.tsx",
-        "src/components/features/agents/composer/PendingMessageQueue.tsx"
+        "src/app/(agents)/admin/settings/AgentVersions.tsx"
       ],
       "rules": {
         "complexity": ["error", 25]

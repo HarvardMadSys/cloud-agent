@@ -2,8 +2,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  ACTION_COMMANDS,
   composerCommandMatches,
   GOAL_COMMAND_PREFIX,
+  parseActionCommand,
   parseContextCommand,
   parseGoalCommand,
   withGoalCommand,
@@ -61,7 +63,16 @@ describe('parseGoalCommand', () => {
 
 describe('composerCommandMatches', () => {
   it('offers the commands from the first slash, and narrows as it is typed', () => {
-    expect(composerCommandMatches('/').map((command) => command.name)).toEqual(['goal', 'context']);
+    expect(composerCommandMatches('/').map((command) => command.name)).toEqual([
+      'goal',
+      'context',
+      'stop',
+      'retry',
+      'fork',
+      'model',
+      'diff',
+      'export',
+    ]);
     for (const typed of ['/g', '/go', '/goa', '/goal', '/GOAL']) {
       expect(composerCommandMatches(typed).map((command) => command.name)).toEqual(['goal']);
     }
@@ -103,6 +114,39 @@ describe('parseContextCommand', () => {
     expect(parseContextCommand('/contexts')).toBeNull();
     expect(parseContextCommand('explain /context')).toBeNull();
     expect(parseContextCommand('```\n/context\n```')).toBeNull();
+  });
+});
+
+describe('the commands that act on the task', () => {
+  it('narrows to each by its name', () => {
+    for (const name of ACTION_COMMANDS) {
+      expect(composerCommandMatches(`/${name}`).map((command) => command.name)).toEqual([name]);
+    }
+    expect(composerCommandMatches('/re').map((command) => command.name)).toEqual(['retry']);
+    expect(composerCommandMatches('/st').map((command) => command.name)).toEqual(['stop']);
+  });
+
+  it('is the whole draft, whitespace aside', () => {
+    expect(parseActionCommand('/stop', ACTION_COMMANDS)).toBe('stop');
+    expect(parseActionCommand('  /Retry  ', ACTION_COMMANDS)).toBe('retry');
+    expect(parseActionCommand('/export\n', ACTION_COMMANDS)).toBe('export');
+  });
+
+  it('leaves a message that only starts with a command’s name', () => {
+    expect(parseActionCommand('/diff is wrong', ACTION_COMMANDS)).toBeNull();
+    expect(parseActionCommand('/export the table to csv', ACTION_COMMANDS)).toBeNull();
+    expect(parseActionCommand('/retry now', ACTION_COMMANDS)).toBeNull();
+    expect(parseActionCommand('/fork\nthen fix the parser', ACTION_COMMANDS)).toBeNull();
+  });
+
+  it('leaves prose and commands the composer does not run alone', () => {
+    expect(parseActionCommand('/stopped early', ACTION_COMMANDS)).toBeNull();
+    expect(parseActionCommand('please /stop', ACTION_COMMANDS)).toBeNull();
+    expect(parseActionCommand('```\n/diff\n```', ACTION_COMMANDS)).toBeNull();
+    expect(parseActionCommand('/goal ship it', ACTION_COMMANDS)).toBeNull();
+    expect(parseActionCommand('/compact', ACTION_COMMANDS)).toBeNull();
+    // Only the commands this composer was given an action for.
+    expect(parseActionCommand('/stop', ['diff'])).toBeNull();
   });
 });
 

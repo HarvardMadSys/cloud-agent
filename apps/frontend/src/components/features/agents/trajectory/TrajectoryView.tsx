@@ -9,7 +9,7 @@
 // Selecting a row no longer opens an inline panel: the detail goes to the
 // right-hand inspector, so the list keeps its place while a step is read.
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
 import { useT } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
@@ -43,6 +43,9 @@ import {
 } from './trajectoryTimeline';
 import { saveFile } from '@/lib/saveFile';
 import type { Translator } from '@/lib/i18n/translate';
+import type { InheritedSteps } from '../fork/forkLineage';
+import { TrajectoryForkDivider } from '../fork/ForkParent';
+import { trajectoryRows } from './trajectoryRows';
 
 const EMPTY_TIMING_JOBS: AgentJobApi[] = [];
 const EMPTY_SUBAGENT_OPTIONS: readonly { value: string; label: string }[] = [];
@@ -121,6 +124,7 @@ export function TrajectoryView({
   subagents = EMPTY_SUBAGENT_OPTIONS,
   subagentFilter = '',
   onSubagentFilterChange,
+  inherited,
 }: {
   events: (AgentJobEventApi | AgentThreadEventApi)[];
   steps: TrajectoryStep[];
@@ -140,6 +144,12 @@ export function TrajectoryView({
   /** The chosen subagent's option value, or '' for every agent. */
   subagentFilter?: string;
   onSubagentFilterChange?: (value: string) => void;
+  /**
+   * A fork's inherited steps, which `steps` starts with: drawn faded, above a
+   * divider that says where the fork came from. Absent for a task that is not
+   * a fork.
+   */
+  inherited?: InheritedSteps;
 }) {
   const t = useT();
   const [mode, setMode] = useState<TimelineMode>('steps');
@@ -153,6 +163,8 @@ export function TrajectoryView({
     [steps, query, t, filter],
   );
   const counts = useMemo(() => filterCounts(steps), [steps]);
+  const list = useMemo(() => trajectoryRows(visible, inherited?.steps), [visible, inherited]);
+  const divider = inherited ? <TrajectoryForkDivider inherited={inherited} /> : null;
   const model = useMemo(() => deriveTimeline(steps, mode, compressed), [steps, mode, compressed]);
   const timed = useMemo(() => hasRecordedTiming(steps), [steps]);
   const searchMatchKeys = useMemo(
@@ -225,7 +237,7 @@ export function TrajectoryView({
     saveFile(new Blob([toSessionLog(events)], { type: 'application/x-ndjson' }), 'task-log.ndjson');
   }
 
-  if (allSteps.length === 0 && !subagentFilter) {
+  if (allSteps.length === 0 && !subagentFilter && !inherited) {
     return (
       <p className="py-8 text-center text-[13px] text-gray-500 dark:text-gray-400">
         {t('trajectory.noEvents')}
@@ -329,111 +341,114 @@ export function TrajectoryView({
       <TrajectoryKeysDialog open={keysOpen} onClose={() => setKeysOpen(false)} />
 
       <div className="overflow-hidden rounded-lg border border-gray-200 dark:border-white/10">
-        {visible.map((step, index) => {
+        {list.rows.map((row) => {
+          const { step } = row;
           const open = selectedKey === step.key;
-          const startsTurn = index === 0 || visible[index - 1].turnNo !== step.turnNo;
           const labelTone = STATUS_TONE[step.status] ?? 'text-gray-800 dark:text-gray-200';
           const outside = focused !== null && !focused.has(step.key);
           const reading = stepReading(step);
           return (
-            <div
-              key={step.key}
-              data-timeline-focus={focused === null ? undefined : outside ? 'outside' : 'inside'}
-              className={`border-b border-gray-100 last:border-b-0 dark:border-white/5 ${
-                outside ? 'opacity-25' : ''
-              }`}
-            >
-              {startsTurn ? (
-                <div
-                  data-turn-job={step.jobId}
-                  className="flex scroll-mt-80 items-center gap-2 bg-gray-50 px-3 py-1 dark:bg-gray-950"
-                >
-                  <span className="text-[12px] font-medium uppercase tracking-wide text-muted">
-                    {t('turnNavigation.turn', { turn: step.turnNo })}
-                  </span>
-                  {step.jobId ? (
-                    <button
-                      type="button"
-                      onClick={() => onOpenRun(step.jobId, step.turnNo)}
-                      className="ml-auto rounded px-1.5 py-0.5 text-[12px] text-gray-500 transition-colors hover:bg-white hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100"
-                    >
-                      {t('trajectory.runDetails')}
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
-              <button
-                type="button"
-                data-step-key={step.key}
-                data-parent-key={step.parentKey}
-                data-delegation-parent-key={step.delegationParentKey}
-                onClick={() => onSelectStep(step.key)}
-                aria-current={open ? 'true' : undefined}
-                className={`relative flex w-full scroll-mb-52 scroll-mt-[calc(var(--trajectory-header)+0.5rem)] items-baseline gap-2 py-1.5 pl-5 pr-3 text-left text-[12px] transition-colors ${rowTone(step, open)}`}
+            <Fragment key={step.key}>
+              {row.dividerBefore ? divider : null}
+              <div
+                data-timeline-focus={focused === null ? undefined : outside ? 'outside' : 'inside'}
+                className={`border-b border-gray-100 last:border-b-0 dark:border-white/5 ${
+                  outside ? 'opacity-25' : ''
+                }`}
               >
-                {step.kind === 'assistant' ? (
-                  <span
-                    aria-hidden="true"
-                    className="absolute left-1 top-4 h-1 w-1 rounded-full bg-gray-400 dark:bg-gray-500"
-                  />
-                ) : null}
-                <span className="flex w-[76px] shrink-0 justify-end" data-role-slot>
-                  <span
-                    className={`inline-flex h-[19px] items-center rounded px-1.5 text-[10px] font-semibold uppercase tracking-wide ${step.actor === 'assistant' ? 'w-full justify-center' : ''} ${ACTOR_TONE[step.actor]}`}
+                {row.startsTurn ? (
+                  <div
+                    data-turn-job={step.jobId}
+                    className={`flex scroll-mt-80 items-center gap-2 bg-gray-50 px-3 py-1 dark:bg-gray-950 ${row.tone}`}
                   >
-                    {t(`trajectory.actor.${step.actor}`)}
-                  </span>
-                </span>
-                <SteerBadge steer={step.steer} shrinks />
-                {step.delegationParentKey ? (
-                  <span
-                    className="shrink-0 text-[12px] text-violet-700 dark:text-violet-300"
-                    title={t('trajectory.delegatedTitle')}
-                  >
-                    {t('trajectory.delegated')}
-                  </span>
+                    <span className="text-[12px] font-medium uppercase tracking-wide text-muted">
+                      {t('turnNavigation.turn', { turn: step.turnNo })}
+                    </span>
+                    {row.runDetails ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenRun(step.jobId, step.turnNo)}
+                        className="ml-auto rounded px-1.5 py-0.5 text-[12px] text-gray-500 transition-colors hover:bg-white hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100"
+                      >
+                        {t('trajectory.runDetails')}
+                      </button>
+                    ) : null}
+                  </div>
                 ) : null}
-                {step.kind === 'tool' || step.kind === 'event' ? (
-                  <span
-                    title={step.toolName ?? stepLabel(t, step)}
-                    className={`max-w-48 shrink-0 truncate font-medium ${labelTone}`}
-                  >
-                    {stepLabel(t, step)}
-                  </span>
-                ) : null}
-                <span
-                  className={`min-w-0 flex-1 truncate ${step.kind === 'tool' || step.kind === 'event' ? 'font-mono text-gray-500 dark:text-gray-400' : 'text-gray-700 dark:text-gray-300'}`}
+                <button
+                  type="button"
+                  data-step-key={step.key}
+                  data-parent-key={step.parentKey}
+                  data-delegation-parent-key={step.delegationParentKey}
+                  onClick={() => onSelectStep(step.key)}
+                  aria-current={open ? 'true' : undefined}
+                  className={`relative flex w-full scroll-mb-52 scroll-mt-[calc(var(--trajectory-header)+0.5rem)] items-baseline gap-2 py-1.5 pl-5 pr-3 text-left text-[12px] transition-colors ${rowTone(step, open)} ${row.tone}`}
                 >
-                  {reading ? <ToolCallRowText reading={reading} /> : null}
-                  {(reading ? '' : stepDetail(t, step)) ||
-                    (step.kind === 'assistant'
-                      ? step.toolKeys?.length
-                        ? ''
-                        : t(step.streaming ? 'trajectory.generatingText' : 'trajectory.noText')
-                      : step.kind === 'user'
-                        ? t('trajectory.noText')
-                        : '')}
-                </span>
-                {rowShowsResult(step, reading) ? (
-                  <>
-                    <span aria-hidden="true" className="text-muted">
-                      →
+                  {step.kind === 'assistant' ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-1 top-4 h-1 w-1 rounded-full bg-gray-400 dark:bg-gray-500"
+                    />
+                  ) : null}
+                  <span className="flex w-[76px] shrink-0 justify-end" data-role-slot>
+                    <span
+                      className={`inline-flex h-[19px] items-center rounded px-1.5 text-[10px] font-semibold uppercase tracking-wide ${step.actor === 'assistant' ? 'w-full justify-center' : ''} ${ACTOR_TONE[step.actor]}`}
+                    >
+                      {t(`trajectory.actor.${step.actor}`)}
                     </span>
-                    <span className="min-w-0 flex-1 truncate font-mono text-gray-500 dark:text-gray-400">
-                      {rowResultText(step, reading) || t('trajectory.noOutput')}
-                    </span>
-                  </>
-                ) : null}
-                {stateNote(step, t)}
-                {step.timing.durationMs !== null ? (
-                  <span className="shrink-0 tabular-nums text-muted">
-                    {formatDuration(step.timing.durationMs)}
                   </span>
-                ) : null}
-              </button>
-            </div>
+                  <SteerBadge steer={step.steer} shrinks />
+                  {step.delegationParentKey ? (
+                    <span
+                      className="shrink-0 text-[12px] text-violet-700 dark:text-violet-300"
+                      title={t('trajectory.delegatedTitle')}
+                    >
+                      {t('trajectory.delegated')}
+                    </span>
+                  ) : null}
+                  {step.kind === 'tool' || step.kind === 'event' ? (
+                    <span
+                      title={step.toolName ?? stepLabel(t, step)}
+                      className={`max-w-48 shrink-0 truncate font-medium ${labelTone}`}
+                    >
+                      {stepLabel(t, step)}
+                    </span>
+                  ) : null}
+                  <span
+                    className={`min-w-0 flex-1 truncate ${step.kind === 'tool' || step.kind === 'event' ? 'font-mono text-gray-500 dark:text-gray-400' : 'text-gray-700 dark:text-gray-300'}`}
+                  >
+                    {reading ? <ToolCallRowText reading={reading} /> : null}
+                    {(reading ? '' : stepDetail(t, step)) ||
+                      (step.kind === 'assistant'
+                        ? step.toolKeys?.length
+                          ? ''
+                          : t(step.streaming ? 'trajectory.generatingText' : 'trajectory.noText')
+                        : step.kind === 'user'
+                          ? t('trajectory.noText')
+                          : '')}
+                  </span>
+                  {rowShowsResult(step, reading) ? (
+                    <>
+                      <span aria-hidden="true" className="text-muted">
+                        →
+                      </span>
+                      <span className="min-w-0 flex-1 truncate font-mono text-gray-500 dark:text-gray-400">
+                        {rowResultText(step, reading) || t('trajectory.noOutput')}
+                      </span>
+                    </>
+                  ) : null}
+                  {stateNote(step, t)}
+                  {step.timing.durationMs !== null ? (
+                    <span className="shrink-0 tabular-nums text-muted">
+                      {formatDuration(step.timing.durationMs)}
+                    </span>
+                  ) : null}
+                </button>
+              </div>
+            </Fragment>
           );
         })}
+        {list.dividerAfter ? divider : null}
         {visible.length === 0 ? (
           <p className="px-3 py-6 text-center text-[12px] text-gray-500 dark:text-gray-400">
             {emptyListNote(t, { total: steps.length, subagentFilter, query })}
