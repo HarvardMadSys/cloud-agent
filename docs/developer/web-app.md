@@ -402,17 +402,19 @@ ownership records: Claude Code records the delegating call, and Codex the
 subagent's thread.
 
 In the Chat column, a run of tool calls is a list of chips that wraps onto as
-many rows as it needs, so no chip sits past the column's edge; in a narrow
-column, **Show tool calls** moves below the chips. A run of three or more
-calls shows its latest two chips, which say what it did last or is waiting on,
-and every call, however far back, that starts a subagent or did not finish
-cleanly: an error, a cancellation, a call still waiting, or one with no
-recorded result. The chips between fold into chips that count them, so a kept
-call splits a fold and every chip stays where its call is in the run. A
-counting chip opens them in place, and **Show fewer** folds them again; the
-**Detailed** view starts with them open. A folded call keeps its reading
-anchor, laid over the chip that counts it (`ToolChipList.tsx`). A subagent's
-own calls fold the same way, in its conversation and in its box.
+many rows as it needs, so no chip sits past the column's edge. **Show tool
+calls** follows the last chip on its row, and moves below the chips when the
+row has no room for it. A run of four or more calls shows its latest two chips,
+which say what it did last or is waiting on, and every call, however far back,
+that starts a subagent or did not finish cleanly: an error, a cancellation, a
+call still waiting, or one with no recorded result. Two or more chips between
+fold into chips that count them, so a kept call splits a fold and every chip
+stays where its call is in the run; a single call between keeps its chip,
+since a chip counting it would say less. A counting chip opens them in place,
+and **Show fewer** folds them again; the **Detailed** view starts with them
+open. A folded call keeps its reading anchor, laid over the chip that counts it
+(`ToolChipList.tsx`). A subagent's own calls fold the same way, in its
+conversation and in its box.
 
 A chip starts with an icon for the kind of call: a read, a search, a command,
 an edit, the web, a subagent, a task list, an MCP tool or anything else. It
@@ -429,6 +431,26 @@ stopped any other way, such as when a turn runs out of time, reads
 **Cancelled**, also grey. A call still waiting shows a spinner, and one with
 no recorded result a dashed circle. A call that starts a subagent is violet
 (`ToolCallChip.tsx`, `TranscriptFold`).
+
+Selecting a chip opens that call's own step in the inspector, whose
+**Hierarchy** leads up to the message that made it (`useJobDetailPanels.ts`).
+Trajectory's rows, the inspector and the **Detailed** view read a common call
+by what it asked for. A command shows its description, if it has one, and
+`$ command`; a file read shows the file and the lines it asked for; a write or
+an edit shows the file and how many lines it adds and removes. This covers
+Claude Code's, OpenCode's, Kilo's and pi's command, read, write and edit tools,
+Codex's commands, and an ACP agent's call whose recorded `kind` is `execute`,
+`read` or `edit`. An MCP call and any other tool show their arguments as JSON.
+A trajectory row stays one line. A command's row ends with the last line of
+its output, and a file call's row shows its result only when the call failed.
+The inspector and the **Detailed** view show a write or an edit as
+a diff of up to 200 lines, and a command's exit code when the runtime recorded
+one: Codex's `exit_code`, or the `Exit code N` line that starts a failed Claude
+Code result. A command's output shows its last lines: 12 in the inspector's
+summary, whose **Result** tab has the rest, and 8 in the **Detailed** view,
+which opens the earlier ones in place. For a failed command whose result
+recorded its stderr apart, the inspector shows the end of the stderr instead
+(`toolCallReading.ts`, `ToolCallReadingView.tsx`, `toolStepReading.ts`).
 
 Claude Code reports a call it stopped as a failed result whose text tells the
 model so, such as "[Request interrupted by user for tool use]", or, for a call

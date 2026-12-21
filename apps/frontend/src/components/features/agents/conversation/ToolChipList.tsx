@@ -8,6 +8,8 @@
 // one that starts a subagent or one that failed. The calls between fold into
 // chips that count them, which the reader opens in place and closes again. A
 // pinned call splits the fold, so every chip stays where its call is in the run.
+// A single call between is shown rather than folded: the chip that counts it
+// would take its place and say less.
 //
 // Every call keeps the reading anchor `transcriptGeometry` measures: a folded
 // chip's anchors are laid over the chip that counts it, as grouped reasoning
@@ -27,7 +29,8 @@ type FoldedChips = { start: number; end: number };
  * The chips a run folds while collapsed, given which of them it pins: every
  * chip but the pinned and the latest `KEPT_LATEST`, as stretches of
  * neighbours. A pinned chip between two folded ones splits them into two
- * stretches. Empty when the run shows every chip.
+ * stretches. A stretch of one chip is not folded, since the chip that counts
+ * it would only replace it. Empty when the run shows every chip.
  */
 export function foldedChips(pinned: readonly boolean[]): FoldedChips[] {
   const latest = pinned.length - KEPT_LATEST;
@@ -38,7 +41,7 @@ export function foldedChips(pinned: readonly boolean[]): FoldedChips[] {
     if (last?.end === index) last.end += 1;
     else folds.push({ start: index, end: index + 1 });
   }
-  return folds;
+  return folds.filter(({ start, end }) => end - start > 1);
 }
 
 /** The fold and its way back, sized as a chip and outlined as a control. */
@@ -96,7 +99,7 @@ export function ToolChipList<Item>({
       role="list"
       aria-label={t('transcript.calls')}
       tabIndex={0}
-      className="flex min-w-0 flex-[1_1_20rem] flex-wrap items-center gap-1.5 rounded-md focus-visible:outline-crimson"
+      className="flex min-w-0 flex-[0_1_auto] flex-wrap items-center gap-1.5 rounded-md focus-visible:outline-crimson"
     >
       {items.map((item, index) => {
         const fold = folded.find(({ start, end }) => index >= start && index < end);

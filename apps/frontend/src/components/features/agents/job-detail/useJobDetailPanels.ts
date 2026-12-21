@@ -385,16 +385,22 @@ export function useJobDetailPanels({
   inspection.current = { getTrajectorySteps, selectStep, threadJobs };
   const inspectTranscriptEvent = useCallback((event: AgentEvent, eventJobId: string) => {
     const { getTrajectorySteps, selectStep, threadJobs } = inspection.current;
-    const step = getTrajectorySteps().find(
-      (candidate) =>
-        candidate.jobId === eventJobId &&
-        (candidate.sourceEvents.some((source) => source.id === event.sourceEventId) ||
-          (event.kind === 'tool_use' &&
-            event.id &&
-            candidate.callId === event.id &&
-            candidate.attemptId ===
-              threadJobs.find((turn) => turn.id === eventJobId)?.current_attempt_id)),
-    );
+    const holds = (candidate: TrajectoryStep) =>
+      candidate.jobId === eventJobId &&
+      (candidate.sourceEvents.some((source) => source.id === event.sourceEventId) ||
+        (event.kind === 'tool_use' &&
+          event.id &&
+          candidate.callId === event.id &&
+          candidate.attemptId ===
+            threadJobs.find((turn) => turn.id === eventJobId)?.current_attempt_id));
+    const steps = getTrajectorySteps();
+    // A call's record is also one of the records of the message that made it,
+    // whose step comes first. A chip names the call, so its own step opens;
+    // the step's Hierarchy link leads up to the message.
+    const step =
+      (event.kind === 'tool_use'
+        ? steps.find((candidate) => candidate.kind === 'tool' && holds(candidate))
+        : undefined) ?? steps.find(holds);
     if (step) selectStep(step.key);
   }, []);
 

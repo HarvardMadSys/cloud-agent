@@ -2,8 +2,12 @@
 
 // One call in a run's details, drawn as a line of a terminal log: a dot for
 // how the call ended, the tool and what it ran on, then its recorded input
-// and result indented under it. A long result shows its first lines and opens
-// to the rest. The dot never says a call succeeded: a received result is only
+// and result indented under it. A command reads as `$ command` under its
+// description, with the exit code its result states, a change as the diff it
+// asked for, and a read as its file and lines (`toolCallReading.ts`); any
+// other call shows its arguments as recorded. A long result shows its first
+// lines and opens to the rest, and a command's its last lines, where it says
+// how it ended. The dot never says a call succeeded: a received result is only
 // received, so it draws the plain dot, and only the outcomes a reader should
 // find (failed, waiting, stopped, cancelled, unknown) take a colour or a ring.
 // Only a failed call is red. A stopped call whose result is the runtime's
@@ -21,6 +25,14 @@ import {
   type ToolUseEvent,
 } from './ToolCallChip';
 import { isStopNotice } from './stopNotice';
+import {
+  lineRangeText,
+  readToolCall,
+  recordedExitCode,
+  type ToolCallReading,
+  withoutExitLine,
+} from './toolCallReading';
+import { DiffCounts, ExitCodeBadge, InlineDiff } from './ToolCallReadingView';
 import { toolSummary } from './toolSummary';
 
 /** The lines of a result shown before it is opened. */
@@ -46,6 +58,39 @@ function subjectOf(event: ToolUseEvent): string | undefined {
   const summary = toolSummary(event);
   const split = summary.indexOf(': ');
   return split < 0 ? undefined : summary.slice(split + 2);
+}
+
+/**
+ * What the heading says the call ran on: a command's description, which the
+ * `$ command` under it does not repeat, or a file with its lines or counts.
+ */
+function CallSubject({ event, reading }: { event: ToolUseEvent; reading: ToolCallReading | null }) {
+  const t = useT();
+  if (reading?.kind === 'command') {
+    return reading.description ? (
+      <span title={reading.description} className="min-w-0 truncate text-[12px] text-muted">
+        ({reading.description})
+      </span>
+    ) : null;
+  }
+  const subject = reading ? reading.path : subjectOf(event);
+  return (
+    <>
+      {subject ? (
+        <span title={subject} className="min-w-0 truncate font-mono text-[12px] text-muted">
+          ({subject})
+        </span>
+      ) : null}
+      {reading?.kind === 'read' && reading.lines ? (
+        <span className="shrink-0 text-[12px] text-muted">{lineRangeText(t, reading.lines)}</span>
+      ) : null}
+      {reading?.kind === 'change' ? (
+        <span className="text-[12px]">
+          <DiffCounts reading={reading} />
+        </span>
+      ) : null}
+    </>
+  );
 }
 
 function inputText(event: ToolUseEvent): string {
@@ -79,8 +124,24 @@ function StopNoticeResult({ output, detailed }: { output: string[]; detailed: bo
   );
 }
 
-/** A call's result: its first lines, with the rest behind a toggle. */
-function CallResult({ event, detailed }: { event: ToolUseEvent; detailed: boolean }) {
+/**
+ * A call's result: its first lines, or with `fromEnd` its last, with the rest
+ * behind a toggle on the side they were cut from.
+ */
+/** A call's result; a failed command's starts after the exit code line its badge shows. */
+function resultText(output: string[], failedCommand: boolean | undefined): string {
+  return withoutExitLine(output.join('\n'), failedCommand);
+}
+
+function CallResult({
+  event,
+  detailed,
+  fromEnd = false,
+}: {
+  event: ToolUseEvent;
+  detailed: boolean;
+  fromEnd?: boolean;
+}) {
   const t = useT();
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -95,36 +156,65 @@ function CallResult({ event, detailed }: { event: ToolUseEvent; detailed: boolea
   }
   if (isStopNotice(event.resultState, event.outputIsError))
     return <StopNoticeResult output={event.output} detailed={detailed} />;
-  const full = event.output.join('\n');
+  const full = resultText(event.output, fromEnd && event.outputIsError);
   const lines = full.split('\n');
   // Folding a single line would hide no more than the toggle costs.
   const hidden = lines.length - RESULT_PREVIEW_LINES;
   const foldable = hidden > 1;
-  const shown = foldable && !open ? lines.slice(0, RESULT_PREVIEW_LINES) : lines;
+  const cut = foldable && !open;
+  const shown = !cut
+    ? lines
+    : fromEnd
+      ? lines.slice(-RESULT_PREVIEW_LINES)
+      : lines.slice(0, RESULT_PREVIEW_LINES);
   const tone = callFailed(event)
     ? 'text-rose-700 dark:text-rose-300'
     : 'text-gray-800 dark:text-gray-200';
+  const more = fromEnd ? 'transcript.resultEarlierLines' : 'transcript.resultMoreLines';
+  const toggle = foldable ? (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={id}
+      onClick={() => setOpen(!open)}
+      className="ui-focus-ring ml-6 rounded font-mono text-[12px] text-muted hover:text-foreground"
+    >
+      {open ? t('transcript.resultFewerLines') : t(more, { count: hidden })}
+    </button>
+  ) : null;
   return (
     <>
+      {fromEnd ? toggle : null}
       <pre
         id={id}
         className={`${RESULT_GUTTER} max-h-96 overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-relaxed ${tone}`}
       >
         {full ? shown.join('\n') : t('transcript.noOutputText')}
       </pre>
-      {foldable ? (
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={id}
-          onClick={() => setOpen(!open)}
-          className="ui-focus-ring ml-6 rounded font-mono text-[12px] text-muted hover:text-foreground"
+      {fromEnd ? null : toggle}
+    </>
+  );
+}
+
+/**
+ * A call's input: the command it ran, the diff it asked for, or its arguments
+ * as recorded. A read's file and lines are in its heading, which leaves it none.
+ */
+function CallInput({ event, reading }: { event: ToolUseEvent; reading: ToolCallReading | null }) {
+  const t = useT();
+  if (reading?.kind === 'read') return null;
+  return (
+    <>
+      <span className="sr-only">{t('transcript.call')}</span>
+      {reading?.kind === 'change' ? (
+        <InlineDiff reading={reading} />
+      ) : (
+        <pre
+          className={`${INPUT_GUTTER} max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] leading-relaxed text-muted`}
         >
-          {open
-            ? t('transcript.resultFewerLines')
-            : t('transcript.resultMoreLines', { count: hidden })}
-        </button>
-      ) : null}
+          {reading?.kind === 'command' ? reading.command : inputText(event)}
+        </pre>
+      )}
     </>
   );
 }
@@ -142,7 +232,12 @@ export function CallLogEntry({
 }) {
   const t = useT();
   const duration = callDuration(event);
-  const subject = subjectOf(event);
+  const reading = readToolCall(event);
+  // Claude Code states a failed command's exit code on its result's first line.
+  const exitCode =
+    reading?.kind === 'command'
+      ? recordedExitCode(event.exitCode, event.output?.[0], event.outputIsError)
+      : null;
   return (
     <section className="min-w-0 py-2">
       <p className="flex min-w-0 items-center gap-x-2 text-xs">
@@ -150,15 +245,12 @@ export function CallLogEntry({
         <span className="shrink-0 font-semibold text-gray-900 dark:text-gray-100">
           {t('transcript.callNumber', { tool: event.tool, number })}
         </span>
-        {subject ? (
-          <span title={subject} className="min-w-0 truncate font-mono text-[12px] text-muted">
-            ({subject})
-          </span>
-        ) : null}
+        <CallSubject event={event} reading={reading} />
         {event.diffStat ? (
           <span className="shrink-0 font-mono text-[12px] text-muted">{event.diffStat}</span>
         ) : null}
         <span className="ml-auto flex shrink-0 items-center gap-2 pl-2">
+          {exitCode !== null ? <ExitCodeBadge code={exitCode} /> : null}
           {duration ? <span className="tabular-nums text-muted">{duration}</span> : null}
           {/* Without output, the result below says how the call ended. */}
           {event.output !== undefined ? <CallOutcomeMark event={event} /> : null}
@@ -166,14 +258,9 @@ export function CallLogEntry({
       </p>
       {/* The input and result stay siblings: one log line each under the heading. */}
       <div className="ml-[3px] mt-1 min-w-0 space-y-1 border-l border-gray-200 pl-3 dark:border-gray-700">
-        <span className="sr-only">{t('transcript.call')}</span>
-        <pre
-          className={`${INPUT_GUTTER} max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] leading-relaxed text-muted`}
-        >
-          {inputText(event)}
-        </pre>
+        <CallInput event={event} reading={reading} />
         <span className="sr-only">{t('transcript.result')}</span>
-        <CallResult event={event} detailed={detailed} />
+        <CallResult event={event} detailed={detailed} fromEnd={reading?.kind === 'command'} />
       </div>
     </section>
   );

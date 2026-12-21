@@ -41,6 +41,17 @@ function durationBetween(
   return { durationMs: end - start };
 }
 
+/** What a result recorded beyond its text, for the call it answers: kept only where recorded. */
+function recordedResultFields(
+  row: Extract<AgentEvent, { kind: 'tool_result' }>,
+): Partial<Extract<AgentEvent, { kind: 'tool_use' }>> {
+  return {
+    ...(row.truncated ? { outputTruncated: true } : {}),
+    ...(row.structuredOutput !== undefined ? { structuredOutput: row.structuredOutput } : {}),
+    ...(row.exitCode !== undefined ? { exitCode: row.exitCode } : {}),
+  };
+}
+
 function nativeItemKey(event: AgentJobEventApi, id: string): string {
   return `${'job_id' in event ? event.job_id : ''}:${event.attempt_id}:${id}`;
 }
@@ -394,8 +405,7 @@ export class TranscriptFold {
         ...call,
         output: row.text ? linesOf(storedEvent, row.text) : [EMPTY_TOOL_OUTPUT],
         outputIsError: row.isError,
-        ...(row.truncated ? { outputTruncated: true } : {}),
-        ...(row.structuredOutput !== undefined ? { structuredOutput: row.structuredOutput } : {}),
+        ...recordedResultFields(row),
         resultState,
         ...this.ownerStop(storedEvent.attempt_id, resultState),
         // Folding is where the pair still exists. Downstream only sees the

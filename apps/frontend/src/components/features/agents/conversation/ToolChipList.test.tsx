@@ -86,17 +86,27 @@ describe('foldedChips', () => {
     expect(foldedChips([true, true, true, true])).toEqual([]);
   });
 
-  it('folds every chip but the latest two, however few it folds', () => {
-    expect(foldedChips(unpinned(3))).toEqual([{ start: 0, end: 1 }]);
+  it('folds every chip but the latest two, as soon as there are two to fold', () => {
+    expect(foldedChips(unpinned(4))).toEqual([{ start: 0, end: 2 }]);
     expect(foldedChips(unpinned(12))).toEqual([{ start: 0, end: 10 }]);
     expect(foldedChips(unpinned(300))).toEqual([{ start: 0, end: 298 }]);
   });
 
+  it('never folds a single chip, which the chip counting it would only replace', () => {
+    expect(foldedChips(unpinned(3))).toEqual([]);
+    expect(foldedChips([false, true, false, false])).toEqual([]);
+    expect(foldedChips([false, true, false, false, false])).toEqual([]);
+  });
+
   it('never folds a pinned chip, which splits the fold around it', () => {
-    const run = [true, false, false, false, true, false, false, false];
+    const run = [true, false, false, false, true, false, false, false, false];
     expect(foldedChips(run)).toEqual([
       { start: 1, end: 4 },
-      { start: 5, end: 6 },
+      { start: 5, end: 7 },
+    ]);
+    // A pinned chip that leaves a single chip on one side folds only the other.
+    expect(foldedChips([true, false, false, false, true, false, false, false])).toEqual([
+      { start: 1, end: 4 },
     ]);
     expect(foldedChips([false, false, true, false, false])).toEqual([{ start: 0, end: 2 }]);
     // The latest two stay in view whether pinned or not.
@@ -115,6 +125,13 @@ describe('the chips of a run', () => {
     expect(list()).not.toHaveClass('overflow-x-auto');
     list().focus();
     expect(list()).toHaveFocus();
+  });
+
+  it('shows every chip of a run of three, folding none', () => {
+    render(<EventList events={calls(3)} jobId={jobId} renderEvent={renderEvent} />);
+
+    expect(chipText()).toEqual(files(ids(3)));
+    expect(within(list()).queryByRole('button', { name: /more$/ })).not.toBeInTheDocument();
   });
 
   it('folds all but the latest two calls into a chip that counts them, keeping every anchor', () => {
@@ -243,14 +260,8 @@ describe('the chips of a run', () => {
     ];
     render(<EventList events={events} jobId={jobId} renderEvent={renderEvent} />);
 
-    expect(chipText()).toEqual([
-      '+3 more',
-      'file 4',
-      '+4 more',
-      'file 9',
-      '+1 more',
-      ...files([11, 12]),
-    ]);
+    // The one call between the cancelled call and the latest two stays a chip of its own.
+    expect(chipText()).toEqual(['+3 more', 'file 4', '+4 more', 'file 9', ...files([10, 11, 12])]);
     expect(chips()[1]).toHaveTextContent('Call failed');
     expect(chips()[3]).toHaveTextContent('Cancelled');
     expect(anchors(ids(12))).toEqual(ids(12).map(() => 1));
