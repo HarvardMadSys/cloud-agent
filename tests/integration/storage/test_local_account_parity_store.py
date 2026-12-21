@@ -11,7 +11,8 @@ leaves no session behind, and first-run setup succeeding exactly once.
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING
+from datetime import timedelta
+from typing import TYPE_CHECKING, Any
 
 import asyncpg
 import pytest
@@ -726,6 +727,90 @@ async def test_search_finds_identifiers_names_and_id_prefixes(storage):
     assert await found("100%") == []
     counts = await accounts.account_counts()
     assert counts["all"] == 2 and counts["status:active"] == 2
+
+
+async def test_withdrawn_access_is_counted_apart_from_suspension_and_deletion(storage):
+    """Admin → Users: suspending or deleting withdraws approved access too, so access
+    withdrawn from an account still active has a count of its own."""
+    withdrawn = await make_account(storage, "withdrawn@example.edu", admission="approved")
+    suspended = await make_account(storage, "suspended@example.edu", admission="approved")
+    await make_account(storage, "approved@example.edu", admission="approved")
+    await act(storage, withdrawn, "revoke")
+    await act(storage, suspended, "suspend")
+    counts = await storage.local_accounts.account_counts()
+    assert counts["admission:revoked"] == 2
+    assert counts["admission:revoked,status:active"] == 1
+    assert counts["admission:revoked,status:suspended"] == 1
+    assert counts["admission:approved,status:active"] == 1
+    assert counts["status:active"] == 2 and counts["all"] == 3
+
+
+async def test_last_activity_is_the_latest_sign_in_turn_or_audited_change(storage, pool):
+    """Admin → Users → Last active: what an account did, not only when it last signed in."""
+    accounts = storage.local_accounts
+    lead = await make_account(storage, "lead@example.edu", admission="approved", admin=True)
+    member = await make_account(storage, "member@example.edu", admission="approved")
+    owner = await make_account(storage, "owner@example.edu", admission="approved")
+    idle = await make_account(storage, "idle@example.edu", admission="pending")
+    # Changes made with the deployment's admin token are nobody's activity.
+    assert await accounts.last_activity([lead, member, owner, idle]) == {}
+    assert await accounts.last_activity([]) == {}
+
+    async def sql(statement: str, *args: Any) -> Any:
+        async with pool.acquire() as conn:
+            return await conn.fetchval(statement, *args)
+
+    # A change the administrator made, recorded in the audit log as theirs, a
+    # day after they last signed in.
+    await act(storage, idle, "approve", actor_id=f"admin:{lead}", actor_account_id=lead)
+    changed = await sql(
+        "SELECT max(created_at) FROM agent_admin_audit_log WHERE actor_id = $1", f"admin:{lead}"
+    )
+    signed_in = changed - timedelta(days=1)
+    await sql("UPDATE agent_local_accounts SET last_login_at = $2 WHERE id = $1", lead, signed_in)
+    # A change an account made to itself.
+    await accounts.record_account_audit(
+        action="agent.local_account.password_set",
+        actor_id=f"self:{owner}",
+        admin_ip="test",
+        account_id=owner,
+        details={},
+    )
+    own = await sql(
+        "SELECT max(created_at) FROM agent_admin_audit_log WHERE actor_id = $1", f"self:{owner}"
+    )
+    # A turn the member started, then one a goal started on its own after it.
+    job = await storage.conversation_commands.create_job(
+        user_id=member,
+        repo=None,
+        task_prompt="p",
+        runtime="codex",
+        model="m",
+        environment_selection={},
+    )
+    started = await sql("SELECT created_at FROM agent_jobs WHERE id = $1", job["id"])
+    goal = await storage.conversation_commands.create_job(
+        user_id=member,
+        repo=None,
+        task_prompt="g",
+        runtime="codex",
+        model="m",
+        environment_selection={},
+    )
+    await sql(
+        "UPDATE agent_jobs SET turn_source = 'goal', created_at = $2 WHERE id = $1",
+        goal["id"],
+        started + timedelta(hours=1),
+    )
+    assert await accounts.last_activity([lead, member, owner, idle]) == {
+        lead: changed,
+        member: started,
+        owner: own,
+    }
+    # The latest of the three wins.
+    later = changed + timedelta(days=1)
+    await sql("UPDATE agent_local_accounts SET last_login_at = $2 WHERE id = $1", lead, later)
+    assert await accounts.last_activity([lead]) == {lead: later}
 
 
 @pytest.mark.parametrize(

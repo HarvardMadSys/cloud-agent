@@ -52,9 +52,13 @@ class SignInProviderOffer(BaseModel):
 
 
 class AuthConfigResponse(BaseModel):
-    """Whether this deployment offers sign-up. Public; carries no secret."""
+    """Whether this deployment offers sign-up, and its sign-in provider. Public; no secret."""
 
     signup_enabled: bool
+    #: The provider the sign-in page offers, as in ``AuthOptionsResponse``. It is
+    #: here too so the web server can render the sign-in page with it, instead of
+    #: the page growing a line once the browser reads the options (#1679).
+    sign_in_provider: SignInProviderOffer | None = None
 
 
 class AuthOptionsResponse(BaseModel):
@@ -387,6 +391,11 @@ class AccountEntry(BaseModel):
     reviewed_by: str | None = None
     #: Named by the administration list only; ``None`` where it was not read.
     teams: list[AccountTeam] | None = None
+    #: When the account last signed in, started a turn (not a goal's automatic
+    #: round) or made a change the audit log records. Read by the
+    #: administration list and the one-account read only; ``None`` elsewhere,
+    #: and for an account that has done none of the three.
+    last_active_at: datetime | None = None
 
 
 class AdminAccountsResponse(BaseModel):

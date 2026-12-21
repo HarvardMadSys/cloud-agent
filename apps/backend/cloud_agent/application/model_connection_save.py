@@ -21,6 +21,17 @@ verification, the same save reads the provider's two model listings once
 at most two requests per save, no inference, and never fails the save. No database
 transaction is open during the calls. A rename, removing models, enabling or
 disabling needs no verification and makes no provider call.
+
+The owner's **re-check** of one saved model (``recheck_model``) verifies it
+again at the connection's saved Base URL with its saved key, for one hourly
+check. A check that cannot finish (a rate limit, a timeout, a 5xx, an
+unexpected status, an error or a cut inside the stream, an answer larger than
+a check reads: ``INCONCLUSIVE_FAILURES``) says nothing about its API, so that
+API keeps the outcome it had. Every other result replaces it, a failure of the
+connection itself (its address, its certificate, a redirect or the key)
+included: an agent would meet that on every request. Effort facts follow the
+refresh's rule (``refreshed_efforts``). Like a save, it writes nothing when
+the model would be left with no agent that can use it.
 """
 
 from __future__ import annotations
@@ -29,12 +40,21 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.application.model_connection_check import CHECKS_PER_HOUR, verify_models
-from cloud_agent.application.model_connection_efforts import read_effort_facts, with_efforts
+from cloud_agent.application.model_connection_check import (
+    CHECKS_PER_HOUR,
+    INCONCLUSIVE_FAILURES,
+    verify_models,
+)
+from cloud_agent.application.model_connection_efforts import (
+    read_effort_facts,
+    refreshed_efforts,
+    with_efforts,
+)
 from cloud_agent.application.model_connection_status import verification_status
 from cloud_agent.domain.model_connections import current_check
 
 if TYPE_CHECKING:
+    from cloud_agent.application.model_connection_efforts import EffortRead
     from cloud_agent.ports import ModelConnectionRepository
 
 
@@ -150,20 +170,94 @@ async def verify_endpoint(
     use it: a connection that lists what its key lists keeps the others, each
     with its facts, and offers none of them.
     """
-    try:
-        async with asyncio.timeout(SAVE_TIMEOUT_S):
-            results, efforts = await asyncio.gather(
-                verify_models(base_url=base_url, api_key=api_key, models=models),
-                read_effort_facts(base_url=base_url, api_key=api_key, models=models),
-            )
-    except TimeoutError:
-        raise VerificationTimedOut from None
+    results, efforts = await _verify_and_read(base_url=base_url, api_key=api_key, models=models)
     results = with_efforts(results, efforts.facts)
     statuses = [verification_status(model, results[model]) for model in models]
     unusable = [not status["runtimes"] for status in statuses]
     if any(unusable) if every else all(unusable):
         raise VerificationRefused(statuses)
     return results
+
+
+async def _verify_and_read(
+    *, base_url: str, api_key: str, models: list[str]
+) -> tuple[dict[str, dict[str, Any]], EffortRead]:
+    """Each model's native facts and both listings' read, within ``SAVE_TIMEOUT_S``."""
+    try:
+        async with asyncio.timeout(SAVE_TIMEOUT_S):
+            return await asyncio.gather(
+                verify_models(base_url=base_url, api_key=api_key, models=models),
+                read_effort_facts(base_url=base_url, api_key=api_key, models=models),
+            )
+    except TimeoutError:
+        raise VerificationTimedOut from None
+
+
+def rechecked_entry(previous: dict[str, Any], fresh: dict[str, Any]) -> dict[str, Any]:
+    """``fresh`` native facts for a model, keeping what an unfinished check cannot speak to.
+
+    ``previous`` is the model's stored entry at this same endpoint and key
+    (empty when it has none). An API whose new check could not finish
+    (``INCONCLUSIVE_FAILURES``) keeps its earlier outcome, unless that was
+    such a failure too: a rate limit or a stream cut short is never read as
+    the API existing, nor as it missing, and never undoes what an earlier
+    check found. A failure of the connection itself replaces it. ``checked_at`` becomes the
+    re-check's time, as ``efforts_checked_at`` does on a refresh.
+    """
+    stored = previous.get("protocols")
+    before: dict[str, Any] = stored if isinstance(stored, dict) else {}
+    protocols: dict[str, Any] = {}
+    for protocol, result in fresh["protocols"].items():
+        kept = before.get(protocol)
+        unsettled = result.get("category") in INCONCLUSIVE_FAILURES
+        if (
+            unsettled
+            and isinstance(kept, dict)
+            and kept.get("category") not in INCONCLUSIVE_FAILURES
+        ):
+            protocols[protocol] = kept
+        else:
+            protocols[protocol] = result
+    return {**previous, "checked_at": fresh["checked_at"], "protocols": protocols}
+
+
+async def recheck_model(
+    store: ModelConnectionRepository,
+    *,
+    user_id: str,
+    row: dict[str, Any],
+    api_key: str,
+    model: str,
+) -> dict[str, dict[str, Any]]:
+    """Verify one listed ``model`` of ``row`` again; the connection's whole facts to commit.
+
+    ``api_key`` is the row's saved key, used only at its saved Base URL.
+    Reserves one hourly check before any call (``CheckLimitReached``) and has
+    a save's bound (``VerificationTimedOut``). The new facts are merged with
+    the stored ones (``rechecked_entry``, ``refreshed_efforts``); when the
+    merged facts leave the model with no agent, it raises
+    ``VerificationRefused`` with the model's status and nothing is to be
+    written, as for a save. Every other model keeps its stored facts.
+    """
+    reserved = await store.reserve_model_connection_checks(
+        user_id=user_id, count=1, limit=CHECKS_PER_HOUR, seconds=3600
+    )
+    if not reserved:
+        raise CheckLimitReached
+    results, efforts = await _verify_and_read(
+        base_url=row["base_url"], api_key=api_key, models=[model]
+    )
+    checks = kept_checks(row, list(row["models"]))
+    entry = rechecked_entry(checks.get(model, {}), results[model])
+    refreshed = refreshed_efforts({model: entry}, efforts.facts)
+    if refreshed is not None:
+        entry = refreshed.checks[model]
+    elif "efforts" not in entry:
+        entry = with_efforts({model: entry}, efforts.facts)[model]
+    status = verification_status(model, entry)
+    if not status["runtimes"]:
+        raise VerificationRefused([status])
+    return {**checks, model: entry}
 
 
 __all__ = [
@@ -174,6 +268,8 @@ __all__ = [
     "VerificationTimedOut",
     "kept_checks",
     "plan_edit",
+    "recheck_model",
+    "rechecked_entry",
     "verify_endpoint",
     "verify_for_save",
 ]

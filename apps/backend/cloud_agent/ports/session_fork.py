@@ -17,9 +17,18 @@ class SessionForkRepository(Protocol):
     """Port: forking a native session into a sibling sandbox member."""
 
     async def prepare_session_fork(
-        self, *, source_job_id: str, user_id: str, idempotency_key: str
+        self,
+        *,
+        source_job_id: str,
+        user_id: str,
+        idempotency_key: str,
+        side_chat: bool = False,
     ) -> dict[str, Any] | None:
-        """Fence a settled native boundary and reserve an invisible child."""
+        """Fence a settled native boundary and reserve an invisible child.
+
+        ``side_chat`` marks the child as a side chat of the source's
+        conversation, which the owner's lists leave out.
+        """
         ...
 
     async def establish_session_fork_residencies(

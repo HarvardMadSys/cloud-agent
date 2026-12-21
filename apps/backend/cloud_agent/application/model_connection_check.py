@@ -43,6 +43,9 @@ the checks one save runs side by side do not all ask again at once. A provider
 that asks for longer than ``_MAX_RATE_LIMIT_WAIT_S`` is not asked again, and
 one check waits ``_RATE_LIMIT_WAIT_BUDGET_S`` in all at most, so a save's
 deadline is not spent waiting; the check then ends ``rate_limited`` as before.
+A check that cannot finish (``INCONCLUSIVE_FAILURES``) is still no verdict on
+the API: the owner's per-model re-check asks again, and keeps what an earlier
+check found for any API it cannot finish either.
 """
 
 from __future__ import annotations
@@ -164,21 +167,31 @@ CHECK_MESSAGES: dict[str, str] = {
     "unexpected_status": "The provider answered with an unexpected HTTP status.",
     "invalid_response": "The provider's answer could not be read in the expected format.",
 }
-_FAILED = frozenset(
+#: Failures that say only that a check could not finish this time, never
+#: whether the API works: the provider rate limited it, did not answer in time
+#: or failed (5xx); answered with a status no category names (a 402, 408 or
+#: 409, say); reported an error inside the stream (an overloaded model) or
+#: cut its answer short; ended the stream before the answer finished; or sent
+#: more than a check reads. A re-check keeps the outcome an API had before for
+#: any of these (``model_connection_save.rechecked_entry``).
+INCONCLUSIVE_FAILURES = frozenset(
     {
-        "blocked_address",
-        "unreachable",
-        "tls",
-        "redirected",
-        "auth",
         "rate_limited",
+        "unreachable",
         "upstream_error",
-        "too_large",
         "unexpected_status",
         "stream_error",
         "incomplete_stream",
+        "too_large",
     }
 )
+#: Failures of the connection itself rather than of one check: its address
+#: is not one a sandbox may reach, its certificate does not verify, it
+#: redirects, or the provider refuses the key. An agent would meet the same
+#: failure on every request, so a re-check takes one for a verdict and stores
+#: it over whatever an earlier check found.
+_CONNECTION_FAILURES = frozenset({"blocked_address", "tls", "redirected", "auth"})
+_FAILED = INCONCLUSIVE_FAILURES | _CONNECTION_FAILURES
 
 
 @dataclass
@@ -997,6 +1010,7 @@ def _listed_entries(body: bytes) -> list[ListedModel]:
 __all__ = [
     "CHECKS_PER_HOUR",
     "CHECK_MESSAGES",
+    "INCONCLUSIVE_FAILURES",
     "CheckResult",
     "CheckStop",
     "ListedModel",

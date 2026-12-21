@@ -54,6 +54,7 @@ export function StepFilterChips({
               type="button"
               aria-pressed={pressed}
               data-step-filter={item}
+              title={item === 'other' ? t('trajectory.filter.otherTitle') : undefined}
               onClick={() => onChange(pressed ? null : item)}
               className={`${CHIP} ${chipTone(item, pressed, counts[item])}`}
             >

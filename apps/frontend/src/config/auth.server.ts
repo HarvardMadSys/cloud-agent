@@ -1,6 +1,17 @@
 import 'server-only';
 import { connection } from 'next/server';
-import type { AuthConfig } from '@/lib/api/accounts';
+import type { AuthConfig, SignInProvider } from '@/lib/api/accounts';
+
+/**
+ * The provider's name alone, or null for none; undefined when an older server
+ * does not say, so the page reads it from the options as before.
+ */
+function providerOf(value: unknown): SignInProvider | null | undefined {
+  if (value === null) return null;
+  if (!value || typeof value !== 'object') return undefined;
+  const { name } = value as { name?: unknown };
+  return typeof name === 'string' && name.trim() ? { name } : undefined;
+}
 
 /** Read the public sign-in settings per request so the first document shows them. */
 export async function readRuntimeAuthConfig(): Promise<AuthConfig | null> {
@@ -26,7 +37,11 @@ export async function readRuntimeAuthConfig(): Promise<AuthConfig | null> {
     if (!value || typeof value !== 'object') return null;
     const config = value as AuthConfig;
     if (typeof config.signup_enabled !== 'boolean') return null;
-    return { signup_enabled: config.signup_enabled };
+    const provider = providerOf(config.sign_in_provider);
+    return {
+      signup_enabled: config.signup_enabled,
+      ...(provider === undefined ? {} : { sign_in_provider: provider }),
+    };
   })();
   try {
     return await Promise.race([read, deadline]);

@@ -139,14 +139,14 @@ function Connections() {
     setRefocus(null);
     const active = document.activeElement;
     if (active && active !== document.body) return;
-    const controls = [
-      ...(cards.current?.querySelectorAll<HTMLButtonElement>('[data-focus]') ?? []),
-    ];
+    const controls = [...(cards.current?.querySelectorAll<HTMLElement>('[data-focus]') ?? [])];
     const target = refocus
       .map((name) =>
         controls.find(
           (control) =>
-            control.dataset.focus === name && !control.disabled && !control.closest('[hidden]'),
+            control.dataset.focus === name &&
+            !control.matches(':disabled') &&
+            !control.closest('[hidden]'),
         ),
       )
       .find(Boolean);

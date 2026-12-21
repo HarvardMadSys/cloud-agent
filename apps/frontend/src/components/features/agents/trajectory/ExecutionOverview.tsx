@@ -162,7 +162,13 @@ export function ExecutionOverview({
     const tip = t('trajectory.laneSteps', { count });
     // In `time` a model bar is drawn between records, so its lane says how.
     const modelTime = model.mode === 'time' && lane.key === 'model';
-    return { ...lane, count, tip: modelTime ? `${tip}\n${t('trajectory.modelLaneTime')}` : tip };
+    // Other has no name of its own, so its tooltip says what it holds.
+    const note = modelTime
+      ? t('trajectory.modelLaneTime')
+      : lane.key === 'other'
+        ? t('trajectory.filter.otherTitle')
+        : '';
+    return { ...lane, count, tip: note ? `${tip}\n${note}` : tip };
   }).filter((lane) => lane.count > 0);
   const laneIndex = new Map(lanes.map((lane, index) => [lane.key, index] as const));
 

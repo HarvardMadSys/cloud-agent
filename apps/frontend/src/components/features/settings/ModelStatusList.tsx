@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { effortList } from '@/components/features/agents/composer/effort';
 import { useT } from '@/components/providers';
 import type { ModelEffortOfferApi } from '@/lib/api/agents/config';
@@ -76,13 +77,17 @@ function effortLines(status: ModelStatus, t: Translator): string[] {
  * it is the platform's concern and is not shown here, but an agent left out
  * names the API checks it needed that did not pass (#1684). Without `efforts`
  * the levels are left out, for a page that shows them on request
- * (`ModelEffortList`).
+ * (`ModelEffortList`). `action` adds a control under a model's lines, such as
+ * its Re-check; `focus` names each model's row (`data-focus`), which can then
+ * take focus from script, for a control on it that an answer took away.
  */
 export function ModelStatusList({
   statuses,
   detail,
   notUsable,
   efforts = true,
+  action,
+  focus,
 }: {
   statuses: ModelStatus[];
   /** One more line under a model, such as its listed prices; `null` adds none. */
@@ -90,12 +95,21 @@ export function ModelStatusList({
   /** What a model no agent can use says, in place of the owner's own advice. */
   notUsable?: string;
   efforts?: boolean;
+  /** A control for one model's row; `null` adds none. */
+  action?: (status: ModelStatus) => ReactNode;
+  /** A model's row's `data-focus`; without it no row takes focus. */
+  focus?: (model: string) => string;
 }) {
   const t = useT();
   return (
     <ul className="mt-3 divide-y divide-border">
       {statuses.map((status) => (
-        <li key={status.model} className="py-2">
+        <li
+          key={status.model}
+          className="py-2"
+          data-focus={focus?.(status.model)}
+          tabIndex={focus ? -1 : undefined}
+        >
           <p className="break-all font-mono text-[13px]">{status.model}</p>
           <p className={`text-xs ${status.runtimes.length ? 'text-muted' : 'text-status-warning'}`}>
             {status.runtimes.length
@@ -111,6 +125,7 @@ export function ModelStatusList({
           {detail?.(status.model) ? (
             <p className="text-xs text-muted">{detail(status.model)}</p>
           ) : null}
+          {action?.(status)}
         </li>
       ))}
     </ul>

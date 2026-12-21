@@ -12,6 +12,7 @@ import type { AdminRunFilters } from '@/lib/api/adminRuns';
 import {
   getAdminConversations,
   conversationHref,
+  type AdminConversationMatch,
   type AdminConversationsPage,
 } from '@/lib/api/adminConversations';
 import {
@@ -386,10 +387,37 @@ function repoName(repo: string | null): string {
   return repo.split('/').pop() || repo;
 }
 
+//: Whether the table has room for the latest agent and model in a column of
+//: their own: it does from 900px. Below that, beside the task list on a screen
+//: about 1,100px wide, they are a second line under the session's title, so no
+//: column is cut off at the table's edge.
+const WIDE_COLUMN = 'hidden [@container(min-width:900px)]:table-column';
+const WIDE_CELL = 'hidden [@container(min-width:900px)]:table-cell';
+const NARROW_LINE = 'mt-0.5 [@container(min-width:900px)]:hidden';
+
+/** The agent and model of a session's latest turn, on one line, whole on hover. */
+function LatestAgent({
+  conversation,
+  className = '',
+}: {
+  conversation: AdminConversationMatch;
+  className?: string;
+}) {
+  const text = `${conversation.latest_runtime} · ${conversation.latest_model}`;
+  return (
+    <span
+      className={`block truncate text-xs text-gray-500 dark:text-gray-400 ${className}`}
+      title={text}
+    >
+      {text}
+    </span>
+  );
+}
+
 /**
- * One quiet line per session: its title and repository, then who, how it
- * stands, what ran last, how many turns and when. Identifiers and exact times
- * are one hover away rather than a line of their own.
+ * One quiet line per session where the table is wide: its title and
+ * repository, then who, how it stands, what ran last, how many turns and when.
+ * Identifiers and exact times are one hover away rather than a line of their own.
  */
 function ConversationsTable({
   page,
@@ -404,14 +432,14 @@ function ConversationsTable({
       role="region"
       aria-label="Sessions table"
       tabIndex={0}
-      className="ui-card ui-focus-ring mt-4 overflow-x-auto"
+      className="ui-card ui-focus-ring mt-4 overflow-x-auto [container-type:inline-size]"
     >
-      <table className="w-full min-w-[900px] table-fixed text-left text-sm">
+      <table className="w-full min-w-[640px] table-fixed text-left text-sm">
         <colgroup>
           <col />
           <col className="w-36" />
           <col className="w-24" />
-          <col className="w-56" />
+          <col className={`w-56 ${WIDE_COLUMN}`} />
           <col className="w-16" />
           <col className="w-24" />
         </colgroup>
@@ -423,7 +451,7 @@ function ConversationsTable({
                   key={label}
                   className={`px-3 py-3 font-medium ${
                     label === 'Turns' || label === 'Last activity' ? 'text-right' : ''
-                  }`}
+                  } ${label === 'Latest agent / model' ? WIDE_CELL : ''}`}
                 >
                   {label}
                 </th>
@@ -463,6 +491,7 @@ function ConversationsTable({
                     </span>
                   )}
                 </div>
+                <LatestAgent conversation={conversation} className={NARROW_LINE} />
               </th>
               <td className="px-3 py-2.5">
                 <AccountName
@@ -473,13 +502,8 @@ function ConversationsTable({
               <td className="px-3 py-2.5">
                 <RunState state={conversation.state} quiet />
               </td>
-              <td className="px-3 py-2.5">
-                <span
-                  className="block truncate text-xs text-gray-500 dark:text-gray-400"
-                  title={`${conversation.latest_runtime} · ${conversation.latest_model}`}
-                >
-                  {conversation.latest_runtime} · {conversation.latest_model}
-                </span>
+              <td className={`px-3 py-2.5 ${WIDE_CELL}`}>
+                <LatestAgent conversation={conversation} />
               </td>
               <td className="px-3 py-2.5 text-right tabular-nums text-gray-700 dark:text-gray-200">
                 {conversation.turn_count}

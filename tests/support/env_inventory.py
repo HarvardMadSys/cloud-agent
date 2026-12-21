@@ -691,7 +691,8 @@ FAMILIES: tuple[Family, ...] = (
         names=(
             "CLOUD_AGENT_TEST_API_KEY_FILE",
             "CLOUD_AGENT_TEST_PROXY",
-            "CLOUD_AGENT_E2E_PORT",
+            "CLOUD_AGENT_E2E_PORTS",
+            "CLOUD_AGENT_E2E_WORKERS",
             "CLOUD_AGENT_E2E_SKIP_BUILD",
             "CI",
             "CI_LOG_DIR",

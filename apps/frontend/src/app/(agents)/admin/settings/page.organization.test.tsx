@@ -335,13 +335,13 @@ describe('reaching a collapsed setting', () => {
     await waitFor(() => expect(input).toHaveFocus());
     expect(input).toBeVisible();
     expect(panel('Operations')).toBeVisible();
-    expect(new URLSearchParams(window.location.search).get('tab')).toBe('application-Operations');
+    expect(new URLSearchParams(window.location.search).get('tab')).toBe('operations');
   });
 });
 
 describe('edits under Advanced', () => {
   it('keeps an unsaved change and its error in view until it is saved or cancelled', async () => {
-    open('/admin/settings?tab=application-Operations');
+    open('/admin/settings?tab=operations');
     const label = 'Queue alert age (seconds)';
     await screen.findByLabelText(label);
     fireEvent.click(summary(label));
@@ -373,7 +373,7 @@ describe('edits under Advanced', () => {
   });
 
   it('keeps an advanced draft while another group of its category is saved', async () => {
-    open('/admin/settings?tab=application-Operations');
+    open('/admin/settings?tab=operations');
     const label = 'Queue alert age (seconds)';
     await screen.findByLabelText(label);
     fireEvent.click(summary(label));

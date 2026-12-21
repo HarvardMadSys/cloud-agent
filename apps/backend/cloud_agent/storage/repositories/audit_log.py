@@ -1,6 +1,7 @@
 """Postgres implementation of the admin audit trail's read port.
 
-Serves the admin Audit log page and nothing else. Rows are written by
+Serves the admin Audit log page, and who added each compute account and SSH
+key. Rows are written by
 :func:`cloud_agent.storage._sql.admin_audit.insert_audit_row`.
 
 A ``requested`` row's final result comes from one of two places: the result a
@@ -95,6 +96,25 @@ class PostgresAuditLogRepository:
                 f"{_SELECT} {where} ORDER BY l.id DESC LIMIT {bind(limit)}", *args
             )
         return [{**dict(row), "details": load_json(row["details"])} for row in rows]
+
+    async def first_actions(
+        self, *, action: str, target_type: str, target_ids: Sequence[str]
+    ) -> dict[str, dict[str, Any]]:
+        """Return the oldest row of ``action`` on each target, by target id (see the port)."""
+        if not target_ids:
+            return {}
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"{_SELECT} WHERE l.action = $1 AND l.target_type = $2"
+                " AND l.target_id = ANY($3::text[]) ORDER BY l.id",
+                action,
+                target_type,
+                list(target_ids),
+            )
+        first: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            first.setdefault(row["target_id"], {**dict(row), "details": load_json(row["details"])})
+        return first
 
     async def write_failures_since(self, since: datetime) -> tuple[int, datetime | None]:
         """How many audit writes failed since ``since``, and when the latest did."""

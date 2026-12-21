@@ -52,6 +52,7 @@ const connections: ComputeConnection[] = [
     masked_summary: 'SSH credential configured',
     revision: 1,
     blocked_reasons: [],
+    public_key_fingerprint: 'SHA256:labKey',
   },
 ];
 const sudo = {
@@ -126,7 +127,7 @@ describe('adding an existing SSH server', () => {
     expect(await screen.findByRole('button', { name: 'Add server' })).toBeEnabled();
     // It names no key: the machine must hold the one key every server signs in with.
     expect(screen.getByRole('region', { name: 'SSH key' })).toHaveTextContent(
-      "Every server signs in with Lab key. Add its public key to the SSH user's ~/.ssh/authorized_keys here.",
+      "Lab keySHA256:labKeyEvery server signs in with this key. Add its public key to the SSH user's ~/.ssh/authorized_keys here.",
     );
     expect(screen.queryByRole('combobox', { name: /SSH key/ })).not.toBeInTheDocument();
     const checked = {
@@ -354,7 +355,7 @@ describe('adding a CloudLab server', () => {
     }
     // The one key Settings names: no SSH key is chosen here.
     expect(screen.getByRole('region', { name: 'SSH key' })).toHaveTextContent(
-      'Every server signs in with Lab key.',
+      'Lab keySHA256:labKeyEvery server signs in with this key.',
     );
     expect(screen.getByRole('link', { name: 'Change the SSH key' })).toHaveAttribute(
       'href',

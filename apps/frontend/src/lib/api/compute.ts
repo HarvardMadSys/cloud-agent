@@ -2,6 +2,7 @@
 // Secret material is accepted only by connection writes; no read type has it.
 import { config } from '@/config/env';
 
+import type { AdminAuditActor } from './admin';
 import { fetchWithAuth, jsonOrThrow } from './client';
 import { getJson, jsonRequest } from './request';
 
@@ -99,6 +100,13 @@ export interface ComputeConnection {
   host_keys?: ComputeHostKey[];
   /** How many host-key lines saved on an SSH key cannot be read: OpenSSH skips them. */
   unreadable_host_keys?: number;
+  /** When it was saved. */
+  created_at?: string | null;
+  /**
+   * Who saved it, from its `agent.compute.connection.create` audit row; null
+   * when that row was never written. Nothing records when a key last signed in.
+   */
+  added_by?: AdminAuditActor | null;
 }
 
 export interface RenewalPolicy {

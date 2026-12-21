@@ -123,6 +123,24 @@ export const modelConnectionsEn = {
     "One of the provider's model lists could not be read; what was last read from it was kept.",
   'connections.refreshEffortsChangedKept':
     'Reasoning levels updated from the provider. One of its model lists could not be read; what was last read from it was kept.',
+  // A model's own check, run again with the saved key, for one whose checks
+  // could not finish (a rate limit, a timeout, a 5xx, a broken stream).
+  'connections.recheck': 'Re-check',
+  'connections.recheckModel': 'Re-check {model}',
+  'connections.rechecking': 'Re-checking…',
+  'connections.recheckingModel': 'Re-checking {model}…',
+  'connections.recheckHint':
+    "Runs this model's checks again with the saved key. Uses one check; your provider may bill those few requests.",
+  'connections.recheckDone':
+    'Checked again. A check that still could not finish kept what it found before.',
+  'connections.recheckUnusable':
+    'The new check found no agent that can use this model, so nothing was changed. Edit the connection to fix it.',
+  'connections.recheckLimited':
+    'Too many checks in the last hour. Nothing was changed; try again later.',
+  'connections.recheckChanged':
+    'The connection changed while the model was being checked. Nothing was changed; try again.',
+  'connections.recheckFailed':
+    'Could not check the model again. Nothing was changed; try again later.',
   'connections.suggest.load': 'Load models from provider',
   'connections.suggest.loadingShort': 'Loading…',
   'connections.suggest.hint':

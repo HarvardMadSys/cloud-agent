@@ -135,6 +135,15 @@ row carries the latest `job`, the canonical `title`, `archived` and
 the one a Fork copied, with `(fork)` added; the sidebar then marks the row Fork
 before its title, which a narrow row cuts short.
 
+A side chat is not listed. It is the Fork a workspace's **Side chat** or
+**Review** tab makes, with `{"side_chat": true}` as the body of
+`POST /v1/agent/jobs/{job_id}/fork`, and it belongs to the conversation it was
+opened beside. The project counts, `/jobs` and `/sessions` leave it out too,
+and archiving, restoring or deleting that conversation does the same to its
+side chats. Restoring it restores every one of them, including one archived on
+its own, which no list showed. The tab, and the side chat's own page, still
+open it.
+
 | Parameter | Meaning |
 | --- | --- |
 | `q` | Case-insensitive literal substring of the title or full repository name, at most 200 characters; `%` and `_` match themselves |
@@ -625,6 +634,19 @@ limits or exit codes.
 Sources: [`TurnScreenshots.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnScreenshots.tsx)
 and [`sandboxIncidentNotice.ts`](../../apps/frontend/src/components/features/agents/adapt/sandboxIncidentNotice.ts).
 
+### A turn that ends without a reply
+
+A turn that completed with no answer, no tool call, no command output and no
+pull request keeps its Done state, but says where its reply would be that
+**The agent finished without a reply.** The newest turn adds **Send a
+follow-up to try again.** unless the task can't take more messages. A turn
+that ran tools without closing text did its work and says nothing; one that
+only reasoned still counts as ending without a reply. A failed or stopped
+turn has its own card instead.
+
+Sources: [`turnReply.ts`](../../apps/frontend/src/components/features/agents/conversation/turnReply.ts)
+and [`NoReplyNotice.tsx`](../../apps/frontend/src/components/features/agents/conversation/NoReplyNotice.tsx).
+
 ### Stopping a run
 
 **Stop** in the header, or Escape, stops the running turn. Escape stops it from
@@ -1072,7 +1094,11 @@ opens the card's confirmation; nothing is sent before **Confirm**. Each model
 names the agents it works with and, for the agents that cannot use it, the API
 checks they needed that did not pass, each with what it found, worded by the
 page from the check's category (`unavailable` and `protocols` in the model's
-status), never from the provider's own answer. Under its
+status), never from the provider's own answer. Such a model's row, and
+one where a check could not tell whether an API works, also has
+**Re-check**, which runs that model's checks again with the saved key and
+draws the card from the answer; a check that still cannot finish keeps what
+it found before. Under its
 models, the card's **Details**, closed until opened, lists each model's
 reasoning levels for each agent and holds **Refresh reasoning levels**. The
 page keeps whether a card's Details is open while it draws the card anew for

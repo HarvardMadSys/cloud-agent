@@ -11,14 +11,14 @@ import type { ErasureResult } from '@/lib/api/accountAdmin';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
-import { ActionEditor, ErasureSummary, SUMMARY } from './AccountActions';
-import { AccountNotes, SignInHistory } from './AccountDetails';
+import { ErasureSummary, SUMMARY } from './AccountActions';
+import { AccountPanel } from './AccountPanel';
 import { AccountTools } from './AccountTools';
 import { useDensity } from './density';
 import { accountLabel } from './naming';
 import { queryFromFilters, useUserFilters, type UserFilters } from './filters';
 import { SMALL_BUTTON, Toolbar } from './Toolbar';
-import { AccountFacts, UserTable } from './UserTable';
+import { UserTable } from './UserTable';
 import { UsersTabs } from './UsersTabs';
 
 const PAGE_SIZE = 50;
@@ -166,27 +166,16 @@ function PeopleView() {
     setReload((v) => v + 1);
   }, []);
   const detail = (account: AccountEntry) => (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <div className="min-w-0 space-y-4">
-        <div className="rounded-lg border border-border bg-surface p-4">
-          <AccountFacts account={account} />
-        </div>
-        <ActionEditor
-          key={`${account.id}:${account.waitlist.version}`}
-          account={account}
-          onCancel={() => setOpenId(null)}
-          onErased={(result) => setErasure({ label: accountLabel(account, t), result })}
-          onDone={() => {
-            refresh();
-            if (account.id === state.user?.id) void refreshUser();
-          }}
-        />
-      </div>
-      <div className="min-w-0 space-y-3 self-start rounded-lg border border-border bg-surface p-4">
-        <AccountNotes account={account} onSaved={refresh} />
-        <SignInHistory accountId={account.id} />
-      </div>
-    </div>
+    <AccountPanel
+      account={account}
+      onClose={() => setOpenId(null)}
+      onErased={(result) => setErasure({ label: accountLabel(account, t), result })}
+      onDone={() => {
+        refresh();
+        if (account.id === state.user?.id) void refreshUser();
+      }}
+      onSaved={refresh}
+    />
   );
   return (
     <div className="min-w-0 flex-1 overflow-y-auto">
@@ -242,6 +231,7 @@ function PeopleView() {
                 accounts={accounts}
                 openId={openId}
                 density={density}
+                from={filterKey}
                 onToggle={(account) =>
                   setOpenId((current) => (current === account.id ? null : account.id))
                 }

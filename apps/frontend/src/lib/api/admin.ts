@@ -596,6 +596,12 @@ export interface AdminAuditLogEntry {
   created_at: string;
 }
 
+/** Who acted, as an audit row records it: what the Audit log names the actor by. */
+export type AdminAuditActor = Pick<
+  AdminAuditLogEntry,
+  'actor_id' | 'actor_type' | 'actor_account_id' | 'actor_label' | 'actor_deleted'
+>;
+
 export interface AdminAuditLogResponse {
   entries: AdminAuditLogEntry[];
   /** Pass as `before` for the next, older page; null when there is none. */

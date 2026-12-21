@@ -1,0 +1,277 @@
+import { type Page } from '@playwright/test';
+import { expect, test } from './network-change';
+
+// The admin sections in the production build: the strip's groups, the
+// addresses an administrator types or kept, and the Activity and Usage tables
+// beside the task list on a screen about 1,100px wide.
+
+const now = Date.UTC(2026, 11, 20, 12);
+const iso = (time: number) => new Date(time).toISOString();
+const USERS = [
+  '01JF8Z6Q3V0R5K7N2M4P6T8W9Y',
+  'a-very-long-account-identifier-for-a-visiting-researcher',
+];
+const MODELS = ['claude-sonnet-4-5-20250929', 'anthropic/claude-opus-4-1-20250805-thinking'];
+
+function aggregate(runs: number) {
+  return {
+    run_count: runs,
+    attempt_count: runs,
+    totals: {
+      calls: null,
+      tokens_in: runs * 40_000,
+      tokens_out: runs * 1_000,
+      cache_read: runs * 20_000,
+      cache_write: null,
+      reasoning: null,
+      spent_usd: null,
+    },
+    unknown_rows: {
+      tokens_in: 0,
+      tokens_out: 0,
+      cache_read: 0,
+      cache_write: 0,
+      reasoning: 0,
+      spent_usd: 0,
+    },
+    estimated_calls: 0,
+    oldest_queried_at: iso(now),
+    runs_with_snapshot: runs,
+    missing_attempts: 0,
+    status_counts: { available: runs, partial: 0, pending: 0, unavailable: 0 },
+    active_runs: 0,
+    refreshing_runs: 0,
+  };
+}
+
+const ranked = (keys: string[]) => ({
+  group_count: keys.length,
+  groups: keys.map((key, index) => ({ key, usage: aggregate(8 - index) })),
+  other: null,
+});
+
+const usage = {
+  schema_version: 2,
+  source: 'runtime_reported',
+  finalized: false,
+  selection: {
+    since: iso(now - 86_400_000),
+    until: iso(now),
+    time_basis: 'job_created_at',
+    day_timezone: 'UTC',
+    model_basis: 'job_configured_model',
+    user_id: null,
+    model: null,
+    runtime: null,
+    repo: null,
+  },
+  generated_at: iso(now),
+  summary: aggregate(15),
+  days: [
+    {
+      date: iso(now).slice(0, 10),
+      since: iso(now - 86_400_000),
+      until: iso(now),
+      usage: aggregate(15),
+    },
+  ],
+  by_user: ranked(USERS),
+  by_model: ranked(MODELS),
+};
+
+const sessions = {
+  conversations: [0, 1].map((index) => ({
+    thread_id: `thread_${index}`,
+    title: 'Fix the flaky scheduler test that times out under load',
+    user_id: USERS[index],
+    repo: 'example/cloud-agent',
+    created_at: iso(now - 7_200_000),
+    last_activity_at: iso(now - 3_600_000),
+    last_matching_turn_at: iso(now - 3_600_000),
+    archived_at: null,
+    deleted_at: null,
+    state: 'succeeded',
+    turn_count: 3,
+    latest_job_id: `ajob_${index}`,
+    latest_turn_no: 3,
+    latest_turn_state: 'succeeded',
+    latest_runtime: 'claude-code',
+    latest_model: MODELS[index],
+  })),
+  next_cursor: null,
+  since: iso(now - 7 * 86_400_000),
+  until: iso(now),
+};
+
+const settings = {
+  revision: 1,
+  definitions: [
+    ['site.app_name', 'Appearance', 'Application name'],
+    ['accounts.signup_enabled', 'Accounts', 'Registration enabled'],
+  ].map(([key, category, label]) => ({
+    key,
+    category,
+    label,
+    kind: 'string',
+    default: '',
+    secret: false,
+    description: `${label}.`,
+  })),
+  values: { 'site.app_name': 'Cloud Agent', 'accounts.signup_enabled': 'true' },
+  secret_configured: {},
+  setup: { required: false, groups: [], bootstrap_missing: [] },
+};
+
+async function asAdministrator(page: Page) {
+  // Pages this spec opens only to leave read nothing it checks.
+  await page.route('**/api/admin/**', (route) =>
+    route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
+  );
+  await page.route('**/api/v1/admin/**', (route) =>
+    route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
+  );
+  await page.route('**/api/v1/session/me', (route) =>
+    route.fulfill({
+      json: {
+        id: 'browser-owner',
+        agent_access: { allowed: true, permissions: ['agent.use', 'agent.admin'] },
+      },
+    }),
+  );
+  await page.route('**/api/admin/agent/settings', (route) => route.fulfill({ json: settings }));
+  await page.route('**/api/admin/agent/usage?*', (route) => route.fulfill({ json: usage }));
+  await page.route('**/api/admin/agent/conversations?*', (route) =>
+    route.fulfill({ json: sessions }),
+  );
+  await page.route('**/api/admin/agent/runner-hosts', (route) =>
+    route.fulfill({
+      json: {
+        hosts: [],
+        active_host: null,
+        execution_profile: 'untrusted-kata-v1',
+        host_settings: {},
+        host_setting_definitions: [],
+        runtime_versions: {},
+        observed_at: null,
+      },
+    }),
+  );
+  await page.route('**/api/admin/agent/sandbox-archive-settings', (route) =>
+    route.fulfill({ json: null }),
+  );
+}
+
+const sections = (page: Page) => page.getByRole('navigation', { name: 'Admin sections' });
+
+test.beforeEach(async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+  await asAdministrator(page);
+});
+test.afterEach(async ({ request }) => {
+  const state = await (await request.get('/__fixture/state')).json();
+  expect(state.unknown).toEqual([]);
+});
+
+test('the sections are in named groups, and /admin/servers opens Servers', async ({ page }) => {
+  await page.goto('/admin/servers');
+  await expect(page).toHaveURL(/\/admin\/hosts$/);
+  const servers = sections(page).getByRole('link', { name: 'Servers' });
+  await expect(servers).toHaveAttribute('aria-current', 'page');
+  await expect(
+    sections(page).getByRole('group', { name: 'Infrastructure' }).getByRole('link'),
+  ).toHaveText(['Servers', 'Sandboxes']);
+  await expect(
+    sections(page).getByRole('group', { name: 'Diagnostics' }).getByRole('link'),
+  ).toHaveText(['Activity', 'Measurements', 'Database']);
+});
+
+test('an admin address that matches no page says so and keeps the sections', async ({ page }) => {
+  // The session gate renders admin pages in the browser, so this answer's
+  // status is 200, as the /admin redirect's is.
+  await page.goto('/admin/no-such-page');
+  await expect(page.getByText('Page not found')).toBeVisible();
+  await expect(page).toHaveTitle(/^Page not found · Admin/);
+  await expect(sections(page).locator('[aria-current]')).toHaveCount(0);
+  await sections(page).getByRole('link', { name: 'Usage' }).click();
+  await expect(page).toHaveURL(/\/admin\/usage\?/);
+  await expect(sections(page).getByRole('link', { name: 'Usage' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+});
+
+test('a settings link with an earlier tab key opens that tab, then gives its key now', async ({
+  page,
+}) => {
+  await page.goto('/admin/settings?tab=application-Accounts#top');
+  await expect(page.getByRole('tab', { name: 'Accounts' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page).toHaveURL(/\/admin\/settings\?tab=accounts#top$/);
+});
+
+test.describe('beside the task list at 1,100px', () => {
+  test.use({ viewport: { width: 1100, height: 760 } });
+
+  test('Activity lists sessions without spilling sideways', async ({ page }) => {
+    await page.goto('/admin/activity');
+    const table = page.getByRole('region', { name: 'Sessions table' });
+    // The latest agent and model are the session's second line here.
+    const session = table.getByRole('rowheader').first();
+    await expect(session.getByText(`claude-code · ${MODELS[0]}`)).toBeVisible();
+    await expect(table.getByRole('columnheader', { name: 'Latest agent / model' })).toBeHidden();
+    await expect(table.getByRole('columnheader', { name: 'Last activity' })).toBeVisible();
+    expect(await table.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  });
+
+  test('Usage shows every user and model name whole', async ({ page }) => {
+    await page.goto('/admin/usage');
+    for (const name of [...USERS, ...MODELS]) {
+      const button = page.getByRole('button', { name: `Show only ${name}` });
+      await expect(button).toHaveText(name);
+      expect(await button.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+    }
+  });
+});
+
+test.describe('at 1,440px', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('Activity gives the latest agent and model their own column', async ({ page }) => {
+    await page.goto('/admin/activity');
+    const table = page.getByRole('region', { name: 'Sessions table' });
+    await expect(table.getByRole('columnheader', { name: 'Latest agent / model' })).toBeVisible();
+    await expect(table.getByRole('cell', { name: `claude-code · ${MODELS[0]}` })).toBeVisible();
+    expect(await table.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  });
+
+  test('Usage ranks users and models side by side, names whole', async ({ page }) => {
+    await page.goto('/admin/usage');
+    const users = await page.getByRole('region', { name: 'Users' }).boundingBox();
+    const models = await page.getByRole('region', { name: 'Models' }).boundingBox();
+    expect(users!.y).toBe(models!.y);
+    for (const name of [...USERS, ...MODELS]) {
+      const button = page.getByRole('button', { name: `Show only ${name}` });
+      expect(await button.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+    }
+  });
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 404, height: 760 } });
+
+  test('the strip scrolls to show the current section and its group', async ({ page }) => {
+    await page.goto('/admin/activity');
+    const strip = (await sections(page).boundingBox())!;
+    const group = sections(page).getByRole('group', { name: 'Diagnostics' });
+    for (const shown of [
+      group.getByText('Diagnostics'),
+      group.getByRole('link', { name: 'Activity' }),
+    ]) {
+      const box = (await shown.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(strip.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(strip.x + strip.width);
+    }
+  });
+});

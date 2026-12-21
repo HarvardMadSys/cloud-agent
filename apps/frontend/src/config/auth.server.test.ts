@@ -29,6 +29,27 @@ describe('server-rendered sign-in settings', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(fetch.mock.calls[0][0]).toBe('http://control.test/v1/auth/config');
   });
+  it('copies the sign-in provider by its name alone, or says there is none', async () => {
+    vi.stubEnv('AGENT_CONTROL_PLANE_URL', 'http://control.test');
+    const answer = (body: unknown) =>
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body))));
+    answer({
+      signup_enabled: false,
+      sign_in_provider: { name: 'Example Inference', client_id: 'never-copy' },
+    });
+    await expect(readRuntimeAuthConfig()).resolves.toEqual({
+      signup_enabled: false,
+      sign_in_provider: { name: 'Example Inference' },
+    });
+    answer({ signup_enabled: true, sign_in_provider: null });
+    await expect(readRuntimeAuthConfig()).resolves.toEqual({
+      signup_enabled: true,
+      sign_in_provider: null,
+    });
+    // An answer that does not say, or says it oddly, leaves it to the browser's options.
+    answer({ signup_enabled: true, sign_in_provider: { name: '' } });
+    await expect(readRuntimeAuthConfig()).resolves.toEqual({ signup_enabled: true });
+  });
   it('an unavailable control plane shows loading and retry rather than a guess', async () => {
     vi.stubEnv('AGENT_CONTROL_PLANE_URL', 'http://control.test');
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 503 })));

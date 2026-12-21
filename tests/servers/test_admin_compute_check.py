@@ -112,7 +112,7 @@ async def check_api(monkeypatch):
     )
     app = FastAPI()
     app.state.compute_commands = commands
-    app.state.storage = SimpleNamespace(audit=repo)
+    app.state.storage = SimpleNamespace(audit=repo, audit_log=repo)
     app.include_router(admin_compute.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client, repo, machine
