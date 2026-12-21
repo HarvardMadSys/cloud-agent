@@ -319,7 +319,7 @@
     {
       "files": ["src/components/features/agents/trajectory/trajectorySteps.ts"],
       "rules": {
-        "complexity": ["error", 114]
+        "complexity": ["error", 55]
       }
     },
     {

@@ -12,37 +12,37 @@
 // a visible step number, because both move when history backfills.
 
 import type { AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
-import { harnessOf } from './harnessInventory';
-import { preview, toTrajectory, type TrajectoryLane, type TrajectoryRow } from './trajectory';
+import { preview, type TrajectoryLane, type TrajectoryRow } from './trajectory';
 import { AnswerSteps } from './streamedAnswer';
 import { createConversationStepsReader, type ConversationStepsReader } from './conversationSteps';
 import { stepName, type StepLabel } from './trajectoryStepText';
-import {
-  rawNotification,
-  notificationHasError,
-  isRuntimeNotification,
-  projectProtocolEvents,
-} from './trajectoryProtocol';
+import { projectProtocolEvents } from './trajectoryProtocol';
 import { asRecord, asText, isTruncatedPayload } from './payload';
 import {
+  assistantStep,
+  eventStep,
+  orphanResultStep,
+  readRecord,
+  toolStep,
+  userStep,
+} from './trajectoryStepBuilders';
+import {
   assistantKeyOf,
-  callIdOf,
   jobIdOf,
   messageIdOf,
-  resultCallIdOf,
   scopeOf,
   toolStepKey,
   turnNoOf,
   usageIdOf,
 } from './trajectoryStepIdentity';
 import {
-  blockOf,
-  resultTextOf,
-  resultView,
-  statusOfTool,
-  timingOf,
-  usageOf,
-} from './trajectoryStepRecords';
+  attachUsage,
+  indexCalls,
+  linkDelegations,
+  numberSteps,
+  settleSteps,
+} from './trajectoryStepPasses';
+import { blockOf } from './trajectoryStepRecords';
 
 /** A stored event, with or without the conversation labels a thread read adds. */
 export type StoredEvent = AgentJobEventApi | AgentThreadEventApi;
@@ -206,16 +206,6 @@ export interface TurnContext {
   inputs?: Array<{ jobId: string; turnNo: number; text: string; at: string | null }>;
 }
 
-/**
- * Add one record to its group in place. A long command stores one output
- * record per chunk, so copying the group for each one is quadratic in its output.
- */
-function appendTo(groups: Map<string, StoredEvent[]>, key: string, event: StoredEvent): void {
-  const group = groups.get(key);
-  if (group) group.push(event);
-  else groups.set(key, [event]);
-}
-
 // One reader per context: a page keeps its context while its turns' rows stay
 // the same, and its reads then build only the turns that changed.
 const readers = new WeakMap<TurnContext, ConversationStepsReader>();
@@ -256,25 +246,7 @@ export function buildTrajectoryStepsWhole(
       : event,
   );
   const originals = new Map(storedEvents.map((event) => [event.id, event]));
-  // Pass one: the identities a step can be matched on. Results are indexed
-  // before calls are emitted so a call always finds the answer that arrived.
-  const resultsByCall = new Map<string, StoredEvent[]>();
-  const callCounts = new Map<string, number>();
-  const outputByCall = new Map<string, StoredEvent[]>();
-  for (let index = 0; index < events.length; index += 1) {
-    const event = events[index];
-    if (event.event_type === 'tool_output') {
-      const id = asText(asRecord(event.payload).tool_use_id);
-      appendTo(outputByCall, `${scopeOf(event)}:${id}`, event);
-    }
-    const callId = resultCallIdOf(event);
-    if (callId) appendTo(resultsByCall, `${scopeOf(event)}:${callId}`, event);
-    const call = callIdOf(event);
-    if (call) {
-      const key = `${scopeOf(event)}:${call}`;
-      callCounts.set(key, (callCounts.get(key) ?? 0) + 1);
-    }
-  }
+  const calls = indexCalls(events);
 
   const steps: TrajectoryStep[] = [];
   const byKey = new Map<string, TrajectoryStep>();
@@ -294,26 +266,7 @@ export function buildTrajectoryStepsWhole(
       if (event) current.sourceEvents.push(event);
       return current;
     }
-    const step: TrajectoryStep = {
-      key,
-      kind: 'user',
-      jobId,
-      turnNo,
-      attemptId: event?.attempt_id ?? 0,
-      stepNo: 0,
-      anchorEventId: event?.id ?? 0,
-      sourceEvents: event ? [event] : [],
-      lane: 'input',
-      actor: 'user',
-      ...stepName('user'),
-      detail: preview(text),
-      inputText: text,
-      at,
-      isError: false,
-      status: 'recorded',
-      truncated: false,
-      timing: { source: null, startedAt: null, finishedAt: null, durationMs: null },
-    };
+    const step = userStep(key, jobId, turnNo, text, at, event);
     byKey.set(key, step);
     steps.push(step);
     return step;
@@ -321,123 +274,16 @@ export function buildTrajectoryStepsWhole(
   const inputs = new Map((context.inputs ?? []).map((input) => [input.jobId, input]));
 
   const pushAssistant = (event: StoredEvent, usageId: string): TrajectoryStep => {
-    const key = assistantKeyOf(event, usageId);
-    const block = blockOf(event);
-    const payload = asRecord(event.payload);
-    const streaming = typeof payload.stream_state === 'string';
-    if (block && streaming) block.channel = asText(payload.stream_channel) || 'summary';
-    const step: TrajectoryStep = {
-      key,
-      kind: 'assistant',
-      jobId: jobIdOf(event),
-      turnNo: turnNoOf(event),
-      attemptId: event.attempt_id,
-      stepNo: 0,
-      anchorEventId: event.id,
-      sourceEvents: [event],
-      lane: 'model',
-      actor: 'assistant',
-      ...stepName(block?.type === 'thinking' ? 'thinking' : 'assistant'),
-      detail: block ? preview(block.text) : '',
-      at: event.created_at ?? null,
-      isError: false,
-      status: streaming
-        ? context.isAttemptActive(jobIdOf(event), event.attempt_id)
-          ? 'waiting'
-          : 'recorded'
-        : block?.type === 'text'
-          ? 'completed'
-          : 'recorded',
-      truncated: isTruncatedPayload(asRecord(event.payload)),
-      timing: { source: null, startedAt: null, finishedAt: null, durationMs: null },
-      ...(typeof payload.native_item_id === 'string'
-        ? { nativeItemId: payload.native_item_id }
-        : usageId
-          ? { nativeMessageId: usageId }
-          : {}),
-      ...(streaming ? { streaming: true } : {}),
-      blocks: block ? [block] : [],
-      toolKeys: [],
-    };
-    byKey.set(key, step);
+    const step = assistantStep(event, usageId, context);
+    byKey.set(step.key, step);
     steps.push(step);
     return step;
   };
 
   const pushTool = (event: StoredEvent): TrajectoryStep => {
-    const payload = asRecord(event.payload);
-    const callId = asText(payload.id);
-    const toolName = asText(payload.name || payload.tool);
-    const key = toolStepKey(event, callId);
-    const hasInput = Object.prototype.hasOwnProperty.call(payload, 'input');
-    const resultEvents = resultsByCall.get(`${scopeOf(event)}:${callId}`) ?? [];
-    const outputs = outputByCall.get(`${scopeOf(event)}:${callId}`) ?? [];
-    // A call id stored twice, or a call answered more than once, leaves the
-    // pairing unverified. The records are all kept, but a status and a duration
-    // would be claims about a pairing the platform cannot prove, so neither is
-    // computed: the step reports what it can, which is that the records exist.
-    const repeatedCall = callId !== '' && (callCounts.get(`${scopeOf(event)}:${callId}`) ?? 0) > 1;
-    const ambiguous = repeatedCall || resultEvents.length > 1;
-    const timing: StepTiming = ambiguous
-      ? { source: null, startedAt: event.created_at ?? null, finishedAt: null, durationMs: null }
-      : timingOf(event, resultEvents[0]);
-    if (payload.native_tool_completion_only === true) {
-      timing.source = null;
-      timing.startedAt = null;
-      timing.finishedAt = null;
-      timing.durationMs = null;
-    }
-    const step: TrajectoryStep = {
-      key,
-      kind: 'tool',
-      jobId: jobIdOf(event),
-      turnNo: turnNoOf(event),
-      attemptId: event.attempt_id,
-      stepNo: 0,
-      anchorEventId: event.id,
-      // The call record leads; its answers stay reachable through the same
-      // step, which is what Raw, Result and the truncation marker read.
-      sourceEvents: [event, ...outputs, ...resultEvents],
-      lane: 'tools',
-      actor: 'tool',
-      ...(payload.name === 'commandExecution'
-        ? stepName('shell')
-        : toolName
-          ? { label: toolName }
-          : stepName('unnamedTool')),
-      detail: preview(hasInput ? payload.input : (payload.detail ?? payload.text)),
-      at: event.created_at ?? null,
-      isError:
-        payload.is_error === true ||
-        resultEvents.some((item) => asRecord(item.payload).is_error === true),
-      status: ambiguous ? 'unknown' : statusOfTool(event, resultEvents[0], context),
-      truncated:
-        isTruncatedPayload(payload) ||
-        resultEvents.some((item) => isTruncatedPayload(asRecord(item.payload))),
-      timing,
-      callId,
-      // Only a name the call recorded: a view names an unnamed call itself.
-      ...(toolName ? { toolName } : {}),
-      ...(typeof payload.mcp_server === 'string' && payload.mcp_server
-        ? { mcpServer: payload.mcp_server }
-        : {}),
-      ...(hasInput ? { payloadValue: payload.input } : {}),
-      ...(!hasInput && payload.detail !== undefined
-        ? { payloadPreview: preview(payload.detail, 200) }
-        : {}),
-      ...(resultEvents.length
-        ? { result: resultView(resultEvents) }
-        : payload.native_tool_status && payload.output !== undefined
-          ? { result: resultView([event]) }
-          : {}),
-      ...(outputs.length
-        ? { outputPreview: outputs.map((item) => asText(asRecord(item.payload).text)).join('') }
-        : {}),
-      ...(repeatedCall ? { ambiguity: 'duplicate_call' as const } : {}),
-      ...(resultEvents.length > 1 ? { ambiguity: 'duplicate_result' as const } : {}),
-    };
-    toolStepByKey.set(key, step);
-    byKey.set(key, step);
+    const step = toolStep(event, calls, context);
+    toolStepByKey.set(step.key, step);
+    byKey.set(step.key, step);
     steps.push(step);
     return step;
   };
@@ -575,27 +421,7 @@ export function buildTrajectoryStepsWhole(
     if (event.event_type === 'tool_result') {
       const callId = asText(payload.tool_use_id);
       if (callId && toolStepByKey.has(toolStepKey(event, callId))) continue; // joined to its call
-      steps.push({
-        key: `tool-result:${jobIdOf(event)}:${event.attempt_id}:${event.id}`,
-        kind: 'tool',
-        jobId: jobIdOf(event),
-        turnNo: turnNoOf(event),
-        attemptId: event.attempt_id,
-        stepNo: 0,
-        anchorEventId: event.id,
-        sourceEvents: [event],
-        lane: 'tools',
-        actor: 'tool',
-        ...stepName('toolResult'),
-        detail: preview(resultTextOf(payload)),
-        at: event.created_at ?? null,
-        isError: payload.is_error === true,
-        status: 'recorded',
-        truncated: isTruncatedPayload(payload),
-        timing: timingOf(undefined, event),
-        ...(callId ? { callId } : {}),
-        result: resultView([event]),
-      });
+      steps.push(orphanResultStep(event, payload, callId));
       continue;
     }
 
@@ -603,30 +429,14 @@ export function buildTrajectoryStepsWhole(
       // The call indexes all its fragments before rendering; an orphan stays
       // available as a runtime record instead of inventing a completed result.
       const id = asText(payload.tool_use_id);
-      if (callCounts.has(`${scopeOf(event)}:${id}`)) continue;
+      if (calls.callCounts.has(`${scopeOf(event)}:${id}`)) continue;
     }
 
-    const row = toTrajectory([event])[0];
-    const harness = harnessOf(payload);
-    const notification = rawNotification(event);
-    const lifecycleFailure =
-      event.event_type === 'lifecycle' &&
-      (row.isError ||
-        Boolean(payload.error) ||
-        payload.status === 'failed' ||
-        payload.status === 'error' ||
-        payload.phase === 'failed');
-    const runtimeNotification =
-      (notification !== null && isRuntimeNotification(notification)) ||
-      event.event_type === 'tool_output';
-    const diagnostic =
-      runtimeNotification ||
-      event.event_type === 'usage' ||
-      (event.event_type === 'lifecycle' && !lifecycleFailure);
-    const key = runtimeNotification
+    const reading = readRecord(event, payload);
+    const key = reading.runtimeNotification
       ? `runtime:${scopeOf(event)}`
       : `event:${jobIdOf(event)}:${event.attempt_id}:${event.id}`;
-    if (runtimeNotification) {
+    if (reading.runtimeNotification) {
       const existing = byKey.get(key);
       if (existing) {
         existing.sourceEvents.push(event);
@@ -635,107 +445,18 @@ export function buildTrajectoryStepsWhole(
         continue;
       }
     }
-    const params = asRecord(notification?.params);
-    const protocolError = notification !== null && notificationHasError(notification);
-    const step: TrajectoryStep = {
-      key,
-      kind: 'event',
-      jobId: jobIdOf(event),
-      turnNo: turnNoOf(event),
-      attemptId: event.attempt_id,
-      stepNo: 0,
-      anchorEventId: event.id,
-      sourceEvents: [event],
-      lane: row.lane,
-      actor: row.actor,
-      ...(runtimeNotification
-        ? stepName('runtimeRecords')
-        : { label: notification ? asText(notification.method) : row.label }),
-      detail: runtimeNotification
-        ? '1 runtime record'
-        : notification
-          ? preview(params.summary ?? params.message ?? params.error ?? params)
-          : row.detail,
-      at: event.created_at ?? null,
-      isError: row.isError || protocolError || lifecycleFailure,
-      status:
-        event.event_type === 'error' || protocolError || lifecycleFailure ? 'failed' : 'recorded',
-      truncated: isTruncatedPayload(payload),
-      timing: { source: null, startedAt: null, finishedAt: null, durationMs: null },
-      ...(harness ? { harness } : {}),
-      ...(diagnostic ? { diagnostic: true } : {}),
-    };
+    const step = eventStep(event, payload, key, reading);
     byKey.set(key, step);
     steps.push(step);
   }
 
   for (const input of inputs.values()) pushUser(input.jobId, input.turnNo, input.text, input.at);
-  // Link only explicit runtime delegation owners after all calls are indexed,
-  // so backfilled parents and concurrent siblings keep their real identities.
-  for (const step of steps) {
-    // Runtime records are grouped per attempt across every agent, so one
-    // subagent record cannot make the whole group its child.
-    if (step.diagnostic) continue;
-    const source = step.sourceEvents.find((event) => {
-      const parent = asRecord(event.payload).parent_tool_use_id;
-      return typeof parent === 'string' && parent.length > 0;
-    });
-    if (!source) continue;
-    const callId = asText(asRecord(source.payload).parent_tool_use_id);
-    const parent = toolStepByKey.get(toolStepKey(source, callId));
-    if (!parent || parent === step || parent.ambiguity || step.ambiguity) continue;
-    step.delegationParentKey = parent.key;
-    (parent.delegatedKeys ??= []).push(step.key);
-    if (step.kind === 'assistant') Object.assign(step, stepName('subagent'));
-  }
+  linkDelegations(steps, toolStepByKey);
   // A queued turn may have an input but no stored event yet.
   steps.sort((left, right) => left.turnNo - right.turnNo);
-
-  // Usage is metadata, never an injected Context message. Attach it only
-  // when the runtime recorded a matching model-message owner; unowned/turn
-  // totals stay runtime bookkeeping and cannot create a new Assistant.
-  for (let index = steps.length - 1; index >= 0; index -= 1) {
-    const event = steps[index].sourceEvents[0];
-    if (event?.event_type !== 'usage') continue;
-    const payload = asRecord(event.payload);
-    const usageId = usageIdOf(payload);
-    if (!usageId || payload.usage_scope === 'attempt') continue;
-    const owner = byKey.get(assistantKeyOf(event, usageId));
-    if (owner?.kind !== 'assistant' || owner.nativeMessageId !== usageId) continue;
-    owner.sourceEvents.push(event);
-    steps.splice(index, 1);
-  }
-
-  // Usage that a native message recorded, de-duplicated by message identity:
-  // the same response repeats its counters on every block it emitted.
-  for (const step of steps) {
-    step.sourceEvents = step.sourceEvents.map((event) => originals.get(event.id) ?? event);
-    if (step.diagnostic) continue;
-    if (step.kind !== 'assistant') continue;
-    if (step.streaming && !context.isAttemptActive(step.jobId, step.attemptId)) {
-      step.streaming = false;
-    }
-    if (
-      !step.streaming &&
-      !step.blocks?.some((block) => block.text.trim()) &&
-      !step.toolKeys?.length
-    ) {
-      step.diagnostic = true;
-      Object.assign(step, stepName('emptyAssistant'));
-    }
-    step.usage = usageOf(step.sourceEvents);
-  }
-
-  // Display numbers are a property of the whole turn, so they do not shift
-  // when the reader searches; selection never uses them.
-  const perTurn = new Map<string, number>();
-  for (const step of steps) {
-    if (step.diagnostic) continue;
-    const turn = `${step.turnNo}:${step.jobId}`;
-    const next = (perTurn.get(turn) ?? 0) + 1;
-    perTurn.set(turn, next);
-    step.stepNo = next;
-  }
+  attachUsage(steps, byKey);
+  settleSteps(steps, originals, context);
+  numberSteps(steps);
 
   return steps;
 }
