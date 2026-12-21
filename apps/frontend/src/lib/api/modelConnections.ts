@@ -163,6 +163,12 @@ export const CONNECTION_FULL = 'model_connection_full';
 /** A save refused because the owner's hourly checks are used up. */
 export const CHECK_LIMIT = 'model_connection_check_limit';
 
+/**
+ * A change refused because the connection changed while it was being made
+ * (an edit, another tab): nothing was written.
+ */
+export const CONNECTION_CHANGED = 'model_connection_changed';
+
 /** A save that took longer than verification may. */
 export const VERIFICATION_TIMEOUT = 'model_connection_verification_timeout';
 
@@ -311,6 +317,19 @@ export async function listKeptModels(signal?: AbortSignal): Promise<KeptModelOff
 export async function addConnectionModel(id: string, model: string): Promise<ModelConnection> {
   return connectionJson(
     await fetchWithAuth(config.apiBase, path(id, '/models'), jsonRequest('POST', { model })),
+  );
+}
+
+/**
+ * Verify one saved model again with the connection's saved key (one hourly
+ * check), for a model whose checks could not finish: the provider rate limited
+ * them, did not answer in time or failed. An API whose check still cannot
+ * finish keeps what it had. A model no agent could use then is refused and
+ * changes nothing (`refusedModels`, `CHECK_LIMIT`, `VERIFICATION_TIMEOUT`).
+ */
+export async function recheckConnectionModel(id: string, model: string): Promise<ModelConnection> {
+  return connectionJson(
+    await fetchWithAuth(config.apiBase, path(id, '/recheck'), jsonRequest('POST', { model })),
   );
 }
 

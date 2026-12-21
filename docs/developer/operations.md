@@ -3190,6 +3190,22 @@ accepted risks.
   connection policy and the sandbox's protected ranges (including
   `AGENT_EGRESS_PROTECTED_CIDRS`), pinned to the checked addresses, with no
   redirects or proxy, and never echoes or logs an upstream body or key.
+- **Re-check.** A check that could not finish (still rate limited, timed
+  out, a 5xx or another unexpected status, an error or a cut inside the
+  stream, or an answer larger than a check reads) says nothing about its API,
+  yet keeps the model from the agents that need it. **Re-check** on the
+  model's row in **Settings → Models**
+  (`POST /v1/agent/model-connections/{id}/recheck` with `{"model": ...}`)
+  verifies that one saved model again at the saved Base URL with the saved
+  key, for one of the owner's hourly checks. An API whose check still cannot
+  finish keeps the result it had; any other result replaces it. A refused
+  key, a certificate that does not verify, a redirect or a blocked address
+  replaces it too: those are failures of the connection, which an agent
+  would meet on every request. It answers
+  `422 model_connection_verification_failed` and writes nothing when no agent
+  could use the model afterwards, `409 model_connection_changed` when the
+  connection changed meanwhile, and closes no process. Nothing re-checks a
+  model by itself, since each check spends the owner's quota.
 - **Reasoning levels** come only from the provider's model listings, read with
   each verification and on **Refresh reasoning levels**: `GET <Base URL>/models`
   (`reasoning.supported_efforts`, or DeepSeek's `effort.supported_levels`) and
