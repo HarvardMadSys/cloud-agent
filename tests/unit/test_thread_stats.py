@@ -590,9 +590,7 @@ def test_a_cancelled_or_skipped_result_is_not_a_failed_call(through_rollups) -> 
     ]
     events = []
     for index, (call_id, fields) in enumerate(results):
-        events.append(
-            _event(seq=2 * index + 1, event_type="tool_use", payload={"id": call_id})
-        )
+        events.append(_event(seq=2 * index + 1, event_type="tool_use", payload={"id": call_id}))
         events.append(
             _event(
                 seq=2 * index + 2,

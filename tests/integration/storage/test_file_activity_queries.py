@@ -49,9 +49,7 @@ def call(tool: str, call_id: str, **arguments) -> tuple[str, dict]:
     return ("tool_use", {"name": tool, "id": call_id, "input": arguments})
 
 
-def result(
-    call_id: str, content: str = "ok", *, error: bool = False, **fields
-) -> tuple[str, dict]:
+def result(call_id: str, content: str = "ok", *, error: bool = False, **fields) -> tuple[str, dict]:
     return (
         "tool_result",
         {"tool_use_id": call_id, "content": content, "is_error": error, **fields},
@@ -167,7 +165,9 @@ async def test_failed_pending_and_unrecorded_calls_are_not_completed_work(ledger
 async def test_a_skipped_or_cancelled_edit_is_not_a_failed_one(ledger_db, ledger_store):
     """The read takes the result's recorded status, so only a real error fails."""
     [job] = await conversation(ledger_db, ledger_store, "fa_settled_errors")
-    no_change = "<tool_use_error>No changes to make: old_string and new_string are exactly the same."
+    no_change = (
+        "<tool_use_error>No changes to make: old_string and new_string are exactly the same."
+    )
     await events(
         ledger_db,
         job,
