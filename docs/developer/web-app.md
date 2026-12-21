@@ -242,6 +242,24 @@ way. Each move replaces the browser history entry, so Back leaves the
 conversation, and a reload opens the newest turn with the footer's counts and
 **Changes** read for it.
 
+### Opening a task
+
+Opening a task from the sidebar, or with **Run**, is a navigation, and the page
+on screen would stay until the route's own request had answered. Instead, the
+click replaces it at once with the task being opened: its title and repository
+from the sidebar row, an outline of the transcript, and a composer that takes
+no text, so nothing typed goes to the task being left. After **Run** the
+outline starts with the message just sent, and the conversation's first message
+then takes its place. The page draws the same outline while the task's first
+read is under way, without a title when the address was opened directly
+(`taskOpening.ts`, `TaskOpeningView.tsx`).
+
+The click starts the task's reads, its turn and the conversation page it opens
+on, beside the route's request rather than after it. A mouse resting on a row
+for 150 ms reads them ahead; a touch reads on the tap. A read made ahead
+answers the opening for 10 seconds, and a change the owner's change stream
+reports drops it sooner (`AgentReadScope.prefetch`, `useRowOpening.ts`).
+
 ### The header's controls
 
 The view tabs, **Activity**, **Changes**, **Stop** and the workspace toggle

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJob } from '@/components/features/agents/types';
 import { useConversationReadState } from '@/components/features/agents/sidebar/useConversationReadState';
+import { openTask, resetTaskOpenings } from '@/components/features/agents/taskOpening';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
@@ -28,8 +29,10 @@ vi.mock('@/lib/api/agents/readReceipts', () => ({
   })),
 }));
 vi.mock('next/navigation', () => ({ usePathname: () => `/${fixture.id}` }));
-vi.mock('@/components/providers', () => ({
+vi.mock('@/components/providers', async () => ({
   useAuth: () => ({ state: { user: { id: 'reader' } } }),
+  // A task opened by Run draws its first message as the transcript does.
+  useT: (await import('@/components/providers/LocaleProvider')).useT,
 }));
 vi.mock('@/components/features/agents/useAgentJob', () => ({
   useAgentJob: (_jobId: string, options?: { onNewerTurn?: (jobId: string) => void }) => {
@@ -73,6 +76,7 @@ function ReadStatus() {
 }
 beforeEach(() => {
   localStorage.clear();
+  resetTaskOpenings();
   fixture.id = 'job-a';
   fixture.loading = false;
   fixture.error = null;
@@ -173,6 +177,48 @@ describe('follow-up loading', () => {
     fixture.loading = false;
     view.rerender(<AgentJobPage />);
     expect(screen.getByText('Open conversation')).toBe(conversation);
+  });
+});
+
+describe('opening another task', () => {
+  it('takes the conversation it leaves off the screen at the click, naming the task being opened', () => {
+    fixture.job = completed;
+    render(<AgentJobPage />);
+    expect(screen.getByText('Open conversation')).toBeInTheDocument();
+
+    // A sidebar row was clicked; the route has not answered yet.
+    act(() => openTask({ jobId: 'job-b', title: 'Other task', repo: 'owner/repo' }));
+
+    expect(screen.queryByText('Open conversation')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Other task' })).toBeInTheDocument();
+    expect(screen.getByText('owner/repo')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Loading task…');
+    // Nothing takes text until the task has loaded.
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(document.title).toContain('Other task');
+  });
+
+  it('shows the opened task and its first message while it loads, then its conversation', () => {
+    openTask({ jobId: 'job-a', title: 'Fix the flaky test', prompt: 'Fix the flaky test' });
+    fixture.job = null;
+    fixture.loading = true;
+    const view = render(<AgentJobPage />);
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Fix the flaky test' }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('Fix the flaky test')).toHaveLength(2);
+
+    fixture.job = completed;
+    fixture.loading = false;
+    view.rerender(<AgentJobPage />);
+    expect(screen.getByText('Open conversation')).toBeInTheDocument();
+
+    // Read, it is forgotten: the task's next load names nothing it did not read.
+    fixture.job = null;
+    fixture.loading = true;
+    view.rerender(<AgentJobPage />);
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    expect(screen.getByText('Loading task…')).toBeInTheDocument();
   });
 });
 

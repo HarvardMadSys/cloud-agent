@@ -29,6 +29,7 @@ function owner(thread: string) {
       ),
     getUsage: vi.fn(),
     setUsage: vi.fn(),
+    prefetch: vi.fn(),
     invalidate: vi.fn(),
   };
   return { reads, finish: (value: AgentThreadApi) => finish(value) };
@@ -81,6 +82,7 @@ it.each([
       .mockRejectedValueOnce(cause),
     getUsage: vi.fn(),
     setUsage: vi.fn(),
+    prefetch: vi.fn(),
     invalidate: vi.fn(),
   };
   const { result } = renderHook(() => {

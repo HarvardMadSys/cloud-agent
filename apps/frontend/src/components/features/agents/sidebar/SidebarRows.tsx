@@ -11,6 +11,7 @@ import { useSessionReview } from './useSessionReview';
 import { SessionReviewBadge } from './SessionReviewBadge';
 import { PinIcon, TaskRowMenu } from './TaskRowMenu';
 import { useRowLongPress } from './useRowLongPress';
+import { useRowOpening } from './useRowOpening';
 export function Highlight({ text, query }: { text: string; query: string }) {
   if (!query) return <>{text}</>;
   const pieces = [];
@@ -150,6 +151,7 @@ export function TaskRow({
   const press = useRowLongPress(() => {
     if (!menuDisabled) setMenuOpen(true);
   });
+  const opening = useRowOpening(row, isActive);
   useEffect(() => {
     if (isActive && !inProgress) onRead(row);
   }, [isActive, inProgress, row, onRead]);
@@ -170,8 +172,12 @@ export function TaskRow({
         // JavaScript, for a request to the web server per row in view.
         prefetch={false}
         {...press.handlers}
+        onPointerEnter={opening.onPointerEnter}
+        onPointerLeave={opening.onPointerLeave}
         onClick={(event) => {
-          if (!press.claimClick(event)) onRead(row);
+          if (press.claimClick(event)) return;
+          onRead(row);
+          opening.open(event);
         }}
         aria-label={
           flat

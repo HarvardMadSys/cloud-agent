@@ -40,6 +40,8 @@ const AgentReadContext = createContext<AgentReadScope>({
   // the fallback keeps none: every read goes to the API.
   getUsage: () => undefined,
   setUsage: () => {},
+  // Nor any read ahead of an opening.
+  prefetch: () => {},
   invalidate: () => {},
 });
 const QuestionReadContext = createContext<QuestionReadScope>({
