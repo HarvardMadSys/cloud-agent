@@ -34,3 +34,73 @@ export interface AdminOverviewTopUsers {
 export function getAdminOverviewTopUsers(signal?: AbortSignal): Promise<AdminOverviewTopUsers> {
   return getJson('/admin/agent/overview/top-users', signal);
 }
+
+/**
+ * `passed`: nothing to do. `warning`: worth a look, and may be intended.
+ * `failed`: a risk to fix.
+ */
+export type SecurityCheckStatus = 'passed' | 'warning' | 'failed';
+
+/** Public sign-up, and who gets agent use without an administrator's approval. */
+export interface SignupSecurityCheck {
+  id: 'signup';
+  status: SecurityCheckStatus;
+  signup_open: boolean;
+  approval: 'manual' | 'domains';
+  /** How many domains the signup domain list holds. */
+  signup_domains: number;
+  /** The sign-in provider is offered and approves the accounts it creates at once. */
+  provider_approves: boolean;
+}
+
+/** Whether sign-up forms check a captcha while sign-up is open. */
+export interface CaptchaSecurityCheck {
+  id: 'captcha';
+  status: SecurityCheckStatus;
+  signup_open: boolean;
+  configured: boolean;
+}
+
+/** Whether a setting the deployment should have is set. */
+export interface SettingSecurityCheck {
+  id: 'alert_webhook' | 'status_page';
+  status: SecurityCheckStatus;
+  /** The setting's key in Admin → Settings. */
+  setting: string;
+  configured: boolean;
+}
+
+/** Audit log entries written with the shared `ADMIN_TOKEN` since `since`. */
+export interface AdminTokenSecurityCheck {
+  id: 'admin_token_use';
+  status: SecurityCheckStatus;
+  token_set: boolean;
+  actions: number;
+  latest_at: string | null;
+  since: string;
+}
+
+/** Credentials shorter than the minimum length, by environment variable name. */
+export interface WeakCredentialsSecurityCheck {
+  id: 'weak_credentials';
+  status: SecurityCheckStatus;
+  credentials: string[];
+  minimum_bytes: number;
+}
+
+export type SecurityCheck =
+  | SignupSecurityCheck
+  | CaptchaSecurityCheck
+  | SettingSecurityCheck
+  | AdminTokenSecurityCheck
+  | WeakCredentialsSecurityCheck;
+
+/** The Overview's security checklist, in the order it lists the checks. */
+export interface AdminSecurityChecks {
+  generated_at: string;
+  checks: SecurityCheck[];
+}
+
+export function getSecurityChecks(signal?: AbortSignal): Promise<AdminSecurityChecks> {
+  return getJson('/admin/agent/overview/security-checks', signal);
+}

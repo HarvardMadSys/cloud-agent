@@ -3,7 +3,9 @@ import { expect, test } from './network-change';
 
 // The admin Overview in the production build: the header's Admin link opens
 // it, and its cards sit two to a row beside the task list on a screen about
-// 1,100px wide and one to a row on a phone, none spilling sideways.
+// 1,100px wide and one to a row on a phone, none spilling sideways. The
+// security checklist and the sensitive actions take the whole width, and a
+// check's link opens the setting that fixes it.
 
 // A ULID-shaped account ID, kept out of a `key:` line so secret scanning does not
 // read it as an API key.
@@ -52,6 +54,33 @@ const overview = {
       'a-visiting-researcher-with-a-long-address@example.com',
     ),
     sensitive(2, 'agent.local_account.grant_admin', 'ada@example.com'),
+  ],
+};
+
+/** Sign-up open to everyone, no captcha, alerts or status page, the shared token in use. */
+const securityChecks = {
+  generated_at: iso(now),
+  checks: [
+    {
+      id: 'signup',
+      status: 'failed',
+      signup_open: true,
+      approval: 'domains',
+      signup_domains: 0,
+      provider_approves: false,
+    },
+    { id: 'captcha', status: 'failed', signup_open: true, configured: false },
+    { id: 'alert_webhook', status: 'warning', setting: 'alert_webhook_url', configured: false },
+    { id: 'status_page', status: 'warning', setting: 'site.status_url', configured: false },
+    {
+      id: 'admin_token_use',
+      status: 'warning',
+      token_set: true,
+      actions: 3,
+      latest_at: iso(now - 2 * HOUR),
+      since: iso(now - 7 * 24 * HOUR),
+    },
+    { id: 'weak_credentials', status: 'passed', credentials: [], minimum_bytes: 32 },
   ],
 };
 
@@ -179,6 +208,9 @@ async function asAdministrator(page: Page) {
   await page.route('**/api/admin/agent/overview/top-users', (route) =>
     route.fulfill({ json: topUsers }),
   );
+  await page.route('**/api/admin/agent/overview/security-checks', (route) =>
+    route.fulfill({ json: securityChecks }),
+  );
   await page.route('**/api/admin/agent/servers', (route) => route.fulfill({ json: servers }));
   await page.route('**/api/admin/agent/runner-hosts', (route) =>
     route.fulfill({
@@ -201,6 +233,7 @@ const CARDS = [
   'Failed turns',
   'Servers',
   'Top token users',
+  'Security checklist',
   'Sensitive actions',
 ];
 
@@ -255,17 +288,84 @@ test.describe('beside the task list at 1,100px', () => {
     expect(await sections.evaluate((strip) => strip.scrollWidth - strip.clientWidth)).toBe(0);
   });
 
-  test('the cards sit two to a row and the sensitive actions take the whole width', async ({
+  test('the cards sit two to a row, and the checklist and sensitive actions take the whole width', async ({
     page,
   }) => {
     await page.goto('/admin');
-    const [pending, failed, serverCard, users, actions] = await boxes(page);
+    const [pending, failed, serverCard, users, checklist, actions] = await boxes(page);
     expect(failed.y).toBe(pending.y);
     expect(users.y).toBe(serverCard.y);
     expect(serverCard.y).toBeGreaterThan(pending.y);
-    expect(actions.y).toBeGreaterThan(serverCard.y);
-    expect(Math.round(actions.width)).toBe(Math.round(users.x + users.width - serverCard.x));
+    expect(checklist.y).toBeGreaterThan(serverCard.y);
+    expect(actions.y).toBeGreaterThan(checklist.y);
+    const row = Math.round(users.x + users.width - serverCard.x);
+    expect(Math.round(checklist.width)).toBe(row);
+    expect(Math.round(actions.width)).toBe(row);
     expect(await spill(page)).toBe(0);
+  });
+
+  test("each check's status, line and link sit on one row", async ({ page }) => {
+    await page.goto('/admin');
+    const checks = page
+      .getByRole('region', { name: 'Security checklist' })
+      .getByRole('list', { name: 'Security checks' })
+      .getByRole('listitem');
+    await expect(checks).toHaveCount(6);
+    for (const check of await checks.all()) {
+      const [status, , line, link] = await check
+        .locator(':scope > *')
+        .evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().top));
+      // Baseline-aligned in one grid row: the tops differ by a few pixels at most.
+      expect(Math.abs(line - status)).toBeLessThan(6);
+      expect(Math.abs(link - status)).toBeLessThan(6);
+    }
+  });
+
+  test('a check opens the setting that fixes it, focused', async ({ page }) => {
+    await page.route('**/api/admin/agent/settings', (route) =>
+      route.fulfill({
+        json: {
+          revision: 1,
+          definitions: [
+            {
+              key: 'accounts.turnstile_site_key',
+              category: 'Accounts',
+              label: 'Turnstile site key',
+              kind: 'string',
+              default: '',
+              secret: false,
+              description: 'Public; shown to the sign-up and phone-code forms.',
+            },
+            {
+              key: 'accounts.turnstile_secret_key',
+              category: 'Accounts',
+              label: 'Turnstile secret key',
+              kind: 'string',
+              default: '',
+              secret: true,
+              description: 'When empty, captcha is not checked.',
+            },
+          ],
+          values: { 'accounts.turnstile_site_key': '', 'accounts.turnstile_secret_key': null },
+          secret_configured: { 'accounts.turnstile_secret_key': false },
+          setup: { required: false, groups: [], bootstrap_missing: [] },
+        },
+      }),
+    );
+    await page.route('**/api/admin/agent/sandbox-archive-settings', (route) =>
+      route.fulfill({ json: null }),
+    );
+    await page.goto('/admin');
+    await page
+      .getByRole('region', { name: 'Security checklist' })
+      .getByRole('link', { name: 'Captcha settings' })
+      .click();
+    await expect(page).toHaveURL(
+      /\/admin\/settings\?tab=accounts#application-setting-accounts\.turnstile_site_key$/,
+    );
+    await expect(
+      page.locator('[id="application-setting-accounts.turnstile_site_key"]'),
+    ).toBeFocused();
   });
 });
 
