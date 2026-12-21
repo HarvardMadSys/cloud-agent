@@ -13,6 +13,7 @@ import type { AccountIdentity, AuthOptions } from '@/lib/api/accounts';
 import * as self from '@/lib/api/accountSelf';
 import { APIError } from '@/lib/utils/errors';
 import { leaveFor } from '../agents/githubAccess';
+import { providerSignInZhCN } from '@/lib/i18n/dictionaries/providerSignIn.zh-CN';
 import { AccountSecurity } from './AccountSecurity';
 import { LocalLogin } from './LocalLogin';
 import { SignupPage } from './SignupPage';
@@ -116,6 +117,7 @@ describe('the sign-in page', () => {
     expect(hint).toBeVisible();
     // The hint sits under the form, so it names no direction that could point at nothing.
     expect(hint.textContent).not.toMatch(/\b(?:below|above)\b/i);
+    expect(providerSignInZhCN['providerSignIn.existingHint']).not.toMatch(/下方|上方/);
     // The password form stays the way in: the provider is a quiet line under it.
     expect(comesAfter(screen.getByLabelText('Password'), button)).toBe(true);
     expect(comesAfter(screen.getByRole('link', { name: 'Create account' }), button)).toBe(true);
