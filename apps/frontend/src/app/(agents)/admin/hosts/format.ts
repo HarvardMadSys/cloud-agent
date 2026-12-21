@@ -10,6 +10,8 @@
 import type { AgentRunnerHost } from '@/lib/api/admin';
 import type { ComputeServerSnapshot } from '@/lib/api/compute';
 
+import { serverName } from '../serverName';
+
 /**
  * A host's status as an operator reads it.
  *
@@ -75,8 +77,7 @@ export function runtimeMenu(hosts: AgentRunnerHost[]): [string, string[]][] {
 function groupHosts(hosts: AgentRunnerHost[]): [string, AgentRunnerHost[]][] {
   const groups = new Map<string, AgentRunnerHost[]>();
   for (const host of hosts) {
-    const reported = host.labels?.physical_host;
-    const server = typeof reported === 'string' && reported.trim() ? reported.trim() : host.host;
+    const server = serverName(host.host, host.labels?.physical_host);
     const deployments = groups.get(server) ?? [];
     deployments.push(host);
     groups.set(server, deployments);

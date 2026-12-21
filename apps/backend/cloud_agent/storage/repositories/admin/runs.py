@@ -12,9 +12,11 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.cursors import cursor_scope, encode_cursor
 from cloud_agent.domain.thread_stats import TOKEN_KEY_GROUPS
+from cloud_agent.domain.turn_failures import EXIT_CODE_PATTERN, FAILURE_PATTERNS
 from cloud_agent.schemas import AttemptResources, ProcessObservation, ToolCallResources
 from cloud_agent.schemas.admin_observability import AdminRun, AdminRunList, RunCursor, RunFilters
 from cloud_agent.storage._sql.rows import load_json
+from cloud_agent.storage._sql.server_names import server_name_sql
 from cloud_agent_shared.turn_resources import summarize_run_resources
 
 if TYPE_CHECKING:
@@ -24,7 +26,7 @@ if TYPE_CHECKING:
     import asyncpg
 
 
-_RUN_COLUMNS = """
+_RUN_COLUMNS = f"""
     j.id, j.thread_id,
     CASE WHEN t.title_source IN ('generated', 'manual')
          THEN LEFT(t.title, 160) END AS title,
@@ -37,10 +39,7 @@ _RUN_COLUMNS = """
     ARRAY(SELECT DISTINCT LEFT(a.host_id, 256) FROM agent_attempts a
           WHERE a.job_id = j.id AND a.host_id IS NOT NULL
           ORDER BY 1) AS hosts,
-    ARRAY(SELECT DISTINCT LEFT(COALESCE(
-              CASE WHEN jsonb_typeof(h.labels->'physical_host') = 'string'
-                   THEN NULLIF(BTRIM(h.labels->>'physical_host'), '') END,
-              a.host_id), 256)
+    ARRAY(SELECT DISTINCT {server_name_sql("h", "a.host_id")}
           FROM agent_attempts a LEFT JOIN agent_runner_hosts h ON h.host = a.host_id
           WHERE a.job_id = j.id AND a.host_id IS NOT NULL
           ORDER BY 1) AS physical_hosts,
@@ -196,26 +195,55 @@ class PostgresAdminRunQueries:
         return AdminRunList(runs=page, since=since, until=until, next_cursor=next_cursor)
 
     async def get_run(self, job_id: str) -> dict[str, Any] | None:
-        """Fetch the same explicit metadata fields as the list, never SELECT *."""
+        """Fetch the same explicit metadata fields as the list, never SELECT *.
+
+        The detail also names the session's sandbox and, for a failed turn,
+        why it failed: the name of the first failure pattern its stored
+        message matches, and the exit code the message names. The message
+        itself stays in the database (:mod:`cloud_agent.domain.turn_failures`).
+        """
+        reasons, patterns = zip(*FAILURE_PATTERNS, strict=True)
         async with self._read() as conn:
             row = await conn.fetchrow(
-                f"""SELECT {_RUN_COLUMNS}
+                f"""SELECT {_RUN_COLUMNS},
+                    (SELECT m.sandbox_id FROM agent_thread_sandbox_memberships m
+                     WHERE m.thread_id = j.thread_id) AS sandbox_id,
+                    CASE WHEN j.state <> 'failed' THEN NULL
+                         WHEN j.detail IS NULL OR BTRIM(j.detail) = '' THEN 'not_recorded'
+                         ELSE COALESCE((
+                             SELECT r.reason
+                             FROM unnest($2::text[], $3::text[]) WITH ORDINALITY
+                                  AS r(reason, pattern, n)
+                             WHERE j.detail ~ r.pattern
+                             ORDER BY r.n LIMIT 1
+                         ), 'unrecognized') END AS failure_reason,
+                    CASE WHEN j.state = 'failed'
+                         THEN substring(j.detail FROM $4)::integer END AS failure_exit_code
                 FROM agent_jobs j LEFT JOIN agent_threads t ON t.id = j.thread_id
                 WHERE j.id = $1""",
                 job_id,
+                list(reasons),
+                list(patterns),
+                EXIT_CODE_PATTERN,
             )
         if row is None:
             return None
         return _fold_run_resource_summary(dict(row))
 
     async def attempts(self, job_id: str) -> list[dict[str, Any]]:
-        """Read execution identities without lease credentials or failure text."""
+        """Read execution identities without lease credentials or failure text.
+
+        Each names its host by ID and by the name the Servers page shows.
+        """
         async with self._read() as conn:
             rows = await conn.fetch(
-                """
-                SELECT id AS attempt_id, attempt_no, LEFT(host_id, 256) AS host,
-                       status, started_at, finished_at
-                FROM agent_attempts WHERE job_id = $1 ORDER BY attempt_no, id
+                f"""
+                SELECT a.id AS attempt_id, a.attempt_no, LEFT(a.host_id, 256) AS host,
+                       CASE WHEN a.host_id IS NOT NULL
+                            THEN {server_name_sql("h", "a.host_id")} END AS physical_host,
+                       a.status, a.started_at, a.finished_at
+                FROM agent_attempts a LEFT JOIN agent_runner_hosts h ON h.host = a.host_id
+                WHERE a.job_id = $1 ORDER BY a.attempt_no, a.id
                 """,
                 job_id,
             )

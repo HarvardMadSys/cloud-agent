@@ -70,6 +70,8 @@ export interface AdminSandbox {
   host_last_heartbeat_at: string | null;
   /** The status of the host it names; null once no host of that name is registered. */
   host_status?: string | null;
+  /** The host's server name as the Servers page shows it, else its ID. */
+  physical_host?: string | null;
   /** The newest incident's kind within 24 hours; listed sandboxes only. */
   last_incident?: string | null;
   last_incident_at?: string | null;

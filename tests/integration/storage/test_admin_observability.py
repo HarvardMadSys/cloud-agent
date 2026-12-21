@@ -9,6 +9,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.admin_observability import safe_title as _safe_title
+from tests.support.admin_sandboxes import member as _member, seed as _seed_sandbox
 from tests.support.agent_jobs import create_job as _create_job
 from tests.support.attempt_ledger import seed_attempt as _seed_attempt
 from tests.support.usage import END, START, job_usage_inputs
@@ -131,6 +132,90 @@ async def test_run_physical_hosts_group_runners_without_changing_ids_or_filters(
     detail = await queries.get_run(job["id"])
     assert detail["physical_hosts"] == expected
     assert detail["hosts"] == sorted(hosts)
+    # Each run is named the same way, beside the ID that stays its identity.
+    attempts = await queries.attempts(job["id"])
+    assert [(row["host"], row["physical_host"]) for row in attempts] == [
+        ("gpu-box", "gpu-box"),
+        ("gpu-box-kata", "gpu-box"),
+        ("legacy-kata", "legacy-kata"),
+        ("blank-label", "blank-label"),
+        ("invalid-label", "invalid-label"),
+        ("null-label", "null-label"),
+    ]
+
+
+async def test_an_attempt_no_host_claimed_has_no_server_name(ledger_db, ledger_store):
+    job = await _create_job(ledger_store)
+    await _seed_attempt(ledger_db, ledger_store, job=job)
+    async with ledger_db.acquire() as conn:
+        await conn.execute("UPDATE agent_attempts SET host_id = NULL WHERE job_id = $1", job["id"])
+    attempts = await ledger_store.admin_runs.attempts(job["id"])
+    assert [(row["host"], row["physical_host"]) for row in attempts] == [(None, None)]
+
+
+async def _failed(ledger_db, ledger_store, detail, *, state="failed"):
+    job = await _create_job(ledger_store, task_prompt="PRIVATE-PROMPT")
+    async with ledger_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_jobs SET state = $2, detail = $3, "
+            "native_turn_no = CASE WHEN $2 = 'succeeded' THEN 1 END WHERE id = $1",
+            job["id"],
+            state,
+            detail,
+        )
+    return job
+
+
+@pytest.mark.parametrize(
+    ("detail", "state", "reason", "exit_code"),
+    [
+        ("agent exited 137: PRIVATE-TAIL of the agent's output", "failed", "agent_exited", 137),
+        ("setup failed (2): PRIVATE-SETUP output", "failed", "setup_failed", 2),
+        ("agent reported an error: PRIVATE-PROVIDER message", "failed", "agent_error", None),
+        ("agent exited 12345678901: PRIVATE-OVERFLOW", "failed", "agent_exited", None),
+        ("exhausted 3 attempts (lease expired)", "failed", "server_lost", None),
+        (
+            "sandbox failed: PRIVATE-SANDBOX output (subscription_sign_in_required)",
+            "failed",
+            "sandbox_failed",
+            None,
+        ),
+        ("PRIVATE-ERROR", "failed", "unrecognized", None),
+        ("  ", "failed", "not_recorded", None),
+        (None, "failed", "not_recorded", None),
+        ("agent exited 1: PRIVATE-TAIL", "cancelled", None, None),
+        (None, "succeeded", None, None),
+    ],
+)
+async def test_a_failed_turn_names_its_reason_and_never_its_message(
+    ledger_db, ledger_store, monkeypatch, detail, state, reason, exit_code
+):
+    job = await _failed(ledger_db, ledger_store, detail, state=state)
+    run = await ledger_store.admin_runs.get_run(job["id"])
+    assert (run["failure_reason"], run["failure_exit_code"]) == (reason, exit_code)
+    monkeypatch.setenv("ADMIN_TOKEN", "db-admin-observation-test")
+    app = FastAPI()
+    app.include_router(admin_runs.router)
+    app.dependency_overrides[get_storage] = lambda: ledger_store
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get(
+            f"/admin/agent/runs/{job['id']}",
+            headers={"Authorization": "Bearer db-admin-observation-test"},
+        )
+    assert response.status_code == 200, response.text
+    assert "PRIVATE" not in response.text
+    expected = None if reason is None else {"reason": reason, "exit_code": exit_code}
+    assert response.json()["failure"] == expected
+
+
+async def test_the_turn_detail_names_its_sessions_sandbox(ledger_db, ledger_store):
+    alone = await _create_job(ledger_store)
+    assert (await ledger_store.admin_runs.get_run(alone["id"]))["sandbox_id"] is None
+    origin = await _seed_sandbox(ledger_db, ledger_store, "asbx_turn_detail")
+    await _member(ledger_db, "asbx_turn_detail", origin, 0)
+    assert (await ledger_store.admin_runs.get_run(origin["id"]))["sandbox_id"] == (
+        "asbx_turn_detail"
+    )
 
 
 @pytest.mark.parametrize("title_source", ["fallback", "generated"])

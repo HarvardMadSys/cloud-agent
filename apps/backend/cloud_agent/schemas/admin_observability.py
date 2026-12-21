@@ -10,6 +10,9 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from cloud_agent.domain.thread_stats import (
     SessionStatistics,  # noqa: TC001 — Pydantic resolves this at runtime.
 )
+from cloud_agent.domain.turn_failures import (
+    TurnFailureReason,  # noqa: TC001 — Pydantic resolves this at runtime.
+)
 from cloud_agent.schemas.resources import (
     RunResourceSummary,  # noqa: TC001 — Pydantic resolves this at runtime.
 )
@@ -65,18 +68,44 @@ class AdminAttempt(BaseModel):
     attempt_id: int
     attempt_no: int
     host: str | None = None
+    physical_host: str | None = Field(
+        default=None,
+        description=(
+            "The host's physical server name as the Servers page shows it, falling back "
+            "to its host ID; null when no host claimed the attempt."
+        ),
+    )
     status: str
     started_at: datetime
     finished_at: datetime | None = None
 
 
+class AdminRunFailure(BaseModel):
+    """Why a failed turn ended, as a fixed reason.
+
+    Never the stored message, which can quote the owner's prompt, code or the
+    agent's output: only the name of the pattern it matches leaves the database.
+    """
+
+    reason: TurnFailureReason
+    exit_code: int | None = Field(
+        default=None, description="The exit code the message names, for an agent or setup exit."
+    )
+
+
 class AdminRunDetail(BaseModel):
-    """Stored activities and usage, with no inferred failure or queue analytics."""
+    """Stored activities and usage, with no queue analytics."""
 
     run: AdminRun
     attempts: list[AdminAttempt]
     usage: JobUsageResponse
     session_statistics: SessionStatistics | None = None
+    sandbox_id: str | None = Field(
+        default=None, description="The sandbox the turn's session is a member of now, if any."
+    )
+    failure: AdminRunFailure | None = Field(
+        default=None, description="Why the turn failed; null unless it failed."
+    )
 
 
 class RunFilters(BaseModel):

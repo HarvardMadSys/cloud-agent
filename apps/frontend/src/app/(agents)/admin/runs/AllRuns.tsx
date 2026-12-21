@@ -6,14 +6,15 @@ import { useCallback } from 'react';
 import { getAdminRuns, type AdminRunFilters, type AdminRunsPage } from '@/lib/api/adminRuns';
 
 import { RunsTableScroll } from './RunsTableScroll';
+import { UserCell } from './UserCell';
 import {
   runResourceCells,
   type ResourceCompleteness,
   type TurnResourceCells,
 } from './presentTurnResources';
+import { serverTitle } from '../serverName';
 import { ago, BUTTON, ErrorNotice, number, RunState, timeTitle } from '../shared';
 import { useCursorPages } from '../useCursorPages';
-import { AccountName } from '../accountNames';
 
 // The column set is fixed: this list is metadata only, so every cell maps to a
 // field the runs endpoint already returns. Resources are three columns rather
@@ -53,10 +54,13 @@ export function TurnResults({
   filters,
   onLoading,
   onDenied,
+  onUser,
 }: {
   filters: AdminRunFilters;
   onLoading: (loading: boolean) => void;
   onDenied: () => void;
+  /** Narrow the list to one user, from a row's user. */
+  onUser: (userId: string) => void;
 }) {
   const first = useCallback((signal: AbortSignal) => getAdminRuns(filters, signal), [filters]);
   const { page, loading, moreLoading, error, loadMore, reload } = useCursorPages({
@@ -85,7 +89,11 @@ export function TurnResults({
       ) : (
         page && (
           <>
-            {page.runs.length === 0 ? <EmptyRuns /> : <RunsTable runs={page.runs} />}
+            {page.runs.length === 0 ? (
+              <EmptyRuns />
+            ) : (
+              <RunsTable runs={page.runs} user={filters.user_id} onUser={onUser} />
+            )}
             {page.next_cursor && (
               <div className="mt-5 flex justify-center">
                 <button
@@ -112,13 +120,26 @@ function repoName(repo: string | null): string {
   return repo.split('/').pop() || repo;
 }
 
+//: Why a turn has no title here. A title taken from the owner's prompt is
+//: prompt text, which admin reads never return.
+const UNTITLED =
+  'Admin pages show a title only when the agent generated it or the owner set it, never one taken from the prompt.';
+
 //: The row's frame on the page background. The sticky first cell needs an
 //: opaque copy of it, or scrolled cells would show through.
 const ROW_HOVER = 'transition-colors hover:bg-surface-hover/50';
 const STICKY_CELL =
   'bg-surface-raised group-hover:bg-surface-hover lg:sticky lg:left-0 lg:z-10 lg:shadow-[inset_-1px_0_0_rgb(var(--ui-border))]';
 
-function RunsTable({ runs }: { runs: AdminRunsPage['runs'] }) {
+function RunsTable({
+  runs,
+  user,
+  onUser,
+}: {
+  runs: AdminRunsPage['runs'];
+  user: string | undefined;
+  onUser: (userId: string) => void;
+}) {
   const now = Date.now();
   return (
     <RunsTableScroll>
@@ -159,12 +180,16 @@ function RunsTable({ runs }: { runs: AdminRunsPage['runs'] }) {
                     >
                       Turn {run.turn_no}
                     </Link>
-                    {run.title && (
+                    {run.title ? (
                       <span
                         className="min-w-0 truncate text-gray-600 dark:text-gray-300"
                         title={run.title}
                       >
                         {run.title}
+                      </span>
+                    ) : (
+                      <span className="min-w-0 truncate text-muted" title={UNTITLED}>
+                        Untitled
                       </span>
                     )}
                     {/* The repository gives way first, so a narrow table keeps titles. */}
@@ -177,10 +202,7 @@ function RunsTable({ runs }: { runs: AdminRunsPage['runs'] }) {
                   </div>
                 </th>
                 <td className="px-3 py-2.5">
-                  <AccountName
-                    id={run.user_id}
-                    className="text-xs text-gray-500 dark:text-gray-400"
-                  />
+                  <UserCell userId={run.user_id} filtered={user} onUser={onUser} />
                 </td>
                 <td className="overflow-hidden whitespace-nowrap px-3 py-2.5">
                   <RunState state={run.state} quiet />
@@ -194,7 +216,7 @@ function RunsTable({ runs }: { runs: AdminRunsPage['runs'] }) {
                   </span>
                 </td>
                 <td className="px-3 py-2.5">
-                  <RunHosts hosts={run.physical_hosts} />
+                  <RunHosts names={run.physical_hosts} hosts={run.hosts} />
                 </td>
                 <td className="px-3 py-2.5 text-right tabular-nums text-gray-700 dark:text-gray-200">
                   <span className="block truncate" title={number(run.tool_calls)}>
@@ -283,21 +305,22 @@ function EmptyRuns() {
   );
 }
 
-function RunHosts({ hosts }: { hosts: string[] }) {
+/** The servers a turn ran on, named as the Servers page names them, host IDs on hover. */
+function RunHosts({ names, hosts }: { names: string[]; hosts: string[] }) {
   return (
     <>
-      {hosts.length > 0 ? (
-        <div className="flex min-w-0 items-center gap-1" title={hosts.join(', ')}>
-          <span className="sr-only">{hosts.join(', ')}</span>
+      {names.length > 0 ? (
+        <div className="flex min-w-0 items-center gap-1" title={serverTitle(names, hosts)}>
+          <span className="sr-only">{names.join(', ')}</span>
           <span
             aria-hidden
             className="min-w-0 truncate font-mono text-xs text-gray-500 dark:text-gray-400"
           >
-            {hosts[0]}
+            {names[0]}
           </span>
-          {hosts.length > 1 && (
+          {names.length > 1 && (
             <span aria-hidden className="shrink-0 text-xs text-muted">
-              +{hosts.length - 1}
+              +{names.length - 1}
             </span>
           )}
         </div>

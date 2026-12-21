@@ -23,6 +23,8 @@ import { MODAL_POPUP } from './useModalDialog';
 interface SuggestionInputProps extends InputHTMLAttributes<HTMLInputElement> {
   /** Values offered while typing. The field still takes any text; none offers nothing. */
   suggestions?: readonly string[] | null;
+  /** Called with a suggestion entered by Enter or a click, after `onChange` reports it. */
+  onChoose?: (suggestion: string) => void;
 }
 
 /** Enter a value as typing would, so the field's own `onChange` reports it. */
@@ -110,7 +112,7 @@ function SuggestionList({
 }
 
 function SuggestionInputImpl(
-  { suggestions, ...props }: SuggestionInputProps,
+  { suggestions, onChoose, ...props }: SuggestionInputProps,
   forwarded: ForwardedRef<HTMLInputElement>,
 ) {
   const generated = useId();
@@ -142,7 +144,9 @@ function SuggestionInputImpl(
 
   function show(text: string, start: string | null) {
     const node = input.current;
-    if (!node || !editable) return;
+    // Typing opens the list before there is anything in it, so suggestions
+    // that arrive while the field is in use, such as search results, show.
+    if (!node || props.disabled || props.readOnly) return;
     setListLabel(menuName(node, props['aria-label']));
     setListLang(pageLanguage(node));
     // Inside a modal dialog the list stays in its panel, as a Select's menu does.
@@ -155,6 +159,7 @@ function SuggestionInputImpl(
   function choose(suggestion: string) {
     if (input.current && input.current.value !== suggestion) enter(input.current, suggestion);
     setOpen(false);
+    onChoose?.(suggestion);
   }
 
   /** Arrows open the list, or move through it. */

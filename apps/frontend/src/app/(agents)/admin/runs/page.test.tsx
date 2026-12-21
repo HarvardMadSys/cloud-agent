@@ -59,6 +59,8 @@ vi.mock('@/lib/api/adminMeasurements', () => ({
 
 import { getAdminRun, getAdminAttemptResources } from '@/lib/api/adminRuns';
 import { listMeasurements } from '@/lib/api/adminMeasurements';
+import { lookupAccounts } from '@/lib/api/accountLookup';
+import type { AccountEntry } from '@/lib/api/accounts';
 import AdminRunPage from './[jobId]/page';
 
 function run(overrides: Partial<AdminRun> = {}): AdminRun {
@@ -543,6 +545,103 @@ describe('admin run observation', () => {
     view.rerender(<AdminRunPage />);
     await screen.findByText('host-b');
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  });
+
+  it('says why a failed turn failed, in one line per empty summary and without its message', async () => {
+    vi.mocked(getAdminRun).mockResolvedValue(
+      detail({
+        run: run({ state: 'failed' }),
+        failure: { reason: 'agent_exited', exit_code: 137 },
+        session_statistics: null,
+        usage: {
+          runtime: {
+            source: 'runtime',
+            input_tokens: null,
+            output_tokens: null,
+            cache_read_tokens: null,
+          },
+        },
+      }),
+    );
+    render(<AdminRunPage />);
+    const failure = within(await screen.findByRole('region', { name: 'Why it failed' }));
+    expect(
+      failure.getByText(
+        'The agent exited before it finished the turn. It exited with code 137: the system killed it, often for running out of memory.',
+      ),
+    ).toBeVisible();
+    expect(
+      failure.getByText(/do not show the failure message or the agent’s last output/),
+    ).toBeVisible();
+    // Nothing measured reads as one line each, not a column of gaps.
+    const statistics = within(screen.getByRole('region', { name: 'Turn statistics' }));
+    expect(
+      statistics.getByText(
+        'Unavailable: the turn recorded no agent activity to estimate them from.',
+      ),
+    ).toBeVisible();
+    expect(statistics.queryByText('Unavailable')).not.toBeInTheDocument();
+    const tokens = within(screen.getByRole('region', { name: 'Token usage' }));
+    expect(
+      tokens.getByText('Unavailable: the agent reported no token usage for this turn.'),
+    ).toBeVisible();
+    expect(screen.queryByRole('table', { name: 'Token usage totals' })).not.toBeInTheDocument();
+  });
+
+  it('has no failure section for a turn that did not fail', async () => {
+    render(<AdminRunPage />);
+    await screen.findByText('Inspect parser');
+    expect(screen.queryByRole('region', { name: 'Why it failed' })).not.toBeInTheDocument();
+  });
+
+  it('links the user, server and sandbox, naming the server as the Servers page does', async () => {
+    vi.mocked(getAdminRun).mockResolvedValue(
+      detail({
+        sandbox_id: 'sandbox-1',
+        attempts: [
+          {
+            ...detail().attempts[0],
+            status: 'superseded',
+            host: 'runner-host-a',
+            physical_host: 'rack-a-03',
+          },
+          {
+            attempt_id: 20,
+            attempt_no: 2,
+            host: 'runner-host-b',
+            physical_host: 'rack-b-01',
+            status: 'finished',
+            started_at: '2026-09-10T08:02:00Z',
+            finished_at: '2026-09-10T08:03:00Z',
+          },
+        ],
+      }),
+    );
+    vi.mocked(lookupAccounts).mockResolvedValueOnce({
+      accounts: [{ id: 'other-user', email: 'other@example.edu' } as AccountEntry],
+    });
+    render(<AdminRunPage />);
+    const server = await screen.findByRole('link', { name: 'rack-b-01' });
+    expect(server).toHaveAttribute('href', '/admin/hosts');
+    // The host ID is what the name stands for; it stays on hover.
+    expect(server).toHaveAttribute('title', 'rack-b-01 · host ID runner-host-b');
+    expect(screen.queryByText('runner-host-b')).not.toBeInTheDocument();
+    // The user is named as People names them and opens People at their account.
+    expect(await screen.findByRole('link', { name: 'other@example.edu' })).toHaveAttribute(
+      'href',
+      '/admin/users?q=other-user',
+    );
+    expect(screen.getByRole('link', { name: 'sandbox-1' })).toHaveAttribute(
+      'href',
+      '/admin/sandboxes/sandbox-1',
+    );
+    expect(screen.getByRole('link', { name: 'thread-1' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^\/admin\/sessions\/thread-1/),
+    );
+    expect(
+      screen.getByText(/^Restarted once: the run on rack-a-03 stopped responding/),
+    ).toBeVisible();
   });
 
   it('aborts its reads when navigating to another turn', async () => {

@@ -24,6 +24,11 @@ vi.mock('@/components/providers', () => ({
     },
   }),
 }));
+// The user filter names the applied user through the account search.
+vi.mock('@/lib/api/accounts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/accounts')>()),
+  listAccounts: vi.fn(async () => ({ accounts: [], total: 0 })),
+}));
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
@@ -73,7 +78,7 @@ describe('Activity in the address bar', () => {
     render(<ActivityList />);
     await screen.findByText('No sessions match these filters.');
     chooseOption(screen.getByLabelText('Turn created'), 'Last 30 days');
-    chooseOption(screen.getByLabelText('Turn result'), 'queued');
+    chooseOption(screen.getByLabelText('Turn result'), 'Has a turn that is queued');
     await waitFor(() => expect(getAdminConversations).toHaveBeenCalledTimes(3));
     expect(window.location.search).toBe('?days=30&state=queued');
 
@@ -102,7 +107,7 @@ describe('Activity in the address bar', () => {
     window.history.replaceState(null, '', `/admin/activity?since=${since}&until=${until}&model=m`);
     render(<ActivityList />);
     await screen.findByText('No sessions match these filters.');
-    chooseOption(screen.getByLabelText('Turn result'), 'failed');
+    chooseOption(screen.getByLabelText('Turn result'), 'Has a turn that failed');
     expect(new URLSearchParams(window.location.search).toString()).toBe(
       new URLSearchParams({ since, until, model: 'm', state: 'failed' }).toString(),
     );

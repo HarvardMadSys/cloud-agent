@@ -132,11 +132,14 @@ class AdminRunQueries(Protocol):
         ...
 
     async def get_run(self, job_id: str) -> dict[str, Any] | None:
-        """Fetch the same explicit metadata fields as the list, never SELECT *."""
+        """Fetch the list's metadata fields, the session's sandbox and a failure's reason name.
+
+        Never SELECT *, and never a failure's stored message.
+        """
         ...
 
     async def attempts(self, job_id: str) -> list[dict[str, Any]]:
-        """Read execution identities without lease credentials or failure text."""
+        """Read execution identities and their server names, without credentials or failure text."""
         ...
 
     async def usage_inputs(self, job_id: str) -> dict[str, Any]:
