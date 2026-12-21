@@ -616,17 +616,18 @@ a deployment may turn it on
   auto memory) as the member, never following a link, and the control plane
   imports them into that repository's memory alone: never the owner's user
   memory, never from a chat without a repository
-  ([design](docs/agents/specs/2026-12-12-sandbox-memory-import.md)). The claim
-  tells the host whether to read the notes, and the import checks the switch
-  again. The notes are the whole sandbox group's: a note holding a secret
+  ([design](docs/agents/specs/2026-12-12-sandbox-memory-import.md)). Each
+  imported memory waits, `pending`, until the owner approves it: no task
+  receives it before then. The claim tells the host whether to read the
+  notes, and the import checks the switch again. The notes are the whole sandbox group's: a note holding a secret
   given to any live member of the group is not sent, and text with a
   credential pattern, a credential this deployment mints or a value assigned
   to a `*TOKEN`, `*KEY`, `*SECRET` or `*PASSWORD` name is not imported.
 - Accepted unless the owner turns it off: anything that runs as the member can
-  write a note, and it becomes a memory that the owner's later tasks in that
-  repository receive, as data without system authority. The repository's own
-  `AGENTS.md` and `CLAUDE.md` already reach those tasks. The owner sees each
-  imported memory, marked as imported, and can remove it.
+  write a note, and it is offered to the owner as a pending memory. Only once
+  the owner approves it do the owner's later tasks in that repository receive
+  it, as data without system authority. The owner sees each imported memory,
+  marked as imported, and can discard or later remove it.
 
 ### Archive storage
 

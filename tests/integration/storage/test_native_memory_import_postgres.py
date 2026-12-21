@@ -1,7 +1,8 @@
 """Importing the notes an agent keeps in its sandbox as its repository's memories.
 
 Fenced by the job's live lease, into the repository's scope alone, and each
-text once: what the owner does with an imported memory sticks.
+text once: what the owner does with an imported memory sticks. Each imported
+memory waits for its owner's approval, and no task sees it before then.
 """
 
 from __future__ import annotations
@@ -16,7 +17,8 @@ from tests.support.migrations import apply_migrations, downgrade_to
 
 import cloud_agent.storage.repositories.agent_memory as memory_store
 from cloud_agent.domain.agent_memory import NativeMemory
-from cloud_agent.memory.agent_memory import ACTIVE_LIMIT
+from cloud_agent.memory.agent_memory import ACTIVE_LIMIT, PENDING_LIMIT, AgentMemoryConflict
+from cloud_agent.memory.agent_memory import AgentMemoryFull, AgentMemoryNotFound
 from cloud_agent.memory.native_memory import native_memory_digest
 
 if TYPE_CHECKING:
@@ -70,6 +72,16 @@ async def _active(store, repo: str | None = _REPO) -> list[dict[str, Any]]:
     return (await store.agent_memory.list_memories("alice", repo))["memories"]
 
 
+async def _pending(store, repo: str | None = _REPO) -> list[dict[str, Any]]:
+    return (await store.agent_memory.list_memories("alice", repo))["pending"]
+
+
+async def _approve(store, memory: dict[str, Any]) -> dict[str, Any]:
+    return await store.agent_memory.approve_memory(
+        "alice", memory["id"], expected_version=memory["version"]
+    )
+
+
 async def _records(pool) -> list[asyncpg.Record]:
     async with pool.acquire() as conn:
         return await conn.fetch(
@@ -83,19 +95,24 @@ async def test_a_turns_notes_become_its_repositorys_memories_once(job_store, job
     job, fence = await _job(job_store)
     notes = [_note("pnpm.md", "Use pnpm."), _note("tabs.md", "Use tabs.")]
     assert await memories.import_native_memories(**fence, memories=notes) == _counts(imported=2)
-    active = await _active(job_store)
-    assert sorted((m["content"], m["origin"], m["source_job_ids"]) for m in active) == [
-        ("Use pnpm.", "native", [job["id"]]),
-        ("Use tabs.", "native", [job["id"]]),
+    # Each waits for the owner's approval: listed, and given to no task.
+    assert await _active(job_store) == []
+    pending = await _pending(job_store)
+    assert sorted(
+        (m["content"], m["origin"], m["status"], m["source_job_ids"]) for m in pending
+    ) == [
+        ("Use pnpm.", "native", "pending", [job["id"]]),
+        ("Use tabs.", "native", "pending", [job["id"]]),
     ]
+    assert (await memories.task_memories("alice", _REPO))["project"] == []
     # Never the owner's user scope.
-    assert await _active(job_store, None) == []
+    assert await _pending(job_store, None) == [] and await _active(job_store, None) == []
     records = await _records(job_pool)
     assert [(r["user_id"], r["repo"], r["runtime"], r["name"]) for r in records] == [
         ("alice", _REPO, "claude-code", "pnpm.md"),
         ("alice", _REPO, "claude-code", "tabs.md"),
     ]
-    by_content = {m["content"]: m["id"] for m in active}
+    by_content = {m["content"]: m["id"] for m in pending}
     assert [r["memory_id"] for r in records] == [by_content["Use pnpm."], by_content["Use tabs."]]
     assert records[0]["content_digest"] == native_memory_digest("Use pnpm.")
 
@@ -105,7 +122,27 @@ async def test_a_turns_notes_become_its_repositorys_memories_once(job_store, job
     assert await memories.import_native_memories(
         **other, memories=[_note("x.md", "use PNPM")]
     ) == _counts(known=1)
-    assert len(await _active(job_store)) == 2
+    assert len(await _pending(job_store)) == 2
+
+
+async def test_a_pending_memory_reaches_tasks_only_once_its_owner_approves_it(job_store):
+    memories = job_store.agent_memory
+    _, fence = await _job(job_store)
+    await memories.import_native_memories(**fence, memories=[_note("pnpm.md", "Use pnpm.")])
+    [pending] = await _pending(job_store)
+    with pytest.raises(AgentMemoryConflict):
+        await memories.approve_memory("alice", pending["id"], expected_version=7)
+    # Another owner cannot approve it.
+    with pytest.raises(AgentMemoryNotFound):
+        await memories.approve_memory("bob", pending["id"], expected_version=0)
+    approved = await _approve(job_store, pending)
+    assert (approved["status"], approved["origin"], approved["version"]) == ("active", "native", 1)
+    assert await _pending(job_store) == []
+    task = await memories.task_memories("alice", _REPO)
+    assert [m["id"] for m in task["project"]] == [pending["id"]]
+    # Only a pending memory can be approved.
+    with pytest.raises(AgentMemoryNotFound):
+        await _approve(job_store, approved)
 
 
 async def test_a_repository_takes_notes_until_its_owner_turns_importing_off(job_store, job_pool):
@@ -128,7 +165,7 @@ async def test_a_repository_takes_notes_until_its_owner_turns_importing_off(job_
     assert await memories.import_native_memories(
         **fence, memories=[_note("tabs.md", "Use tabs.")]
     ) == {"state": "import_off"}
-    assert [m["content"] for m in await _active(job_store)] == ["Use pnpm."]
+    assert [m["content"] for m in await _pending(job_store)] == ["Use pnpm."]
     # The choice outlives the memory switch going off and on again.
     await memories.set_memory_enabled("alice", _REPO, False)
     await memories.set_memory_enabled("alice", _REPO, True)
@@ -158,62 +195,77 @@ async def test_what_the_owner_does_with_an_imported_memory_sticks(job_store, job
     await memories.import_native_memories(
         **fence, memories=[_note("pnpm.md", "Use pnpm."), _note("tabs.md", "Use tabs.")]
     )
-    pnpm, tabs = sorted(await _active(job_store), key=lambda m: m["content"])
-    # Removed: the note still in the sandbox does not bring it back.
+    pnpm, tabs = sorted(await _pending(job_store), key=lambda m: m["content"])
+    # Removed without approval: the note still in the sandbox does not bring it back.
     await memories.delete_memory("alice", pnpm["id"], expected_version=pnpm["version"])
     assert await memories.import_native_memories(
         **fence, memories=[_note("pnpm.md", "Use pnpm.")]
     ) == _counts(known=1)
     assert [r["memory_id"] for r in await _records(job_pool) if r["name"] == "pnpm.md"] == [None]
-    # Edited: the owner's text is never replaced by the note's next version.
+    # Approved, then edited: the owner's text is never replaced by the note's
+    # next version, which waits for approval beside it.
+    approved = await _approve(job_store, tabs)
     edited = await memories.update_memory(
-        "alice", tabs["id"], content="Use tabs, width 4.", repo=_REPO, expected_version=0
+        "alice",
+        tabs["id"],
+        content="Use tabs, width 4.",
+        repo=_REPO,
+        expected_version=approved["version"],
     )
     assert edited["origin"] == "manual"
     assert await memories.import_native_memories(
         **fence, memories=[_note("tabs.md", "Use tabs, width 8.")]
     ) == _counts(imported=1)
-    assert sorted(m["content"] for m in await _active(job_store)) == [
-        "Use tabs, width 4.",
-        "Use tabs, width 8.",
-    ]
+    assert [m["content"] for m in await _active(job_store)] == ["Use tabs, width 4."]
+    assert [m["content"] for m in await _pending(job_store)] == ["Use tabs, width 8."]
 
 
 async def test_a_notes_new_version_replaces_its_own_earlier_import(job_store, job_pool):
     memories = job_store.agent_memory
     job, fence = await _job(job_store)
     await memories.import_native_memories(**fence, memories=[_note("pm.md", "Use pnpm.")])
-    [first] = await _active(job_store)
+    [first] = await _pending(job_store)
+    # A new version takes the place of an import that still waits: the old
+    # one was never approved, so it is deleted, and its record kept.
     assert await memories.import_native_memories(
         **fence, memories=[_note("pm.md", "Use pnpm 9.")]
     ) == _counts(replaced=1)
     scope = await memories.list_memories("alice", _REPO)
-    [second] = scope["memories"]
+    [second] = scope["pending"]
     assert (second["content"], second["origin"]) == ("Use pnpm 9.", "native")
-    assert [m["id"] for m in scope["archived"]] == [first["id"]]
-    async with job_pool.acquire() as conn:
-        superseded = await conn.fetchval(
-            "SELECT superseded_by FROM agent_memories WHERE id = $1", first["id"]
-        )
-    assert superseded == second["id"]
-
-    # A version the repository already holds as an active memory: that memory
-    # gains the job as a source, and the note's own import is archived for it.
-    written = await memories.add_memory("alice", _REPO, "Run make check.")
+    assert (scope["memories"], scope["archived"]) == ([], [])
+    assert [r["memory_id"] for r in await _records(job_pool)] == [None, second["id"]]
     assert await memories.import_native_memories(
-        **fence, memories=[_note("pm.md", "run make check")]
-    ) == _counts(linked=1)
-    [linked] = await _active(job_store)
-    assert (linked["id"], linked["origin"], linked["source_job_ids"]) == (
-        written["id"],
-        "manual",
-        [job["id"]],
-    )
+        **fence, memories=[_note("pm.md", "Use pnpm.")]
+    ) == _counts(known=1)
+
+    # Once approved, a version stays until the owner approves the next one,
+    # which archives it in the new one's favour.
+    await _approve(job_store, second)
+    assert await memories.import_native_memories(
+        **fence, memories=[_note("pm.md", "Use pnpm 10.")]
+    ) == _counts(imported=1)
+    [third] = await _pending(job_store)
+    assert [m["id"] for m in await _active(job_store)] == [second["id"]]
+    await _approve(job_store, third)
+    scope = await memories.list_memories("alice", _REPO)
+    assert [m["id"] for m in scope["memories"]] == [third["id"]]
+    assert [m["id"] for m in scope["archived"]] == [second["id"]]
     async with job_pool.acquire() as conn:
         superseded = await conn.fetchval(
             "SELECT superseded_by FROM agent_memories WHERE id = $1", second["id"]
         )
-    assert superseded == written["id"]
+    assert superseded == third["id"]
+
+    # A version the repository already holds as an active memory: that memory
+    # gains the job as a source, and nothing waits for approval.
+    written = await memories.add_memory("alice", _REPO, "Run make check.")
+    assert await memories.import_native_memories(
+        **fence, memories=[_note("pm.md", "run make check")]
+    ) == _counts(linked=1)
+    assert await _pending(job_store) == []
+    linked = next(m for m in await _active(job_store) if m["id"] == written["id"])
+    assert (linked["origin"], linked["source_job_ids"]) == ("manual", [job["id"]])
 
 
 async def test_a_notes_new_version_leaves_the_memory_another_note_still_has(job_store, job_pool):
@@ -224,27 +276,25 @@ async def test_a_notes_new_version_leaves_the_memory_another_note_still_has(job_
         **fence, memories=[_note("a.md", "Use pnpm."), _note("b.md", "Use pnpm.")]
     ) == _counts(imported=1, known=1)
     changed = [_note("b.md", "Use pnpm."), _note("a.md", "Use npm.")]
-    # The first note changes while the other keeps the text. In a full scope
-    # the new version waits: nothing the turn's notes stand for gives way.
-    await _fill(job_pool, "agent", ACTIVE_LIMIT - 1)
+    # The first note changes while the other keeps the text. With the most
+    # memories waiting, the new version waits too: nothing the turn's notes
+    # stand for gives way.
+    await _fill(job_pool, "native", PENDING_LIMIT - 1, status="pending")
     assert await memories.import_native_memories(**fence, memories=changed) == _counts(
         known=1, full=1
     )
-    await memories.delete_memory("alice", "agent-0", expected_version=0)
+    await memories.delete_memory("alice", "native-0", expected_version=0)
     assert await memories.import_native_memories(**fence, memories=changed) == _counts(
         known=1, imported=1
     )
-    scope = await memories.list_memories("alice", _REPO)
-    native = sorted(m["content"] for m in scope["memories"] if m["origin"] == "native")
-    assert (native, scope["archived"]) == (["Use npm.", "Use pnpm."], [])
+    async with job_pool.acquire() as conn:
+        await conn.execute("DELETE FROM agent_memories WHERE id LIKE 'native-%'")
+    assert sorted(m["content"] for m in await _pending(job_store)) == ["Use npm.", "Use pnpm."]
     # Its next version replaces its own last import, not the memory it shared.
     assert await memories.import_native_memories(
         **fence, memories=[_note("a.md", "Use bun.")]
     ) == _counts(replaced=1)
-    scope = await memories.list_memories("alice", _REPO)
-    native = sorted(m["content"] for m in scope["memories"] if m["origin"] == "native")
-    archived = [m["content"] for m in scope["archived"]]
-    assert (native, archived) == (["Use bun.", "Use pnpm."], ["Use npm."])
+    assert sorted(m["content"] for m in await _pending(job_store)) == ["Use bun.", "Use pnpm."]
 
 
 async def test_a_job_that_cannot_import_writes_nothing(job_store, job_pool):
@@ -276,7 +326,7 @@ async def test_a_job_that_cannot_import_writes_nothing(job_store, job_pool):
             "UPDATE agent_threads SET deleted_at = NOW() WHERE id = $1", job["thread_id"]
         )
     assert await memories.import_native_memories(**fence, memories=notes) == {"state": "stopped"}
-    assert await _active(job_store) == [] and await _records(job_pool) == []
+    assert await _pending(job_store) == [] and await _records(job_pool) == []
 
 
 async def test_only_the_jobs_own_agents_notes_are_imported(job_store, job_pool):
@@ -293,69 +343,73 @@ async def test_only_the_jobs_own_agents_notes_are_imported(job_store, job_pool):
     # A stale lease is still a lost lease first.
     stale = {**fence, "lease_generation": fence["lease_generation"] + 1}
     assert await memories.import_native_memories(**stale, memories=notes) is None
-    assert await _active(job_store) == [] and await _records(job_pool) == []
+    assert await _pending(job_store) == [] and await _records(job_pool) == []
 
 
-async def _fill(pool, origin: str, count: int = ACTIVE_LIMIT) -> None:
-    """``count`` active memories of the repository, the first the least recently used."""
+async def _fill(pool, origin: str, count: int = ACTIVE_LIMIT, *, status: str = "active") -> None:
+    """``count`` memories of the repository, the first the least recently used."""
     async with pool.acquire() as conn:
         for n in range(count):
             await conn.execute(
                 "INSERT INTO agent_memories (id, user_id, repo, content, description, origin, "
-                "created_at, updated_at) VALUES ($1, 'alice', $2, $3, $3, $4, "
+                "status, created_at, updated_at) VALUES ($1, 'alice', $2, $3, $3, $4, $6, "
                 "NOW() - make_interval(mins => $5), NOW() - make_interval(mins => $5))",
                 f"{origin}-{n}",
                 _REPO,
                 f"Rule {n}",
                 origin,
                 count - n + 60,
+                status,
             )
 
 
-async def test_an_import_never_takes_the_place_of_an_agents_or_the_owners_memory(
+async def test_an_import_waits_outside_the_limit_and_approving_it_makes_room(
     job_store, job_pool
 ):
     memories = job_store.agent_memory
     _, fence = await _job(job_store)
     notes = [_note("pnpm.md", "Use pnpm.")]
-    for origin in ("manual", "agent"):
-        await _fill(job_pool, origin)
-        assert await memories.import_native_memories(**fence, memories=notes) == _counts(full=1)
-        # Refused, not recorded: a later turn tries again once there is room.
-        assert await _records(job_pool) == []
-        scope = await memories.list_memories("alice", _REPO)
-        assert (len(scope["memories"]), scope["archived"]) == (ACTIVE_LIMIT, [])
-        await memories.delete_memory("alice", f"{origin}-0", expected_version=0)
-        assert await memories.import_native_memories(**fence, memories=notes) == _counts(imported=1)
-        async with job_pool.acquire() as conn:
-            await conn.execute("DELETE FROM agent_memories")
-            await conn.execute("DELETE FROM agent_native_memory_imports")
+    # A scope full of the owner's memories still takes the note, waiting.
+    await _fill(job_pool, "manual")
+    assert await memories.import_native_memories(**fence, memories=notes) == _counts(imported=1)
+    [pending] = await _pending(job_store)
+    # Approving it never takes the place of a memory the owner wrote.
+    with pytest.raises(AgentMemoryFull):
+        await _approve(job_store, pending)
+    scope = await memories.list_memories("alice", _REPO)
+    assert (len(scope["memories"]), len(scope["pending"]), scope["archived"]) == (
+        ACTIVE_LIMIT,
+        1,
+        [],
+    )
+    # It takes the room of the least recently used memory an agent saved.
+    async with job_pool.acquire() as conn:
+        await conn.execute("DELETE FROM agent_memories WHERE origin = 'manual'")
+    await _fill(job_pool, "agent")
+    await _approve(job_store, pending)
+    scope = await memories.list_memories("alice", _REPO)
+    assert [m["id"] for m in scope["archived"]] == ["agent-0"]
+    assert len(scope["memories"]) == ACTIVE_LIMIT
 
 
-async def test_an_import_takes_only_an_imported_memorys_room_whose_note_has_gone(
-    job_store, job_pool
-):
+async def test_at_most_the_pending_limit_waits_for_approval(job_store, job_pool):
     memories = job_store.agent_memory
     _, fence = await _job(job_store)
-    await _fill(job_pool, "agent", ACTIVE_LIMIT - 2)
+    await _fill(job_pool, "native", PENDING_LIMIT - 2, status="pending")
     notes = [_note(f"n{n}.md", f"Use tool {n}.") for n in range(4)]
-    # Room for two: the others wait, and none of the turn's own is archived.
+    # Room for two: the others wait, unrecorded, for a later turn.
     assert await memories.import_native_memories(**fence, memories=notes) == _counts(
         imported=2, full=2
     )
     assert await memories.import_native_memories(**fence, memories=notes) == _counts(
         known=2, full=2
     )
-    scope = await memories.list_memories("alice", _REPO)
-    native = sorted(m["content"] for m in scope["memories"] if m["origin"] == "native")
-    assert (native, scope["archived"]) == (["Use tool 0.", "Use tool 1."], [])
-    # Once a note is gone from the sandbox, its memory makes room for another.
-    assert await memories.import_native_memories(**fence, memories=notes[1:]) == _counts(
-        known=1, imported=1, full=1
+    assert len(await _pending(job_store)) == PENDING_LIMIT
+    # Approving or removing a waiting memory makes room for another.
+    await memories.approve_memory("alice", "native-0", expected_version=0)
+    assert await memories.import_native_memories(**fence, memories=notes) == _counts(
+        known=2, imported=1, full=1
     )
-    scope = await memories.list_memories("alice", _REPO)
-    assert [m["content"] for m in scope["archived"]] == ["Use tool 0."]
-    assert sum(m["origin"] == "agent" for m in scope["memories"]) == ACTIVE_LIMIT - 2
 
 
 async def test_a_memory_added_to_a_full_scope_archives_an_imported_one_first(job_store, job_pool):
@@ -363,7 +417,7 @@ async def test_a_memory_added_to_a_full_scope_archives_an_imported_one_first(job
     _, fence = await _job(job_store)
     await _fill(job_pool, "agent", ACTIVE_LIMIT - 1)
     await memories.import_native_memories(**fence, memories=[_note("pnpm.md", "Use pnpm.")])
-    [imported] = [m for m in await _active(job_store) if m["origin"] == "native"]
+    imported = await _approve(job_store, (await _pending(job_store))[0])
     # The imported memory is the most recently used, and still goes first.
     await memories.add_memory("alice", _REPO, "Run make check.")
     scope = await memories.list_memories("alice", _REPO)
@@ -384,7 +438,7 @@ async def test_each_repository_keeps_the_import_records_it_was_sent_last(
     assert await memories.import_native_memories(
         **fence, memories=[_note("n0.md", "Rule 0.")]
     ) == _counts(linked=1)
-    assert len(await _active(job_store)) == 5
+    assert len(await _pending(job_store)) == 5
 
 
 async def test_a_record_its_notes_still_send_is_never_trimmed(job_store, job_pool, monkeypatch):
@@ -394,7 +448,7 @@ async def test_a_record_its_notes_still_send_is_never_trimmed(job_store, job_poo
     _, other = await _job(job_store)
     pnpm = [_note("pnpm.md", "Use pnpm.")]
     await memories.import_native_memories(**keeper, memories=pnpm)
-    [removed] = await _active(job_store)
+    [removed] = await _pending(job_store)
     await memories.delete_memory("alice", removed["id"], expected_version=removed["version"])
     await memories.import_native_memories(
         **other, memories=[_note("a.md", "Use tabs."), _note("b.md", "Use ruff.")]
@@ -405,7 +459,7 @@ async def test_a_record_its_notes_still_send_is_never_trimmed(job_store, job_poo
     assert sorted(r["name"] for r in await _records(job_pool)) == ["b.md", "c.md", "pnpm.md"]
     # So the memory the owner removed stays removed.
     assert await memories.import_native_memories(**keeper, memories=pnpm) == _counts(known=1)
-    assert "Use pnpm." not in [m["content"] for m in await _active(job_store)]
+    assert "Use pnpm." not in [m["content"] for m in await _pending(job_store)]
 
 
 async def test_every_repository_whose_owner_has_not_chosen_imports_after_the_upgrade(
@@ -500,6 +554,38 @@ async def test_a_downgrade_keeps_imported_memories_as_ones_an_agent_saved(
             "SELECT EXISTS (SELECT 1 FROM information_schema.columns "
             "WHERE table_name = 'agent_memory_settings' AND column_name = 'native_import')"
         )
+    finally:
+        await conn.close()
+    apply_migrations(config)
+
+
+async def test_the_upgrade_holds_every_active_imported_memory_for_approval(
+    upgrade_store: Storage,
+):
+    config = db_config()
+    downgrade_to(config, "0159_provided_model_notes")
+    conn = await asyncpg.connect(**config)
+    try:
+        await conn.execute(
+            "INSERT INTO agent_memories (id, user_id, repo, content, description, origin) "
+            "VALUES ('native-1', 'alice', $1, 'Use pnpm.', 'Use pnpm.', 'native'), "
+            "('agent-1', 'alice', $1, 'Use tabs.', 'Use tabs.', 'agent')",
+            _REPO,
+        )
+    finally:
+        await conn.close()
+    apply_migrations(config, "0160_pending_native_memories")
+    scope = await upgrade_store.agent_memory.list_memories("alice", _REPO)
+    assert [(m["id"], m["version"]) for m in scope["pending"]] == [("native-1", 1)]
+    assert [m["id"] for m in scope["memories"]] == ["agent-1"]
+    # The downgrade archives what still waits: the owner can restore it.
+    downgrade_to(config, "0159_provided_model_notes")
+    conn = await asyncpg.connect(**config)
+    try:
+        rows = await conn.fetch("SELECT id, status FROM agent_memories ORDER BY id")
+        assert [tuple(row) for row in rows] == [("agent-1", "active"), ("native-1", "archived")]
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute("UPDATE agent_memories SET status = 'pending', archived_at = NULL")
     finally:
         await conn.close()
     apply_migrations(config)

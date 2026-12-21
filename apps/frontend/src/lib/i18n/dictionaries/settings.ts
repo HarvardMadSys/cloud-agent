@@ -100,10 +100,15 @@ export const settingsEn = {
   'settings.memory.paused': 'Off: tasks do not see these memories and agents save no new ones.',
   'settings.memory.nativeImport': 'Import Claude Code notes',
   'settings.memory.nativeImportHint':
-    "On by default: the notes Claude Code keeps in this repository's tasks become memories here after each run. Anything that runs in a task's sandbox can write such a note, so turn this off for a repository you do not trust.",
+    "On by default: the notes Claude Code keeps in this repository's tasks are offered here after each run. Anything that runs in a task's sandbox can write such a note, so each one waits for your approval before any task sees it.",
   'settings.memory.addLabel': 'New memory',
   'settings.memory.addPlaceholder': 'A rule to follow from now on, such as: Reply in Chinese.',
   'settings.memory.add': 'Add',
+  'settings.memory.pendingTitle': 'Waiting for your approval',
+  'settings.memory.pendingHint':
+    'Imported from Claude Code notes in this repository. No task sees one until you approve it.',
+  'settings.memory.approve': 'Approve',
+  'settings.memory.discard': 'Discard',
   'settings.memory.memories': 'Saved memories',
   'settings.memory.count': '{count}/30',
   'settings.memory.empty':

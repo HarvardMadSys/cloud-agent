@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { expectRequestsMatchContract } from './__tests__/contract';
 import {
   addMemory,
+  approveMemory,
   clearMemories,
   deleteMemory,
   getMemories,
@@ -55,6 +56,7 @@ describe('agent memory API client', () => {
     await addMemory(null, 'Prefer uv.');
     await updateMemory(memory, 'Run make check.', 'acme/app');
     await restoreMemory(memory);
+    await approveMemory(memory);
     await setMemoryEnabled('acme/app', false);
     await setNativeImport('acme/app', true);
     answer({ projects: [] });
@@ -87,6 +89,12 @@ describe('agent memory API client', () => {
     await restoreMemory(memory);
     expect(lastCall()).toMatchObject({
       path: '/v1/agent/memories/amem%2F1/restore',
+      body: { expected_version: 7 },
+    });
+    await approveMemory(memory);
+    expect(lastCall()).toMatchObject({
+      path: '/v1/agent/memories/amem%2F1/approve',
+      init: { method: 'POST' },
       body: { expected_version: 7 },
     });
     vi.mocked(fetchWithAuth).mockImplementation(async () => new Response(null, { status: 204 }));

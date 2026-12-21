@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import {
   addMemory,
+  approveMemory,
   deleteMemory,
   getMemories,
   setMemoryEnabled,
@@ -27,6 +28,7 @@ beforeAll(async () => {
 vi.mock('@/lib/api/agentMemory', () => ({
   getMemories: vi.fn(),
   addMemory: vi.fn(),
+  approveMemory: vi.fn(),
   updateMemory: vi.fn(),
   deleteMemory: vi.fn(),
   restoreMemory: vi.fn(),
@@ -174,7 +176,7 @@ describe('one scope of durable memories', () => {
     render(panel());
     const toggle = await screen.findByRole('switch', { name: 'Import Claude Code notes' });
     expect(toggle).toBeChecked();
-    expect(toggle).toHaveAccessibleDescription(/On by default.*a repository you do not trust/);
+    expect(toggle).toHaveAccessibleDescription(/On by default.*waits for your approval/);
     fireEvent.click(toggle);
     await waitFor(() => expect(toggle).not.toBeChecked());
     expect(setNativeImport).toHaveBeenCalledWith('alice/api', false, expect.any(AbortSignal));
@@ -184,6 +186,35 @@ describe('one scope of durable memories', () => {
     fireEvent.click(toggle);
     await waitFor(() => expect(toggle).toBeChecked());
     expect(setNativeImport).toHaveBeenLastCalledWith('alice/api', true, expect.any(AbortSignal));
+  });
+
+  it('lists imported notes for approval apart from the saved memories', async () => {
+    const waiting = memory({
+      id: 'p1',
+      content: 'Use bun.',
+      status: 'pending',
+      origin: 'native',
+      version: 0,
+      last_used_at: null,
+    });
+    const other = memory({ ...waiting, id: 'p2', content: 'Use tabs.' });
+    vi.mocked(getMemories)
+      .mockResolvedValueOnce({ ...scope, pending: [waiting, other] })
+      .mockResolvedValueOnce({ ...scope, pending: [other] })
+      .mockResolvedValueOnce({ ...scope, pending: [] });
+    vi.mocked(approveMemory).mockResolvedValueOnce({ ...waiting, status: 'active', version: 1 });
+    vi.mocked(deleteMemory).mockResolvedValueOnce(undefined);
+    render(panel());
+    const section = await screen.findByRole('region', { name: 'Waiting for your approval' });
+    expect(within(section).getByText('Use bun.')).toBeInTheDocument();
+    fireEvent.click(within(section).getAllByRole('button', { name: 'Approve' })[0]);
+    await waitFor(() => expect(within(section).queryByText('Use bun.')).not.toBeInTheDocument());
+    expect(approveMemory).toHaveBeenCalledWith(waiting, expect.any(AbortSignal));
+    fireEvent.click(within(section).getByRole('button', { name: 'Discard' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Waiting for your approval' })).toBeNull(),
+    );
+    expect(deleteMemory).toHaveBeenCalledWith(other, expect.any(AbortSignal));
   });
 
   it('offers no note import for the memories of every project', async () => {

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import {
   addMemory,
+  approveMemory,
   clearMemories,
   deleteMemory,
   getMemories,
@@ -65,6 +66,7 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
   const addField = useRef<HTMLInputElement>(null);
   const addId = useId();
   const importHintId = useId();
+  const pendingTitleId = useId();
 
   /** Run one change, then show the scope as stored; a failure keeps drafts. */
   const run = useCallback(
@@ -211,8 +213,8 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
         <p className="mt-1 text-xs leading-relaxed text-muted">{t('settings.memory.paused')}</p>
       ) : null}
 
-      {/* A repository's own switch: Claude Code's notes in its sandboxes become
-          memories here unless its owner turns this off. */}
+      {/* A repository's own switch: Claude Code's notes in its sandboxes are
+          offered here, each waiting for approval, unless its owner turns this off. */}
       {repo ? (
         <>
           <label className="mt-1 flex min-h-11 items-center gap-3 text-sm font-medium text-foreground">
@@ -322,6 +324,63 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
           {t('settings.memory.add')}
         </button>
       </form>
+
+      {scope.pending?.length ? (
+        <section aria-labelledby={pendingTitleId} className="mt-4">
+          <h2 id={pendingTitleId} className="text-sm font-semibold text-foreground">
+            {t('settings.memory.pendingTitle')}
+          </h2>
+          <p className="mt-1 text-xs leading-relaxed text-muted">
+            {t('settings.memory.pendingHint')}
+          </p>
+          <ul className="mt-2 max-h-96 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+            {scope.pending.map((memory, index) => {
+              // The next memory waiting, else the one before, else the field.
+              const neighbour = () => {
+                const list = scope.pending ?? [];
+                const next = list[index + 1] ?? list[index - 1];
+                return next ? `approve:${next.id}` : 'add';
+              };
+              return (
+                <li key={memory.id} className="flex flex-wrap items-start gap-2 p-3">
+                  <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm text-foreground">
+                    {memory.content}
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      data-focus={`approve:${memory.id}`}
+                      onClick={async () => {
+                        if (pending) return;
+                        const target = neighbour();
+                        if (!(await run((signal) => approveMemory(memory, signal)))) return;
+                        setRefocus(target);
+                      }}
+                      aria-disabled={pending}
+                      className={`ui-button ui-button-secondary min-h-11 ${BUSY}`}
+                    >
+                      {t('settings.memory.approve')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (pending) return;
+                        const target = neighbour();
+                        if (!(await run((signal) => deleteMemory(memory, signal)))) return;
+                        setRefocus(target);
+                      }}
+                      aria-disabled={pending}
+                      className={`ui-button ui-button-ghost min-h-11 ${BUSY}`}
+                    >
+                      {t('settings.memory.discard')}
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
 
       <div className="mt-4 flex items-baseline justify-between gap-3">
         <h2 className="text-sm font-semibold text-foreground">{t('settings.memory.memories')}</h2>

@@ -11,6 +11,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.memory.agent_memory import (
     ACTIVE_LIMIT,
     ARCHIVE_RETENTION_DAYS,
+    PENDING_LIMIT,
     AgentMemoryConflict,
     AgentMemoryDisabled,
     AgentMemoryFull,
@@ -28,7 +29,7 @@ from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
 from cloud_agent.storage._sql.mcp_residency import lock_mcp_residency
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping
+    from collections.abc import Mapping
 
     import asyncpg
 
@@ -106,22 +107,24 @@ async def _active(conn: Any, user_id: str, repo: str | None) -> list[asyncpg.Rec
     )
 
 
-async def _make_room(
-    conn: Any,
-    user_id: str,
-    repo: str | None,
-    active: int,
-    *,
-    origins: tuple[str, ...] = ("agent", "native"),
-    keep: Collection[str] = (),
-) -> bool:
+async def _pending(conn: Any, user_id: str, repo: str) -> list[asyncpg.Record]:
+    """The repository's imported memories that wait for their owner's approval."""
+    return await conn.fetch(
+        f"SELECT {_COLUMNS} FROM agent_memories "
+        "WHERE user_id = $1 AND repo = $2 AND status = 'pending' "
+        "ORDER BY created_at DESC, id",
+        user_id,
+        repo,
+    )
+
+
+async def _make_room(conn: Any, user_id: str, repo: str | None, active: int) -> bool:
     """Archive one automatic memory when the scope is full: an imported one first.
 
     Memories the owner wrote or edited are never archived to make room. Of
-    the others, one imported from a sandbox's notes goes before any an agent
-    saved, the least recently used first. An import passes ``origins`` with
-    ``native`` alone, so a note never takes the place of a memory an agent
-    saved, and ``keep``, the memories its own notes stand for.
+    the others, one imported from a sandbox's notes (and approved) goes
+    before any an agent saved, the least recently used first. Imports never
+    make room: they wait for approval, outside the limit.
     """
     if active < ACTIVE_LIMIT:
         return True
@@ -133,8 +136,7 @@ async def _make_room(
         WHERE id = (
             SELECT id FROM agent_memories
             WHERE user_id = $1 AND repo IS NOT DISTINCT FROM $2
-              AND status = 'active' AND origin = ANY($3::text[])
-              AND id <> ALL($4::text[])
+              AND status = 'active' AND origin IN ('agent', 'native')
             ORDER BY origin = 'native' DESC, COALESCE(last_used_at, updated_at), created_at, id
             LIMIT 1
         )
@@ -142,8 +144,6 @@ async def _make_room(
         """,
         user_id,
         repo,
-        list(origins),
-        list(keep),
     )
     return archived is not None
 
@@ -156,12 +156,13 @@ async def _insert(
     *,
     origin: str,
     source_job_ids: list[str],
+    status: str = "active",
 ) -> asyncpg.Record:
     return await conn.fetchrow(
         f"""
         INSERT INTO agent_memories
-            (id, user_id, repo, content, description, origin, source_job_ids)
-        VALUES ($1, $2, $3, $4, $5, $6, $7::text[])
+            (id, user_id, repo, content, description, origin, source_job_ids, status)
+        VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8)
         RETURNING {_COLUMNS}
         """,
         uuid4().hex,
@@ -171,6 +172,7 @@ async def _insert(
         describe(content),
         origin,
         source_job_ids,
+        status,
     )
 
 
@@ -293,16 +295,18 @@ async def _import_records(
     return {row["content_digest"]: row["memory_id"] for row in rows}
 
 
-async def _previous_native(conn: Any, user_id: str, repo: str, memory: NativeMemory) -> str | None:
-    """The active imported memory the note's last import under its name became, if any."""
-    return await conn.fetchval(
+async def _previous_native(
+    conn: Any, user_id: str, repo: str, memory: NativeMemory
+) -> asyncpg.Record | None:
+    """The active or pending imported memory the note's last import under its name became."""
+    return await conn.fetchrow(
         """
-        SELECT m.id
+        SELECT m.id, m.status
         FROM agent_native_memory_imports i
         JOIN agent_memories m ON m.id = i.memory_id
         WHERE i.user_id = $1 AND i.repo = $2 AND i.runtime = $3 AND i.name = $4
           AND m.user_id = $1 AND m.repo = $2
-          AND m.status = 'active' AND m.origin = 'native'
+          AND m.status IN ('active', 'pending') AND m.origin = 'native'
         ORDER BY i.imported_at DESC, i.content_digest
         LIMIT 1
         """,
@@ -310,6 +314,30 @@ async def _previous_native(conn: Any, user_id: str, repo: str, memory: NativeMem
         repo,
         memory.runtime,
         memory.name,
+    )
+
+
+async def _approved_earlier_version(conn: Any, user_id: str, memory_id: str) -> str | None:
+    """The active imported memory an earlier import of the same note became, if any.
+
+    Approving a note's new version archives the version the owner approved before.
+    """
+    return await conn.fetchval(
+        """
+        SELECT m.id
+        FROM agent_native_memory_imports mine
+        JOIN agent_native_memory_imports i
+          ON i.user_id = mine.user_id AND i.repo = mine.repo
+         AND i.runtime = mine.runtime AND i.name = mine.name
+        JOIN agent_memories m ON m.id = i.memory_id
+        WHERE mine.user_id = $1 AND mine.memory_id = $2
+          AND m.id <> $2 AND m.user_id = $1 AND m.repo = mine.repo
+          AND m.status = 'active' AND m.origin = 'native'
+        ORDER BY i.imported_at DESC, i.content_digest
+        LIMIT 1
+        """,
+        user_id,
+        memory_id,
     )
 
 
@@ -353,49 +381,66 @@ async def _trim_imports(conn: Any, user_id: str, repo: str) -> None:
 async def _import_native(
     conn: Any, user_id: str, repo: str, job_id: str, memories: list[NativeMemory]
 ) -> dict[str, int]:
-    """Import each memory not imported before into the repository; the counts by outcome.
+    """Hold each memory not imported before for its owner's approval; the counts by outcome.
 
-    A note's new version replaces its earlier import, unless another of this
-    turn's notes still stands for that memory. Any other new memory takes
-    free room, or the room of an imported memory that none of this turn's
-    notes stands for: never that of a memory an agent saved or the owner
-    wrote. Without room it waits, unrecorded, for a later turn.
+    An imported memory waits, ``pending``, until the repository's owner
+    approves it, and no task sees it before then: anything that runs as the
+    member can write a note. A text that is already an active or pending
+    memory gains this turn as a source instead. A note's new version takes
+    the place of its earlier import while that still waits, unless another of
+    this turn's notes still stands for it; an approved earlier version stays
+    until the owner approves the new one. Past ``PENDING_LIMIT`` waiting
+    memories, a note waits, unrecorded, for a later turn.
     """
     counts = dict.fromkeys(("imported", "replaced", "linked", "known", "full"), 0)
     digests = [native_memory_digest(memory.content) for memory in memories]
     known = await _import_records(conn, user_id, repo, digests)
-    # The memories this turn's notes stand for: none makes room for another.
+    # The memories this turn's notes stand for: none gives way to another.
     keep = {memory_id for memory_id in known.values() if memory_id is not None}
-    active = await _active(conn, user_id, repo)
+    pending = await _pending(conn, user_id, repo)
+    scope = [*await _active(conn, user_id, repo), *pending]
     for memory, digest in zip(memories, digests, strict=True):
         if digest in known:
             counts["known"] += 1
             continue
         key = memory_key(memory.content)
         previous = await _previous_native(conn, user_id, repo, memory)
-        if previous in keep:
-            # Another note still has the text it was made from: it stays.
-            previous = None
-        match = next((row for row in active if memory_key(row["content"]) == key), None)
+        # Only a waiting earlier import gives way, and only when no other note
+        # still has the text it was made from.
+        replaced = (
+            previous["id"]
+            if previous is not None
+            and previous["status"] == "pending"
+            and previous["id"] not in keep
+            else None
+        )
+        match = next((row for row in scope if memory_key(row["content"]) == key), None)
         if match is not None:
             memory_id, outcome = (await _add_source(conn, match["id"], job_id))["id"], "linked"
-        elif previous is None and not await _make_room(
-            conn, user_id, repo, len(active), origins=("native",), keep=keep
-        ):
+        elif replaced is None and len(pending) >= PENDING_LIMIT:
             counts["full"] += 1
             continue
         else:
             row = await _insert(
-                conn, user_id, repo, memory.content, origin="native", source_job_ids=[job_id]
+                conn,
+                user_id,
+                repo,
+                memory.content,
+                origin="native",
+                source_job_ids=[job_id],
+                status="pending",
             )
-            memory_id, outcome = row["id"], "imported" if previous is None else "replaced"
-        if previous is not None and previous != memory_id:
-            await _archive(conn, previous, superseded_by=memory_id)
+            memory_id, outcome = row["id"], "imported" if replaced is None else "replaced"
+        if replaced is not None and replaced != memory_id:
+            # Never approved, so nothing is lost: its import record keeps its
+            # text from being proposed again.
+            await conn.execute("DELETE FROM agent_memories WHERE id = $1", replaced)
         await _record_import(conn, user_id, repo, digest, memory, memory_id)
         known[digest] = memory_id
         keep.add(memory_id)
         counts[outcome] += 1
-        active = await _active(conn, user_id, repo)
+        pending = await _pending(conn, user_id, repo)
+        scope = [*await _active(conn, user_id, repo), *pending]
     if counts["imported"] + counts["replaced"] + counts["linked"]:
         await _trim_imports(conn, user_id, repo)
     return counts
@@ -436,6 +481,7 @@ class PostgresAgentMemoryRepository:
                 repo or "",
                 *((before, before_id) if before is not None else ()),
             )
+            pending = await _pending(conn, user_id, repo) if repo is not None else []
             enabled = await _enabled(conn, user_id, repo)
             native_import = await _imports_notes(conn, user_id, repo)
         page = archived[:50]
@@ -444,6 +490,7 @@ class PostgresAgentMemoryRepository:
             enabled=enabled,
             native_import=native_import,
             memories=[_memory(row) for row in active],
+            pending=[_memory(row) for row in pending],
             archived=[_memory(row) for row in page],
             archived_next_cursor=(
                 f"{page[-1]['archived_at'].isoformat()}|{page[-1]['id']}"
@@ -556,6 +603,38 @@ class PostgresAgentMemoryRepository:
                 UPDATE agent_memories
                 SET status = 'active', archived_at = NULL, superseded_by = NULL,
                     version = version + 1, updated_at = clock_timestamp()
+                WHERE id = $1
+                RETURNING {_COLUMNS}
+                """,
+                memory_id,
+            )
+        return _view(row)
+
+    async def approve_memory(
+        self, user_id: str, memory_id: str, *, expected_version: int
+    ) -> dict[str, Any]:
+        """Make an imported memory that waits for approval active, within its scope's limit.
+
+        It stays marked as imported. An approved earlier version of the same
+        note is archived in its favour, and names it in ``superseded_by``.
+        """
+        async with self._pool.acquire() as conn, conn.transaction():
+            await _lock(conn, user_id)
+            row = await self._owned_memory(conn, user_id, memory_id)
+            if row["status"] != "pending":
+                raise AgentMemoryNotFound("Memory not found.")
+            if row["version"] != expected_version:
+                raise AgentMemoryConflict("Memory changed. Refresh before approving it.")
+            earlier = await _approved_earlier_version(conn, user_id, memory_id)
+            if earlier is not None:
+                await _archive(conn, earlier, superseded_by=memory_id)
+            active = await _active(conn, user_id, row["repo"])
+            if not await _make_room(conn, user_id, row["repo"], len(active)):
+                raise AgentMemoryFull("This scope already holds its limit of saved memories.")
+            row = await conn.fetchrow(
+                f"""
+                UPDATE agent_memories
+                SET status = 'active', version = version + 1, updated_at = clock_timestamp()
                 WHERE id = $1
                 RETURNING {_COLUMNS}
                 """,

@@ -20,9 +20,12 @@ chat saw them, and the owner could not see or remove them.
 So, at the end of each settled turn of a Claude Code chat with a repository
 whose owner has not turned importing off, the host reads those notes and the
 control plane imports each one as a durable memory of that repository. An imported
-memory is an ordinary memory with the origin `native`: the owner sees it under
-**Settings > Memory**, later tasks in the repository receive it, and the usual
-limits, archiving and restoring apply.
+memory has the origin `native` and waits, `pending`, until the owner approves
+it under **Settings > Memory** (`POST /v1/agent/memories/{id}/approve`) or
+discards it. No task receives a pending memory. Once approved it is an ordinary
+active memory, still marked as imported, and the usual limits, archiving and
+restoring apply. At most 30 imported memories wait per repository, outside the
+30 active ones.
 
 **On until the owner turns it off.** Each repository has its own switch,
 **Import Claude Code notes** under **Settings > Memory**
@@ -31,7 +34,8 @@ limits, archiving and restoring apply.
 repository whose owner has not chosen (`NULL`, or no row), so the notes reach
 later chats without the owner first finding the switch. Anything that runs in
 a chat's sandbox can write a note (see [Risks accepted](#risks-accepted)), so
-the owner turns it off for a repository whose sandboxes they do not trust. The
+each one waits for the owner's approval, and the owner turns importing off for
+a repository whose notes they do not want offered at all. The
 claim tells the host whether to read the notes at all
 (`native_memory_import`), and the import checks the switch again. Turning it
 off stops the import and keeps the memories already imported.
@@ -126,9 +130,10 @@ For each memory, in order:
 | The memory | What happens |
 |---|---|
 | imported into this repository before, under any name, whatever has happened to it since | nothing |
-| the same as an active memory of the repository (case and final punctuation aside) | that memory gains the job as a source, and the note's own earlier import, if it is still an active `native` memory that no other note of the turn stands for, is archived with `superseded_by` naming it |
-| a new version of a note this repository imported under the same name, whose memory is still an active `native` one that no other note of the turn stands for | it replaces that memory, which is archived with `superseded_by`, as `memory_update` does |
-| anything else | a new `native` memory, in free room or in that of the least recently used imported memory that none of this turn's notes stands for; never in that of a memory an agent saved or the owner wrote, and without such room it is refused |
+| the same as an active or pending memory of the repository (case and final punctuation aside) | that memory gains the job as a source |
+| a new version of a note this repository imported under the same name, whose memory still waits for approval and is one that no other note of the turn stands for | a new pending memory replaces it; the old one, never approved, is deleted |
+| a new version of a note whose earlier import the owner approved | a new pending memory; approving it archives the earlier version with `superseded_by` naming it |
+| anything else | a new pending `native` memory, while fewer than 30 wait; otherwise it is refused |
 
 `agent_native_memory_imports` records each imported text by the SHA-256 of
 its comparison key, per owner and repository, with the note's name and the
@@ -142,11 +147,15 @@ marks the records of the texts it sends as sent. A record goes only once its
 text has stopped coming while 512 others came, so what the owner did to a
 memory stands while any chat still holds its note.
 
-Imported memories give way first. An import never archives a memory an agent
-saved or the owner wrote, and when an agent or the owner adds a memory to a
-full scope, the least recently used imported memory is archived before any
-memory an agent saved: notes that no one chose to keep never push out
-memories that someone did.
+An import never archives an active memory. Approving one in a full scope
+archives the least recently used approved imported memory, else the least
+recently used memory an agent saved; a scope full of the owner's own memories
+refuses it. When an agent or the owner adds a memory to a full scope, the
+least recently used imported memory is archived before any memory an agent
+saved.
+
+`0160_pending_native_memories` made every memory imported before it pending:
+none had been approved.
 
 A note's changed text that the owner already edited away from is imported as
 a new memory: the owner's edit is never overwritten. A note deleted in the
@@ -157,17 +166,15 @@ the memory.
 
 - **What runs in the sandbox writes the notes.** The agent, repository code,
   dependencies and anything else running as the member can write a note, and
-  it becomes a memory that the owner's later tasks in that repository receive.
-  Importing is on by default all the same, and the owner turns it off for a
-  repository whose sandboxes they do not trust. A repository already instructs its own tasks through `AGENTS.md` and
-  `CLAUDE.md`, so this reaches no task that the repository's own files do not;
-  the import never writes the owner's user scope. Memories reach agents as
-  JSON source data without system authority, and the owner sees each one,
-  marked as imported, and can remove it.
-- **Notes Claude Code keeps are not reviewed before import.** They are bounded
-  and normalized as the memory tools' writes are, and text with a credential
-  pattern is never imported, but a note can hold anything else the agent chose
-  to write down about the repository or the owner.
+  it is offered to the owner. It reaches the owner's later tasks in that
+  repository only once the owner approves it, so an owner who approves without
+  reading lets it through. The import never writes the owner's user scope.
+  Memories reach agents as JSON source data without system authority, and the
+  owner sees each one, marked as imported, and can remove it.
+- **Pending notes are stored before review.** They are bounded and normalized
+  as the memory tools' writes are, and text with a credential pattern is never
+  imported, but a pending note can hold anything else the agent chose to write
+  down about the repository or the owner, until the owner discards it.
 - **The latest note under a name wins.** Two chats that keep different text
-  under the same note name replace each other's import in turn, once each
-  text; the replaced one stays archived, restorable for 90 days.
+  under the same name replace each other's pending import in turn, once each
+  text; an approved version stays until the owner approves another.
