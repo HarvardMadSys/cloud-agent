@@ -323,6 +323,7 @@ export function JobDetail({
                 lineage={lineage}
                 run={run}
                 eventsLoading={eventsLoading}
+                recordedOutputs={recordedOutputs}
                 transcript={
                   <JobTranscript
                     panels={panels}

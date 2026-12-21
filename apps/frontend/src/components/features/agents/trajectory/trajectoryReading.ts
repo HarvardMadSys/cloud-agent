@@ -1,6 +1,7 @@
 // The arithmetic behind the step list's reading position (`useTrajectoryScroll`):
 // whether it is at its end, which row is at its top, and which steps are new.
 
+import { stepKeyOf, type TodoSection } from './planSections';
 import type { TrajectoryStep } from './trajectorySteps';
 
 /** Slack for sub-pixel layout rounding when asking whether the end is reached. */
@@ -71,6 +72,25 @@ export function shownAnchor(
   const kept = new Set(shown.map((step) => step.key));
   const next = steps.slice(from).find((step) => kept.has(step.key));
   return next ? { key: next.key, offset: place.offset } : null;
+}
+
+/**
+ * The place to hold once sections opened or folded: `place` itself while the
+ * list still draws it (`drawn` holds the keys of its rows and sections), the
+ * header of the section its row is now folded into, or the row's own step for
+ * `shownAnchor` to look past.
+ */
+export function sectionAnchor(
+  place: RowPlace | null,
+  drawn: ReadonlySet<string>,
+  sectionOf: ReadonlyMap<string, TodoSection>,
+): RowPlace | null {
+  if (place === null || drawn.has(place.key)) return place;
+  const key = stepKeyOf(place.key);
+  const section = sectionOf.get(key);
+  return section && drawn.has(section.key)
+    ? { key: section.key, offset: Math.max(0, place.offset) }
+    : { key, offset: place.offset };
 }
 
 /**

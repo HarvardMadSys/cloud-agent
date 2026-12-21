@@ -9,7 +9,7 @@
 // Selecting a row no longer opens an inline panel: the detail goes to the
 // right-hand inspector, so the list keeps its place while a step is read.
 
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
 import { useT } from '@/components/providers';
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
@@ -31,7 +31,8 @@ import {
 import { useStickyHeight } from './useStickyHeight';
 import { useTrajectoryKeys } from './useTrajectoryKeys';
 import { TrajectoryOverviewCard } from './TrajectoryOverviewCard';
-import { TrajectoryStepRow } from './TrajectoryStepRow';
+import { TrajectoryList, type RunResults } from './TrajectoryList';
+import { narrowingOf, usePlanView, useSectionToggles } from './usePlanView';
 import {
   deriveTimeline,
   focusKeys,
@@ -41,10 +42,9 @@ import {
 } from './trajectoryTimeline';
 import type { InheritedSteps } from '../fork/forkLineage';
 import { TrajectoryForkDivider } from '../fork/ForkParent';
-import { trajectoryRows } from './trajectoryRows';
 import { saveTaskLog } from './taskLog';
 import {
-  runningStepKey,
+  runningRow,
   TrajectoryLiveRow,
   trajectoryLiveStatus,
   type TrajectoryLive,
@@ -85,6 +85,8 @@ export function TrajectoryView({
   inherited,
   live,
   loading = false,
+  outputs,
+  onOpenFile,
 }: {
   events: (AgentJobEventApi | AgentThreadEventApi)[];
   steps: TrajectoryStep[];
@@ -114,6 +116,9 @@ export function TrajectoryView({
   live?: TrajectoryLive;
   /** The page is still reading the conversation's events. */
   loading?: boolean;
+  /** The outputs each settled run recorded, by job id, and how to open one of its files. */
+  outputs?: RunResults['outputs'];
+  onOpenFile?: RunResults['onOpenFile'];
 }) {
   const t = useT();
   const [mode, setMode] = useState<TimelineMode>('steps');
@@ -128,20 +133,30 @@ export function TrajectoryView({
   );
   const counts = useMemo(() => filterCounts(steps), [steps]);
   const { shown, context } = useMemo(() => withContext(steps, visible), [steps, visible]);
-  const list = useMemo(
-    () => trajectoryRows(shown, inherited?.steps, context),
-    [shown, context, inherited],
-  );
-  const narrowed = query.trim() !== '' || filter !== null;
+  const narrowing = narrowingOf(query, filter);
+  const narrowed = narrowing !== null;
+  const planView = usePlanView({
+    steps,
+    shown,
+    context,
+    inherited,
+    narrowing,
+    live,
+    loading,
+    selectedKey,
+    oneAgent: Boolean(subagentFilter),
+  });
+  const { plan, drawn, folds } = planView;
   // One subagent's list does not say what the whole run is doing: the composer does.
   const status = subagentFilter ? null : trajectoryLiveStatus(live);
-  const runningKey = runningStepKey(status, live?.job.id, shown.at(-1));
+  const running = runningRow(status, live, shown, drawn);
   const liveRow = status ? (
-    <TrajectoryLiveRow status={status} onStepRow={runningKey !== null} />
+    <TrajectoryLiveRow status={status} onStepRow={running !== null} />
   ) : null;
   const scroll = useTrajectoryScroll({
     steps,
-    shown,
+    shown: drawn,
+    reached: shown,
     listed: visible,
     narrowed,
     selectedKey,
@@ -149,8 +164,11 @@ export function TrajectoryView({
     loading,
     source: subagentFilter,
     opensElsewhere: Boolean(focusJobId) || opensOnStep(),
+    sectionOf: plan.sectionOf,
+    topKey: planView.topKey,
   });
   const { bringIntoView } = scroll;
+  const { toggle } = useSectionToggles(planView, selectedKey, scroll.holdSection);
   const divider = inherited ? <TrajectoryForkDivider inherited={inherited} /> : null;
   const model = useMemo(() => deriveTimeline(steps, mode, compressed), [steps, mode, compressed]);
   const timed = useMemo(() => hasRecordedTiming(steps), [steps]);
@@ -184,7 +202,7 @@ export function TrajectoryView({
     if (!node) return;
     bringIntoView(node);
     scrolledKey.current = selectedKey;
-  }, [selectedKey, visible, bringIntoView]);
+  }, [selectedKey, drawn, bringIntoView]);
 
   // An interval selected on the picture is a reading position in the list: the
   // first step inside it comes into view, and the rows outside it step back.
@@ -202,22 +220,43 @@ export function TrajectoryView({
     if (first === undefined) return;
     const node = document.querySelector<HTMLElement>(`[data-step-key="${escapeKey(first.key)}"]`);
     // Hidden by the search right now: leave the interval unhandled so its first
-    // row is still reached when the filter stops hiding it. `visible` is a
+    // row is still reached when the filter stops hiding it. `drawn` is a
     // dependency for exactly that: the query is what brings the row back, and
     // the steps it filters are memoized by the caller.
     if (node === null) return;
     bringIntoView(node);
     scrolledRange.current = range;
-  }, [focused, range, steps, visible, bringIntoView]);
+  }, [focused, range, steps, drawn, bringIntoView]);
+
+  /** Select a step, opening its section even when it is the selected one already. */
+  function select(key: string) {
+    if (key === selectedKey) scrolledKey.current = null;
+    folds.reveal(key);
+    onSelectStep(key);
+  }
+
+  /** Read the interval chosen on the overview, from its first step. */
+  function readRange(next: DomainRange | null) {
+    setRange(next);
+    const keys = next && focusKeys(model, next);
+    const first = keys && steps.find((step) => keys.has(step.key));
+    if (first) folds.reveal(first.key);
+  }
 
   useTrajectoryKeys({
     all: steps,
     listed: visible,
     selectedKey,
-    onSelectStep,
+    onSelectStep: select,
     onCopyStep: (step) => void copyText(stepCopyText(step), t('trajectory.stepRecords'), t),
     onHelp: () => setKeysOpen(true),
   });
+
+  function goToEnd() {
+    const last = visible.at(-1);
+    if (last) folds.reveal(last.key);
+    scroll.goToEnd();
+  }
 
   function download() {
     saveTaskLog(events, 'task-log.ndjson', t);
@@ -270,10 +309,10 @@ export function TrajectoryView({
             },
             timed,
             range,
-            onRangeChange: setRange,
+            onRangeChange: readRange,
             selectedKey,
             searchMatchKeys,
-            onSelect: onSelectStep,
+            onSelect: select,
             laneFilter: filter,
             onLaneFilter: onFilterChange,
           }}
@@ -301,23 +340,23 @@ export function TrajectoryView({
       {/* A container, so a list the open inspector narrows gives its durations'
           room to the summaries rather than cutting both short. */}
       <div className="overflow-hidden rounded-lg border border-gray-200 [container-type:inline-size] dark:border-white/10">
-        {list.rows.map((row) => (
-          <Fragment key={row.step.key}>
-            {row.dividerBefore ? divider : null}
-            <TrajectoryStepRow
-              row={row}
-              open={selectedKey === row.step.key}
-              inspectorOpen={selectedKey !== null}
-              range={
-                focused === null ? undefined : focused.has(row.step.key) ? 'inside' : 'outside'
-              }
-              running={status && row.step.key === runningKey ? status : undefined}
-              onSelect={onSelectStep}
-              onOpenRun={onOpenRun}
-            />
-          </Fragment>
-        ))}
-        {list.dividerAfter ? divider : null}
+        <TrajectoryList
+          items={planView.items}
+          steps={steps}
+          plan={plan}
+          results={{ jobs, outputs, onOpenFile }}
+          isOpen={folds.isOpen}
+          onToggle={toggle}
+          liveKey={planView.liveKey}
+          narrowed={narrowed}
+          selectedKey={selectedKey}
+          focused={focused}
+          running={running}
+          divider={divider}
+          onSelect={select}
+          onOpenRun={onOpenRun}
+        />
+        {planView.dividerAfter ? divider : null}
         {visible.length === 0 ? (
           <p className="px-3 py-6 text-center text-[12px] text-gray-500 dark:text-gray-400">
             {emptyListNote(t, { total: steps.length, subagentFilter, query })}
@@ -325,7 +364,7 @@ export function TrajectoryView({
         ) : null}
         {liveRow}
       </div>
-      <NewSteps count={scroll.newSteps} dockHeight={scroll.dockHeight} onGo={scroll.goToEnd} />
+      <NewSteps count={scroll.newSteps} dockHeight={scroll.dockHeight} onGo={goToEnd} />
     </section>
   );
 }

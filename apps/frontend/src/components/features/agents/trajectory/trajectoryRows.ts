@@ -1,6 +1,7 @@
 // How the trajectory list draws each step it shows: where a turn starts, and
 // in a fork, which steps it inherited and where its divider goes.
 
+import type { TodoSection } from './planSections';
 import type { TrajectoryStep } from './trajectorySteps';
 
 /** A step of the list, with what its row draws around it. */
@@ -50,4 +51,33 @@ export function trajectoryRows(
     };
   });
   return { rows, dividerAfter: !dividerPlaced };
+}
+
+/** What the list draws in order: a row of its own, or a to-do's section with its rows. */
+export interface ListItem {
+  section: TodoSection | null;
+  /** One row without a section; every row on screen of a section, folded or not. */
+  rows: TrajectoryRow[];
+  /** The run ends here on screen: its outcome goes below. */
+  endsTurn: boolean;
+}
+
+/** The rows as the list's items: neighbours of one section together, any other row alone. */
+export function listItems(
+  rows: readonly TrajectoryRow[],
+  sectionOf: ReadonlyMap<string, TodoSection>,
+): ListItem[] {
+  const items: ListItem[] = [];
+  for (const [index, row] of rows.entries()) {
+    const section = sectionOf.get(row.step.key) ?? null;
+    const endsTurn = rows[index + 1]?.step.turnNo !== row.step.turnNo;
+    const last = items.at(-1);
+    if (section && last?.section === section) {
+      last.rows.push(row);
+      last.endsTurn = endsTurn;
+    } else {
+      items.push({ section, rows: [row], endsTurn });
+    }
+  }
+  return items;
 }

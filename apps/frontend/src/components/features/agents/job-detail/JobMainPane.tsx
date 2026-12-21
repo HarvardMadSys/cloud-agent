@@ -5,6 +5,7 @@ import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/a
 import { useStaleFade } from '../ReconnectingNotice';
 import { SubagentConversation } from '../conversation/SubagentConversation';
 import { SubagentLinks } from '../conversation/SubagentSwitch';
+import type { RecordedTurnOutputs } from '../conversation/recordedTurnOutputs';
 import type { TranscriptPresentation } from '../conversation/transcriptPresentation';
 import type { RunState } from '../runState';
 import type { AgentJob } from '../types';
@@ -32,6 +33,7 @@ export function JobMainPane({
   lineage = null,
   run,
   eventsLoading,
+  recordedOutputs,
 }: {
   panels: JobDetailPanels;
   job: AgentJob;
@@ -46,6 +48,8 @@ export function JobMainPane({
   run: RunState;
   /** The page is still reading the conversation's events. */
   eventsLoading: boolean;
+  /** What each settled run recorded, which the trajectory shows at the run's end. */
+  recordedOutputs?: ReadonlyMap<string, RecordedTurnOutputs | null>;
 }) {
   const { tab, subagent, setSubagent, inspector, focusJobId, selectStep, openRun } = panels;
   const { trajectoryQuery, setTrajectoryQuery, stepFilter, setStepFilter } = panels;
@@ -79,6 +83,8 @@ export function JobMainPane({
           focusJobId={focusJobId}
           live={{ job, run }}
           loading={eventsLoading}
+          outputs={recordedOutputs}
+          onOpenFile={panels.openRecordedFile}
         />
       </div>
     ) : openSubagent ? (

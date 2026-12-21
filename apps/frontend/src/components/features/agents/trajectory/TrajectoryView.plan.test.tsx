@@ -1,0 +1,222 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { useMemo, useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { AgentJobApi, AgentThreadEventApi } from '@/lib/api/agents';
+import type { AgentJob } from '../types';
+import type { RecordedTurnOutputs } from '../conversation/recordedTurnOutputs';
+import { turnContextFromJobs } from './conversationSteps';
+import { TrajectoryView } from './TrajectoryView';
+import type { StepFilter } from './trajectoryNavigation';
+import { buildTrajectorySteps } from './trajectorySteps';
+
+// A run with to-dos reads as its plan: the checklist below its prompt, a
+// section of steps per to-do, and the outcome at its end. Whatever reaches a
+// step inside a folded section opens it.
+
+vi.mock('@/lib/api/agents', () => ({
+  AGENT_TRAJECTORY_TIMING_BATCH_SIZE: 100,
+  getAgentTrajectoryTimings: vi.fn().mockRejectedValue(new Error('not measured')),
+}));
+
+afterEach(cleanup);
+
+let id = 0;
+function event(event_type: string, payload: Record<string, unknown>): AgentThreadEventApi {
+  id += 1;
+  return {
+    id,
+    seq: id,
+    attempt_id: 1,
+    job_id: 'job-1',
+    turn_no: 1,
+    event_type,
+    payload,
+    created_at: new Date(Date.UTC(2026, 7, 19, 10, 0, id)).toISOString(),
+  } as AgentThreadEventApi;
+}
+function call(callId: string, name: string, input: unknown, content = 'ok', is_error = false) {
+  return [
+    event('tool_use', { id: callId, name, input }),
+    event('tool_result', { tool_use_id: callId, content, is_error }),
+  ];
+}
+const move = (n: number, status: string) =>
+  call(`m${n}${status}`, 'TaskUpdate', { taskId: String(n), status });
+
+const PLAN = [
+  ...call(
+    'n1',
+    'TaskCreate',
+    { subject: 'Generate logs' },
+    'Task #1 created successfully: Generate logs',
+  ),
+  ...call(
+    'n2',
+    'TaskCreate',
+    { subject: 'Write analyze.py' },
+    'Task #2 created successfully: Write analyze.py',
+  ),
+  ...move(1, 'in_progress'),
+  ...call('gen', 'Bash', { command: 'make logs' }),
+  ...move(1, 'completed'),
+  ...move(2, 'in_progress'),
+  ...call('lint', 'Bash', { command: 'make lint' }, 'broken', true),
+  ...call('test', 'Bash', { command: 'make test' }),
+];
+const END = [...move(2, 'completed'), event('message', { text: 'All **done**.', usage_id: 'z' })];
+
+function jobRow(state: string): AgentJobApi {
+  return {
+    id: 'job-1',
+    turn_no: 1,
+    state,
+    task_prompt: 'Build a log analyzer',
+    current_attempt_id: 1,
+    created_at: null,
+  } as AgentJobApi;
+}
+
+interface Props {
+  events?: AgentThreadEventApi[];
+  state?: string;
+  outputs?: Map<string, RecordedTurnOutputs>;
+  onOpenFile?: () => void;
+  initial?: string;
+  subagentFilter?: string;
+}
+
+function Harness({ events = [...PLAN, ...END], state = 'succeeded', initial, ...more }: Props) {
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<StepFilter | null>(null);
+  const [selected, setSelected] = useState<string | null>(initial ?? null);
+  const jobs = useMemo(() => [jobRow(state)], [state]);
+  const steps = useMemo(
+    () => buildTrajectorySteps(events, turnContextFromJobs(jobs)),
+    [events, jobs],
+  );
+  return (
+    <TrajectoryView
+      events={events}
+      steps={steps}
+      jobs={jobs}
+      query={query}
+      onQueryChange={setQuery}
+      filter={filter}
+      onFilterChange={setFilter}
+      selectedKey={selected}
+      onSelectStep={setSelected}
+      onOpenRun={vi.fn()}
+      live={{
+        job: { id: 'job-1', state: 'queued', attempts: [] } as unknown as AgentJob,
+        run: (state === 'running' ? 'running' : 'done') as never,
+      }}
+      {...more}
+    />
+  );
+}
+
+const header = (name: RegExp) => screen.getByRole('button', { name });
+const row = (callId: string) => document.querySelector(`[data-step-key="tool:job-1:1:${callId}"]`);
+const press = (key: string, more: object = {}) =>
+  fireEvent.keyDown(document.body, { key, ...more });
+
+describe('a finished run with to-dos', () => {
+  it('starts folded, and each header says what its steps came to', () => {
+    render(<Harness />);
+    expect(header(/^#1 Generate logs/)).toHaveAttribute('aria-expanded', 'false');
+    expect(header(/^#1 Generate logs/)).toHaveTextContent(/3 steps5s$/);
+    expect(header(/^#1 Generate logs/)).not.toHaveTextContent('failed');
+    expect(header(/^#2 Write analyze\.py/)).toHaveTextContent('1 failed4 steps');
+    expect(row('gen')).toBeNull();
+    // The steps before the first to-do stay in the list.
+    expect(row('n1')).not.toBeNull();
+
+    fireEvent.click(header(/^#1/));
+    expect(row('gen')).not.toBeNull();
+    expect(row('test')).toBeNull();
+    expect(screen.getByRole('group', { name: '#1 Generate logs' })).toContainElement(
+      row('gen') as HTMLElement,
+    );
+  });
+
+  it('begins with its prompt and checklist and ends with its outcome', () => {
+    const onOpenFile = vi.fn();
+    const outputs = new Map([
+      ['job-1', { jobId: 'job-1', files: [{ path: 'analyze.py', lines: [], add: 9, del: 1 }] }],
+    ]);
+    render(<Harness outputs={outputs} onOpenFile={onOpenFile} />);
+    const checklist = document.querySelector<HTMLElement>('[data-run-checklist]')!;
+    expect(checklist).toHaveTextContent('To-dos 2 of 2 done');
+    expect(within(checklist).getAllByRole('listitem')[1]).toHaveTextContent(
+      '#2 Write analyze.py: Done',
+    );
+    const outcome = screen.getByRole('region', { name: 'Run outcome' });
+    expect(outcome).toHaveTextContent('Completed');
+    expect(outcome).toHaveTextContent('Final message');
+    expect(outcome).toHaveTextContent('All done.');
+    fireEvent.click(
+      within(outcome).getByRole('button', { name: 'Open recorded diff for analyze.py' }),
+    );
+    expect(onOpenFile).toHaveBeenCalled();
+    fireEvent.click(within(outcome).getByRole('button', { name: /Open step/ }));
+    expect(document.querySelector('[aria-current="true"]')).toHaveTextContent('All **done**.');
+  });
+
+  it('names a stopped or failed run’s last words as such', () => {
+    render(<Harness state="failed" events={PLAN} />);
+    const outcome = screen.getByRole('region', { name: 'Run outcome' });
+    expect(outcome).toHaveTextContent(/^Failed$/);
+  });
+
+  it('opens the section that holds a linked step', () => {
+    render(<Harness initial="tool:job-1:1:lint" />);
+    expect(row('lint')).toHaveAttribute('aria-current', 'true');
+    expect(row('gen')).toBeNull();
+  });
+
+  it('opens the section each key reaches', () => {
+    render(<Harness />);
+    press('e');
+    expect(row('lint')).toHaveAttribute('aria-current', 'true');
+    press('k');
+    press('k');
+    expect(row('m1completed')).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('shows matches in open sections, counted, and puts the folds back after', () => {
+    render(<Harness />);
+    const search = screen.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'make test' } });
+    expect(row('test')).not.toBeNull();
+    expect(header(/^#2/)).toHaveTextContent('1 of 4 steps');
+    expect(document.querySelector('[data-run-checklist]')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Run outcome' })).toBeNull();
+    fireEvent.change(search, { target: { value: '' } });
+    expect(row('test')).toBeNull();
+  });
+
+  it('keeps today’s list for one subagent’s steps', () => {
+    render(<Harness subagentFilter="agent" />);
+    expect(row('gen')).not.toBeNull();
+    expect(document.querySelector('[data-section-key]')).toBeNull();
+    expect(document.querySelector('[data-run-checklist]')).toBeNull();
+  });
+});
+
+describe('a live run with to-dos', () => {
+  it('has the section it is on open, without a time, and folds nothing as it moves on', () => {
+    const { rerender } = render(<Harness state="running" events={PLAN} />);
+    expect(row('test')).not.toBeNull();
+    expect(row('gen')).toBeNull();
+    expect(header(/^#2/)).toHaveTextContent(/4 steps$|3 steps$/);
+    expect(screen.queryByRole('region', { name: 'Run outcome' })).toBeNull();
+
+    rerender(<Harness state="succeeded" events={[...PLAN, ...END]} />);
+    expect(row('test')).not.toBeNull();
+    expect(screen.getByRole('region', { name: 'Run outcome' })).toBeInTheDocument();
+  });
+});

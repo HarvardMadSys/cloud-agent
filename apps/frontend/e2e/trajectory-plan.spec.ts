@@ -1,0 +1,229 @@
+import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { expect, test } from './network-change';
+
+// Where the Trajectory's list stands while a to-do's section opens and folds.
+// A section changes the height of the list above, below or under the reader,
+// and only a browser scrolls, so what stays put is measured here.
+
+const TODOS = ['Generate logs', 'Write analyze.py', 'Write the tests', 'Run the checks'];
+/** The commands run for each to-do. */
+const CALLS = 12;
+
+let nextId = 0;
+function stored(event_type: string, payload: object, secondsAgo = 0) {
+  nextId += 1;
+  return {
+    id: nextId,
+    seq: nextId,
+    attempt_id: 1,
+    job_id: 'source',
+    turn_no: 1,
+    event_type,
+    payload,
+    created_at: new Date(Date.now() - secondsAgo * 1000).toISOString(),
+  };
+}
+
+function call(id: string, name: string, input: object, content = 'ok', failed = false) {
+  const ago = Math.max(0, 600 - nextId);
+  return [
+    stored('tool_use', { id, name, input }, ago),
+    stored('tool_result', { tool_use_id: id, content, is_error: failed }, ago - 1),
+  ];
+}
+const move = (todo: number, status: string) =>
+  call(`move-${todo}-${status}`, 'TaskUpdate', { taskId: String(todo), status });
+const command = (todo: number, index: number) =>
+  call(`c${todo}-${index}`, 'Bash', { command: `part ${todo}.${index}` }, 'ok', index === 5);
+
+/** The four to-dos, and the commands of the first `through`; the last of them goes on if `open`. */
+function history(through: number, open: boolean) {
+  nextId = 0;
+  return [
+    stored('lifecycle', { phase: 'turn_started' }, 600),
+    ...TODOS.flatMap((subject, at) =>
+      call(
+        `new-${at + 1}`,
+        'TaskCreate',
+        { subject },
+        `Task #${at + 1} created successfully: ${subject}`,
+      ),
+    ),
+    ...Array.from({ length: through }, (_, at) => [
+      ...move(at + 1, 'in_progress'),
+      ...Array.from({ length: CALLS }, (_, index) => command(at + 1, index)).flat(),
+      ...(open && at + 1 === through ? [] : move(at + 1, 'completed')),
+    ]).flat(),
+  ];
+}
+
+const finished = {
+  state: 'succeeded',
+  current_attempt_id: 1,
+  task_prompt: 'Build a log analyzer with tests, then run every check.',
+};
+const running = {
+  ...finished,
+  state: 'running',
+  conversation_state: 'running',
+  started_at: new Date(Date.now() - 600_000).toISOString(),
+};
+
+async function configure(request: APIRequestContext, job: object, events: object[]) {
+  const data = { jobs: { source: job }, threadEvents: { source: events } };
+  expect((await request.post('/__fixture/config', { data })).ok()).toBe(true);
+}
+
+async function emit(request: APIRequestContext, events: unknown[]) {
+  await expect(async () => {
+    const response = await request.post('/__fixture/emit', { data: { job: 'source' } });
+    expect((await response.json()).streams).toBeGreaterThan(0);
+  }).toPass();
+  const response = await request.post('/__fixture/emit', { data: { job: 'source', events } });
+  expect(response.ok()).toBe(true);
+}
+
+const view = (page: Page) => page.getByRole('region', { name: 'Task progress', exact: true });
+const header = (page: Page, todo: number) =>
+  page.locator('[data-section-key]').filter({ hasText: `#${todo} ${TODOS[todo - 1]}` });
+const row = (page: Page, todo: number, index: number) =>
+  page.locator(`[data-step-key="tool:source:1:c${todo}-${index}"]`);
+const newSteps = (page: Page) => page.getByRole('button', { name: /new steps?$/ });
+
+async function top(locator: Locator) {
+  const found = await locator.boundingBox();
+  if (!found) throw new Error(`Not laid out: ${locator}`);
+  return found.y;
+}
+const fromEnd = (page: Page) =>
+  view(page).evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop);
+
+async function wheel(page: Page, by: number) {
+  const box = await view(page).boundingBox();
+  if (!box) throw new Error('Not laid out: the list');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, by);
+}
+
+async function openTrajectory(page: Page) {
+  await page.goto('/source');
+  await page
+    .getByRole('navigation', { name: 'Run views' })
+    .getByRole('button', { name: 'trajectory' })
+    .click();
+  await expect(header(page, 1)).toBeAttached();
+}
+
+test.use({ viewport: { width: 1084, height: 685 } });
+
+test.beforeEach(async ({ request }) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+});
+test.afterEach(async ({ request }) => {
+  expect((await (await request.get('/__fixture/state')).json()).unknown).toEqual([]);
+});
+
+test.describe('a finished run', () => {
+  test.beforeEach(async ({ request }) => {
+    await configure(request, finished, [
+      ...history(4, false),
+      stored('message', { text: 'The analyzer and its tests are in place.', usage_id: 'end' }),
+    ]);
+  });
+
+  test('reads as its plan, and a header stays under the pointer as it opens and folds', async ({
+    page,
+  }) => {
+    await openTrajectory(page);
+    for (const todo of [1, 2, 3, 4])
+      await expect(header(page, todo)).toHaveAttribute('aria-expanded', 'false');
+    await expect(header(page, 2)).toContainText('1 failed');
+    await expect(page.getByRole('region', { name: 'Run outcome' })).toContainText('Completed');
+
+    // From the list's end, where opening would push everything above it away.
+    await wheel(page, 5000);
+    await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
+    const before = await top(header(page, 3));
+    await header(page, 3).click();
+    await expect(row(page, 3, 0)).toBeVisible();
+    expect(await top(header(page, 3))).toBeCloseTo(before, 0);
+    await expect(newSteps(page)).toHaveCount(0);
+
+    await header(page, 3).click();
+    await expect(row(page, 3, 0)).toHaveCount(0);
+    await expect(header(page, 3)).toBeInViewport();
+    await expect(newSteps(page)).toHaveCount(0);
+  });
+
+  test('a bar and an interval on the overview open the section they reach', async ({ page }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem('agents.trajectory.overview.expanded', '1'),
+    );
+    await openTrajectory(page);
+    const bar = (todo: number, index: number) =>
+      page.locator(`[data-span-key="tool:source:1:c${todo}-${index}"]`);
+
+    // Drag over the bars from 3.2 on: an interval, which selects no step.
+    const from = await bar(3, 2).boundingBox();
+    const to = await bar(3, 9).boundingBox();
+    if (!from || !to) throw new Error('Not laid out: the overview');
+    await page.mouse.move(from.x + 1, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y + to.height / 2, { steps: 6 });
+    await page.mouse.up();
+    await expect(header(page, 3)).toHaveAttribute('aria-expanded', 'true');
+    await expect(row(page, 3, 2)).toBeInViewport();
+    await expect(page.locator('[data-step-key][aria-current="true"]')).toHaveCount(0);
+
+    await bar(2, 6).click();
+    await expect(row(page, 2, 6)).toHaveAttribute('aria-current', 'true');
+    await expect(row(page, 2, 6)).toBeInViewport();
+    await expect(header(page, 1)).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
+test.describe('a live run', () => {
+  test.beforeEach(async ({ request }) => {
+    await configure(request, running, history(3, true));
+  });
+
+  test('its section is open and followed, and a fold neither moves nor counts steps', async ({
+    page,
+    request,
+  }) => {
+    await openTrajectory(page);
+    await expect(header(page, 2)).toHaveAttribute('aria-expanded', 'false');
+    await expect(header(page, 3)).toHaveAttribute('aria-expanded', 'true');
+    await expect(row(page, 3, 11)).toBeInViewport();
+    await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
+
+    // An earlier section opens above the end: its header holds, and nothing is new.
+    await wheel(page, -260);
+    await expect(header(page, 2)).toBeInViewport();
+    const before = await top(header(page, 2));
+    await header(page, 2).click();
+    await expect(row(page, 2, 0)).toBeVisible();
+    expect(await top(header(page, 2))).toBeCloseTo(before, 0);
+    await expect(newSteps(page)).toHaveCount(0);
+
+    // A step that then arrives is counted, and leaves the reader alone.
+    await emit(request, command(3, 20));
+    await expect(newSteps(page)).toHaveText(/1 new step$/);
+    expect(await top(header(page, 2))).toBeCloseTo(before, 0);
+    await newSteps(page).click();
+    await expect(row(page, 3, 20)).toBeInViewport();
+  });
+
+  test('the next to-do opens as it starts, and the one before it stays open', async ({
+    page,
+    request,
+  }) => {
+    await openTrajectory(page);
+    await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
+    await emit(request, [...move(3, 'completed'), ...move(4, 'in_progress'), ...command(4, 0)]);
+    await expect(row(page, 4, 0)).toBeInViewport();
+    await expect(header(page, 3)).toHaveAttribute('aria-expanded', 'true');
+    await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
+    await expect(newSteps(page)).toHaveCount(0);
+  });
+});

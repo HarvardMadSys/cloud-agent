@@ -1,0 +1,150 @@
+'use client';
+
+// The step list itself: each turn's header, its steps in order, those of a
+// to-do under one header that folds them, and in a run with to-dos the
+// checklist below its prompt and the outcome below its last step.
+
+import { Fragment, type ReactNode } from 'react';
+
+import type { AgentJobApi } from '@/lib/api/agents';
+import type {
+  RecordedFileSelection,
+  RecordedTurnOutputs,
+} from '../conversation/recordedTurnOutputs';
+import type { TodoSection, TrajectoryPlan } from './planSections';
+import { PlanChecklist, RunOutcomeCard } from './RunPlan';
+import { SectionHeader, sectionRowsId, todoName } from './TrajectorySection';
+import { TrajectoryStepRow, TurnHeader } from './TrajectoryStepRow';
+import type { ListItem, TrajectoryRow } from './trajectoryRows';
+import type { TrajectoryStep } from './trajectorySteps';
+import { useT } from '@/components/providers';
+
+/** What the page knows of a run's end: its row, and the outputs it recorded. */
+export interface RunResults {
+  jobs: readonly AgentJobApi[];
+  outputs?: ReadonlyMap<string, RecordedTurnOutputs | null>;
+  onOpenFile?: (selection: RecordedFileSelection) => void;
+}
+
+export interface TrajectoryListProps {
+  items: readonly ListItem[];
+  /** Every step, in order. */
+  steps: readonly TrajectoryStep[];
+  plan: TrajectoryPlan;
+  results: RunResults;
+  isOpen: (section: TodoSection) => boolean;
+  onToggle: (section: TodoSection) => void;
+  /** The section a live run is on. */
+  liveKey: string | null;
+  /** A search or filter is on: the list is its matches, without the runs' plans. */
+  narrowed: boolean;
+  selectedKey: string | null;
+  /** The steps in the interval selected on the overview, or null without one. */
+  focused: ReadonlySet<string> | null;
+  /** The step in progress, and from when its time counts. */
+  running: { key: string; startedAt?: string } | null;
+  /** The fork's divider, drawn above the first of its own steps. */
+  divider: ReactNode;
+  onSelect: (key: string) => void;
+  onOpenRun: (jobId: string, turnNo: number) => void;
+}
+
+function SectionItem({
+  section,
+  rows,
+  open,
+  children,
+  list,
+}: {
+  section: TodoSection;
+  rows: readonly TrajectoryRow[];
+  open: boolean;
+  children: ReactNode;
+  list: TrajectoryListProps;
+}) {
+  const t = useT();
+  const { focused, narrowed, liveKey, onToggle } = list;
+  const inside = focused && section.steps.some((step) => focused.has(step.key));
+  return (
+    <div data-section="" className="border-b border-gray-100 last:border-b-0 dark:border-white/5">
+      <SectionHeader
+        section={section}
+        open={open}
+        matching={narrowed ? rows.filter((row) => !row.context).length : null}
+        ongoing={section.key === liveKey}
+        tone={rows.every((row) => row.tone) ? rows[0].tone : ''}
+        range={focused === null ? undefined : inside ? 'inside' : 'outside'}
+        onToggle={() => onToggle(section)}
+      />
+      {open ? (
+        <div
+          id={sectionRowsId(section)}
+          role="group"
+          aria-label={todoName(t, section)}
+          className="ml-3 border-l border-t border-gray-100 dark:border-white/5"
+        >
+          {children}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Item({ item, list }: { item: ListItem; list: TrajectoryListProps }) {
+  const { plan, results, steps, narrowed, selectedKey, focused, running, onSelect } = list;
+  const [first] = item.rows;
+  const { jobId, kind } = first.step;
+  const todos = narrowed ? undefined : plan.todos.get(jobId);
+  // The prompt starts its turn; a message steered in later is a user step too.
+  const prompt = todos !== undefined && kind === 'user' && first.startsTurn;
+  const rows = (item.section === null || list.isOpen(item.section) ? item.rows : []).map((row) => (
+    <TrajectoryStepRow
+      key={row.step.key}
+      row={row}
+      open={selectedKey === row.step.key}
+      inspectorOpen={selectedKey !== null}
+      range={focused === null ? undefined : focused.has(row.step.key) ? 'inside' : 'outside'}
+      running={running?.key === row.step.key ? running : undefined}
+      wrap={prompt}
+      onSelect={onSelect}
+    />
+  ));
+  const checklist =
+    todos?.length && first.startsTurn ? <PlanChecklist todos={todos} tone={first.tone} /> : null;
+  return (
+    <>
+      {first.dividerBefore ? list.divider : null}
+      {first.startsTurn ? <TurnHeader row={first} onOpenRun={list.onOpenRun} /> : null}
+      {prompt ? null : checklist}
+      {item.section ? (
+        <SectionItem section={item.section} rows={item.rows} open={rows.length > 0} list={list}>
+          {rows}
+        </SectionItem>
+      ) : (
+        rows
+      )}
+      {prompt ? checklist : null}
+      {todos && item.endsTurn ? (
+        <RunOutcomeCard
+          job={results.jobs.find((job) => job.id === jobId)}
+          steps={steps}
+          outputs={results.outputs?.get(jobId)}
+          onSelectStep={onSelect}
+          onOpenFile={results.onOpenFile}
+        />
+      ) : null}
+    </>
+  );
+}
+
+export function TrajectoryList(list: TrajectoryListProps) {
+  return (
+    <>
+      {list.items.map((item) => (
+        <Fragment key={item.section?.key ?? item.rows[0].step.key}>
+          <Item item={item} list={list} />
+        </Fragment>
+      ))}
+    </>
+  );
+}
