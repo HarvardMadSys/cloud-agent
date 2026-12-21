@@ -112,6 +112,30 @@ async def test_the_job_list_is_scoped_to_its_owner(
     assert theirs["id"] in theirs_page and mine["id"] not in theirs_page
 
 
+async def test_a_conversation_row_says_where_its_title_came_from(
+    conversation_store, conversation_queries: PostgresConversationQueries, conversation_db
+) -> None:
+    """A Fork's copied title is marked on its list row, so the sidebar can tell it apart.
+
+    The copy's title only adds a suffix to the source's, which a narrow row cuts off.
+    """
+    source = await _create_job(conversation_store, task_prompt="the source")
+    fork = await _create_job(conversation_store, task_prompt="the fork")
+    async with conversation_db.acquire() as conn:
+        # What a Fork's preparation writes on the child conversation.
+        await conn.execute(
+            "UPDATE agent_threads SET title = title || ' (fork)', title_source = 'inherited' "
+            "WHERE id = $1",
+            fork["thread_id"],
+        )
+
+    page = await conversation_queries.list_conversations(user_id=_OWNER)
+    sources = {row["job"]["thread_id"]: row["job"]["title_source"] for row in page["conversations"]}
+
+    assert sources[fork["thread_id"]] == "inherited"
+    assert sources[source["thread_id"]] == "fallback"
+
+
 # ── Projects ──────────────────────────────────────────────────────────
 
 

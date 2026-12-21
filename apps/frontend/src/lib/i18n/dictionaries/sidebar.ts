@@ -39,6 +39,7 @@ export const sidebarEn = {
   'sidebar.moved': 'Order updated',
   'sidebar.newTask': 'New task',
   'sidebar.archived': 'Archived',
+  'sidebar.fork': 'Fork',
   'sidebar.noJobs': 'No tasks yet.',
   'sidebar.resize': 'Resize task list',
   'sidebar.newTaskIn': 'New task in {project}',

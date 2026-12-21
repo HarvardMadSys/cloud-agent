@@ -131,7 +131,9 @@ browser; the settings page brings them back.
 
 `GET /v1/agent/conversations` returns `conversations` and `next_cursor`. Each
 row carries the latest `job`, the canonical `title`, `archived` and
-`last_activity_at`.
+`last_activity_at`. The `job`'s `title_source` is `inherited` while the title is
+the one a Fork copied, with `(fork)` added; the sidebar then marks the row Fork
+before its title, which a narrow row cuts short.
 
 | Parameter | Meaning |
 | --- | --- |
