@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Fragment, useEffect, useId, useRef } from 'react';
+import { Fragment, useEffect, useId, useRef, type ComponentProps } from 'react';
 import { useDocumentTitle } from '@/components/DocumentTitle';
 import { AdminQueueNotice } from './AdminQueueNotice';
 import { AdminSetupNotice } from './AdminSetupNotice';
@@ -49,9 +49,15 @@ const GROUPS: { name?: string; sections: AdminSection[] }[] = [
 /**
  * The strip of admin sections, with the section a page belongs to marked.
  * `notFound` marks none: it is an admin address that matches no page.
+ * `setupNotice` shows the notice of missing settings above the strip; Settings
+ * lists them itself, and a page shown before admin access is confirmed cannot
+ * read them. `queueNotice` shows the notice of turns that are not starting,
+ * which reads the queue: such a page cannot read that either.
  */
 export function AdminNavigation({
   current,
+  setupNotice = current !== 'settings',
+  queueNotice = true,
 }: {
   current:
     | 'users'
@@ -65,6 +71,8 @@ export function AdminNavigation({
     | 'database'
     | 'audit'
     | 'notFound';
+  setupNotice?: boolean;
+  queueNotice?: boolean;
 }) {
   const section = current === 'runs' ? 'activity' : current;
   // Every admin page shows this strip once, so the tab names the section it marks.
@@ -107,8 +115,8 @@ export function AdminNavigation({
   }, [section]);
   return (
     <>
-      <AdminQueueNotice />
-      {current !== 'settings' && <AdminSetupNotice />}
+      {queueNotice && <AdminQueueNotice />}
+      {setupNotice && <AdminSetupNotice />}
       <nav
         ref={navigation}
         lang="en"
@@ -163,4 +171,28 @@ export function AdminNavigation({
       </nav>
     </>
   );
+}
+
+/** Addresses whose pages mark another section: a session and a turn are Activity's. */
+const PAGE_SECTIONS: Record<string, string> = {
+  conversations: 'activity',
+  sessions: 'activity',
+  runs: 'activity',
+};
+
+type SectionKey = ComponentProps<typeof AdminNavigation>['current'];
+
+/**
+ * The section that marks the admin page at `pathname`, with its name, or null
+ * at an address that matches no section. For a page shown in place of the one
+ * asked for, such as the notice that the service cannot be reached.
+ */
+export function adminSectionAt(pathname: string): { key: SectionKey; label: string } | null {
+  const segment = pathname.split('/')[2] ?? '';
+  const key = PAGE_SECTIONS[segment] ?? segment;
+  const section = GROUPS.flatMap((group) => group.sections).find(
+    (item) => item.key === key || item.href === `/admin/${segment}`,
+  );
+  // Every section's key is one `current` accepts.
+  return section ? { key: section.key as SectionKey, label: section.label } : null;
 }

@@ -43,6 +43,7 @@ import {
 import { quietPointerFocus } from '@/lib/pointerFocus';
 import { Tooltip } from '@/components/ui/Tooltip';
 
+import { AdminSessionOutage } from './admin/AdminSessionOutage';
 import { useSidebarMotion } from './sidebarMotion';
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from './sidebarStorage';
 
@@ -524,7 +525,12 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
 
   return (
     <SessionSwitchWatcher>
-      <ProtectedRoute signedOut={signedOutView(pathname ?? '')}>
+      {/* An admin page that cannot read the session keeps the admin sections
+          and tries again by itself. */}
+      <ProtectedRoute
+        signedOut={signedOutView(pathname ?? '')}
+        unavailable={areaOf(pathname ?? '') === 'admin' ? <AdminSessionOutage /> : undefined}
+      >
         {/* About is held here, not in the account menu that opens it: that
             menu unmounts with the task list, and the list's link handler
             would close the phone's drawer on a link tapped in About. */}

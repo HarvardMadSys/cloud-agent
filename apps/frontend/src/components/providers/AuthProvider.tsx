@@ -40,12 +40,26 @@ interface AuthState {
   loading: boolean;
   user: User | null;
   error?: 'unavailable' | 'configuration' | 'invalid_response' | null;
+  /**
+   * The HTTP status that answered the failed read, or null when no answer
+   * came: no network, the service down, or a retry that timed out. The admin
+   * console uses it to tell a refused session (403) from a service it cannot
+   * reach.
+   */
+  errorStatus?: number | null;
 }
 
 interface AuthContextValue {
   state: AuthState;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
+  /**
+   * Read the session again after a failed read without passing through the
+   * loading state, so the page that reports the failure stays on screen while
+   * it asks. A read that takes longer than `RETRY_TIMEOUT_MS` counts as no
+   * answer.
+   */
+  retrySession: () => Promise<void>;
   /**
    * True once this tab finds its session now belongs to a different account
    * than the one it was showing — another tab switched the browser's Agents
@@ -87,7 +101,24 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 /** How often looking at a tab again may re-check its session. */
 const RECHECK_INTERVAL_MS = 5_000;
 
+/** How long `retrySession` waits for an answer. */
+export const RETRY_TIMEOUT_MS = 10_000;
+
 const SIGNED_OUT: AuthState = { isAuthenticated: false, loading: false, user: null };
+
+/** What a session read that failed with `error` leaves in the state. */
+function failedRead(error: unknown): AuthState {
+  // Do not retain permissions or mistake an outage for an expired session.
+  const category =
+    error instanceof APIError &&
+    (error.code === 'agent_configuration_error' || error.statusCode === 404)
+      ? 'configuration'
+      : error instanceof APIError && error.code === 'invalid_session_response'
+        ? 'invalid_response'
+        : 'unavailable';
+  const errorStatus = error instanceof APIError ? (error.statusCode ?? null) : null;
+  return { ...SIGNED_OUT, error: category, errorStatus };
+}
 
 export function AuthProvider({
   children,
@@ -118,13 +149,16 @@ export function AuthProvider({
   const loadRead = useRef(0);
   const acknowledgeSessionSwitch = useCallback(() => setSessionSwitched(false), []);
 
-  const refreshUser = useCallback(async () => {
+  // `quiet` keeps what the page shows, a failure included, until the answer.
+  const readSession = useCallback(async (quiet: boolean) => {
     const epoch = ++sessionEpoch.current;
     if (epoch !== loadRead.current) setNoSessionCookie(false);
     reading.current = true;
-    setState((previous) => ({ ...previous, loading: true, error: null }));
+    if (!quiet) setState((previous) => ({ ...previous, loading: true, error: null }));
+    const timeout = quiet ? new AbortController() : undefined;
+    const timer = timeout && setTimeout(() => timeout.abort(), RETRY_TIMEOUT_MS);
     try {
-      const me = await getSessionUser();
+      const me = await getSessionUser(timeout?.signal);
       if (epoch !== sessionEpoch.current) return;
       reading.current = false;
       setNoSessionCookie(false);
@@ -151,19 +185,15 @@ export function AuthProvider({
       if (epoch !== sessionEpoch.current) return;
       reading.current = false;
       setNoSessionCookie(false);
-      // Do not retain permissions or mistake an outage for an expired session.
-      const category =
-        error instanceof APIError &&
-        (error.code === 'agent_configuration_error' || error.statusCode === 404)
-          ? 'configuration'
-          : error instanceof APIError && error.code === 'invalid_session_response'
-            ? 'invalid_response'
-            : 'unavailable';
       clearAccountResources();
       accountId.current = undefined;
-      setState({ ...SIGNED_OUT, error: category });
+      setState(failedRead(error));
+    } finally {
+      clearTimeout(timer);
     }
   }, []);
+  const refreshUser = useCallback(() => readSession(false), [readSession]);
+  const retrySession = useCallback(() => readSession(true), [readSession]);
 
   useEffect(() => {
     loadRead.current = sessionEpoch.current + 1;
@@ -261,6 +291,7 @@ export function AuthProvider({
     state,
     logout,
     refreshUser,
+    retrySession,
     sessionSwitched,
     acknowledgeSessionSwitch,
     noSessionCookie,

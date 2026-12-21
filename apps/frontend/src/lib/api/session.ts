@@ -28,11 +28,15 @@ export interface SessionUserApi {
   is_local_admin?: boolean;
 }
 
-/** Who the cookie says we are. A 401 here means "not signed in", not an error. */
-export async function getSessionUser(): Promise<SessionUserApi | null> {
+/**
+ * Who the cookie says we are. A 401 here means "not signed in", not an error.
+ * `signal` ends a read that waits too long.
+ */
+export async function getSessionUser(signal?: AbortSignal): Promise<SessionUserApi | null> {
   const resp = await safeFetch(`${agentApiBase}/v1/session/me`, {
     credentials: 'include',
     cache: 'no-store',
+    signal,
   });
   if (resp.status === 401) return null;
   try {

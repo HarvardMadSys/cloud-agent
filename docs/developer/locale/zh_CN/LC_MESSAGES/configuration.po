@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-21 05:46+0000\n"
+"POT-Creation-Date: 2026-12-21 17:34+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -3808,8 +3808,10 @@ msgid "`AGENT_WEB_STATUS_URL`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Status page, opened in a new tab from the header. Empty hides the link."
-msgstr "状态页，从页头在新标签页中打开。留空则隐藏链接。"
+msgid ""
+"Status page, opened in a new tab from the header and from the notice an "
+"admin page shows when it cannot reach the service. Empty hides the link."
+msgstr "状态页，从页头以及管理页面连不到服务时显示的提示中，在新标签页打开。留空则隐藏链接。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_WEB_DOCS_URL`"
