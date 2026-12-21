@@ -27,14 +27,19 @@ export function useActivityWindow({
   subagentPane: Pick<SubagentPaneState, 'windowOverview'>;
 }) {
   const { activityOpen, setActivityOpen, activityToggleRef, tab } = panels;
-  // The window belongs to the view it was opened in: switching views closes it,
-  // so it never lands over another tab's controls.
-  const openedTab = useRef(tab);
+  // Leaving Chat closes the window, so it never lands over another tab's
+  // controls. A switch to Chat keeps it: opening a subagent from it is one.
+  const shownTab = useRef(tab);
   useEffect(() => {
-    if (openedTab.current === tab) return;
-    openedTab.current = tab;
+    if (shownTab.current === tab) return;
+    shownTab.current = tab;
+    if (tab === 'chat') return;
+    // Focus inside the closing window goes back to its toggle, not the page.
+    if (document.activeElement?.closest('#job-activity-window')) {
+      activityToggleRef.current?.focus();
+    }
     setActivityOpen(false);
-  }, [tab, setActivityOpen]);
+  }, [tab, setActivityOpen, activityToggleRef]);
   const { workspaceOpen, setWorkspaceOpen, inspector, setInspector, setFocusJobId } = panels;
   const hasActivity = hasActivityOverview(subagentPane.windowOverview);
   const activityVisible = activityOpen && hasActivity && !workspaceOpen && inspector === null;

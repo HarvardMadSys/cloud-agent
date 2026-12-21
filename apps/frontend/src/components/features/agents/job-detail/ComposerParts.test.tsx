@@ -83,6 +83,30 @@ it('marks the strip for a moment when tasks arrive while the window is closed', 
   }
 });
 
+it('lets the mark expire when the window opens and closes while it shows', () => {
+  vi.useFakeTimers();
+  try {
+    const strip = () => screen.getByRole('button', { name: /^To-dos:/ });
+    const view = (count: number, open: boolean) => (
+      <ComposerTodos
+        overview={overview(Array.from({ length: count }, () => 'pending'))}
+        open={open}
+        toggle={() => {}}
+      />
+    );
+    const { rerender } = render(view(1, false));
+    rerender(view(2, false));
+    expect(strip()).toHaveAttribute('data-fresh', 'true');
+    rerender(view(2, true));
+    act(() => vi.advanceTimersByTime(1000));
+    rerender(view(2, false));
+    act(() => vi.advanceTimersByTime(3000));
+    expect(strip()).not.toHaveAttribute('data-fresh');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 function Options({ initiallyActive = false }: { initiallyActive?: boolean }) {
   const [active, setActive] = useState(initiallyActive);
   const options = useComposerOptions(active);

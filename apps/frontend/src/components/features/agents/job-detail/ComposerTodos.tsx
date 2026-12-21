@@ -86,10 +86,14 @@ function useFreshTasks(count: number, open: boolean): boolean {
   useEffect(() => {
     const grew = count > seen.current;
     seen.current = count;
-    if (!grew || open) return;
+    if (!grew) {
+      setFresh(false);
+      return undefined;
+    }
     setFresh(true);
+    // The mark always expires: opening the window hides it but leaves this timer running.
     const timer = window.setTimeout(() => setFresh(false), FRESH_MS);
     return () => window.clearTimeout(timer);
-  }, [count, open]);
+  }, [count]);
   return fresh && !open;
 }

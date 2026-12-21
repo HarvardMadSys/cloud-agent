@@ -348,6 +348,13 @@ describe('the to-dos and subagents window', () => {
     expect(page.activity()).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'chat' }));
     expect(page.activity()).not.toBeInTheDocument();
+
+    // Opened over the Trajectory, it stays open when it switches to Chat itself.
+    fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
+    page.openActivity();
+    expect(page.activity()).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'chat' }));
+    expect(page.activity()).toBeVisible();
   });
 
   it('restores a maximized window on Escape before closing it', () => {
