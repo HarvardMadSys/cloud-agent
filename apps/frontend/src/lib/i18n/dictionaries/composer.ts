@@ -30,6 +30,19 @@ export const composerEn = {
   'composer.todosPending': '{count} pending',
   'composer.todosCompleted': '{count} completed',
   'composer.todosCount': '{count} total',
+  // Improve prompt (`composer/PromptRewrite.tsx`), in both composers.
+  'rewrite.button': 'Improve prompt',
+  'rewrite.hint': 'Improves this draft with the selected model. Nothing is sent to the agent.',
+  'rewrite.clarify': 'Ask clarification questions first',
+  'rewrite.questionsTitle': 'Add a few details',
+  'rewrite.questionsHint': 'Answer these questions to create a more complete prompt.',
+  'rewrite.generate': 'Generate prompt',
+  'rewrite.generating': 'Improving…',
+  'rewrite.asking': 'Preparing questions…',
+  'rewrite.cancel': 'Cancel',
+  'rewrite.error': 'Could not improve your prompt. Please try again.',
+  'rewrite.invalidResponse': "The model's answer was incomplete. Please try again.",
+  'rewrite.applied': 'Prompt improved. Review it before sending.',
   // Why the service would not improve a prompt, by its codes
   // (`lib/api/promptRewrite.ts`): in English, as the service says it.
   'rewrite.refused.running':

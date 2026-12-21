@@ -3,7 +3,7 @@
 
 import type { siteFooterEn } from './siteFooter';
 
-export const siteFooterZh: Record<keyof typeof siteFooterEn, string> = {
+export const siteFooterZhCN: Record<keyof typeof siteFooterEn, string> = {
   'credit.builtAt': '诞生于',
   'footer.terms': '服务条款',
   'footer.team': '团队',
@@ -17,6 +17,9 @@ export const siteFooterZh: Record<keyof typeof siteFooterEn, string> = {
   'team.none': '本部署尚未公布团队信息。',
   'team.website': '个人主页',
   'team.photoAlt': '{name} 的照片',
+  'deployment.version': '版本',
+  'deployment.date': '部署日期',
+  'deployment.unavailable': '暂无信息',
   'deployment.newVersion': '有新版本可用。',
   'deployment.reload': '重新加载',
   'deployment.notNow': '以后再说',

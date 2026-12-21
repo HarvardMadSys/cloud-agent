@@ -7,10 +7,7 @@
 // taken is a dash, never a zero, and a timing derived from message arrival
 // says so.
 
-import { conversationPageEn } from './conversationPage';
-
 export const conversationActivityEn = {
-  ...conversationPageEn,
   'threadStats.region': 'Task totals',
   // The whole task's figures, such as "Task 1m 0s · 4 tool calls"; each run's
   // own line starts with `turnFooter.thisRun`.

@@ -1,15 +1,9 @@
 // The signed-out home page, and the drawing of the app it plays. The site's
-// footer and its page-not-found, which anyone can reach, come with it, and so
-// do the names pages give themselves in the browser's tab.
-
-import { notFoundEn } from './notFound';
-import { pageTitlesEn } from './pageTitles';
-import { siteFooterEn } from './siteFooter';
+// footer, its page-not-found and the names pages give themselves in the
+// browser's tab are in `./siteFooter.ts`, `./notFound.ts` and
+// `./pageTitles.ts`.
 
 export const landingEn = {
-  ...siteFooterEn,
-  ...notFoundEn,
-  ...pageTitlesEn,
   'landing.nav': 'Account',
   'landing.signIn': 'Sign in',
   'landing.signUp': 'Sign up',

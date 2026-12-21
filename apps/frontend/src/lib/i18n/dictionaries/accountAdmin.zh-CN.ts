@@ -3,7 +3,7 @@
 
 import type { accountAdminEn } from './accountAdmin';
 
-export const accountAdminZh: Record<keyof typeof accountAdminEn, string> = {
+export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.section': '用户',
   'adminAccounts.description': '所有账号都在这里：审核申请、管理权限，并查看每个人所在的团队。',
   'adminAccounts.tools': '账号工具',

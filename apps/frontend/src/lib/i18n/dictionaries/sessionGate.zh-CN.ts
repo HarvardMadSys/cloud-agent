@@ -3,7 +3,7 @@
 
 import type { sessionGateEn } from './sessionGate';
 
-export const sessionGateZh: Record<keyof typeof sessionGateEn, string> = {
+export const sessionGateZhCN: Record<keyof typeof sessionGateEn, string> = {
   'sessionGate.unavailableTitle': 'Agent 暂时不可用',
   'sessionGate.unavailable': '暂时无法确认你的访问权限，请稍后重试。',
   'sessionGate.tryAgain': '重试',
