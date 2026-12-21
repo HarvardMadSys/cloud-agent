@@ -458,7 +458,7 @@ current or the connection is disabled or deleted.
 | `agent_subscription_models` | The models one owner's own subscription to one agent offers, as the agent's CLI listed them when a process of it last started on their sign-in, replaced by each later list. The composer offers them to that owner; an owner with no row is offered the vendor's defaults. | `0156_subscription_models.py` |
 | `agent_operator_model_connections` | One provided-model connection: the deployment's own endpoint and key, whose models every admitted owner can use through the model relay, and what the administrator says about each listed model in the composer (`model_notes`, added in `0159_provided_model_notes.py`). The key never reaches a sandbox. | `baseline/connections.py` |
 | `agent_operator_connection_residencies` | The provided connection, and its `credential_revision`, that one conversation's agent process started with. | `baseline/connections.py` |
-| `agent_operator_model_limits` | Despite its name, no limit: the prices of one model of a provided connection, per million tokens. A model without a row has its use recorded in tokens only. | `baseline/connections.py` |
+| `agent_operator_model_limits` | Despite its name, no limit: what the provider lists for one model of a provided connection, its prices per million tokens and its context size in tokens (`context_length`, added in `0162_provided_model_context.py`). A model without prices has its use recorded in tokens only. | `baseline/connections.py` |
 | `agent_operator_model_usage` | One owner's use of one provided model on one UTC day: requests, cost and tokens. | `baseline/connections.py` |
 
 ### Memory and skills

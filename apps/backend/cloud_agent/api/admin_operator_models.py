@@ -77,7 +77,7 @@ from cloud_agent.application.operator_models import (
 )
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.model_connections import ModelConnectionConflict, taken_model
-from cloud_agent.domain.operator_models import listed_prices, model_notes
+from cloud_agent.domain.operator_models import listed_context_length, listed_prices, model_notes
 from cloud_agent.schemas import (
     OperatorModelConnectionList,
     OperatorModelConnectionView,
@@ -295,8 +295,13 @@ async def _listing(*, base_url: str, api_key: str) -> list[ListedModel]:
     return listed
 
 
-def _prices(listed: list[ListedModel]) -> dict[str, ModelPrices | None]:
-    return {entry.id: listed_prices(entry.pricing) for entry in listed}
+async def _store_listing(store: _Storage, connection_id: str, listed: list[ListedModel]) -> None:
+    """Keep the prices and context size the provider's listing gives each model."""
+    await store.operator_models.set_operator_prices(
+        connection_id=connection_id,
+        prices={entry.id: listed_prices(entry.pricing) for entry in listed},
+        context_lengths={entry.id: listed_context_length(entry.context_length) for entry in listed},
+    )
 
 
 async def _verified(*, base_url: str, api_key: str, models: list[str]) -> dict[str, dict[str, Any]]:
@@ -400,7 +405,7 @@ async def create_connection(
         )
     except ModelConnectionConflict:
         raise _taken(body.name) from None
-    await store.operator_models.set_operator_prices(connection_id=row["id"], prices=_prices(listed))
+    await _store_listing(store, row["id"], listed)
     await _audit(
         request,
         store,
@@ -484,9 +489,7 @@ async def update_connection(
     except ModelConnectionConflict:
         raise _taken(str(name)) from None
     if listed is not None:
-        await store.operator_models.set_operator_prices(
-            connection_id=connection_id, prices=_prices(listed)
-        )
+        await _store_listing(store, connection_id, listed)
     await invalidate_operator_connection(store, connection_id=connection_id)
     await _audit_update(request, store, actor, updated, plan, settings)
     return await _answer(store, updated)
@@ -506,7 +509,7 @@ async def refresh_models(
     """Read the provider's listing again with the stored key, and follow it.
 
     A model the key now lists is verified and added, one it no longer lists
-    is removed, and every model's prices are read again. For a key whose
+    is removed, and every model's prices and context size are read again. For a key whose
     models were changed at the provider. Nothing is saved unless the listing
     could be read and every added model was verified.
     """
@@ -520,9 +523,7 @@ async def refresh_models(
     )
     plan = plan_edit(row, requested={"models": models}, new_key=None)
     updated = await _commit(store, row, plan, {})
-    await store.operator_models.set_operator_prices(
-        connection_id=connection_id, prices=_prices(listed)
-    )
+    await _store_listing(store, connection_id, listed)
     await _audit_update(request, store, actor, updated, plan, {})
     return await _answer(store, updated)
 

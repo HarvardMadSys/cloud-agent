@@ -17,7 +17,9 @@ import pytest
 from cloud_agent.application import model_connection_check
 from cloud_agent.application.model_connection_check import (
     CheckStop,
+    ListedModel,
     check_connection,
+    discover_listing,
     discover_models,
 )
 
@@ -257,3 +259,22 @@ async def test_a_messages_model_list_refusal_is_a_category_not_a_body():
             transport=httpx.MockTransport(respond),
         )
     assert stop.value.category == "auth" and _KEY not in str(stop.value)
+
+
+async def test_a_listing_keeps_each_entrys_pricing_and_context_size_as_listed():
+    entries = [
+        {"id": "priced", "pricing": {"prompt": "0.3", "completion": "1.2"}, "context_length": 8192},
+        {"id": "sized", "context_length": "131072", "max_output_length": 4096},
+        {"id": "bare", "pricing": "free"},
+    ]
+    listed = await discover_listing(
+        base_url="https://api.example.com/v1",
+        api_key=_KEY,
+        resolve=_public,
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"data": entries})),
+    )
+    assert listed == [
+        ListedModel("priced", {"prompt": "0.3", "completion": "1.2"}, 8192),
+        ListedModel("sized", None, "131072"),
+        ListedModel("bare", None, None),
+    ]

@@ -14,6 +14,7 @@ from cloud_agent.domain.operator_models import (
     RelayRoute,
     clean_model_description,
     first_usable_model,
+    listed_context_length,
     listed_prices,
     model_prices,
     relay_query,
@@ -64,6 +65,31 @@ def test_a_listing_gives_prices_in_dollars_per_million_tokens(pricing, prices) -
 )
 def test_a_listing_without_two_readable_prices_gives_none(pricing) -> None:
     assert listed_prices(pricing) is None
+
+
+@pytest.mark.parametrize(
+    ("listed", "tokens"),
+    [
+        (200_000, 200_000),
+        ("131072", 131_072),
+        (1e6, 1_000_000),
+        (1_000_000_000, 1_000_000_000),
+        # Not a size in whole tokens a model could take: none, never a guess.
+        (None, None),
+        (0, None),
+        (-1, None),
+        (True, None),
+        (8192.5, None),
+        ("200k", None),
+        ("nan", None),
+        (float("inf"), None),
+        (1_000_000_001, None),
+        ({"tokens": 1}, None),
+        ([200_000], None),
+    ],
+)
+def test_a_listing_gives_a_context_size_in_whole_tokens(listed, tokens) -> None:
+    assert listed_context_length(listed) == tokens
 
 
 def test_a_new_owner_starts_on_the_first_model_an_agent_can_use() -> None:

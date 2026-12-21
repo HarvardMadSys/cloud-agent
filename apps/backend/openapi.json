@@ -21361,12 +21361,40 @@
         "title": "ProvidedModelNote",
         "type": "object"
       },
+      "ProvidedModelPrice": {
+        "description": "What a provided model costs the deployment, as its provider lists it.",
+        "properties": {
+          "input_price": {
+            "description": "The price of input tokens, in millionths of a US dollar per million tokens: 2800000 is $2.80. Zero is a listed price of nothing.",
+            "title": "Input Price",
+            "type": "integer"
+          },
+          "output_price": {
+            "description": "The price of output tokens, reasoning included, in the same unit.",
+            "title": "Output Price",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "input_price",
+          "output_price"
+        ],
+        "title": "ProvidedModelPrice",
+        "type": "object"
+      },
       "ProvidedModelSource": {
         "description": "One connection the deployment provides, as the composer offers it to every owner.\n\nThe same shape as an owner's own connection option. Only the models an\nagent can use are listed, in the order the provider lists them.",
         "properties": {
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "model_context_lengths": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Model Context Lengths",
+            "type": "object"
           },
           "model_efforts": {
             "additionalProperties": {
@@ -21383,6 +21411,13 @@
               "$ref": "#/components/schemas/ProvidedModelNote"
             },
             "title": "Model Notes",
+            "type": "object"
+          },
+          "model_prices": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ProvidedModelPrice"
+            },
+            "title": "Model Prices",
             "type": "object"
           },
           "model_runtimes": {
@@ -34112,7 +34147,7 @@
     },
     "/admin/agent/operator-model-connections/{connection_id}/refresh-models": {
       "post": {
-        "description": "Read the provider's listing again with the stored key, and follow it.\n\nA model the key now lists is verified and added, one it no longer lists\nis removed, and every model's prices are read again. For a key whose\nmodels were changed at the provider. Nothing is saved unless the listing\ncould be read and every added model was verified.",
+        "description": "Read the provider's listing again with the stored key, and follow it.\n\nA model the key now lists is verified and added, one it no longer lists\nis removed, and every model's prices and context size are read again. For a key whose\nmodels were changed at the provider. Nothing is saved unless the listing\ncould be read and every added model was verified.",
         "operationId": "refresh_models_admin_agent_operator_model_connections__connection_id__refresh_models_post",
         "parameters": [
           {

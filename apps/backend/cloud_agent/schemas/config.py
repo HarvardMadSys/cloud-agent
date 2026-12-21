@@ -70,6 +70,22 @@ class ProvidedModelNote(BaseModel):
     recommended: bool = False
 
 
+class ProvidedModelPrice(BaseModel):
+    """What a provided model costs the deployment, as its provider lists it."""
+
+    input_price: int = Field(
+        ...,
+        description=(
+            "The price of input tokens, in millionths of a US dollar per million tokens: "
+            "2800000 is $2.80. Zero is a listed price of nothing."
+        ),
+    )
+    output_price: int = Field(
+        ...,
+        description="The price of output tokens, reasoning included, in the same unit.",
+    )
+
+
 class ProvidedModelSource(BaseModel):
     """One connection the deployment provides, as the composer offers it to every owner.
 
@@ -82,8 +98,13 @@ class ProvidedModelSource(BaseModel):
     models: list[str]
     model_runtimes: dict[str, list[str]] = Field(default_factory=dict)
     model_efforts: dict[str, dict[str, ModelEffortOffer]] = Field(default_factory=dict)
-    #: The administrator's note on each listed model that has one. Nothing
-    #: else describes a model: one without a note is shown by its id alone.
+    #: The prices the provider's listing gives each model; one it gives none
+    #: for is absent. The deployment pays them, not the owner.
+    model_prices: dict[str, ProvidedModelPrice] = Field(default_factory=dict)
+    #: The context size, in tokens, the provider's listing gives each model;
+    #: one it gives none for is absent. An agent may use a smaller window.
+    model_context_lengths: dict[str, int] = Field(default_factory=dict)
+    #: The administrator's note on each listed model that has one.
     model_notes: dict[str, ProvidedModelNote] = Field(default_factory=dict)
 
 
