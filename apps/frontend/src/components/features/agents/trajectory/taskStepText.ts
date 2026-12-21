@@ -31,16 +31,38 @@ function statusText(t: Translator, status: string | undefined): string | undefin
     : status;
 }
 
-function createdText(t: Translator, step: TrajectoryStep, input: Record<string, unknown>): string {
-  const subject = firstText(input.subject, input.title, input.content) ?? '';
+/** A task's id as recorded: text, or a whole number some runtimes record. */
+function identifier(...values: unknown[]): string | undefined {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  }
+  return undefined;
+}
+
+function createdText(
+  t: Translator,
+  step: TrajectoryStep,
+  input: Record<string, unknown>,
+): string | null {
+  // A failed call added nothing, and one without a subject has nothing to say:
+  // both keep the recorded row.
+  if (step.status === 'failed' || step.result?.isError) return null;
+  const subject = firstText(input.subject, input.title, input.content);
+  if (!subject) return null;
   const id = CREATED.exec((step.result?.text ?? '').trim())?.[1];
   return id
     ? t('trajectory.task.createdNumbered', { id, subject })
     : t('trajectory.task.created', { subject });
 }
 
-function updatedText(t: Translator, input: Record<string, unknown>): string | null {
-  const id = firstText(input.taskId, input.task_id, input.id);
+function updatedText(
+  t: Translator,
+  step: TrajectoryStep,
+  input: Record<string, unknown>,
+): string | null {
+  if (step.status === 'failed' || step.result?.isError) return null;
+  const id = identifier(input.taskId, input.task_id, input.id);
   if (!id) return null;
   const status = statusText(t, firstText(input.status));
   const subject = firstText(input.subject);
@@ -67,8 +89,10 @@ export function taskStepText(t: Translator, step: TrajectoryStep): string | null
   const key = toolKey(step.toolName);
   const input = asParsedRecord(step.payloadValue);
   if (key === 'taskcreate') return createdText(t, step, input);
-  if (key === 'taskupdate') return updatedText(t, input);
-  if (key === 'todowrite' || key === 'update_plan') return listText(t, step.payloadValue);
+  if (key === 'taskupdate') return updatedText(t, step, input);
+  if (key === 'todowrite' || key === 'update_plan') {
+    return step.status === 'failed' || step.result?.isError ? null : listText(t, step.payloadValue);
+  }
   return null;
 }
 

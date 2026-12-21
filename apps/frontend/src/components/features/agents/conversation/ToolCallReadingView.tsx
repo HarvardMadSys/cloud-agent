@@ -21,7 +21,8 @@ export function DiffCounts({ reading }: { reading: ChangeReading }) {
   const t = useT();
   const { added, removed } = changeDiff(reading);
   // An edit whose old and new text match changes nothing; `+0 −0` reads as a glitch.
-  if (!reading.write && added === 0 && removed === 0) {
+  // The line counts cannot tell: an edit of only a final line break counts 0 and 0.
+  if (!reading.write && reading.edits.every((edit) => edit.before === edit.after)) {
     return (
       <span className="shrink-0 whitespace-nowrap font-sans text-muted">
         {t('toolCall.noChange')}

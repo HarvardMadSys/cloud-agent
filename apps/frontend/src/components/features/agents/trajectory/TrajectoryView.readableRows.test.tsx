@@ -103,6 +103,44 @@ describe('a readable trajectory row', () => {
     expect(row('TodoWrite')).toHaveTextContent('Wrote 2 to-dos · 1 done');
   });
 
+  it('keeps the recorded row for a task call it cannot honestly put in words', () => {
+    render(
+      <Harness
+        events={[
+          ...call(
+            1,
+            'TaskCreate',
+            { subject: 'Write analyze.py' },
+            { content: 'Task list is full', is_error: true },
+          ),
+          ...call(2, 'TaskCreate', { description: 'No subject' }, { content: 'ok' }),
+          ...call(3, 'TaskUpdate', { taskId: 3, status: 'completed' }, { content: 'ok' }),
+        ]}
+      />,
+    );
+    // A failed create added nothing, and one without a subject has nothing to name.
+    expect(row('TaskCreate')).not.toHaveTextContent('Added to-do');
+    expect(
+      screen.getAllByText('TaskCreate', { selector: 'span' })[1].closest('button'),
+    ).not.toHaveTextContent('Added to-do');
+    // A number id reads like a text one.
+    expect(row('TaskUpdate')).toHaveTextContent('To-do #3 → Done');
+  });
+
+  it('counts an edit of only a final line break as a change', () => {
+    render(
+      <Harness
+        events={call(
+          1,
+          'Edit',
+          { file_path: 'a.txt', old_string: 'a\n', new_string: 'a' },
+          { content: 'ok' },
+        )}
+      />,
+    );
+    expect(row('Edit')).not.toHaveTextContent('no change');
+  });
+
   it('drops the wrapper tag from an error and says when an edit changed nothing', () => {
     render(
       <Harness
