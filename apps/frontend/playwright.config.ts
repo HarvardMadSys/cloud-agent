@@ -1,18 +1,18 @@
 import { defineConfig, devices } from '@playwright/test';
+import { browserTestBaseURL, parseBrowserTestPorts } from './scripts/browser-test-ports.mjs';
 
-const port = Number(process.env.CLOUD_AGENT_E2E_PORT);
-if (!Number.isInteger(port) || port < 1 || port > 65535) {
-  throw new Error(
-    'Run browser regressions with npm run test:browser (allocates an isolated port).',
-  );
-}
-const baseURL = `http://127.0.0.1:${port}`;
+// One worker per port: each port is an API fixture of its own, and the specs'
+// `test` (e2e/network-change.ts) points a worker's pages and requests at the
+// port of its parallel index.
+const ports = parseBrowserTestPorts(process.env.CLOUD_AGENT_E2E_PORTS);
 
 export default defineConfig({
   testDir: './e2e',
   testMatch: '**/*.spec.ts',
+  // A file's tests still run in order on one worker; files are spread over
+  // the workers.
   fullyParallel: false,
-  workers: 1,
+  workers: ports.length,
   // One retry in CI, for the host rather than the app: the trusted runners
   // share a host whose other jobs create and remove Docker networks, and
   // Chromium aborts in-flight requests when the host's interfaces change
@@ -27,7 +27,7 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
-    baseURL,
+    baseURL: browserTestBaseURL(ports[0]),
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     serviceWorkers: 'block',
@@ -35,7 +35,9 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
     command: 'node e2e/server.mjs',
-    url: `${baseURL}/__fixture/health`,
+    // The fixtures listen in the order of their ports, so the last one
+    // answering means every one does.
+    url: `${browserTestBaseURL(ports[ports.length - 1])}/__fixture/health`,
     reuseExistingServer: false,
     timeout: 240_000,
     gracefulShutdown: { signal: 'SIGTERM', timeout: 5_000 },

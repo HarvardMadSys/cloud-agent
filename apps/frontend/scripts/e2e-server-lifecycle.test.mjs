@@ -48,7 +48,7 @@ describe('E2E server lifecycle', () => {
 
     const proxy = idleProxy();
     const fixture = { close: vi.fn() };
-    await expect(lifecycle.listen({ proxy, fixture, port: 4_321 })).rejects.toThrow(
+    await expect(lifecycle.listen({ servers: [{ proxy, fixture, port: 4_321 }] })).rejects.toThrow(
       'stopped before the E2E proxy could listen',
     );
     expect(proxy.listen).not.toHaveBeenCalled();
@@ -74,7 +74,7 @@ describe('E2E server lifecycle', () => {
         parent.exitCode = unexpectedExitCode(code);
       },
     });
-    const listening = lifecycle.listen({ proxy, fixture, port: 4_321 });
+    const listening = lifecycle.listen({ servers: [{ proxy, fixture, port: 4_321 }] });
 
     app.child.emit('exit', 0);
     await Promise.resolve();
@@ -102,7 +102,9 @@ describe('E2E server lifecycle', () => {
     const app = stoppedApp();
     const lifecycle = createE2EServerLifecycle({ app });
 
-    await expect(lifecycle.listen({ proxy, fixture, port: 4_321 })).rejects.toBe(bindError);
+    await expect(lifecycle.listen({ servers: [{ proxy, fixture, port: 4_321 }] })).rejects.toBe(
+      bindError,
+    );
     expect(fixture.close).toHaveBeenCalledOnce();
     expect(proxy.closeAllConnections).not.toHaveBeenCalled();
     expect(proxy.close).not.toHaveBeenCalled();
@@ -130,7 +132,7 @@ describe('E2E server lifecycle', () => {
     const onUnexpectedAppExit = vi.fn();
     const lifecycle = createE2EServerLifecycle({ app, onUnexpectedAppExit });
     let settled = false;
-    const outcome = lifecycle.listen({ proxy, fixture, port: 4_321 }).then(
+    const outcome = lifecycle.listen({ servers: [{ proxy, fixture, port: 4_321 }] }).then(
       () => {
         settled = true;
         return null;
@@ -158,5 +160,70 @@ describe('E2E server lifecycle', () => {
     expect(error.errors).toEqual([bindError, fixtureError]);
     expect(app.stop).toHaveBeenCalledOnce();
     expect(onUnexpectedAppExit).not.toHaveBeenCalled();
+  });
+
+  it('binds one proxy per worker in order and closes every one on stop', async () => {
+    const bound = [];
+    const servers = [4_321, 4_322, 4_323].map((port) => {
+      const proxy = idleProxy();
+      proxy.listen.mockImplementation((listenPort) => {
+        bound.push(listenPort);
+        proxy.listening = true;
+        queueMicrotask(() => proxy.emit('listening'));
+      });
+      proxy.close.mockImplementation((callback) => {
+        proxy.listening = false;
+        callback();
+      });
+      return { proxy, fixture: { close: vi.fn() }, port };
+    });
+    const app = stoppedApp();
+    const lifecycle = createE2EServerLifecycle({ app });
+
+    await lifecycle.listen({ servers });
+    expect(bound).toEqual([4_321, 4_322, 4_323]);
+
+    await lifecycle.stop();
+    for (const { proxy, fixture } of servers) {
+      expect(fixture.close).toHaveBeenCalledOnce();
+      expect(proxy.closeAllConnections).toHaveBeenCalledOnce();
+      expect(proxy.close).toHaveBeenCalledOnce();
+    }
+    expect(app.stop).toHaveBeenCalledOnce();
+  });
+
+  it('closes the proxies already listening when a later one cannot bind', async () => {
+    const bindError = Object.assign(new Error('address already in use'), { code: 'EADDRINUSE' });
+    const first = idleProxy();
+    first.listen.mockImplementation(() => {
+      first.listening = true;
+      queueMicrotask(() => first.emit('listening'));
+    });
+    first.close.mockImplementation((callback) => {
+      first.listening = false;
+      callback();
+    });
+    const second = idleProxy();
+    second.listen.mockImplementation(() => queueMicrotask(() => second.emit('error', bindError)));
+    const third = idleProxy();
+    const servers = [first, second, third].map((proxy, index) => ({
+      proxy,
+      fixture: { close: vi.fn() },
+      port: 4_321 + index,
+    }));
+    const app = stoppedApp();
+    const lifecycle = createE2EServerLifecycle({ app });
+
+    await expect(lifecycle.listen({ servers })).rejects.toBe(bindError);
+    expect(third.listen).not.toHaveBeenCalled();
+    expect(first.close).toHaveBeenCalledOnce();
+    expect(second.close).not.toHaveBeenCalled();
+    for (const { fixture } of servers) expect(fixture.close).toHaveBeenCalledOnce();
+    expect(app.stop).toHaveBeenCalledOnce();
+  });
+
+  it('refuses to listen with no proxy', async () => {
+    const lifecycle = createE2EServerLifecycle({ app: stoppedApp() });
+    await expect(lifecycle.listen({ servers: [] })).rejects.toThrow('at least one proxy');
   });
 });

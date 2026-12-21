@@ -10,10 +10,11 @@ import {
   waitForResponse,
 } from '../scripts/standalone-harness.mjs';
 import { createE2EServerLifecycle, unexpectedExitCode } from '../scripts/e2e-server-lifecycle.mjs';
+import { parseBrowserTestPorts } from '../scripts/browser-test-ports.mjs';
 import { createFixture } from './service.mjs';
 
-const port = Number(process.env.CLOUD_AGENT_E2E_PORT);
-if (!port) throw new Error('Missing isolated browser-test port');
+// One port per Playwright worker, each with an API fixture of its own.
+const ports = parseBrowserTestPorts(process.env.CLOUD_AGENT_E2E_PORTS);
 const env = {
   ...sanitizeRuntimeSiteEnvironment(process.env),
   NEXT_TELEMETRY_DISABLED: '1',
@@ -44,31 +45,38 @@ try {
   await lifecycle.stop();
   throw error;
 }
-const fixture = createFixture();
-const server = createServer(async (req, res) => {
-  try {
-    if (await fixture.handle(req, res)) return;
-    const upstream = proxyRequest(
-      {
-        hostname: '127.0.0.1',
-        port: app.port,
-        path: req.url,
-        method: req.method,
-        headers: req.headers,
-      },
-      (reply) => {
-        res.writeHead(reply.statusCode, reply.headers);
-        reply.pipe(res);
-      },
-    );
-    upstream.on('error', () => {
-      if (!res.headersSent) res.writeHead(502);
-      res.end('Browser-test app unavailable');
-    });
-    req.pipe(upstream);
-  } catch (error) {
-    console.error(error);
-    res.writeHead(500).end('Fixture error');
-  }
+// The app itself holds no test state, so the workers share it; everything a
+// test sets up or reads back lives in its worker's fixture.
+const proxyTo = (fixture) =>
+  createServer(async (req, res) => {
+    try {
+      if (await fixture.handle(req, res)) return;
+      const upstream = proxyRequest(
+        {
+          hostname: '127.0.0.1',
+          port: app.port,
+          path: req.url,
+          method: req.method,
+          headers: req.headers,
+        },
+        (reply) => {
+          res.writeHead(reply.statusCode, reply.headers);
+          reply.pipe(res);
+        },
+      );
+      upstream.on('error', () => {
+        if (!res.headersSent) res.writeHead(502);
+        res.end('Browser-test app unavailable');
+      });
+      req.pipe(upstream);
+    } catch (error) {
+      console.error(error);
+      res.writeHead(500).end('Fixture error');
+    }
+  });
+await lifecycle.listen({
+  servers: ports.map((port) => {
+    const fixture = createFixture();
+    return { proxy: proxyTo(fixture), fixture, port };
+  }),
 });
-await lifecycle.listen({ proxy: server, fixture, port });
