@@ -53,7 +53,7 @@ function NoServers() {
   );
 }
 
-/** Tool permissions, and adding a server unless the list above already offers it. */
+/** Tool permissions, and adding a server once the list above is known not to offer it. */
 function SubmenuFooter({
   onPermissions,
   addServer,
@@ -124,13 +124,16 @@ export function McpSubmenu({
 }) {
   const t = useT();
   const [query, setQuery] = useState('');
-  const searchable = choices.length >= SEARCH_FROM;
+  // Once shown the field stays until the submenu closes: a list that shrinks
+  // must not take it from under the text or the focus in it.
+  const [searchable, setSearchable] = useState(false);
+  if (!searchable && choices.length >= SEARCH_FROM) setSearchable(true);
   const empty = !loading && !error && choices.length === 0;
   const shown = useMemo(() => {
-    const needle = searchable ? query.trim().toLowerCase() : '';
+    const needle = query.trim().toLowerCase();
     if (!needle) return choices;
     return choices.filter((choice) => choice.connection.label.toLowerCase().includes(needle));
-  }, [choices, query, searchable]);
+  }, [choices, query]);
 
   return (
     <div
@@ -216,7 +219,10 @@ export function McpSubmenu({
         )}
       </div>
 
-      <SubmenuFooter onPermissions={onPermissions} addServer={!empty} />
+      <SubmenuFooter
+        onPermissions={onPermissions}
+        addServer={choices.length > 0 || Boolean(error)}
+      />
     </div>
   );
 }

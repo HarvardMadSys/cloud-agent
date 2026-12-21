@@ -17,6 +17,7 @@ import {
   COMPOSER_MENU_ROW,
   COMPOSER_MENU_DETAIL,
 } from './composerMenuStyles';
+import { useSubmenuFocus } from './useSubmenuFocus';
 
 // The composer's one attach point.
 //
@@ -189,6 +190,14 @@ function mcpRowClass(blocked: boolean): string {
   return blocked ? menuRowClass({ disabled: true }) : COMPOSER_MENU_ROW;
 }
 
+/** Whether the open submenu's list is still being read. */
+function listLoading(
+  submenu: 'mcp' | 'ssh' | null,
+  lists: Record<'mcp' | 'ssh', { loading: boolean } | undefined>,
+): boolean {
+  return submenu !== null && Boolean(lists[submenu]?.loading);
+}
+
 /** ``action`` run after the menu closes, or nothing when there is no action. */
 function afterClosing(action: (() => void) | undefined, closeMenu: () => void) {
   if (!action) return undefined;
@@ -257,21 +266,16 @@ export function ComposerPlusMenu({
   const wasSubmenu = useRef<'mcp' | 'ssh' | null>(null);
   const openAtEnd = useRef(false);
   const menuStyle = useAnchoredPopover(open, trigger, menu, MENU_PLACEMENT);
+  useSubmenuFocus(menu, submenu, listLoading(submenu, { mcp, ssh }));
 
   useEffect(() => {
     if (!open) {
       wasSubmenu.current = null;
       return;
     }
-    if (submenu) {
-      (
-        menu.current?.querySelector<HTMLElement>('input[type="search"]') ??
-        menu.current?.querySelector<HTMLElement>('[role="switch"]') ??
-        menu.current?.querySelector<HTMLElement>('button')
-      )?.focus();
-    } else if (wasSubmenu.current) {
+    if (wasSubmenu.current && !submenu) {
       (wasSubmenu.current === 'ssh' ? sshTrigger : mcpTrigger).current?.focus();
-    } else {
+    } else if (!submenu) {
       const items = menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]');
       items?.[openAtEnd.current ? items.length - 1 : 0]?.focus();
     }

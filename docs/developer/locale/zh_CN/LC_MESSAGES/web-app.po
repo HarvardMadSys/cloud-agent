@@ -530,8 +530,8 @@ msgstr ""
 
 #: ../developer/web-app.md
 msgid ""
-"The **+** menu is a popover 280px wide on its button: below it when all "
-"its rows fit there, else on the side with more room, kept inside the "
+"The **+** menu is a popover 280px wide on its button: below it when 400px "
+"are free there, else on the side with more room, kept inside the "
 "window, and scrolling when the window is too short for all of it. Its "
 "**MCP servers** list has a search field from six servers on; with none, "
 "**Add MCP server** is its main action. **Prompt options** opens a popover "
@@ -544,7 +544,7 @@ msgid ""
 "has no resize grip; its height eases over 160ms, and changes at once with "
 "reduced motion "
 "([`useAutoGrow.ts`](../../apps/frontend/src/components/features/agents/composer/useAutoGrow.ts))."
-msgstr "**+** 菜单是挂在按钮上的弹出层，宽 280px：按钮下方放得下所有行时在下方打开，否则在空间更大的一侧打开，始终留在窗口内，窗口太矮、放不下全部内容时可以滚动。其中的 **MCP servers** 列表从六个服务器起带有搜索框；一个服务器也没有时，**Add MCP server** 是主要操作。**Prompt options** 打开的弹出层与它的按钮对齐，位于输入框的上方或下方而不是盖在上面，所以草稿一直看得见，下面的内容也不会移动。窗口太矮、输入框上下两侧都放不下它时，它贴着按钮打开，盖住输入框的一部分。这两个按钮的工具提示显示在按钮下方，不会挡住上面那一行的项目和分支。文本框静止时有四行高，随着任务描述增长到八行，之后滚动，也没有调整大小的拖动角；高度变化用 160ms 过渡，开启减少动态效果时立即变化（[`useAutoGrow.ts`](../../apps/frontend/src/components/features/agents/composer/useAutoGrow.ts)）。"
+msgstr "**+** 菜单是挂在按钮上的弹出层，宽 280px：按钮下方有 400px 空间时在下方打开，否则在空间更大的一侧打开，始终留在窗口内，窗口太矮、放不下全部内容时可以滚动。其中的 **MCP servers** 列表从六个服务器起带有搜索框；一个服务器也没有时，**Add MCP server** 是主要操作。**Prompt options** 打开的弹出层与它的按钮对齐，位于输入框的上方或下方而不是盖在上面，所以草稿一直看得见，下面的内容也不会移动。窗口太矮、输入框上下两侧都放不下它时，它贴着按钮打开，盖住输入框的一部分。这两个按钮的工具提示显示在按钮下方，不会挡住上面那一行的项目和分支。文本框静止时有四行高，随着任务描述增长到八行，之后滚动，也没有调整大小的拖动角；高度变化用 160ms 过渡，开启减少动态效果时立即变化（[`useAutoGrow.ts`](../../apps/frontend/src/components/features/agents/composer/useAutoGrow.ts)）。"
 
 #: ../developer/web-app.md:182
 msgid ""

@@ -41,9 +41,9 @@ it('offers search from six servers on', () => {
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nothing' } });
   expect(screen.getByText('No server matches.')).toBeInTheDocument();
 
-  // A list that shrinks takes the field away, and its filter with it.
+  // A list that shrinks leaves the field and its text alone.
   rerender(submenu({ choices: servers(5) }));
-  expect(screen.getAllByRole('switch')).toHaveLength(5);
+  expect(screen.getByRole('searchbox')).toHaveValue('nothing');
 });
 
 it('makes adding a server the main action while there is none', () => {
@@ -60,6 +60,8 @@ it('makes adding a server the main action while there is none', () => {
 it('does not say there is no server before the list is read, or when it cannot be', () => {
   const { rerender } = render(submenu({ loading: true }));
   expect(screen.queryByText('No MCP servers connected yet.')).not.toBeInTheDocument();
+  // Nor is adding one offered at the bottom, to move into the list a moment later.
+  expect(screen.queryByRole('link', { name: 'Add MCP server' })).not.toBeInTheDocument();
   rerender(submenu({ error: 'Could not read the servers.' }));
   expect(screen.queryByText('No MCP servers connected yet.')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();

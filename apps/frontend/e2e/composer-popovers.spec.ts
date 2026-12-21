@@ -374,6 +374,26 @@ test('the MCP list has a search field from six servers on, and offers adding one
   await expectInWindow(page, panel);
 });
 
+test('focus moves from Back to the first server once a slow MCP list has loaded', async ({
+  page,
+}) => {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/api/v1/agent/mcp/connections', async (route) => {
+    await held;
+    await route.fulfill({ json: { connections: [mcpConnection('Slow')], templates: [] } });
+  });
+  await newTask(page);
+  await page.getByRole('button', { name: 'Add to message' }).click();
+  await page.getByRole('menuitem', { name: /MCP servers/ }).click();
+  const panel = page.getByRole('dialog', { name: 'MCP servers' });
+  await expect(panel.getByRole('button', { name: /Back/ })).toBeFocused();
+  answer();
+  await expect(panel.getByRole('switch', { name: 'Slow' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menuitem', { name: /MCP servers/ })).toBeFocused();
+});
+
 test('in a window too short beside the composer, Prompt options opens over it, on screen', async ({
   page,
 }) => {
