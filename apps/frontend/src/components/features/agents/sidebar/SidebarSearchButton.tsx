@@ -4,9 +4,10 @@ import type { RefObject } from 'react';
 import { useT } from '@/components/providers';
 import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
 import { Tooltip } from '@/components/ui/Tooltip';
-import { shortcutAriaLabel, shortcutLabel, type ShortcutBinding } from '@/lib/keyboardShortcuts';
+import { shortcutAriaLabel, shortcutKeys, type ShortcutBinding } from '@/lib/keyboardShortcuts';
+import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
 
-/** The task list's Search button. Its tooltip adds the shortcut, when there is one. */
+/** The task list's Search button. Its tooltip adds the shortcut in a keycap, when there is one. */
 export function SidebarSearchButton({
   buttonRef,
   open,
@@ -22,7 +23,8 @@ export function SidebarSearchButton({
   const apple = useApplePlatform();
   return (
     <Tooltip
-      content={`${t('sidebar.search')}${shortcut ? ` (${shortcutLabel(shortcut, apple)})` : ''}`}
+      content={t('sidebar.search')}
+      shortcut={shortcut ? shortcutKeys(shortcut, apple) : undefined}
     >
       <button
         ref={buttonRef}
@@ -30,7 +32,7 @@ export function SidebarSearchButton({
         aria-label={t('sidebar.search')}
         aria-keyshortcuts={shortcutAriaLabel(shortcut, apple)}
         aria-expanded={open}
-        className="ui-focus-ring flex h-8 w-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+        className={SIDEBAR_ICON_BUTTON}
         onClick={onClick}
       >
         <svg

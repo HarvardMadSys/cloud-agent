@@ -88,19 +88,13 @@ afterEach(() => {
 describe('row actions on a touch screen and in the narrow drawer', () => {
   beforeEach(() => compactScreen(true));
 
-  it('leave More alone on the row, so the title keeps the width Pin and Archive took', () => {
+  it('show More alone on the row, always and touch-sized, with the title clear of it', () => {
     render(<TaskRow row={ROW} {...actions()} />);
-    for (const name of [`Pin ${JOB.title}`, `Archive ${JOB.title}`]) {
-      expect(screen.getByRole('button', { name })).toHaveClass(
-        'max-md:hidden',
-        '[@media(pointer:coarse)]:hidden',
-      );
-    }
-    expect(more()).not.toHaveClass('max-md:hidden', '[@media(pointer:coarse)]:hidden');
+    expect(screen.getAllByRole('button')).toEqual([more()]);
     expect(more()).toHaveClass('max-md:opacity-100', '[@media(pointer:coarse)]:opacity-100');
-    // The title runs up to More's 44 px target, not up to three of them.
+    expect(more()).toHaveClass('max-md:h-11', '[@media(pointer:coarse)]:h-11');
+    // The title runs up to More's 44 px target.
     expect(link()).toHaveClass('max-md:pr-12', '[@media(pointer:coarse)]:pr-12');
-    expect(link().className).not.toMatch(/pr-36/);
   });
 
   it('put Pin and Archive in More’s menu, before permanent deletion', () => {
@@ -224,10 +218,14 @@ describe('row actions on a touch screen and in the narrow drawer', () => {
 describe('row actions with a mouse on a wide screen', () => {
   beforeEach(() => compactScreen(false));
 
-  it('keep More’s menu to permanent deletion: Pin and Archive are on the row', () => {
-    render(<TaskRow row={ROW} {...actions()} />);
+  it('put Pin and Archive in More’s menu too, before permanent deletion', () => {
+    const props = actions();
+    render(<TaskRow row={ROW} {...props} />);
     fireEvent.click(more());
-    expect(items()).toEqual(['Permanently delete…']);
+    expect(items()).toEqual(['Pin task', 'Archive task', 'Permanently delete…']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive task' }));
+    expect(props.onArchive).toHaveBeenCalledWith(ROW.key, JOB.id, ROW.jobIds);
+    expect(more()).toHaveFocus();
   });
 
   it('leave a held or right-clicked mouse to the browser', () => {
@@ -240,7 +238,7 @@ describe('row actions with a mouse on a wide screen', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
-  it('leave a touch or pen press to the browser too: the menu has no Pin or Archive', () => {
+  it('leave a touch or pen press to the browser too: More shows on hover and focus', () => {
     vi.useFakeTimers();
     const props = actions();
     render(<TaskRow row={ROW} {...props} />);

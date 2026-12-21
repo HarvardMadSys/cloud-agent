@@ -48,10 +48,9 @@ test('a task opened from the sidebar replaces the one on screen at the click', a
   const api = recordApi(page);
   const route = hold(page, (url) => url.pathname === '/other');
 
-  await page
-    .locator('#agents-sidebar')
-    .getByRole('link', { name: 'Other conversation', exact: true })
-    .click();
+  const sidebar = page.locator('#agents-sidebar');
+  const other = sidebar.getByRole('link', { name: 'Other conversation', exact: true });
+  await other.click();
 
   // The route has not answered, and the previous task is already gone: its
   // title, its transcript and its composer.
@@ -62,6 +61,11 @@ test('a task opened from the sidebar replaces the one on screen at the click', a
   await expect(opening).toBeVisible();
   await expect(opening.getByRole('status')).toHaveText('Loading task…');
   expect(route.held).toHaveLength(1);
+  // The sidebar marks the row being opened, not the one the reader left.
+  await expect(other).toHaveAttribute('aria-current', 'page');
+  await expect(
+    sidebar.getByRole('link', { name: 'Source conversation', exact: true }),
+  ).not.toHaveAttribute('aria-current');
   // The task's reads went out beside the route's request, not after it.
   await expect
     .poll(() => api)

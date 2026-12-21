@@ -9,7 +9,8 @@ import type { ConversationReader } from './sidebarReadQueue';
 import { useConversationList, type SidebarConversation } from './useConversationList';
 import { useSessionReview } from './useSessionReview';
 import { SessionReviewBadge } from './SessionReviewBadge';
-import { PinIcon, TaskRowMenu } from './TaskRowMenu';
+import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
+import { TaskRowMenu } from './TaskRowMenu';
 import { useRowLongPress } from './useRowLongPress';
 import { useRowOpening } from './useRowOpening';
 export function Highlight({ text, query }: { text: string; query: string }) {
@@ -44,30 +45,26 @@ function DropIndicator({ position }: { position?: 'before' | 'after' }) {
   ) : null;
 }
 /**
- * Mouse actions reveal on hover: Pin, Archive and More. In the narrow drawer
- * and on a touch screen More alone shows, always and touch-sized, so the
- * title keeps the row's width; its menu holds Pin and Archive there, and a
- * long press on the row opens it. Permanent deletion is in More's menu, never
- * a row's own button. A disabled action is dimmed only where it shows: a bare
- * `disabled:opacity-60` outranks `opacity-0`, and drew a hidden action over
- * the row's title and time (an archived row's Archive, or Pin and Archive
- * while a delete is being confirmed).
+ * A row's one action button is More, whose menu holds Pin (or Unpin), Archive
+ * and permanent deletion. With a mouse it shows on hover or focus, over the
+ * row's time, and never narrows the title: the time and the unread dot keep
+ * their places, hidden (`GIVES_WAY_TO_MORE`), and the end of the row fades
+ * out under More (`FADE_UNDER_MORE`). In the narrow drawer and on a touch
+ * screen More always shows, touch-sized, beside the title, and a long press
+ * on the row opens its menu. A disabled More is dimmed only where it shows: a
+ * bare `disabled:opacity-60` outranks `opacity-0`, and drew a hidden button
+ * over the row's title and time.
  */
-const ROW_ACTION =
-  'ui-focus-ring absolute top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-foreground focus:opacity-100 disabled:cursor-wait group-hover:disabled:opacity-60 group-focus-within:disabled:opacity-60 max-md:h-11 max-md:w-11 max-md:opacity-100 max-md:disabled:opacity-60 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:disabled:opacity-60';
-/** Pin and Archive leave the row where More alone shows. */
-const COMPACT_HIDDEN = 'max-md:hidden [@media(pointer:coarse)]:hidden';
+const ROW_MORE = `${SIDEBAR_ICON_BUTTON} absolute right-0.5 top-1/2 -translate-y-1/2 opacity-0 focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 disabled:cursor-wait group-hover:disabled:opacity-60 group-focus-within:disabled:opacity-60 max-md:h-11 max-md:w-11 max-md:opacity-100 max-md:disabled:opacity-60 [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:disabled:opacity-60`;
 /**
- * At rest an unpinned desktop row gives the timestamp its own flex item, so
- * only reserve space for actions on hover or focus. Keep the narrower padding
- * scoped to fine pointers because More always shows on touch.
+ * Where More shows only on hover or focus, the row's content fades to nothing
+ * under it: clear for the 24 px More covers past the row's padding, then
+ * solid 16 px further in.
  */
-const DESKTOP_REST_PADDING =
-  'md:[@media(pointer:fine)]:pr-2 md:[@media(pointer:fine)]:group-hover:pr-24 md:[@media(pointer:fine)]:group-focus-within:pr-24';
-
-function rowEndPadding(pinned: boolean): string {
-  return pinned ? 'pr-24' : `pr-24 ${DESKTOP_REST_PADDING}`;
-}
+const GIVES_WAY_TO_MORE =
+  'md:[@media(pointer:fine)]:group-hover:invisible md:[@media(pointer:fine)]:group-focus-within:invisible';
+const FADE_UNDER_MORE =
+  'md:[@media(pointer:fine)]:group-hover:[mask-image:linear-gradient(to_left,transparent_1.5rem,#000_2.5rem)] md:[@media(pointer:fine)]:group-focus-within:[mask-image:linear-gradient(to_left,transparent_1.5rem,#000_2.5rem)]';
 
 /**
  * Whether a copied conversation's title still says it is a copy. A source
@@ -156,10 +153,8 @@ export function TaskRow({
     if (isActive && !inProgress) onRead(row);
   }, [isActive, inProgress, row, onRead]);
   // When the conversation last moved — the one thing that tells a dozen rows
-  // with the same truncated title apart. A pinned row already has its pin
-  // sitting in this corner, so it goes without.
-  const activity = job.pinnedAt ? null : activityLabel(row.lastActivityAt, Date.now(), t);
-  const endPadding = rowEndPadding(Boolean(job.pinnedAt));
+  // with the same truncated title apart.
+  const activity = activityLabel(row.lastActivityAt, Date.now(), t);
   const pin = () => onSetPinned(key, job.id, job.repo, !job.pinnedAt);
   const archive = () => onArchive(key, job.id, jobIds);
   return (
@@ -188,94 +183,53 @@ export function TaskRow({
         aria-describedby={review ? undefined : statusId}
         data-search-result={search ? 'true' : undefined}
         title={`${projectTitle(job.repo, t)} · ${job.title}`}
-        className={`ui-focus-ring flex min-h-8 w-full items-center gap-2 rounded-lg py-1 pl-2 text-left text-[13px] transition-colors max-md:min-h-12 max-md:pr-12 [@media(pointer:coarse)]:min-h-12 [@media(pointer:coarse)]:select-none [@media(pointer:coarse)]:pr-12 [@media(pointer:coarse)]:[-webkit-touch-callout:none] ${endPadding} ${
+        className={`ui-focus-ring flex min-h-8 w-full items-center rounded-lg py-1 pl-2 pr-2 text-left text-[13px] transition-colors max-md:min-h-12 max-md:pr-12 [@media(pointer:coarse)]:min-h-12 [@media(pointer:coarse)]:select-none [@media(pointer:coarse)]:pr-12 [@media(pointer:coarse)]:[-webkit-touch-callout:none] ${
           isActive
             ? 'bg-surface-raised font-medium text-foreground shadow-xs ring-1 ring-inset ring-border/80'
             : 'text-muted hover:bg-surface-hover hover:text-foreground'
         }`}
       >
-        <span className="flex h-3 w-3 shrink-0 items-center justify-center">
-          {review ? (
+        <span className={`flex min-w-0 flex-1 items-center gap-2 ${FADE_UNDER_MORE}`}>
+          <span className="flex h-3 w-3 shrink-0 items-center justify-center">
+            {review ? (
+              <span
+                aria-hidden="true"
+                className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-status-warning/10 text-[10px] font-bold text-status-warning"
+              >
+                !
+              </span>
+            ) : (
+              <ConversationStatusIcon job={job} since={row.lastActivityAt} id={statusId} />
+            )}
+          </span>
+          <span className="min-w-0 flex-1 truncate">
+            <ForkMark forked={row.forked} title={job.title} />
+            <Highlight text={job.title} query={query} />
+            <SessionReviewBadge review={review} className="block truncate text-[12px]" />
+            {flat && (
+              <span className="mt-0.5 block truncate text-[12px] font-normal text-muted">
+                <Highlight text={projectTitle(job.repo, t)} query={query} />
+                {row.archived ? ` · ${t('sidebar.archived')}` : ''}
+              </span>
+            )}
+          </span>
+          {!inProgress && !isActive && isUnread(row) ? (
+            <span
+              aria-label={t('sidebar.unread')}
+              title={t('sidebar.unread')}
+              className={`h-1.5 w-1.5 shrink-0 rounded-full bg-status-info ${GIVES_WAY_TO_MORE}`}
+            />
+          ) : null}
+          {activity && (
             <span
               aria-hidden="true"
-              className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-status-warning/10 text-[10px] font-bold text-status-warning"
+              className={`shrink-0 whitespace-nowrap text-[12px] tabular-nums text-muted ${GIVES_WAY_TO_MORE} max-md:hidden [@media(pointer:coarse)]:hidden`}
             >
-              !
-            </span>
-          ) : (
-            <ConversationStatusIcon job={job} since={row.lastActivityAt} id={statusId} />
-          )}
-        </span>
-        <span className="min-w-0 flex-1 truncate">
-          <ForkMark forked={row.forked} title={job.title} />
-          <Highlight text={job.title} query={query} />
-          <SessionReviewBadge review={review} className="block truncate text-[12px]" />
-          {flat && (
-            <span className="mt-0.5 block truncate text-[12px] font-normal text-muted">
-              <Highlight text={projectTitle(job.repo, t)} query={query} />
-              {row.archived ? ` · ${t('sidebar.archived')}` : ''}
+              {activity}
             </span>
           )}
         </span>
-        {!inProgress && !isActive && isUnread(row) ? (
-          <span
-            aria-label={t('sidebar.unread')}
-            title={t('sidebar.unread')}
-            className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-info"
-          />
-        ) : null}
-        {activity && (
-          <span
-            aria-hidden="true"
-            className="shrink-0 whitespace-nowrap text-[12px] tabular-nums text-muted group-hover:hidden group-focus-within:hidden max-md:hidden [@media(pointer:coarse)]:hidden"
-          >
-            {activity}
-          </span>
-        )}
       </Link>
-      <button
-        type="button"
-        aria-label={
-          job.pinnedAt
-            ? t('sidebar.unpin', { title: job.title })
-            : t('sidebar.pin', { title: job.title })
-        }
-        aria-pressed={Boolean(job.pinnedAt)}
-        aria-busy={pinning === key}
-        title={job.pinnedAt ? t('sidebar.unpinTask') : t('sidebar.pinTask')}
-        disabled={pinDisabled}
-        onClick={pin}
-        className={`${ROW_ACTION} right-[60px] ${COMPACT_HIDDEN} ${
-          job.pinnedAt
-            ? 'opacity-100 disabled:opacity-60'
-            : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
-        } ${pinning === key ? 'motion-safe:animate-pulse' : ''}`}
-      >
-        <PinIcon filled={Boolean(job.pinnedAt)} />
-      </button>
-      <button
-        type="button"
-        aria-label={t('sidebar.archive', { title: job.title })}
-        title={t('sidebar.archiveTask')}
-        disabled={archiveDisabled}
-        onClick={archive}
-        className={`${ROW_ACTION} right-8 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 ${COMPACT_HIDDEN}`}
-      >
-        <svg
-          className="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.8}
-          aria-hidden="true"
-        >
-          <path
-            d="M4 7.5h16m-14 0V20h12V7.5M5 4h14l1 3.5H4L5 4Zm5 7h4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </button>
       <TaskRowMenu
         title={job.title}
         // Not held while its confirmation is open: that is modal, and focus
@@ -289,7 +243,7 @@ export function TaskRow({
         archiveDisabled={archiveDisabled}
         onArchive={archive}
         onDelete={() => onDelete(row)}
-        className={`${ROW_ACTION} right-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100`}
+        className={ROW_MORE}
       />
     </div>
   );
@@ -509,7 +463,7 @@ export function ProjectFolder({
           data-row-action
           aria-label={t('sidebar.newTaskIn', { project: projectLabel(repo, t) })}
           title={t('sidebar.newTaskIn', { project: projectLabel(repo, t) })}
-          className="ui-focus-ring mr-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted opacity-0 transition-colors hover:bg-surface-hover hover:text-foreground focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 max-md:h-11 max-md:w-11 max-md:opacity-100 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 [@media(pointer:coarse)]:opacity-100"
+          className={`${SIDEBAR_ICON_BUTTON} mr-0.5 opacity-0 focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 max-md:h-11 max-md:w-11 max-md:opacity-100 [@media(pointer:coarse)]:opacity-100`}
         >
           <svg
             className="h-3.5 w-3.5"

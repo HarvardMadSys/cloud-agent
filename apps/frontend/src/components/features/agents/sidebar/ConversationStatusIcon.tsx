@@ -63,13 +63,17 @@ function ring(inside: React.ReactNode, className = 'text-muted') {
 }
 
 /**
- * The shape for each state at rest; the spinner has its own element. None is
- * a plain dot or square: the row's unread mark is a dot, and a grey square
- * for a stopped run read as one.
+ * The shape and colour of each state: green for done, amber for stopped, red
+ * for failed and blue for running, whose glyph pulses (`PULSE`); queued and
+ * idle stay grey. None is a plain dot or square: the row's unread mark is a
+ * dot, and a grey square for a stopped run read as one. Done and stopped were
+ * both grey, and told apart only by a small check or ring.
  */
-const GLYPHS: Record<Exclude<RowStatus, 'running'>, React.ReactNode> = {
-  done: stroke('M2.5 6.5 5 9l4.5-5.5', 'text-muted'),
+const GLYPHS: Record<RowStatus, React.ReactNode> = {
+  done: stroke('M2.5 6.5 5 9l4.5-5.5', 'text-status-success'),
   failed: stroke('m3.5 3.5 5 5m0-5-5 5', 'text-status-error'),
+  // A dot in a ring, like the header's pulsing dot for a live run.
+  running: ring(<circle cx="6" cy="6" r="2.1" fill="currentColor" />, 'text-status-info'),
   // An exclamation mark in an amber ring: the agent waits for its owner to
   // sign in to their plan, which is the next step, not a failure.
   signIn: ring(
@@ -77,7 +81,10 @@ const GLYPHS: Record<Exclude<RowStatus, 'running'>, React.ReactNode> = {
     'text-status-warning',
   ),
   // A stop button: a square inside a ring.
-  stopped: ring(<rect x="4.1" y="4.1" width="3.8" height="3.8" rx="0.6" fill="currentColor" />),
+  stopped: ring(
+    <rect x="4.1" y="4.1" width="3.8" height="3.8" rx="0.6" fill="currentColor" />,
+    'text-status-warning',
+  ),
   // A clock: waiting for a host to start the turn.
   queued: ring(
     <path
@@ -91,15 +98,18 @@ const GLYPHS: Record<Exclude<RowStatus, 'running'>, React.ReactNode> = {
   idle: stroke('M3.5 6h5', 'text-muted'),
 };
 
+/** A running conversation's glyph pulses, except where the reader asked for reduced motion. */
+const PULSE = 'animate-pulse motion-reduce:animate-none';
+
 /**
- * The state icon at the start of a sidebar row: a spinner while running, a
- * clock while queued, a check when done, a stop button when stopped, a red
- * cross when failed, an amber exclamation mark while waiting for a sign-in
- * and a dash when idle. Its label, also its tooltip, names
- * the state and when the conversation last moved ("Stopped · 14h ago"); `id`
- * lets the row's link take it as its description. The row of the conversation
- * the task page shows reads the page's turn (`shownRun`), so the two show a
- * run's end together.
+ * The state icon at the start of a sidebar row: a pulsing blue dot in a ring
+ * while running, a clock while queued, a green check when done, an amber stop
+ * button when stopped, a red cross when failed, an amber exclamation mark
+ * while waiting for a sign-in and a dash when idle. Its label, also its
+ * tooltip, names the state and when the conversation last moved
+ * ("Stopped · 14h ago"); `id` lets the row's link take it as its description.
+ * The row of the conversation the task page shows reads the page's turn
+ * (`shownRun`), so the two show a run's end together.
  */
 export function ConversationStatusIcon({
   job,
@@ -116,19 +126,14 @@ export function ConversationStatusIcon({
   const state = t(ROW_STATUS_KEYS[status]);
   const time = activityLabel(since, Date.now(), t, 'ago');
   const label = time ? t('sidebar.statusAt', { state, time }) : state;
-  if (status === 'running') {
-    return (
-      <span
-        id={id}
-        role="img"
-        aria-label={label}
-        title={label}
-        className="h-3 w-3 animate-spin rounded-full border-[1.5px] border-muted/60 border-t-transparent motion-reduce:animate-none"
-      />
-    );
-  }
   return (
-    <span id={id} role="img" aria-label={label} title={label} className={SLOT}>
+    <span
+      id={id}
+      role="img"
+      aria-label={label}
+      title={label}
+      className={status === 'running' ? `${SLOT} ${PULSE}` : SLOT}
+    >
       {GLYPHS[status]}
     </span>
   );

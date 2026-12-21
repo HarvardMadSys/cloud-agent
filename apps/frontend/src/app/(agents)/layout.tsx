@@ -25,6 +25,7 @@ import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { AboutProvider } from '@/components/AboutDialog';
 import { BrandMark } from '@/components/BrandMark';
 import { AccountMenu } from '@/components/features/agents/sidebar/AccountMenu';
+import { SIDEBAR_ICON_BUTTON } from '@/components/features/agents/sidebar/sidebarIconButton';
 import {
   useApplePlatform,
   useKeyboardShortcuts,
@@ -37,7 +38,7 @@ import {
 import {
   matchesShortcut,
   shortcutAriaLabel,
-  shortcutLabel,
+  shortcutKeys,
   type ShortcutBinding,
 } from '@/lib/keyboardShortcuts';
 import { quietPointerFocus } from '@/lib/pointerFocus';
@@ -265,7 +266,7 @@ function SidebarToggleButton({
       ? t('nav.expandTaskList')
       : t('nav.collapseTaskList');
   return (
-    <Tooltip content={`${label}${shortcut ? ` (${shortcutLabel(shortcut, apple)})` : ''}`}>
+    <Tooltip content={label} shortcut={shortcut ? shortcutKeys(shortcut, apple) : undefined}>
       <button
         id="agents-sidebar-toggle"
         type="button"
@@ -274,7 +275,7 @@ function SidebarToggleButton({
         aria-expanded={!sidebarCollapsed}
         aria-controls="agents-sidebar"
         aria-keyshortcuts={shortcutAriaLabel(shortcut, apple)}
-        className="ui-focus-ring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+        className={SIDEBAR_ICON_BUTTON}
       >
         <svg
           aria-hidden="true"

@@ -18,7 +18,7 @@ import type { AgentJob } from '../types';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import type { SubagentPaneState } from './JobSubagentPane';
 import type { JobDetailPanels } from './useJobDetailPanels';
-import { shortcutAriaLabel, shortcutLabel } from '@/lib/keyboardShortcuts';
+import { shortcutAriaLabel, shortcutKeys } from '@/lib/keyboardShortcuts';
 import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useChangeCount } from '../workspace/changeCount';
@@ -234,7 +234,8 @@ export function JobDetailHeader({
               </button>
             ) : null}
             <Tooltip
-              content={`${workspaceLabel}${workspaceShortcut ? ` (${shortcutLabel(workspaceShortcut, apple)})` : ''}`}
+              content={workspaceLabel}
+              shortcut={workspaceShortcut ? shortcutKeys(workspaceShortcut, apple) : undefined}
             >
               <button
                 type="button"

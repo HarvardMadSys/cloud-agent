@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJob } from '../types';
 
@@ -61,6 +61,7 @@ import { AboutProvider } from '@/components/AboutDialog';
 import { AgentsSidebar } from './AgentsSidebar';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { soleTurnConversationState } from '@/test/conversationState';
+import { chooseRowAction } from '@/test/sidebarRows';
 
 function job(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
@@ -125,7 +126,7 @@ describe('agent task archiving', () => {
     );
     expect(mocks.useConversationList).toHaveBeenCalledWith(expect.objectContaining({ refresh: 0 }));
     mocks.useConversationList.mockClear();
-    fireEvent.click(screen.getByRole('button', { name: 'Archive Development environment setup' }));
+    chooseRowAction('Development environment setup', 'Archive task');
 
     await waitFor(() => expect(mocks.archive).toHaveBeenCalledWith('job-1'));
     expect(mocks.reloadProjects).toHaveBeenCalledOnce();

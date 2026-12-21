@@ -95,13 +95,9 @@ test.describe('on a phone', () => {
     const sidebar = page.locator('#agents-sidebar');
     const row = sidebar.getByRole('link', { name: 'Other conversation', exact: true });
     await expect(row).toBeVisible();
-    // Pin and Archive are in More's menu here. They took 96 px of every row
-    // beside More, and cut a title to about 30 characters.
-    for (const action of ['Pin', 'Archive']) {
-      await expect(
-        sidebar.getByRole('button', { name: `${action} Other conversation`, exact: true }),
-      ).toBeHidden();
-    }
+    // Pin and Archive are in More's menu. They took 96 px of every row beside
+    // More, and cut a title to about 30 characters.
+    await expect(row.locator('..').getByRole('button')).toHaveCount(1);
     const more = sidebar.getByRole('button', {
       name: 'More actions for Other conversation',
       exact: true,
@@ -206,9 +202,7 @@ test('a narrow window keeps More alone on a row, with Pin and Archive in its men
   const sidebar = page.locator('#agents-sidebar');
   const row = sidebar.getByRole('link', { name: 'Other conversation', exact: true });
   await expect(row).toBeVisible();
-  await expect(
-    sidebar.getByRole('button', { name: 'Pin Other conversation', exact: true }),
-  ).toBeHidden();
+  await expect(row.locator('..').getByRole('button')).toHaveCount(1);
   expect(await row.evaluate((element) => getComputedStyle(element).paddingRight)).toBe('48px');
   const more = sidebar.getByRole('button', {
     name: 'More actions for Other conversation',
@@ -266,7 +260,7 @@ test('a desktop window keeps the conversation totals under the composer', async 
   await expect(page.getByLabel('Task totals', { exact: true })).toHaveText('Task 12s');
 });
 
-test('a desktop row fits a long title beside a previous-year date and its actions', async ({
+test('a desktop row keeps its title’s width on hover and focus, with More over the time', async ({
   page,
 }) => {
   const longTitle = 'A long conversation title that fills the available sidebar width';
@@ -286,26 +280,41 @@ test('a desktop row fits a long title beside a previous-year date and its action
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
   const row = page.locator('#agents-sidebar').getByRole('link', { name: longTitle, exact: true });
   const title = row.getByText(longTitle, { exact: true });
-  const date = row.locator('..').getByText('12/31/2025', { exact: true });
-  const pin = row.locator('..').getByRole('button', { name: `Pin ${longTitle}`, exact: true });
+  const date = row.getByText('12/31/2025', { exact: true });
+  const more = row
+    .locator('..')
+    .getByRole('button', { name: `More actions for ${longTitle}`, exact: true });
+  // The row's only button: Pin and Archive are in More's menu.
+  await expect(row.locator('..').getByRole('button')).toHaveCount(1);
   await expect(row).toBeVisible();
   await page.mouse.move(0, 0);
   const left = (locator: Locator) =>
     locator.evaluate((element) => element.getBoundingClientRect().left);
   const titleRight = () => title.evaluate((element) => element.getBoundingClientRect().right);
+  const fade = () =>
+    row.evaluate((element) => getComputedStyle(element.firstElementChild!).maskImage);
   const restRight = await titleRight();
   await expect(date).toBeVisible();
+  await expect(more).toHaveCSS('opacity', '0');
   expect(restRight).toBeLessThan(await left(date));
+  expect(await fade()).toBe('none');
 
+  // On hover More takes the time's place, and the title does not move.
   await row.hover();
   await expect(date).toBeHidden();
-  expect(await titleRight()).toBeLessThan(restRight);
-  expect(await titleRight()).toBeLessThan(await left(pin));
+  await expect(more).toHaveCSS('opacity', '1');
+  expect(await titleRight()).toBe(restRight);
+  expect(await left(more)).toBeGreaterThan(restRight);
+  expect(await fade()).toMatch(/^linear-gradient/);
+  const box = (await more.boundingBox())!;
+  expect([box.width, box.height]).toEqual([32, 32]);
 
   await page.mouse.move(0, 0);
+  await expect(date).toBeVisible();
   await row.focus();
   await expect(date).toBeHidden();
-  expect(await titleRight()).toBeLessThan(await left(pin));
+  await expect(more).toHaveCSS('opacity', '1');
+  expect(await titleRight()).toBe(restRight);
 });
 
 test('a desktop row’s More menu opens over the page and is used from the keyboard', async ({
@@ -323,13 +332,19 @@ test('a desktop row’s More menu opens over the page and is used from the keybo
   });
   // A click checks that nothing on the page covers the menu where it opens.
   await more.click();
+  const menu = page.getByRole('menu', { name: 'More actions for Other conversation' });
+  await expect(menu.getByRole('menuitem')).toHaveText([
+    'Pin task',
+    'Archive task',
+    'Permanently delete…',
+  ]);
+  await expect(menu.getByRole('menuitem', { name: 'Pin task' })).toBeFocused();
   const remove = page.getByRole('menuitem', { name: 'Permanently delete…', exact: true });
-  await expect(remove).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(remove).toBeHidden();
   await expect(more).toBeFocused();
 
-  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowUp');
   await expect(remove).toBeFocused();
   await remove.click();
   const dialog = page.getByRole('dialog', { name: 'Permanently delete this task?' });

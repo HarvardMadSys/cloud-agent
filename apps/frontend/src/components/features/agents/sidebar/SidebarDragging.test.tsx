@@ -152,8 +152,8 @@ describe('manual pointer reordering', () => {
     expect(dataTransfer.setData).toHaveBeenCalledWith('text/plain', 'first');
     fireEvent.dragEnd(firstLink);
     dataTransfer.setData.mockClear();
-    const pin = screen.getByRole('button', { name: 'Pin first' });
-    fireEvent.pointerDown(pin);
+    const more = screen.getByRole('button', { name: 'More actions for first' });
+    fireEvent.pointerDown(more);
     const start = createEvent.dragStart(first, { dataTransfer });
     fireEvent(first, start);
     expect(start.defaultPrevented).toBe(true);

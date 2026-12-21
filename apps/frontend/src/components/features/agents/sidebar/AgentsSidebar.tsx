@@ -37,6 +37,7 @@ import { flatListRows, pinnedListRows, visibleRows } from './sidebarListRows';
 import { SidebarViewMenu } from './SidebarViewMenu';
 import { SearchControls } from './SearchControls';
 import { AddWorkspace } from './AddWorkspace';
+import { useActiveRowKey } from './useActiveRowKey';
 import { useConversationReadState } from './useConversationReadState';
 import { useConversationList, type SidebarConversation } from './useConversationList';
 import {
@@ -176,7 +177,7 @@ export function AgentsSidebar({
     list,
     knownRows,
   });
-  const activeKey = current?.key ?? null;
+  const activeKey = useActiveRowKey(current?.key ?? null, pathname, knownRows);
   const activeRepo = pathname === '/' ? params.get('repo') : (current?.job.repo ?? null);
   const search = useSearchResults(searchState, {
     active,

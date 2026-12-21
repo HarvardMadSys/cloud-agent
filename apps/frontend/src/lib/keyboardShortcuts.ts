@@ -128,6 +128,17 @@ export function shortcutLabel(binding: ShortcutBinding, apple: boolean): string 
   return chordLabel(binding.key.toUpperCase(), apple, binding.shift);
 }
 
+/**
+ * A shortcut as a tooltip's keycap writes it, in each platform's own short
+ * form: "⌘K" and "⇧⌘K" on Apple platforms, "Ctrl+K" and "Ctrl+Shift+K"
+ * elsewhere.
+ */
+export function shortcutKeys(binding: ShortcutBinding, apple: boolean): string {
+  const key = binding.key.toUpperCase();
+  if (apple) return `${binding.shift ? '⇧' : ''}⌘${key}`;
+  return `Ctrl+${binding.shift ? 'Shift+' : ''}${key}`;
+}
+
 export function shortcutAriaLabel(
   binding: ShortcutBinding | null,
   apple: boolean,

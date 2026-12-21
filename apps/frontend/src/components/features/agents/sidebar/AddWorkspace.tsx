@@ -20,6 +20,7 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 import { DeferredCreateRepositoryDialog } from '../composer/DeferredCreateRepositoryDialog';
+import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
 
 /** The panel's own tab stops, in the order Tab walks them. */
 function tabStops(panel: HTMLElement): HTMLElement[] {
@@ -110,7 +111,7 @@ export function AddWorkspace({
           aria-haspopup="dialog"
           aria-expanded={open}
           disabled={!userId}
-          className="ui-focus-ring rounded-md p-1 text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50"
+          className={`${SIDEBAR_ICON_BUTTON} disabled:opacity-50`}
           onClick={() => {
             if (open) return close();
             if (!userId) return;

@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJobApi, AgentProjectApi } from '@/lib/api/agents';
 import { jobRow } from '@/test/agentJobs';
+import { chooseRowAction } from '@/test/sidebarRows';
 import { QUIET_MS, readAnswered, readFailed } from '@/lib/api/serverReach';
 import { APIError } from '@/lib/utils/errors';
 
@@ -342,21 +343,20 @@ describe('AgentsSidebar project tree', () => {
   it('renders pinned state and refreshes jobs and projects after pin changes', async () => {
     render(<AgentsSidebar />);
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Unpin Add Git terminal' })).toBeInTheDocument(),
+      expect(
+        screen.getByRole('button', { name: 'More actions for Add Git terminal' }),
+      ).toBeInTheDocument(),
     );
 
-    const unpin = screen.getByRole('button', { name: 'Unpin Add Git terminal' });
-    expect(unpin).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(unpin);
+    // A pinned row's menu offers Unpin, and an unpinned row's offers Pin.
+    chooseRowAction('Add Git terminal', 'Unpin task');
 
     await waitFor(() => expect(mocks.unpinAgentJob).toHaveBeenCalledWith('hi-2'));
     await waitFor(() => expect(mocks.listAgentJobs.mock.calls.length).toBeGreaterThan(1));
     expect(mocks.listAgentJobs).toHaveBeenCalledWith(200, false, 'murphy/hybridInference');
     expect(mocks.listAgentProjects.mock.calls.length).toBeGreaterThan(1);
 
-    const pin = screen.getByRole('button', { name: 'Pin Explain this repo' });
-    expect(pin).toHaveAttribute('aria-pressed', 'false');
-    fireEvent.click(pin);
+    chooseRowAction('Explain this repo', 'Pin task');
     await waitFor(() => expect(mocks.pinAgentJob).toHaveBeenCalledWith('hi-1'));
   });
 });

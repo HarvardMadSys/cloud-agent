@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentConversationApi, AgentJobApi } from '@/lib/api/agents';
 import { jobRow } from '@/test/agentJobs';
+import { chooseRowAction } from '@/test/sidebarRows';
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
@@ -68,6 +69,13 @@ function conversation(id: string, repo: string, pinned: boolean): AgentConversat
     archived: false,
     last_activity_at: '2026-09-10T00:00:00Z',
   };
+}
+/** For `waitFor`: the row titled `title` shows in the Pinned section. */
+function pinned(title: string) {
+  return () =>
+    expect(screen.getByRole('region', { name: 'Pinned' })).toContainElement(
+      screen.getByRole('link', { name: new RegExp(`^${title}`) }),
+    );
 }
 let rows: AgentConversationApi[];
 beforeEach(() => {
@@ -149,16 +157,15 @@ describe('standalone pinned section', () => {
         }),
     );
     render(<AgentsSidebar />);
-    await screen.findByRole('button', { name: 'Pin Regular task' });
-    fireEvent.click(screen.getByRole('button', { name: 'Pin Regular task' }));
-    await screen.findByRole('button', { name: 'Unpin Regular task' });
+    await screen.findByRole('button', { name: 'More actions for Regular task' });
+    chooseRowAction('Regular task', 'Pin task');
+    await waitFor(pinned('Regular task'));
     await act(async () => resolveDetail(oldJob));
     const selected = screen.getByRole('link', { name: /Regular task/ });
     expect(selected).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('region', { name: 'Pinned' })).toContainElement(selected);
     expect(screen.getAllByRole('link', { name: /Regular task/ })).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Unpin Regular task' }));
-    await screen.findByRole('button', { name: 'Pin Regular task' });
+    chooseRowAction('Regular task', 'Unpin task');
     await waitFor(() =>
       expect(document.getElementById('project-owner%2Frecent')).toContainElement(
         screen.getByRole('link', { name: 'Regular task' }),
@@ -216,13 +223,13 @@ describe('standalone pinned section', () => {
 
   it('moves tasks on pin and unpin and removes the empty section', async () => {
     render(<AgentsSidebar />);
-    await screen.findByRole('button', { name: 'Pin Regular task' });
-    fireEvent.click(screen.getByRole('button', { name: 'Pin Regular task' }));
-    await screen.findByRole('button', { name: 'Unpin Regular task' });
+    await screen.findByRole('button', { name: 'More actions for Regular task' });
+    chooseRowAction('Regular task', 'Pin task');
+    await waitFor(pinned('Regular task'));
     expect(document.getElementById('project-owner%2Frecent')).not.toContainElement(
       screen.getByRole('link', { name: /Regular task/ }),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Unpin Regular task' }));
+    chooseRowAction('Regular task', 'Unpin task');
     await waitFor(() =>
       expect(
         within(document.getElementById('project-owner%2Frecent')!).getByRole('link', {
@@ -230,12 +237,16 @@ describe('standalone pinned section', () => {
         }),
       ).toBeInTheDocument(),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Unpin Pinned quiet task' }));
+    chooseRowAction('Pinned quiet task', 'Unpin task');
     await waitFor(() =>
       expect(screen.queryByText('Pinned', { exact: true })).not.toBeInTheDocument(),
     );
     fireEvent.click(screen.getByTitle('owner/quiet'));
-    await screen.findByRole('button', { name: 'Pin Pinned quiet task' });
+    await waitFor(() =>
+      expect(document.getElementById('project-owner%2Fquiet')).toContainElement(
+        screen.getByRole('link', { name: 'Pinned quiet task' }),
+      ),
+    );
   });
 
   it('keeps pins separate in flat mode and searches each task once', async () => {
