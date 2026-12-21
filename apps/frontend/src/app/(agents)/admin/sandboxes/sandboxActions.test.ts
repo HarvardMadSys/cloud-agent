@@ -421,6 +421,15 @@ const CASES: Case[] = [
     flags: ['forceDelete'],
   },
   {
+    name: 'missing terminal activity comes before stale terminal activity',
+    sandbox: { terminal_count: null, terminal_count_observed_at: before(90_001) },
+    stop: TERMINALS_UNAVAILABLE,
+    inventory: STOP_BEFORE_REMOVING,
+    delete: null,
+    discard: null,
+    flags: ['forceDelete'],
+  },
+  {
     name: 'time on the page since the details were read ages the terminal count',
     sandbox: { terminal_count_observed_at: before(50_000) },
     elapsedMs: 50_000,
@@ -484,6 +493,15 @@ const CASES: Case[] = [
     inventory: STOP_BEFORE_REMOVING,
     delete: NO_RETAINED_CONTAINER,
     discard: NO_RETAINED_CONTAINER,
+    flags: [],
+  },
+  {
+    name: 'activity comes before the missing container identity in deleting',
+    sandbox: { state: 'stopped', active_attempt_count: 1, container_id: null },
+    stop: NOT_RUNNING,
+    inventory: TURNS,
+    delete: TURNS,
+    discard: TURNS,
     flags: [],
   },
 
@@ -589,6 +607,15 @@ const CASES: Case[] = [
     delete: COLD_WAIT_RESTORES,
     discard: COLD_WAIT_RESTORES,
     flags: [],
+  },
+  {
+    name: 'a cold sandbox whose host has been silent over 90 s',
+    sandbox: { state: 'cold', host_last_heartbeat_at: before(90_001) },
+    stop: NOT_RUNNING,
+    inventory: null,
+    delete: COLD_WAIT_REMOVABLE,
+    discard: COLD_WAIT_REMOVABLE,
+    flags: ['staleInventoryEntry'],
   },
   {
     name: 'a cold sandbox whose host has been silent exactly 30 minutes',
