@@ -3,16 +3,17 @@
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
-import { MENU_LABEL, MENU_POSITIONED, MENU_SURFACE } from '@/components/ui/menuStyles';
+import { MENU_POSITIONED, MENU_SURFACE } from '@/components/ui/menuStyles';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import type { AgentConfigApi, ModelEffortOfferApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
 import { AUTO_EFFORT, effortLabel, type useOfferedEffort } from './effort';
-import { EffortPicker } from './EffortPicker';
-import { Picker } from './Picker';
+import { ModelChoices, ReasoningChoice } from './RunSettingsChoices';
+import { SegmentedChoice } from './SegmentedChoice';
 import { PlanBadge } from './SubscriptionMode';
 import type { ComposerModes } from './useComposerMode';
 import type { useComposerModel } from './useComposerModel';
+import { useNewModels } from './useNewModels';
 
 /**
  * What the chip says, in the order a run uses them: the agent, the model (or
@@ -34,33 +35,47 @@ export function runSettingsSummary(
   ];
 }
 
-/** Which control takes focus when the panel opens: the first, or the model. */
-export type RunSettingsFocus = 'first' | 'model';
+/**
+ * Where focus goes as the panel opens: the model list, where a choice is most
+ * often made, while it has one to make; else the chosen agent.
+ */
+function initialFocus(panel: HTMLElement | null): HTMLElement | null | undefined {
+  const list = panel?.querySelector<HTMLElement>('[data-run-setting="model"] [role="listbox"]');
+  if (list?.querySelector('[role="option"]:not([aria-disabled="true"])')) return list;
+  return (
+    panel?.querySelector<HTMLElement>('input[type="radio"]:checked') ??
+    panel?.querySelector<HTMLElement>('button:not(:disabled), input, [tabindex="0"]')
+  );
+}
 
 /**
  * The new task's agent, model and reasoning level behind one chip that reads
  * like a sentence ("Claude Code · glm-5.4 · Auto"). The defaults run a task
  * as they are, so the first screen shows what they are without asking for
- * three decisions; the chip opens a small panel with one labelled picker for
- * each.
+ * three decisions. While new models are on offer and unseen, a dot on the
+ * chip says so (`useNewModels`).
  *
- * The panel is a non-modal dialog drawn only while open. It is marked
- * `data-popover-host`, so the pickers' own menus open inside it: a press in
- * one of them is not a press outside the panel, and Escape closes the
- * innermost layer first (`useTopLayerEscape`).
+ * The chip opens one panel, a non-modal dialog drawn only while open: the
+ * agent as segments at the top, the models as a list to search below them,
+ * and the reasoning level as segments at the bottom. Nothing in it opens a
+ * menu of its own, so changing the model is two clicks, the chip and the
+ * model, and a choice leaves the panel open for the next. The model list
+ * takes focus, where the arrow keys move and typing searches. Escape, or a
+ * press or focus elsewhere, closes it; Escape gives focus back to the chip.
  */
 export function RunSettings({
   open,
   onOpenChange,
-  focus,
   summary,
+  unseen = false,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  focus: RunSettingsFocus;
   /** What the chip says: the agent, the model (or what to do about it), the level. */
   summary: string[];
+  /** Whether new models are on offer that the owner has not seen. */
+  unseen?: boolean;
   /** One `RunSetting` per control. */
   children: ReactNode;
 }) {
@@ -72,25 +87,16 @@ export function RunSettings({
   const shown = summary.filter(Boolean).join(' · ');
   const style = useAnchoredPopover(open, chip, panel, {
     gap: 6,
-    width: 320,
-    maxWidth: 360,
-    preferredHeight: 280,
-    maxHeight: 440,
+    width: 360,
+    maxWidth: 400,
+    preferredHeight: 360,
+    maxHeight: 520,
   });
   const placed = style.visibility !== 'hidden';
-  // Read when the panel opens, and only then: a choice inside must not pull focus back.
-  const focusTarget = useRef(focus);
-  focusTarget.current = focus;
 
   useLayoutEffect(() => {
     // A hidden panel cannot take focus, so wait until it is placed.
-    if (!open || !placed) return;
-    // A Model picker with nothing to choose is disabled; focus the first control instead.
-    const model = focusTarget.current === 'model' ? '[data-run-setting="model"] ' : '';
-    const target =
-      panel.current?.querySelector<HTMLElement>(`${model}button:not(:disabled)`) ??
-      panel.current?.querySelector<HTMLElement>('button:not(:disabled)');
-    target?.focus();
+    if (open && placed) initialFocus(panel.current)?.focus();
   }, [open, placed]);
 
   useTopLayerEscape(open, () => onOpenChange(false), chip);
@@ -111,17 +117,18 @@ export function RunSettings({
     };
   }, [open, onOpenChange]);
 
+  const fresh = unseen ? t('composer.newModels') : '';
   return (
     <>
       <button
         ref={chip}
         type="button"
         aria-label={label}
-        aria-describedby={`${id}-value`}
+        aria-describedby={unseen ? `${id}-value ${id}-new` : `${id}-value`}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        title={`${label}: ${shown}`}
+        title={[`${label}: ${shown}`, fresh].filter(Boolean).join(' · ')}
         onClick={() => onOpenChange(!open)}
         onKeyDown={(event) => {
           if (event.key !== 'ArrowDown' || open) return;
@@ -135,6 +142,18 @@ export function RunSettings({
         <span id={`${id}-value`} className="min-w-0 truncate font-medium">
           {shown}
         </span>
+        {unseen ? (
+          <>
+            <span
+              aria-hidden
+              data-new-models=""
+              className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
+            />
+            <span id={`${id}-new`} hidden>
+              {fresh}
+            </span>
+          </>
+        ) : null}
         <svg
           aria-hidden
           viewBox="0 0 20 20"
@@ -152,14 +171,13 @@ export function RunSettings({
           id={id}
           role="dialog"
           aria-label={label}
-          data-popover-host
+          // A press on text in the panel, such as a segment's label, focuses
+          // the panel rather than the page behind it, which would close it.
+          tabIndex={-1}
           style={style}
-          className={`${MENU_SURFACE} ${MENU_POSITIONED} overflow-y-auto`}
+          className={`${MENU_SURFACE} ${MENU_POSITIONED} py-1.5 outline-none`}
         >
-          <span aria-hidden className={`block ${MENU_LABEL}`}>
-            {label}
-          </span>
-          <div className="space-y-3 px-3.5 pb-3.5 pt-1">{children}</div>
+          {children}
         </div>
       ) : null}
     </>
@@ -167,8 +185,11 @@ export function RunSettings({
 }
 
 /**
- * One labelled control in the panel. The picker's button names itself; the
- * label shown above it repeats that name for the eye only.
+ * One part of the panel. The agent and the reasoning level are a row each,
+ * their name beside their segments, for the eye only: the control names
+ * itself. The model list has no label of its own, since its search field and
+ * source labels say what it holds; it takes the height left between the two
+ * rows and scrolls inside it, so they stay in view.
  */
 export function RunSetting({
   name,
@@ -176,38 +197,51 @@ export function RunSetting({
   children,
 }: {
   name: 'agent' | 'model' | 'reasoning';
-  label: string;
+  /** Shown beside a row; the model list takes none. */
+  label?: string;
   children: ReactNode;
 }) {
+  if (!label) {
+    return (
+      <div
+        data-run-setting={name}
+        className="my-1 flex min-h-0 min-w-0 flex-1 flex-col border-y border-border px-1.5 py-1"
+      >
+        {children}
+      </div>
+    );
+  }
   return (
-    <div data-run-setting={name} className="flex min-w-0 flex-col gap-1">
-      <span aria-hidden className="text-xs font-medium text-muted">
+    <div data-run-setting={name} className="flex min-w-0 shrink-0 items-start gap-2 px-1.5 py-1">
+      <span
+        aria-hidden
+        className="w-[5.5rem] shrink-0 truncate px-1.5 py-2 text-xs font-medium leading-4 text-muted"
+      >
         {label}
       </span>
-      {children}
+      <div className="flex min-w-0 flex-1 flex-col gap-1">{children}</div>
     </div>
   );
 }
 
 /**
  * The new task's chip and panel: the agent, the model, and the reasoning
- * level while the model offers one. While the agent runs on the owner's own
- * plan, the plan's badge stays beside the chip, where it says so at a glance
- * and offers the way back (`PlanBadge`); leaving opens the panel on the
- * model, which then shows the connection's.
+ * level while the model offers one, with the new models on offer under the
+ * model list. While the agent runs on the owner's own plan, the plan's badge
+ * stays beside the chip, where it says so at a glance and offers the way back
+ * (`PlanBadge`); leaving opens the panel, which then shows the connection's
+ * models.
  */
 export function TaskRunSettings({
   open,
   onOpenChange,
-  focus,
   config,
   modes,
   model,
   effort,
 }: {
   open: boolean;
-  onOpenChange: (open: boolean, focus?: RunSettingsFocus) => void;
-  focus: RunSettingsFocus;
+  onOpenChange: (open: boolean) => void;
   config: AgentConfigApi | null;
   modes: ComposerModes;
   model: Pick<ReturnType<typeof useComposerModel>, 'picker'>;
@@ -218,13 +252,15 @@ export function TaskRunSettings({
   };
 }) {
   const t = useT();
+  const id = useId();
   const { picker } = model;
+  const newModels = useNewModels(config, modes.mode === 'subscription', open);
   return (
     <>
       <RunSettings
         open={open}
         onOpenChange={onOpenChange}
-        focus={focus}
+        unseen={newModels.unseen}
         summary={runSettingsSummary(
           t,
           { value: modes.runtime, labels: modes.agentLabels },
@@ -233,8 +269,8 @@ export function TaskRunSettings({
         )}
       >
         <RunSetting name="agent" label={t('composer.agent')}>
-          <Picker
-            variant="field"
+          <SegmentedChoice
+            name={`${id}-agent`}
             label={t('composer.agent')}
             value={modes.runtime}
             options={modes.agents}
@@ -243,21 +279,13 @@ export function TaskRunSettings({
             onChange={modes.chooseAgent}
           />
         </RunSetting>
-        <RunSetting name="model" label={t('composer.model')}>
-          <Picker
-            variant="field"
-            label={t('composer.model')}
-            {...picker}
-            // Empty until something resolves for this owner. The model is never
-            // filled in for them: see TaskComposer's applyConfig.
-            placeholder={t('composer.chooseModelPlaceholder')}
-          />
+        <RunSetting name="model">
+          <ModelChoices picker={picker} newModels={newModels} />
         </RunSetting>
         {effort.choice.offer ? (
           <RunSetting name="reasoning" label={t('composer.reasoning')}>
-            <EffortPicker
-              variant="field"
-              label={t('composer.reasoning')}
+            <ReasoningChoice
+              name={`${id}-reasoning`}
               value={effort.value}
               offer={effort.choice.offer}
               connectionId={effort.connectionId}
@@ -267,7 +295,7 @@ export function TaskRunSettings({
           </RunSetting>
         ) : null}
       </RunSettings>
-      <PlanBadge config={config} modes={modes} onLeft={() => onOpenChange(true, 'model')} />
+      <PlanBadge config={config} modes={modes} onLeft={() => onOpenChange(true)} />
     </>
   );
 }

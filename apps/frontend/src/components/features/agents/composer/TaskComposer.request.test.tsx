@@ -15,7 +15,7 @@ import { listSkills } from '@/lib/api/skills';
 import { listSshServers, type SshServerApi } from '@/lib/api/sshServers';
 import { getUserProfile } from '@/lib/api/userProfile';
 import { agentConfig } from '@/test/connectionConfig';
-import { composerControl } from '@/test/runSettings';
+import { chooseIn } from '@/test/runSettings';
 
 import { TaskComposer } from './TaskComposer';
 
@@ -294,8 +294,7 @@ async function addPlugin() {
 }
 
 function chooseHighEffort() {
-  fireEvent.click(composerControl('Reasoning'));
-  fireEvent.click(screen.getByRole('option', { name: 'High' }));
+  chooseIn('Reasoning', 'High');
   fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
 }
 

@@ -11,7 +11,8 @@ export const subscriptionSignInEn = {
   'subscription.own': 'Your own plan',
   'subscription.planOnly': 'Runs only on your own {account} plan',
   // Whether the owner is signed in before a task starts (`PlanSignIn`): short
-  // in the Agent menu, whole under a plan's heading and under the controls.
+  // beside an agent and a plan's label, whole on hover over the plan and under
+  // the controls.
   'subscription.signInToUse': 'Sign in to use',
   'subscription.signedIn': 'Signed in',
   'subscription.planKept':

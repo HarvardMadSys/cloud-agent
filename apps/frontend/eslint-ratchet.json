@@ -100,7 +100,6 @@
         "src/components/features/agents/AgentNotifications.tsx",
         "src/components/features/agents/trajectory/AssistantStepDetails.tsx",
         "src/components/features/settings/ProfileSettings.tsx",
-        "src/components/features/agents/composer/Picker.tsx",
         "src/components/features/agents/trajectory/TrajectoryInspector.tsx"
       ],
       "rules": {

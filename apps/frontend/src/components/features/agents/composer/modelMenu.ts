@@ -1,22 +1,25 @@
 import type { AgentConfigApi, ProvidedModelNoteApi } from '@/lib/api/agents/config';
 import type { Translator } from '@/lib/i18n/translate';
 import type { ModelChoice } from './modelSource';
-import { PLAN_SIGN_IN_NOTE, planSignIn } from './planSignIn';
+import { PLAN_SIGN_IN_NOTE, PLAN_SIGN_IN_SHORT, planSignIn } from './planSignIn';
 import { findSource, isProvidedId, isSubscriptionId } from './providedModels';
 
 // What a Model menu says beside its models, so an owner can choose one: who
-// runs each model, under a heading that names its source; what the
+// runs each model, under a label that names its source; what the
 // deployment's administrator says about a provided model, under it; and, in
-// the new-task menu, whether the owner is signed in to a plan and what comes
-// next. Nothing here describes a model on its own authority: a model with no
-// administrator's note is shown by its id alone.
+// the new-task menu, whether the owner is signed in to a plan, beside its
+// label, with what comes next on hover. Nothing here describes a model on its
+// own authority: a model with no administrator's note is shown by its id alone.
 
 /**
  * The `Picker` props for a model menu's sections, notes and tags; one with
  * nothing to say is left out.
  */
 export type ModelMenuSections = Partial<
-  Record<'optionGroups' | 'groupNotes' | 'optionNotes' | 'optionTags', Record<string, string>>
+  Record<
+    'optionGroups' | 'groupTags' | 'groupNotes' | 'optionNotes' | 'optionTags',
+    Record<string, string>
+  >
 >;
 
 /**
@@ -53,28 +56,36 @@ export function providedNote(
   return source?.model_notes?.[choice.model];
 }
 
-/** The line under a plan's heading in the new-task menu: the sign-in's state and next step. */
+/**
+ * What a plan's label says in the new-task menu: the sign-in's state in short
+ * beside it, and in whole, with the next step, on hover.
+ */
 function planNote(
   config: AgentConfigApi | null,
   choice: ModelChoice,
   t: Translator,
   kept: ReadonlySet<string> | null,
-): string | undefined {
+): { tag: string; note: string } | undefined {
   const source = config?.subscription_sources.find((entry) => entry.id === choice.connectionId);
   const runtime = source?.model_runtimes[choice.model]?.[0];
   if (!source || !runtime) return undefined;
-  return t(PLAN_SIGN_IN_NOTE[planSignIn(config, runtime, kept)], { agent: source.agent });
+  const state = planSignIn(config, runtime, kept);
+  const short = PLAN_SIGN_IN_SHORT[state];
+  return {
+    tag: short ? t(short) : '',
+    note: t(PLAN_SIGN_IN_NOTE[state], { agent: source.agent }),
+  };
 }
 
 /**
  * The sections of a model menu, for the options `byKey` lists. Each model is
- * under its source's heading, in the order the options came, so a source's
+ * under its source's label, in the order the options came, so a source's
  * models sit together. A kept choice that cannot run here (`unavailable`)
- * stays first with no heading, no note and no tag: no source offers it to
+ * stays first with no label, no note and no tag: no source offers it to
  * this agent.
  *
  * `signIn` is for the new-task menu, which lists the owner's plans beside the
- * connections: a plan's heading then carries the sign-in's state
+ * connections: a plan's label then carries the sign-in's state
  * (`PlanSignIn`), from the agents whose sign-in is kept for the owner. A
  * follow-up's menu lists only its chat's kind of source, and the chat does
  * its own signing in.
@@ -93,6 +104,7 @@ export function modelMenuSections(
 ): ModelMenuSections {
   const sections: Required<ModelMenuSections> = {
     optionGroups: {},
+    groupTags: {},
     groupNotes: {},
     optionNotes: {},
     optionTags: {},
@@ -105,8 +117,9 @@ export function modelMenuSections(
     const note = providedNote(config, choice);
     if (note?.description) sections.optionNotes[key] = note.description;
     if (note?.recommended) sections.optionTags[key] = t('modelSource.recommended');
-    const state = signIn && planNote(config, choice, t, signIn.kept);
-    if (state) sections.groupNotes[group] = state;
+    const plan = signIn && planNote(config, choice, t, signIn.kept);
+    if (plan?.tag) sections.groupTags[group] = plan.tag;
+    if (plan) sections.groupNotes[group] = plan.note;
   }
   return Object.fromEntries(
     Object.entries(sections).filter(([, entries]) => Object.keys(entries).length > 0),

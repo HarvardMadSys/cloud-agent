@@ -26,7 +26,7 @@ import { keepsSignIn, subscriptionSources } from './providedModels';
  */
 export type PlanSignIn = 'kept' | 'once' | 'each' | 'unknown';
 
-/** The line under a plan's heading in the Model menu, by state. */
+/** What a plan's label in the new-task Model list says on hover, by state. */
 export const PLAN_SIGN_IN_NOTE: Readonly<Record<PlanSignIn, TranslationKey>> = {
   kept: 'subscription.planKept',
   once: 'subscription.planOnce',
@@ -45,7 +45,7 @@ export const PLAN_SIGN_IN_HINT: Readonly<Record<PlanSignIn, TranslationKey>> = {
   unknown: 'subscription.modeSignInFirstNamed',
 };
 
-/** The state's short form in the Agent menu; none while it is unknown. */
+/** The state's short form, beside an agent and a plan's label; none while it is unknown. */
 export const PLAN_SIGN_IN_SHORT: Readonly<Record<PlanSignIn, TranslationKey | null>> = {
   kept: 'subscription.signedIn',
   once: 'subscription.signInToUse',

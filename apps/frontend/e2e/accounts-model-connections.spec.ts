@@ -175,19 +175,21 @@ for (const text of variants) {
     await expect(card).toBeVisible();
     await expect(setup).toHaveCount(0);
     await expect(prompt).toHaveValue('Keep the draft while I connect my model');
-    // The model picker is in the run settings panel, which stays open after a choice.
-    await page.getByRole('button', { name: text.runSettings, exact: true }).click();
-    await page.getByRole('button', { name: text.model, exact: true }).click();
+    // The models are listed in the run settings panel, which stays open after a choice.
+    const chip = page.getByRole('button', { name: text.runSettings, exact: true });
+    await chip.click();
     // The only source of this model, so its label needs no connection name.
-    await page.getByRole('option', { name: 'fixture-model', exact: true }).click();
+    await page
+      .getByRole('listbox', { name: text.model, exact: true })
+      .getByRole('option', { name: 'fixture-model', exact: true })
+      .click();
     const run = page.getByRole('button', { name: text.run, exact: true });
     await expect(run).toBeEnabled();
     await card.getByRole('button', { name: text.disable, exact: true }).click();
     await card.getByRole('button', { name: text.confirm, exact: true }).click();
     await expect(run).toBeDisabled();
-    await expect(page.getByRole('button', { name: text.model, exact: true })).toContainText(
-      text.unavailable,
-    );
+    // The chip names the model it holds, marked.
+    await expect(chip).toContainText(text.unavailable);
     await card.getByRole('button', { name: text.enable, exact: true }).click();
     await expect(run).toBeEnabled();
     await card.getByRole('button', { name: text.more, exact: true }).click();

@@ -172,11 +172,8 @@ export const modelConnectionsEn = {
     'Enter the API key to load models from the changed Base URL.',
   'connections.suggest.problem.failed':
     'Couldn’t load the model list. You can still type the model ID.',
-  // The one line under the new-task composer, which opens a list of the new
-  // models with an Add for each; Settings → Models offers them too.
-  'connections.kept.chipOne': '1 new model available',
-  'connections.kept.chip': '{count} new models available',
-  'connections.kept.review': 'Review',
+  // The new models under the model list in the new task's run settings, with
+  // an Add for each; Settings → Models offers them too.
   'connections.kept.listTitle': 'New models',
   'connections.kept.settings': 'Open Settings → Models',
   'connections.kept.new': 'New',
@@ -194,5 +191,4 @@ export const modelConnectionsEn = {
   'connections.kept.limited':
     'Too many verifications in the last hour. Nothing was added; try again later.',
   'connections.kept.failed': 'Could not add {model}. Nothing was changed; try again later.',
-  'connections.kept.dismiss': 'Not now',
 } as const;

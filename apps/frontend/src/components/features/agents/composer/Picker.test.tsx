@@ -107,6 +107,32 @@ describe('Picker', () => {
     expect(onChange).toHaveBeenCalledExactlyOnceWith('kimi-k2.7-code-highspeed');
   });
 
+  it('heads a long list with its name alone, without a bare count of its options', () => {
+    render(<ControlledPicker />);
+    fireEvent.click(screen.getByRole('button', { name: 'Model' }));
+    const dialog = screen.getByRole('dialog', { name: 'Model' });
+    expect(dialog.firstElementChild).toHaveTextContent(/^Model$/);
+    expect(screen.queryByText(String(models.length))).toBeNull();
+  });
+
+  it('starts a search with a character typed on a long list, and chooses what fits it best', () => {
+    const onChange = vi.fn();
+    render(<ControlledPicker onChange={onChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Model' }));
+    const list = screen.getByRole('listbox');
+    list.focus();
+    fireEvent.keyDown(list, { key: 'k' });
+    const search = screen.getByRole('combobox');
+    expect(search).toHaveValue('k');
+    expect(search).toHaveFocus();
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'kimi-k2.7-code-highspeed',
+      'deepseek-v4-flash',
+    ]);
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('kimi-k2.7-code-highspeed');
+  });
+
   it('shows an empty result without selecting or submitting, and clears search on reopening', () => {
     const onChange = vi.fn();
     const submit = vi.fn();
@@ -188,7 +214,7 @@ describe('Picker', () => {
     expect(screen.getByRole('option', { name: 'codex' })).not.toHaveAttribute('aria-describedby');
   });
 
-  it('lists a group’s options together under its heading and note, and finds them by it', () => {
+  it('lists a group’s options together under its label, with its state beside it and its note on hover, and finds them by it', () => {
     const onChange = vi.fn();
     render(
       <Picker
@@ -196,6 +222,7 @@ describe('Picker', () => {
         value="opus"
         options={['sonnet-5', 'gpt-6', 'opus', 'haiku']}
         optionGroups={{ opus: 'Your Claude plan', haiku: 'Your Claude plan' }}
+        groupTags={{ 'Your Claude plan': 'Sign in to use' }}
         groupNotes={{ 'Your Claude plan': 'Sign in once the chat starts.' }}
         onChange={onChange}
       />,
@@ -204,6 +231,17 @@ describe('Picker', () => {
     const list = screen.getByRole('listbox');
     const plan = screen.getByRole('group', { name: 'Your Claude plan' });
     expect(plan).toHaveAccessibleDescription('Sign in once the chat starts.');
+    // The note is not drawn in the list: the label and its rows give it on hover.
+    expect(screen.getByText('Sign in once the chat starts.')).not.toBeVisible();
+    expect(screen.getByRole('option', { name: 'opus' })).toHaveAttribute(
+      'title',
+      'Sign in once the chat starts.',
+    );
+    expect(screen.getByRole('option', { name: 'gpt-6' })).not.toHaveAttribute('title');
+    // The label keeps its sentence case, with the short state beside it.
+    const label = screen.getByText('Your Claude plan');
+    expect(label.parentElement).not.toHaveClass('uppercase');
+    expect(label.parentElement).toHaveTextContent(/^Your Claude plan· Sign in to use$/);
     expect(
       Array.from(plan.querySelectorAll('[role="option"]')).map((option) => option.textContent),
     ).toEqual(['opus', 'haiku']);

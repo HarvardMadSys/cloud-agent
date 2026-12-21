@@ -29,7 +29,7 @@ import { Picker } from './Picker';
 import { PromptRewrite } from './PromptRewrite';
 import { RepositoryPicker } from './RepositoryPicker';
 import { RunButton } from './RunButton';
-import { TaskRunSettings, type RunSettingsFocus } from './RunSettings';
+import { TaskRunSettings } from './RunSettings';
 import {
   ComposerOptionsButton,
   ComposerOptionsPanel,
@@ -61,7 +61,6 @@ import { NewTaskNotices } from './NewTaskNotices';
 import { SourceControlNotice } from './SourceControlNotice';
 import { canRunInRepository, selectableRepos } from './repositoryChoice';
 import { ComposerModeNotices, PlanHint } from './SubscriptionMode';
-import { KeptModelsNotice } from './KeptModelsNotice';
 import { useFocusOnArrival } from './useFocusOnArrival';
 import { useComposerMode } from './useComposerMode';
 import { useComposerModel } from './useComposerModel';
@@ -170,7 +169,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const { draftFields, requestFields, adoptModels, missingModel } = composerModel;
   const { model, connectionId } = composerModel.choice;
   const [effort, setEffort] = useState(draft?.effort ?? '');
-  const [settings, setSettings] = useState({ open: false, focus: 'first' as RunSettingsFocus });
+  const [settingsOpen, setSettingsOpen] = useState(false);
   // A rewrite in flight, or its questions or result waiting, keeps the options open.
   const [rewriting, setRewriting] = useState(false);
   const options = useComposerOptions(rewriting);
@@ -452,7 +451,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       // Ask where to run, or point at the empty model, rather than ignore the
       // key. Nothing is sent until both have actually been chosen.
       if (missingRepository && task.trim() && !busy) openRepositoryPicker(true);
-      else if (missingModel && !busy) setSettings({ open: true, focus: 'model' });
+      else if (missingModel && !busy) setSettingsOpen(true);
       return;
     }
     // A command is not a message. It runs the thing it names and, when that
@@ -655,9 +654,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
             <ComposerOptionsButton options={options} />
             <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border" />
             <TaskRunSettings
-              open={settings.open}
-              onOpenChange={(open, focus = 'first') => setSettings({ open, focus })}
-              focus={settings.focus}
+              open={settingsOpen}
+              onOpenChange={setSettingsOpen}
               config={config}
               modes={modes}
               model={composerModel}
@@ -698,7 +696,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       >
         {t('composer.keyboardHint')}
       </p>
-      <KeptModelsNotice config={config} hidden={modes.mode === 'subscription'} />
 
       <GettingStartedChecklist />
       {userId ? (

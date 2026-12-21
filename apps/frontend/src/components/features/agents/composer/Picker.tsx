@@ -1,176 +1,29 @@
 'use client';
 
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type RefObject,
-} from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { useT } from '@/components/providers/LocaleProvider';
 import { popoverContainer, useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
-import {
-  MENU_EMPTY,
-  MENU_LABEL,
-  MENU_POSITIONED,
-  MENU_SCROLL,
-  MENU_SEARCH,
-  MENU_SEARCH_INPUT,
-  MENU_SURFACE,
-} from '@/components/ui/menuStyles';
-import { PickerOptions } from './PickerOptions';
+import { MENU_LABEL, MENU_POSITIONED, MENU_SURFACE } from '@/components/ui/menuStyles';
+import { PickerList, type PickerListProps } from './PickerList';
 
-/** The menu's shared keyboard contract, kept out of the component's own branching. */
-function pickerKeyDown(
-  event: KeyboardEvent,
-  {
-    searchable,
-    matches,
-    current,
-    options,
-    optionLabels,
-    typeahead,
-    setActive,
-    choose,
-    close,
-  }: {
-    searchable: boolean;
-    matches: string[];
-    current: string;
-    options: string[];
-    optionLabels: Record<string, string>;
-    typeahead: { current: { text: string; at: number } };
-    setActive: (value: string) => void;
-    choose: (value: string) => void;
-    close: () => void;
-  },
-) {
-  if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-  if (event.key === 'Escape') {
-    event.preventDefault();
-    event.stopPropagation();
-    close();
-  } else if (event.key === 'Tab') {
-    // The panel is portalled. Resume tab order from its composer trigger.
-    close();
-  } else if (event.key === 'Enter' || (event.key === ' ' && !searchable)) {
-    event.preventDefault();
-    event.stopPropagation();
-    if (matches.length) choose(current);
-  } else if (
-    ['ArrowDown', 'ArrowUp'].includes(event.key) ||
-    (!searchable && ['Home', 'End'].includes(event.key))
-  ) {
-    event.preventDefault();
-    moveActive(event.key, matches, current, setActive);
-  } else if (
-    !searchable &&
-    event.key.length === 1 &&
-    !event.metaKey &&
-    !event.ctrlKey &&
-    !event.altKey
-  ) {
-    event.preventDefault();
-    typeAhead(event.key, options, optionLabels, typeahead, setActive);
-  }
-}
-
-/**
- * The option a search should highlight: the one whose label fits the query
- * best, so Enter picks what was typed rather than an earlier row that matched
- * only by its note, tag or heading. An exact label beats one that starts with
- * the query, which beats one that holds it, which beats every other match; a
- * tie goes to the row listed first. Rows stay in their listed order.
- */
-function bestMatch(enabled: string[], needle: string, labelOf: (option: string) => string) {
-  const rank = (option: string) => {
-    const label = labelOf(option).toLocaleLowerCase();
-    if (label === needle) return 0;
-    if (label.startsWith(needle)) return 1;
-    return label.includes(needle) ? 2 : 3;
-  };
-  let best = enabled[0] ?? '';
-  for (const option of enabled) if (rank(option) < rank(best)) best = option;
-  return best;
-}
-
-function moveActive(
-  key: string,
-  matches: string[],
-  current: string,
-  setActive: (value: string) => void,
-) {
-  const index = matches.indexOf(current);
-  const step = key === 'ArrowDown' ? 1 : -1;
-  let next = key === 'Home' ? 0 : key === 'End' ? matches.length - 1 : index + step;
-  next = Math.max(0, Math.min(matches.length - 1, next));
-  setActive(matches[next] ?? '');
-}
-
-function typeAhead(
-  key: string,
-  options: string[],
-  optionLabels: Record<string, string>,
-  typeahead: { current: { text: string; at: number } },
-  setActive: (value: string) => void,
-) {
-  const now = Date.now();
-  const text = (now - typeahead.current.at < 500 ? typeahead.current.text : '') + key;
-  typeahead.current = { text, at: now };
-  const match = options.find((option) =>
-    (optionLabels[option] ?? option).toLocaleLowerCase().startsWith(text.toLocaleLowerCase()),
-  );
-  if (match) setActive(match);
-}
-
-/** The menu width follows the control: form fields match themselves, chips stay compact. */
-function pickerPlacement(variant: 'compact' | 'field', searchable: boolean) {
+/** The menu is wider for a list long enough to search. */
+function pickerPlacement(searchable: boolean) {
   return {
     gap: 6,
     preferredHeight: 240,
     maxHeight: 384,
-    width: variant === 'field' ? undefined : searchable ? 320 : 240,
+    width: searchable ? 320 : 240,
     maxWidth: 384,
   };
 }
 
-function pickerClasses(variant: 'compact' | 'field', open: boolean, hasValue: boolean) {
-  const field = variant === 'field';
-  const button = field
-    ? `min-h-11 w-full gap-3 rounded-xl border bg-surface px-3.5 py-3 text-sm shadow-sm enabled:hover:border-accent/40 enabled:hover:bg-surface-hover ${open ? 'border-accent/50' : 'border-border'}`
-    : `min-h-8 shrink-0 gap-1.5 rounded-lg border px-2 py-1 text-xs hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${open ? 'border-border bg-surface-hover' : 'border-transparent'}`;
-  const empty = field ? 'text-muted' : 'italic text-muted';
+function pickerClasses(open: boolean, hasValue: boolean) {
   return {
-    button: `ui-focus-ring inline-flex max-w-full items-center text-foreground transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${button}`,
-    value: `min-w-0 truncate text-left font-medium ${field ? 'flex-1' : 'max-w-[11rem]'} ${hasValue ? '' : empty}`,
-    chevron: `shrink-0 text-muted transition-transform ${field ? 'h-4 w-4' : 'h-3 w-3'} ${open ? 'rotate-180' : ''}`,
+    button: `ui-focus-ring inline-flex max-w-full min-h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-xs text-foreground transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60 [@media(pointer:coarse)]:min-h-11 ${open ? 'border-border bg-surface-hover' : 'border-transparent'}`,
+    value: `min-w-0 max-w-[11rem] truncate text-left font-medium ${hasValue ? '' : 'italic text-muted'}`,
+    chevron: `h-3 w-3 shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`,
   };
-}
-
-/** Keep the active option in the list, never moving the page or toolbar. */
-function useRevealActive(
-  visible: boolean,
-  activeId: string | undefined,
-  current: string,
-  style: unknown,
-  list: RefObject<HTMLDivElement>,
-) {
-  useLayoutEffect(() => {
-    if (!visible || !style || !activeId || !list.current) return;
-    const option = document.getElementById(activeId);
-    if (!option) return;
-    // Measure after the viewport height is applied. Scroll only the list, so
-    // opening a picker cannot move the page or its horizontal toolbar.
-    const bounds = option.getBoundingClientRect();
-    const viewport = list.current.getBoundingClientRect();
-    if (bounds.top < viewport.top) list.current.scrollTop -= viewport.top - bounds.top;
-    else if (bounds.bottom > viewport.bottom)
-      list.current.scrollTop += bounds.bottom - viewport.bottom;
-  }, [visible, activeId, current, style, list]);
 }
 
 /** Dismiss on a press or focus anywhere outside the trigger and its panel. */
@@ -277,7 +130,10 @@ function PickerTrigger({
   );
 }
 
-/** A compact composer control with a themed, keyboard-accessible option list. */
+/**
+ * A compact composer control with a themed, keyboard-accessible option list
+ * (`PickerList`) in a popup under it.
+ */
 export function Picker({
   label,
   value,
@@ -286,15 +142,9 @@ export function Picker({
   compact = false,
   placeholder,
   triggerRef,
-  variant = 'compact',
   disabled = false,
-  optionLabels = {},
-  optionNotes = {},
-  optionTags = {},
-  optionGroups = {},
-  groupNotes = {},
-  disabledOptions = [],
   prefix,
+  ...list
 }: {
   label: string;
   value: string;
@@ -313,76 +163,39 @@ export function Picker({
    * without the caller being able to reassign it.
    */
   triggerRef?: (element: HTMLButtonElement | null) => void;
-  /** A full-width form field, using the same menu and keyboard navigation. */
-  variant?: 'compact' | 'field';
   disabled?: boolean;
-  optionLabels?: Record<string, string>;
-  /** A second, quieter line under an option's label, which describes it. */
-  optionNotes?: Record<string, string>;
-  /** A word or two at the end of an option's row, such as "Recommended". */
-  optionTags?: Record<string, string>;
-  /**
-   * The group each option belongs to, by its heading. Options of one group
-   * are listed together under it; an option in none has no heading.
-   */
-  optionGroups?: Record<string, string>;
-  /** A line under a group's heading, by that heading. */
-  groupNotes?: Record<string, string>;
-  /** Options that are listed but cannot be chosen; the keyboard passes over them. */
-  disabledOptions?: string[];
   /**
    * A short word before the value on a compact control, such as "Reasoning:",
    * for a value that does not say what it is. A wide control shows its label.
    */
   prefix?: string;
-}) {
-  const t = useT();
+} & Pick<
+  PickerListProps,
+  | 'optionLabels'
+  | 'optionNotes'
+  | 'optionTags'
+  | 'optionGroups'
+  | 'groupTags'
+  | 'groupNotes'
+  | 'disabledOptions'
+>) {
   const options = suppliedOptions.filter((option) => typeof option === 'string');
+  const optionLabels = list.optionLabels ?? {};
   const id = useId();
   const trigger = useRef<HTMLButtonElement | null>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const search = useRef<HTMLInputElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const typeahead = useRef({ text: '', at: 0 });
   const shown = (value && (optionLabels[value] ?? value)) || placeholder || '';
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const [active, setActive] = useState(value);
-  const searchable = options.length > 7;
-  const needle = query.trim().toLocaleLowerCase();
-  // Everything a row says is searched: its label, its heading, its note and its tag.
-  const matches = options.filter((option) =>
-    [optionLabels[option] ?? option, optionGroups[option], optionNotes[option], optionTags[option]]
-      .join('\n')
-      .toLocaleLowerCase()
-      .includes(needle),
-  );
-  // What can be chosen: the highlight and the keyboard move over these alone.
-  const enabled = matches.filter((option) => !disabledOptions.includes(option));
-  const current = enabled.includes(active)
-    ? active
-    : bestMatch(enabled, needle, (option) => optionLabels[option] ?? option);
-  const activeId = enabled.length ? `${id}-option-${matches.indexOf(current)}` : undefined;
   const visible = open && !disabled && options.length > 0;
-  const classes = pickerClasses(variant, visible, Boolean(value));
-  const style = useAnchoredPopover(visible, trigger, panel, pickerPlacement(variant, searchable));
+  const classes = pickerClasses(visible, Boolean(value));
+  const style = useAnchoredPopover(visible, trigger, panel, pickerPlacement(options.length > 7));
   const [container, setContainer] = useState<HTMLElement | null>(null);
 
-  const placed = style.visibility !== 'hidden';
-  useLayoutEffect(() => {
-    // A hidden popup cannot take focus; only focus it once placement has run.
-    if (visible && placed) (search.current ?? list.current)?.focus();
-  }, [visible, placed]);
-
-  useRevealActive(visible, activeId, current, style, list);
   useDismissOutside(visible, panel, trigger, setOpen);
   useTopLayerEscape(visible, () => close(), trigger);
 
   function show() {
     setContainer(popoverContainer(trigger.current));
-    setQuery('');
-    setActive(value);
-    typeahead.current = { text: '', at: 0 };
     setOpen(true);
   }
 
@@ -391,39 +204,19 @@ export function Picker({
     trigger.current?.focus();
   }
 
-  function choose(option: string) {
-    if (disabledOptions.includes(option)) return;
-    onChange(option);
-    close();
-  }
-
-  function onKeyDown(event: KeyboardEvent) {
-    pickerKeyDown(event, {
-      searchable,
-      matches: enabled,
-      current,
-      options: options.filter((option) => !disabledOptions.includes(option)),
-      optionLabels,
-      typeahead,
-      setActive,
-      choose,
-      close,
-    });
-  }
-
-  if (!options.length && variant !== 'field') return null;
+  if (!options.length) return null;
 
   return (
     <>
       <PickerTrigger
         id={id}
         label={label}
-        lead={!compact && variant !== 'field' ? label : prefix}
+        lead={compact ? prefix : label}
         leadFromSm={compact}
         shown={shown}
         value={value}
         visible={visible}
-        disabled={disabled || !options.length}
+        disabled={disabled}
         classes={classes}
         bind={(element) => {
           trigger.current = element;
@@ -441,78 +234,23 @@ export function Picker({
             aria-label={label}
             style={style}
             className={`${MENU_SURFACE} ${MENU_POSITIONED}`}
-            onKeyDown={onKeyDown}
           >
-            <div className="flex shrink-0 items-center justify-between gap-3 px-3.5 pb-1 pt-3">
-              <span className={MENU_LABEL}>{label}</span>
-              {searchable ? (
-                <span className="text-[12px] tabular-nums text-muted" aria-hidden>
-                  {options.length}
-                </span>
-              ) : null}
-            </div>
-            {searchable ? (
-              <div className={`${MENU_SEARCH} !my-0`}>
-                <svg
-                  aria-hidden
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={1.6}
-                  className="h-3.5 w-3.5 shrink-0 text-muted"
-                >
-                  <circle cx="8.5" cy="8.5" r="5.5" />
-                  <path strokeLinecap="round" d="m13 13 4 4" />
-                </svg>
-                <input
-                  ref={search}
-                  role="combobox"
-                  aria-label={t('picker.search')}
-                  aria-expanded="true"
-                  aria-controls={`${id}-list`}
-                  aria-autocomplete="list"
-                  aria-activedescendant={activeId}
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder={t('picker.search')}
-                  value={query}
-                  onChange={(event) => {
-                    setQuery(event.target.value);
-                    setActive('');
-                  }}
-                  className={`${MENU_SEARCH_INPUT} h-9`}
-                />
-              </div>
-            ) : null}
-            <div
-              ref={list}
-              id={`${id}-list`}
-              role="listbox"
-              aria-label={label}
-              tabIndex={searchable ? undefined : 0}
-              aria-activedescendant={searchable ? undefined : activeId}
-              className={MENU_SCROLL}
-            >
-              <PickerOptions
-                id={id}
-                options={matches}
-                value={value}
-                current={current}
-                disabledOptions={disabledOptions}
-                optionLabels={optionLabels}
-                optionNotes={optionNotes}
-                optionTags={optionTags}
-                optionGroups={optionGroups}
-                groupNotes={groupNotes}
-                onHover={setActive}
-                onChoose={choose}
-              />
-              {!matches.length ? (
-                <p role="status" className={MENU_EMPTY}>
-                  {t('picker.noResults')}
-                </p>
-              ) : null}
-            </div>
+            <span className={`shrink-0 ${MENU_LABEL}`}>{label}</span>
+            <PickerList
+              id={id}
+              label={label}
+              value={value}
+              options={options}
+              {...list}
+              onChoose={(option) => {
+                onChange(option);
+                close();
+              }}
+              close={close}
+              focus="search"
+              focusNow={style.visibility !== 'hidden'}
+              layout={style}
+            />
           </div>,
           container ?? document.body,
         )}

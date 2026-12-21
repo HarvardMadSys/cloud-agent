@@ -145,9 +145,6 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
     '过去一小时内检查次数过多，请稍后重试，或手动输入模型 ID。',
   'connections.suggest.problem.keyRequired': 'Base URL 已修改，请填写 API key 后再获取模型。',
   'connections.suggest.problem.failed': '未能获取模型列表，仍可手动输入模型 ID。',
-  'connections.kept.chipOne': '有 1 个新模型可用',
-  'connections.kept.chip': '有 {count} 个新模型可用',
-  'connections.kept.review': '查看',
   'connections.kept.listTitle': '新模型',
   'connections.kept.settings': '打开“设置 → 模型”',
   'connections.kept.new': '新',
@@ -163,5 +160,4 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.kept.unusable': '{model} 没有通过任何 Agent 的验证，所以没有添加。',
   'connections.kept.limited': '过去一小时内验证次数过多，没有添加任何模型，请稍后再试。',
   'connections.kept.failed': '未能添加 {model}，没有做任何更改，请稍后再试。',
-  'connections.kept.dismiss': '暂不添加',
 };

@@ -7,7 +7,7 @@ import { Picker } from './Picker';
 import { isProvidedId, isSubscriptionId } from './providedModels';
 
 /** Why only Auto is offered, for the source the model runs on; `''` when levels are. */
-function autoOnlyNote(
+export function autoOnlyNote(
   offer: ModelEffortOfferApi,
   connectionId: string | null,
   t: ReturnType<typeof useT>,
@@ -31,8 +31,8 @@ function autoOnlyNote(
  * level runs at Auto alone, the agent choosing its level, and the note says
  * that. A level the owner had picked that the newly chosen model does not
  * offer is named once (`dropped`). Nothing renders while there is no runnable
- * model to ask about. As a `field` (the new task's settings panel), it fills
- * its row and its notes go under it.
+ * model to ask about. The new task's run settings panel shows the same
+ * choice as segments (`RunSettings`).
  */
 export function EffortPicker({
   label,
@@ -42,7 +42,6 @@ export function EffortPicker({
   onChange,
   dropped = '',
   compact = true,
-  variant = 'compact',
 }: {
   label: string;
   /** `''` is Auto. */
@@ -53,7 +52,6 @@ export function EffortPicker({
   onChange: (next: string) => void;
   dropped?: string;
   compact?: boolean;
-  variant?: 'compact' | 'field';
 }) {
   const t = useT();
   if (!offer) return null;
@@ -64,19 +62,12 @@ export function EffortPicker({
     [chosen, ...options].map((level) => [level, effortLabel(level, t)]),
   );
   const note = autoOnlyNote(offer, connectionId, t);
-  const field = variant === 'field';
   return (
-    <span
-      className={
-        field ? 'flex min-w-0 flex-col gap-1' : 'inline-flex min-w-0 flex-wrap items-center gap-1'
-      }
-      title={note || undefined}
-    >
+    <span className="inline-flex min-w-0 flex-wrap items-center gap-1" title={note || undefined}>
       <Picker
-        compact={compact && !field}
-        variant={variant}
+        compact={compact}
         label={label}
-        prefix={compact && !field ? t('effort.prefix') : undefined}
+        prefix={compact ? t('effort.prefix') : undefined}
         value={chosen}
         options={options}
         optionLabels={labels}
