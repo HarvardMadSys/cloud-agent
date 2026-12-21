@@ -89,7 +89,10 @@ function modelClock(step: TrajectoryStep, records: Map<string, Received[]>): Ste
   if (times.length === 0) return null;
   const first = Math.min(...times);
   const last = Math.max(...times);
-  const scope = `${step.jobId}:${step.attemptId}`;
+  // Looked up by the key `recordsByAttempt` filed the step's own records
+  // under. `step.jobId` can differ: a build given one turn stamps it on steps
+  // whose stored records carry no job id.
+  const scope = scopeOf(step.sourceEvents[0]);
   const previous = previousRecord(records.get(scope) ?? [], first, step.key);
   const start = previous ?? first;
   return {

@@ -167,6 +167,21 @@ describe('a model request on the recorded clock', () => {
     expect(reply.floor).toBeUndefined();
   });
 
+  it('finds its start among records that carry no job id', () => {
+    // A job's own read labels nothing; the build stamps the steps with the
+    // one turn it was given, and the records keep their original shape.
+    const unlabelled = TIMED.map(({ job_id: _job, turn_no: _turn, ...rest }) => rest);
+    const steps = buildTrajectorySteps(unlabelled as AgentThreadEventApi[], {
+      isAttemptActive: () => false,
+      inputs: [{ jobId: 'ajob_1', turnNo: 1, text: 'build it', at: null }],
+    });
+    const reply = deriveTimeline(steps, 'time').spans.find((span) => span.kind === 'assistant')!;
+
+    expect(steps.find((step) => step.kind === 'assistant')?.jobId).toBe('ajob_1');
+    expect([reply.start - base, reply.end - base]).toEqual([15_000, 60_000]);
+    expect(reply.floor).toBeUndefined();
+  });
+
   it('is a floor while it is still being written', () => {
     const steps = buildTrajectorySteps(
       [
