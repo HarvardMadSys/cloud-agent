@@ -972,6 +972,46 @@ def test_a_session_error_reads_the_way_the_clis_own_output_prints_it(tmp_path, e
     assert [event.payload for event in events if event.event_type == "error"] == [{"text": text}]
 
 
+@pytest.mark.parametrize("stopped", [True, False])
+def test_a_stops_internal_request_error_is_not_the_agents_error(tmp_path, stopped):
+    """A Stop whose abort timed out does not show the bridge's request error (#1689).
+
+    The run's outcome says what the Stop cost; the line stays in the raw record.
+    A turn nobody stopped still reports the bridge's failure as its error.
+    """
+    process = _LiveProcess()
+    context, _ = _protocol_context(process, tmp_path)
+    process.feed = _turn_lines({"bridge": "ready", "session_id": "session-a"})
+    session = driver_for(OpencodeRuntime()).launch_live(context)
+    session.ensure_started(model="deepseek-v4-flash", reasoning_effort=None)
+    turn = session.start_turn(TurnInput(prompt="sleep 90", model="deepseek-v4-flash"))
+    if stopped:
+        turn.cancel()
+        interrupt = json.loads(process.sent[-1])
+        assert interrupt["type"] == "interrupt"
+    timed_out = "POST /session/ses_a/abort failed: timed out"
+    process.feed = _turn_lines(
+        *(
+            [{"bridge": "command_error", "id": interrupt["id"], "detail": timed_out}]
+            if stopped
+            else []
+        ),
+        {
+            "bridge": "fatal",
+            "detail": f"event stream lost: timed out; native abort failed: {timed_out}",
+        },
+    )
+    events = list(turn.iter_events())
+
+    errors = [event.payload["text"] for event in events if event.event_type == "error"]
+    if stopped:
+        assert errors == []
+        assert sum(timed_out in (event.raw_line or "") for event in events) == 2
+        assert turn.wait().status == "cancelled"
+    else:
+        assert errors == [f"event stream lost: timed out; native abort failed: {timed_out}"]
+
+
 # -- Who receives the server password ----------------------------------------------
 #
 # Another member of the sandbox group is another UID on the same loopback. These
@@ -1156,6 +1196,226 @@ def test_bridge_waits_for_its_own_slow_server_and_then_uses_it(live_bridge):
     # It looked before the server listened, and did not connect until it had.
     assert not any(row.state == namespace["TCP_LISTEN"] for row in tables[0])
     assert any(row.state == namespace["TCP_LISTEN"] for row in tables[-1])
+
+
+#: A server whose abort, like OpenCode's, returns only once the cancelled
+#: tool's command has ended (#1689). The first prompt runs a shell command with
+#: a child of its own; a later prompt ends at once.
+STUCK_ABORT_SERVE = r"""
+import base64, json, os, subprocess, sys, threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+port = int(sys.argv[sys.argv.index("--port") + 1])
+prefix = os.environ["FAKE_SERVE_PREFIX"]
+credential = os.environ[prefix + "_SERVER_USERNAME"] + ":" + os.environ[prefix + "_SERVER_PASSWORD"]
+expected = "Basic " + base64.b64encode(credential.encode()).decode()
+published = []
+changed = threading.Condition()
+commands = []
+
+
+def publish(status):
+    with changed:
+        published.append(
+            {"type": "session.status", "properties": {"sessionID": "ses_fake", "status": {"type": status}}}
+        )
+        changed.notify_all()
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def _json(self, code, value):
+        body = json.dumps(value).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.headers.get("Authorization") != expected:
+            return self._json(401, {})
+        if self.path == "/global/health":
+            return self._json(200, {"healthy": True})
+        if self.path != "/event":
+            return self._json(404, {})
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        self.wfile.write(b'data: {"type":"server.connected","properties":{}}\n\n')
+        self.wfile.flush()
+        with changed:
+            sent = len(published)
+        while True:
+            with changed:
+                changed.wait_for(lambda: len(published) > sent, timeout=0.2)
+                frames = published[sent:]
+                sent += len(frames)
+            for frame in frames:
+                self.wfile.write(b"data: " + json.dumps(frame).encode() + b"\n\n")
+            self.wfile.write(b": heartbeat\n\n")
+            self.wfile.flush()
+
+    def do_POST(self):
+        if self.headers.get("Authorization") != expected:
+            return self._json(401, {})
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path.endswith("/prompt_async"):
+            publish("busy")
+            if not commands:
+                commands.append(subprocess.Popen(["sh", "-c", "sleep 60; echo slept"]))
+            else:
+                publish("idle")
+            return self._json(200, {})
+        if self.path.endswith("/abort"):
+            for command in commands:
+                command.wait()
+            publish("idle")
+            return self._json(200, True)
+        return self._json(200, {"id": "ses_fake"})
+
+
+ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+"""
+
+
+def _live_descendants(root: int, *, everyone: bool = False) -> set[int]:
+    """The pids below ``root`` that are not zombies, read from /proc; or, with
+    ``everyone``, every live pid."""
+    parents = {}
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            fields = Path(f"/proc/{name}/stat").read_text().rsplit(") ", 1)[1].split()
+        except (OSError, IndexError):
+            continue
+        if fields[0] not in {"Z", "X"}:
+            parents[int(name)] = int(fields[1])
+    if everyone:
+        return set(parents)
+    found, pending = set(), [root]
+    while pending:
+        parent = pending.pop()
+        for pid, ppid in parents.items():
+            if ppid == parent and pid not in found:
+                found.add(pid)
+                pending.append(pid)
+    return found
+
+
+@pytest.mark.parametrize("runtime", ["opencode", "kilo"])
+def test_a_stop_ends_the_command_an_abort_waits_for_and_keeps_the_session(
+    runtime, tmp_path, monkeypatch
+):
+    """Stop during a long shell command ends the turn promptly, and a follow-up runs.
+
+    The server's abort waits for the cancelled command (#1689): before, the
+    interrupt's request timed out after 30 seconds, the turn never settled and
+    the session was lost. The bridge now stops the processes the turn started,
+    so the abort returns, the turn ends at the server's own idle and the next
+    prompt is admitted.
+    """
+    namespace = runpy.run_path(str(BRIDGE_SCRIPT))
+    profile = namespace["_RUNTIMES"][runtime]
+    wrapper = tmp_path / profile["wrapper"]
+    wrapper.write_text(f"#!{sys.executable}\n{STUCK_ABORT_SERVE}")
+    wrapper.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv(f"{runtime.upper()}_GATEWAY_MODEL", "model-a")
+    monkeypatch.setenv("FAKE_SERVE_PREFIX", runtime.upper())
+    monkeypatch.setenv("AGENT_LIVE_WORKDIR", str(tmp_path))
+    for name in ("AGENT_LIVE_SESSION_ID", "AGENT_MCP_SERVERS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setitem(namespace, "ABORT_GRACE_S", 0.3)
+    bridge = namespace["Bridge"](runtime)
+    emitted = []
+    bridge.emit = emitted.append
+    bridge._watch_child = lambda: None
+
+    def wait_for(predicate, timeout=10.0):
+        deadline = time.monotonic() + timeout
+        while not predicate():
+            assert time.monotonic() < deadline, emitted
+            time.sleep(0.02)
+
+    def settled(turn_id):
+        return [
+            item
+            for item in emitted
+            if item.get("turn_id") == turn_id and item["bridge"] == "settled"
+        ]
+
+    try:
+        bridge.start()
+        bridge.command({"id": "turn-1", "type": "turn", "prompt": "sleep 60"})
+        # The shell and its sleep, both below the server.
+        wait_for(lambda: len(_live_descendants(bridge.child.pid)) == 2)
+        command = _live_descendants(bridge.child.pid)
+
+        interrupt = threading.Thread(
+            target=bridge.command,
+            args=({"id": "interrupt-1", "type": "interrupt", "turn_id": "turn-1"},),
+            daemon=True,
+        )
+        started = time.monotonic()
+        interrupt.start()
+        interrupt.join(10)
+        assert not interrupt.is_alive(), "the interrupt waited for the command to end"
+        assert time.monotonic() - started < 5
+        assert {"bridge": "interrupt_accepted", "id": "interrupt-1"} in emitted
+        wait_for(lambda: settled("turn-1"))
+        assert settled("turn-1") == [
+            {"bridge": "settled", "turn_id": "turn-1", "status": "completed"}
+        ]
+        wait_for(lambda: not _live_descendants(bridge.child.pid), timeout=2)
+        assert not command & _live_descendants(1, everyone=True)
+
+        bridge.command({"id": "turn-2", "type": "turn", "prompt": "and now?"})
+        wait_for(lambda: settled("turn-2"))
+        assert not [item for item in emitted if item["bridge"] in {"fatal", "command_error"}]
+    finally:
+        bridge.stop()
+
+
+def test_a_stop_leaves_running_what_the_turn_did_not_start(monkeypatch):
+    """Only processes started after the turn was admitted are the stop's to end."""
+    monkeypatch.setenv("OPENCODE_GATEWAY_MODEL", "model-a")
+    namespace = runpy.run_path(str(BRIDGE_SCRIPT))
+    identity = namespace["ProcessIdentity"]
+    bridge = namespace["Bridge"]("opencode")
+    server, earlier, shell, sleep, elsewhere = (
+        identity(100, 1),
+        identity(101, 2),
+        identity(102, 3),
+        identity(103, 4),
+        identity(200, 5),
+    )
+    tables = [
+        {server: 1, earlier: 100, elsewhere: 1},
+        {server: 1, earlier: 100, shell: 100, sleep: 102, elsewhere: 1},
+    ]
+    bridge._process_table = lambda _uid: tables[0]
+
+    class Child:
+        pid = 100
+
+        @staticmethod
+        def poll():
+            return None
+
+    bridge.child = Child()
+    bridge._turn_baseline = frozenset(bridge._server_processes())
+    try:
+        tables.pop(0)
+        assert bridge._turn_processes() == {shell, sleep}
+    finally:
+        bridge.child = None
+        bridge.stop()
 
 
 def test_bridge_sends_nothing_on_a_connection_another_uid_completed(monkeypatch):

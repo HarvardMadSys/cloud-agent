@@ -73,6 +73,30 @@ class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
         #: What the server injected or pruned this turn (the Context events).
         self.context = ContextRecords()
 
+    @property
+    def stopped(self) -> bool:
+        """Whether a Stop has interrupted this turn."""
+        return self._cancelled
+
+
+def _bridge_failure_event(
+    value: dict[str, Any], line: str, turn: HttpAgentLiveTurn
+) -> HarnessEvent:
+    """A bridge failure in the bridge's own words, except during a Stop.
+
+    A stopped turn's failure is the Stop's: an abort that timed out, or what
+    followed it (``POST /session/.../abort failed: timed out``). The run's
+    outcome says what the Stop cost, as it does for every runtime, so such a
+    line stays in the raw record rather than reading as the agent's error.
+    """
+    if turn.stopped:
+        return _bridge_raw_row(value, line)
+    return HarnessEvent(
+        ERROR,
+        cut_by_runner({"text": str(value.get("detail") or "")}, text=2000),
+        raw_line=line,
+    )
+
 
 class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
     """OpenCode/Kilo serve hidden behind the private loopback bridge."""
@@ -337,11 +361,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
                 return HarnessEvent(RAW, raw_payload(line), raw_line=line)
             return HarnessEvent(LIFECYCLE, bridge_report(value, runtime=self.runtime.name))
         if bridge in {"fatal", "command_error"}:
-            return HarnessEvent(
-                ERROR,
-                cut_by_runner({"text": str(value.get("detail") or "")}, text=2000),
-                raw_line=line,
-            )
+            return _bridge_failure_event(value, line, turn)
         return HarnessEvent(RAW, raw_payload(line), raw_line=line)
 
     def events_for_protocol_line(
