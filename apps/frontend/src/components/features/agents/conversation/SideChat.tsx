@@ -1,24 +1,18 @@
 'use client';
 
 import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 
-import { cancelAgentJob, type AgentConfigApi, type AgentJobApi } from '@/lib/api/agents';
-import { submitThreadMessage, type ThreadMessageRequest } from '@/lib/api/pendingMessages';
+import type { AgentConfigApi, AgentJobApi } from '@/lib/api/agents';
 import { useT } from '@/components/providers/LocaleProvider';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { latestAttempt, latestJob, ownerRunNote } from '../conversationJob';
 import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import { useAttachments } from '../attachments/useAttachments';
 import { readSideChatDraft, sideChatDraftKey, storeSideChatDraft } from './sideChatDraft';
-import {
-  composerOverrides,
-  ComposerTextarea,
-  ComposerSendButton,
-} from '../composer/ConversationComposer';
+import { ComposerTextarea, ComposerSendButton } from '../composer/ConversationComposer';
 import { HistoryTurn } from './ChatMessages';
 import { ThreadHistoryButton } from './ThreadHistoryButton';
-import { codeReviewFixPrompt } from './codeReview';
 import { LiveAgentStatus } from './LiveAgentStatus';
 import { showsLiveStatus } from './transcriptStatus';
 import { describeConversationTurns } from './conversationTurnNavigation';
@@ -40,6 +34,8 @@ import { markConversationRead } from '../sidebar/useConversationReadState';
 import { useConversationScroll } from './useConversationScroll';
 import { usePendingMessages } from '../composer/usePendingMessages';
 import { sideChatFailure, useSideChatSession, type SideChatSource } from './useSideChatSession';
+import { usePageVisible } from './usePageVisible';
+import { useSideChatSend } from './useSideChatSend';
 import { liveTurnOf, sideChatBusy, sideChatReview, sideChatTurnState } from './sideChatState';
 import type { SideChatTab } from '../workspace/useWorkspaceTabs';
 
@@ -73,17 +69,11 @@ function SideChatContent({
   active: selected,
   tab,
 }: SideChatProps) {
-  const [visible, setVisible] = useState(true);
-  useEffect(() => {
-    const update = () => setVisible(document.visibilityState !== 'hidden');
-    update();
-    document.addEventListener('visibilitychange', update);
-    return () => document.removeEventListener('visibilitychange', update);
-  }, []);
+  const visible = usePageVisible();
   const active = selected && visible;
   const t = useT();
   const attachments = useAttachments(t, config?.attachment_limits);
-  const { reset: resetAttachments, whileSending: sendingAttachments } = attachments;
+  const { reset: resetAttachments } = attachments;
   const { session, status, error, recoverable, retry, restart, advance } = useSideChatSession(
     sourceJob,
     userId,
@@ -246,99 +236,30 @@ function SideChatContent({
     userId,
   ]);
 
-  async function send(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!ready) {
-      setActionError('sideChat.preparing');
-      return;
-    }
-    if (!current || attachments.uploading) return;
-    await sendMessage(
-      {
-        prompt: draft.trim(),
-        ...(attachments.ids.length ? { attachment_ids: attachments.ids } : {}),
-        ...composerOverrides(current, model, effort),
-      },
-      true,
-    );
-  }
-
-  async function fixReview() {
-    if (!canFixReview || !current) return;
-    await sendMessage(
-      { prompt: codeReviewFixPrompt, skill_ids: [] },
-      false,
-      `review-fix-${current.id}`,
-    );
-  }
-
-  async function sendMessage(body: ThreadMessageRequest, clearDraft: boolean, requestId?: string) {
-    if (!ready) {
-      setActionError('sideChat.preparing');
-      return;
-    }
-    const threadId = current?.threadId ?? session?.threadId;
-    if (
-      !current ||
-      !threadId ||
-      !body.prompt ||
-      unavailable ||
-      modelUnavailable ||
-      submission.current
-    )
-      return;
-    submission.current = true;
-    setSubmitting(true);
-    setActionError(null);
-    const sentDraft = draft;
-    try {
-      const result = await sendingAttachments(
-        requestId
-          ? submitThreadMessage(threadId, body, { requestId })
-          : submitThreadMessage(threadId, body),
-      );
-      if (!mounted.current) return;
-      if (clearDraft) {
-        // Typed while this message was on its way, the box holds the next one.
-        setDraft((value) => (value === sentDraft ? '' : value));
-        resetAttachments();
-      }
-      queue.apply(result);
-      // Idle, the message is the side chat's next turn now and the pane moves
-      // to it; busy, it waits above the composer and nothing moves.
-      if (result.job) {
-        if (!advance(result.job)) {
-          setActionError('sideChat.sentRestoreFailed');
-          reload();
-        }
-        scroll.followLatest();
-      }
-    } catch (cause) {
-      if (mounted.current) {
-        setActionError(sideChatFailure(cause, 'sideChat.sendFailed'));
-      }
-    } finally {
-      submission.current = false;
-      if (mounted.current) setSubmitting(false);
-    }
-  }
-
-  const stop = useCallback(async () => {
-    if (!current || !running || stopRequested.current) return;
-    stopRequested.current = true;
-    setStopping(true);
-    setActionError(null);
-    try {
-      await cancelAgentJob(current.id);
-      if (mounted.current) reload();
-    } catch (cause) {
-      stopRequested.current = false;
-      if (mounted.current) {
-        setStopping(false);
-        setActionError(sideChatFailure(cause, 'sideChat.stopFailed'));
-      }
-    }
-  }, [current, running, reload]);
+  const { send, fixReview, stop } = useSideChatSend({
+    ready,
+    current,
+    session,
+    unavailable,
+    modelUnavailable,
+    running,
+    canFixReview,
+    draft,
+    setDraft,
+    model,
+    effort,
+    attachments,
+    queue,
+    advance,
+    reload,
+    scroll,
+    submission,
+    stopRequested,
+    mounted,
+    setSubmitting,
+    setStopping,
+    setActionError,
+  });
 
   useEffect(() => {
     if (!active) return;
