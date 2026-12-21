@@ -184,6 +184,15 @@ function CurrentTurnEnd({
 }
 
 /**
+ * The runner's note on a turn that is still queued or running, such as one
+ * retried after an interruption. A failed or stopped turn's card says why it
+ * ended (`OutcomeCard`); said above its activity too, the reason read twice.
+ */
+function noteAboveActivity(job: AgentJob): string | undefined {
+  return job.state === 'failed' || job.state === 'cancelled' ? undefined : ownerRunNote(job);
+}
+
+/**
  * Where the current turn's usage line goes: in Chat, the note that a provided
  * model ran the turn (its tokens are in the Context tab). Once the turn has
  * settled it sits under the turn's last reply. While the turn runs its usage
@@ -295,7 +304,7 @@ export function JobTranscript({
     [currentTurn.events, inPane],
   );
   const selectedAttempt = job.attempts.find((attempt) => attempt.no === attemptNo);
-  const runNote = ownerRunNote(job);
+  const runNote = noteAboveActivity(job);
   const isSuccessful = isSuccessfulState(job.state);
   const currentReplyId = [...threadMessages]
     .reverse()
@@ -391,9 +400,7 @@ export function JobTranscript({
           />
         )}
 
-        {runNote && job.state !== 'failed' ? (
-          <p className="mb-2 text-xs text-muted">{runNote}</p>
-        ) : null}
+        {runNote ? <p className="mb-2 text-xs text-muted">{runNote}</p> : null}
 
         {job.attempts.length > 1 ? (
           <details

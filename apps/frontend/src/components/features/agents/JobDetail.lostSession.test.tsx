@@ -132,6 +132,14 @@ describe('a run its owner stopped, with the session kept', () => {
     expect(continueLink()).toBeNull();
     expect(screen.queryByText(ASLEEP)).toBeNull();
   });
+
+  it('says why it stopped once, in the Run stopped card', () => {
+    render(<JobDetail job={stopped()} userId="alice" />);
+
+    const [note, ...repeated] = screen.getAllByText(STOPPED_BY_OWNER);
+    expect(repeated).toEqual([]);
+    expect(note.parentElement).toHaveTextContent(/^Run stopped/);
+  });
 });
 
 describe('a task whose sandbox stopped for inactivity', () => {
