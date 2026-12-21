@@ -203,7 +203,9 @@ def parse_import(text: str, *, format_hint: str | None = None) -> ImportResult:
             "paste only the part that lists the MCP servers"
         )
     try:
-        return _read(text, kind=(format_hint or "").lower())
+        # A byte-order mark an editor saved before the text is not part of it;
+        # json.loads refuses one, and it would hide that the paste opens with "{".
+        return _read(text.removeprefix("\ufeff"), kind=(format_hint or "").lower())
     except RecursionError as exc:
         # Neither format bounds how deeply a document nests, and json.loads,
         # tomllib and str() of a nested value each follow a level with a call of
@@ -215,28 +217,62 @@ def parse_import(text: str, *, format_hint: str | None = None) -> ImportResult:
 def _read(text: str, *, kind: str) -> ImportResult:
     """Decode ``text`` in the first format that reads it, and build its drafts."""
     payload: Any
-    errors: list[str] = []
+    errors: dict[str, ValueError] = {}
     for candidate in _candidate_formats(kind):
         try:
             payload = json.loads(text) if candidate == "json" else _toml(text)
         except _CrowdedLine as exc:
-            if errors and text.lstrip().startswith("{"):
-                # No TOML document opens with "{" ("[" opens a table), so this is
-                # broken JSON: JSON's error leads, and the line follows it as any
-                # reason TOML gives does.
-                errors.append(f"{candidate}: {exc}")
+            if errors and _looks_like_json(text):
+                # Broken JSON: what JSON says is the reason, not TOML's line.
+                errors[candidate] = exc
                 continue
             # Not "neither JSON nor TOML": the paste may well be TOML, and that
             # line is what to change. What JSON said, when it was tried, follows.
-            tried = "".join(f" ({error})" for error in errors)
+            tried = "".join(f" ({name}: {error})" for name, error in errors.items())
             raise ImportError_(f"{exc}{tried}") from exc
         except (json.JSONDecodeError, tomllib.TOMLDecodeError, ValueError) as exc:
-            errors.append(f"{candidate}: {exc}")
+            errors[candidate] = exc
             continue
         return _from_mapping(payload, dialect=candidate)
-    raise ImportError_(
-        "that is neither a JSON nor a TOML MCP configuration (" + "; ".join(errors) + ")"
-    )
+    raise ImportError_(_unreadable(text, errors))
+
+
+def _looks_like_json(text: str) -> bool:
+    """Whether a paste is meant as JSON: no TOML document opens with "{"."""
+    return text.lstrip().startswith("{")
+
+
+#: Where ``tomllib`` says it stopped, at the end of its message (Python 3.12).
+_TOML_WHERE = re.compile(
+    r"^(?P<what>.*) \((?:at line (?P<line>\d+), column (?P<column>\d+)|at end of document)\)$"
+)
+
+
+def _where_it_stopped(exc: ValueError) -> tuple[str, str]:
+    """A parser's reason, and where in the paste it stopped, in words."""
+    if isinstance(exc, json.JSONDecodeError):
+        return exc.msg, f"line {exc.lineno}, column {exc.colno}"
+    found = _TOML_WHERE.match(str(exc))
+    if found is None:
+        return str(exc), ""
+    if found["line"] is None:
+        return found["what"], "the end"
+    return found["what"], f"line {found['line']}, column {found['column']}"
+
+
+def _unreadable(text: str, errors: dict[str, ValueError]) -> str:
+    """Say, as a sentence for the person who pasted it, why a paste could not be read.
+
+    One parser's reason is given: the format the paste is evidently meant in
+    (JSON when it opens with "{", the format hinted when only one was tried,
+    TOML otherwise), not both parsers' errors side by side (#1682).
+    """
+    meant = "json" if "json" in errors and (len(errors) == 1 or _looks_like_json(text)) else "toml"
+    what, where = _where_it_stopped(errors[meant])
+    stops = f"stops at {where}: {what}." if where else f"stops: {what}."
+    if len(errors) == 1 or meant == "json":
+        return f"This is not valid {meant.upper()}. It {stops}"
+    return f"This is not valid JSON or TOML. Read as TOML, it {stops}"
 
 
 def _toml(text: str) -> Any:
