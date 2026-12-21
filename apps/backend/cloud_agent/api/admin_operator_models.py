@@ -46,12 +46,12 @@ from cloud_agent.api.deps import (
     require_store,
     verify_admin_access,
 )
+from cloud_agent.api.errors import typed_error
 from cloud_agent.api.model_connections import (
     _VERIFY_RESPONSES,
     ModelStatusView,
     _ConnectionRoute,
     _Fields,
-    _refused,
 )
 from cloud_agent.application.model_connection_check import (
     CHECK_MESSAGES,
@@ -185,7 +185,7 @@ def _cipher() -> Any:
     try:
         return operator_connection_cipher()
     except CredentialCipherError:
-        raise _refused(
+        raise typed_error(
             503,
             "operator_model_connections_unconfigured",
             "Provided models need the deployment's settings encryption key.",
@@ -199,7 +199,7 @@ async def _live(store: _Storage, connection_id: str) -> dict[str, Any]:
         else None
     )
     if row is None or row.get("deleted_at") is not None:
-        raise _refused(
+        raise typed_error(
             404, "operator_model_connection_not_found", "Provided model connection not found."
         )
     return row
@@ -207,7 +207,7 @@ async def _live(store: _Storage, connection_id: str) -> dict[str, Any]:
 
 def _require_enabled() -> None:
     if not model_connections_enabled():
-        raise _refused(
+        raise typed_error(
             403,
             "model_connections_disabled",
             "This deployment has model connections switched off.",
@@ -215,7 +215,7 @@ def _require_enabled() -> None:
 
 
 def _taken(name: str) -> HTTPException:
-    return _refused(
+    return typed_error(
         409,
         "operator_model_connection_name_taken",
         f"A provided connection is already named {name}.",
@@ -223,7 +223,7 @@ def _taken(name: str) -> HTTPException:
 
 
 def _changed() -> HTTPException:
-    return _refused(
+    return typed_error(
         409,
         "operator_model_connection_changed",
         "The connection changed while this was being saved. Nothing was saved; try again.",
@@ -267,25 +267,25 @@ async def _listing(*, base_url: str, api_key: str) -> list[ListedModel]:
     try:
         listed = await discover_listing(base_url=base_url, api_key=api_key)
     except CheckStop as stop:
-        raise _refused(
+        raise typed_error(
             422,
             "operator_model_listing_failed",
             "The provider's model list could not be read with this key: "
             + CHECK_MESSAGES[stop.category],
         ) from None
     except TimeoutError:
-        raise _refused(
+        raise typed_error(
             422,
             "operator_model_listing_failed",
             "The provider's model list could not be read with this key: "
             + CHECK_MESSAGES["unreachable"],
         ) from None
     if not listed:
-        raise _refused(
+        raise typed_error(
             422, "operator_model_listing_empty", "The provider lists no model for this key."
         )
     if len(listed) > MAX_MODELS:
-        raise _refused(
+        raise typed_error(
             422,
             "operator_model_listing_too_long",
             f"The provider lists {len(listed)} models for this key, and a provided "
@@ -307,7 +307,7 @@ async def _verified(*, base_url: str, api_key: str, models: list[str]) -> dict[s
     try:
         return await verify_endpoint(base_url=base_url, api_key=api_key, models=models, every=False)
     except VerificationTimedOut:
-        raise _refused(
+        raise typed_error(
             504,
             "model_connection_verification_timeout",
             "Verification took too long. Nothing was saved; check the Base URL and try again.",
@@ -448,7 +448,7 @@ async def update_connection(
     if base_url != row["base_url"] and body.api_key is None:
         # Checked before any provider call: a different endpoint gets only a
         # key the administrator entered for it.
-        raise _refused(
+        raise typed_error(
             422,
             "operator_model_connection_key_required",
             "Enter the API key to save a changed Base URL.",
@@ -547,7 +547,7 @@ async def set_model_notes(
     row = await _live(store, connection_id)
     unknown = sorted(set(body.notes) - set(row["models"]))
     if unknown:
-        raise _refused(
+        raise typed_error(
             422,
             "operator_model_note_unknown_model",
             f"{unknown[0]} is not a model this connection lists.",
@@ -614,7 +614,7 @@ def _key(row: dict[str, Any]) -> str:
     try:
         return str(_cipher().decrypt(row["api_key_ciphertext"]))
     except CredentialCipherError:
-        raise _refused(
+        raise typed_error(
             503, "operator_model_connections_unconfigured", "The stored key cannot be read."
         ) from None
 
@@ -708,7 +708,7 @@ async def usage(
     last = end or today
     first = start or last - timedelta(days=6)
     if first > last or (last - first).days >= _MAX_USAGE_DAYS:
-        raise _refused(
+        raise typed_error(
             422, "invalid_usage_range", f"Choose a range of at most {_MAX_USAGE_DAYS} days."
         )
     rows = await store.operator_models.operator_usage(

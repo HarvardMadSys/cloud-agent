@@ -85,7 +85,7 @@ if TYPE_CHECKING:
 
 
 from cloud_agent.api._environment_route_policy import EnvironmentSensitiveRoute
-from cloud_agent.api.errors import typed_error
+from cloud_agent.api.errors import no_such_thread_error, typed_error
 
 router = APIRouter(prefix="/v1/agent")
 
@@ -128,11 +128,6 @@ class _JobsStorage(Protocol):
     source_control: SourceControlPort
 
 
-def _require_store(store: _JobsStorage | None) -> _JobsStorage:
-    """Return the store or fail with a clear 503 when the DB is absent."""
-    return require_store(store)
-
-
 async def create_agent_job(
     body: AgentJobCreate,
     idempotency_key: str | None = Header(None, alias="Idempotency-Key", max_length=256),
@@ -146,7 +141,7 @@ async def create_agent_job(
     key returns the job the first send created, and the same key under
     different content is a 409 ``idempotency_conflict``.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     job = await create_job_as(
         body,
         user,
@@ -174,7 +169,7 @@ async def list_agent_jobs(
     to the temporary workspaces instead.
     """
     require_single_project_filter(repo, temporary)
-    job_store = _require_store(store)
+    job_store = require_store(store)
     jobs = await job_store.conversation_queries.list_jobs(
         user_id=user["user_id"], limit=limit, archived=archived, repo=repo, temporary=temporary
     )
@@ -188,7 +183,7 @@ async def get_agent_trajectory_telemetry(
     store: _JobsStorage | None = Depends(get_storage),
 ) -> AgentTrajectoryTimingResponse:
     """Read compact timing for a bounded set of the caller's turns."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     result = await job_store.execution_queries.trajectory_timings(
         job_ids=body.job_ids,
         user_id=user["user_id"],
@@ -226,7 +221,7 @@ async def get_agent_job(
     store: _JobsStorage | None = Depends(get_storage),
 ) -> AgentJobResponse:
     """Fetch one of the caller's agent jobs, with what it has spent so far."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     # This is the read the goal band renders from, so it is the one that pays
     # for the round count. The count is derived rather than stored (see
@@ -257,7 +252,7 @@ async def get_agent_attempt_telemetry(
     store: _JobsStorage | None = Depends(get_storage),
 ) -> AgentAttemptTelemetry:
     """Read measurements for one attempt belonging to the caller's job."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     await _require_owned_job(job_store.conversation_queries, job_id, user)
     telemetry = await job_store.execution_queries.job_turn_telemetry(
         job_id=job_id, attempt_id=attempt_id
@@ -289,7 +284,7 @@ async def cancel_agent_job(
     continues. Stop answers whether or not the GitHub App can be loaded right
     now (issue #47), and whether or not the workspace's host can be reached.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     owned = await _owned_job(job_store.conversation_queries, job_id, user)
     state = await job_store.attempt_commands.request_cancel(job_id=job_id, user_id=user["user_id"])
     if state == RUNNING:
@@ -384,7 +379,7 @@ async def _set_agent_thread_archived(
     store: _JobsStorage | None,
 ) -> AgentThreadArchiveResponse:
     """Set archive state without exposing whether another user's job exists."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     result = await job_store.conversation_commands.set_thread_archived(
         job_id=job_id,
         user_id=user["user_id"],
@@ -427,7 +422,7 @@ async def rename_agent_thread(
     store: _JobsStorage | None = Depends(get_storage),
 ) -> AgentThreadRenameResponse:
     """Rename the entire conversation containing an owned job."""
-    result = await _require_store(store).conversation_commands.set_thread_title(
+    result = await require_store(store).conversation_commands.set_thread_title(
         job_id=job_id, user_id=user["user_id"], title=body.title
     )
     if result is None:
@@ -443,7 +438,7 @@ async def _set_agent_thread_pinned(
     store: _JobsStorage | None,
 ) -> AgentThreadPinResponse:
     """Set pin state without exposing whether another user's job exists."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     result = await job_store.conversation_commands.set_thread_pinned(
         job_id=job_id,
         user_id=user["user_id"],
@@ -456,11 +451,6 @@ async def _set_agent_thread_pinned(
         pinned=pinned,
         pinned_at=_iso(result["pinned_at"]),
     )
-
-
-def _no_such_thread_error(thread_id: str) -> HTTPException:
-    """A goal read or write against a conversation this owner does not have."""
-    return typed_error(404, "not_found", f"No such task: {thread_id}")
 
 
 def _no_such_goal_error() -> HTTPException:
@@ -493,12 +483,12 @@ async def get_agent_goal(
     create the first goal on a conversation it just read without a second
     round trip.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     state = await job_store.goals.get_thread_goal_state(
         user_id=user["user_id"], thread_id=thread_id
     )
     if state is None:
-        raise _no_such_thread_error(thread_id)
+        raise no_such_thread_error(thread_id)
     return GoalResponse(
         thread_id=thread_id,
         goal=_goal_view(state["goal"]),
@@ -531,7 +521,7 @@ async def set_agent_goal(
     refused with a 409 rather than silently overwriting the first. Omitted means
     "write it whatever it currently says", which is what a first set wants.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     try:
         goal = await job_store.goals.set_goal(
             thread_id=thread_id,
@@ -542,7 +532,7 @@ async def set_agent_goal(
     except GoalConflict as exc:
         raise _goal_conflict_error() from exc
     if goal is None:
-        raise _no_such_thread_error(thread_id)
+        raise no_such_thread_error(thread_id)
     logger.info(
         "agent_goal_set",
         extra={
@@ -574,12 +564,12 @@ async def pause_agent_goal(
     left alone: "stop after this turn" and "stop this turn" are different
     requests, and the second one is the existing stop button.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     state = await job_store.goals.get_thread_goal_state(
         user_id=user["user_id"], thread_id=thread_id
     )
     if state is None:
-        raise _no_such_thread_error(thread_id)
+        raise no_such_thread_error(thread_id)
     goal = state["goal"]
     if goal is None:
         raise _no_such_goal_error()
@@ -620,12 +610,12 @@ async def resume_agent_goal(
     configuration surface — which is the dead end this endpoint exists to
     remove.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     state = await job_store.goals.get_thread_goal_state(
         user_id=user["user_id"], thread_id=thread_id
     )
     if state is None:
-        raise _no_such_thread_error(thread_id)
+        raise no_such_thread_error(thread_id)
     goal = state["goal"]
     if goal is None:
         raise _no_such_goal_error()
@@ -668,7 +658,7 @@ async def clear_agent_goal(
     past it since, edited or replaced from another tab, is refused with a 409
     rather than removed unseen. Omitted means "whatever it currently says".
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     try:
         cleared = await job_store.goals.clear_goal(
             thread_id=thread_id,
@@ -681,7 +671,7 @@ async def clear_agent_goal(
         user_id=user["user_id"], thread_id=thread_id
     )
     if state is None:
-        raise _no_such_thread_error(thread_id)
+        raise no_such_thread_error(thread_id)
     logger.info(
         "agent_goal_cleared",
         extra={"event": "agent_goal_cleared", "thread_id": thread_id, "cleared": cleared},

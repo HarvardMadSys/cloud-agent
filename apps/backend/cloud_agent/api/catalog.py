@@ -64,11 +64,6 @@ class _CatalogStorage(Protocol):
     host_pool: HostPoolRepository
 
 
-def _require_store(store: _CatalogStorage | None) -> _CatalogStorage:
-    """Return the store or fail with a clear 503 when the DB is absent."""
-    return require_store(store)
-
-
 @router.get("/sessions", response_model=AgentSessionListResponse)
 async def list_agent_sessions(
     limit: int = Query(50, ge=1, le=200),
@@ -84,7 +79,7 @@ async def list_agent_sessions(
 ) -> AgentSessionListResponse:
     """Search complete conversations by stable title, project and display state."""
     require_single_project_filter(repo, temporary)
-    job_store = _require_store(store)
+    job_store = require_store(store)
     try:
         result = await job_store.conversation_queries.list_sessions(
             user_id=user["user_id"],
@@ -136,7 +131,7 @@ async def archive_agent_sessions(
     store: _CatalogStorage | None = Depends(get_storage),
 ) -> AgentSessionArchiveResponse:
     """Archive or unarchive an explicit owner-selected snapshot atomically."""
-    result = await _require_store(store).conversation_commands.set_sessions_archived(
+    result = await require_store(store).conversation_commands.set_sessions_archived(
         thread_ids=body.thread_ids, user_id=user["user_id"], archived=body.archived
     )
     _raise_session_mutation_error(result)
@@ -163,7 +158,7 @@ async def delete_agent_sessions(
     Archived or not, idle or working: the delete cancels each chat's turns and
     releases its residency, then closes the member processes on their hosts.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     result = await job_store.conversation_commands.delete_sessions(
         thread_ids=body.thread_ids, user_id=user["user_id"]
     )
@@ -182,7 +177,7 @@ async def list_agent_read_receipts(
 ) -> AgentReadReceiptsResponse:
     """Restore account read progress, including chats outside the sidebar page."""
     response.headers["Cache-Control"] = "no-store"
-    page = await _require_store(store).conversation_queries.list_read_receipts(
+    page = await require_store(store).conversation_queries.list_read_receipts(
         user_id=user["user_id"], after=cursor, limit=limit
     )
     return AgentReadReceiptsResponse(user_id=user["user_id"], **page)
@@ -197,7 +192,7 @@ async def merge_agent_read_receipts(
 ) -> AgentReadReceiptsResponse:
     """Persist explicit completed attempts without ever marking later results read."""
     response.headers["Cache-Control"] = "no-store"
-    receipts = await _require_store(store).conversation_commands.merge_read_receipts(
+    receipts = await require_store(store).conversation_commands.merge_read_receipts(
         user_id=user["user_id"], receipts=[receipt.model_dump() for receipt in body.receipts]
     )
     return AgentReadReceiptsResponse(
@@ -216,7 +211,7 @@ async def get_agent_notification_state(
     """Bootstrap live turns, then page only durable owner changes."""
     response.headers["Cache-Control"] = "no-store"
     try:
-        page = await _require_store(store).conversation_queries.notification_state(
+        page = await require_store(store).conversation_queries.notification_state(
             user_id=user["user_id"], cursor=cursor, limit=limit
         )
     except ValueError as exc:
@@ -260,7 +255,7 @@ async def list_agent_conversations(
 ) -> AgentConversationListResponse:
     """Search owned conversation titles and repositories across all history."""
     require_single_project_filter(repo, temporary)
-    job_store = _require_store(store)
+    job_store = require_store(store)
     try:
         page = await job_store.conversation_queries.list_conversations(
             user_id=user["user_id"],
@@ -295,7 +290,7 @@ async def list_agent_projects(
     store: _CatalogStorage | None = Depends(get_storage),
 ) -> AgentProjectListResponse:
     """Summarize the caller's projects for the sidebar's task tree."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     projects = await job_store.conversation_queries.list_projects(
         user_id=user["user_id"], archived=archived
     )

@@ -68,11 +68,6 @@ class _MeasurementStorage(Protocol):
     operation_measurements: Any
 
 
-def _require_store(store: _MeasurementStorage | None) -> _MeasurementStorage:
-    """The storage layer, or 503."""
-    return require_store(store)
-
-
 def _reject_unknown_query(request: Request, allowed: frozenset[str]) -> None:
     """Refuse a selector this endpoint does not accept, before any work."""
     unknown = sorted(set(request.query_params) - allowed)
@@ -109,7 +104,7 @@ async def list_profiling_runs(
     nothing has nothing to list. The page says how many runs it returned rather
     than implying it returned all of them.
     """
-    runs = await _require_store(store).operation_measurements.list_profiling_runs(
+    runs = await require_store(store).operation_measurements.list_profiling_runs(
         since=since, limit=limit
     )
     return {"runs": runs, "count": len(runs), "limit": limit}
@@ -129,9 +124,9 @@ async def summarize_profiling_run(
     excluded from the distribution alongside what was included.
     """
     try:
-        groups = await _require_store(
-            store
-        ).operation_measurements.summarize_operation_measurements(run_id=run_id, group_by=group_by)
+        groups = await require_store(store).operation_measurements.summarize_operation_measurements(
+            run_id=run_id, group_by=group_by
+        )
     except ValueError as exc:
         # A caller naming a dimension that does not exist is refused rather
         # than silently handed a coarser grouping than it asked for.
@@ -181,7 +176,7 @@ async def list_measurements(
     three measurements rather than one.
     """
     _reject_unknown_query(request, _MEASUREMENT_LIST_QUERY)
-    capability = _require_store(store).operation_measurements
+    capability = require_store(store).operation_measurements
     keyset = None
     if after:
         anchor = await capability.get_operation_measurement(after)
@@ -242,7 +237,7 @@ async def get_measurement(
     store: _MeasurementStorage | None = Depends(get_storage),
 ) -> dict[str, Any]:
     """Return one measurement with the record it was frozen from."""
-    row = await _require_store(store).operation_measurements.get_operation_measurement(
+    row = await require_store(store).operation_measurements.get_operation_measurement(
         measurement_id
     )
     if row is None:

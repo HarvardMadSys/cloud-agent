@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage, require_store
+from cloud_agent.api.errors import typed_error
 from cloud_agent.application.ssh_servers import (
     CheckFailed,
     check_login,
@@ -82,10 +83,6 @@ _check_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValue
 class _Storage(Protocol):
     ssh_servers: SshServerRepository
     host_pool: HostPoolRepository
-
-
-def _refused(status: int, kind: str, message: str) -> HTTPException:
-    return HTTPException(status, {"error": {"type": kind, "message": message}})
 
 
 def _address(value: str) -> str:
@@ -309,7 +306,7 @@ def _cipher() -> Any:
     try:
         return ssh_key_cipher()
     except CredentialCipherError:
-        raise _refused(
+        raise typed_error(
             503,
             "ssh_unconfigured",
             "SSH servers need the deployment's credential encryption key.",
@@ -320,19 +317,19 @@ async def _server(store: _Storage, user_id: str, server_id: str) -> dict[str, An
     try:
         uuid.UUID(server_id)
     except ValueError:
-        raise _refused(404, "ssh_server_not_found", "SSH server not found.") from None
+        raise typed_error(404, "ssh_server_not_found", "SSH server not found.") from None
     row = await store.ssh_servers.get_ssh_server(user_id=user_id, server_id=server_id)
     if row is None:
-        raise _refused(404, "ssh_server_not_found", "SSH server not found.")
+        raise typed_error(404, "ssh_server_not_found", "SSH server not found.")
     return row
 
 
 def _changed() -> HTTPException:
-    return _refused(409, "ssh_server_changed", "The server changed. Refresh and try again.")
+    return typed_error(409, "ssh_server_changed", "The server changed. Refresh and try again.")
 
 
 def _taken(name: str) -> HTTPException:
-    return _refused(409, "ssh_server_name_taken", f"You already have a server named {name}.")
+    return typed_error(409, "ssh_server_name_taken", f"You already have a server named {name}.")
 
 
 async def _update(
@@ -373,7 +370,7 @@ class _CheckSlot:
 
     async def __aenter__(self) -> None:
         if self._lock.locked():
-            raise _refused(429, "ssh_check_busy", "Another check is still running.")
+            raise typed_error(429, "ssh_check_busy", "Another check is still running.")
         await self._lock.acquire()
         try:
             recent = await self._store.ssh_servers.count_recent_checks(
@@ -384,7 +381,7 @@ class _CheckSlot:
             raise
         if recent >= CHECKS_PER_HOUR:
             self._lock.release()
-            raise _refused(
+            raise typed_error(
                 429, "ssh_check_limit", "Too many checks in the last hour. Try again later."
             )
 
@@ -412,7 +409,7 @@ async def _check_failed(
             event="updated",
             detail={"last_check_error": failure.error},
         )
-    return _refused(422, f"ssh_check_{failure.error}", _CHECK_MESSAGES[failure.error])
+    return typed_error(422, f"ssh_check_{failure.error}", _CHECK_MESSAGES[failure.error])
 
 
 @router.get("", response_model=SshServerList)
@@ -585,7 +582,7 @@ async def verify_server(
     ):
         target = (row["pinned_ipv4"], row["host_key_type"], row["host_key"])
     if target is None:
-        raise _refused(
+        raise typed_error(
             422,
             "ssh_fingerprint_unknown",
             "Check the server again and confirm a listed fingerprint.",
@@ -596,7 +593,7 @@ async def verify_server(
         row["pending_private_key_ciphertext"] if rotating else row["private_key_ciphertext"]
     )
     if ciphertext is None:
-        raise _refused(
+        raise typed_error(
             409, "ssh_key_missing", "This server has no key to test. Generate a new one."
         )
     async with _CheckSlot(store, user["user_id"]):
@@ -692,7 +689,7 @@ async def delete_server(
         await store.ssh_servers.archive_ssh_server(user_id=user["user_id"], server_id=server_id)
         is None
     ):
-        raise _refused(404, "ssh_server_not_found", "SSH server not found.")
+        raise typed_error(404, "ssh_server_not_found", "SSH server not found.")
     background.add_task(push_ssh_access, store, server_id=server_id)
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
@@ -710,7 +707,7 @@ async def list_bindings(
         user_id=user["user_id"], thread_id=thread_id
     )
     if rows is None:
-        raise _refused(404, "thread_not_found", "Conversation not found.")
+        raise typed_error(404, "thread_not_found", "Conversation not found.")
     return SshBindingList(bindings=[SshBindingView.model_validate(row) for row in rows])
 
 
@@ -731,13 +728,13 @@ async def replace_bindings(
             user_id=user["user_id"], thread_id=thread_id, server_ids=body.server_ids
         )
     except SshServerUnavailable as exc:
-        raise _refused(
+        raise typed_error(
             422,
             "ssh_server_unavailable",
             "Only servers that passed their check can be selected.",
         ) from exc
     if rows is None:
-        raise _refused(404, "thread_not_found", "Conversation not found.")
+        raise typed_error(404, "thread_not_found", "Conversation not found.")
     background.add_task(push_ssh_access, store, thread_ids=[thread_id])
     return SshBindingList(bindings=[SshBindingView.model_validate(row) for row in rows])
 

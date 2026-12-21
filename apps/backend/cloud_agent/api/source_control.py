@@ -95,11 +95,6 @@ class _SourceControlStorage(Protocol):
     source_control: SourceControlPort
 
 
-def _require_store(store: _SourceControlStorage | None) -> _SourceControlStorage:
-    """Return the store or fail with a clear 503 when the DB is absent."""
-    return require_store(store)
-
-
 def _oauth_error(exc: Exception) -> HTTPException:
     """Map OAuth failures to a stable response without leaking credentials."""
     if isinstance(exc, OAuthStateError):
@@ -124,7 +119,7 @@ async def create_github_repository(
     app_credentials: Any = Depends(get_agent_app_credentials),
 ) -> CreateGitHubRepositoryResponse:
     """Create an initialized personal repository and check existing Agent access."""
-    source_control = _require_store(store).source_control
+    source_control = require_store(store).source_control
     if app_credentials is None or not github_connect_configured(app_credentials):
         raise _repository_error(
             503, "github_not_configured", "GitHub repository creation is not configured."
@@ -535,7 +530,7 @@ async def list_source_control_integrations(
     Answers while the GitHub App is unavailable, and says so, rather than
     failing the whole page: that is the one place a user sees the outage.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     return SourceControlIntegrationsResponse(
         providers=await _source_control_providers(
             user_id=user["user_id"],
@@ -557,7 +552,7 @@ async def connect_github_integration(
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> GitHubConnectionResponse:
     """Complete a GitHub App authorization protected by one-time state."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     if app_credentials is None:
         raise HTTPException(status_code=503, detail="GitHub App is not configured")
     try:
@@ -581,7 +576,7 @@ async def connect_gitlab_integration(
     gitlab_oauth: GitLabOAuthClient | None = Depends(get_agent_gitlab_oauth),
 ) -> SourceControlProviderResponse:
     """Verify a GitLab user and persist only encrypted, refreshable tokens."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     if gitlab_oauth is None:
         raise HTTPException(status_code=503, detail="GitLab OAuth is not configured")
     try:
@@ -637,7 +632,7 @@ async def disconnect_gitlab_integration(
     gitlab_load_status: LoadStatus = Depends(get_gitlab_load_status),
 ) -> SourceControlIntegrationsResponse:
     """Conditionally remove the local credential and revoke its original token."""
-    job_store = _require_store(store)
+    job_store = require_store(store)
     async with job_store.source_control.serialize_gitlab_account(
         user_id=user["user_id"]
     ) as account_store:
@@ -687,7 +682,7 @@ async def disconnect_github_integration(
     and a user who wants a connection gone should not have to wait for an
     outage to end.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     await job_store.source_control.revoke_repo_grant(
         user_id=user["user_id"], installation_id=installation_id
     )
@@ -716,7 +711,7 @@ async def disconnect_github_account(
     best effort — the local rows go whether or not it answers. Works while the
     App is unavailable: these are this service's own rows.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     credentials = github.credentials
     async with job_store.source_control.serialize_github_account(
         user_id=user["user_id"]
@@ -761,7 +756,7 @@ async def list_repo_branches(
     installation, so without the check it would be a way to enumerate branches
     of any repository the App happens to cover.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     try:
         await require_entitled_repo(
             repo, user["user_id"], store=job_store.source_control, app_credentials=app_credentials
