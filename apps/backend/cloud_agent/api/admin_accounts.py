@@ -150,7 +150,6 @@ async def lookup_accounts(
     return AccountLookupResponse(accounts=found)
 
 
-
 @router.delete("/login-events", response_model=PurgedResponse)
 async def purge_login_events(
     request: Request,
