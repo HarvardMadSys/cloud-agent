@@ -20,14 +20,14 @@ import json
 import re
 from typing import TYPE_CHECKING
 
-from cloud_agent.accounts.mail import SITE_NAME, render
+from cloud_agent.accounts.mail import render
 from cloud_agent.accounts.tencent_cloud import (
     TencentCloudError,
     call_tencent_cloud,
     credentials_configured,
 )
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.settings import integer_setting, text_setting
+from cloud_agent.settings import application_name, integer_setting, text_setting
 
 if TYPE_CHECKING:
     import httpx
@@ -64,9 +64,10 @@ def _template(mail: AccountMail) -> str:
 
 
 def _data(mail: AccountMail, template: str) -> dict[str, str]:
+    site = application_name()
     if template == "notice":
-        return {"site_name": SITE_NAME, "body": render(mail)[1]}
-    data = {"site_name": SITE_NAME, "link": mail.link}
+        return {"site_name": site, "body": render(mail)[1]}
+    data = {"site_name": site, "link": mail.link}
     if template == "verification_code":
         data["code"] = mail.code
     data.update({key: value for key, value in mail.details.items() if key != "html"})

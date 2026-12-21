@@ -23,7 +23,8 @@ from dataclasses import dataclass
 
 from markdown_it import MarkdownIt
 
-from cloud_agent.accounts.mail import SITE_NAME, AccountMail
+from cloud_agent.accounts.mail import AccountMail
+from cloud_agent.settings import application_name
 
 _md = MarkdownIt("commonmark", {"html": False, "breaks": True}).enable(["table", "strikethrough"])
 
@@ -64,7 +65,7 @@ def _wrap(fragment: str) -> str:
         f'<div style="max-width: 600px; margin: 0 auto; padding: 20px;">{fragment}'
         '<hr style="border: none; border-top: 1px solid #eee; margin: 30px 0;">'
         '<p style="color: #999; font-size: 12px;">You received this because you have a '
-        f"{html.escape(SITE_NAME)} account.</p></div></body></html>"
+        f"{html.escape(application_name())} account.</p></div></body></html>"
     )
 
 
@@ -85,7 +86,7 @@ def render_broadcast(
         template = TEMPLATES.get(template_key)
         if template is None:
             raise ValueError(f"Unknown template {template_key!r}.")
-        values = _Missing({"site_name": SITE_NAME, **template_vars})
+        values = _Missing({"site_name": application_name(), **template_vars})
         text_values = _Missing({key: str(value) for key, value in values.items()})
         html_values = _Missing({key: html.escape(str(value)) for key, value in values.items()})
         text = template["heading"].format_map(text_values) + "\n\n"

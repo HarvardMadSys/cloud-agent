@@ -2,17 +2,19 @@
 import Link from 'next/link';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
+import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { ProtectedRoute } from '@/components/features/auth/ProtectedRoute';
 import { WaitlistPanel } from '@/components/features/auth/WaitlistPanel';
 import { DeploymentFooter } from '@/components/DeploymentFooter';
 function Content() {
   const { state } = useAuth();
   const t = useT();
+  const { branding } = useSiteConfig();
   if (!state.user)
     return (
       <div className="m-auto p-6">
         <Link className="ui-button ui-button-secondary" href="/">
-          {t('waitlist.openAgent')}
+          {t('waitlist.openAgent', { app_name: branding.appName })}
         </Link>
       </div>
     );

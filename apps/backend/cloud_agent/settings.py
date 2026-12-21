@@ -51,6 +51,10 @@ class SettingsEncryptionError(Exception):
 #: The operator's alert webhook, which the settings API checks before saving it.
 ALERT_WEBHOOK_SETTING = "alert_webhook_url"
 
+#: What the application is called when ``site.app_name`` is empty.
+DEFAULT_APPLICATION_NAME = "Cloud Agent"
+
+
 SETTINGS: tuple[Setting, ...] = (
     Setting(
         "log_level",
@@ -209,7 +213,11 @@ SETTINGS: tuple[Setting, ...] = (
         ),
     ),
     Setting(
-        "site.app_name", "Application name", "Appearance", "Cloud Agent", env="AGENT_WEB_APP_NAME"
+        "site.app_name",
+        "Application name",
+        "Appearance",
+        DEFAULT_APPLICATION_NAME,
+        env="AGENT_WEB_APP_NAME",
     ),
     Setting("site.org_name", "Organization name", "Appearance", "", env="AGENT_WEB_ORG_NAME"),
     Setting(
@@ -1119,6 +1127,16 @@ def text_setting(key: str, fallback: str | None = None) -> str:
 def boolean_setting(key: str, fallback: bool | None = None) -> bool:
     """Read a boolean setting."""
     return bool(get_setting(key, fallback))
+
+
+def application_name() -> str:
+    """The deployment's application name (``site.app_name``), as the web app shows it.
+
+    Text users read (account mail, a third party's consent screen) names the
+    product by this, never by a fixed name, so a distribution that renames it
+    in Admin → Settings → Appearance is called the same everywhere.
+    """
+    return text_setting("site.app_name").strip() or DEFAULT_APPLICATION_NAME
 
 
 def setting_env(name: str, default: str | None = None) -> str | None:

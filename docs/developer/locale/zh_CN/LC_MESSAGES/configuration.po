@@ -3772,9 +3772,12 @@ msgstr ""
 
 #: ../developer/configuration.md:1
 msgid ""
-"Product name in the header and the document title. Empty shows `Cloud "
-"Agent`."
-msgstr "页头和页面标题里的产品名。留空就显示 `Cloud Agent`。"
+"Product name in the header, the document title, the sign-up and waiting-"
+"list pages, account mail, and the client name an MCP server's sign-in "
+"page shows. Empty shows `Cloud Agent`."
+msgstr ""
+"产品名，显示在页头、页面标题、注册页和等候名单页、账号邮件里，也是 MCP 服务器登录页上显示的客户端名称。留空就显示 `Cloud "
+"Agent`。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_WEB_ORG_NAME`"

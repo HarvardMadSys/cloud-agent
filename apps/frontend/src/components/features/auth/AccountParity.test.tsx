@@ -7,6 +7,8 @@ import * as self from '@/lib/api/accountSelf';
 import * as adminSettings from '@/lib/api/adminSettings';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import { APIError } from '@/lib/utils/errors';
+import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
+import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import type { AccountIdentity, AuthOptions } from '@/lib/api/accounts';
 import { SignupPage } from './SignupPage';
 import { LocalLogin } from './LocalLogin';
@@ -202,6 +204,37 @@ describe('sign-up', () => {
     expect(currentStep()).toBe('Get access');
     expect(screen.queryByText(/is on its way/)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Resend verification email' })).toBeNull();
+  });
+  it('names the application the deployment configured, never the upstream default', async () => {
+    // free-agent#61: the Terms a distribution publishes name its product, so
+    // the sign-up page around them must too.
+    vi.mocked(api.getAuthOptions).mockResolvedValue({ ...OPTIONS, email_code: true });
+    vi.mocked(api.signupAccount).mockResolvedValue({ ok: true });
+    vi.mocked(api.verifyAccountEmailCode).mockResolvedValue({ ok: true });
+    const config = {
+      ...NEUTRAL_SITE_CONFIG,
+      branding: { ...NEUTRAL_SITE_CONFIG.branding, appName: 'Free Agent' },
+    };
+    render(
+      <SiteConfigProvider config={config}>
+        <SignupPage />
+      </SiteConfigProvider>,
+    );
+    await agreeToTerms();
+    expect(
+      screen.getByText(/tell us how you plan to use Free Agent\. An administrator/),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('How will you use Free Agent?')).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('Cloud Agent');
+    fill('Email', 'ada@example.edu');
+    fill('Password', 'Goodpass123');
+    fill('Confirm password', 'Goodpass123');
+    fireEvent.submit(screen.getByRole('button', { name: 'Create account' }).closest('form')!);
+    await screen.findByLabelText('Code from the email');
+    fill('Code from the email', '123456');
+    fireEvent.submit(screen.getByRole('button', { name: 'Verify email' }).closest('form')!);
+    await screen.findByText('Email verified. Sign in to apply for Free Agent access.');
+    expect(document.body).not.toHaveTextContent('Cloud Agent');
   });
   it('says sign-up is closed when neither method is open', async () => {
     vi.mocked(api.getAuthOptions).mockResolvedValue({
