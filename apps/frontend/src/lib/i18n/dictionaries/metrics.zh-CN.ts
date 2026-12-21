@@ -21,6 +21,7 @@ export const metricsZhCN: Record<keyof typeof metricsEn, string> = {
   'metric.uncachedInput':
     '输入中既不是从缓存读取、也没有写入缓存的部分。其他地方的输入 token 两者都包含。',
   'metric.cacheRead': '服务商从提示词缓存中提供的输入。它是输入 token 的一部分，不另外相加。',
+  'metric.cacheUnknown': '以 Agent 的报告为准。它的计数没有说明输入数字是否包含这一项。',
   'metric.cacheWrite':
     '服务商为后续请求存入提示词缓存的输入。它是输入 token 的一部分，不另外相加。',
 };

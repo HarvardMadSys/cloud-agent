@@ -25,6 +25,8 @@ export const metricsEn = {
     'The part of the input neither read from nor written to the cache. Input tokens elsewhere include both.',
   'metric.cacheRead':
     'Input the provider served from its prompt cache. It is part of the input tokens, not added to them.',
+  'metric.cacheUnknown':
+    'As the agent reported it. Its counters do not say whether its input count includes this.',
   'metric.cacheWrite':
     'Input the provider stored in its prompt cache for later requests. It is part of the input tokens, not added to them.',
 };

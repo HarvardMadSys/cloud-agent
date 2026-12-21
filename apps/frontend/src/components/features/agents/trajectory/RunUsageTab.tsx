@@ -46,7 +46,9 @@ export function RunUsageTab({
   }
   const input = reportedInput(usage.runtime);
   const own = input !== null && !input.withCache;
-  const cacheWrite = usage.runtime.cache_write_tokens;
+  // Whether the cache is part of an agent's own input count is not known.
+  const cacheTip = (key: 'metric.cacheRead' | 'metric.cacheWrite') =>
+    t(own ? 'metric.cacheUnknown' : key);
   return (
     <>
       <h4 className="text-[12px] font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
@@ -65,14 +67,12 @@ export function RunUsageTab({
           <DetailRow label={t('stepDetails.outputTokens')}>
             {recordedCount(usage.runtime.output_tokens, t)}
           </DetailRow>
-          <DetailRow label={t('runDetails.cacheRead')} tip={t('metric.cacheRead')}>
+          <DetailRow label={t('runDetails.cacheRead')} tip={cacheTip('metric.cacheRead')}>
             {recordedCount(usage.runtime.cache_read_tokens, t)}
           </DetailRow>
-          {typeof cacheWrite === 'number' ? (
-            <DetailRow label={t('runDetails.cacheWrite')} tip={t('metric.cacheWrite')}>
-              {recordedCount(cacheWrite, t)}
-            </DetailRow>
-          ) : null}
+          <DetailRow label={t('runDetails.cacheWrite')} tip={cacheTip('metric.cacheWrite')}>
+            {recordedCount(usage.runtime.cache_write_tokens, t)}
+          </DetailRow>
         </DetailRows>
         <p className="text-[12px] text-muted">{t('runDetails.usageNote')}</p>
       </DetailSection>

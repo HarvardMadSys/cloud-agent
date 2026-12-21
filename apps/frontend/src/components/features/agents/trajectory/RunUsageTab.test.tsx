@@ -68,6 +68,14 @@ describe('RunUsageTab', () => {
       'title',
       expect.stringContaining('do not say whether its input includes cache reads'),
     );
-    expect(screen.queryByText('Cache write')).not.toBeInTheDocument();
+    // The cache rows are not called parts of a count that may leave them out.
+    for (const label of ['Cache read', 'Cache write']) {
+      expect(screen.getByText(label)).toHaveAttribute(
+        'title',
+        expect.stringContaining('do not say whether its input count includes this'),
+      );
+    }
+    // Every agent gets the same rows; a count not reported says so, never 0.
+    expect(value('Cache write')).toBe('Not recorded');
   });
 });
