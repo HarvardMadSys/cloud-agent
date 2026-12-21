@@ -409,17 +409,46 @@ class PostgresOperatorModelRepository:
                 result[str(row["operator_connection_id"])][str(row["model"])] = prices
         return result
 
+    async def operator_context_lengths(
+        self, *, connection_ids: list[str]
+    ) -> dict[str, dict[str, int]]:
+        """Each connection's models that have a listed context size, with it in tokens."""
+        result: dict[str, dict[str, int]] = {cid: {} for cid in connection_ids}
+        if not connection_ids:
+            return result
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT operator_connection_id, model, context_length
+                FROM agent_operator_model_limits
+                WHERE operator_connection_id = ANY($1::text[]) AND context_length IS NOT NULL
+                """,
+                connection_ids,
+            )
+        for row in rows:
+            result[str(row["operator_connection_id"])][str(row["model"])] = int(
+                row["context_length"]
+            )
+        return result
+
     async def set_operator_prices(
-        self, *, connection_id: str, prices: Mapping[str, ModelPrices | None]
+        self,
+        *,
+        connection_id: str,
+        prices: Mapping[str, ModelPrices | None],
+        context_lengths: Mapping[str, int | None] | None = None,
     ) -> None:
-        """Store each listed model's prices as its provider's listing gave them.
+        """Store each listed model's prices and context size as its provider's listing gave them.
 
         A model given ``None`` has its prices removed: its use is recorded by
-        tokens alone. A model the connection does not list is skipped.
+        tokens alone. One ``context_lengths`` gives no size has its size
+        removed, and one left with neither has no row. A model the connection
+        does not list is skipped.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             for model, price in prices.items():
-                if price is None:
+                context_length = (context_lengths or {}).get(model)
+                if price is None and context_length is None:
                     await conn.execute(
                         "DELETE FROM agent_operator_model_limits "
                         "WHERE operator_connection_id = $1 AND model = $2",
@@ -429,22 +458,25 @@ class PostgresOperatorModelRepository:
                     continue
                 await conn.execute(
                     f"""
-                    INSERT INTO agent_operator_model_limits (operator_connection_id, model, {_PRICES})
-                    SELECT c.id, $2, $3, $4, $5, $6
+                    INSERT INTO agent_operator_model_limits
+                        (operator_connection_id, model, {_PRICES}, context_length)
+                    SELECT c.id, $2, $3, $4, $5, $6, $7
                     FROM agent_operator_model_connections c
                     WHERE c.id = $1 AND c.deleted_at IS NULL AND $2 = ANY(c.models)
                     ON CONFLICT (operator_connection_id, model) DO UPDATE
                     SET input_price = EXCLUDED.input_price,
                         output_price = EXCLUDED.output_price,
                         cache_read_price = EXCLUDED.cache_read_price,
-                        cache_write_price = EXCLUDED.cache_write_price
+                        cache_write_price = EXCLUDED.cache_write_price,
+                        context_length = EXCLUDED.context_length
                     """,
                     connection_id,
                     model,
-                    price.input,
-                    price.output,
-                    price.cache_read,
-                    price.cache_write,
+                    None if price is None else price.input,
+                    None if price is None else price.output,
+                    None if price is None else price.cache_read,
+                    None if price is None else price.cache_write,
+                    context_length,
                 )
 
     async def operator_usage(
@@ -638,9 +670,9 @@ def _unverified_assignments(changes: dict[str, Any], args: list[Any]) -> list[st
 
 
 async def _forget_removed_models(conn: Any, connection_id: str, models: list[str]) -> None:
-    """Drop the prices of models a connection no longer lists.
+    """Drop the prices and context sizes of models a connection no longer lists.
 
-    A model listed again later has its prices read again from the listing.
+    A model listed again later has them read again from the listing.
     """
     await conn.execute(
         "DELETE FROM agent_operator_model_limits "

@@ -18,6 +18,7 @@ from tests.support.owners import CONNECTION_ID, CONNECTION_MODEL, connection_row
 
 from cloud_agent.api.deps import get_owner_directory
 from cloud_agent.application.operator_models import provided_default, provided_sources
+from cloud_agent.domain.operator_models import ModelPrices
 from cloud_agent.schemas.model_preferences import ModelPreferenceView
 from cloud_agent.usage.turn_report import usage_source
 
@@ -45,6 +46,15 @@ class _Store(FakeStorage):
         self.own_connection = own_connection
         # None of the provided models, unless a test adds one.
         self.own_models: tuple[str, ...] = (CONNECTION_MODEL,)
+        #: What the provider's listing gave each model, by connection.
+        self.prices: dict[str, dict[str, ModelPrices]] = {}
+        self.context_lengths: dict[str, dict[str, int]] = {}
+
+    async def operator_prices(self, *, connection_ids):
+        return {cid: dict(self.prices.get(cid, {})) for cid in connection_ids}
+
+    async def operator_context_lengths(self, *, connection_ids):
+        return {cid: dict(self.context_lengths.get(cid, {})) for cid in connection_ids}
 
     async def list_model_connections(self, *, user_id):
         if not self.own_connection:
@@ -193,6 +203,72 @@ async def test_an_owner_reads_the_administrators_note_on_each_model_they_are_off
     store.provided["model_checks"] = _provided_row()["model_checks"]
     [source] = (await _config(store))["provided_sources"]
     assert source["model_notes"] == {"kimi-x": {"description": "Strongest", "recommended": True}}
+
+
+async def test_an_owner_reads_each_provided_models_listed_price_and_context_size() -> None:
+    store = _Store()
+    [source] = (await _config(store))["provided_sources"]
+    # A listing that gave nothing says nothing.
+    assert source["model_prices"] == {} and source["model_context_lengths"] == {}
+    store.prices[PROVIDED] = {
+        # A free model has a price, which is zero.
+        "kimi-x": ModelPrices(input=0, output=0),
+        "glm-5.1": ModelPrices(input=300_000, output=1_200_000, cache_read=30_000, cache_write=9),
+        "retired": ModelPrices(input=1, output=1),
+    }
+    store.context_lengths[PROVIDED] = {"glm-5.1": 200_000, "retired": 8_192}
+    config = await _config(store)
+    [source] = config["provided_sources"]
+    # The two prices alone: the cache prices stay the administrator's.
+    assert source["model_prices"] == {
+        "glm-5.1": {"input_price": 300_000, "output_price": 1_200_000},
+        "kimi-x": {"input_price": 0, "output_price": 0},
+    }
+    assert source["model_context_lengths"] == {"glm-5.1": 200_000}
+    assert set(source) == {
+        "id",
+        "name",
+        "models",
+        "model_runtimes",
+        "model_efforts",
+        "model_prices",
+        "model_context_lengths",
+        "model_notes",
+    }
+    # An owner's own connection says none of this.
+    [own] = config["model_connections"]
+    assert not {"model_prices", "model_context_lengths"} & set(own)
+    assert "retired" not in str(config)
+
+
+async def test_a_price_that_may_be_per_token_is_left_out_and_its_context_size_kept() -> None:
+    store = _Store()
+    store.prices[PROVIDED] = {
+        "glm-5.1": ModelPrices(input=3, output=15),
+        "kimi-x": ModelPrices(input=0, output=1_200_000),
+    }
+    store.context_lengths[PROVIDED] = {"glm-5.1": 200_000}
+    [source] = (await _config(store))["provided_sources"]
+    assert source["model_prices"] == {"kimi-x": {"input_price": 0, "output_price": 1_200_000}}
+    assert source["model_context_lengths"] == {"glm-5.1": 200_000}
+
+
+async def test_a_model_not_offered_to_an_owner_takes_its_price_and_context_size_along() -> None:
+    store = _Store()
+    listed = ModelPrices(input=1_000_000, output=2_000_000)
+    store.prices[PROVIDED] = {"glm-5.1": listed, "kimi-x": listed}
+    store.context_lengths[PROVIDED] = {"glm-5.1": 200_000, "kimi-x": 400_000}
+    # On the owner's own key: theirs is the one listed.
+    store.own_models = (CONNECTION_MODEL, "glm-5.1")
+    [source] = (await _config(store))["provided_sources"]
+    assert list(source["model_prices"]) == ["kimi-x"]
+    assert source["model_context_lengths"] == {"kimi-x": 400_000}
+    # No agent can use it.
+    store.own_models = (CONNECTION_MODEL,)
+    _unusable(store, "kimi-x")
+    [source] = (await _config(store))["provided_sources"]
+    assert list(source["model_prices"]) == ["glm-5.1"]
+    assert source["model_context_lengths"] == {"glm-5.1": 200_000}
 
 
 async def test_a_disabled_or_unusable_own_copy_leaves_the_provided_one_listed() -> None:

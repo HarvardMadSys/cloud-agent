@@ -2034,12 +2034,13 @@ msgstr ""
 
 #: ../developer/database-schema.md
 msgid ""
-"Despite its name, no limit: the prices of one model of a provided "
-"connection, per million tokens. A model without a row has its use "
-"recorded in tokens only."
+"Despite its name, no limit: what the provider lists for one model of a "
+"provided connection, its prices per million tokens and its context size "
+"in tokens (`context_length`, added in `0162_provided_model_context.py`). "
+"A model without prices has its use recorded in tokens only."
 msgstr ""
-"名字里有 limit，但并不限制任何东西：它保存部署提供的连接中某个模型的价格，按每百万 token 计。没有对应行的模型，用量只按 token "
-"数记录。"
+"名字里有 limit，但并不限制任何东西：它保存服务商为部署提供的连接中某个模型列出的内容，即每百万 token 的价格和以 token 计的上下文大小"
+"（`context_length`，在 `0162_provided_model_context.py` 中添加）。没有价格的模型，用量只按 token 数记录。"
 
 #: ../developer/database-schema.md
 msgid "`agent_operator_model_usage`"

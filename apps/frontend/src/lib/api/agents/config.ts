@@ -33,6 +33,16 @@ export interface ProvidedModelNoteApi {
 }
 
 /**
+ * What a provided model costs the deployment, as its provider lists it: in
+ * millionths of a US dollar per million tokens (`@/lib/money`). Zero is a
+ * listed price of nothing; a model with no listed price has no entry.
+ */
+export interface ProvidedModelPriceApi {
+  input_price: number;
+  output_price: number;
+}
+
+/**
  * A connection the deployment provides to every admitted owner (`oconn_…`),
  * as a composer offers it: the same shape as an owner's own connection. Only
  * the models an agent can use are listed, in the order the provider lists
@@ -40,9 +50,12 @@ export interface ProvidedModelNoteApi {
  */
 export interface ProvidedModelSourceApi extends ModelConnectionOptionApi {
   /**
-   * The administrator's note on each listed model that has one. Nothing else
-   * describes a model: one without a note is shown by its id alone.
+   * The prices and the context size, in tokens, that the provider's listing
+   * gives each model; a model it gives none for is absent.
    */
+  model_prices?: Record<string, ProvidedModelPriceApi>;
+  model_context_lengths?: Record<string, number>;
+  /** The administrator's note on each listed model that has one. */
   model_notes?: Record<string, ProvidedModelNoteApi>;
 }
 

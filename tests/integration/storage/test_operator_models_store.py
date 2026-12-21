@@ -121,6 +121,37 @@ async def test_prices_are_stored_for_listed_models_and_removed_when_the_listing_
     }
 
 
+async def test_context_sizes_follow_the_listing_with_or_without_prices(models) -> None:
+    await _create(models)
+    # An existing row has none until the listing is read again.
+    await models.set_operator_prices(connection_id=_ID, prices={"m1": _PRICES})
+    assert await models.operator_context_lengths(connection_ids=[_ID]) == {_ID: {}}
+    await models.set_operator_prices(
+        connection_id=_ID,
+        prices={"m1": _PRICES, "m2": None, "m9": None},
+        context_lengths={"m1": 200_000, "m2": 131_072, "m9": 8_192},
+    )
+    other = "oconn_" + "b" * 32
+    assert await models.operator_context_lengths(connection_ids=[_ID, other]) == {
+        _ID: {"m1": 200_000, "m2": 131_072},
+        other: {},
+    }
+    # A size alone is no price, so the model's use is still recorded by tokens.
+    assert (await models.operator_prices(connection_ids=[_ID]))[_ID] == {"m1": _PRICES}
+    await models.set_operator_prices(
+        connection_id=_ID,
+        prices={"m1": None, "m2": _PRICES},
+        context_lengths={"m1": 400_000, "m2": None},
+    )
+    assert (await models.operator_context_lengths(connection_ids=[_ID]))[_ID] == {"m1": 400_000}
+    assert (await models.operator_prices(connection_ids=[_ID]))[_ID] == {"m2": _PRICES}
+    # A model the connection stops listing takes its size along.
+    row = await models.update_operator_connection(connection_id=_ID, changes={"models": ["m2"]})
+    assert row is not None
+    assert await models.operator_context_lengths(connection_ids=[_ID]) == {_ID: {}}
+    assert await models.operator_context_lengths(connection_ids=[]) == {}
+
+
 async def test_only_disabling_and_a_new_base_url_move_the_revision_processes_are_bound_to(
     models,
 ) -> None:

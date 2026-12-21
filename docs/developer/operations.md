@@ -3930,7 +3930,16 @@ refused. Every model is verified like an owner's, and one that no agent can use
 is offered to nobody. **Read models again** picks up a changed listing. Prices
 come from the listing's `pricing` object (`prompt`, `completion`, and optionally
 `input_cache_reads` and `input_cache_writes`, in US dollars per million tokens);
-a model without one is recorded by tokens alone. A model ID can come from at most
+a model without one is recorded by tokens alone. Dollars per million tokens is
+the only unit supported, and a listing in another, such as dollars per token, is
+not converted: its prices are read as far too low. A price above zero too small
+to keep (under half a millionth of a dollar) counts as not listed, and while
+either price of a model is above zero and under $0.001, owners are shown neither.
+A model's context size is the
+listing's `context_length`, a positive whole number of tokens; anything else is
+kept as none. A connection saved before context sizes were kept has none until
+its listing is read again, by **Read models again** or by saving a new key or
+Base URL. A model ID can come from at most
 one provided connection, and an owner's own enabled connection offering the same
 model takes precedence for that owner.
 
@@ -3939,11 +3948,20 @@ connection's models under **Included · *name***, by their IDs. Under
 **Describe models for accounts** on the connection's card, give a model a
 description of at most 60 characters, such as *Fast* or *Strongest*, and tick
 **Recommended** for the ones to suggest: owners see the description under the
-model and a **Recommended** tag beside it. A model without either is shown by
-its ID alone; nothing else describes it. **Save descriptions**
+model and a **Recommended** tag beside it. **Save descriptions**
 (`PUT /admin/agent/operator-model-connections/{id}/model-notes`) replaces every
 note of the connection at once, calls no provider, and is audited as a change
 to the connection. A model the listing stops offering loses its note.
+
+Under the description, every owner also reads the context size and the input and
+output prices the provider lists for the model, with a note that these are the
+provider's listed values, that the deployment pays, and that an agent may use a
+smaller window: Claude Code uses at most 200k on a model connection.
+`GET /v1/agent/config` carries them as `model_context_lengths` and
+`model_prices`; the cache prices and the Base URL stay on the admin page. The
+note names the included models, since the same menu can list the owner's own. A part
+the listing does not give is left out, and a model with no description and
+nothing listed is shown by its ID alone.
 
 **What a request records.** When an answer ends, the relay adds its reported
 tokens, and their cost at the listed prices (rounded half up to a millionth of a

@@ -14,12 +14,13 @@ See "Provided models" in ``docs/developer/operations.md``.
 
 from __future__ import annotations
 
+import asyncio
 import secrets
 from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.application.model_connection_status import model_efforts, usable_runtimes
 from cloud_agent.application.residency import close_released_residencies
-from cloud_agent.domain.operator_models import first_usable_model, model_notes
+from cloud_agent.domain.operator_models import first_usable_model, model_notes, shown_prices
 from cloud_agent.logging_utils import get_logger
 
 if TYPE_CHECKING:
@@ -40,20 +41,35 @@ def new_operator_connection_id() -> str:
     return f"oconn_{secrets.token_hex(16)}"
 
 
+def _of(models: list[str], facts: dict[str, Any]) -> dict[str, Any]:
+    """``facts``' entries for ``models`` alone, in their order."""
+    return {model: facts[model] for model in models if model in facts}
+
+
 async def provided_sources(operator_models: OperatorModelRepository) -> list[dict[str, Any]]:
     """Every provided connection as an owner's composer offers it, oldest first.
 
     Each enabled connection with the models an agent can use, in the order
-    its provider lists them, and the administrator's note on each that has
+    its provider lists them, the input and output prices and the context size
+    that listing gives each, and the administrator's note on each that has
     one; a connection with no such model is not listed. Every admitted owner
     is offered the same.
     """
     sources: list[dict[str, Any]] = []
-    for row in await operator_models.enabled_operator_connections():
+    rows = await operator_models.enabled_operator_connections()
+    if not rows:
+        return sources
+    ids = [row["id"] for row in rows]
+    prices, context_lengths = await asyncio.gather(
+        operator_models.operator_prices(connection_ids=ids),
+        operator_models.operator_context_lengths(connection_ids=ids),
+    )
+    for row in rows:
         runtimes = usable_runtimes(row)
         models = [model for model in row["models"] if runtimes.get(model)]
         if not models:
             continue
+        listed_prices = prices.get(row["id"], {})
         sources.append(
             {
                 "id": row["id"],
@@ -62,6 +78,12 @@ async def provided_sources(operator_models: OperatorModelRepository) -> list[dic
                 "enabled": True,
                 "model_runtimes": {model: runtimes[model] for model in models},
                 "model_efforts": model_efforts({**row, "models": models}),
+                "model_prices": {
+                    model: shown
+                    for model in models
+                    if (shown := shown_prices(listed_prices.get(model))) is not None
+                },
+                "model_context_lengths": _of(models, context_lengths.get(row["id"], {})),
                 "model_notes": model_notes(row.get("model_notes"), models),
             }
         )
@@ -99,11 +121,9 @@ def without_own_models(
                 **source,
                 "models": models,
                 "model_runtimes": {model: source["model_runtimes"][model] for model in models},
-                "model_efforts": {
-                    model: offers
-                    for model, offers in source["model_efforts"].items()
-                    if model in models
-                },
+                "model_efforts": _of(models, source["model_efforts"]),
+                "model_prices": _of(models, source["model_prices"]),
+                "model_context_lengths": _of(models, source["model_context_lengths"]),
                 "model_notes": model_notes(source.get("model_notes"), models),
             }
         )

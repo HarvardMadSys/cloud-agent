@@ -1038,11 +1038,13 @@ _TRY_NEXT_LISTING = frozenset({"endpoint_missing", "auth", "invalid_response"})
 
 @dataclass(frozen=True)
 class ListedModel:
-    """One model a provider's listing names, and what it says the model costs, if anything."""
+    """One model a provider's listing names, and what it says the model costs and takes, if anything."""
 
     id: str
     #: The entry's ``pricing`` object as listed; ``None`` when it has none.
     pricing: dict[str, Any] | None = None
+    #: The entry's ``context_length`` as listed, unread; ``None`` when it has none.
+    context_length: Any = None
 
 
 async def discover_listing(
@@ -1053,7 +1055,7 @@ async def discover_listing(
     transport: httpx.AsyncBaseTransport | None = None,
     secret: bool = True,
 ) -> list[ListedModel]:
-    """What the provider lists for this key, in its order, each with its listed pricing.
+    """What the provider lists for this key, in its order, each with its listed pricing and context size.
 
     At most two requests, the second only when the first API's listing is
     missing; the same bounds as verification. ``secret=False`` asks without
@@ -1108,7 +1110,11 @@ def _listed_entries(body: bytes) -> list[ListedModel]:
         model = entry.get("id") if isinstance(entry, dict) else None
         if isinstance(model, str) and MODEL_ID.fullmatch(model) and model not in entries:
             pricing = entry.get("pricing")
-            entries[model] = ListedModel(model, pricing if isinstance(pricing, dict) else None)
+            entries[model] = ListedModel(
+                model,
+                pricing if isinstance(pricing, dict) else None,
+                entry.get("context_length"),
+            )
     return list(entries.values())[:_MAX_DISCOVERED]
 
 

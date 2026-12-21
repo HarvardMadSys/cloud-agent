@@ -21,6 +21,10 @@ export const modelSourcesZhCN: Record<keyof typeof modelSourcesEn, string> = {
   'modelSource.groupIncluded': '已包含 · {name}',
   'modelSource.groupOwn': '你的连接 · {name}',
   'modelSource.recommended': '推荐',
+  'modelSource.context': '{size} 上下文',
+  'modelSource.price': '每 1M token 输入 {input} / 输出 {output}',
+  'modelSource.factsNote':
+    '“已包含”的模型，其上下文大小和价格是服务商列出的数值，费用由本部署承担。Agent 在这些模型上使用的窗口可能更小：Claude Code 最多使用 200k。',
   'modelSource.personal': '{model} · {name}',
   'modelSource.personalUnknown': '{model} · 个人连接',
   'modelSource.providedUnknown': '{model} · 由本部署提供',

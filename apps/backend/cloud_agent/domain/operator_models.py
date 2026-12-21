@@ -1,4 +1,4 @@
-"""Models a deployment provides: prices, notes, the relay's route list and the first model.
+"""Models a deployment provides: prices, context sizes, notes, the relay's route list and the first model.
 
 Pure rules, no I/O. A *provided* (operator) connection has the fields an
 owner's connection has, so the same predicate decides which agents run which
@@ -9,18 +9,24 @@ here:
 for its key, so the provider decides which models the deployment offers. The
 first of them an agent can use is where a new owner starts.
 
-**Prices, for the usage table.** A request's tokens are recorded with what
+**Prices, for the usage table and for owners choosing.** A request's tokens are recorded with what
 they cost at its model's prices: input, output and, where the provider prices
 them apart, tokens read from and written to its prompt cache, each in
 millionths of a US dollar per million tokens. They are the prices the
 provider's model listing gives; a model it gives none for is recorded by its
 tokens alone. Nothing is limited by them: the provider's own budget on the
-key is what caps spending.
+key is what caps spending. The composer's Model menu shows owners the input
+and output prices, which the deployment pays, and never the cache prices.
+
+**Context sizes, for owners choosing.** The tokens the same listing says a
+model takes (``context_length``), shown beside the prices. Nothing is limited
+by it, and an agent may hold a model to a smaller window. A model the listing
+gives none for has none.
 
 **Notes, for owners choosing.** An administrator may describe each model in
 a few words and recommend some, which the composer's Model menu shows beside
-it. Nothing about a model comes from anywhere else: a model with no note is
-shown by its id alone.
+it. Nothing about a model comes from anywhere but its provider's listing and
+its note: a model with neither is shown by its id alone.
 
 **The relay's routes.** The model relay forwards exactly the inference and
 listing paths an agent CLI calls under the connection's Base URL, matched
@@ -57,6 +63,11 @@ TOKENS_PER_PRICE = 1_000_000
 _MICRO = Decimal("0.000001")
 #: The dearest price a listing is believed: a million dollars per million tokens.
 _MAX_LISTED_USD = Decimal(1_000_000)
+#: The lowest price above zero owners are shown: $0.001 per million tokens. A
+#: listed value under it may be in dollars per token, as some gateways list.
+_MIN_SHOWN_PRICE = 1_000
+#: The largest context size a listing is believed: a billion tokens.
+_MAX_LISTED_CONTEXT = 1_000_000_000
 #: The longest description an administrator may give a provided model: a few
 #: words ("Fast", "Strongest for large changes"), shown under it in the
 #: composer's Model menu.
@@ -133,8 +144,10 @@ def listed_prices(pricing: Any) -> ModelPrices | None:
     them: ``pricing`` with ``prompt``, ``completion`` and, optionally,
     ``input_cache_reads`` and ``input_cache_writes``, each in US dollars per
     million tokens, as text or a number. A listing without both of the first
-    two, or with a value that is not a non-negative number, gives none; a
-    cache price of zero is no cache price, as the gateway reads it.
+    two, or with a value that is not a non-negative number, gives none, and so
+    does one with a price above zero too small to keep, which would otherwise
+    read as free. A cache price of zero is no cache price, as the gateway
+    reads it.
     """
     if not isinstance(pricing, dict):
         return None
@@ -151,7 +164,10 @@ def listed_prices(pricing: Any) -> ModelPrices | None:
 
 
 def _listed_usd(value: Any) -> int | None:
-    """Dollars per million tokens as micro-dollars per million tokens; ``None`` if unreadable."""
+    """Dollars per million tokens as micro-dollars per million tokens.
+
+    ``None`` if unreadable, or if a price above zero would round to zero.
+    """
     if isinstance(value, bool) or not isinstance(value, (str, int, float)):
         return None
     try:
@@ -160,7 +176,39 @@ def _listed_usd(value: Any) -> int | None:
         return None
     if not dollars.is_finite() or dollars < 0 or dollars > _MAX_LISTED_USD:
         return None
-    return int((dollars * MICROUSD_PER_USD).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    kept = int((dollars * MICROUSD_PER_USD).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    return None if kept == 0 and dollars > 0 else kept
+
+
+def shown_prices(prices: ModelPrices | None) -> dict[str, int] | None:
+    """The input and output prices owners read for a model, or ``None`` for neither.
+
+    Neither when one of them is above zero and under ``_MIN_SHOWN_PRICE``: its
+    listing may count dollars per token, and its unit is not guessed. Zero is
+    a price of nothing in either unit.
+    """
+    if prices is None:
+        return None
+    if any(0 < price < _MIN_SHOWN_PRICE for price in (prices.input, prices.output)):
+        return None
+    return {"input_price": prices.input, "output_price": prices.output}
+
+
+def listed_context_length(value: Any) -> int | None:
+    """A model's context size in tokens as its provider's listing gives it, or ``None``.
+
+    ``context_length`` as an inference gateway lists it: a positive whole
+    number, as text or a number. Anything else, zero included, gives none.
+    """
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        return None
+    try:
+        tokens = Decimal(str(value).strip())
+    except InvalidOperation:
+        return None
+    if not tokens.is_finite() or not 1 <= tokens <= _MAX_LISTED_CONTEXT or tokens % 1:
+        return None
+    return int(tokens)
 
 
 def first_usable_model(models: list[str], runtimes: Mapping[str, list[str]]) -> str | None:
@@ -341,10 +389,12 @@ __all__ = [
     "clean_model_description",
     "first_usable_model",
     "is_messages_path",
+    "listed_context_length",
     "listed_prices",
     "model_notes",
     "model_prices",
     "relay_query",
     "relay_route",
     "request_cost",
+    "shown_prices",
 ]

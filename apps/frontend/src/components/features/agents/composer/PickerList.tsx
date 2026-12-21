@@ -130,17 +130,24 @@ function listKeyDown(
 }
 
 /**
- * Bring the active option into view, scrolling only `scroller`, never the
- * page or a toolbar. Measured after the popup's height is applied.
+ * Bring a row, or the note under the rows, into view, scrolling only
+ * `scroller`, never the page or a toolbar. Measured after the popup's height
+ * is applied.
  */
-function revealActive(scroller: HTMLElement | null, activeId: string | undefined) {
-  if (!activeId || !scroller) return;
-  const option = document.getElementById(activeId);
-  if (!option) return;
-  const bounds = option.getBoundingClientRect();
+function reveal(scroller: HTMLElement | null, targetId: string | undefined) {
+  if (!targetId || !scroller) return;
+  const target = document.getElementById(targetId);
+  if (!target) return;
+  const bounds = target.getBoundingClientRect();
   const viewport = scroller.getBoundingClientRect();
   if (bounds.top < viewport.top) scroller.scrollTop -= viewport.top - bounds.top;
   else if (bounds.bottom > viewport.bottom) scroller.scrollTop += bounds.bottom - viewport.bottom;
+}
+
+/** Whether a key takes the highlight to the list's last option, or holds it there. */
+function reachesEnd(key: string, inSearch: boolean, enabled: string[], current: string): boolean {
+  if (key === 'End') return !inSearch;
+  return key === 'ArrowDown' && enabled.indexOf(current) >= enabled.length - 2;
 }
 
 export interface PickerListProps {
@@ -153,6 +160,15 @@ export interface PickerListProps {
   optionLabels?: Record<string, string>;
   /** A second, quieter line under an option's label, which describes it. */
   optionNotes?: Record<string, string>;
+  /** A line of figures under an option, such as a model's context size and prices. */
+  optionFacts?: Record<string, string>;
+  /**
+   * What those figures are, under the last row while a row shows any, in the
+   * same scrolling area so it takes no room from the rows. It needs no hover:
+   * the arrow keys bring it into view with the last row, and a screen reader
+   * reads it with the list.
+   */
+  factsNote?: string;
   /** A word or two at the end of an option's row, such as "Recommended". */
   optionTags?: Record<string, string>;
   /**
@@ -198,6 +214,8 @@ export function PickerList({
   options,
   optionLabels = {},
   optionNotes = {},
+  optionFacts = {},
+  factsNote,
   optionTags = {},
   optionGroups = {},
   groupTags = {},
@@ -218,7 +236,8 @@ export function PickerList({
   const [active, setActive] = useState(value);
   const searchable = options.length > SEARCH_FROM;
   const needle = query.trim().toLocaleLowerCase();
-  // Everything a row says is searched: its label, its group, its note and its tag.
+  // What a row says in words is searched: its label, its group, its note and
+  // its tag. Its figures are not, since every row of them holds the same words.
   const matches = options.filter((option) =>
     [optionLabels[option] ?? option, optionGroups[option], optionNotes[option], optionTags[option]]
       .join('\n')
@@ -230,6 +249,8 @@ export function PickerList({
   const current = enabled.includes(active)
     ? active
     : bestMatch(enabled, needle, (option) => optionLabels[option] ?? option);
+  const explained = factsNote && matches.some((option) => optionFacts[option]);
+  const noteId = explained ? `${id}-facts-note` : undefined;
   const activeId = enabled.length ? `${id}-option-${matches.indexOf(current)}` : undefined;
 
   useLayoutEffect(() => {
@@ -239,7 +260,7 @@ export function PickerList({
   }, [focusNow]);
 
   useLayoutEffect(() => {
-    revealActive(scroller.current, activeId);
+    reveal(scroller.current, activeId);
   }, [activeId, current, layout]);
 
   function choose(option: string) {
@@ -251,8 +272,10 @@ export function PickerList({
     // Only the search field and the list: a control drawn under the list,
     // such as an Add button, keeps its own keys.
     if (event.target !== list.current && event.target !== searchField.current) return;
+    const inSearch = event.target === searchField.current;
+    if (reachesEnd(event.key, inSearch, enabled, current)) reveal(scroller.current, noteId);
     listKeyDown(event, {
-      inSearch: event.target === searchField.current,
+      inSearch,
       matches: enabled,
       current,
       choose,
@@ -292,6 +315,7 @@ export function PickerList({
             aria-controls={`${id}-list`}
             aria-autocomplete="list"
             aria-activedescendant={activeId}
+            aria-describedby={noteId}
             autoComplete="off"
             spellCheck={false}
             placeholder={t('picker.search')}
@@ -313,7 +337,8 @@ export function PickerList({
           // With a search field, focus stays in it, and it names the highlight.
           tabIndex={searchable ? undefined : options.length ? 0 : -1}
           aria-activedescendant={searchable ? undefined : activeId}
-          onFocus={() => revealActive(scroller.current, activeId)}
+          aria-describedby={searchable ? undefined : noteId}
+          onFocus={() => reveal(scroller.current, activeId)}
           className="rounded-lg outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent/40"
         >
           <PickerOptions
@@ -324,6 +349,7 @@ export function PickerList({
             disabledOptions={disabledOptions}
             optionLabels={optionLabels}
             optionNotes={optionNotes}
+            optionFacts={optionFacts}
             optionTags={optionTags}
             optionGroups={optionGroups}
             groupTags={groupTags}
@@ -335,6 +361,14 @@ export function PickerList({
         {!matches.length && options.length ? (
           <p role="status" className={MENU_EMPTY}>
             {t('picker.noResults')}
+          </p>
+        ) : null}
+        {noteId ? (
+          <p
+            id={noteId}
+            className="mt-1 border-t border-border px-2.5 pb-1 pt-2 text-[12px] leading-4 text-muted"
+          >
+            {factsNote}
           </p>
         ) : null}
         {children}

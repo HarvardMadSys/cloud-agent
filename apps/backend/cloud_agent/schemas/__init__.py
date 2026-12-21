@@ -210,6 +210,7 @@ from cloud_agent.schemas.config import (
     ModelEffortOffer,
     ModelSignInOffer,
     ProvidedModelNote,
+    ProvidedModelPrice,
     ProvidedModelSource,
     SubscriptionModelSource,
 )
@@ -729,6 +730,7 @@ __all__ = [
     "PromptRewriteQuestions",
     "PromptRewriteRequest",
     "ProvidedModelNote",
+    "ProvidedModelPrice",
     "ProvidedModelSource",
     "ProviderFinishRequest",
     "ProviderFinishResponse",

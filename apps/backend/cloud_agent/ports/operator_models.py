@@ -1,4 +1,4 @@
-"""Port: the models a deployment provides, their prices, and the model relay's reads and records."""
+"""Port: the models a deployment provides, their prices and context sizes, and the model relay's reads and records."""
 
 from __future__ import annotations
 
@@ -85,10 +85,25 @@ class OperatorModelRepository(Protocol):
         """Each connection's models that have prices: ``{connection: {model: prices}}``."""
         ...
 
+    async def operator_context_lengths(
+        self, *, connection_ids: list[str]
+    ) -> dict[str, dict[str, int]]:
+        """Each connection's models with a listed context size: ``{connection: {model: tokens}}``."""
+        ...
+
     async def set_operator_prices(
-        self, *, connection_id: str, prices: Mapping[str, ModelPrices | None]
+        self,
+        *,
+        connection_id: str,
+        prices: Mapping[str, ModelPrices | None],
+        context_lengths: Mapping[str, int | None] | None = None,
     ) -> None:
-        """Store listed models' prices; ``None`` removes a model's."""
+        """Store the listed prices and context size of each model in ``prices``.
+
+        ``None`` removes a model's prices. A model ``context_lengths`` does not
+        give a size for has its size removed: one listing's answer replaces the
+        last one's whole.
+        """
         ...
 
     async def operator_usage(

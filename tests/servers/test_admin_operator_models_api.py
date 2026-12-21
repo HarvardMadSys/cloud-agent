@@ -54,6 +54,7 @@ class _Repository:
     def __init__(self) -> None:
         self.rows: dict[str, dict[str, Any]] = {}
         self.prices: dict[tuple[str, str], Any] = {}
+        self.context_lengths: dict[tuple[str, str], int] = {}
         self.usage_rows: list[dict[str, Any]] = []
         self.released: list[str] = []
         self.relay_hosts = 1
@@ -151,13 +152,17 @@ class _Repository:
                 found[cid][model] = prices
         return found
 
-    async def set_operator_prices(self, *, connection_id, prices):
+    async def set_operator_prices(self, *, connection_id, prices, context_lengths):
         listed = self.rows[connection_id]["models"]
         for model, price in prices.items():
             if price is None:
                 self.prices.pop((connection_id, model), None)
             elif model in listed:
                 self.prices[(connection_id, model)] = price
+            if context_lengths.get(model) is None:
+                self.context_lengths.pop((connection_id, model), None)
+            elif model in listed:
+                self.context_lengths[(connection_id, model)] = context_lengths[model]
 
     async def operator_usage(self, *, connection_id, start, end, limit):
         return [row for row in self.usage_rows if start <= row["day"] <= end][:limit]
@@ -632,6 +637,37 @@ async def test_refreshing_follows_the_listing_and_verifies_only_what_it_added(ad
     assert (row["credential_revision"], row["config_revision"]) == (1, 1)
     assert admin.actions() == ["agent.operator_model_connection.update"]
     assert admin.audit[0]["details"]["changed"] == ["models"]
+
+
+async def test_every_read_of_the_listing_keeps_each_models_context_size(admin) -> None:
+    admin.listing = [
+        ListedModel("model-1", _PRICING, 200_000),
+        # Listed without prices, or with a size that is none.
+        ListedModel("model-2", None, "131072"),
+        ListedModel("model-3", _PRICING, "large"),
+    ]
+    view = (await admin.create()).json()
+    assert admin.repository.context_lengths == {
+        (view["id"], "model-1"): 200_000,
+        (view["id"], "model-2"): 131_072,
+    }
+    # Read models again: the listing's new answer replaces the last one's.
+    admin.listing = [
+        ListedModel("model-1", _PRICING, 1_000_000),
+        ListedModel("model-2", None),
+        ListedModel("model-3", _PRICING, 32_768),
+    ]
+    refreshed = await admin.call("POST", f"/{view['id']}/refresh-models")
+    assert refreshed.status_code == 200, refreshed.text
+    assert admin.repository.context_lengths == {
+        (view["id"], "model-1"): 1_000_000,
+        (view["id"], "model-3"): 32_768,
+    }
+    # So does a new key's.
+    admin.listing = [ListedModel("model-1", _PRICING, 400_000)]
+    rotated = await admin.call("PATCH", f"/{view['id']}", json={"api_key": "another-key"})
+    assert rotated.status_code == 200, rotated.text
+    assert admin.repository.context_lengths[(view["id"], "model-1")] == 400_000
 
 
 async def test_refreshing_an_unchanged_listing_changes_nothing_but_prices(admin) -> None:
