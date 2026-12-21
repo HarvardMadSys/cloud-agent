@@ -18,13 +18,28 @@ _PHASE = "CASE WHEN m.role = 'user' AND NOT m.mid_turn THEN 0 ELSE 1 END"
 _OWNER_THREAD = """
 SELECT t.id, t.repo, t.title, t.created_at, t.updated_at,
        t.pinned_at, t.archived_at,
-       latest.id AS current_job_id, latest.turn_no AS current_turn_no, j.turn_no AS anchor_turn_no
+       latest.id AS current_job_id, latest.turn_no AS current_turn_no, j.turn_no AS anchor_turn_no,
+       fork_origin.job_id AS forked_from_job_id, fork_origin.thread_id AS forked_from_thread_id,
+       fork_origin.title AS forked_from_title
 FROM agent_threads t
 JOIN agent_jobs j ON j.thread_id = t.id
 CROSS JOIN LATERAL (
     SELECT id, turn_no FROM agent_jobs WHERE thread_id = t.id
     ORDER BY turn_no DESC LIMIT 1
 ) latest
+-- A Fork, an Edit & rewind or a side chat copies the source's turns up to its
+-- anchor, each naming the turn it copies. The newest copy names the anchor, so
+-- its conversation is the one this one was copied from, while the owner still
+-- has it.
+LEFT JOIN LATERAL (
+    SELECT src.id AS job_id, st.id AS thread_id, st.title
+    FROM agent_jobs copied
+    JOIN agent_jobs src ON src.id = copied.fork_source_job_id
+    JOIN agent_threads st ON st.id = src.thread_id
+    WHERE copied.thread_id = t.id AND copied.fork_source_job_id IS NOT NULL
+      AND st.user_id = $2 AND st.deleted_at IS NULL
+    ORDER BY copied.turn_no DESC LIMIT 1
+) fork_origin ON TRUE
 WHERE j.id = $1 AND j.user_id = $2 AND t.user_id = $2 AND t.deleted_at IS NULL
 """
 

@@ -28,6 +28,29 @@ const VIEW_LABELS = {
   context: 'jobPage.view.context',
 } as const;
 
+/**
+ * Where a Fork, an Edit & rewind or a side chat was copied from, linking back
+ * to that conversation, which its address opens at its newest turn.
+ */
+function ForkedFrom({ source }: { source: AgentJob['forkedFrom'] }) {
+  const t = useT();
+  if (!source) return null;
+  return (
+    <span
+      className="agent-conversation-fork min-w-0 truncate text-xs text-muted"
+      title={`${t('conversationPage.forkedFrom')} ${source.title}`}
+    >
+      {t('conversationPage.forkedFrom')}{' '}
+      <Link
+        href={`/${source.jobId}`}
+        className="ui-focus-ring rounded-sm hover:text-foreground hover:underline"
+      >
+        {source.title}
+      </Link>
+    </span>
+  );
+}
+
 export function JobDetailHeader({
   panels,
   job,
@@ -102,6 +125,7 @@ export function JobDetailHeader({
                 {job.repo}
               </span>
             )}
+            <ForkedFrom source={job.forkedFrom} />
             <SharedWorkspaceBadge shared={Boolean(job.workspaceShared)} />
           </div>
           <ThreadActions

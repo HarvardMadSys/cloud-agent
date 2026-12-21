@@ -7944,6 +7944,30 @@
         "title": "AgentThreadEventsResponse",
         "type": "object"
       },
+      "AgentThreadForkSource": {
+        "description": "The conversation a Fork, an Edit & rewind or a side chat was copied from.",
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "thread_id",
+          "title"
+        ],
+        "title": "AgentThreadForkSource",
+        "type": "object"
+      },
       "AgentThreadMessageCreate": {
         "additionalProperties": false,
         "description": "A message for a conversation: the next turn now, or queued behind the running one.\n\nA follow-up without ``runtime`` or ``goal``. The harness is the thread's and\ncannot change, and a goal has its own routes; a request that still sends\neither is refused rather than having the field quietly dropped.",
@@ -8398,6 +8422,16 @@
               }
             ],
             "title": "Current Job Id"
+          },
+          "forked_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentThreadForkSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "jobs": {
             "items": {

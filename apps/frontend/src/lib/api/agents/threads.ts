@@ -35,6 +35,19 @@ export interface AgentThreadApi {
   sync_cursor?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
+  /**
+   * The conversation a Fork, an Edit & rewind or a side chat copied this one
+   * from, while its owner still has it. `job_id` is the source's turn the copy
+   * was made at; its address opens that conversation.
+   */
+  forked_from?: AgentThreadForkSourceApi | null;
+}
+
+export interface AgentThreadForkSourceApi {
+  job_id: string;
+  thread_id: string;
+  /** The source's title as it is now. */
+  title: string;
 }
 
 /**

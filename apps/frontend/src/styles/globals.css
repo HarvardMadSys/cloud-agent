@@ -534,7 +534,8 @@
     flex-wrap: nowrap;
   }
 
-  .agent-conversation-repo {
+  .agent-conversation-repo,
+  .agent-conversation-fork {
     flex-shrink: 1000;
   }
 

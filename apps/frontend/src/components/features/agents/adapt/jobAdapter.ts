@@ -367,12 +367,19 @@ function adaptJob(
     prLabel: publishedPrUrl ? `draft PR ${publishedPrUrl.split('/').pop()}` : undefined,
     prUrl: publishedPrUrl ?? undefined,
     threadId: job.thread_id,
+    ...forkedFrom(options.thread),
     parentJobId: job.parent_job_id ?? undefined,
     turnNo: job.turn_no,
     threadMessages: thread.threadMessages,
     ...(thread.historyTurns ? { historyTurns: thread.historyTurns } : {}),
     historyIncludesPrompt: thread.historyIncludesPrompt,
   };
+}
+
+/** Where the conversation was copied from, when the thread read named a source. */
+function forkedFrom(thread: AgentThreadApi | null | undefined): Pick<AgentJob, 'forkedFrom'> {
+  const source = thread?.forked_from;
+  return source ? { forkedFrom: { jobId: source.job_id, title: source.title } } : {};
 }
 
 /** Where a fork came from, and why the turn cannot be forked, when the server says so. */
