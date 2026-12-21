@@ -174,6 +174,30 @@ describe('the run’s state on the line', () => {
     expect(status()).not.toHaveTextContent('ls');
   });
 
+  it('names the CLI that starts, then the wait for its first response, each from its own start', () => {
+    const { rerender } = render(
+      <LiveAgentStatus
+        job={job({ runtime: 'claude-code', liveNote: 'Starting agent' })}
+        run="starting"
+      />,
+    );
+    const status = screen.getByRole('status', { name: 'Agent status' });
+    expect(status).toHaveTextContent('Starting Claude Code…');
+    expect(screen.getByRole('timer')).toHaveTextContent(/^58s$/);
+    rerender(
+      <LiveAgentStatus
+        job={job({
+          runtime: 'claude-code',
+          liveNote: 'Waiting for first response',
+          liveNoteStartedAt: '2026-10-10T12:00:55Z',
+        })}
+        run="awaitingFirst"
+      />,
+    );
+    expect(status).toHaveTextContent('Waiting for the first response…');
+    expect(screen.getByRole('timer')).toHaveTextContent(/^3s$/);
+  });
+
   it('names the call or the note while the agent works', () => {
     render(<LiveAgentStatus job={job(running({ input: { command: 'ls' } }))} run="runningTool" />);
     expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent('Running ls');
@@ -310,21 +334,22 @@ describe('a running call’s latest output lines', () => {
 });
 
 describe('the live note in Chinese', () => {
-  it.each<[LiveNote, string]>([['Running tool call', '正在运行工具调用']])(
-    'says %s in the reader’s language',
-    async (liveNote, words) => {
-      await loadDictionary('zh-CN');
-      localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-      render(
-        <LocaleProvider>
-          <LiveAgentStatus job={job({ liveNote })} />
-        </LocaleProvider>,
-      );
-      expect(screen.getByText(words)).toBeInTheDocument();
-      expect(screen.queryByText(liveNote)).not.toBeInTheDocument();
-      localStorage.clear();
-    },
-  );
+  it.each<[LiveNote, string]>([
+    ['Starting agent', '正在启动 Codex…'],
+    ['Waiting for first response', '正在等待首个响应…'],
+    ['Running tool call', '正在运行工具调用'],
+  ])('says %s in the reader’s language', async (liveNote, words) => {
+    await loadDictionary('zh-CN');
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        <LiveAgentStatus job={job({ liveNote })} />
+      </LocaleProvider>,
+    );
+    expect(screen.getByText(words)).toBeInTheDocument();
+    expect(screen.queryByText(liveNote)).not.toBeInTheDocument();
+    localStorage.clear();
+  });
 
   it('says which command runs, and labels its output', async () => {
     await loadDictionary('zh-CN');

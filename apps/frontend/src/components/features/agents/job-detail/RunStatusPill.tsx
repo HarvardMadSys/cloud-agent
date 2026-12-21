@@ -16,6 +16,8 @@ import {
 const DOTS: Record<RunState, string> = {
   queued: 'bg-muted',
   settingUp: 'bg-status-info',
+  starting: 'bg-status-info',
+  awaitingFirst: 'bg-status-info',
   thinking: 'bg-status-info',
   runningTool: 'bg-status-info',
   finishing: 'bg-status-info',

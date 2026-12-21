@@ -79,6 +79,8 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
 
   'liveStatus.region': 'Agent 状态',
   'liveStatus.elapsed': '当前活动已用时间',
+  'liveStatus.starting': '正在启动 {agent}…',
+  'liveStatus.firstResponse': '正在等待首个响应…',
   'liveStatus.runningTool': '正在运行工具调用',
   'liveStatus.running': '正在运行',
   'liveStatus.output': '最新输出',
@@ -89,6 +91,8 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'runState.region': '运行状态',
   'runState.queued': '排队中',
   'runState.settingUp': '正在准备',
+  'runState.starting': '正在启动 Agent',
+  'runState.awaitingFirst': '等待响应',
   'runState.thinking': '正在思考',
   'runState.runningTool': '正在运行工具',
   'runState.finishing': '正在收尾',

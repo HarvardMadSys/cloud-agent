@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { useT } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { useNow } from '@/lib/useNow';
+import { connectionAgentName } from '@/components/features/settings/modelConnectionDisplay';
 import type { AgentJob } from '../types';
 import type { RunState } from '../runState';
 import type { LiveNote, LiveTool } from '../trajectory/agentLiveStatus';
@@ -14,6 +15,8 @@ import { toolKind, toolSummary } from './toolSummary';
  * `LiveNote`, so a note added or renamed there must be given its words here.
  */
 const NOTES: Record<LiveNote, TranslationKey> = {
+  'Starting agent': 'liveStatus.starting',
+  'Waiting for first response': 'liveStatus.firstResponse',
   'Running tool call': 'liveStatus.runningTool',
   'Waiting for LLM response': 'liveStatus.waiting',
   'Receiving LLM response': 'liveStatus.receiving',
@@ -30,6 +33,14 @@ const STATE_WORDS: Partial<Record<RunState, TranslationKey>> = {
   finishing: 'liveStatus.finishing',
   stopping: 'jobPage.stopping',
 };
+
+/** The states whose words, and start, are the live attempt's note's. */
+const NOTED: ReadonlySet<RunState> = new Set([
+  'starting',
+  'awaitingFirst',
+  'runningTool',
+  'thinking',
+]);
 
 /** How many of a running call's latest output lines show under the status. */
 const OUTPUT_LINES = 3;
@@ -90,10 +101,21 @@ function runningCall(tool: LiveTool): { command?: string; summary: string } | un
  * The status's words: the call that runs, the note, or the run's state. One
  * polite live region.
  */
-function StatusWords({ said, tool }: { said: TranslationKey; tool?: LiveTool }) {
+function StatusWords({
+  said,
+  agent,
+  tool,
+}: {
+  said: TranslationKey;
+  /** The agent's name, for words that name it. */
+  agent: string;
+  tool?: LiveTool;
+}) {
   const t = useT();
   const call = useMemo(() => (tool ? runningCall(tool) : undefined), [tool]);
-  const words = call ? `${t('liveStatus.running')} ${call.command ?? call.summary}` : t(said);
+  const words = call
+    ? `${t('liveStatus.running')} ${call.command ?? call.summary}`
+    : t(said, { agent });
   return (
     <span
       role="status"
@@ -147,7 +169,7 @@ function statusOf(
   run: RunState | undefined,
 ): { said: TranslationKey; tool?: LiveTool; startedAt?: string; activity: unknown[] } | null {
   // The note names what the agent does while it works; the run's state names the rest.
-  if (job.liveNote && (run === undefined || run === 'runningTool' || run === 'thinking')) {
+  if (job.liveNote && (run === undefined || NOTED.has(run))) {
     const tool = job.liveNote === 'Running tool call' ? job.liveTool : undefined;
     // A call is timed from its own recorded start, the rest from their note's.
     const startedAt = tool?.call.at ?? job.liveNoteStartedAt;
@@ -202,7 +224,7 @@ export function LiveAgentStatus({
           className="mt-1.5 h-2 w-2 shrink-0 animate-pulse rounded-full bg-blue-500 motion-reduce:animate-none"
         />
         <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
-          <StatusWords said={said} tool={tool} />
+          <StatusWords said={said} agent={connectionAgentName(job.runtime)} tool={tool} />
           <span aria-hidden="true" className="shrink-0">
             ·
           </span>

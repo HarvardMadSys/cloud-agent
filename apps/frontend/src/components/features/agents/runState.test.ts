@@ -10,7 +10,14 @@ describe('where a run stands', () => {
     // A host took the turn and nothing is recorded yet, or the sandbox is being set up.
     expect(runState(running)).toBe('settingUp');
     expect(runState({ ...running, liveStage: 'setup' })).toBe('settingUp');
-    // The sandbox is ready and the agent has started, with or without a note yet.
+    // The sandbox is ready: the CLI starts, then the model's first response is awaited.
+    expect(runState({ ...running, liveStage: 'agent', liveNote: 'Starting agent' })).toBe(
+      'starting',
+    );
+    expect(
+      runState({ ...running, liveStage: 'agent', liveNote: 'Waiting for first response' }),
+    ).toBe('awaitingFirst');
+    // The agent has started, with or without a note yet.
     expect(runState({ ...running, liveStage: 'agent' })).toBe('thinking');
     expect(runState({ ...running, liveStage: 'agent', liveNote: 'Waiting for LLM response' })).toBe(
       'thinking',
@@ -46,6 +53,8 @@ describe('where a run stands', () => {
     for (const state of [
       'queued',
       'settingUp',
+      'starting',
+      'awaitingFirst',
       'thinking',
       'runningTool',
       'finishing',
