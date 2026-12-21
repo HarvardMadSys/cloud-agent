@@ -21,6 +21,16 @@ const RAIL_BAND_MARGIN = 64;
 const BACK_TO_BOTTOM_INSET = 16;
 
 /**
+ * The Chat column's largest width, shared by the transcript, its composer and
+ * the row above the composer. It is 56rem, and where Chat has more room it
+ * grows up to 74rem while that leaves 8rem on each side. A percentage here is
+ * of Chat's width, not the window's, so the sidebar and the panes beside Chat
+ * hold it back too. At 74rem the text inside the column's 1rem padding is as
+ * wide as Context's cards (72rem).
+ */
+export const CHAT_COLUMN_MAX_WIDTH = 'max-w-[clamp(56rem,100%_-_16rem,74rem)]';
+
+/**
  * Whether the turn rail shows: in Chat's own transcript, with no Tasks and
  * subagents window over it, more than one turn to mark, and room and a fine
  * pointer for its marks.
@@ -110,7 +120,7 @@ export function BackToBottomOverlay({
       }}
     >
       <div
-        className={`mx-auto flex w-full max-w-4xl flex-col items-center gap-2 ${showRail ? 'pl-4 pr-10' : 'px-4'}`}
+        className={`mx-auto flex w-full ${CHAT_COLUMN_MAX_WIDTH} flex-col items-center gap-2 ${showRail ? 'pl-4 pr-10' : 'px-4'}`}
       >
         {/* One live region for both answers: where a jump landed, and
           when it could not land at all. It is always in the DOM, since

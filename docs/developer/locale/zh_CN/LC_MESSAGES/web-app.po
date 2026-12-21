@@ -531,6 +531,29 @@ msgid ""
 " second row."
 msgstr "视图标签、**Activity**、**Changes**、**Stop** 和工作区切换按钮排在同一行，**Changes** 和 **Stop** 出现时页头高度不变。页头是一个尺寸容器（`globals.css` 里的 `conversation-header`），所以侧边栏和工作区面板也会让它变窄。宽度达到 900px 起，标题和控件并排，标题只占一行，空间不够时先缩短仓库名，再缩短标题。宽度不到 42rem 时，**Activity** 只显示图标，它的文字标签用作可访问名称和提示文字；**Stop** 去掉 Esc 提示，它的提示文字里仍写着这个键。如果连这些控件也放不下，比如在 320px 宽的手机上，或在 768px 屏幕上侧边栏展开时，控件仍会换到第二行。"
 
+#: ../developer/web-app.md:246
+msgid "The width of Chat"
+msgstr "Chat 的宽度"
+
+#: ../developer/web-app.md:248
+msgid ""
+"Chat's transcript and its message box share one column, at most 56rem "
+"(896px) wide. Where Chat has more room, the column grows up to 74rem "
+"(1184px) while that leaves at least 8rem on each side, so its text is "
+"then as wide as Context's cards (72rem) and has the same edges. The "
+"column follows the width of Chat, not of the window: the sidebar, the "
+"workspace and the panes beside Chat narrow it. Beside the sidebar at its "
+"default width, it grows only on a screen wider than 1440px. Trajectory "
+"takes all the width the inspector leaves "
+"([`TranscriptOverlays.tsx`](../../apps/frontend/src/components/features/agents"
+"/job-detail/TranscriptOverlays.tsx))."
+msgstr ""
+"Chat 的对话记录和消息框共用一栏，最宽 56rem（896px）。Chat 有更多空间时，这一栏会加宽，最宽到 74rem（1184px），"
+"同时两侧各留至少 8rem；这时栏中文字与 Context 的卡片同宽（72rem），左右边缘也对齐。这一栏随 Chat "
+"的宽度变化，而不是随窗口的宽度：侧边栏、工作区和 Chat 旁边的面板都会让它变窄。侧边栏为默认宽度时，屏幕宽于 1440px "
+"它才会加宽。Trajectory 占用检查器留下的全部宽度"
+"（[`TranscriptOverlays.tsx`](../../apps/frontend/src/components/features/agents/job-detail/TranscriptOverlays.tsx)）。"
+
 #: ../developer/web-app.md:189
 msgid "A sent follow-up"
 msgstr "发送后的后续消息"

@@ -22,6 +22,7 @@ import {
 import { JobMainPane } from './job-detail/JobMainPane';
 import {
   BackToBottomOverlay,
+  CHAT_COLUMN_MAX_WIDTH,
   showsTurnRail,
   TurnRailOverlay,
 } from './job-detail/TranscriptOverlays';
@@ -282,10 +283,13 @@ export function JobDetail({
             {/* The rail is an overlay, so the text gives back the width it
                 occupies rather than running underneath the marks. The
                 trajectory is a wide table of steps, so it keeps the width the
-                inspector is not holding instead of a reading column. */}
+                inspector is not holding instead of a reading column. Chat's
+                column grows on a wide screen (CHAT_COLUMN_MAX_WIDTH). */}
             <div
               className={`flex w-full flex-1 flex-col pb-4 pt-4 ${
-                tab !== 'chat' ? 'px-4' : `mx-auto max-w-4xl ${showRail ? 'pl-4 pr-10' : 'px-4'}`
+                tab !== 'chat'
+                  ? 'px-4'
+                  : `mx-auto ${CHAT_COLUMN_MAX_WIDTH} ${showRail ? 'pl-4 pr-10' : 'px-4'}`
               }`}
             >
               <JobMainPane
