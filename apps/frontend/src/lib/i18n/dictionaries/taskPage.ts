@@ -299,6 +299,16 @@ export const taskPageEn = {
   'gitPanel.scratchIgnored':
     'Caches and installed packages, such as __pycache__, .venv and node_modules, are not listed.',
   'gitPanel.unavailable': 'Unavailable',
+  // The workspace cannot be read for this turn yet: no host has it, or it is stopped.
+  'gitPanel.notReady': 'Workspace not ready',
+  'gitPanel.notReadyChanges': 'Changes show here once the workspace is ready.',
+  // The workspace's Git answered with more than the host returns: thousands of
+  // files, or one very large file. Files lists every changed file under Changes.
+  'gitPanel.tooLarge': 'These changes are too large to preview here.',
+  'gitPanel.tooLargeNext': 'Open Files and choose Changes to see which files changed.',
+  'gitPanel.tooLargeNextScratch':
+    'Download the workspace, or open Files and choose Changes to see which files changed.',
+  'gitPanel.openFiles': 'Open Files',
   'gitPanel.refresh': 'Refresh',
   'gitPanel.refreshing': 'Refreshing…',
   'gitPanel.loadFailed': 'Could not load Git workspace',

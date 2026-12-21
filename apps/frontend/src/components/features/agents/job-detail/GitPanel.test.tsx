@@ -274,7 +274,8 @@ describe('Git panel in Chinese', () => {
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
     ).toEqual(['差异', '审查', '提交']);
-    expect(screen.getByText('不可用')).toBeInTheDocument();
+    // No host has the workspace: the chip says so, not only that Git is unavailable.
+    expect(screen.getByText('工作区未就绪')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '刷新' })).toBeInTheDocument();
     expect(screen.getAllByText('1 个改动文件')).not.toHaveLength(0);
     expect(

@@ -75,8 +75,7 @@
       "files": [
         "src/app/(agents)/admin/measurements/present.ts",
         "src/lib/workspaceLink.ts",
-        "src/lib/api/client.ts",
-        "src/components/features/agents/job-detail/GitPanel.tsx"
+        "src/lib/api/client.ts"
       ],
       "rules": {
         "complexity": ["error", 19]

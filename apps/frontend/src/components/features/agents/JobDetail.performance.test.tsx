@@ -268,7 +268,8 @@ function storedCall(id: number): AgentThreadEventApi {
 async function retainWorkspace() {
   fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
   const git = await screen.findByLabelText('Git workspace');
-  await waitFor(() => expect(git).toHaveTextContent('Unavailable'));
+  // No host has the workspace here: the chip says it is not ready.
+  await waitFor(() => expect(git).toHaveTextContent('Workspace not ready'));
   fireEvent.click(screen.getByRole('button', { name: 'Close workspace' }));
   expect(git).not.toBeVisible();
 }

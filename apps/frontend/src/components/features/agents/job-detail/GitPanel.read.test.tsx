@@ -1,0 +1,174 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
+import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
+import { APIError } from '@/lib/utils/errors';
+import { loadWorkspaceGit } from '../workspace/workspaceGitCache';
+import { GitPanel } from './GitPanel';
+
+// What the Changes panel says when it has no file to draw: that there are
+// none only once a read of the workspace found none. A read that failed, is
+// still on its way, or could not reach the workspace says so instead. The
+// panel once said "No changes yet." under every one of them, beside a header
+// count of thousands.
+
+vi.mock('../workspace/workspaceGitCache', () => ({ loadWorkspaceGit: vi.fn() }));
+
+/** The host's answer when the workspace's Git output passes its bound. */
+const TOO_LARGE = new APIError(
+  'workspace_unavailable',
+  'workspace command output is too large',
+  413,
+);
+
+const EMPTY: AgentGitWorkspaceApi = {
+  available: true,
+  revision: 'r1',
+  branch: 'main',
+  changes: [],
+  patch: '',
+  commits: [],
+};
+
+function job(repo = 'owner/repository') {
+  return { id: 'job', threadId: 'job', repo, baseSha: 'abcdef1', branch: 'main' };
+}
+
+afterEach(() => {
+  cleanup();
+  vi.mocked(loadWorkspaceGit).mockReset();
+  localStorage.clear();
+});
+
+describe('Git panel without a file to draw', () => {
+  it('says changes too large to read are too large, and offers the Files tab, in place of the host’s words', async () => {
+    vi.mocked(loadWorkspaceGit).mockRejectedValue(TOO_LARGE);
+    const onShowFiles = vi.fn();
+    render(<GitPanel job={job()} active onShowFiles={onShowFiles} />);
+
+    expect(
+      await screen.findByText('These changes are too large to preview here.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Open Files and choose Changes to see which files changed.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/workspace command output/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('No changes yet.')).not.toBeInTheDocument();
+    // The notice says why; a chip saying only "Unavailable" adds nothing.
+    expect(screen.queryByText('Unavailable')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Files' }));
+    expect(onShowFiles).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the download too when the workspace has no repository', async () => {
+    vi.mocked(loadWorkspaceGit).mockRejectedValue(TOO_LARGE);
+    render(<GitPanel job={job(TEMPORARY_WORKSPACE)} active onShowFiles={vi.fn()} />);
+
+    expect(
+      await screen.findByText(
+        'Download the workspace, or open Files and choose Changes to see which files changed.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download workspace' })).toBeInTheDocument();
+    expect(screen.queryByText('No changes yet.')).not.toBeInTheDocument();
+  });
+
+  it('keeps another failure’s words, and says nothing about changes under them', async () => {
+    vi.mocked(loadWorkspaceGit).mockRejectedValue(
+      new APIError('workspace_unavailable', 'The sandbox manager is not reachable.', 503),
+    );
+    render(<GitPanel job={job()} active />);
+
+    expect(await screen.findByText('The sandbox manager is not reachable.')).toBeInTheDocument();
+    expect(screen.getByText('Unavailable')).toBeInTheDocument();
+    expect(screen.queryByText('No changes yet.')).not.toBeInTheDocument();
+    expect(screen.queryByText('These changes are too large to preview here.')).toBeNull();
+  });
+
+  it('says it is loading while the first read is on its way', async () => {
+    vi.mocked(loadWorkspaceGit).mockReturnValue(new Promise(() => {}));
+    render(<GitPanel job={job()} active />);
+
+    expect(screen.getByRole('status')).toHaveTextContent('Loading changes…');
+    expect(screen.queryByText('No changes yet.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Unavailable')).not.toBeInTheDocument();
+  });
+
+  it('says it is loading while the workspace status is still being read', () => {
+    render(<GitPanel job={{ ...job(), workspaceGitMetadataPending: true }} active />);
+
+    expect(screen.getByRole('status')).toHaveTextContent('Loading changes…');
+    expect(loadWorkspaceGit).not.toHaveBeenCalled();
+  });
+
+  it('says the workspace is not ready when no host has it, rather than that nothing changed', () => {
+    render(<GitPanel job={{ ...job(), workspaceGitAvailable: false }} active />);
+
+    expect(screen.getByText('Workspace not ready')).toBeInTheDocument();
+    expect(screen.getByText('Changes show here once the workspace is ready.')).toBeInTheDocument();
+    expect(screen.queryByText('No changes yet.')).not.toBeInTheDocument();
+  });
+
+  it('says there are no changes once a read of the workspace found none', async () => {
+    vi.mocked(loadWorkspaceGit).mockResolvedValue(EMPTY);
+    render(<GitPanel job={job()} active />);
+
+    expect(await screen.findByText('No changes yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByText('Unavailable')).not.toBeInTheDocument();
+  });
+
+  it('reads again on Refresh and shows the files once the read fits', async () => {
+    vi.mocked(loadWorkspaceGit).mockRejectedValueOnce(TOO_LARGE).mockResolvedValueOnce(EMPTY);
+    render(<GitPanel job={job()} active />);
+    await screen.findByText('These changes are too large to preview here.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+    expect(await screen.findByText('No changes yet.')).toBeInTheDocument();
+    expect(screen.queryByText('These changes are too large to preview here.')).toBeNull();
+  });
+});
+
+describe('Git panel without a file to draw, in Chinese', () => {
+  // Chinese loads on demand, and these tests read it synchronously.
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  it('says what to do with changes too large to read', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    vi.mocked(loadWorkspaceGit).mockRejectedValue(TOO_LARGE);
+    render(
+      <LocaleProvider>
+        <GitPanel job={job(TEMPORARY_WORKSPACE)} active onShowFiles={vi.fn()} />
+      </LocaleProvider>,
+    );
+
+    expect(await screen.findByText('改动太大，无法在这里预览。')).toBeInTheDocument();
+    expect(
+      screen.getByText('可以下载工作区，或打开“文件”并选择“更改”，查看哪些文件有改动。'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '打开文件' })).toBeInTheDocument();
+  });
+
+  it('says the workspace is not ready', () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        <GitPanel job={{ ...job(), workspaceGitAvailable: false }} active />
+      </LocaleProvider>,
+    );
+
+    expect(screen.getByText('工作区未就绪')).toBeInTheDocument();
+    expect(screen.getByText('工作区就绪后，改动会显示在这里。')).toBeInTheDocument();
+  });
+});
