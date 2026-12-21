@@ -65,15 +65,15 @@ class HostSetting:
         )
 
 
-#: In the order the admin pages list them: the session's own limits, then the
-#: sandbox's, then the terminals', then the Kata guest network's.
 #: The fewest and the most sessions one sandbox can hold. The most is also the
 #: number of member UIDs a sandbox reserves, so a larger group could not be
-#: created. The setting's bounds, the reservation, the control plane's check and
-#: the container spec all read these two.
+#: created. The setting's bounds, the runner's reservation check and the
+#: container spec read these two.
 MIN_RESIDENT_SLOTS = 2
 MAX_RESIDENT_SLOTS = 128
 
+#: In the order the admin pages list them: the session's own limits, then the
+#: sandbox's, then the terminals', then the Kata guest network's.
 HOST_SETTINGS: tuple[HostSetting, ...] = (
     HostSetting(
         key="sandbox_cpu_millicores",
