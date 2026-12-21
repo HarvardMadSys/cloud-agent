@@ -370,7 +370,8 @@ function Dashboard({
         </p>
       )}
       <DailyChart days={usage.days} filters={filters} />
-      <div className="mt-12 grid grid-cols-1 gap-x-12 gap-y-10 lg:grid-cols-2">
+      {/* Side by side only where each list is wide enough for the names it ranks. */}
+      <div className="mt-12 grid grid-cols-[repeat(auto-fit,minmax(min(100%,28rem),1fr))] gap-x-12 gap-y-10">
         <Ranking
           title="Users"
           noun="user"
@@ -671,12 +672,13 @@ function RankRow({
     tokens === null ? 'no usage reported yet' : `${number(tokens)} tokens reported`,
     `${Math.round(part * 100)}% of the selection`,
   ].join(' · ');
-  const text = `min-w-0 flex-1 truncate text-left text-[13px] ${
+  // A long user or model name wraps rather than being cut off.
+  const text = `min-w-0 flex-1 text-left text-[13px] [overflow-wrap:anywhere] ${
     muted ? 'text-gray-500 dark:text-gray-400' : 'font-mono text-gray-900 dark:text-gray-100'
   }`;
   return (
     <li
-      className="group relative flex h-9 items-center gap-2 rounded-md px-2 transition-colors hover:bg-gray-100 dark:hover:bg-gray-900"
+      className="group relative flex min-h-9 items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-gray-100 dark:hover:bg-gray-900"
       title={[name, identity !== name ? identity : null, detail, reason].filter(Boolean).join('\n')}
     >
       {identity !== null && !narrowed ? (
@@ -789,7 +791,7 @@ function UsageSkeleton() {
           ))}
         </div>
         <div className="mt-10 h-56 rounded-md bg-gray-100 dark:bg-white/5" />
-        <div className="mt-12 grid gap-x-12 gap-y-10 lg:grid-cols-2">
+        <div className="mt-12 grid grid-cols-[repeat(auto-fit,minmax(min(100%,28rem),1fr))] gap-x-12 gap-y-10">
           <div className="h-48 rounded-md bg-gray-100 dark:bg-white/5" />
           <div className="h-48 rounded-md bg-gray-100 dark:bg-white/5" />
         </div>
