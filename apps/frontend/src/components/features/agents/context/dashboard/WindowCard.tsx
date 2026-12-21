@@ -152,11 +152,35 @@ function TrackHeader({ name, value }: { name: string; value: string }) {
   );
 }
 
-/** What the track says instead of a bar: reading, failed, or nothing recorded. */
+/** What the track says when there is no ledger: reading, failed, or nothing to read. */
 function trackState(composition: LoadedComposition | null): TranslationKey {
   if (composition?.loading) return 'contextRequest.loading';
   if (composition?.error) return 'contextRequest.error';
   return 'dashboard.window.noRecorded';
+}
+
+/**
+ * A ledger whose every part is 0: no bar, but the sentence the Context browser
+ * gives the same ledger, and the parts nothing measured.
+ */
+function EmptyLedger({ ledger, observed }: { ledger: RequestLedger; observed: number }) {
+  const { t } = useLocale();
+  return (
+    <div className="mt-2">
+      <TrackHeader
+        name={t('dashboard.window.recordedTrack')}
+        value={t('dashboard.window.estimate', {
+          estimate: formatTokens(0),
+          observed: formatTokens(observed),
+        })}
+      />
+      {ledger.prefixMeasured ? null : (
+        <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-muted">
+          <NotMeasured ledger={ledger} />
+        </ul>
+      )}
+    </div>
+  );
 }
 
 function RecordedTrack({
@@ -170,6 +194,7 @@ function RecordedTrack({
   const { t } = useLocale();
   const ledger = composition?.value ? requestLedger(composition.value) : null;
   const coverage = ledger ? coverageOf(ledger.parts, observed) : null;
+  if (ledger && !coverage) return <EmptyLedger ledger={ledger} observed={observed} />;
   if (!ledger || !coverage) {
     return (
       <div className="mt-2">

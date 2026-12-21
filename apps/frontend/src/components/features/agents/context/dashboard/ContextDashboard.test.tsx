@@ -508,6 +508,36 @@ describe('ContextDashboard', () => {
     expect(within(latest).getAllByText('not recorded')).toHaveLength(2);
   });
 
+  it('gives a read with nothing recorded the browser’s sentence, not a missing read’s', async () => {
+    vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) => {
+      const read = composition(eventId);
+      return {
+        ...read,
+        reconstructed: {
+          ...read.reconstructed,
+          categories: read.reconstructed.categories.map((category) => ({
+            ...category,
+            entries: 0,
+            chars: 0,
+            tokens: 0,
+          })),
+          entries: [],
+          entries_total: 0,
+          estimated_tokens: 0,
+        },
+      };
+    });
+    show();
+    const latest = card('Latest observed request');
+    const sentence = '≈0 recorded of 4k observed.';
+    expect(await within(latest).findByText(sentence)).toBeInTheDocument();
+    expect(within(card('Context browser')).getByText(sentence)).toBeInTheDocument();
+    expect(
+      within(latest).queryByText('No recorded composition for this request.'),
+    ).not.toBeInTheDocument();
+    expect(within(latest).getAllByText('not recorded')).toHaveLength(2);
+  });
+
   it('shows the window share only for a reported window', async () => {
     show();
     const latest = card('Latest observed request');
