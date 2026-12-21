@@ -300,12 +300,6 @@
       }
     },
     {
-      "files": ["src/components/features/agents/trajectory/RunDetails.tsx"],
-      "rules": {
-        "complexity": ["error", 56]
-      }
-    },
-    {
       "files": [
         "src/components/features/agents/trajectory/ToolStepDetails.tsx",
         "src/components/features/agents/sidebar/AgentsSidebar.tsx"
