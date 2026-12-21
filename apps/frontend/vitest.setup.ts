@@ -15,6 +15,14 @@
 import { configure } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { clearAccountResources } from './src/components/features/profile/accountResource';
+import { resetAccountNames } from './src/app/(agents)/admin/accountNames';
+
+// Admin tables name the accounts behind the ids they show. Tests about those
+// tables see the ids unless they say otherwise with
+// `vi.mocked(lookupAccounts).mockResolvedValue(...)`.
+vi.mock('@/lib/api/accountLookup', () => ({
+  lookupAccounts: vi.fn(async () => ({ accounts: [] })),
+}));
 
 // `findBy*` and `waitFor` give up after 1 s by default. That is a wait for a
 // render, not a requirement on it, and on a busy CI host a render that is
@@ -36,6 +44,7 @@ function blockedFetch(input: RequestInfo | URL): never {
 
 beforeEach(() => {
   clearAccountResources();
+  resetAccountNames();
   blocked = [];
   vi.stubGlobal('fetch', vi.fn(blockedFetch));
 });

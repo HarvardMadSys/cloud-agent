@@ -46,6 +46,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.accounts import (
     AccountActionRequest,
     AccountEntry,
+    AccountLookupResponse,
     AccountNotesRequest,
     AccountTeam,
     AdminAccountsResponse,
@@ -120,6 +121,34 @@ async def list_accounts(
 
 
 # ── Static paths, before the parameterized ones ─────────────────────────
+
+#: The most accounts one lookup names: a page of any admin table.
+LOOKUP_LIMIT = 200
+
+
+@router.get("/lookup", response_model=AccountLookupResponse)
+async def lookup_accounts(
+    request: Request,
+    ids: list[str] = Query(..., min_length=1, max_length=LOOKUP_LIMIT, alias="id"),
+    _admin: str = Depends(verify_admin_access),
+) -> AccountLookupResponse:
+    """The accounts behind ids that other admin pages show, in the order asked.
+
+    Activity, Sandboxes, Usage and a review's reviewer carry only an account
+    id; this names them as Admin → Users does. An ``admin:`` actor prefix is
+    read as its account, and an id with no account is left out.
+    """
+    accounts = local_accounts(request)
+    wanted = list(dict.fromkeys(_actor_account(value) or value for value in ids))
+    found = []
+    for account_id in wanted:
+        if not 0 < len(account_id) <= 64:
+            continue
+        record = await accounts.get_account(account_id)
+        if record is not None:
+            found.append(account_entry(record))
+    return AccountLookupResponse(accounts=found)
+
 
 
 @router.delete("/login-events", response_model=PurgedResponse)

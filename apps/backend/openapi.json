@@ -329,6 +329,23 @@
         "title": "AccountIdentity",
         "type": "object"
       },
+      "AccountLookupResponse": {
+        "description": "The accounts that exist among the ids asked for, so a page can name them.",
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/AccountEntry"
+            },
+            "title": "Accounts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "accounts"
+        ],
+        "title": "AccountLookupResponse",
+        "type": "object"
+      },
       "AccountNotesRequest": {
         "additionalProperties": false,
         "description": "The administrator's note and the message a suspended account is shown.",
@@ -37317,6 +37334,70 @@
           }
         },
         "summary": "Purge Login Events",
+        "tags": [
+          "admin-accounts"
+        ]
+      }
+    },
+    "/v1/admin/accounts/lookup": {
+      "get": {
+        "description": "The accounts behind ids that other admin pages show, in the order asked.\n\nActivity, Sandboxes, Usage and a review's reviewer carry only an account\nid; this names them as Admin → Users does. An ``admin:`` actor prefix is\nread as its account, and an id with no account is left out.",
+        "operationId": "lookup_accounts_v1_admin_accounts_lookup_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 200,
+              "minItems": 1,
+              "title": "Id",
+              "type": "array"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountLookupResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lookup Accounts",
         "tags": [
           "admin-accounts"
         ]
