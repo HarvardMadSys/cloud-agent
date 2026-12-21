@@ -21,6 +21,10 @@ export interface ReviewRow {
   note?: ReactNode;
 }
 
+/** Why a review cannot be applied once a value it shows as current was saved again. */
+export const CHANGED_SINCE_REVIEW =
+  'Settings changed after this review. Go back to editing to see the current values, then review the changes again.';
+
 /** What applying a review came to: saved, or refused with the server's reason. */
 export interface ReviewOutcome {
   saved: boolean;

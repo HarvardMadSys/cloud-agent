@@ -25,7 +25,7 @@ import {
   type Refused,
   type Review,
 } from './settingRefusals';
-import { ReviewChangesDialog, type ReviewRow } from './ReviewChangesDialog';
+import { CHANGED_SINCE_REVIEW, ReviewChangesDialog, type ReviewRow } from './ReviewChangesDialog';
 import { EditButton, EditingBadge, ReviewFooter } from './ReviewedEditing';
 import { SettingHelp } from './SettingHelp';
 import { SettingsIcon } from './SettingsIcon';
@@ -110,11 +110,7 @@ function ReviewChanges({
           : 'These changes apply across the deployment after settings synchronize. Check the values before applying.'
       }
       confirmLabel={reset ? (reset.secret ? 'Clear secret' : 'Restore default') : undefined}
-      stale={
-        stale
-          ? 'Settings changed after this review. Go back to editing to see the current values, then review the changes again.'
-          : null
-      }
+      stale={stale ? CHANGED_SINCE_REVIEW : null}
       refusal={refusal}
     />
   );

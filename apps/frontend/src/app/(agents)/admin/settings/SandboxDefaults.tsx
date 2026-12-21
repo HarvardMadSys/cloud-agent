@@ -26,8 +26,8 @@ import {
   unitFor,
   type InputUnit,
 } from '../hosts/settings';
-import { ReviewChangesDialog, type ReviewOutcome, type ReviewRow } from './ReviewChangesDialog';
-import { EditButton, EditingBadge, ReviewFooter, useReview } from './ReviewedEditing';
+import { CHANGED_SINCE_REVIEW, type ReviewOutcome, type ReviewRow } from './ReviewChangesDialog';
+import { EditButton, EditingBadge, OpenReview, ReviewFooter, useReview } from './ReviewedEditing';
 import { SettingHelp } from './SettingHelp';
 import { SettingsIcon } from './SettingsIcon';
 
@@ -36,6 +36,12 @@ export type SandboxDefaultChanges = Record<string, number | null>;
 
 /** Saves the reviewed changes of the section titled `section`. */
 type OnSave = (changes: SandboxDefaultChanges, section: string) => Promise<ReviewOutcome>;
+
+/** What a review saves, and the saved values it shows as current. */
+interface ReviewedChanges {
+  changes: SandboxDefaultChanges;
+  current: SandboxDefaultChanges;
+}
 
 /** A field being edited: the amount as typed, in its unit. An empty amount is the default. */
 interface Draft {
@@ -171,7 +177,7 @@ function SectionEditor({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const editButton = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLFormElement>(null);
-  const review = useReview<SandboxDefaultChanges>();
+  const review = useReview<ReviewedChanges>();
   const headingId = `sandbox-defaults-${section.title.replace(/\W+/g, '-').toLowerCase()}`;
   const definitions = section.groups.flatMap((group) => group.definitions);
   const saved = (key: string) => values[key] ?? null;
@@ -186,6 +192,12 @@ function SectionEditor({
     editing && (changed.length > 0 || Object.values(errors).some(Boolean)),
     onPendingChange,
   );
+  // The page reads the values again every 30 seconds. Once another
+  // administrator has saved a setting the review shows, applying it would
+  // overwrite a value the reviewer has not seen.
+  const stale = Object.entries(review.review?.payload.current ?? {}).some(
+    ([key, value]) => saved(key) !== value,
+  );
 
   const close = () => {
     setDrafts({});
@@ -198,6 +210,7 @@ function SectionEditor({
   };
   const prepare = () => {
     const changes: SandboxDefaultChanges = {};
+    const current: SandboxDefaultChanges = {};
     const invalid: Record<string, string> = {};
     const rows: ReviewRow[] = [];
     for (const definition of changed) {
@@ -207,6 +220,7 @@ function SectionEditor({
         continue;
       }
       changes[definition.key] = next.value;
+      current[definition.key] = saved(definition.key);
       rows.push(reviewRow(definition, saved(definition.key), next.value));
     }
     setErrors(invalid);
@@ -215,7 +229,7 @@ function SectionEditor({
       document.getElementById(`host-setting-${firstInvalid}`)?.focus();
       return;
     }
-    review.open(rows, changes);
+    review.open(rows, { changes, current });
   };
 
   return (
@@ -288,22 +302,15 @@ function SectionEditor({
           />
         )}
       </form>
-      {review.review && (
-        <ReviewChangesDialog
-          rows={review.review.rows}
-          busy={busy || review.applying}
-          refusal={review.refusal}
-          description="Each server takes these values up from its next heartbeat, except where it sets its own. Check the values before applying."
-          onClose={review.close}
-          onConfirm={() =>
-            void review.apply((changes) => onSave(changes, section.title), {
-              onSaved: close,
-              focusAfter: editButton.current,
-            })
-          }
-          returnFocus={review.returnFocus}
-        />
-      )}
+      <OpenReview
+        review={review}
+        busy={busy}
+        stale={stale && CHANGED_SINCE_REVIEW}
+        description="Each server takes these values up from its next heartbeat, except where it sets its own. Check the values before applying."
+        save={({ changes }) => onSave(changes, section.title)}
+        onSaved={close}
+        focusAfter={editButton}
+      />
     </div>
   );
 }

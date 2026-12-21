@@ -237,6 +237,47 @@ describe('editing the defaults', () => {
     expect(screen.getByLabelText('Turn time limit for all servers')).toHaveValue(null);
   });
 
+  it('does not apply a review once another administrator saved a value it shows', async () => {
+    const { onSave, rerender } = renderDefaults();
+    startEditing('Session resources');
+    fireEvent.change(screen.getByLabelText('Turn time limit for all servers'), {
+      target: { value: '2' },
+    });
+    const dialog = reviewChanges('Session resources');
+    const apply = within(dialog).getByRole('button', { name: 'Apply changes' });
+
+    // The page reads the values again every 30 seconds. The same values, or
+    // another setting's, leave the review as it was.
+    rerender({ values: {} });
+    rerender({ values: { sandbox_disk_mib: 4096 } });
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    expect(apply).toBeEnabled();
+
+    // Another administrator saved the turn time limit meanwhile.
+    rerender({ values: { agent_timeout_s: 5400 } });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      'Settings changed after this review.',
+    );
+    expect(dialog).toHaveTextContent(/Current valueDeployment default \(1 h\)New value2 h/);
+    expect(apply).toBeDisabled();
+    fireEvent.click(apply);
+    expect(onSave).not.toHaveBeenCalled();
+
+    // Back to editing keeps the draft; the next review shows the value saved now.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
+    expect(screen.getByLabelText('Turn time limit for all servers')).toHaveValue(2);
+    const again = reviewChanges('Session resources');
+    expect(again).toHaveTextContent(/Current value90 minNew value2 h/);
+    expect(within(again).queryByRole('alert')).not.toBeInTheDocument();
+    applyChanges(again);
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledExactlyOnceWith(
+        { agent_timeout_s: 7200 },
+        'Session resources',
+      ),
+    );
+  });
+
   it('preserves a draft and its unit when polling rerenders, and warns what a shorter value closes', async () => {
     const servers = (secondsSinceSeen: number): NamedHost[] => [
       { name: 'runner-a', host: { ...host, seconds_since_seen: secondsSinceSeen } },
