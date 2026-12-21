@@ -74,8 +74,10 @@ describe('withPage', () => {
     expect(withPage([first], second)).toEqual([first, second]);
     // The same item read again: its first window does not repeat the text.
     expect(withPage([first, second], first)).toEqual([first]);
-    // A window that does not follow the text is not joined.
-    expect(withPage([first, second], second)).toEqual([first, second]);
-    expect(withPage([], second)).toEqual([]);
+    // A window that does not follow the text is not joined: the same list comes back.
+    const read = [first, second];
+    expect(withPage(read, second)).toBe(read);
+    const none: (typeof first)[] = [];
+    expect(withPage(none, second)).toBe(none);
   });
 });

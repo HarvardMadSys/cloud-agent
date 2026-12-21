@@ -150,7 +150,8 @@ export const EXCLUDED_REASONS = [
 /**
  * The stored text read so far, with one more window of it. The first window
  * starts the text over, and a later one joins only where the text ends, so an
- * item read again never shows its text twice.
+ * item read again never shows its text twice. A window that does not join
+ * returns `pages` itself, which the reader is told about.
  */
 export function withPage(pages: EventContentApi[], page: EventContentApi): EventContentApi[] {
   if (page.offset === 0) return [page];

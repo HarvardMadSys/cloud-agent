@@ -65,4 +65,34 @@ describe('EntryRow', () => {
     expect(screen.getByText(count)).toBeInTheDocument();
     expect(screen.queryByText(`${STEER.length * 2} of`, { exact: false })).not.toBeInTheDocument();
   });
+
+  it('says so when a later window does not continue the text, and joins the next one that does', async () => {
+    const window = (offset: number, text: string, next: number | null) => ({
+      event_id: 41,
+      event_type: 'user_message',
+      phase: null,
+      offset,
+      text,
+      total_chars: 6,
+      truncated: false,
+      next_offset: next,
+    });
+    vi.mocked(getEventContent)
+      .mockResolvedValueOnce(window(0, 'abc', 3))
+      .mockResolvedValueOnce(window(4, 'ef', null))
+      .mockResolvedValueOnce(window(3, 'def', null));
+    render(row('j2'));
+    fireEvent.click(screen.getByRole('button', { name: 'Show content' }));
+    expect(await screen.findByText('3 of 6 characters')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText(/did not continue where the text above ends/)).toBeVisible();
+    expect(screen.getByText('abc', { selector: 'pre' })).toBeInTheDocument();
+    expect(getEventContent).toHaveBeenLastCalledWith('j2', 41, 3);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('abcdef', { selector: 'pre' })).toBeInTheDocument();
+    expect(screen.getByText('6 of 6 characters')).toBeInTheDocument();
+    expect(screen.queryByText(/did not continue/)).not.toBeInTheDocument();
+  });
 });
