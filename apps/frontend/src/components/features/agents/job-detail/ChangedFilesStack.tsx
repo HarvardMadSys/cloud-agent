@@ -156,7 +156,7 @@ export function ChangedFilesStack({
       </nav>
       <div ref={stack} className="agent-git-files min-w-0 bg-white dark:bg-gray-900">
         <div className="agent-git-file-picker items-center gap-3 border-b border-border bg-surface-muted px-3 text-xs text-muted">
-          <span className="shrink-0">{label}</span>
+          <span className="shrink-0 whitespace-nowrap">{label}</span>
           <Select
             aria-label={t('gitPanel.jumpToFile')}
             placeholder={t('gitPanel.jumpToFile')}

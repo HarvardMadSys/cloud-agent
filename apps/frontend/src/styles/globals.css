@@ -563,10 +563,14 @@
    narrow panel jumps between them from a selector that stays at the top, with
    the name of the file being read held just below it; a wide one lists them
    in a column that stays beside the files. The Git tab pads its scroll by
-   1.25rem, and a sticky box stops at that padding, so each one is raised by
-   it: at 0, lines of the file scrolled past would show above the bars. */
+   --agent-git-pad (its p-5), and a sticky box stops at that padding, so each
+   one is raised by it: at 0, lines of the file scrolled past would show above
+   the bars. The selector's height is fixed and its text does not wrap, so the
+   name bar below it is placed from that height. */
 .agent-git-workspace {
   container: git-workspace / inline-size;
+  --agent-git-pad: 1.25rem;
+  --agent-git-picker: 3rem;
 }
 .agent-git-file-list {
   display: none;
@@ -574,15 +578,15 @@
 .agent-git-file-picker {
   display: flex;
   position: sticky;
-  top: -1.25rem;
+  top: calc(-1 * var(--agent-git-pad));
   z-index: 2;
-  height: 3rem;
+  height: var(--agent-git-picker);
 }
 .agent-git-file-name {
-  top: 1.75rem;
+  top: calc(var(--agent-git-picker) - var(--agent-git-pad));
 }
 .agent-git-file {
-  scroll-margin-top: 3rem;
+  scroll-margin-top: var(--agent-git-picker);
 }
 @container git-workspace (min-width: 640px) {
   .agent-git-diff {
@@ -592,7 +596,7 @@
   .agent-git-file-list {
     display: block;
     position: sticky;
-    top: -1.25rem;
+    top: calc(-1 * var(--agent-git-pad));
     align-self: start;
     border-bottom: 0;
   }
@@ -603,7 +607,7 @@
     display: none;
   }
   .agent-git-file-name {
-    top: -1.25rem;
+    top: calc(-1 * var(--agent-git-pad));
   }
   .agent-git-file {
     scroll-margin-top: 0;
