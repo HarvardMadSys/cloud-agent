@@ -141,7 +141,7 @@ describe('Profile settings', () => {
     expect(save).toBeDisabled();
   });
 
-  it('saves the filled-in names with a new picture, and fills in nothing over a saved name', async () => {
+  it('saves the filled-in names with a new picture', async () => {
     auth.user = { id: 'alice', identity: { user_name: 'Jason Lee' } };
     vi.mocked(getUserProfile).mockResolvedValueOnce({ ...profile, first_name: '', last_name: '' });
     render(<ProfileSettings />);
@@ -156,13 +156,35 @@ describe('Profile settings', () => {
       expect.objectContaining({ first_name: 'Jason', last_name: 'Lee' }),
       expect.any(AbortSignal),
     );
-    cleanup();
-    // A Last name alone is a saved name: First stays empty.
+  });
+
+  it('fills in nothing over a saved Last name alone', async () => {
+    auth.user = { id: 'alice', identity: { user_name: 'Jason Lee' } };
     vi.mocked(getUserProfile).mockResolvedValueOnce({ ...profile, first_name: '' });
     render(<ProfileSettings />);
     await screen.findByDisplayValue('Yang');
     expect(screen.getByLabelText('First name')).toHaveValue('');
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('keeps the drafts when the session is read again, and reads the profile once', async () => {
+    auth.user = { id: 'alice', identity: { user_name: 'Jason Lee' } };
+    vi.mocked(getUserProfile).mockResolvedValueOnce({ ...profile, first_name: '', last_name: '' });
+    const view = render(<ProfileSettings />);
+    const first = await screen.findByDisplayValue('Jason');
+    fireEvent.change(first, { target: { value: 'Jay' } });
+    const file = new File([bytes(PNG, 'image bytes')], 'profile.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('Upload image'), { target: { files: [file] } });
+    await screen.findByRole('img', { name: 'Your profile image' });
+    // A refreshed identity, here with another sign-up name, for the same account.
+    auth.user = { id: 'alice', identity: { user_name: 'Jason L. Lee' } };
+    view.rerender(<ProfileSettings />);
+    await act(async () => {});
+    expect(getUserProfile).toHaveBeenCalledTimes(1);
+    expect(first).toHaveValue('Jay');
+    expect(screen.getByLabelText('Last name')).toHaveValue('Lee');
+    expect(screen.getByRole('img', { name: 'Your profile image' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
   it('says nothing of a sign-up name once a name is saved, or without one', async () => {

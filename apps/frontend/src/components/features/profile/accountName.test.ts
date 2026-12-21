@@ -31,6 +31,13 @@ describe('the account’s one name', () => {
     expect(splitName(null)).toEqual(named('', ''));
   });
 
+  it('cuts each part to the longest name the server keeps', () => {
+    const long = 'a'.repeat(120);
+    expect(splitName(`${long} ${long}`)).toEqual(named('a'.repeat(100), 'a'.repeat(100)));
+    // A cut that ends on a space leaves none behind.
+    expect(splitName(`Ada ${'b'.repeat(99)} c`)).toEqual(named('Ada', 'b'.repeat(99)));
+  });
+
   it('starts the profile form from the saved names, else from the sign-up name', () => {
     expect(formNames(named('', ''), 'Ada Lovelace')).toEqual(named('Ada', 'Lovelace'));
     expect(formNames(named(' ', ''), undefined)).toEqual(named('', ''));

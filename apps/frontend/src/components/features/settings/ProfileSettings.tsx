@@ -8,6 +8,7 @@ import { AvatarGuide } from '@/components/features/profile/AvatarGuide';
 import { AvatarImage } from '@/components/features/profile/AvatarImage';
 import {
   formNames,
+  PROFILE_NAME_MAX_LENGTH,
   profileName,
   type ProfileNames,
 } from '@/components/features/profile/accountName';
@@ -221,6 +222,12 @@ function ProfileEditor({
   const [saved, setSaved] = useState<UserProfile | null>(null);
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
+  // The names the form started from: the saved ones, or the sign-up name
+  // filled in for them. Save waits until the names typed differ from these.
+  const [shownNames, setShownNames] = useState<ProfileNames>({
+    first_name: '',
+    last_name: '',
+  });
   const [image, setImage] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -246,17 +253,24 @@ function ProfileEditor({
   const [failedReads, setFailedReads] = useState(0);
   const reader = useRef<FileReader | null>(null);
   const savingRequest = useRef<AbortController | null>(null);
+  // Read when a profile arrives, not a dependency of reading it: a refreshed
+  // identity neither reads the profile again nor replaces the drafts.
+  const latestSignUpName = useRef(signUpName);
+  useEffect(() => {
+    latestSignUpName.current = signUpName;
+  }, [signUpName]);
 
   const applyProfile = useCallback(
     (profile: UserProfile) => {
       cacheUserProfile(userId, profile);
       setSaved(profile);
-      const names = formNames(profile, signUpName);
+      const names = formNames(profile, latestSignUpName.current);
+      setShownNames(names);
       setFirstName(names.first_name);
       setLastName(names.last_name);
       setImage(profile.image_data_url);
     },
-    [userId, signUpName],
+    [userId],
   );
 
   useEffect(() => {
@@ -349,8 +363,7 @@ function ProfileEditor({
 
   const dirty =
     saved !== null &&
-    (namesChanged(firstName, lastName, formNames(saved, signUpName), saved) ||
-      image !== saved.image_data_url);
+    (namesChanged(firstName, lastName, shownNames, saved) || image !== saved.image_data_url);
   // While the profile is saved, the name fields are read-only, not disabled:
   // Enter in one saves, and a browser takes focus from a disabled field.
   const unloaded = loading || !saved;
@@ -488,7 +501,7 @@ function ProfileEditor({
           id="profile-first-name"
           name="given-name"
           autoComplete="given-name"
-          maxLength={100}
+          maxLength={PROFILE_NAME_MAX_LENGTH}
           className={INPUT}
           value={firstName}
           disabled={unloaded}
@@ -507,7 +520,7 @@ function ProfileEditor({
           id="profile-last-name"
           name="family-name"
           autoComplete="family-name"
-          maxLength={100}
+          maxLength={PROFILE_NAME_MAX_LENGTH}
           className={INPUT}
           value={lastName}
           disabled={unloaded}
