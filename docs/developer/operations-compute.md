@@ -79,8 +79,8 @@ of its public half as `ssh-keygen -l` prints it, and when the key was added and
 by whom. `GET /admin/agent/compute-connections` returns these as
 `public_key_fingerprint`, `created_at` and `added_by`. `added_by` is the actor
 of the key's `agent.compute.connection.create` audit row, named as the Audit
-log names it, and `null` if that row was never written. Nothing records when a
-key last signed in to a machine.
+log names it, and `null` if that row was never written or could not be read.
+Nothing records when a key last signed in to a machine.
 
 ### Preparing an existing SSH server
 

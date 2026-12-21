@@ -21,6 +21,7 @@ from cloud_agent.application.compute_resources import (
 )
 from cloud_agent.domain.audit import actor_account_id
 from cloud_agent.domain.compute import ComputeRefusal
+from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode
 from cloud_agent.schemas.compute import (  # noqa: TC001 - FastAPI request models.
     AddComputeConnection,
@@ -43,6 +44,8 @@ from cloud_agent.schemas.compute import (  # noqa: TC001 - FastAPI request model
     UpdateComputeConnection,
     UpdateComputePolicy,
 )
+
+logger = get_logger(__name__)
 
 # The guard is on the router, not only on each route: a route added to this
 # surface inherits it, so the next compute action cannot ship without one by
@@ -86,17 +89,28 @@ async def _with_added_by(request: Request, connections: list[dict[str, Any]]) ->
     A connection's own row does not record it; the audit trail's
     ``connection.create`` row does, with the actor as the Audit log shows it.
     A connection without one (its audit write failed) gets ``None``.
+
+    Never raises. The routes that call this have already saved or read the
+    connection, so a failed audit read is logged and every connection gets
+    ``None``, as :func:`log_admin_action` treats a failed audit write. Raising
+    would report a saved key as not saved, and Generate SSH key retried would
+    save a second one.
     """
     store = app_storage(request)
-    rows = (
-        await store.audit_log.first_actions(
-            action="agent.compute.connection.create",
-            target_type="compute_connection",
-            target_ids=[connection["id"] for connection in connections],
-        )
-        if store is not None and connections
-        else {}
-    )
+    rows: dict[str, dict[str, Any]] = {}
+    if store is not None and connections:
+        try:
+            rows = await store.audit_log.first_actions(
+                action="agent.compute.connection.create",
+                target_type="compute_connection",
+                target_ids=[connection["id"] for connection in connections],
+            )
+        except Exception:
+            logger.warning(
+                "compute_connection_added_by_read_failed",
+                exc_info=True,
+                extra={"event": "compute_connection_added_by_read_failed"},
+            )
     for connection in connections:
         row = rows.get(connection["id"])
         connection["added_by"] = (
