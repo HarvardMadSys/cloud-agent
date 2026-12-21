@@ -293,7 +293,7 @@
     {
       "files": ["src/components/features/agents/environment/EnvironmentDialog.tsx"],
       "rules": {
-        "complexity": ["error", 49]
+        "complexity": ["error", 21]
       }
     },
     {
