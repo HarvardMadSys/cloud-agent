@@ -349,3 +349,87 @@ describe('a call the owner stopped', () => {
     expect(calls(fold.rows)).toEqual([{ id: 'test', state: 'cancelled', stopped: true }]);
   });
 });
+
+describe('the end of a run the owner stopped', () => {
+  // The order OpenCode recorded on staging (#1688): the call the Stop ended,
+  // the runtime's own "Aborted" error, its settled `result`, then the
+  // platform's record of the stop.
+  const STOPPED: AgentJobApi = {
+    ...RUNNING_JOB,
+    state: 'cancelled',
+    cancel_requested: true,
+    current_attempt_id: 2,
+  };
+  const stored = (
+    id: number,
+    event_type: string,
+    payload: Record<string, unknown>,
+    attempt_id = 2,
+  ): AgentJobEventApi => ({ id, attempt_id, seq: id, event_type, payload, created_at: null });
+  const lifecycleRows = (rows: ReturnType<typeof displayEvents>) =>
+    rows.flatMap((row) => (row.kind === 'lifecycle' ? [row.text] : []));
+  const opencodeStop = [
+    stored(1, 'tool_use', { id: 'bash-1', name: 'bash', input: { command: 'time ./primes' } }),
+    stored(2, 'error', { text: 'Aborted' }),
+    stored(3, 'lifecycle', { phase: 'result' }),
+    stored(4, 'lifecycle', { phase: 'cancelled_by_owner' }),
+  ];
+
+  it('says the stop once, with no finished milestone and no raw abort line', () => {
+    expect(lifecycleRows(displayEvents(opencodeStop, STOPPED))).toEqual(['cancelled_by_owner']);
+  });
+
+  it('says it once in the order a runner that heard the Stop records it', () => {
+    const rows = displayEvents(
+      [
+        stored(1, 'lifecycle', { phase: 'cancelled_by_owner' }),
+        stored(2, 'error', { text: 'Request was aborted' }),
+        stored(3, 'lifecycle', { phase: 'result' }),
+      ],
+      STOPPED,
+    );
+    expect(lifecycleRows(rows)).toEqual(['cancelled_by_owner']);
+  });
+
+  it('folds the same rows when the end arrives as an appended batch', () => {
+    const fold = new TranscriptFold(STOPPED);
+    fold.append(opencodeStop.slice(0, 2));
+    expect(fold.append(opencodeStop.slice(2))).not.toBeNull();
+    expect(fold.rows).toEqual(displayEvents(opencodeStop, STOPPED));
+  });
+
+  it('keeps an earlier attempt’s milestones and every other error', () => {
+    const rows = displayEvents(
+      [
+        stored(1, 'error', { text: 'Aborted' }, 1),
+        stored(2, 'lifecycle', { phase: 'result' }, 1),
+        stored(3, 'error', { text: 'The provider refused the request' }),
+        stored(4, 'lifecycle', { phase: 'cancelled_by_owner' }),
+      ],
+      STOPPED,
+    );
+    expect(lifecycleRows(rows)).toEqual([
+      'Aborted',
+      'result',
+      'The provider refused the request',
+      'cancelled_by_owner',
+    ]);
+  });
+
+  it('leaves a run nobody stopped, or one that finished before the Stop, as recorded', () => {
+    const ended = opencodeStop.slice(0, 3);
+    // Out of time: the runtime aborted, but not at the owner's request.
+    expect(
+      lifecycleRows(displayEvents(ended, { ...STOPPED, state: 'failed', cancel_requested: false })),
+    ).toEqual(['Aborted', 'result']);
+    // A Stop pressed as the agent finished: the turn did finish.
+    expect(
+      lifecycleRows(
+        displayEvents([stored(1, 'lifecycle', { phase: 'result' })], {
+          ...STOPPED,
+          state: 'succeeded',
+        }),
+      ),
+    ).toEqual(['result']);
+  });
+});

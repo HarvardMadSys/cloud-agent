@@ -142,6 +142,36 @@ function mergeReasoning(
 }
 
 /**
+ * A runtime's own word for the turn it was told to stop, recorded as its
+ * error: OpenCode and Kilo's "Aborted", pi's "Request was aborted", a CLI's
+ * `AbortError`. Read only in an attempt the owner's Stop ended.
+ */
+const RUNTIME_ABORT = /\babort(?:ed)?\b|aborterror/i;
+
+/**
+ * A row of an attempt the owner's Stop ended (`ownerStopped`), as that stop
+ * is said once: the agent's closing `result` is no "Agent finished" milestone,
+ * since the work did not finish, and the runtime's report that it was aborted
+ * becomes the same "Stopped by you" marker as the platform's own record of the
+ * stop, which the fold then shows once (`TranscriptFold.add`). Every other row
+ * is kept as it is; null drops the row.
+ */
+function ownerStopRow(
+  row: AgentEvent,
+  event: AgentJobEventApi,
+  ownerStopped: boolean,
+): AgentEvent | null {
+  if (!ownerStopped || row.kind !== 'lifecycle' || row.diagnostic) return row;
+  if (event.event_type === 'lifecycle' && row.text === 'result') return null;
+  const text = row.text.trim();
+  if (event.event_type === 'error' && text.length <= 80 && RUNTIME_ABORT.test(text)) {
+    const { diagnosticReasons: _reasons, ...marker } = row;
+    return { ...marker, text: 'cancelled_by_owner' };
+  }
+  return row;
+}
+
+/**
  * Transcript rows, folded from a log one batch of events at a time.
  *
  * A running turn projects its log again for every event it streams. The fold
@@ -263,7 +293,12 @@ export class TranscriptFold {
     if (this.foldTaskEnd(event)) return;
     const mapped = toDisplayEvent(event);
     if (!mapped) return;
-    const row = { ...mapped, attemptNo: this.attemptNos.get(event.attempt_id) } as AgentEvent;
+    const row = ownerStopRow(
+      { ...mapped, attemptNo: this.attemptNos.get(event.attempt_id) } as AgentEvent,
+      event,
+      this.endedByOwnerStop(event.attempt_id),
+    );
+    if (!row) return;
     if (row.kind === 'tool_use') return this.addCall(row, event);
     if (row.kind === 'tool_result' && this.foldResult(row, storedEvent)) return;
     if (row.kind === 'message' && row.previewId && this.foldAnswer(row, event)) return;
@@ -296,6 +331,20 @@ export class TranscriptFold {
     const job = this.job;
     return (
       job !== undefined && job.state === 'running' && job.current_attempt_id === event.attempt_id
+    );
+  }
+
+  /**
+   * Whether the owner's Stop ended this attempt: the owner asked the job to
+   * stop, this is the attempt that ran last, and the job did not finish
+   * anyway. A Stop that came too late leaves a finished turn as it was.
+   */
+  private endedByOwnerStop(attemptId: number): boolean {
+    const job = this.job;
+    return (
+      job?.cancel_requested === true &&
+      job.current_attempt_id === attemptId &&
+      job.state !== 'succeeded'
     );
   }
 
