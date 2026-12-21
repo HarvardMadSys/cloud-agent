@@ -98,4 +98,14 @@ describe('an edit that had nothing to change', () => {
     // Its dot is grey; only the edit's own line counts keep their colours.
     expect(section.querySelector('.bg-rose-600')).toBeNull();
   });
+
+  it('says Skipped in grey on a result whose call was not stored', () => {
+    const [result] = displayEvents([LOG[1]!], DONE_JOB);
+    expect(result).toMatchObject({ kind: 'tool_result', skipped: true, isError: false });
+    render(<EventRow event={result!} blockKey="result" />);
+    const summary = screen.getByText(/Unmatched tool result/);
+
+    expect(summary).toHaveTextContent('Unmatched tool result · Skipped');
+    expect(summary.className).not.toMatch(/rose/);
+  });
 });

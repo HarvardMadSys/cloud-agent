@@ -5,8 +5,10 @@
 // Elapsed is the Trajectory's number (`attemptTotal` over the same attempts),
 // so the two tabs show one length. The ring divides it: the slices below
 // divide each execution's recorded span, and Start-up and wrap-up is the rest
-// of Elapsed, drawn only when every attempt has ended and has its length, so
-// the ring adds up to the centre. Layout adapted from
+// of Elapsed. That slice is drawn only when every turn is loaded, every attempt
+// has ended and has its length, and Elapsed is longer than the spans; only then
+// does the ring add up to the centre. Otherwise the ring is the spans alone, and
+// on a partly loaded page the centre keeps its ≥. Layout adapted from
 // bowenliang123/dsh-context `statsTiming.tsx` and `timingStrip.tsx`
 // (Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001). The numbers
 // come from `GET …/thread/context/timing` (see `cloud_agent.context.context_timing`):

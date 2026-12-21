@@ -402,6 +402,19 @@ function SteerMessage({
   );
 }
 
+/**
+ * The word after a result no call could take: cancelled and skipped results
+ * are no failure, so only a failed one says so in red.
+ */
+function unmatchedOutcome(
+  event: Extract<AgentEvent, { kind: 'tool_result' }>,
+  t: ReturnType<typeof useT>,
+): string {
+  if (event.cancelled) return ` · ${t('transcript.callCancelled')}`;
+  if (event.skipped) return ` · ${t('transcript.callSkipped')}`;
+  return event.isError ? ` · ${t('transcript.callFailed')}` : '';
+}
+
 function EventRowView({
   event,
   onFork,
@@ -478,11 +491,7 @@ function EventRowView({
           className={`cursor-pointer px-3 py-2 text-[13px] ${event.isError && !event.cancelled ? 'text-rose-600 dark:text-rose-400' : 'text-gray-500 dark:text-gray-400'}`}
         >
           {t('transcript.unmatchedResult')}
-          {event.cancelled
-            ? ` · ${t('transcript.callCancelled')}`
-            : event.isError
-              ? ` · ${t('transcript.callFailed')}`
-              : ''}
+          {unmatchedOutcome(event, t)}
         </summary>
         <pre className="m-3 max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-gray-950 px-3 py-2.5 font-mono text-xs text-gray-200">
           {event.text || 'Command completed with no output.'}
