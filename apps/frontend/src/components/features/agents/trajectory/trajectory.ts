@@ -73,6 +73,7 @@ const ACTOR_BY_TYPE: Record<string, TrajectoryRow['actor']> = {
  */
 const WORKSPACE_PHASES: ReadonlySet<string> = new Set([
   'started',
+  'initial_archive',
   'workspace_preparing',
   'workspace_reused',
   'workspace_created',
@@ -150,15 +151,18 @@ function labelOf(eventType: string, payload: Record<string, unknown>): string {
 }
 
 /**
- * What a lifecycle row says beyond its phase, as `key: value` pairs.
+ * What a lifecycle row says beyond its phase: its text, then its scalar
+ * facts as `key: value` pairs.
  *
- * Only the scalar facts: the phase is already the label, nested reports
- * (a harness inventory, a snapshot) have their own tabs, and the text of a
- * `result` is the assistant's answer, which its own row above already shows.
- * Repeating it here attributed one sentence to the model and to the platform.
+ * The phase is already the label, and nested reports (a harness inventory, a
+ * snapshot) have their own tabs. A phase's own text, such as a compaction
+ * summary or an injected skill, leads the line. The text of a `result` is the
+ * assistant's answer, which its own row above already shows: repeating it
+ * attributed one sentence to the model and to the platform.
  */
 function lifecycleDetail(payload: Record<string, unknown>): string {
-  const facts: string[] = [];
+  const ownText = asText(payload.phase) === 'result' ? '' : asText(payload.text);
+  const facts: string[] = ownText ? [ownText] : [];
   for (const [key, value] of Object.entries(payload)) {
     if (key === 'phase' || key === 'text') continue;
     if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {

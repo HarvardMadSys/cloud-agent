@@ -113,6 +113,27 @@ describe('toTrajectory', () => {
     expect(init.detail).toBe('model: claude-test');
   });
 
+  it("leads a lifecycle row with its phase's own text, except a result's answer", () => {
+    const [summary, injection, archive] = toTrajectory([
+      event({
+        id: 1,
+        event_type: 'lifecycle',
+        payload: { phase: 'compaction_summary', text: 'Fixed the parser', chars: 16 },
+      }),
+      event({
+        id: 2,
+        event_type: 'lifecycle',
+        payload: { phase: 'context_injection', text: 'Skill body', source: 'skill' },
+      }),
+      event({ id: 3, event_type: 'lifecycle', payload: { phase: 'initial_archive' } }),
+    ]);
+
+    expect(summary.detail).toBe('Fixed the parser · chars: 16');
+    expect(injection.detail).toBe('Skill body · source: skill');
+    // Capturing a new chat's prepared workspace is the platform's work.
+    expect(archive.actor).toBe('workspace');
+  });
+
   it('marks a failed call from either the result flag or a non-zero exit', () => {
     const rows = toTrajectory([
       event({ id: 1, event_type: 'tool_result', payload: { is_error: true } }),
