@@ -82,7 +82,8 @@ describe('the call log of Detailed', () => {
     expect(input.textContent).toBe('npm test');
     expect(input.className).toContain("before:content-['$']");
     expect(input).not.toHaveTextContent('description');
-    expect(result).toHaveTextContent('npm ERR! missing script: test');
+    // The exit code line is the badge's; the result starts after it.
+    expect(result.textContent).toBe('npm ERR! missing script: test');
   });
 
   it('says no exit code where a command recorded none, and reads a Codex one', () => {
@@ -134,14 +135,16 @@ describe('the call log of Detailed', () => {
       }),
     ]);
     expect(edit).toHaveTextContent(/^Edit · Call 1\(src\/app\.ts\)\+2 −1/);
-    const diff = within(edit).getByLabelText('Change to src/app.ts');
-    expect(diff.textContent).toBe(' const a = 1;-const b = 2;+const b = 3;+const c = 4;');
+    const diff = within(edit).getByRole('group', { name: 'Change to src/app.ts' });
+    expect(diff.textContent).toBe(
+      ' const a = 1;Removed: -const b = 2;Added: +const b = 3;Added: +const c = 4;',
+    );
     expect(edit).not.toHaveTextContent('old_string');
 
     expect(write).toHaveTextContent(/^Write · Call 2\(notes\.md\)\+3/);
     expect(write).not.toHaveTextContent('−');
     expect(within(write).getByLabelText('Change to notes.md').textContent).toBe(
-      '+# Notes+ +First line',
+      'Added: +# NotesAdded: + Added: +First line',
     );
   });
 

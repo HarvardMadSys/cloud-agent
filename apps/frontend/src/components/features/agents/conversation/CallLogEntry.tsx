@@ -30,6 +30,7 @@ import {
   readToolCall,
   recordedExitCode,
   type ToolCallReading,
+  withoutExitLine,
 } from './toolCallReading';
 import { DiffCounts, ExitCodeBadge, InlineDiff } from './ToolCallReadingView';
 import { toolSummary } from './toolSummary';
@@ -127,6 +128,11 @@ function StopNoticeResult({ output, detailed }: { output: string[]; detailed: bo
  * A call's result: its first lines, or with `fromEnd` its last, with the rest
  * behind a toggle on the side they were cut from.
  */
+/** A call's result; a failed command's starts after the exit code line its badge shows. */
+function resultText(output: string[], failedCommand: boolean | undefined): string {
+  return withoutExitLine(output.join('\n'), failedCommand);
+}
+
 function CallResult({
   event,
   detailed,
@@ -150,7 +156,7 @@ function CallResult({
   }
   if (isStopNotice(event.resultState, event.outputIsError))
     return <StopNoticeResult output={event.output} detailed={detailed} />;
-  const full = event.output.join('\n');
+  const full = resultText(event.output, fromEnd && event.outputIsError);
   const lines = full.split('\n');
   // Folding a single line would hide no more than the toggle costs.
   const hidden = lines.length - RESULT_PREVIEW_LINES;

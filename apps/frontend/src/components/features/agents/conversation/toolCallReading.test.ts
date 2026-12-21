@@ -10,6 +10,7 @@ import {
   recordedStderr,
   toolCallRowText,
   type ToolCallReading,
+  withoutExitLine,
 } from './toolCallReading';
 
 const t: Translator = (key, vars) => translate('en', key, vars);
@@ -52,6 +53,20 @@ describe('commands', () => {
       readToolCall({ tool: 'Run pytest', input: { command: 'pytest -q' }, nativeKind: 'execute' }),
     ).toEqual({ kind: 'command', command: 'pytest -q' });
     expect(readToolCall({ tool: 'Run pytest', input: { command: 'pytest -q' } })).toBeNull();
+  });
+
+  it('reads nothing from an ACP call’s title, whatever it ends with', () => {
+    // A title that ends like a tool's name is still a title: the kind decides.
+    const input = { command: 'npm run build', path: 'package.json' };
+    expect(readToolCall({ tool: 'Run npm run build.read', input, nativeKind: 'execute' })).toEqual({
+      kind: 'command',
+      command: 'npm run build',
+    });
+    expect(readToolCall({ tool: 'Bash', input, nativeKind: 'other' })).toBeNull();
+    // Nor a line range, which only a read tool's own name promises.
+    expect(
+      readToolCall({ tool: 'read', input: { path: 'a.ts', offset: 5 }, nativeKind: 'read' }),
+    ).toEqual({ kind: 'read', path: 'a.ts' });
   });
 
   it('reads nothing from a call it does not know, or from a server’s tool', () => {
@@ -186,6 +201,19 @@ describe('changes', () => {
     expect(readToolCall({ tool: 'MultiEdit', input })).toBe(first);
   });
 
+  it('reads a call whose arguments are text once, by the call', () => {
+    const call = {
+      tool: 'Write',
+      input: JSON.stringify({ file_path: 'a.ts', content: 'one\ntwo\n' }),
+    };
+    const first = change(readToolCall(call));
+    expect(changeDiff(first).added).toBe(2);
+    expect(readToolCall(call)).toBe(first);
+    // The same call with other arguments is read again.
+    const edited = { ...call, input: JSON.stringify({ file_path: 'b.ts', content: 'x' }) };
+    expect(change(readToolCall(edited)).path).toBe('b.ts');
+  });
+
   it('draws a very large edit as removed then added, without matching', () => {
     const old = Array.from({ length: 600 }, (_, n) => `old ${n}`).join('\n');
     const next = Array.from({ length: 600 }, (_, n) => `new ${n}`).join('\n');
@@ -205,6 +233,13 @@ describe('what a command’s result states', () => {
     // A successful result states none, and text that only mentions one is not one.
     expect(recordedExitCode(undefined, 'Exit code 1\n', false)).toBeNull();
     expect(recordedExitCode(undefined, 'The Exit code 1 was', true)).toBeNull();
+  });
+
+  it('drops the exit code line a failed Claude Code result starts with, and only that', () => {
+    expect(withoutExitLine('Exit code 1\nboom\n', true)).toBe('boom\n');
+    expect(withoutExitLine('Exit code 1', true)).toBe('');
+    expect(withoutExitLine('Exit code 1\nok', false)).toBe('Exit code 1\nok');
+    expect(withoutExitLine('boom\nExit code 1', true)).toBe('boom\nExit code 1');
   });
 
   it('keeps stderr only when the runtime recorded it apart and it holds text', () => {

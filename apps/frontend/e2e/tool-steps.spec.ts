@@ -158,7 +158,8 @@ test('a failed command’s details show its exit code and the end of its output'
   await expect(command).toContainText('$ pytest -q tests/test_handlers.py');
   await expect(command).toContainText('Exit code 1');
   await expect(inspector).toContainText('End of output');
-  await expect(inspector).toContainText('last 12 of 33 lines');
+  // The output after the exit code line, which the badge shows.
+  await expect(inspector).toContainText('last 12 of 32 lines');
   await expect(inspector).toContainText('1 failed, 30 passed in 0.42s');
 });
 
@@ -170,10 +171,11 @@ test('a change’s details show it as a diff', async ({ page }) => {
   const diff = page
     .locator('#job-inspector-pane')
     .getByRole('region', { name: 'File change' })
-    .getByLabel('Change to apps/api/handlers.py');
+    .getByRole('group', { name: 'Change to apps/api/handlers.py' });
   await expect(diff).toBeVisible();
-  expect(await diff.textContent()).toContain('-    return None');
-  expect(await diff.textContent()).toContain('+    return {}');
+  // A screen reader hears how each line changed; the drawn sign is hidden from it.
+  expect(await diff.textContent()).toContain('Removed: -    return None');
+  expect(await diff.textContent()).toContain('Added: +    return {}');
 });
 
 test('a tool call’s chip in Chat opens that call’s step, under its message', async ({ page }) => {

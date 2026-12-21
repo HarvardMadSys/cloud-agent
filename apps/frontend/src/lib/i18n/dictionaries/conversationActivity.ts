@@ -203,6 +203,8 @@ export const conversationActivityEn = {
   'toolCall.changedLines': 'Lines added: {added}, removed: {removed}',
   'toolCall.diff': 'Change to {path}',
   'toolCall.noLines': 'No lines.',
+  'toolCall.addedLine': 'Added:',
+  'toolCall.removedLine': 'Removed:',
   'toolCall.moreLines': '… +{count} lines not shown',
   'toolCall.exitCode': 'Exit code {code}',
   'toolCall.stderrEnd': 'End of stderr',

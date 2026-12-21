@@ -83,6 +83,8 @@ const DIFF_LINE = {
   del: 'bg-rose-50 text-rose-900 dark:bg-rose-500/10 dark:text-rose-200',
 } as const;
 const DIFF_SIGN = { hunk: '', ctx: ' ', add: '+', del: '-' } as const;
+/** What a screen reader hears before a line the drawn sign marks as added or removed. */
+const DIFF_SPOKEN = { add: 'toolCall.addedLine', del: 'toolCall.removedLine' } as const;
 
 /** A change's lines as a diff, its first `DIFF_LINE_LIMIT` drawn. */
 export function InlineDiff({ reading }: { reading: ChangeReading }) {
@@ -94,6 +96,7 @@ export function InlineDiff({ reading }: { reading: ChangeReading }) {
   return (
     <div className="min-w-0 space-y-1">
       <pre
+        role="group"
         aria-label={t('toolCall.diff', { path: reading.path })}
         tabIndex={0}
         className="ui-focus-ring max-h-72 overflow-auto rounded-md border border-gray-200 py-1 font-mono text-[12px] leading-relaxed dark:border-white/10"
@@ -105,6 +108,9 @@ export function InlineDiff({ reading }: { reading: ChangeReading }) {
                 '⋯'
               ) : (
                 <>
+                  {line.marker === 'ctx' ? null : (
+                    <span className="sr-only select-none">{t(DIFF_SPOKEN[line.marker])} </span>
+                  )}
                   <span aria-hidden="true" className="select-none pr-2 opacity-60">
                     {DIFF_SIGN[line.marker]}
                   </span>

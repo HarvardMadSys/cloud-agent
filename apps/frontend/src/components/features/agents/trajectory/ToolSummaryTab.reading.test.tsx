@@ -61,11 +61,23 @@ describe('the Summary of a common call', () => {
     expect(within(command).getByText('npm test')).toBeVisible();
     expect(within(command).getByText('Exit code 1')).toBeVisible();
     // The preview is the end of the output, which says how the command went.
+    // The exit code line is the badge's, so the output starts after it.
     const preview = resultPreview();
-    expect(preview).toHaveTextContent('End of outputlast 12 of 31 lines');
+    expect(preview).toHaveTextContent('End of outputlast 12 of 30 lines');
     expect(preview.querySelector('pre')!.textContent).toBe(
       Array.from({ length: 12 }, (_, n) => `line ${n + 19}`).join('\n'),
     );
+  });
+
+  it('does not repeat the exit code its badge shows as the output', () => {
+    summary('Bash', { command: 'false' }, { content: 'Exit code 1\nboom', is_error: true });
+    expect(within(section('Command')).getByText('Exit code 1')).toBeVisible();
+    expect(resultPreview().querySelector('pre')!.textContent).toBe('boom');
+    cleanup();
+    // A result that is only the exit code line is shown as recorded.
+    summary('Bash', { command: 'false' }, { content: 'Exit code 1', is_error: true });
+    expect(resultPreview()).not.toHaveTextContent('End of output');
+    expect(resultPreview()).toHaveTextContent('Exit code 1');
   });
 
   it('reads the end of stderr when a failed command’s runtime recorded it apart', () => {
@@ -99,7 +111,10 @@ describe('the Summary of a common call', () => {
     );
     const change = section('File change');
     expect(change).toHaveTextContent('src/app.ts+1 −1');
-    expect(within(change).getByLabelText('Change to src/app.ts').textContent).toBe(' a-b+c');
+    // A labelled group, whose changed lines say how they changed to a screen reader.
+    const diff = within(change).getByRole('group', { name: 'Change to src/app.ts' });
+    expect(diff.textContent).toBe(' aRemoved: -bAdded: +c');
+    expect(within(diff).getByText('Removed:')).toHaveClass('sr-only');
   });
 
   it('reads a read as its file and lines, and leaves any other call to its payload', () => {

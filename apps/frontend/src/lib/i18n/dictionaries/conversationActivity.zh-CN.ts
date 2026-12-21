@@ -181,6 +181,8 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'toolCall.changedLines': '新增行数：{added}，删除行数：{removed}',
   'toolCall.diff': '对 {path} 的改动',
   'toolCall.noLines': '没有内容。',
+  'toolCall.addedLine': '新增：',
+  'toolCall.removedLine': '删除：',
   'toolCall.moreLines': '… 另有 {count} 行未显示',
   'toolCall.exitCode': '退出码 {code}',
   'toolCall.stderrEnd': 'stderr 末尾',

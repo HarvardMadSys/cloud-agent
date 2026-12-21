@@ -136,11 +136,23 @@ function editsOf(input: Record<string, unknown>): TextEdit[] {
   return edit ? [edit] : [];
 }
 
-function kindOf(key: string, nativeKind?: string): 'command' | 'read' | 'write' | 'edit' | null {
-  if (COMMAND_TOOLS.has(key) || nativeKind === 'execute') return 'command';
-  if (READ_TOOLS.has(key) || nativeKind === 'read') return 'read';
+type CallKind = 'command' | 'read' | 'write' | 'edit';
+
+/**
+ * The kinds an ACP agent records that are read here. An edit that carries a
+ * whole file is read as a write.
+ */
+const NATIVE_KINDS = new Map<string, CallKind>([
+  ['execute', 'command'],
+  ['read', 'read'],
+  ['edit', 'edit'],
+]);
+
+function kindOf(key: string): CallKind | null {
+  if (COMMAND_TOOLS.has(key)) return 'command';
+  if (READ_TOOLS.has(key)) return 'read';
   if (WRITE_TOOLS.has(key)) return 'write';
-  if (EDIT_TOOLS.has(key) || nativeKind === 'edit') return 'edit';
+  if (EDIT_TOOLS.has(key)) return 'edit';
   return null;
 }
 
@@ -176,25 +188,32 @@ function readFile(
 
 function readCall({ tool, input, mcpServer, nativeKind }: RecordedCall): ToolCallReading | null {
   if (tool.startsWith('mcp__') || mcpServer) return null;
-  const key = toolKey(tool);
-  const kind = kindOf(key, nativeKind);
+  // An ACP agent's call is named by a free-text title, so the kind it records
+  // decides, and nothing is read from the title.
+  const key = nativeKind ? '' : toolKey(tool);
+  const kind = nativeKind ? (NATIVE_KINDS.get(nativeKind) ?? null) : kindOf(key);
   if (kind === 'command') return readCommand(key, input);
   return kind === null ? null : readFile(key, kind, input);
 }
 
 // A recorded call's arguments never change, and a long trajectory draws its
-// rows again for every streamed event, so each call is read once.
-const readings = new WeakMap<object, { name: string; reading: ToolCallReading | null }>();
+// rows again for every streamed event, so each call is read once: by its
+// arguments when they are an object, and by the call's own record when they
+// are text, which a search would otherwise parse again at every keystroke.
+const readings = new WeakMap<
+  object,
+  { name: string; input: unknown; reading: ToolCallReading | null }
+>();
 
 /** Read a call's recorded arguments as the call they describe, or null for any other call. */
 export function readToolCall(call: RecordedCall): ToolCallReading | null {
   const { input } = call;
-  if (!input || typeof input !== 'object') return readCall(call);
+  const key = input && typeof input === 'object' ? input : call;
   const name = [call.tool, call.mcpServer ?? '', call.nativeKind ?? ''].join('\u0000');
-  const known = readings.get(input);
-  if (known?.name === name) return known.reading;
+  const known = readings.get(key);
+  if (known?.name === name && known.input === input) return known.reading;
   const reading = readCall(call);
-  readings.set(input, { name, reading });
+  readings.set(key, { name, input, reading });
   return reading;
 }
 
@@ -295,6 +314,14 @@ export function recordedExitCode(
   if (typeof exitCode === 'number') return exitCode;
   const stated = isError && output ? CLAUDE_EXIT_LINE.exec(output) : null;
   return stated ? Number(stated[1]) : null;
+}
+
+/**
+ * A command's output without the "Exit code N" line Claude Code starts a failed
+ * result with, which the call's exit code badge already shows.
+ */
+export function withoutExitLine(output: string, isError: boolean | undefined): string {
+  return isError ? output.replace(CLAUDE_EXIT_LINE, '') : output;
 }
 
 /** What a command wrote to stderr, when its runtime recorded the stream apart (Claude Code). */

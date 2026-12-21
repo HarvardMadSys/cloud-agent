@@ -7,7 +7,7 @@ import { useT } from '@/components/providers';
 
 import { DelegationReplyDetails, ToolActivityDetails } from '../conversation/ToolActivityDetails';
 import { parseToolActivity, recordedDelegationReply } from '../conversation/toolActivity';
-import { recordedExitCode, recordedStderr } from '../conversation/toolCallReading';
+import { recordedExitCode, recordedStderr, withoutExitLine } from '../conversation/toolCallReading';
 import { OutputTail, ToolCallReadingDetails } from '../conversation/ToolCallReadingView';
 import { isTruncatedPayload } from './payload';
 import {
@@ -41,8 +41,10 @@ type PreviewProps = {
 function TabPreviews({ step, resultEvents, telemetry, exactTiming, onSelectTab }: PreviewProps) {
   const t = useT();
   const resultText = step.result ? stripAnsi(resultEmptyText(step, t)).text : '';
-  // A command's result is read from its end, where it says how the command went.
+  // A command's result is read from its end, where it says how the command went,
+  // after the exit code line its badge shows.
   const command = stepReading(step)?.kind === 'command' && step.result?.text.trim();
+  const tail = command ? withoutExitLine(resultText, step.result?.isError) : '';
   return (
     <>
       <DetailSection title={t('stepDetails.payload')} onOpen={() => onSelectTab('payload')}>
@@ -66,9 +68,9 @@ function TabPreviews({ step, resultEvents, telemetry, exactTiming, onSelectTab }
       <DetailSection title={t('stepDetails.result')} onOpen={() => onSelectTab('result')}>
         {step.result ? (
           <>
-            {command ? (
+            {tail.trim() ? (
               <OutputTail
-                output={resultText}
+                output={tail}
                 stderr={
                   step.result.isError
                     ? recordedStderr(resultEvents[0]?.payload?.structured_output)
