@@ -105,29 +105,53 @@ describe('how many accounts an Issuer change unlinks', () => {
       'Unlinks 2 accounts. They all sign in only with the provider, so cannot sign in to link again.',
     );
   });
-  it('is counted at the saved issuer in the review of the change', async () => {
-    links.mockResolvedValue(counted({ accounts: 12, administrators: 3, includes_you: true }));
+  it('is counted at the saved issuer in the review of the change, with Apply held until it is', async () => {
+    let answer!: (value: ProviderLinks) => void;
+    links.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     render(<ApplicationSettings />);
     const dialog = await review('Issuer', 'https://login.example.edu');
     expect(within(dialog).getByRole('status')).toHaveTextContent(
       'Counting the accounts linked at the current issuer…',
     );
+    const apply = within(dialog).getByRole('button', { name: 'Apply changes' });
+    expect(apply).toBeDisabled();
+    answer(counted({ accounts: 12, administrators: 3, includes_you: true }));
     expect(
       await within(dialog).findByText(
         'Unlinks 12 accounts, including 3 administrators (you are one).',
       ),
     ).toBeVisible();
+    expect(apply).toBeEnabled();
     expect(links).toHaveBeenCalledExactlyOnceWith(ISSUER, expect.any(AbortSignal));
   });
-  it('says when the count failed', async () => {
+  it('says when the count failed, and leaves Apply to the administrator', async () => {
     links.mockRejectedValue(new Error('Service unavailable'));
     render(<ApplicationSettings />);
     const dialog = await review('Issuer', 'https://login.example.edu');
+    expect(within(dialog).getByRole('button', { name: 'Apply changes' })).toBeDisabled();
     expect(
       await within(dialog).findByText(
         'Could not count the accounts linked at the current issuer: Service unavailable',
       ),
     ).toBeVisible();
+    // The save checks nothing about links; the administrator has been told the count is missing.
+    expect(within(dialog).getByRole('button', { name: 'Apply changes' })).toBeEnabled();
+  });
+  it('counts again when the review is opened again', async () => {
+    links.mockResolvedValue(counted({ accounts: 2 }));
+    render(<ApplicationSettings />);
+    let dialog = await review('Issuer', 'https://login.example.edu');
+    expect(await within(dialog).findByText('Unlinks 2 accounts.')).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
+    let answer!: (value: ProviderLinks) => void;
+    links.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    fireEvent.click(screen.getByRole('button', { name: 'Review Sign-in provider changes' }));
+    dialog = screen.getByRole('dialog', { name: 'Review changes' });
+    expect(links).toHaveBeenCalledTimes(2);
+    expect(within(dialog).getByRole('button', { name: 'Apply changes' })).toBeDisabled();
+    answer(counted({ accounts: 3 }));
+    expect(await within(dialog).findByText('Unlinks 3 accounts.')).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: 'Apply changes' })).toBeEnabled();
   });
   it('is not counted for another setting, a cleared Issuer, or one set for the first time', async () => {
     render(<ApplicationSettings />);
@@ -142,6 +166,7 @@ describe('how many accounts an Issuer change unlinks', () => {
     render(<ApplicationSettings />);
     dialog = await review('Issuer', ISSUER);
     expect(within(dialog).queryByRole('status')).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Apply changes' })).toBeEnabled();
     expect(links).not.toHaveBeenCalled();
   });
 });

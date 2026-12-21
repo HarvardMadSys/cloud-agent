@@ -4,7 +4,9 @@
 // nothing. The review of that change counts those accounts
 // (GET /v1/admin/accounts/provider-links), the administrators among them,
 // whether the administrator reviewing is one, and how many have no other way to
-// sign in, so cannot sign in to link again. English, as the settings page is.
+// sign in, so cannot sign in to link again. Apply waits for the count; a count
+// that fails says so and leaves Apply to the administrator, as the account
+// confirmations do. English, as the settings page is.
 import { useEffect, useState } from 'react';
 
 import type { AdminSettingValue } from '@/lib/api/adminSettings';
@@ -56,15 +58,26 @@ export function unlinkedIssuer(
   return issuer !== '' && replacement !== '' && issuer !== replacement ? issuer : null;
 }
 
+/** The accounts linked at `issuer`, what a review shows of them and whether Apply waits. */
+export interface IssuerLinks {
+  links: ProviderLinks | null;
+  error: string | null;
+  /** Still being counted: the review holds Apply until it is. */
+  counting: boolean;
+}
+
 /**
- * How many accounts a change away from `issuer` unlinks, said under the change
- * in its review, where a review row's note goes.
+ * Count the accounts linked at `issuer`, once for each review that changes it
+ * away; nothing when `issuer` is null.
  */
-export function IssuerChangeImpact({ issuer }: { issuer: string }) {
+export function useProviderLinks(issuer: string | null): IssuerLinks {
   const [links, setLinks] = useState<ProviderLinks | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
+    if (issuer === null) return;
     const controller = new AbortController();
+    setLinks(null);
+    setError(null);
     getProviderLinks(issuer, controller.signal)
       .then(setLinks)
       .catch((cause: unknown) => {
@@ -72,6 +85,14 @@ export function IssuerChangeImpact({ issuer }: { issuer: string }) {
       });
     return () => controller.abort();
   }, [issuer]);
+  return { links, error, counting: issuer !== null && !links && !error };
+}
+
+/**
+ * How many accounts a change away from the saved issuer unlinks, said under
+ * the change in its review, where a review row's note goes.
+ */
+export function IssuerChangeImpact({ links, error }: IssuerLinks) {
   const text = error
     ? `Could not count the accounts linked at the current issuer: ${error}`
     : links

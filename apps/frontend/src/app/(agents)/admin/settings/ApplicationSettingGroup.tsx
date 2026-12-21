@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import { Select } from '@/components/ui/Select';
 import {
@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { SuggestionInput } from '@/components/ui/SuggestionInput';
-import type { AdminSettingDefinition, AdminSettingValue } from '@/lib/api/adminSettings';
+import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
 
 import { useReportPending } from '../SettingsSection';
 import type { ApplicationSettingsState } from './ApplicationSettings';
@@ -27,7 +27,12 @@ import {
 } from './settingRefusals';
 import { CHANGED_SINCE_REVIEW, ReviewChangesDialog, type ReviewRow } from './ReviewChangesDialog';
 import { EditButton, EditingBadge, ReviewFooter } from './ReviewedEditing';
-import { IssuerChangeImpact, unlinkedIssuer } from './IssuerChangeImpact';
+import {
+  ISSUER_KEY,
+  IssuerChangeImpact,
+  unlinkedIssuer,
+  useProviderLinks,
+} from './IssuerChangeImpact';
 import { SettingHelp } from './SettingHelp';
 import { SettingsIcon } from './SettingsIcon';
 import { secretsToEnterAgain } from './settingSecrets';
@@ -49,19 +54,31 @@ function keySourceNote(key: string, configured: boolean): string {
     : '';
 }
 
-/** A review's changes as the dialog shows them: each field's current value and the new one. */
-/** For a change of the Issuer, how many accounts it unlinks. */
-function issuerNote(key: string, current: AdminSettingValue, next: AdminSettingValue) {
-  const issuer = unlinkedIssuer(key, current, next);
-  return issuer ? <IssuerChangeImpact issuer={issuer} /> : null;
+/** A change's value saved now, and the value applying it saves (a reset saves the default). */
+function savedAndNext(review: Review, definition: AdminSettingDefinition) {
+  return {
+    current: review.snapshot.values[definition.key] ?? definition.default,
+    next: review.changes[definition.key] ?? definition.default,
+  };
 }
 
-function reviewRows(review: Review): ReviewRow[] {
+/** The saved issuer whose provider links the review's change of the Issuer unlinks, if any. */
+function unlinkedByReview(review: Review): string | null {
+  const definition = review.snapshot.definitions.find((field) => field.key === ISSUER_KEY);
+  if (!definition || !(ISSUER_KEY in review.changes)) return null;
+  const { current, next } = savedAndNext(review, definition);
+  return unlinkedIssuer(ISSUER_KEY, current, next);
+}
+
+/**
+ * A review's changes as the dialog shows them: each field's current value and
+ * the new one. `issuerNote` goes under a change of the Issuer that unlinks.
+ */
+function reviewRows(review: Review, issuerNote: ReactNode): ReviewRow[] {
   return Object.entries(review.changes).flatMap(([key, value]) => {
     const definition = review.snapshot.definitions.find((field) => field.key === key);
     if (!definition) return [];
-    const current = review.snapshot.values[key] ?? definition.default;
-    const next = value === null ? definition.default : value;
+    const { current, next } = savedAndNext(review, definition);
     return [
       {
         key,
@@ -77,7 +94,7 @@ function reviewRows(review: Review): ReviewRow[] {
             : 'New secret · hidden'
           : valueLabel(key, next) || '(empty) — this setting will be cleared',
         nextHeading: value === null ? 'Default value' : undefined,
-        note: key === WEB_APP_URL ? webAppUrlWarning(next) : issuerNote(key, current, next),
+        note: key === WEB_APP_URL ? webAppUrlWarning(next) : key === ISSUER_KEY ? issuerNote : null,
       },
     ];
   });
@@ -102,10 +119,13 @@ function ReviewChanges({
   // A newer read means settings were saved since the review opened.
   const stale = !!settings.snapshot && settings.snapshot.revision !== review.snapshot.revision;
   const reset = review.reset;
+  const unlinked = unlinkedByReview(review);
+  const links = useProviderLinks(unlinked);
   return (
     <ReviewChangesDialog
-      rows={reviewRows(review)}
+      rows={reviewRows(review, unlinked ? <IssuerChangeImpact {...links} /> : null)}
       busy={settings.busy}
+      held={links.counting}
       onClose={onClose}
       onConfirm={onConfirm}
       returnFocus={returnFocus}
