@@ -123,7 +123,7 @@ def test_the_real_docker_checks_run_once_per_commit_beside_pytest() -> None:
     jobs = _jobs()
     job = jobs["test-docker"]
     assert "strategy" not in job, "a sharded job would run every check once per shard"
-    assert "if" not in job, "like `test`, it runs whatever changed"
+    assert job["if"] == "needs.changes.outputs.backend == 'true'"
     assert job["needs"] == "changes"
     assert job["runs-on"] == jobs["test"]["runs-on"]
     names = [step.get("name") for step in job["steps"]]

@@ -444,11 +444,21 @@ jobs:
   # The checks that need a real Docker, systemd or the sandbox's own CLI.
   # They ran after pytest in the first `test` shard and were most of its time
   # (pytest 2.5 min, these 3.5 min), so the whole of CI waited on them in series.
-  # A job of their own runs them beside pytest. Like `test`, it runs whatever
-  # changed, and once per commit: it has no shards.
+  # A job of their own runs them beside pytest, once per commit: it has no
+  # shards.
+  #
+  # Unlike `test`, it runs only when `backend` does. `test` runs whatever
+  # changed because its tests read the docs, the web app and every tracked
+  # file; these read none of them. Their inputs are their own files under
+  # tests/external/, the node images' contexts there, backend code, the
+  # sandbox Dockerfile's pinned CLI versions, scripts/ci_tests_ran.py and the
+  # locks, and a change to any of those sets `backend`. A docs- or web-only
+  # change skipped nothing they check, and ran them for about three minutes
+  # of a hosted VM.
   test-docker:
     name: Real Docker checks
     needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
     timeout-minutes: 30
     steps:
