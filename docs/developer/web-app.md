@@ -1408,7 +1408,10 @@ control character, gets a 422 without a type. Nothing is saved either way.
 The account menu and the header of **Settings → Account** show the same name
 and picture: the name saved under **My settings → Profile**, else the name
 given at sign-up, else how the account signs in (`accountDisplayName`). Until a
-name is saved there, **Profile** says which sign-up name stands in for it.
+name is saved there, **Profile** says which sign-up name stands in for it, and
+fills in First and Last name from it: the first word as First, the rest as Last
+(`formNames`). Save is offered only for a change, a name that differs both from
+what the form showed and from what is saved.
 
 ## Workspace files
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accountDisplayName, profileName } from './accountName';
+import { accountDisplayName, formNames, profileName, splitName } from './accountName';
 
 describe('the account’s one name', () => {
   const named = (first_name: string, last_name: string) => ({ first_name, last_name });
@@ -19,5 +19,23 @@ describe('the account’s one name', () => {
     expect(profileName(undefined)).toBe('');
     expect(profileName(named('  ', ''))).toBe('');
     expect(profileName(named(' Ada ', ' Lovelace '))).toBe('Ada Lovelace');
+  });
+
+  it('splits a full name at its first space, the rest as Last', () => {
+    expect(splitName('Ada Lovelace')).toEqual(named('Ada', 'Lovelace'));
+    expect(splitName(' Ludwig  van   Beethoven ')).toEqual(named('Ludwig', 'van Beethoven'));
+    // One word, or a name written without spaces, is all First.
+    expect(splitName('Jason')).toEqual(named('Jason', ''));
+    expect(splitName('田沐昕')).toEqual(named('田沐昕', ''));
+    expect(splitName('  ')).toEqual(named('', ''));
+    expect(splitName(null)).toEqual(named('', ''));
+  });
+
+  it('starts the profile form from the saved names, else from the sign-up name', () => {
+    expect(formNames(named('', ''), 'Ada Lovelace')).toEqual(named('Ada', 'Lovelace'));
+    expect(formNames(named(' ', ''), undefined)).toEqual(named('', ''));
+    // A saved name, even only a Last one, is kept as saved.
+    expect(formNames(named('Ada', 'Lovelace'), 'Jason Lee')).toEqual(named('Ada', 'Lovelace'));
+    expect(formNames(named('', 'Lovelace'), 'Jason Lee')).toEqual(named('', 'Lovelace'));
   });
 });

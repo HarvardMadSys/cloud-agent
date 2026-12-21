@@ -6,7 +6,11 @@ import { getUserProfile, saveUserProfile, type UserProfile } from '@/lib/api/use
 import { APIError } from '@/lib/utils/errors';
 import { AvatarGuide } from '@/components/features/profile/AvatarGuide';
 import { AvatarImage } from '@/components/features/profile/AvatarImage';
-import { profileName } from '@/components/features/profile/accountName';
+import {
+  formNames,
+  profileName,
+  type ProfileNames,
+} from '@/components/features/profile/accountName';
 import { cacheUserProfile } from '@/components/features/profile/useUserProfile';
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
@@ -80,6 +84,18 @@ function isRefused(
   saved: string | null | undefined,
 ): boolean {
   return refused !== null && draft === refused && draft !== saved;
+}
+
+/**
+ * Whether the names typed are a change for Save to send: they differ from
+ * those the form started with (`shown`, the saved names or the sign-up name
+ * filled in for them), and from the `saved` ones. Emptying both filled-in
+ * fields changes nothing: no name is what is saved.
+ */
+function namesChanged(first: string, last: string, shown: ProfileNames, saved: ProfileNames) {
+  const differs = (names: ProfileNames) =>
+    first.trim() !== names.first_name || last.trim() !== names.last_name;
+  return differs(shown) && differs(saved);
 }
 
 type ImageError = 'type' | 'size' | 'read';
@@ -193,7 +209,10 @@ function ProfileEditor({
   heading,
 }: {
   userId: string;
-  /** The name given at sign-up, shown for the account until one is saved here. */
+  /**
+   * The name given at sign-up, shown for the account until one is saved here,
+   * and filled in for First and Last meanwhile.
+   */
   signUpName?: string | null;
   /** Takes focus once the alert's Reload or Try again has read the profile. */
   heading: RefObject<HTMLHeadingElement>;
@@ -232,11 +251,12 @@ function ProfileEditor({
     (profile: UserProfile) => {
       cacheUserProfile(userId, profile);
       setSaved(profile);
-      setFirstName(profile.first_name);
-      setLastName(profile.last_name);
+      const names = formNames(profile, signUpName);
+      setFirstName(names.first_name);
+      setLastName(names.last_name);
       setImage(profile.image_data_url);
     },
-    [userId],
+    [userId, signUpName],
   );
 
   useEffect(() => {
@@ -329,8 +349,7 @@ function ProfileEditor({
 
   const dirty =
     saved !== null &&
-    (firstName.trim() !== saved.first_name ||
-      lastName.trim() !== saved.last_name ||
+    (namesChanged(firstName, lastName, formNames(saved, signUpName), saved) ||
       image !== saved.image_data_url);
   // While the profile is saved, the name fields are read-only, not disabled:
   // Enter in one saves, and a browser takes focus from a disabled field.
