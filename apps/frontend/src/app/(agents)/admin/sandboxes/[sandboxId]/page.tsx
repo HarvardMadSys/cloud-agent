@@ -7,33 +7,18 @@ import { useMemo } from 'react';
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { conversationHref } from '@/lib/api/adminConversations';
-import {
-  deleteAdminSandbox,
-  type AdminSandbox,
-  type AdminSandboxMember,
-  type AdminSandboxTrajectoryEvent,
+import type {
+  AdminSandbox,
+  AdminSandboxMember,
+  AdminSandboxTrajectoryEvent,
 } from '@/lib/api/adminSandboxes';
-import { getErrorMessage } from '@/lib/utils/errors';
 
 import { AdminNavigation } from '../../AdminNavigation';
 import { formatBytes } from '../present';
-import {
-  discardDescription,
-  isDeletionPending,
-  observedAt,
-  reviewedIdentity,
-} from '../sandboxActions';
-import {
-  accessDenied,
-  AdminRequired,
-  BUTTON,
-  CARD,
-  dateTime,
-  ErrorNotice,
-  number,
-} from '../../shared';
+import { discardDescription, isDeletionPending, observedAt } from '../sandboxActions';
+import { AdminRequired, BUTTON, CARD, dateTime, ErrorNotice, number } from '../../shared';
 
-import { deletionConfirmation, deletionControls } from './deletionRequest';
+import { deletionControls, deletionRequest } from './deletionRequest';
 import { orderedEvents } from './trajectoryEvents';
 import { useDeletionPoll } from './useDeletionPoll';
 import { useSandboxTrajectory } from './useSandboxTrajectory';
@@ -72,20 +57,14 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
   const page = useSandboxTrajectory(sandboxId);
   const {
     trajectory,
-    setTrajectory,
     loading,
     loadingMore,
-    setLoadingMore,
     deleting,
-    setDeleting,
     loadError,
     actionError,
     setActionError,
     denied,
-    setDenied,
     setRevision,
-    moreRequest,
-    actionRequest,
     loadMore,
   } = page;
 
@@ -108,54 +87,14 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
     deletionComplete,
   );
 
-  async function requestDeletion(discard = false) {
-    if (!sandbox || (discard ? discardBlocked : deleteBlocked) || actionRequest.current) return;
-    const confirmation = deletionConfirmation(sandbox, memberCount, {
-      discard,
-      force: forceDelete,
-      resume: deletionRetryExhausted,
-    });
-    if (!window.confirm(confirmation)) return;
-
-    const controller = new AbortController();
-    actionRequest.current = controller;
-    moreRequest.current?.abort();
-    moreRequest.current = null;
-    setLoadingMore(false);
-    setDeleting(true);
-    setActionError(null);
-    try {
-      const reviewed = reviewedIdentity(sandbox);
-      const next = await deleteAdminSandbox(
-        sandbox.id,
-        reviewed,
-        controller.signal,
-        sandbox.state === 'running',
-        discard,
-      );
-      if (controller.signal.aborted) return;
-      setTrajectory((current) => {
-        if (!current) return current;
-        return {
-          ...current,
-          sandbox: next.sandbox,
-          observed_at: next.observed_at,
-        };
-      });
-      if (next.sandbox.deletion_state === 'deleted') setRevision((value) => value + 1);
-    } catch (cause) {
-      if (controller.signal.aborted) return;
-      if (accessDenied(cause)) {
-        setTrajectory(null);
-        setDenied(true);
-      } else {
-        setActionError(getErrorMessage(cause));
-      }
-    } finally {
-      if (!controller.signal.aborted) setDeleting(false);
-      if (actionRequest.current === controller) actionRequest.current = null;
-    }
-  }
+  const requestDeletion = deletionRequest(page, {
+    sandbox,
+    memberCount,
+    forceDelete,
+    deleteBlocked,
+    discardBlocked,
+    deletionRetryExhausted,
+  });
 
   const events = useMemo(() => orderedEvents(trajectory?.events ?? []), [trajectory?.events]);
 

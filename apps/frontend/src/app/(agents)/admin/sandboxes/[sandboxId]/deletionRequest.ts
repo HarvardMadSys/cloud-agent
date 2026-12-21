@@ -1,4 +1,5 @@
-import type { AdminSandbox } from '@/lib/api/adminSandboxes';
+import { deleteAdminSandbox, type AdminSandbox } from '@/lib/api/adminSandboxes';
+import { getErrorMessage } from '@/lib/utils/errors';
 
 import {
   deleteBlockedReason,
@@ -6,7 +7,11 @@ import {
   discardBlockedReason,
   discardConfirmation,
   idleBlockedReason,
+  reviewedIdentity,
 } from '../sandboxActions';
+import { accessDenied } from '../../shared';
+
+import type { SandboxTrajectoryState } from './useSandboxTrajectory';
 
 /** What the administrator confirms before a deletion of `sandbox` is requested. */
 export function deletionConfirmation(
@@ -54,4 +59,97 @@ export function deletionControls(
     : (deletionBusyReason(sandbox) ?? deleteBlockedReason(sandbox, serverNow));
   const discardBlocked = discardBlockedReason(sandbox, deleteBlocked, null, idleBlocked, serverNow);
   return { forceDelete, deleteBlocked, discardBlocked };
+}
+
+/**
+ * The detail page's deletion request for one render. `requestDeletion` returns
+ * at once when the button's reason blocks it or a request is in flight, asks
+ * the administrator to confirm, aborts any next-page read, and sends the
+ * identity they reviewed. A completed deletion reads the trajectory again.
+ */
+export function deletionRequest(
+  {
+    moreRequest,
+    actionRequest,
+    setTrajectory,
+    setLoadingMore,
+    setDeleting,
+    setActionError,
+    setDenied,
+    setRevision,
+  }: Pick<
+    SandboxTrajectoryState,
+    | 'moreRequest'
+    | 'actionRequest'
+    | 'setTrajectory'
+    | 'setLoadingMore'
+    | 'setDeleting'
+    | 'setActionError'
+    | 'setDenied'
+    | 'setRevision'
+  >,
+  {
+    sandbox,
+    memberCount,
+    forceDelete,
+    deleteBlocked,
+    discardBlocked,
+    deletionRetryExhausted,
+  }: {
+    sandbox: AdminSandbox | undefined;
+    memberCount: number;
+    forceDelete: boolean;
+    deleteBlocked: string | null;
+    discardBlocked: string | null;
+    deletionRetryExhausted: boolean;
+  },
+): (discard?: boolean) => Promise<void> {
+  return async function requestDeletion(discard = false) {
+    if (!sandbox || (discard ? discardBlocked : deleteBlocked) || actionRequest.current) return;
+    const confirmation = deletionConfirmation(sandbox, memberCount, {
+      discard,
+      force: forceDelete,
+      resume: deletionRetryExhausted,
+    });
+    if (!window.confirm(confirmation)) return;
+
+    const controller = new AbortController();
+    actionRequest.current = controller;
+    moreRequest.current?.abort();
+    moreRequest.current = null;
+    setLoadingMore(false);
+    setDeleting(true);
+    setActionError(null);
+    try {
+      const reviewed = reviewedIdentity(sandbox);
+      const next = await deleteAdminSandbox(
+        sandbox.id,
+        reviewed,
+        controller.signal,
+        sandbox.state === 'running',
+        discard,
+      );
+      if (controller.signal.aborted) return;
+      setTrajectory((current) => {
+        if (!current) return current;
+        return {
+          ...current,
+          sandbox: next.sandbox,
+          observed_at: next.observed_at,
+        };
+      });
+      if (next.sandbox.deletion_state === 'deleted') setRevision((value) => value + 1);
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      if (accessDenied(cause)) {
+        setTrajectory(null);
+        setDenied(true);
+      } else {
+        setActionError(getErrorMessage(cause));
+      }
+    } finally {
+      if (!controller.signal.aborted) setDeleting(false);
+      if (actionRequest.current === controller) actionRequest.current = null;
+    }
+  };
 }
