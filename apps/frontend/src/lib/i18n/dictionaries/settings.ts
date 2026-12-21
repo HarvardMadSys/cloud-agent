@@ -5,6 +5,8 @@
 
 export const settingsEn = {
   'settings.navigation': 'Settings',
+  'settings.general': 'General',
+  'settings.connections': 'Connections',
   'settings.resizeNavigation': 'Resize settings navigation',
   'settings.backToChats': 'Back to tasks',
   'settings.collapseNavigation': 'Collapse settings navigation',

@@ -5,6 +5,8 @@ import type { settingsEn } from './settings';
 
 export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.navigation': '设置',
+  'settings.general': '通用',
+  'settings.connections': '连接',
   'settings.resizeNavigation': '调整设置导航宽度',
   'settings.backToChats': '返回任务',
   'settings.collapseNavigation': '收起设置导航',
