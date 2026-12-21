@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -72,6 +72,9 @@ def queries():
         # One call, one read view: the cohort and its usage rows come back
         # together so the route cannot count a run and sum another's usage.
         selection=AsyncMock(return_value=([row()], [usage_for("ajob_one")])),
+        # No ranked owner is a local account, and the relay recorded nothing.
+        account_states=AsyncMock(return_value={}),
+        provided_cost=AsyncMock(return_value=[]),
     )
     return stub
 
@@ -256,6 +259,8 @@ async def test_a_non_administrator_is_refused_without_running_the_query(setup, h
     response = await get(app, PATH, headers=headers)
     assert response.status_code in (401, 403)
     queries.selection.assert_not_awaited()
+    queries.account_states.assert_not_awaited()
+    queries.provided_cost.assert_not_awaited()
 
 
 async def test_jobs_are_paired_with_their_own_usage_rows(setup):
@@ -303,3 +308,172 @@ async def test_unstarted_terminal_runs_count_as_unavailable_not_as_zero(setup):
     assert body["summary"]["runs_with_snapshot"] == 0
     assert body["summary"]["status_counts"]["unavailable"] == 1
     assert body["summary"]["totals"] is None
+
+
+async def test_each_ranked_account_carries_the_states_people_shows(setup):
+    """A suspended or withdrawn account is marked where it ranks; a non-account is absent."""
+    app, queries = setup
+    queries.selection.return_value = (
+        [
+            row(job_id="ajob_one", user_id="owner-one"),
+            row(job_id="ajob_two", user_id="owner-two"),
+            row(job_id="ajob_three", user_id="service-principal"),
+        ],
+        [usage_for("ajob_one"), usage_for("ajob_two"), usage_for("ajob_three")],
+    )
+    queries.account_states.return_value = {
+        "owner-one": ("suspended", "revoked"),
+        "owner-two": ("active", "revoked"),
+    }
+    response = await get(app, PATH)
+    assert response.status_code == 200
+    assert sorted(queries.account_states.await_args.args[0]) == [
+        "owner-one",
+        "owner-two",
+        "service-principal",
+    ]
+    assert response.json()["accounts"] == {
+        "owner-one": {"status": "suspended", "admission": "revoked"},
+        "owner-two": {"status": "active", "admission": "revoked"},
+    }
+
+
+async def test_provided_models_cost_is_the_relays_record_over_the_windows_utc_days(setup):
+    app, queries = setup
+    queries.selection.return_value = (
+        [
+            row(job_id="ajob_one", user_id="owner-one", model="model-a"),
+            row(job_id="ajob_two", user_id="owner-two", model="model-b"),
+        ],
+        [usage_for("ajob_one"), usage_for("ajob_two")],
+    )
+    queries.provided_cost.return_value = [
+        {
+            "level": "total",
+            "user_id": None,
+            "model": None,
+            "cost_microusd": 1_250_000,
+            "requests": 12,
+            "estimated_requests": 1,
+        },
+        {
+            "level": "user",
+            "user_id": "owner-one",
+            "model": None,
+            "cost_microusd": 1_000_000,
+            "requests": 9,
+            "estimated_requests": 1,
+        },
+        {
+            "level": "model",
+            "user_id": None,
+            "model": "model-a",
+            "cost_microusd": 1_250_000,
+            "requests": 12,
+            "estimated_requests": 1,
+        },
+    ]
+    response = await get(
+        app, f"{PATH}?since=2026-09-08T06:00:00Z&until=2026-09-10T06:00:00Z&user_id=owner-one"
+    )
+    assert response.status_code == 200
+    # The first read is the window's; the second, the days before it.
+    kwargs = queries.provided_cost.await_args_list[0].kwargs
+    # Whole UTC days: the relay records a day, not an instant.
+    assert (kwargs["first_day"], kwargs["last_day"]) == (date(2026, 9, 8), date(2026, 9, 10))
+    assert (kwargs["user_id"], kwargs["model"]) == ("owner-one", None)
+    assert sorted(kwargs["user_ids"]) == ["owner-one", "owner-two"]
+    assert sorted(kwargs["models"]) == ["model-a", "model-b"]
+    assert response.json()["provided_cost"] == {
+        "first_day": "2026-09-08",
+        "last_day": "2026-09-10",
+        "cost_microusd": 1_250_000,
+        "requests": 12,
+        "estimated_requests": 1,
+        "by_user": {"owner-one": 1_000_000},
+        "by_model": {"model-a": 1_250_000},
+        # The stub answers the days before with the same rows.
+        "previous": {
+            "first_day": "2026-09-05",
+            "last_day": "2026-09-07",
+            "cost_microusd": 1_250_000,
+            "requests": 12,
+        },
+    }
+
+
+async def test_a_window_ending_at_midnight_does_not_reach_the_next_day(setup):
+    app, queries = setup
+    await get(app, f"{PATH}?since=2026-09-03T00:00:00Z&until=2026-09-10T00:00:00Z")
+    window, before = (call.kwargs for call in queries.provided_cost.await_args_list)
+    assert (window["first_day"], window["last_day"]) == (date(2026, 9, 3), date(2026, 9, 9))
+    # The days before are the previous window's own days here.
+    assert (before["first_day"], before["last_day"]) == (date(2026, 8, 27), date(2026, 9, 2))
+    # Nothing recorded is a zero, and still an answer.
+    assert (await get(app, PATH)).json()["provided_cost"]["cost_microusd"] == 0
+
+
+def cost_total(cost_microusd: int, requests: int) -> list[dict]:
+    """The relay's record as one total row, the only row a read for no ranked key returns."""
+    return [
+        {
+            "level": "total",
+            "user_id": None,
+            "model": None,
+            "cost_microusd": cost_microusd,
+            "requests": requests,
+            "estimated_requests": 0,
+        }
+    ]
+
+
+async def test_the_cost_is_compared_with_as_many_utc_days_just_before_its_own(setup):
+    """The relay cannot split a day, so the comparison's days never include one of the window's.
+
+    The window before a rolling window starts and ends mid-day too, so its UTC
+    days would share the day this window starts in.
+    """
+    app, queries = setup
+    queries.provided_cost.side_effect = [cost_total(1_250_000, 12), cost_total(1_000_000, 10)]
+    response = await get(
+        app, f"{PATH}?since=2026-09-03T15:00:00Z&until=2026-09-10T15:00:00Z&model=model-a"
+    )
+    assert response.status_code == 200
+    window, before = queries.provided_cost.await_args_list
+    assert (window.kwargs["first_day"], window.kwargs["last_day"]) == (
+        date(2026, 9, 3),
+        date(2026, 9, 10),
+    )
+    # Eight UTC days each, the earlier eight ending the day before Sep 3.
+    assert (before.kwargs["first_day"], before.kwargs["last_day"]) == (
+        date(2026, 8, 26),
+        date(2026, 9, 2),
+    )
+    assert (before.kwargs["user_id"], before.kwargs["model"]) == (None, "model-a")
+    assert (before.kwargs["user_ids"], before.kwargs["models"]) == ([], [])
+    cost = response.json()["provided_cost"]
+    assert cost["cost_microusd"] == 1_250_000
+    assert cost["previous"] == {
+        "first_day": "2026-08-26",
+        "last_day": "2026-09-02",
+        "cost_microusd": 1_000_000,
+        "requests": 10,
+    }
+
+
+@pytest.mark.parametrize("narrowed", ["runtime=codex", "repo=org/repo"])
+async def test_no_provided_cost_where_the_relay_cannot_narrow_its_record(setup, narrowed):
+    """The relay records requests by account and model, never by agent or repository."""
+    app, queries = setup
+    response = await get(app, f"{PATH}?{narrowed}")
+    assert response.status_code == 200
+    assert response.json()["provided_cost"] is None
+    queries.provided_cost.assert_not_awaited()
+
+
+async def test_unreadable_account_states_return_503_not_unmarked_rows(setup):
+    app, queries = setup
+    queries.account_states.side_effect = UsageQueryUnavailable
+    response = await get(app, PATH)
+    assert response.status_code == 503
+    assert response.json()["detail"]["error"]["type"] == "usage_temporarily_unavailable"

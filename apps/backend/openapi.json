@@ -3545,6 +3545,38 @@
         "title": "AdminTeamSummary",
         "type": "object"
       },
+      "AdminUsageAccount": {
+        "additionalProperties": false,
+        "description": "The two states of an account a user breakdown ranks, as People shows them.",
+        "properties": {
+          "admission": {
+            "enum": [
+              "not_applied",
+              "pending",
+              "approved",
+              "rejected",
+              "revoked"
+            ],
+            "title": "Admission",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "suspended",
+              "deleted"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "admission"
+        ],
+        "title": "AdminUsageAccount",
+        "type": "object"
+      },
       "AdminUsageAggregate": {
         "additionalProperties": false,
         "description": "Counts, sums and coverage for one cohort of runs and its executions.",
@@ -3734,10 +3766,109 @@
         "title": "AdminUsageGroup",
         "type": "object"
       },
+      "AdminUsagePreviousCost": {
+        "additionalProperties": false,
+        "description": "The provided models' cost over as many whole UTC days, ending the day before.\n\nThe comparison for :class:`AdminUsageProvidedCost`. The window before a\nwindow that starts mid-day ends in the day this one starts in, so its UTC\ndays would count that day on both sides.",
+        "properties": {
+          "cost_microusd": {
+            "minimum": 0.0,
+            "title": "Cost Microusd",
+            "type": "integer"
+          },
+          "first_day": {
+            "format": "date",
+            "title": "First Day",
+            "type": "string"
+          },
+          "last_day": {
+            "format": "date",
+            "title": "Last Day",
+            "type": "string"
+          },
+          "requests": {
+            "minimum": 0.0,
+            "title": "Requests",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "first_day",
+          "last_day",
+          "cost_microusd",
+          "requests"
+        ],
+        "title": "AdminUsagePreviousCost",
+        "type": "object"
+      },
+      "AdminUsageProvidedCost": {
+        "additionalProperties": false,
+        "description": "What the deployment's provided models cost, as the model relay recorded it.\n\nThe relay records each request a provided connection served, per account,\nmodel and UTC day, with its tokens at the model's listed prices then. So\nthis covers whole UTC days, from the one the window starts in to the one\nit ends in, and only the account and model filters narrow it. It is\narithmetic on listed prices, not the provider's bill. A turn on an owner's\nown connection is billed by that owner's provider and is not in it.",
+        "properties": {
+          "by_model": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "By Model",
+            "type": "object"
+          },
+          "by_user": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "By User",
+            "type": "object"
+          },
+          "cost_microusd": {
+            "minimum": 0.0,
+            "title": "Cost Microusd",
+            "type": "integer"
+          },
+          "estimated_requests": {
+            "minimum": 0.0,
+            "title": "Estimated Requests",
+            "type": "integer"
+          },
+          "first_day": {
+            "format": "date",
+            "title": "First Day",
+            "type": "string"
+          },
+          "last_day": {
+            "format": "date",
+            "title": "Last Day",
+            "type": "string"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/AdminUsagePreviousCost"
+          },
+          "requests": {
+            "minimum": 0.0,
+            "title": "Requests",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "first_day",
+          "last_day",
+          "cost_microusd",
+          "requests",
+          "estimated_requests",
+          "previous"
+        ],
+        "title": "AdminUsageProvidedCost",
+        "type": "object"
+      },
       "AdminUsageResponse": {
         "additionalProperties": false,
         "description": "One read view's totals, UTC day buckets and two independent breakdowns.",
         "properties": {
+          "accounts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AdminUsageAccount"
+            },
+            "title": "Accounts",
+            "type": "object"
+          },
           "by_model": {
             "$ref": "#/components/schemas/AdminUsageBreakdown"
           },
@@ -3761,6 +3892,16 @@
             "format": "date-time",
             "title": "Generated At",
             "type": "string"
+          },
+          "provided_cost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminUsageProvidedCost"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "schema_version": {
             "const": 2,

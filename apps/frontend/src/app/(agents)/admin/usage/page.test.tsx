@@ -16,11 +16,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { AccountEntry } from '@/lib/api/accounts';
 import type {
   AdminUsage,
   AdminUsageAggregate,
   AdminUsageBreakdown,
   AdminUsageFilters,
+  AdminUsageProvidedCost,
 } from '@/lib/api/adminUsage';
 import type { AgentAccessApi } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
@@ -56,8 +58,11 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(useSyncExternalStore(search.subscribe, search.read)),
 }));
 vi.mock('@/lib/api/adminUsage', () => ({ getAdminUsage: vi.fn() }));
+vi.mock('@/lib/saveFile', () => ({ saveFile: vi.fn() }));
 
+import { lookupAccounts } from '@/lib/api/accountLookup';
 import { getAdminUsage } from '@/lib/api/adminUsage';
+import { saveFile } from '@/lib/saveFile';
 import AdminUsagePageComponent from './page';
 import { chooseOption } from '@/components/ui/__tests__/select';
 
@@ -157,6 +162,8 @@ function usage(overrides: Partial<AdminUsage> = {}): AdminUsage {
       reporting(8_086, { run_count: 1 }),
       22,
     ),
+    accounts: {},
+    provided_cost: null,
     ...overrides,
   };
 }
@@ -467,5 +474,159 @@ describe('admin usage page', () => {
     expect(String(replace.mock.calls.at(-1)?.[2])).not.toContain('host=x');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     replace.mockRestore();
+  });
+
+  it('marks an account that can no longer run agents, in People’s words, and links to it', async () => {
+    vi.mocked(getAdminUsage).mockResolvedValue(
+      usage({ accounts: { 'owner-one': { status: 'suspended', admission: 'revoked' } } }),
+    );
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    const users = screen.getByRole('region', { name: 'Users' });
+    const suspended = within(users).getByText('Suspended');
+    expect(suspended.closest('li')).toHaveAttribute(
+      'title',
+      expect.stringMatching(/^owner-one\nSuspended\n3 turns/),
+    );
+    expect(
+      within(users).getByRole('link', { name: 'Open the account of owner-one' }),
+    ).toHaveAttribute('href', '/admin/users?q=owner-one');
+    // An owner with no account here has neither a status nor a link to one.
+    expect(within(users).getAllByRole('listitem')[1]).not.toHaveTextContent('Suspended');
+    expect(
+      within(users).queryByRole('link', { name: 'Open the account of owner-two' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('names a ranked account as Admin → Users does, and keeps its id in the tooltip and the CSV', async () => {
+    vi.mocked(lookupAccounts).mockResolvedValue({
+      accounts: [{ id: 'owner-one', email: 'one@example.edu' } as AccountEntry],
+    });
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    const users = screen.getByRole('region', { name: 'Users' });
+    const named = await within(users).findByRole('button', { name: 'Show only one@example.edu' });
+    expect(named.closest('li')).toHaveAttribute(
+      'title',
+      expect.stringMatching(/^one@example\.edu\nowner-one\n3 turns · 30,413 tokens reported/),
+    );
+    // An id with no account here stays the name.
+    expect(within(users).getByRole('button', { name: 'Show only owner-two' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Download users as CSV' }));
+    const text = await vi.mocked(saveFile).mock.calls[0][0].text();
+    expect(text.split('\r\n')[1]).toBe('owner-one,,3,30413,30000,413,75');
+  });
+
+  it('reads a change from a near-zero baseline as the value before', async () => {
+    answer(usage(), usage({ summary: reporting(700) }));
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    await waitFor(() =>
+      expect(headline('Input tokens').nextElementSibling).toHaveTextContent('from 700'),
+    );
+    const reading = within(headline('Input tokens').nextElementSibling as HTMLElement).getByText(
+      'from 700',
+    );
+    expect(reading).toHaveAttribute('title', 'Previous 7 days: 700 (57×)');
+    expect(reading).toHaveTextContent('from 700 in the previous 7 days');
+    // The same number of turns is still a percentage.
+    expect(headline('Turns').nextElementSibling).toHaveTextContent('0%');
+  });
+
+  it('estimates what provided models cost, and says it is an estimate of those alone', async () => {
+    const cost = (microusd: number, before: number): AdminUsageProvidedCost => ({
+      first_day: '2026-09-03',
+      last_day: '2026-09-10',
+      cost_microusd: microusd,
+      requests: 12,
+      estimated_requests: 0,
+      by_user: { 'owner-one': 1_000_000 },
+      by_model: { 'model-a': microusd },
+      previous: {
+        first_day: '2026-08-26',
+        last_day: '2026-09-02',
+        cost_microusd: before,
+        requests: 10,
+      },
+    });
+    // The previous window's own record ends on Sep 3, a day this one counts
+    // too: the change is from the eight UTC days before Sep 3 instead.
+    answer(
+      usage({ provided_cost: cost(1_250_000, 1_000_000) }),
+      usage({ provided_cost: cost(1_200_000, 0) }),
+    );
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    const reading = within(headline('Estimated cost').nextElementSibling as HTMLElement).getByText(
+      '+25%',
+    );
+    expect(reading).toHaveAttribute('title', 'Previous 8 UTC days, Aug 26 – Sep 2: $1.00');
+    expect(reading).toHaveTextContent('+25% from the previous 8 UTC days, Aug 26 – Sep 2');
+    expect(headline('Estimated cost')).toHaveTextContent('$1.25');
+    expect(headline('Estimated cost').nextElementSibling).toHaveTextContent('provided models');
+    expect(headline('Estimated cost').nextElementSibling).toHaveTextContent('whole UTC days');
+    expect(screen.getByText('Estimated cost')).toHaveAttribute(
+      'title',
+      expect.stringMatching(
+        /^Provided models only: .* The relay records cost by whole UTC day, so this covers Sep 3 – Sep 10, which can start before the window and end after it\. An estimate, not a bill\./,
+      ),
+    );
+    const users = screen.getByRole('region', { name: 'Users' });
+    expect(within(users).getByText('Est. cost')).toBeInTheDocument();
+    const [first, second] = within(users).getAllByRole('listitem');
+    expect(first).toHaveTextContent('$1.0000');
+    // Nothing the relay recorded for this owner: no cost to show.
+    expect(second).toHaveTextContent('—');
+  });
+
+  it('shows no cost where the deployment recorded no provided-model request', async () => {
+    vi.mocked(getAdminUsage).mockResolvedValue(
+      usage({
+        provided_cost: {
+          first_day: '2026-09-03',
+          last_day: '2026-09-10',
+          cost_microusd: 0,
+          requests: 0,
+          estimated_requests: 0,
+          by_user: {},
+          by_model: {},
+          previous: {
+            first_day: '2026-08-26',
+            last_day: '2026-09-02',
+            cost_microusd: 0,
+            requests: 0,
+          },
+        },
+      }),
+    );
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    expect(screen.queryByText('Estimated cost')).not.toBeInTheDocument();
+    expect(screen.queryByText('Est. cost')).not.toBeInTheDocument();
+  });
+
+  it('downloads each ranking as CSV, and says when the file holds only the rows shown', async () => {
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    const [selection] = reads();
+    // Every user is ranked: the file is the whole list.
+    fireEvent.click(screen.getByRole('button', { name: 'Download users as CSV' }));
+    const [blob, name] = vi.mocked(saveFile).mock.calls[0];
+    expect(name).toBe(
+      `usage-users-${selection.since!.slice(0, 10)}-to-${selection.until!.slice(0, 10)}.csv`,
+    );
+    expect((await blob.text()).split('\r\n').slice(0, 2)).toEqual([
+      'User,Account status,Turns,Tokens,Input tokens,Output tokens,Share of selection (%)',
+      'owner-one,,3,30413,30000,413,75',
+    ]);
+    // Twenty-two models were combined after the first two: the file has the rows shown.
+    const models = screen.getByRole('button', { name: 'Download shown models as CSV' });
+    expect(models).toHaveAttribute(
+      'title',
+      expect.stringContaining('Other adding up the other 20'),
+    );
+    fireEvent.click(models);
+    const text = await vi.mocked(saveFile).mock.calls[1][0].text();
+    expect(text.trim().split('\r\n').at(-1)).toMatch(/^Other · 20 models,1,8499,8086,413,/);
   });
 });

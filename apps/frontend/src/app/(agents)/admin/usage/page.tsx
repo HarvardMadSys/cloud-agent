@@ -10,8 +10,6 @@ import { Select } from '@/components/ui/Select';
 import {
   getAdminUsage,
   type AdminUsage,
-  type AdminUsageAggregate,
-  type AdminUsageBreakdown,
   type AdminUsageDay,
   type AdminUsageFilters,
 } from '@/lib/api/adminUsage';
@@ -29,27 +27,20 @@ import {
   TOOLBAR_SELECT,
 } from '../shared';
 import {
-  cachedShare,
-  change,
-  compactCount,
   formatMetric,
   IDENTITY_LABELS,
   isPartialDay,
-  metricDisplay,
   metricValue,
   notFinal,
-  previousLabel,
   previousWindow,
-  reportedTokens,
-  share,
   shortDay,
   tickIndexes,
   type UsageMetric,
 } from './dashboard';
+import { costHint, HEADLINE, Headline, showsCost } from './Headline';
 import {
   activityHref,
   IDENTITY_KEYS,
-  MAX_FILTER_LENGTH,
   PRESETS,
   presetKey,
   runsHref,
@@ -57,26 +48,13 @@ import {
   urlFor,
   windowFor,
 } from './present';
+import { ArrowIcon, Ranking, type RankedDimension } from './Ranking';
+import { rankedCosts } from './rows';
 import { UsageSkeleton } from './UsageSkeleton';
-import { useAccountNames } from '../accountNames';
 
 //: What a Usage selection is, said once as the window control's tooltip.
 const BASIS =
   'Turns created in this window, with the tokens their agents reported. Days are UTC. A running turn may not be fully counted yet.';
-
-const HEADLINE: { metric: UsageMetric; label: string; hint: string }[] = [
-  { metric: 'turns', label: 'Turns', hint: 'Turns created in this window, from every session.' },
-  {
-    metric: 'tokens_in',
-    label: 'Input tokens',
-    hint: 'Input tokens these turns’ agents reported, cache reads included.',
-  },
-  {
-    metric: 'tokens_out',
-    label: 'Output tokens',
-    hint: 'Output tokens these turns’ agents reported, reasoning included.',
-  },
-];
 
 const CHART_METRICS: { metric: UsageMetric; label: string }[] = [
   { metric: 'tokens_in', label: 'Input tokens' },
@@ -85,7 +63,10 @@ const CHART_METRICS: { metric: UsageMetric; label: string }[] = [
 ];
 
 type IdentityKey = (typeof IDENTITY_KEYS)[number];
-type RankedDimension = 'user_id' | 'model';
+
+const RANKINGS = 'grid-cols-[repeat(auto-fit,minmax(min(100%,28rem),1fr))]';
+//: The cost column and its gap take another 5.5rem, and an account's link 1.5rem.
+const WIDE_RANKINGS = 'grid-cols-[repeat(auto-fit,minmax(min(100%,35rem),1fr))]';
 
 export default function AdminUsagePage() {
   const { state } = useAuth();
@@ -239,7 +220,7 @@ function UsageView({
       <section className={ADMIN_PAGE}>
         <AdminPageHeader
           section="Usage"
-          description="Review the token usage agents reported across users, sessions, and agent turns. Only calls an agent can tie to a turn are counted (Codex subagent work that outlives its turn is not), so providers may bill more. Each owner’s provider bills its own connection; costs are not tracked here."
+          description="Review the token usage agents reported across users, sessions, and agent turns. Only calls an agent can tie to a turn are counted (Codex subagent work that outlives its turn is not), so providers may bill more. Each owner’s provider bills its own connection; only the models this deployment provides have an estimated cost here, at their listed prices."
         />
         <AdminNavigation current="usage" />
 
@@ -356,9 +337,16 @@ function Dashboard({
     );
   }
   const unfinished = notFinal(summary);
+  const cost = usage.provided_cost;
+  const priced = showsCost(cost);
   return (
     <>
-      <Headline summary={summary} previous={previous?.summary ?? null} filters={filters} />
+      <Headline
+        summary={summary}
+        previous={previous?.summary ?? null}
+        cost={cost}
+        filters={filters}
+      />
       {unfinished.clauses.length > 0 && (
         <p
           className="mt-5 text-xs text-gray-500 dark:text-gray-400"
@@ -371,8 +359,9 @@ function Dashboard({
         </p>
       )}
       <DailyChart days={usage.days} filters={filters} />
-      {/* Side by side only where each list is wide enough for the names it ranks. */}
-      <div className="mt-12 grid grid-cols-[repeat(auto-fit,minmax(min(100%,28rem),1fr))] gap-x-12 gap-y-10">
+      {/* Side by side only where each list is wide enough for the names it ranks,
+          beside the cost column too where there is one. */}
+      <div className={`mt-12 grid ${priced ? WIDE_RANKINGS : RANKINGS} gap-x-12 gap-y-10`}>
         <Ranking
           title="Users"
           noun="user"
@@ -380,6 +369,9 @@ function Dashboard({
           breakdown={usage.by_user}
           whole={summary}
           filters={filters}
+          accounts={usage.accounts}
+          costs={priced ? rankedCosts(cost, 'user') : null}
+          costHint={priced ? costHint(cost) : ''}
           onNarrow={onNarrow}
         />
         <Ranking
@@ -389,55 +381,12 @@ function Dashboard({
           breakdown={usage.by_model}
           whole={summary}
           filters={filters}
+          costs={priced ? rankedCosts(cost, 'model') : null}
+          costHint={priced ? costHint(cost) : ''}
           onNarrow={onNarrow}
         />
       </div>
     </>
-  );
-}
-
-function Headline({
-  summary,
-  previous,
-  filters,
-}: {
-  summary: AdminUsageAggregate;
-  previous: AdminUsageAggregate | null;
-  filters: AdminUsageFilters;
-}) {
-  const earlier = previousLabel(filters);
-  return (
-    <dl className="mt-8 grid grid-cols-2 gap-x-8 gap-y-6 sm:grid-cols-3 lg:grid-cols-5">
-      {HEADLINE.map(({ metric, label, hint }) => {
-        const shown = metricDisplay(summary, metric);
-        const delta = previous
-          ? change(metricValue(summary, metric), metricValue(previous, metric))
-          : null;
-        const cached = metric === 'tokens_in' ? cachedShare(summary) : null;
-        return (
-          <div key={metric} className="min-w-0">
-            <dt className="text-xs text-gray-500 dark:text-gray-400" title={hint}>
-              {label}
-            </dt>
-            <dd
-              className="mt-1 truncate text-2xl font-semibold tabular-nums tracking-tight text-gray-900 dark:text-gray-50"
-              title={shown.exact ?? undefined}
-            >
-              {shown.display}
-            </dd>
-            <dd className="mt-0.5 flex h-4 gap-2 whitespace-nowrap text-xs tabular-nums text-gray-500 dark:text-gray-400">
-              {delta && previous && (
-                <span title={`${capitalize(earlier)}: ${metricDisplay(previous, metric).display}`}>
-                  {delta}
-                  <span className="sr-only"> from the {earlier}</span>
-                </span>
-              )}
-              {cached !== null && <span>{Math.round(cached * 100)}% cached</span>}
-            </dd>
-          </div>
-        );
-      })}
-    </dl>
   );
 }
 
@@ -561,173 +510,6 @@ function dayReading(day: AdminUsageDay, metric: UsageMetric): string {
   return `${name} · ${formatMetric(value)} · ${turnText}`;
 }
 
-function Ranking({
-  title,
-  noun,
-  dimension,
-  breakdown,
-  whole,
-  filters,
-  onNarrow,
-}: {
-  title: string;
-  noun: string;
-  dimension: RankedDimension;
-  breakdown: AdminUsageBreakdown;
-  whole: AdminUsageAggregate;
-  filters: AdminUsageFilters;
-  onNarrow: (dimension: RankedDimension, key: string) => void;
-}) {
-  const others = breakdown.group_count - breakdown.groups.length;
-  const headingId = `ranking-${dimension}`;
-  // A user is an account id; show the account's name, as Admin → Users does.
-  const nameOf = useAccountNames(
-    dimension === 'user_id' ? breakdown.groups.map((group) => group.key) : [],
-  );
-  return (
-    <section aria-labelledby={headingId} className="min-w-0">
-      <div className="flex items-center gap-2 px-2 pb-1 text-xs text-gray-500 dark:text-gray-400">
-        <h3 id={headingId} className="min-w-0 flex-1 font-medium text-gray-900 dark:text-gray-100">
-          {title}
-        </h3>
-        <span className="hidden w-20 shrink-0 sm:block" />
-        <span className="w-12 shrink-0 text-right">Turns</span>
-        <span className="w-20 shrink-0 text-right">Tokens</span>
-        <span className="w-5 shrink-0" />
-      </div>
-      <ul>
-        {breakdown.groups.map((group) => {
-          const identity =
-            group.key !== null && group.key.length <= MAX_FILTER_LENGTH ? group.key : null;
-          return (
-            <RankRow
-              key={group.key ?? 'unknown'}
-              name={
-                group.key === null
-                  ? `Unknown ${noun}`
-                  : (dimension === 'user_id' && nameOf(group.key)) || group.key
-              }
-              usage={group.usage}
-              whole={whole}
-              identity={identity}
-              reason={identity === null ? unfilterable(group.key, noun) : null}
-              narrowed={filters[dimension] === group.key}
-              href={runsHref(filters, { dimension, value: group.key })}
-              onNarrow={(key) => onNarrow(dimension, key)}
-            />
-          );
-        })}
-        {breakdown.other && (
-          <RankRow
-            name={`Other · ${number(others)} ${noun}${others === 1 ? '' : 's'}`}
-            usage={breakdown.other.usage}
-            whole={whole}
-            identity={null}
-            reason={`The ${noun}s after the first ${breakdown.groups.length}, added together; they are not one filter.`}
-            narrowed={false}
-            href={null}
-            onNarrow={() => {}}
-            muted
-          />
-        )}
-      </ul>
-      {breakdown.groups.length === 0 && (
-        <p className="px-2 py-2 text-sm text-gray-500 dark:text-gray-400">No {noun}s.</p>
-      )}
-    </section>
-  );
-}
-
-/** Why a group offers no filter, said in its tooltip rather than left unexplained. */
-function unfilterable(key: string | null, noun: string): string {
-  return key === null
-    ? `An unknown ${noun} cannot be filtered by.`
-    : 'Too long to filter by exactly. It is still counted.';
-}
-
-function RankRow({
-  name,
-  usage,
-  whole,
-  identity,
-  reason,
-  narrowed,
-  href,
-  onNarrow,
-  muted = false,
-}: {
-  name: string;
-  usage: AdminUsageAggregate;
-  whole: AdminUsageAggregate;
-  identity: string | null;
-  reason: string | null;
-  narrowed: boolean;
-  href: string | null;
-  onNarrow: (key: string) => void;
-  muted?: boolean;
-}) {
-  const tokens = reportedTokens(usage);
-  const part = share(usage, whole);
-  const detail = [
-    `${number(usage.run_count)} turn${usage.run_count === 1 ? '' : 's'}`,
-    tokens === null
-      ? 'no usage reported yet'
-      : `${number(tokens)} token${tokens === 1 ? '' : 's'} reported`,
-    `${Math.round(part * 100)}% of the selection`,
-  ].join(' · ');
-  // A long user or model name wraps rather than being cut off.
-  const text = `min-w-0 flex-1 text-left text-[13px] [overflow-wrap:anywhere] ${
-    muted ? 'text-gray-500 dark:text-gray-400' : 'font-mono text-gray-900 dark:text-gray-100'
-  }`;
-  return (
-    <li
-      className="group relative flex min-h-9 items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-gray-100 dark:hover:bg-gray-900"
-      title={[name, identity !== name ? identity : null, detail, reason].filter(Boolean).join('\n')}
-    >
-      {identity !== null && !narrowed ? (
-        <button
-          type="button"
-          onClick={() => onNarrow(identity)}
-          className={`${text} after:absolute after:inset-0 after:rounded-md focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-crimson`}
-          aria-label={`Show only ${name}`}
-        >
-          {name}
-        </button>
-      ) : (
-        <span className={text}>{name}</span>
-      )}
-      <span className="hidden h-1 w-20 shrink-0 overflow-hidden rounded-full bg-gray-200 sm:block dark:bg-white/10">
-        <span
-          className="block h-full rounded-full bg-gray-500 dark:bg-white/40"
-          style={{ width: `${part * 100}%` }}
-        />
-      </span>
-      <span className="w-12 shrink-0 text-right text-[13px] tabular-nums text-gray-500 dark:text-gray-400">
-        {number(usage.run_count)}
-      </span>
-      <span
-        className="w-20 shrink-0 text-right text-[13px] tabular-nums text-gray-900 dark:text-gray-100"
-        title={tokens === null ? undefined : number(tokens)}
-      >
-        {compactCount(tokens)}
-      </span>
-      <span className="flex w-5 shrink-0 justify-end">
-        {href && !muted && (
-          <Link
-            href={href}
-            prefetch={false}
-            aria-label={`Open ${name} in Activity`}
-            title="Open in Activity"
-            className="relative z-10 rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-gray-900 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson group-hover:opacity-100 dark:hover:text-gray-100"
-          >
-            <ArrowIcon />
-          </Link>
-        )}
-      </span>
-    </li>
-  );
-}
-
 function FilterChip({
   label,
   value,
@@ -755,23 +537,6 @@ function FilterChip({
       </button>
     </span>
   );
-}
-
-function ArrowIcon() {
-  return (
-    <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor" className="h-3.5 w-3.5">
-      <path
-        strokeWidth={1.5}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M3 8h9.5M8.5 4l4 4-4 4"
-      />
-    </svg>
-  );
-}
-
-function capitalize(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** The identities of a selection, without its window. */

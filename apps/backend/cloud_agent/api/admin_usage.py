@@ -5,12 +5,17 @@ what each turn's agent reported about its own tokens (see
 :mod:`cloud_agent.usage.runtime_usage`). It never reads content and never asks a
 model provider; a turn that reported nothing stays missing and is visible as
 coverage rather than as zero usage. Cost belongs to each owner's provider.
+
+Beside the numbers it names, the response carries the states of the accounts
+its user breakdown ranks, and what the model relay recorded for the
+deployment's provided models over the same UTC days, at their listed prices,
+with as many UTC days before them to compare with.
 """
 
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any, Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -28,14 +33,19 @@ from cloud_agent.usage.admin_usage import (
     MAX_USAGE_ATTEMPTS,
     MAX_USAGE_RESPONSE_BYTES,
     MAX_USAGE_RUNS,
+    AdminUsageAccount,
+    AdminUsagePreviousCost,
+    AdminUsageProvidedCost,
     AdminUsageResponse,
     AdminUsageSelection,
     aggregate_prepared,
     breakdown,
     day_buckets,
+    days_before,
     days_breakdown,
     prepare_jobs,
     resolve_usage_window,
+    window_days,
 )
 
 logger = get_logger(__name__)
@@ -141,17 +151,19 @@ async def get_admin_usage(
     # Resolving the stored reports is CPU work that grows with the selection:
     # seconds at the published bounds. This process serves every request, host
     # heartbeat and event stream from one event loop, so it runs on a thread.
-    response, size = await asyncio.to_thread(
-        _summarize,
-        cohort,
-        rows,
-        selection=AdminUsageSelection(
-            since=since, until=until, user_id=user_id, model=model, runtime=runtime, repo=repo
-        ),
-        generated_at=generated_at,
-        since=since,
-        until=until,
+    selection = AdminUsageSelection(
+        since=since, until=until, user_id=user_id, model=model, runtime=runtime, repo=repo
     )
+    response, size = await asyncio.to_thread(
+        _summarize, cohort, rows, selection=selection, generated_at=generated_at
+    )
+    try:
+        size += await _annotate(response, queries, selection)
+    except UsageQueryUnavailable:
+        logger.warning("agent_admin_usage_read_failed")
+        raise _error(
+            503, _UNAVAILABLE, "Usage could not be read right now. Please try again."
+        ) from None
     # The byte bound is on what actually leaves: a selection inside its row and
     # attempt budgets can still serialize past it when a report carries very
     # wide counters. Refuse the whole response rather than trimming days or
@@ -167,8 +179,6 @@ def _summarize(
     *,
     selection: AdminUsageSelection,
     generated_at: datetime,
-    since: datetime,
-    until: datetime,
 ) -> tuple[AdminUsageResponse, int]:
     """Reduce one selection to its response and that response's size in bytes.
 
@@ -187,8 +197,91 @@ def _summarize(
         selection=selection,
         generated_at=generated_at,
         summary=aggregate_prepared(prepared),
-        days=days_breakdown(prepared, buckets=day_buckets(since=since, until=until)),
+        days=days_breakdown(
+            prepared, buckets=day_buckets(since=selection.since, until=selection.until)
+        ),
         by_user=breakdown(prepared, dimension="user_id"),
         by_model=breakdown(prepared, dimension="model"),
     )
     return response, len(response.model_dump_json().encode())
+
+
+async def _annotate(
+    response: AdminUsageResponse, queries: AdminUsageQueries, selection: AdminUsageSelection
+) -> int:
+    """Add the ranked accounts' states and the provided models' cost; return their bytes.
+
+    Both name only what the breakdowns already rank, so they add at most a few
+    entries per ranked group to the response.
+
+    Raises:
+        UsageQueryUnavailable: If either read fails.
+    """
+    users = [group.key for group in response.by_user.groups if group.key is not None]
+    models = [group.key for group in response.by_model.groups if group.key is not None]
+    states = await queries.account_states(users)
+    response.accounts = {
+        account: AdminUsageAccount.model_validate({"status": status, "admission": admission})
+        for account, (status, admission) in states.items()
+    }
+    # The relay records requests by account and model only: narrowed by agent
+    # or repository, its record would answer for a wider selection.
+    if selection.runtime is None and selection.repo is None:
+        days = window_days(since=selection.since, until=selection.until)
+        rows = await queries.provided_cost(
+            first_day=days[0],
+            last_day=days[1],
+            user_id=selection.user_id,
+            model=selection.model,
+            user_ids=users,
+            models=models,
+        )
+        # The comparison is over whole UTC days too, and none of them this
+        # window's: the previous window would share the day this one starts in.
+        before = days_before(first_day=days[0], last_day=days[1])
+        before_rows = await queries.provided_cost(
+            first_day=before[0],
+            last_day=before[1],
+            user_id=selection.user_id,
+            model=selection.model,
+            user_ids=[],
+            models=[],
+        )
+        response.provided_cost = _provided_cost(rows, days, before_rows, before)
+    return len(response.model_dump_json(include={"accounts", "provided_cost"}).encode())
+
+
+def _total(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """The relay rows' sum, zero where it recorded nothing."""
+    total = next((row for row in rows if row["level"] == "total"), None)
+    return total or {"cost_microusd": 0, "requests": 0, "estimated_requests": 0}
+
+
+def _provided_cost(
+    rows: list[dict[str, Any]],
+    days: tuple[date, date],
+    before_rows: list[dict[str, Any]],
+    before: tuple[date, date],
+) -> AdminUsageProvidedCost:
+    """Shape the relay's rows: their sum, each ranked account's and model's part, the days before."""
+    total = _total(rows)
+    previous = _total(before_rows)
+    return AdminUsageProvidedCost(
+        first_day=days[0],
+        last_day=days[1],
+        cost_microusd=int(total["cost_microusd"]),
+        requests=int(total["requests"]),
+        estimated_requests=int(total["estimated_requests"]),
+        by_user={
+            str(row["user_id"]): int(row["cost_microusd"]) for row in rows if row["level"] == "user"
+        },
+        by_model={
+            str(row["model"]): int(row["cost_microusd"]) for row in rows if row["level"] == "model"
+        },
+        previous=AdminUsagePreviousCost(
+            first_day=before[0],
+            last_day=before[1],
+            cost_microusd=int(previous["cost_microusd"]),
+            requests=int(previous["requests"]),
+        ),
+    )

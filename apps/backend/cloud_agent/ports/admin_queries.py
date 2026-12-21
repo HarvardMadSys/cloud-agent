@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
-    from datetime import datetime
+    from datetime import date, datetime
 
     from cloud_agent.schemas.admin_conversations import (
         AdminConversationDetail,
@@ -241,5 +241,40 @@ class AdminUsageQueries(Protocol):
             UsageQueryTooLarge: If even the smallest batch exceeds a budget.
             UsageQueryUnavailable: If a statement fails, times out, or the
                 whole read passes ``deadline`` (a ``time.monotonic`` instant).
+        """
+        ...
+
+    async def account_states(self, account_ids: list[str]) -> dict[str, tuple[str, str]]:
+        """Each listed account's state and application state, as People shows them.
+
+        An id with no account is absent: an owner may be gone, or not a local
+        account at all.
+
+        Raises:
+            UsageQueryUnavailable: If the read fails or exceeds its timeout.
+        """
+        ...
+
+    async def provided_cost(
+        self,
+        *,
+        first_day: date,
+        last_day: date,
+        user_id: str | None,
+        model: str | None,
+        user_ids: list[str],
+        models: list[str],
+    ) -> list[dict[str, Any]]:
+        """What the model relay recorded for provided models over ``[first_day, last_day]``.
+
+        One row adds up every request the relay recorded on those UTC days
+        that matches ``user_id`` and ``model`` (``level`` ``"total"``). Then
+        one row per account of ``user_ids`` (``"user"``) and one per model of
+        ``models`` (``"model"``) among them. Each row has ``level``,
+        ``user_id``, ``model``, ``cost_microusd``, ``requests`` and
+        ``estimated_requests``.
+
+        Raises:
+            UsageQueryUnavailable: If the read fails or exceeds its timeout.
         """
         ...

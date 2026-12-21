@@ -5,12 +5,16 @@ import type { AdminUsageAggregate } from '@/lib/api/adminUsage';
 import {
   cachedShare,
   change,
+  changeReading,
   compactCount,
+  dayRange,
   formatMetric,
   isPartialDay,
   metricDisplay,
   metricValue,
+  NEAR_ZERO_BASELINE,
   notFinal,
+  previousDaysLabel,
   previousLabel,
   previousWindow,
   reportedTokens,
@@ -128,6 +132,17 @@ describe('the previous window', () => {
     ).toBe('previous window');
   });
 
+  it('names the UTC days a cost is compared with, which are not a window', () => {
+    expect(previousDaysLabel({ first_day: '2026-08-26', last_day: '2026-09-02' })).toBe(
+      'previous 8 UTC days, Aug 26 – Sep 2',
+    );
+    expect(previousDaysLabel({ first_day: '2026-09-02', last_day: '2026-09-02' })).toBe(
+      'previous UTC day, Sep 2',
+    );
+    expect(dayRange('2026-09-03', '2026-09-10')).toBe('Sep 3 – Sep 10');
+    expect(dayRange('2026-09-03', '2026-09-03')).toBe('Sep 3');
+  });
+
   it('measures a change only against a recorded, non-zero value', () => {
     expect(change(110, 100)).toBe('+10%');
     expect(change(95, 100)).toBe('−5%');
@@ -138,6 +153,35 @@ describe('the previous window', () => {
     expect(change(5, 0)).toBeNull();
     expect(change(null, 100)).toBeNull();
     expect(change(100, null)).toBeNull();
+  });
+
+  it('reads a change from a near-zero baseline as the previous value, not the change', () => {
+    // The two changes an administrator saw: 7 turns to 490, and 700 tokens to 517,559.
+    // The change itself, past tenfold a multiple, stays for the tooltip.
+    expect(changeReading(490, 7)).toEqual({ text: 'from 7', absolute: true, relative: '70×' });
+    expect(changeReading(517_559, 700)).toEqual({
+      text: 'from 700',
+      absolute: true,
+      relative: '739×',
+    });
+    // Nothing before is a baseline too, though no change describes it.
+    expect(changeReading(5, 0)).toEqual({ text: 'from 0', absolute: true, relative: null });
+    // The previous value is shortened as the headline shortens a value.
+    expect(changeReading(2_000_000, 120_400)).toMatchObject({ text: 'from 120K' });
+    expect(changeReading(500, 3, (value) => `$${value}`)).toMatchObject({ text: 'from $3' });
+  });
+
+  it('reads the change itself from a tenth of the current value up, and for a fall', () => {
+    expect(NEAR_ZERO_BASELINE).toBe(0.1);
+    // At tenfold the change is a multiple, as `change` reads it.
+    expect(changeReading(100, 10)).toEqual({ text: '10×', absolute: false, relative: '10×' });
+    expect(changeReading(99, 10)).toEqual({ text: '+890%', absolute: false, relative: '+890%' });
+    expect(changeReading(101, 10)).toMatchObject({ text: 'from 10', absolute: true });
+    expect(changeReading(110, 100)).toMatchObject({ text: '+10%', absolute: false });
+    expect(changeReading(7, 490)).toMatchObject({ text: '−99%', absolute: false });
+    expect(changeReading(0, 0)).toBeNull();
+    expect(changeReading(null, 7)).toBeNull();
+    expect(changeReading(7, null)).toBeNull();
   });
 });
 

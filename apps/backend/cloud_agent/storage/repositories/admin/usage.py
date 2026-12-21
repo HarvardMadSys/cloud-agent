@@ -7,6 +7,10 @@ rollup: the agent's own report, cached against the attempt's newest event. A
 missing or stale rollup is reduced from the attempt's events in the same read
 and stored afterwards, so the next read and the thread statistics reuse it.
 
+Beside a selection, the admin page reads the states of the accounts its user
+breakdown ranks, and what the model relay recorded for the deployment's
+provided models over the UTC days the window touches.
+
 The statements below are module constants so that a plan review or the
 measurement script exercises exactly what the route runs.
 """
@@ -28,7 +32,7 @@ from cloud_agent.storage._sql.attempt_rollups import (
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
-    from datetime import datetime
+    from datetime import date, datetime
 
     import asyncpg
 
@@ -116,6 +120,36 @@ _ATTEMPT_ROLLUPS_SQL = f"""
     LEFT JOIN agent_attempt_thread_stats rollup ON rollup.attempt_id = a.id
     WHERE a.job_id = ANY($1::text[])
     ORDER BY a.job_id, a.attempt_no
+"""
+
+#: The two states People shows for each account a user breakdown names.
+_ACCOUNT_STATES_SQL = """
+    SELECT a.id, a.status, m.status AS admission
+    FROM agent_local_accounts a
+    JOIN agent_local_admissions m ON m.account_id = a.id
+    WHERE a.id = ANY($1::text[])
+"""
+
+#: The model relay's record of provided-model requests over whole UTC days
+#: ``[$1, $2]``, narrowed by account ``$3`` and model ``$4``: their sum, and
+#: the part of it for each account of ``$5`` and each model of ``$6``. One
+#: statement, so the parts and their sum describe the same rows.
+_PROVIDED_COST_SQL = """
+    SELECT CASE GROUPING(user_id, model) WHEN 3 THEN 'total' WHEN 1 THEN 'user' ELSE 'model' END
+               AS level,
+           user_id,
+           model,
+           COALESCE(SUM(cost_microusd), 0)::bigint AS cost_microusd,
+           COALESCE(SUM(requests), 0)::bigint AS requests,
+           COALESCE(SUM(estimated_requests), 0)::bigint AS estimated_requests
+    FROM agent_operator_model_usage
+    WHERE day BETWEEN $1 AND $2 AND requests > 0
+      AND ($3::text IS NULL OR user_id = $3)
+      AND ($4::text IS NULL OR model = $4)
+    GROUP BY GROUPING SETS ((), (user_id), (model))
+    HAVING GROUPING(user_id, model) = 3
+        OR (GROUPING(user_id) = 0 AND user_id = ANY($5::text[]))
+        OR (GROUPING(model) = 0 AND model = ANY($6::text[]))
 """
 
 
@@ -343,6 +377,45 @@ class PostgresAdminUsageQueries:
             raise UsageQueryUnavailable from error
         if stale:
             await self._keep_rollups(stale, refreshed)
+
+    async def account_states(self, account_ids: list[str]) -> dict[str, tuple[str, str]]:
+        """Each listed account's state and application state; an id with no account is absent.
+
+        Raises:
+            UsageQueryUnavailable: If the read fails or exceeds its timeout.
+        """
+        if not account_ids:
+            return {}
+        try:
+            async with self._read() as conn:
+                rows = await conn.fetch(_ACCOUNT_STATES_SQL, account_ids)
+        except Exception as error:
+            raise UsageQueryUnavailable from error
+        return {str(row["id"]): (str(row["status"]), str(row["admission"])) for row in rows}
+
+    async def provided_cost(
+        self,
+        *,
+        first_day: date,
+        last_day: date,
+        user_id: str | None,
+        model: str | None,
+        user_ids: list[str],
+        models: list[str],
+    ) -> list[dict[str, Any]]:
+        """What the model relay recorded for provided models over whole UTC days.
+
+        Raises:
+            UsageQueryUnavailable: If the read fails or exceeds its timeout.
+        """
+        try:
+            async with self._read() as conn:
+                rows = await conn.fetch(
+                    _PROVIDED_COST_SQL, first_day, last_day, user_id, model, user_ids, models
+                )
+        except Exception as error:
+            raise UsageQueryUnavailable from error
+        return [dict(row) for row in rows]
 
     async def _keep_rollups(
         self, stale: list[dict[str, Any]], rollups: list[AttemptStatsRollup]
