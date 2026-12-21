@@ -4,33 +4,22 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { conversationHref } from '@/lib/api/adminConversations';
-import {
-  getAdminSandbox,
-  type AdminSandbox,
-  type AdminSandboxDetail,
-} from '@/lib/api/adminSandboxes';
+import { getAdminSandbox, type AdminSandboxDetail } from '@/lib/api/adminSandboxes';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { accessDenied, BUTTON, dateTime, ErrorNotice, number } from '../shared';
 
 import {
   applySandboxAction,
-  discardConfirmation,
   discardHint,
   REVIEW_FRESHNESS_MS,
   sandboxActionBlocked,
   sandboxActionState,
   type SandboxAction,
 } from './sandboxActions';
+import { actionConfirmation, deletedRemains } from './sandboxConfirmations';
 
 const REFRESH_MS = 30_000;
-
-/** What a deleted sandbox leaves: its chat history, and its S3 archive unless it was discarded. */
-function deletedRemains(sandbox: AdminSandbox): string {
-  return sandbox.deletion_discard
-    ? 'Chat history remains available. It was deleted without an S3 archive.'
-    : 'Its S3 archive and chat history remain available.';
-}
 
 export function SandboxManagement({
   sandboxId,
@@ -129,50 +118,8 @@ export function SandboxManagement({
   async function applyAction(kind: SandboxAction) {
     const blocked = sandboxActionBlocked(kind, actionState);
     if (!sandbox || blocked || request.current || action.current || accessRevoked.current) return;
-    if (
-      kind === 'stop' &&
-      !window.confirm(
-        `Stop the idle sandbox shared by ${sandbox.member_count} ${sandbox.member_count === 1 ? 'session' : 'sessions'}? ` +
-          'This stops the container for every member and retains its workspace files. ' +
-          'New work is blocked until the host confirms the stop.',
-      )
-    )
-      return;
-    if (kind === 'delete' || kind === 'discard') {
-      const sessions = `${sandbox.member_count} ${sandbox.member_count === 1 ? 'session' : 'sessions'}`;
-      const stoppedDiscard = `Permanently delete the stopped sandbox shared by ${sessions} without uploading it to S3? Workspace files and native session history on the host will be destroyed and cannot be restored. Live native resume will no longer be available. Chat history remains.`;
-      const confirmation = deletionRetryExhausted
-        ? `Resume the existing deletion request for sandbox ${sandbox.id}, shared by ${sessions}? Its original archive/discard choice and any verified archive receipt will be retained.`
-        : kind === 'discard'
-          ? sandbox.state === 'running'
-            ? `Verify the exact retained container shared by ${sessions} is stopped or dead, and idle, then delete it without an S3 archive? The server refuses if that exact container is still running or has activity; this action does not stop a running container. Workspace files and native session history on the host will be destroyed and will not be uploaded. Live native resume will no longer be available. Chat history remains.`
-            : discardConfirmation(sandbox, sessions, stoppedDiscard)
-          : sandbox.state === 'running'
-            ? `Verify the exact retained container shared by ${sessions} is stopped or dead, and idle, then permanently delete it? ` +
-              'The server refuses if that exact container is still running or has activity; this action does not stop a running container. ' +
-              'Workspace files and native session history are still uploaded to S3 and verified before deletion. Live native resume will no longer be available. Chat history remains.'
-            : `Archive to S3 and permanently delete the stopped sandbox shared by ${sessions}? ` +
-              'Workspace files and native session history will be uploaded to S3 and verified before the retained container is deleted for every member. ' +
-              'Live native resume will no longer be available. Chat history remains.';
-      if (!window.confirm(confirmation)) return;
-    }
-    if (
-      kind === 'archive' &&
-      !window.confirm(
-        deletionComplete
-          ? `Remove this deleted sandbox from the admin inventory? ${deletedRemains(sandbox)} ` +
-              'You can restore its inventory entry using Include removed.'
-          : staleInventoryEntry
-            ? `Remove the stale sandbox entry shared by ${sandbox.member_count} ${sandbox.member_count === 1 ? 'session' : 'sessions'} from the admin inventory? ` +
-              'This removes only the inventory entry. It does not delete any retained container or files and creates no S3 archive. ' +
-              'Chat history and recorded native state are retained. ' +
-              'If the host reports the sandbox running or new work resumes, the entry returns to the inventory. You can also restore it using Include removed.'
-            : `Remove the stopped sandbox shared by ${sandbox.member_count} ${sandbox.member_count === 1 ? 'session' : 'sessions'} from the admin inventory? ` +
-              'Workspace files, native sessions, and chat history are retained. ' +
-              'Resuming a session returns the sandbox to the inventory. You can also restore it using Include removed.',
-      )
-    )
-      return;
+    const confirmation = actionConfirmation(kind, sandbox, actionState);
+    if (confirmation !== null && !window.confirm(confirmation)) return;
     if (performance.now() - observedAtMs > REVIEW_FRESHNESS_MS) {
       setError('Refresh details before changing this sandbox.');
       void load();
