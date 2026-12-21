@@ -1013,6 +1013,10 @@ jobs:
         working-directory: ./apps/frontend
         run: node scripts/check-runtime-site-config.mjs
 
+      # Three Playwright workers, each with an API fixture of its own
+      # (apps/frontend/scripts/browser-test-ports.mjs). With one worker this
+      # step took a median 214s over 59 pull-request runs to 2026-12-21, the
+      # last of the whole run.
       - name: Browser recovery regressions
         id: browser
         continue-on-error: true
