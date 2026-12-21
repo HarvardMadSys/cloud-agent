@@ -45,6 +45,30 @@ interface StaticSearchField {
 }
 
 /**
+ * Names an application setting's one-line summary leaves to its guide, which
+ * its longer help named and search found it by: environment variables,
+ * protocol fields and headers, tools and addresses.
+ */
+const APPLICATION_SEARCH_KEYWORDS: ReadonlyMap<string, string[]> = new Map([
+  ['alert_webhook_url', ['AGENT_EGRESS_PROTECTED_CIDRS']],
+  ['pgadmin_url', ['AGENT_PGADMIN_URL', 'AGENT_PGADMIN_BOOTSTRAP_URL']],
+  ['database_backup_download', ['pg_dump']],
+  ['accounts.require_email_verification', ['SMTP']],
+  ['streams.max_per_user', ['Retry-After']],
+  ['runtime_registry_url', ['registry.npmjs.org']],
+  ['github_coauthor', ['users.noreply.github.com']],
+  ['model_sign_in.authorize_url', ['code_challenge', 'S256']],
+  ['model_sign_in.key_url', ['PKCE', 'code_verifier']],
+  ['model_sign_in.secret', ['X-Application-Secret']],
+  ['sign_in_provider.authorize_url', ['client_id', 'redirect_uri', 'code_challenge', 'S256']],
+  [
+    'sign_in_provider.token_url',
+    ['PKCE', 'client_id', 'redirect_uri', 'code_verifier', 'access_token'],
+  ],
+  ['sign_in_provider.jwks_url', ['RS256']],
+]);
+
+/**
  * Where a result lives. A setting under a collapsed Advanced section says so,
  * which also lets a search for "advanced" list every such setting.
  */
@@ -240,6 +264,7 @@ export function buildSettingsSearchItems({
           definition.category,
           applicationSettingGroup(definition),
           ...(GOVERNING_SEARCH_KEYWORDS.get(definition.key) ?? []),
+          ...(APPLICATION_SEARCH_KEYWORDS.get(definition.key) ?? []),
         ],
       };
     }),
