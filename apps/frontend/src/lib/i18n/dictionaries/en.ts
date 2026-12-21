@@ -1,8 +1,20 @@
+import { accountParityEn } from './accountParity';
+import { termsReaderEn } from './termsReader';
+import { accountAdminEn } from './accountAdmin';
+import { providerSignInEn } from './providerSignIn';
+import { sessionGateEn } from './sessionGate';
 import { accountsEn } from './accounts';
+import { siteFooterEn } from './siteFooter';
+import { notFoundEn } from './notFound';
+import { pageTitlesEn } from './pageTitles';
 import { landingEn } from './landing';
 import { countsEn } from './counts';
 import { environmentEn } from './environment';
 import { environmentActionsEn } from './environmentActions';
+import { conversationPageEn } from './conversationPage';
+import { conversationActivityEn } from './conversationActivity';
+import { trajectoryEn } from './trajectory';
+import { backgroundCommandsEn } from './backgroundCommands';
 import { taskPageEn } from './taskPage';
 import { appShellEn } from './appShell';
 import { sidebarEn } from './sidebar';
@@ -13,7 +25,18 @@ import { settingsEn } from './settings';
 import { integrationsEn } from './integrations';
 import { composerEn } from './composer';
 import { attachmentsEn } from './attachments';
+import { modelConnectionsEn } from './modelConnections';
+import { modelSignInEn } from './modelSignIn';
+import { modelSourcesEn } from './modelSources';
+import { providedModelsEn } from './providedModels';
+import { subscriptionSignInEn } from './subscriptionSignIn';
 import { modelSelectionEn } from './modelSelection';
+import { contextRequestEn } from './contextRequest';
+import { commandExecutionsEn } from './commandExecutions';
+import { contextParityEn } from './contextParity';
+import { contextDashboardEn } from './contextDashboard';
+import { filesEn } from './files';
+import { contextEn } from './context';
 import { usageEn } from './usage';
 import { notificationsEn } from './notifications';
 import { taskListEn } from './taskList';
@@ -48,11 +71,23 @@ import { sshServersEn } from './sshServers';
  * the product its strings belong to; this object only spreads them.
  */
 export const en = {
+  ...accountParityEn,
+  ...termsReaderEn,
+  ...accountAdminEn,
+  ...providerSignInEn,
+  ...sessionGateEn,
   ...accountsEn,
+  ...siteFooterEn,
+  ...notFoundEn,
+  ...pageTitlesEn,
   ...landingEn,
   ...countsEn,
   ...environmentEn,
   ...environmentActionsEn,
+  ...conversationPageEn,
+  ...conversationActivityEn,
+  ...trajectoryEn,
+  ...backgroundCommandsEn,
   ...taskPageEn,
   ...appShellEn,
   ...sidebarEn,
@@ -63,7 +98,18 @@ export const en = {
   ...integrationsEn,
   ...composerEn,
   ...attachmentsEn,
+  ...modelConnectionsEn,
+  ...modelSignInEn,
+  ...modelSourcesEn,
+  ...providedModelsEn,
+  ...subscriptionSignInEn,
   ...modelSelectionEn,
+  ...contextRequestEn,
+  ...commandExecutionsEn,
+  ...contextParityEn,
+  ...contextDashboardEn,
+  ...filesEn,
+  ...contextEn,
   ...usageEn,
   ...notificationsEn,
   ...taskListEn,

@@ -3,7 +3,7 @@
 
 import type { pageTitlesEn } from './pageTitles';
 
-export const pageTitlesZh: Record<keyof typeof pageTitlesEn, string> = {
+export const pageTitlesZhCN: Record<keyof typeof pageTitlesEn, string> = {
   'pageTitle.chat': '任务',
   'pageTitle.setup': '管理员设置',
   'pageTitle.admin.users': '用户 · 管理后台',

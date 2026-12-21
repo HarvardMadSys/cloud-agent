@@ -5,18 +5,7 @@
 // agent CLI reported for one request, the latest of those (never the live
 // window), a window the CLI reported, and an estimate from stored text.
 
-import { commandExecutionsEn } from './commandExecutions';
-import { contextDashboardEn } from './contextDashboard';
-import { filesEn } from './files';
-import { contextParityEn } from './contextParity';
-import { contextRequestEn } from './contextRequest';
-
 export const contextEn = {
-  ...contextRequestEn,
-  ...commandExecutionsEn,
-  ...contextParityEn,
-  ...contextDashboardEn,
-  ...filesEn,
   'usage.range.label': 'Range',
   'usage.range.today': 'Today',
   'usage.range.7d': 'Last 7 days',

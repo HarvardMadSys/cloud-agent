@@ -1,18 +1,9 @@
 // The Chinese for `./modelSelection.ts`. Only `./zh-CN.ts` imports it, so only
 // readers of Chinese download it (see `../translate.ts`).
 
-import { modelConnectionsZhCN } from './modelConnections.zh-CN';
-import { modelSignInZhCN } from './modelSignIn.zh-CN';
-import { modelSourcesZhCN } from './modelSources.zh-CN';
-import { providedModelsZhCN } from './providedModels.zh-CN';
-import { subscriptionSignInZhCN } from './subscriptionSignIn.zh-CN';
+import type { modelSelectionEn } from './modelSelection';
 
-export const modelSelectionZhCN = {
-  ...modelConnectionsZhCN,
-  ...modelSignInZhCN,
-  ...modelSourcesZhCN,
-  ...providedModelsZhCN,
-  ...subscriptionSignInZhCN,
+export const modelSelectionZhCN: Record<keyof typeof modelSelectionEn, string> = {
   'composer.chooseModel': '先选择模型',
   'composer.chooseModelPlaceholder': '选择模型',
   'picker.search': '搜索…',

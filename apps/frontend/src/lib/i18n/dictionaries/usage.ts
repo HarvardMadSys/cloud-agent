@@ -1,11 +1,9 @@
-// The Usage settings page: containers, the usage history and its ranges,
-// and Context insights across conversations. Kept beside the main
-// dictionaries so the page's strings are reviewed, and translated, together.
-
-import { contextEn } from './context';
+// The Usage settings page: containers and the usage history. Its ranges and the
+// Context insights across conversations are in `./context.ts` and
+// `./contextParity.ts`. Kept beside the main dictionaries so the page's strings
+// are reviewed, and translated, together.
 
 export const usageEn = {
-  ...contextEn,
   'settings.usage.title': 'Usage',
   'settings.usage.description':
     'Your containers, what they use right now, and what your work has used over time.',

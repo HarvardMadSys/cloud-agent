@@ -1,16 +1,9 @@
 // The Chinese for `./taskPage.ts`. Only `./zh-CN.ts` imports it, so only
 // readers of Chinese download it (see `../translate.ts`).
 
-import { backgroundCommandsZhCN } from './backgroundCommands.zh-CN';
-import { conversationActivityZhCN } from './conversationActivity.zh-CN';
-import { trajectoryZhCN } from './trajectory.zh-CN';
-
 import type { taskPageEn } from './taskPage';
 
 export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
-  ...conversationActivityZhCN,
-  ...trajectoryZhCN,
-  ...backgroundCommandsZhCN,
   'workspaceFiles.download': '下载文件',
   'workspaceFiles.pathLabel': '相对于仓库根目录的文件或文件夹路径',
   'workspaceFiles.pathPlaceholder': '输入路径以打开文件或文件夹…',

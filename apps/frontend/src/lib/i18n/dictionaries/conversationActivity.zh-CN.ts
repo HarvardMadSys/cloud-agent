@@ -2,10 +2,8 @@
 // so only readers of Chinese download it (see `../translate.ts`).
 
 import type { conversationActivityEn } from './conversationActivity';
-import { conversationPageZhCN } from './conversationPage.zh-CN';
 
 export const conversationActivityZhCN: Record<keyof typeof conversationActivityEn, string> = {
-  ...conversationPageZhCN,
   'threadStats.region': '任务总计',
   'threadStats.line': '任务 {figures}',
   'threadStats.title':

@@ -1,12 +1,9 @@
 // The Chinese for `./usage.ts`. Only `./zh-CN.ts` imports it, so only
 // readers of Chinese download it (see `../translate.ts`).
 
-import { contextZhCN } from './context.zh-CN';
-
 import type { usageEn } from './usage';
 
 export const usageZhCN: Record<keyof typeof usageEn, string> = {
-  ...contextZhCN,
   'settings.usage.title': '用量',
   'settings.usage.description': '你的容器、它们现在用了多少资源，以及一段时间内你的工作用了多少。',
   'settings.usage.loading': '正在加载用量…',

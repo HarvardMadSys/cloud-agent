@@ -3,7 +3,7 @@
 
 import type { accountParityEn } from './accountParity';
 
-export const accountParityZh: Record<keyof typeof accountParityEn, string> = {
+export const accountParityZhCN: Record<keyof typeof accountParityEn, string> = {
   'accounts.title': '本浏览器上的账号',
   'accounts.description': '在已登录的账号之间切换；只要账号仍处于登录状态，就无需再输入密码。',
   'accounts.active': '正在使用',

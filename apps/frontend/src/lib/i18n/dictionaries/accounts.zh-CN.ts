@@ -1,20 +1,9 @@
 // The Chinese for `./accounts.ts`. Only `./zh-CN.ts` imports it, so only
 // readers of Chinese download it (see `../translate.ts`).
 
-import { accountAdminZh } from './accountAdmin.zh-CN';
-import { accountParityZh } from './accountParity.zh-CN';
-import { providerSignInZhCN } from './providerSignIn.zh-CN';
-import { sessionGateZh } from './sessionGate.zh-CN';
-import { termsReaderZh } from './termsReader.zh-CN';
-
 import type { accountsEn } from './accounts';
 
-export const accountsZh: Record<keyof typeof accountsEn, string> = {
-  ...accountParityZh,
-  ...termsReaderZh,
-  ...providerSignInZhCN,
-  ...accountAdminZh,
-  ...sessionGateZh,
+export const accountsZhCN: Record<keyof typeof accountsEn, string> = {
   'common.loading': '加载中…',
   'common.retry': '重试',
   'common.opensInNewTab': '（在新标签页中打开）',

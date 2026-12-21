@@ -1,20 +1,9 @@
 // The Chinese for `./context.ts`. Only `./zh-CN.ts` imports it, so only
 // readers of Chinese download it (see `../translate.ts`).
 
-import { commandExecutionsZhCN } from './commandExecutions.zh-CN';
-import { contextDashboardZhCN } from './contextDashboard.zh-CN';
-import { filesZhCN } from './files.zh-CN';
-import { contextParityZhCN } from './contextParity.zh-CN';
-import { contextRequestZhCN } from './contextRequest.zh-CN';
-
 import type { contextEn } from './context';
 
 export const contextZhCN: Record<keyof typeof contextEn, string> = {
-  ...contextRequestZhCN,
-  ...commandExecutionsZhCN,
-  ...contextParityZhCN,
-  ...contextDashboardZhCN,
-  ...filesZhCN,
   'usage.range.label': '时间范围',
   'usage.range.today': '今天',
   'usage.range.7d': '最近 7 天',

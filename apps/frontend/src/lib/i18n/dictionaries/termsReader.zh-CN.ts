@@ -3,7 +3,7 @@
 
 import type { termsReaderEn } from './termsReader';
 
-export const termsReaderZh: Record<keyof typeof termsReaderEn, string> = {
+export const termsReaderZhCN: Record<keyof typeof termsReaderEn, string> = {
   'terms.eyebrow': '法律条款',
   'terms.loadFailed': '服务条款加载失败。',
   'terms.shownIn': '未提供你所用语言的版本，以下为{language}版本。',
