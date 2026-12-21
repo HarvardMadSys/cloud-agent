@@ -180,6 +180,12 @@ describe('the task box', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ask for verification' }));
     expect(box).toHaveValue('Steps to reproduce: open the page\nVerify with: ');
     expect([box.selectionStart, box.selectionEnd]).toEqual([box.value.length, box.value.length]);
+    // Pressed again, it adds nothing, and the caret goes back to the end.
+    box.setSelectionRange(0, 0);
+    fireEvent.click(screen.getByRole('button', { name: 'Ask for verification' }));
+    expect(box).toHaveValue('Steps to reproduce: open the page\nVerify with: ');
+    expect([box.selectionStart, box.selectionEnd]).toEqual([box.value.length, box.value.length]);
+    expect(box).toHaveFocus();
   });
 
   it('takes the caret on arrival where a mouse is at hand', async () => {

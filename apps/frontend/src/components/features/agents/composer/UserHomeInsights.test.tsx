@@ -50,9 +50,10 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('homepage user insights', () => {
-  // One line each: a chip with the suggestion's title, its reason and next
-  // action as the chip's tooltip, which starts that part of the request in
-  // the task box. They were cards of two grey paragraphs below the fold.
+  // One line each: a chip with the suggestion's title, which starts that part
+  // of the request in the task box. Its reason and next action describe it,
+  // and show in a note under the chips once it is pointed at, focused or
+  // pressed. They were cards of two grey paragraphs below the fold.
   it('presents each suggestion as a chip that starts it in the task box, and no avatar guide', () => {
     const onUse = vi.fn();
     render(panel({ onUse }));
@@ -63,11 +64,20 @@ describe('homepage user insights', () => {
     expect(chip).toHaveAccessibleDescription(
       `${view.suggestions[0].reason} ${view.suggestions[0].action}`,
     );
-    // Not drawn on the page: only in the chip's tooltip.
-    expect(within(region).queryByText(view.suggestions[0].reason, { exact: false })).toBeNull();
+    const note = () =>
+      within(region)
+        .queryAllByText(view.suggestions[0].reason, { exact: false })
+        .filter((element) => element.tagName === 'P');
+    expect(note()).toEqual([]);
     // The page does not know this one: its title starts the line.
     fireEvent.click(chip);
     expect(onUse).toHaveBeenCalledWith('Include a validation command: ');
+    // Pressed, as on a touch screen with no hover, it says why under the chips.
+    expect(note()).toHaveLength(1);
+    expect(note()[0]).toBeVisible();
+    expect(note()[0]).toHaveTextContent(
+      `${view.suggestions[0].reason} ${view.suggestions[0].action}`,
+    );
     // Suggestions are not memory: nothing here links to or depends on memory settings.
     expect(within(region).queryByRole('link')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry suggestions' })).not.toBeInTheDocument();
@@ -155,6 +165,24 @@ describe('the suggestions the server makes, in Chinese', () => {
     fireEvent.click(success);
     fireEvent.click(scope);
     expect(onUse.mock.calls).toEqual([['预期行为：'], ['审查范围：']]);
+  });
+
+  // One note, for the chip last pointed at or focused, whatever the pointer.
+  it('notes why under the chips for the one last pointed at or focused', () => {
+    render(panel({ view: known }));
+    const region = screen.getByRole('region', { name: 'Suggestions for your next request' });
+    const chips = within(region).getAllByRole('button');
+    const why = chips.map(
+      (chip) => document.getElementById(chip.getAttribute('aria-describedby')!)!.textContent,
+    );
+    const notes = () =>
+      [...region.querySelectorAll('ul ~ p')].map((element) => element.textContent);
+    expect(notes()).toEqual([]);
+    fireEvent.focus(chips[0]);
+    expect(notes()).toEqual([why[0]]);
+    fireEvent.pointerEnter(chips[1]);
+    expect(notes()).toEqual([why[1]]);
+    expect(why[1]).toContain('3 recent messages');
   });
 
   it('gives each one it knows its own opening words in English', () => {

@@ -24,9 +24,11 @@ export interface AnchoredPopoverOptions {
   width?: number;
   maxWidth?: number;
   /**
-   * A box around the trigger that the popup opens above or below, never over,
+   * A box around the trigger that the popup opens above or below, not over,
    * such as the composer a control sits in. The popup still lines up with the
-   * trigger's left edge, and follows the box as it grows.
+   * trigger's left edge, and follows the box as it grows. In a window too
+   * short for the popup on either side of the box, it opens against the
+   * trigger and covers part of the box instead.
    */
   keepClear?: RefObject<HTMLElement | null>;
 }
@@ -40,6 +42,21 @@ function visibleArea() {
     viewportWidth: viewport?.width ?? window.innerWidth,
     viewportHeight: viewport?.height ?? window.innerHeight,
   };
+}
+
+/**
+ * What the popup opens above or below: `keep` while the room on one of its
+ * sides, between `edges`, holds `needed`, and otherwise the trigger.
+ */
+function besideBox(
+  trigger: DOMRect,
+  keep: HTMLElement | null | undefined,
+  needed: number,
+  edges: { top: number; bottom: number },
+): DOMRect {
+  const box = keep?.getBoundingClientRect();
+  if (!box) return trigger;
+  return Math.max(edges.bottom - box.bottom, box.top - edges.top) >= needed ? box : trigger;
 }
 
 /** Write a placement to the live element before React's next commit. */
@@ -113,8 +130,14 @@ export function useAnchoredPopover(
       const element = popoverRef.current;
       if (!trigger || !element) return;
       const rect = trigger.getBoundingClientRect();
-      const clear = keepClear?.current?.getBoundingClientRect() ?? rect;
       const { left0, top0, viewportWidth, viewportHeight } = visibleArea();
+      // A popup shorter than `preferredHeight` needs only its own height.
+      const clear = besideBox(
+        rect,
+        keepClear?.current,
+        Math.min(element.scrollHeight || preferredHeight, preferredHeight),
+        { top: top0 + gap + margin, bottom: top0 + viewportHeight - gap - margin },
+      );
       const base = origin();
 
       const widest = Math.max(0, viewportWidth - margin * 2);

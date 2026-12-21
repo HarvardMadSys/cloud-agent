@@ -1,8 +1,7 @@
 'use client';
 
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { useT } from '@/components/providers';
-import { Tooltip } from '@/components/ui/Tooltip';
 import type { WorkInsights, WorkSuggestion } from '@/lib/api/insights';
 import type { Translator } from '@/lib/i18n/translate';
 
@@ -69,6 +68,15 @@ export function UserHomeInsights({
 }) {
   const t = useT();
   const headingId = useId();
+  const tipId = useId();
+  // The chip last pointed at, focused or pressed, whose reason and advice show
+  // under the chips: on a touch screen too, which has no hover.
+  const [noted, setNoted] = useState<string | null>(null);
+  const suggestions = (view?.suggestions ?? []).map((suggestion) => {
+    const { title, reason, action, starter } = worded(suggestion, t);
+    return { id: suggestion.id, title, starter, tip: t('home.suggestion.tip', { reason, action }) };
+  });
+  const note = suggestions.find((suggestion) => suggestion.id === noted)?.tip;
 
   return (
     <section aria-labelledby={headingId} className="mt-10">
@@ -106,29 +114,36 @@ export function UserHomeInsights({
             {t('home.suggestions.retry')}
           </button>
         </div>
-      ) : view?.suggestions.length ? (
-        // One line of chips. Each says what to improve, its tooltip why and
-        // how, and a press starts that part of the request in the task box.
-        <ul className="mt-4 flex flex-wrap gap-2">
-          {view.suggestions.map((suggestion) => {
-            const { title, reason, action, starter } = worded(suggestion, t);
-            return (
-              <li key={suggestion.id} className="min-w-0 max-w-full">
-                <Tooltip content={t('home.suggestion.tip', { reason, action })}>
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => onUse(starter)}
-                    className="ui-focus-ring inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full border border-border bg-surface-raised px-3 py-1 text-[13px] text-foreground transition-colors hover:border-border-control hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-                  >
-                    <InsertIcon />
-                    <span className="truncate">{title}</span>
-                  </button>
-                </Tooltip>
+      ) : suggestions.length ? (
+        // One line of chips. Each says what to improve, the note under them
+        // why and how, and a press starts that part of the request in the box.
+        <>
+          <ul className="mt-4 flex flex-wrap gap-2">
+            {suggestions.map(({ id, title, starter, tip }, index) => (
+              <li key={id} className="min-w-0 max-w-full">
+                <button
+                  type="button"
+                  disabled={disabled}
+                  aria-describedby={`${tipId}-${index}`}
+                  onPointerEnter={() => setNoted(id)}
+                  onFocus={() => setNoted(id)}
+                  onClick={() => {
+                    setNoted(id);
+                    onUse(starter);
+                  }}
+                  className="ui-focus-ring inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full border border-border bg-surface-raised px-3 py-1 text-[13px] text-foreground transition-colors hover:border-border-control hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                >
+                  <InsertIcon />
+                  <span className="truncate">{title}</span>
+                </button>
+                <span id={`${tipId}-${index}`} hidden>
+                  {tip}
+                </span>
               </li>
-            );
-          })}
-        </ul>
+            ))}
+          </ul>
+          {note ? <p className="mt-2 text-xs leading-5 text-muted">{note}</p> : null}
+        </>
       ) : (
         <p className="mt-4 rounded-xl border border-dashed border-border-control bg-surface-muted/50 px-4 py-5 text-center text-sm leading-relaxed text-muted">
           {t('home.suggestions.empty')}

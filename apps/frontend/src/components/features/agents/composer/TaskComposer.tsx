@@ -71,6 +71,7 @@ import { UserHomeInsights } from './UserHomeInsights';
 import { useUserHomeProfile } from './useUserHomeProfile';
 import { AUTO_GROW_CLASS, useAutoGrow } from './useAutoGrow';
 import { useKeysHint } from './keysHint';
+import { useStarterInsert } from './suggestionStarter';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { useAgentReads } from '../AgentReadProvider';
@@ -136,7 +137,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [readingDrops, setReadingDrops] = useState(0);
   const taskBox = useRef<HTMLTextAreaElement>(null);
   const composerFrame = useRef<HTMLDivElement>(null);
-  useAutoGrow(taskBox, task);
+  // Four lines high at rest, as the page's subject; it grows from there.
+  useAutoGrow(taskBox, task, 4);
+  const insertSuggestion = useStarterInsert(taskBox, setTask);
   const keysHint = useKeysHint(userId);
   const [config, setConfig] = useState<AgentConfigApi | null>(null);
   // Empty until the owner picks one. A task changes a real repository, so
@@ -453,12 +456,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     router.push(`/${job.id}`);
   }
 
-  /** A home suggestion's opening words, on a line of their own after the draft. */
-  function insertSuggestion(words: string) {
-    setTask((current) => (current.trim() ? `${current.trimEnd()}\n${words}` : words));
-    taskBox.current?.focus();
-  }
-
   async function run() {
     if (!canRun) {
       // Ask where to run, or point at the empty model, rather than ignore the
@@ -551,7 +548,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
 
         <textarea
           ref={taskBox}
-          rows={1}
+          rows={4}
           value={task}
           onPaste={(event) => {
             if (locked || busy) return;
@@ -585,7 +582,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           aria-label={t('composer.heading')}
           placeholder={t('composer.placeholder')}
           aria-describedby={modes.describedBy(keyboardHintId)}
-          className={`block w-full rounded-t-xl border-0 bg-transparent px-4 pb-2 pt-3 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0 disabled:cursor-not-allowed ${AUTO_GROW_CLASS}`}
+          className={`block min-h-[88px] w-full rounded-t-xl border-0 bg-transparent px-4 pb-2 pt-3 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0 disabled:cursor-not-allowed sm:min-h-[104px] ${AUTO_GROW_CLASS}`}
         />
 
         <EnvironmentPicker
