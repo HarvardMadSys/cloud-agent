@@ -4,10 +4,32 @@ import type { AgentJobApi } from '@/lib/api/agents';
 import { LiveDot, TIME_SWATCH } from './OverviewStrip';
 import { useTimeBreakdown } from './useTimeBreakdown';
 
+/**
+ * The runs' one length, Elapsed, over a bar of its two parts: time using tools
+ * and the rest. What a ≈, ≥ or — means is said in the tooltip of the number
+ * it marks.
+ */
 export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
   const t = useT();
-  const { attempts, partial, approximate, incomplete, execution, tools, other, live } =
+  const { attempts, partial, approximate, incomplete, execution, tools, other, shares, live } =
     useTimeBreakdown(jobs);
+  const floorNote = partial || incomplete ? t('trajectory.time.partial') : null;
+  const tip = (...lines: (string | null)[]) => lines.filter(Boolean).join('\n');
+  const approximateNote = approximate ? t('trajectory.time.approximate') : null;
+  const parts = [
+    {
+      label: t('trajectory.time.tools'),
+      tip: tip(t('metric.usingTools'), approximateNote, floorNote),
+      value: tools,
+      swatch: TIME_SWATCH.tools,
+    },
+    {
+      label: t('trajectory.time.other'),
+      tip: tip(t('metric.otherWork'), approximateNote, floorNote),
+      value: other,
+      swatch: TIME_SWATCH.other,
+    },
+  ];
 
   return (
     <section
@@ -21,49 +43,46 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
         <p className="mt-1 text-[12px] text-muted">{t('trajectory.time.none')}</p>
       ) : (
         <>
-          {/* The values are neutral: a lane's colour is a swatch beside its
+          <dl className="mt-2 text-[12px]">
+            <div
+              title={tip(
+                t('metric.recordedExecution'),
+                live ? t('trajectory.time.live') : null,
+                floorNote,
+              )}
+              className="flex items-baseline gap-2"
+            >
+              <dt className="text-gray-500 dark:text-gray-400">{t('trajectory.time.execution')}</dt>
+              <dd className="flex items-center gap-1.5 text-[13px] font-medium tabular-nums text-gray-800 dark:text-gray-200">
+                {execution}
+                {live ? <LiveDot /> : null}
+              </dd>
+            </div>
+          </dl>
+          {shares ? (
+            // The parts as shares of one bar; their numbers are listed under it.
+            <div
+              aria-hidden="true"
+              data-time-bar="true"
+              className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-white/10"
+            >
+              <span className={TIME_SWATCH.tools} style={{ width: `${shares.tools * 100}%` }} />
+              <span className={TIME_SWATCH.other} style={{ width: `${shares.other * 100}%` }} />
+            </div>
+          ) : null}
+          {/* The values are neutral: a part's colour is a swatch beside its
               label, so a tool time is never read as a warning. */}
-          <dl className="mt-2 grid grid-cols-3 gap-3 text-[12px]">
-            {[
-              {
-                label: t('trajectory.time.execution'),
-                tip: t('metric.recordedExecution'),
-                value: execution,
-                swatch: null,
-              },
-              {
-                label: t('trajectory.time.tools'),
-                tip: t('metric.usingTools'),
-                value: tools,
-                swatch: TIME_SWATCH.tools,
-              },
-              {
-                label: t('trajectory.time.other'),
-                tip: t('metric.otherWork'),
-                value: other,
-                swatch: TIME_SWATCH.other,
-              },
-            ].map(({ label, tip, value, swatch }) => (
-              <div key={label} title={tip}>
+          <dl className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
+            {parts.map(({ label, tip: partTip, value, swatch }) => (
+              <div key={label} title={partTip} className="flex items-center gap-1.5">
                 <dt className="flex items-center gap-1.5 text-gray-500 dark:text-gray-400">
-                  {swatch ? (
-                    <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${swatch}`} />
-                  ) : null}
+                  <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${swatch}`} />
                   {label}
                 </dt>
-                <dd className="mt-0.5 flex items-center gap-1.5 text-[13px] font-medium tabular-nums text-gray-800 dark:text-gray-200">
-                  {value}
-                  {swatch === null && live ? <LiveDot /> : null}
-                </dd>
+                <dd className="tabular-nums text-gray-700 dark:text-gray-300">{value}</dd>
               </div>
             ))}
           </dl>
-          <p className="mt-2 text-[12px] leading-relaxed text-muted">
-            {t('trajectory.time.note')}
-            {approximate ? ` ${t('trajectory.time.approximate')}` : ''}
-            {partial || incomplete ? ` ${t('trajectory.time.partial')}` : ''}
-            {live ? ` ${t('trajectory.time.live')}` : ''}
-          </p>
           {attempts.length > 1 ? (
             <details className="mt-2 text-[12px] text-gray-500 dark:text-gray-400">
               <summary className="cursor-pointer">
@@ -77,13 +96,13 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
                         {t('trajectory.time.turnAttempt')}
                       </th>
                       <th scope="col" className="pb-1 pr-3 text-right font-medium">
-                        {t('trajectory.time.executionColumn')}
+                        {t('trajectory.time.execution')}
                       </th>
                       <th scope="col" className="pb-1 pr-3 text-right font-medium">
-                        {t('trajectory.lane.tools')}
+                        {t('trajectory.time.tools')}
                       </th>
                       <th scope="col" className="pb-1 text-right font-medium">
-                        {t('trajectory.lane.other')}
+                        {t('trajectory.time.other')}
                       </th>
                     </tr>
                   </thead>

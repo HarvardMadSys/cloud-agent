@@ -180,12 +180,38 @@ def test_claude_marks_a_call_it_stopped_as_cancelled_not_failed(content):
 
 
 @pytest.mark.parametrize(
+    "content",
+    [
+        "<tool_use_error>No changes to make: old_string and new_string are exactly the same."
+        "</tool_use_error>",
+        [
+            {
+                "type": "text",
+                "text": "\n<tool_use_error>No changes to make: old_string and new_string are "
+                "exactly the same.</tool_use_error>",
+            }
+        ],
+    ],
+)
+def test_claude_marks_an_edit_with_nothing_to_change_as_skipped_not_failed(content):
+    """The CLI refuses an edit that changes nothing with an error result; the file is as asked."""
+    event = _claude_tool_result(is_error=True, content=content)
+
+    assert event is not None
+    assert event.payload["is_error"] is True
+    assert event.payload["native_tool_status"] == "skipped"
+
+
+@pytest.mark.parametrize(
     ("is_error", "content"),
     [
         (True, "Exit code 1\nnpm ERR! missing script: test"),
         # Output that only quotes the marker is the call's output, not a stop.
         (False, "[Request interrupted by user for tool use]"),
         (True, "grep found: [Request interrupted by user for tool use]"),
+        # A command that prints the no-change sentence is not the CLI's refusal.
+        (True, "No changes to make: old_string and new_string are exactly the same."),
+        (False, "<tool_use_error>No changes to make: nothing</tool_use_error>"),
         # The CLI's refusal sentence alone, as a hook's denial or a refused permission
         # prompt leaves it: the call was refused before it ran, not stopped.
         (
@@ -197,7 +223,7 @@ def test_claude_marks_a_call_it_stopped_as_cancelled_not_failed(content):
     ],
 )
 def test_claude_leaves_failures_and_outputs_as_they_are(is_error, content):
-    """Only an error result that begins with the CLI's own marker is a cancellation."""
+    """Only an error result that begins with the CLI's own marker is a cancellation or a skip."""
     event = _claude_tool_result(is_error=is_error, content=content)
 
     assert event is not None

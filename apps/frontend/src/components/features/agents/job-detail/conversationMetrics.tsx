@@ -7,7 +7,7 @@
 //
 // - the elapsed time is every attempt's time from its start to its end, summed
 //   and written by `attemptTotal`, as the trajectory's time breakdown writes
-//   "Recorded execution". A running attempt counts up each second from the
+//   "Elapsed". A running attempt counts up each second from the
 //   start its turn's row records (`liveAttempts`). The trajectory's breakdown
 //   reads the same attempts from here instead of loading and counting them
 //   again, so the two show the same second;

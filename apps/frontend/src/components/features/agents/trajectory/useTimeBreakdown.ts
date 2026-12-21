@@ -3,8 +3,10 @@
 // The time breakdown's numbers, for the overview's full card and its strip.
 //
 // They are the attempts `attemptTimings` reads, written by `attemptTotal`, so
-// they say what the line under the composer says. While an attempt runs,
-// Recorded execution counts its time up from the attempt's recorded start, read
+// they say what the line under the composer says. Elapsed is the one length of
+// the runs; Using tools and Other work are its two parts, which the card draws
+// as shares of one bar and the strip names in its tooltip. While an attempt
+// runs, Elapsed counts its time up from the attempt's recorded start, read
 // again every second, rather than leaving the attempt out until it ends
 // (`liveAttempts`). On a conversation page the line under the composer has
 // counted the same attempts, so they are taken from there and the two show the
@@ -12,7 +14,7 @@
 
 import type { AgentJobApi } from '@/lib/api/agents';
 import { useConversationAttempts } from '../job-detail/conversationMetrics';
-import { attemptTotal, useAttemptTimings, type AttemptTiming } from './attemptTimings';
+import { attemptSum, attemptTotal, useAttemptTimings, type AttemptTiming } from './attemptTimings';
 import { useLiveAttempts } from './liveAttempts';
 
 const NO_JOBS: AgentJobApi[] = [];
@@ -29,8 +31,20 @@ export interface TimeBreakdown {
   execution: string;
   tools: string;
   other: string;
-  /** Recorded execution is counting up because an attempt is still running. */
+  /**
+   * Each part's share of Elapsed, from 0 to 1, when every attempt measured both
+   * parts; null otherwise, and then no bar is drawn.
+   */
+  shares: { tools: number; other: number } | null;
+  /** Elapsed is counting up because an attempt is still running. */
   live: boolean;
+}
+
+function sharesOf(attempts: AttemptTiming[]): TimeBreakdown['shares'] {
+  const tools = attemptSum(attempts, 'toolsMs');
+  const other = attemptSum(attempts, 'otherMs');
+  if (tools === null || other === null || tools + other <= 0) return null;
+  return { tools: tools / (tools + other), other: other / (tools + other) };
 }
 
 export function useTimeBreakdown(jobs: AgentJobApi[]): TimeBreakdown {
@@ -50,6 +64,7 @@ export function useTimeBreakdown(jobs: AgentJobApi[]): TimeBreakdown {
     execution: attemptTotal(attempts, 'durationMs', partial),
     tools: attemptTotal(attempts, 'toolsMs', partial),
     other: attemptTotal(attempts, 'otherMs', partial),
+    shares: sharesOf(attempts),
     live,
   };
 }

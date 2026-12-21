@@ -55,12 +55,15 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.tokens.failed': '无法加载报告的总计，稍后会自动重试。',
 
   'dashboard.timing.title': '耗时统计',
-  'dashboard.timing.active': '活跃',
+  'dashboard.timing.elapsed': '耗时',
   'dashboard.timing.reasoning': '思考',
   'dashboard.timing.text': '回答',
   'dashboard.timing.toolarg': '工具参数',
   'dashboard.timing.tools': '工具运行',
   'dashboard.timing.unsplit': '模型与运行框架',
+  'dashboard.timing.overhead': '启动和收尾',
+  'dashboard.timing.overheadTip':
+    '每次运行在第一个记录事件之前和最后一个之后的时间。耗时包括这段时间，其他各项不包括。',
   'dashboard.timing.unsplitTip':
     '模型与运行框架：工具运行以外的时间，即模型处理请求，或包在模型外面的 agent 程序（运行框架）自己工作的时间。没有记录能把两者分开。',
   'dashboard.timing.noBlocks': '只有 Claude Code 的流带分块计时，从这个版本起才有。',
@@ -68,8 +71,6 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.timing.stripBounded': '只画出最长的若干段，较短的已省略。',
   'dashboard.timing.counts': '{executions} · {tools}。',
   'dashboard.timing.unpaired': '{count} 次调用没有结果，也就没有时长。',
-  'dashboard.timing.activeNote':
-    '活跃时间从每次执行的第一个记录事件算到最后一个，因此比轨迹中的“记录的执行时间”短；后者从每次运行开始算到结束。',
   'dashboard.timing.empty': '还没有带时间的事件。',
 
   'dashboard.window.title': '上下文窗口',

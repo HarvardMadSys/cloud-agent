@@ -61,6 +61,9 @@ export const taskPageEn = {
   // A call the owner's Stop ended. Grey, like a cancelled call: it is not a fault.
   'transcript.callStopped': 'Stopped by you',
   'transcript.callFailed': 'Call failed',
+  // A call whose runtime answered that it had nothing to do, such as an edit
+  // that would change nothing. Grey: it is no failure.
+  'transcript.callSkipped': 'Skipped',
   // A recorded task or delegation card's disclosure of the call as recorded.
   'transcript.callDetails': 'Call details',
   // A run of ordinary calls: its list, the toggle that shows each call's input

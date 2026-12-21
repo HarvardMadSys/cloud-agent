@@ -76,4 +76,6 @@ export const TIMING_SWATCH: Record<string, Swatch> = {
   toolarg: swatch('bg-amber-500', 'fill-amber-500', 'stroke-amber-500'),
   tools: swatch('bg-teal-500', 'fill-teal-500', 'stroke-teal-500'),
   unsplit: swatch('bg-slate-500 dark:bg-slate-400', 'fill-slate-500', 'stroke-slate-500'),
+  // Start-up and wrap-up: Elapsed outside the recorded spans, lighter than their slices.
+  overhead: swatch('bg-slate-300 dark:bg-slate-600', 'fill-slate-300', 'stroke-slate-300'),
 };

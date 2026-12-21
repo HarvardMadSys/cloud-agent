@@ -201,7 +201,7 @@ test.describe('in a 1046x685 window', () => {
     expect(after.height).toBeCloseTo(before.height, 0);
   });
 
-  test('the task line counts a running turn up each second, with the same value as Recorded execution', async ({
+  test('the task line counts a running turn up each second, with the same value as Elapsed', async ({
     page,
     request,
   }) => {

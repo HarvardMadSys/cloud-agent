@@ -116,7 +116,18 @@ export type AgentEvent =
       parentToolUseId?: string;
       /** Native call identity keeps anchors stable when an earlier start backfills. */
       activityKey?: string;
-      resultState?: 'received' | 'failed' | 'waiting' | 'not_recorded' | 'cancelled' | 'unknown';
+      /**
+       * How the call ended. `skipped` is a call whose runtime answered that it
+       * had nothing to do, such as an edit that would change nothing.
+       */
+      resultState?:
+        | 'received'
+        | 'failed'
+        | 'skipped'
+        | 'waiting'
+        | 'not_recorded'
+        | 'cancelled'
+        | 'unknown';
       /**
        * The owner's Stop ended this call: the owner stopped its attempt, and
        * the call was cancelled or had no result when the attempt ended.
@@ -159,6 +170,11 @@ export type AgentEvent =
       toolUseId?: string;
       parentToolUseId?: string;
       cancelled?: boolean;
+      /**
+       * The host recorded the result as skipped: an error on the wire, but no
+       * failure, so `isError` is false.
+       */
+      skipped?: boolean;
       isError: boolean;
       /** The platform marked the stored result as shortened. */
       truncated?: boolean;

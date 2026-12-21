@@ -384,6 +384,26 @@ describe('FileActivity', () => {
     expect(detail.closest('li')).not.toHaveClass('opacity-70');
   });
 
+  it('shows a skipped or cancelled edit in grey and a failed one in amber', async () => {
+    const edit = { ...page().operations[0], tool: 'Edit', action: 'edit', kind: 'edit' as const };
+    mockedOperations.mockResolvedValue({
+      ...page(),
+      total: 3,
+      operations: [
+        { ...edit, call_id: 'e1', event_id: 11, status: 'skipped' as const, added: null },
+        { ...edit, call_id: 'e2', event_id: 12, status: 'cancelled' as const, added: null },
+        { ...edit, call_id: 'e3', event_id: 13, status: 'failed' as const, added: null },
+      ],
+    });
+    renderSection();
+    await screen.findByText('app.ts');
+    fireEvent.click(screen.getByLabelText('Show operations on app.ts'));
+    const skipped = await screen.findByText(/· skipped/);
+    expect(skipped.className).not.toMatch(/amber/);
+    expect(screen.getByText(/· cancelled/).className).not.toMatch(/amber/);
+    expect(screen.getByText(/· failed/)).toHaveClass('text-amber-600');
+  });
+
   it('groups one multi-file patch by its section inside the file', async () => {
     mockedOperations.mockResolvedValue({
       ...page(),

@@ -37,10 +37,13 @@ export type StepKind = 'user' | 'assistant' | 'tool' | 'event';
 /**
  * What the stored records can prove about a step. `waiting` is the only state
  * that claims something is still in flight, and it requires an active attempt.
+ * `skipped` is a call whose runtime answered that it had nothing to do, such as
+ * an edit that would change nothing: the host records it, and it is no failure.
  */
 export type StepStatus =
   | 'completed'
   | 'failed'
+  | 'skipped'
   | 'waiting'
   | 'cancelled'
   | 'recorded'

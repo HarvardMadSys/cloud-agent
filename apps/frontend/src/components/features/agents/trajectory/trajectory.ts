@@ -43,8 +43,10 @@ const LANE_BY_TYPE: Record<string, TrajectoryLane> = {
   message: 'model',
   thinking: 'model',
   usage: 'other',
-  context: 'input',
-  system: 'input',
+  // The first lane is the user's: their prompts and steers. A recorded system
+  // prompt or context is neither, so it is on Other, under its own badge.
+  context: 'other',
+  system: 'other',
   tool_use: 'tools',
   tool_result: 'tools',
   diff: 'tools',

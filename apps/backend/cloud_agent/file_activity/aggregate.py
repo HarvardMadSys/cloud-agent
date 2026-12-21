@@ -44,7 +44,8 @@ def _epoch(value: datetime | None) -> int:
     return int(value.timestamp() * 1000)
 
 
-#: The column each non-successful status increments.
+#: The column each non-successful status increments. A skipped or cancelled
+#: call has none: it neither failed nor changed the file.
 _STATUS_FIELD = {"failed": "failed", "pending": "pending", "not_recorded": "not_recorded"}
 
 
@@ -168,11 +169,9 @@ class _Row:
             self.subagent += 1
         self._times(operation.at)
         if operation.status != "succeeded":
-            setattr(
-                self,
-                _STATUS_FIELD[operation.status],
-                getattr(self, _STATUS_FIELD[operation.status]) + 1,
-            )
+            field = _STATUS_FIELD.get(operation.status)
+            if field is not None:
+                setattr(self, field, getattr(self, field) + 1)
             return
         self._kind_count(operation.kind)
         if operation.kind in {"write", "edit"}:

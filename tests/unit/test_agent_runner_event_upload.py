@@ -752,7 +752,10 @@ def test_relay_construction_failure_closes_stream(monkeypatch):
 
 
 def test_a_call_stopped_on_purpose_is_not_counted_as_a_failed_one():
-    """The owner's Stop cancels the running call: only the call that failed counts."""
+    """The owner's Stop cancels the running call: only the call that failed counts.
+
+    An edit that had nothing to change is not counted either.
+    """
     supervisor = _Supervisor(
         [
             {
@@ -768,6 +771,17 @@ def test_a_call_stopped_on_purpose_is_not_counted_as_a_failed_one():
                     "is_error": True,
                     "content": "[Request interrupted by user for tool use]",
                     "native_tool_status": "cancelled",
+                },
+            },
+            {
+                "kind": "event",
+                "event_type": "tool_result",
+                "payload": {
+                    "tool_use_id": "c",
+                    "is_error": True,
+                    "content": "<tool_use_error>No changes to make: old_string and new_string "
+                    "are exactly the same.</tool_use_error>",
+                    "native_tool_status": "skipped",
                 },
             },
             {"kind": "result", "status": "completed", "exit_code": 0},

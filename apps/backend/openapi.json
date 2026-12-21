@@ -15303,6 +15303,8 @@
             "enum": [
               "succeeded",
               "failed",
+              "skipped",
+              "cancelled",
               "pending",
               "not_recorded"
             ],

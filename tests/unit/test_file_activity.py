@@ -186,6 +186,61 @@ def test_a_failed_write_has_no_delta_and_no_success():
     assert (operation.added, operation.removed) == (None, None)
 
 
+@pytest.mark.parametrize(
+    ("native_status", "status"),
+    [("skipped", "skipped"), ("cancelled", "cancelled"), (None, "failed"), ("other", "failed")],
+)
+def test_an_error_the_adapter_marked_is_not_a_failure(native_status, status):
+    """An edit with nothing to change, or a call stopped on purpose, did not fail.
+
+    The status comes from the result's recorded ``native_tool_status``, so a
+    plain error stays failed; none of them changed the file or counts as a write.
+    """
+    payload = {
+        "id": 1,
+        "attempt_id": 1,
+        "job_id": "j",
+        "tool": "Edit",
+        "input": {"file_path": "a.py"},
+        "edit_added_lines": 1,
+        "edit_removed_lines": 1,
+        "result_id": 2,
+        "result_error": True,
+        "result_status": native_status,
+    }
+    [operation] = tool_operations(payload, "/w")
+    assert operation.status == status
+    assert (operation.added, operation.removed) == (None, None)
+
+    [row] = group_files([operation])
+    assert (row.writes, row.failed, row.pending, row.not_recorded) == (
+        0,
+        1 if status == "failed" else 0,
+        0,
+        0,
+    )
+    assert row.operations == 1
+
+
+def test_a_skipped_result_without_an_error_is_a_success():
+    """The marker only explains an error; a result with no error succeeded."""
+    payload = {
+        "id": 1,
+        "attempt_id": 1,
+        "job_id": "j",
+        "tool": "Edit",
+        "input": {"file_path": "a.py"},
+        "edit_added_lines": 1,
+        "edit_removed_lines": 1,
+        "result_id": 2,
+        "result_error": False,
+        "result_status": "skipped",
+    }
+    [operation] = tool_operations(payload, "/w")
+    assert operation.status == "succeeded"
+    assert (operation.added, operation.removed) == (1, 1)
+
+
 def test_an_unanswered_call_is_pending_while_running_and_otherwise_unrecorded():
     base = {
         "id": 1,

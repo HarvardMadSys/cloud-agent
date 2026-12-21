@@ -44,6 +44,8 @@ export const filesEn = {
   'files.op.image': 'Image',
   'files.status.succeeded': 'succeeded',
   'files.status.failed': 'failed',
+  'files.status.skipped': 'skipped',
+  'files.status.cancelled': 'cancelled',
   'files.status.pending': 'still running',
   'files.status.not_recorded': 'no result recorded',
   'files.basis.absolute': 'absolute path',

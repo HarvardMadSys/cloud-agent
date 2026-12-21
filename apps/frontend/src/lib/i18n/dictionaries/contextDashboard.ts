@@ -55,12 +55,17 @@ export const contextDashboardEn = {
   'dashboard.tokens.failed': 'Could not load the reported totals. Trying again shortly.',
 
   'dashboard.timing.title': 'Timing stats',
-  'dashboard.timing.active': 'active',
+  // Under the ring's centre: the conversation's Elapsed, as the Trajectory shows it.
+  'dashboard.timing.elapsed': 'elapsed',
   'dashboard.timing.reasoning': 'Thinking',
   'dashboard.timing.text': 'Answers',
   'dashboard.timing.toolarg': 'Tool args',
   'dashboard.timing.tools': 'Tool runs',
   'dashboard.timing.unsplit': 'Model + harness',
+  // Elapsed minus the recorded spans the other slices divide.
+  'dashboard.timing.overhead': 'Start-up and wrap-up',
+  'dashboard.timing.overheadTip':
+    'Each run’s time before its first recorded event and after its last. Elapsed counts it; the other slices do not.',
   'dashboard.timing.unsplitTip':
     'Model + harness: time outside tool runs, while the model worked on a request or the agent program around it (the harness) did its own work. No record splits the two.',
   'dashboard.timing.noBlocks': 'Only Claude Code streams block times, from this release on.',
@@ -68,8 +73,6 @@ export const contextDashboardEn = {
   'dashboard.timing.stripBounded': 'The longest stretches are drawn; short ones are left out.',
   'dashboard.timing.counts': '{executions} · {tools}.',
   'dashboard.timing.unpaired': '{count} calls had no result and no time.',
-  'dashboard.timing.activeNote':
-    'Active time runs from each execution’s first recorded event to its last, so it is shorter than the Trajectory’s Recorded execution, which counts from the start of each run to its end.',
   'dashboard.timing.empty': 'No timed events yet.',
 
   'dashboard.window.title': 'Context window',

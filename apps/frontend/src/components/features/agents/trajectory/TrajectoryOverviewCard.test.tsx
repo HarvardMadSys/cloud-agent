@@ -108,7 +108,7 @@ function strip(): HTMLElement {
 }
 
 describe('the execution overview strip', () => {
-  it('starts folded to one line with the picture and the numbers of the card', () => {
+  it('starts folded to one line with the picture, Elapsed and the step count', () => {
     renderView();
 
     const toggle = screen.getByRole('button', { name: 'Execution overview' });
@@ -118,22 +118,23 @@ describe('the execution overview strip', () => {
     expect(screen.queryByRole('group', { name: /execution overview;/i })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Time breakdown' })).toBeNull();
     expect(strip().querySelector('[data-overview-mini] span')).not.toBeNull();
-    // The same numbers as the card, named for screen readers.
-    expect(within(strip()).getByText('Recorded execution')).toHaveClass('sr-only');
+    // The card's one length, named for screen readers; its parts are only in the tooltip.
+    expect(within(strip()).getByText('Elapsed')).toHaveClass('sr-only');
     expect(within(strip()).getByText('1m 46s')).toBeInTheDocument();
-    expect(within(strip()).getByText('16s')).toBeInTheDocument();
-    expect(within(strip()).getByText('1m 30s')).toBeInTheDocument();
+    expect(within(strip()).queryByText('16s')).not.toBeInTheDocument();
+    expect(within(strip()).queryByText('1m 30s')).not.toBeInTheDocument();
     expect(within(strip()).getByText('2 steps')).toBeInTheDocument();
   });
 
-  it('says on hover what each number counts, as the opened card does', () => {
+  it('names Elapsed’s parts and what it counts on hover', () => {
     renderView();
 
-    const tip = (label: string) =>
-      within(strip()).getByText(label).parentElement!.getAttribute('title');
-    expect(tip('Recorded execution')).toMatch(/^Recorded execution: 1m 46s\nFrom each run’s start/);
-    expect(tip('Using tools')).toMatch(/^Using tools: 16s\n.*Context’s Tool runs times the same/);
-    expect(tip('Other work')).toMatch(/^Other work: 1m 30s\nRecorded execution minus/);
+    const tip = within(strip()).getByText('Elapsed').parentElement!.getAttribute('title');
+    expect(tip).toBe(
+      'Elapsed: 1m 46s\nUsing tools 16s · Other work 1m 30s\n' +
+        'From each run’s start to its end, summed over the runs. ' +
+        'The Trajectory, Context and the line under the composer all show this number.',
+    );
   });
 
   it('opens on its button, remembers that, and gives focus to the button that folds it', () => {
@@ -185,7 +186,7 @@ describe('the lane names of the open overview', () => {
       .getAllByRole('button', { name: new RegExp(`^${name}`) })
       .find((button) => !button.hasAttribute('data-step-filter'))!;
 
-  it('apply the Tools and Model chips, which stay on while the overview is folded', () => {
+  it('apply their lane’s chips, which stay on while the overview is folded', () => {
     localStorage.setItem(OVERVIEW_EXPANDED_STORAGE_KEY, '1');
     renderView();
 
@@ -203,7 +204,7 @@ describe('the lane names of the open overview', () => {
     // Open again, the lane says its chip is on, and the other lane switches it.
     fireEvent.click(screen.getByRole('button', { name: 'Execution overview' }));
     expect(lane('Tools')).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(lane('Model'));
+    fireEvent.click(lane('Assistant'));
     expect(chip('model')).toHaveAttribute('aria-pressed', 'true');
     expect(chip('tools')).toHaveAttribute('aria-pressed', 'false');
   });

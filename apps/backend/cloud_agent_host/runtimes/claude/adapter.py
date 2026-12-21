@@ -75,6 +75,12 @@ CANCELLED_RESULT_PREFIXES = (
 STOPPED_WHILE_RUNNING_PREFIX = "The user doesn't want to proceed with this tool use."
 STOPPED_WHILE_RUNNING_NOTE = "this call was stopped while running, not refused"
 
+#: How Claude Code answers an edit that would change nothing, such as an Edit
+#: whose old and new strings are the same: an error result on the wire, though
+#: the file is as the agent wanted it. The CLI wraps its own refusals in this
+#: tag, so a command's output that only quotes the sentence does not match.
+NO_CHANGE_RESULT_PREFIX = "<tool_use_error>No changes to make:"
+
 
 def version_at_least(version: str | None, minimum: tuple[int, ...]) -> bool:
     """Whether ``version`` (``2.1.337``) is ``minimum`` or later; ``False`` when unknown."""
@@ -689,7 +695,7 @@ class ClaudeCodeRuntime(AgentRuntime):
                         "tool_use_id": block.get("tool_use_id"),
                         "is_error": is_error,
                         "content": _payload_text(content),
-                        **_cancelled_fields(is_error, content),
+                        **_result_status_fields(is_error, content),
                         **parent_fields,
                         **result_fields,
                     },
@@ -915,11 +921,13 @@ def _summary_anchor(subtype: str, event: dict[str, Any]) -> str | None:
     return anchor if isinstance(anchor, str) and anchor else None
 
 
-def _cancelled_fields(is_error: bool, content: Any) -> dict[str, Any]:
-    """``native_tool_status: cancelled`` for a result that says the call was stopped.
+def _result_status_fields(is_error: bool, content: Any) -> dict[str, Any]:
+    """``native_tool_status`` for an error result that is no failure of the call.
 
-    The web app then reads the call as cancelled rather than failed, as it
-    reads Codex's interrupted items.
+    ``cancelled`` when it says the call was stopped, which the web app then
+    reads as it reads Codex's interrupted items; ``skipped`` when it says an
+    edit had nothing to change, which the web app shows in grey as Skipped.
+    The host counts neither among a turn's failed tool calls.
     """
     if not is_error:
         return {}
@@ -928,6 +936,8 @@ def _cancelled_fields(is_error: bool, content: Any) -> dict[str, Any]:
         text.startswith(STOPPED_WHILE_RUNNING_PREFIX) and STOPPED_WHILE_RUNNING_NOTE in text
     ):
         return {"native_tool_status": "cancelled"}
+    if text.startswith(NO_CHANGE_RESULT_PREFIX):
+        return {"native_tool_status": "skipped"}
     return {}
 
 

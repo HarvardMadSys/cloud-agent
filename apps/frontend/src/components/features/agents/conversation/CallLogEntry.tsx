@@ -48,7 +48,11 @@ const DOT_TONES = {
 function dotTone(event: ToolUseEvent): string {
   if (callFailed(event)) return DOT_TONES.failed;
   if (event.resultState === 'waiting') return DOT_TONES.waiting;
-  if (event.resultState === 'received' || (!event.resultState && event.output !== undefined))
+  if (
+    event.resultState === 'received' ||
+    event.resultState === 'skipped' ||
+    (!event.resultState && event.output !== undefined)
+  )
     return DOT_TONES.received;
   return DOT_TONES.hollow;
 }

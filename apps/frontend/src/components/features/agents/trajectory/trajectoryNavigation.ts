@@ -10,35 +10,29 @@ import type { TrajectoryLane } from './trajectory';
 import type { TrajectoryStep } from './trajectorySteps';
 
 /**
- * What a filter chip keeps: failed steps, a lane, the reader's own messages,
- * or every other step. Tools, Model, User/Steer and Other split the list
- * between them, so their counts always add up to the step total.
+ * What a filter chip keeps: failed steps, or the steps of one of the
+ * overview's lanes. Every step is on exactly one lane, so the lane chips' counts
+ * add up to the step count the header shows.
  */
-export type StepFilter = 'errors' | 'tools' | 'model' | 'user' | 'other';
+export type StepFilter = 'errors' | TrajectoryLane;
 
-export const STEP_FILTERS: readonly StepFilter[] = ['errors', 'tools', 'model', 'user', 'other'];
-
-/** The stored event a steer is recorded as, before or after its row reads as the user's. */
-const STEER_EVENT = 'user_message';
+/** The chips, in the overview's lane order after Errors. */
+export const STEP_FILTERS: readonly StepFilter[] = ['errors', 'input', 'model', 'tools', 'other'];
 
 /**
  * Whether `step` is one `filter` keeps. Errors go by the status the records
- * prove, so a run's outcome that names recovered errors is not one of them.
- * Tools and Model are the overview's lanes of the same name, so a chip and its
- * lane count the same steps.
+ * prove, so a run's outcome that names recovered errors is not one of them,
+ * and neither is a skipped call. A lane chip keeps the overview's lane of the
+ * same name, so a chip and its lane count the same steps.
  */
 export function matchesFilter(step: TrajectoryStep, filter: StepFilter): boolean {
   if (filter === 'errors') return step.status === 'failed';
-  if (filter === 'tools') return step.lane === 'tools';
-  if (filter === 'model') return step.lane === 'model';
-  if (filter === 'user') return isUserStep(step);
-  return step.lane !== 'tools' && step.lane !== 'model' && !isUserStep(step);
+  return step.lane === filter;
 }
 
-function isUserStep(step: TrajectoryStep): boolean {
-  return (
-    step.actor === 'user' || step.sourceEvents.some((event) => event.event_type === STEER_EVENT)
-  );
+/** A chip's name: Errors, or its lane's name, which the overview and the chip share. */
+export function filterName(t: Translator, filter: StepFilter): string {
+  return t(filter === 'errors' ? 'trajectory.filter.errors' : `trajectory.lane.${filter}`);
 }
 
 export function applyStepFilter(
@@ -49,7 +43,7 @@ export function applyStepFilter(
 }
 
 export function filterCounts(steps: TrajectoryStep[]): Record<StepFilter, number> {
-  const counts: Record<StepFilter, number> = { errors: 0, tools: 0, model: 0, user: 0, other: 0 };
+  const counts: Record<StepFilter, number> = { errors: 0, input: 0, model: 0, tools: 0, other: 0 };
   for (const step of steps) {
     for (const filter of STEP_FILTERS) if (matchesFilter(step, filter)) counts[filter] += 1;
   }
@@ -63,11 +57,6 @@ export function emptyListNote(
 ): string {
   if (total === 0) return t(subagentFilter ? 'trajectory.noSubagentSteps' : 'trajectory.noSteps');
   return query.trim() === '' ? t('trajectory.noFilterMatch') : t('trajectory.noMatch', { query });
-}
-
-/** The chip an overview lane's label applies, for the lanes that have one. */
-export function laneFilter(lane: TrajectoryLane): StepFilter | null {
-  return lane === 'tools' || lane === 'model' ? lane : null;
 }
 
 /**

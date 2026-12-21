@@ -569,8 +569,9 @@ reads **Stopped by you** on a plain grey chip: the owner asked to stop the
 turn (`cancel_requested`), the call belongs to the turn's last attempt, and
 the call was cancelled or had no result when that attempt ended. A call
 stopped any other way, such as when a turn runs out of time, reads
-**Cancelled**, also grey. A call still waiting shows a spinner, and one with
-no recorded result a dashed circle. A call that starts a subagent is violet
+**Cancelled**, also grey. A call whose runtime answered that it had nothing
+to do reads **Skipped**, also grey (see below). A call still waiting shows a
+spinner, and one with no recorded result a dashed circle. A call that starts a subagent is violet
 (`ToolCallChip.tsx`, `TranscriptFold`).
 
 Selecting a chip opens that call's own step in the inspector, whose
@@ -606,6 +607,26 @@ does not draw a cancelled call as an error. A cancelled result that is not an
 error, as Codex records an interrupted call, is the call's own output and
 shows as output (`stopNotice.ts`, `CallLogEntry.tsx`, `ToolRun.tsx`). Results
 stored before the host recorded them as cancelled still read as failed.
+
+Claude Code also answers an edit that would change nothing, such as an
+**Edit** whose old and new text are the same, with an error result:
+`<tool_use_error>No changes to make: …`. The file is already as the agent
+wanted it, so the call did not fail. The host's Claude adapter records an
+error result whose text, leading whitespace aside, starts with
+`<tool_use_error>No changes to make:` with `native_tool_status: skipped`, and
+the host does not count it among a turn's failed tool calls. The web app reads
+that recorded status, never the result's words: the call's chip reads
+**Skipped** in grey, the Trajectory's row says **Skipped** in grey with no red
+edge, and the **Errors** chip, the `e` key and the overview's red marks pass
+over it (`trajectoryStepRecords.ts`, `transcriptFold.ts`). In the Context
+tab's **File activity** such an edit reads **skipped** in grey, and a
+cancelled call **cancelled**; neither counts as a write or as failed
+(`file_activity/normalize.py`). The `failed_tool_calls` of
+`GET …/thread/stats` still counts both, since leaving them out would rebuild
+every stored usage rollup; nothing in the web app shows it. Claude Code
+checks for identical strings before it looks for the file, so an edit whose
+two strings are the same reads as skipped even when its path was wrong.
+Results stored before the host recorded them as skipped still read as failed.
 
 When Chat shows a subagent's own calls, it draws them under the call that
 started the subagent rather than among the main agent's calls: a violet header
@@ -848,20 +869,22 @@ open beside the chat it is cut short, not wrapped. It keeps that line's height
 while it has nothing to show. A screen narrower than
 640 px, such as a phone, does not show the line, because the composer's
 controls already take more rows there. The Trajectory tab shows the elapsed
-time on every screen as **Recorded execution**, and lists each tool call. A
-number shown in more than one place comes from one function, and two numbers
-that measure different things have different names. Each number's hover text,
+time on every screen as **Elapsed**, and lists each tool call; Context's
+Timing stats shows it in the centre of its ring. A run's length has this one
+number wherever these tabs show it. A number shown in more than one place
+comes from one function, and two numbers that measure different things have
+different names. Each number's hover text,
 from [`metrics.ts`](../../apps/frontend/src/lib/i18n/dictionaries/metrics.ts),
 says what it counts and names the other view's number where the two differ:
 
 | Number | Shown in | Source |
 |---|---|---|
-| Elapsed time | The line under the composer, and **Recorded execution** in the Trajectory | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded. A running attempt counts from the start its turn's row records to now, once a second, in both places from one value (`liveAttempts.ts`), and the Trajectory marks it with a pulsing dot. The number starts with `≥` while an attempt whose row records no start has not ended, or while the steps include a turn the page has not loaded. A turn's **This run** line shows its own attempt's part. |
-| Active time | Timing stats in Context | Each execution's first recorded event to its last, so it is shorter than the elapsed time. The card says so. |
-| Using tools, other work | **Using tools** and **Other work** in the Trajectory, and a turn's time split | The tool windows the sandbox measured (`tool_time_ms`), overlapping calls once. Other work is the elapsed time minus it. |
+| Elapsed time | The line under the composer, **Elapsed** in the Trajectory, and the centre of Timing stats in Context | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded. A running attempt counts from the start its turn's row records to now, once a second, in both places from one value (`liveAttempts.ts`), and the Trajectory marks it with a pulsing dot. The number starts with `≥` while an attempt whose row records no start has not ended, or while the steps include a turn the page has not loaded. A turn's **This run** line shows its own attempt's part. |
+| Using tools, other work | The parts of **Elapsed** in the Trajectory, and a turn's time split | The tool windows the sandbox measured (`tool_time_ms`), overlapping calls once. Other work is the elapsed time minus it. The Trajectory's card draws the two as shares of one bar under **Elapsed**; its folded strip names them in the tooltip of **Elapsed**. What `≈`, `≥` and `—` mean is in each number's tooltip. |
+| Timing stats slices | The ring and the strip of Timing stats in Context | Each execution's first recorded event to its last, divided by `GET …/thread/context/timing` into tool runs, thinking, answers, tool arguments and model + harness. **Start-up and wrap-up** is the rest of the elapsed time. It is drawn only when every turn is loaded, every attempt has ended and has its length, and the elapsed time is longer than the spans; only then does the ring add up to its centre. Otherwise the ring is the spans alone, and on a partly loaded page the centre is a floor (≥). The strip draws the recorded spans in order; its axis marks no end, since its length is not the elapsed time. |
 | Tool runs | Timing stats in Context | Each call to its result as the platform received them, outside model requests, overlapping calls once. It times the same calls as **Using tools** from the stored events, so the two can differ by a few seconds of delivery. |
 | Tool calls | The line under the composer | The steps of `executionSteps` that start from a tool call's record, from every turn, loaded or not. A turn's **This run** line counts its own attempt's call records. Every runtime writes one record per call, so the count means the same for each. |
-| Steps | The step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records. A runtime that records a message's identity makes one step per message, and one that does not makes one per record, so the same work can give different counts on different runtimes. The Trajectory overview's lanes count steps per lane, from every agent; they are not model requests. |
+| Steps | The step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records. A runtime that records a message's identity makes one step per message, and one that does not makes one per record, so the same work can give different counts on different runtimes. Each step is on one of the overview's lanes, **User**, **Assistant**, **Tools** or **Other**, and the lane chips above the list count the same steps, so they add up to the step count. They are not model requests. The tool-call count is lower than **Tools** when the Tools lane holds diff records or results whose call was not stored. |
 | Model requests | The line over the Context dashboard | The main agent's requests, with the subagents' given apart. |
 | Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, the per-attempt rollups that the latest run's **Run N usage** line in Context also reads (see [Usage](operations.md#usage)). Token stats splits the input into uncached input, cache reads and cache writes. |
 | Input tokens | **Run N usage** in Context, the Usage tab of a run's details, and **Settings → Usage** | Cache reads and cache writes included: `normalized_input_tokens`, read by `reportedInput`. An agent whose counters do not say whether its input includes the cache has no input tokens; the Usage tab shows its own count as **Input, as the agent counted it**. |
@@ -888,11 +911,11 @@ and [`requestLedger.ts`](../../apps/frontend/src/components/features/agents/cont
 ### The Trajectory overview
 
 The overview above the Trajectory's step list opens folded to a strip one line
-high: the lanes drawn small, **Recorded execution**, tool time and other work
-as the time breakdown writes them, and the step count. In a narrow column the
-strip drops the tool and other-work numbers first. Its heading button, or a
-click on the small lanes, opens the full card, and its heading button folds it
-again. The choice is kept in the browser for every task
+high: the lanes drawn small, **Elapsed** as the time breakdown writes it, and
+the step count. The tooltip of **Elapsed** names its parts, tool time and
+other work. In a narrow column the strip keeps only the chevron of its
+heading. Its heading button, or a click on the small lanes, opens the full
+card, and its heading button folds it again. The choice is kept in the browser for every task
 (`agents.trajectory.overview.expanded`, `overviewPreference.ts`).
 
 The card's axis counts steps in **Steps** and elapsed time since the run's
@@ -913,6 +936,8 @@ left out; the axis labels past a break go on from the real clock
 checks in a browser that the folded strip leaves several step rows in sight
 at 1046x685, with or without a side panel, and that model requests are bars
 in **Time**.
+[`context-details.spec.ts`](../../apps/frontend/e2e/context-details.spec.ts)
+checks that Context's Timing stats and the strip show the same **Elapsed**.
 
 ### Reading the Context tab
 
@@ -982,14 +1007,18 @@ and [`adapter.py`](../../apps/backend/cloud_agent_host/runtimes/claude/adapter.p
 
 ### Finding steps in the Trajectory
 
-Chips above the step list keep only the **Errors**, **Tools**, **Model** or
-**User/Steer** steps, and each shows its count. **Errors** is red while any
-step failed. A chip goes by what the records say about a step, together with
-the search: **Errors** keeps every step whose status is failed, whatever its
-text says. **Tools** and **Model** keep the overview's lanes of the same name,
-and the overview's **Tools** and **Model** lane names apply the same chips.
-**User/Steer** keeps each run's prompt and the messages steered into a running
-turn. A failed step's row has a red left edge and a light red tint. When a chip
+Chips above the step list keep only the **Errors** steps or the steps of one
+lane, **User**, **Assistant**, **Tools** or **Other**, and each shows its
+count. **Errors** is red while any step failed. A chip goes by what the
+records say about a step, together with the search: **Errors** keeps every
+step whose status is failed, whatever its text says, and a skipped call is not
+one of them. Each lane chip keeps the overview's lane of the same name, and
+the overview's lane names apply the same chips. **User** keeps each run's
+prompt and the messages steered into a running turn; **Other** keeps the run's
+outcome and the platform's records. The list's badges use the same names for
+the user's, the assistant's and the tools' steps; a step on **Other** keeps
+the badge of what recorded it, such as **runtime** or **workspace**. The lane
+chips count every step once, so they add up to the step count. A failed step's row has a red left edge and a light red tint. When a chip
 hides the step open in the inspector, the inspector says so and offers **Show
 all steps**, as it does for the search.
 

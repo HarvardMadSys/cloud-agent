@@ -1,8 +1,9 @@
 'use client';
 
-// The execution overview folded to one line: its marks drawn small, and the
-// numbers its card shows. A click anywhere on the picture, or on the heading's
-// button, opens the full card.
+// The execution overview folded to one line: its marks drawn small, Elapsed,
+// and the step count. Elapsed's tooltip names its parts, which the full card
+// draws. A click anywhere on the picture, or on the heading's button, opens the
+// full card.
 
 import type { Ref } from 'react';
 
@@ -88,39 +89,6 @@ function MiniTimeline({ model, onOpen }: { model: TimelineModel; onOpen: () => v
   );
 }
 
-/** A number of the strip, named for screen readers and in a tooltip with what it counts. */
-function StripNumber({
-  label,
-  value,
-  tip,
-  swatch,
-  live = false,
-  detail = false,
-}: {
-  label: string;
-  value: string;
-  /** What the number counts: the card's hover text for it (`metrics.ts`). */
-  tip: string;
-  swatch?: string;
-  live?: boolean;
-  /** Left out when the strip is too narrow for every number. */
-  detail?: boolean;
-}) {
-  return (
-    <div
-      title={`${label}: ${value}\n${tip}`}
-      className={`flex items-center gap-1.5 ${detail ? 'trajectory-strip-detail' : ''}`}
-    >
-      <dt className="sr-only">{label}</dt>
-      {swatch ? <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${swatch}`} /> : null}
-      <dd className="flex items-center gap-1.5 whitespace-nowrap">
-        {value}
-        {live ? <LiveDot /> : null}
-      </dd>
-    </div>
-  );
-}
-
 export function OverviewStrip({
   jobs,
   model,
@@ -137,6 +105,7 @@ export function OverviewStrip({
 }) {
   const t = useT();
   const { execution, tools, other, live } = useTimeBreakdown(jobs);
+  const label = t('trajectory.time.execution');
   return (
     <div
       data-testid="trajectory-overview-strip"
@@ -156,27 +125,17 @@ export function OverviewStrip({
         </button>
       </h2>
       <MiniTimeline model={model} onOpen={onOpen} />
-      <dl className="flex shrink-0 items-center gap-3 text-[12px] tabular-nums text-gray-600 dark:text-gray-300">
-        <StripNumber
-          label={t('trajectory.time.execution')}
-          value={execution}
-          tip={t('metric.recordedExecution')}
-          live={live}
-        />
-        <StripNumber
-          label={t('trajectory.time.tools')}
-          value={tools}
-          tip={t('metric.usingTools')}
-          swatch={TIME_SWATCH.tools}
-          detail
-        />
-        <StripNumber
-          label={t('trajectory.time.other')}
-          value={other}
-          tip={t('metric.otherWork')}
-          swatch={TIME_SWATCH.other}
-          detail
-        />
+      <dl className="flex shrink-0 items-center text-[12px] tabular-nums text-gray-600 dark:text-gray-300">
+        <div
+          title={`${label}: ${execution}\n${t('trajectory.time.split', { tools, other })}\n${t('metric.recordedExecution')}`}
+          className="flex items-center gap-1.5"
+        >
+          <dt className="sr-only">{label}</dt>
+          <dd className="flex items-center gap-1.5 whitespace-nowrap">
+            {execution}
+            {live ? <LiveDot /> : null}
+          </dd>
+        </div>
       </dl>
       <span className="shrink-0 whitespace-nowrap text-[12px] tabular-nums text-gray-500 dark:text-gray-400">
         {t(stepCount === 1 ? 'trajectory.steps.one' : 'trajectory.steps.other', {

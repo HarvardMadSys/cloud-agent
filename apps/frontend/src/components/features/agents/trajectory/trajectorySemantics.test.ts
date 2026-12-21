@@ -77,7 +77,7 @@ describe('trajectory conversation semantics', () => {
     ).toEqual(events);
   });
 
-  it('reserves Context and System for recorded input and keeps accounting and runtime configuration in logs', () => {
+  it('puts recorded Context and System on Other, under their own badges, and keeps accounting and runtime configuration in logs', () => {
     const events = [
       event(1, 'system', { text: 'You are a coding assistant' }),
       event(2, 'context', { text: 'Repository instructions', source: { kind: 'repository' } }),
@@ -90,7 +90,8 @@ describe('trajectory conversation semantics', () => {
     const steps = buildTrajectorySteps(events);
     const visible = steps.filter((step) => !step.diagnostic);
     expect(visible.map((step) => step.actor)).toEqual(['system', 'context', 'assistant']);
-    expect(visible.map((step) => step.lane)).toEqual(['input', 'input', 'model']);
+    // The first lane is the user's; a system prompt or context is not.
+    expect(visible.map((step) => step.lane)).toEqual(['other', 'other', 'model']);
     expect(visible[2].usage?.outputTokens).toBe(20);
     const logs = steps.filter((step) => step.diagnostic);
     expect(logs.every((step) => step.actor === 'runtime' && step.stepNo === 0)).toBe(true);

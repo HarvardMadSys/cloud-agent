@@ -398,7 +398,13 @@ export class TranscriptFold {
       return false;
     // A call without a result was marked stopped as it was read; its result decides now.
     const { stoppedByOwner: _unanswered, ...call } = target;
-    const resultState = row.cancelled ? 'cancelled' : row.isError ? 'failed' : 'received';
+    const resultState = row.cancelled
+      ? 'cancelled'
+      : row.skipped
+        ? 'skipped'
+        : row.isError
+          ? 'failed'
+          : 'received';
     this.replace(
       targetIndex,
       this.withTaskEnd({

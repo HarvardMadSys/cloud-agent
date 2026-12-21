@@ -1,7 +1,14 @@
 'use client';
 
-// Timing Stats: where the executions' time went, as a ring with its active
-// time in the centre and a strip of the time in order. Layout adapted from
+// Timing Stats: where the executions' time went, as a ring with the
+// conversation's Elapsed in the centre and a strip of the time in order.
+// Elapsed is the Trajectory's number (`attemptTotal` over the same attempts),
+// so the two tabs show one length. The ring divides it: the slices below
+// divide each execution's recorded span, and Start-up and wrap-up is the rest
+// of Elapsed. That slice is drawn only when every turn is loaded, every attempt
+// has ended and has its length, and Elapsed is longer than the spans; only then
+// does the ring add up to the centre. Otherwise the ring is the spans alone, and
+// on a partly loaded page the centre keeps its ≥. Layout adapted from
 // bowenliang123/dsh-context `statsTiming.tsx` and `timingStrip.tsx`
 // (Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001). The numbers
 // come from `GET …/thread/context/timing` (see `cloud_agent.context.context_timing`):
@@ -15,6 +22,8 @@ import { useLocale } from '@/components/providers';
 import type { ThreadTimingApi, TimingKind } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
+import { useConversationAttempts } from '../../job-detail/conversationMetrics';
+import { attemptSum, attemptTotal } from '../../trajectory/attemptTimings';
 import { DashCard, shareText } from './DashCard';
 import { Donut } from './Donut';
 import { SliceList, type SliceRow } from './SliceList';
@@ -34,11 +43,33 @@ const TIP: Partial<Record<TimingKind, TranslationKey>> = {
   unsplit: 'dashboard.timing.unsplitTip',
 };
 
-/** Rows of the legend: measured kinds, and block times that were not measured. */
+/**
+ * The conversation's Elapsed as the Trajectory writes it, and the part of it
+ * outside the recorded spans: null while an attempt runs, while some attempt
+ * has no length or some turn is not loaded, and when Elapsed is not longer.
+ */
+function useElapsed(timing: ThreadTimingApi | null): { text: string; overheadMs: number | null } {
+  const conversation = useConversationAttempts();
+  if (!conversation || conversation.attempts.length === 0) return { text: '—', overheadMs: null };
+  const { attempts, partial, live } = conversation;
+  const elapsedMs = partial || live ? null : attemptSum(attempts, 'durationMs');
+  const overheadMs =
+    elapsedMs !== null && timing && elapsedMs > timing.active_ms
+      ? elapsedMs - timing.active_ms
+      : null;
+  return { text: attemptTotal(attempts, 'durationMs', partial), overheadMs };
+}
+
+/**
+ * Rows of the legend: measured kinds, block times that were not measured, and
+ * Start-up and wrap-up when `overheadMs` is known. Shares are of the ring.
+ */
 export function timingRows(
   timing: ThreadTimingApi,
   t: (key: TranslationKey, vars?: Record<string, string | number>) => string,
+  overheadMs: number | null = null,
 ): SliceRow[] {
+  const whole = timing.active_ms + (overheadMs ?? 0);
   const blocks = Object.values(timing.blocks).some((count) => count > 0);
   const rows: SliceRow[] = [];
   for (const kind of TIMING_ORDER) {
@@ -63,8 +94,18 @@ export function timingRows(
       bg: TIMING_SWATCH[kind].bg,
       label: t(LABEL[kind]),
       count: formatDuration(ms) ?? '—',
-      pct: shareText(ms, timing.active_ms),
+      pct: shareText(ms, whole),
       ...(tip ? { tip: t(tip) } : {}),
+    });
+  }
+  if (overheadMs !== null) {
+    rows.push({
+      key: 'overhead',
+      bg: TIMING_SWATCH.overhead.bg,
+      label: t('dashboard.timing.overhead'),
+      count: formatDuration(overheadMs) ?? '—',
+      pct: shareText(overheadMs, whole),
+      tip: t('dashboard.timing.overheadTip'),
     });
   }
   return rows;
@@ -79,6 +120,7 @@ export function TimingStats({
 }) {
   const { t, locale } = useLocale();
   const [hover, setHover] = useState<string | null>(null);
+  const elapsed = useElapsed(timing);
   if (!timing || timing.active_ms <= 0) {
     return (
       <DashCard title={t('dashboard.timing.title')}>
@@ -88,11 +130,14 @@ export function TimingStats({
       </DashCard>
     );
   }
-  const segments = TIMING_ORDER.map((kind) => ({
-    key: kind,
-    stroke: TIMING_SWATCH[kind].stroke,
-    value: timing.totals[kind] ?? 0,
-  }));
+  const segments = [
+    ...TIMING_ORDER.map((kind) => ({
+      key: kind,
+      stroke: TIMING_SWATCH[kind].stroke,
+      value: timing.totals[kind] ?? 0,
+    })),
+    { key: 'overhead', stroke: TIMING_SWATCH.overhead.stroke, value: elapsed.overheadMs ?? 0 },
+  ];
   const counted = (count: number, one: TranslationKey, other: TranslationKey) =>
     count === 1 ? t(one) : t(other, { count: count.toLocaleString(locale) });
   const calls = timing.tool_calls_unpaired;
@@ -103,14 +148,14 @@ export function TimingStats({
       <div className="flex flex-wrap items-center gap-3">
         <Donut
           segments={segments}
-          centerTop={formatDuration(timing.active_ms) ?? '—'}
-          centerSub={t('dashboard.timing.active')}
-          centerTip={t('metric.activeTime')}
+          centerTop={elapsed.text}
+          centerSub={t('dashboard.timing.elapsed')}
+          centerTip={t('metric.recordedExecution')}
           hoverKey={hover}
           onHoverKey={setHover}
         />
         <SliceList
-          rows={timingRows(timing, t)}
+          rows={timingRows(timing, t, elapsed.overheadMs)}
           hoverKey={hover}
           onHoverKey={setHover}
           label={t('dashboard.timing.title')}
@@ -130,7 +175,7 @@ export function TimingStats({
             'dashboard.timing.toolCalls',
           ),
         })}
-        {unpaired ? ` ${unpaired}` : ''} {t('dashboard.timing.activeNote')}
+        {unpaired ? ` ${unpaired}` : ''}
       </p>
     </DashCard>
   );
@@ -156,7 +201,9 @@ function TimingStrip({
   const words = band
     ? `${t(LABEL[band.kind])} ${formatDuration(band.ms) ?? ''} · ${new Date(band.start).toLocaleTimeString(locale)}`
     : '';
-  const ticks = [0, 0.25, 0.5, 0.75, 1];
+  // No mark at the end: the strip's length is the recorded spans, not Elapsed,
+  // and the ring's centre is the one total.
+  const ticks = [0, 0.25, 0.5, 0.75];
   return (
     <div className="mt-3" role="img" aria-label={t('dashboard.timing.strip')}>
       <div className="relative">
@@ -209,7 +256,7 @@ function TimingStrip({
         {ticks.map((frac) => (
           <span
             key={frac}
-            className="absolute -translate-x-1/2 whitespace-nowrap first:translate-x-0 last:-translate-x-full"
+            className="absolute -translate-x-1/2 whitespace-nowrap first:translate-x-0"
             style={{ left: `${frac * 100}%` }}
           >
             {frac === 0 ? '0' : formatDuration(model.total * frac)}

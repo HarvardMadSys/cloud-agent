@@ -435,7 +435,7 @@ describe('TrajectoryInspector', () => {
     );
 
     expect(screen.getByRole('note')).toHaveTextContent(
-      'The Model filter hides this step in the list. Show all steps',
+      'The Assistant filter hides this step in the list. Show all steps',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Show all steps' }));
     expect(onClearFilter).toHaveBeenCalled();

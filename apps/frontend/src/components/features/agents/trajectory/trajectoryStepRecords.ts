@@ -61,6 +61,15 @@ export function timingOf(
   };
 }
 
+/**
+ * Whether a result says its call failed. A result the host recorded as skipped
+ * (`native_tool_status: skipped`, such as Claude Code's answer to an edit that
+ * would change nothing) is an error on the wire but no failure of the call.
+ */
+export function resultFailed(payload: Record<string, unknown>): boolean {
+  return payload.is_error === true && payload.native_tool_status !== 'skipped';
+}
+
 export function statusOfTool(
   call: StoredEvent,
   result: StoredEvent | undefined,
@@ -69,6 +78,7 @@ export function statusOfTool(
   if (result) {
     const payload = asRecord(result.payload);
     if (payload.native_tool_status === 'cancelled') return 'cancelled';
+    if (payload.native_tool_status === 'skipped') return 'skipped';
     const exitCode = payload.exit_code;
     const failed = payload.is_error === true || (typeof exitCode === 'number' && exitCode !== 0);
     return failed ? 'failed' : 'completed';
@@ -106,7 +116,7 @@ export function resultView(events: StoredEvent[]): ToolResultView {
   return {
     text: resultTextOf(payload),
     isError:
-      events.some((event) => asRecord(event.payload).is_error === true) ||
+      events.some((event) => resultFailed(asRecord(event.payload))) ||
       (typeof exitCode === 'number' && exitCode !== 0),
     exitCode: typeof exitCode === 'number' ? exitCode : null,
     eventIds: events.map((event) => event.id),

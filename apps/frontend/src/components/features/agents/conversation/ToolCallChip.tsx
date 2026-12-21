@@ -27,6 +27,7 @@ function callOutcome(event: ToolUseEvent): CallOutcome {
   if (state === 'unknown') return 'unknown';
   if (event.stoppedByOwner) return 'stopped';
   if (state === 'cancelled') return 'cancelled';
+  if (state === 'skipped') return 'skipped';
   if (event.outputIsError || state === 'failed') return 'failed';
   if (state === 'not_recorded') return 'not_recorded';
   if (state === 'waiting') return 'waiting';
@@ -37,6 +38,7 @@ function callOutcome(event: ToolUseEvent): CallOutcome {
 const OUTCOME_LABELS: Record<CallOutcome, TranslationKey> = {
   received: 'transcript.callReceived',
   failed: 'transcript.callFailed',
+  skipped: 'transcript.callSkipped',
   waiting: 'transcript.callWaiting',
   cancelled: 'transcript.callCancelled',
   stopped: 'transcript.callStopped',
@@ -56,6 +58,7 @@ export function callFailed(event: ToolUseEvent): boolean {
 /** The outcomes a reader is told in words as well as by their mark. */
 const SAID_OUTCOMES: ReadonlySet<CallOutcome> = new Set([
   'failed',
+  'skipped',
   'stopped',
   'cancelled',
   'unknown',

@@ -20,6 +20,7 @@ import {
   KIND_LABEL,
   KIND_MARK,
   STATUS_LABEL,
+  STATUS_TONE,
   lineChurn,
   operationChurn,
   operationKey,
@@ -463,7 +464,7 @@ function OperationRow({
         {/* As a command row marks one: the detail in the title says why. */}
         {operation.superseded ? ' ↻' : ''}
         {operation.status !== 'succeeded' ? (
-          <span className="text-amber-600 dark:text-amber-400">
+          <span className={STATUS_TONE[operation.status]}>
             {' · '}
             {t(STATUS_LABEL[operation.status])}
           </span>

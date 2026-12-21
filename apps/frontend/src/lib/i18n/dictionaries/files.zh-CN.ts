@@ -42,6 +42,8 @@ export const filesZhCN: Record<keyof typeof filesEn, string> = {
   'files.op.image': '图片',
   'files.status.succeeded': '成功',
   'files.status.failed': '失败',
+  'files.status.skipped': '已跳过',
+  'files.status.cancelled': '已取消',
   'files.status.pending': '仍在运行',
   'files.status.not_recorded': '没有记录结果',
   'files.basis.absolute': '绝对路径',
