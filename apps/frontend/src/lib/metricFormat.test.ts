@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatDuration, formatTokenEstimate, formatTokens, rounded, trim } from './metricFormat';
+import { formatDuration, formatTokens, rounded, trim } from './metricFormat';
 
 describe('rounded', () => {
   it('keeps one decimal below 100 and none from 100 up', () => {
@@ -71,16 +71,5 @@ describe('formatTokens', () => {
     expect(formatTokens(undefined)).toBe('—');
     expect(formatTokens(Number.NaN)).toBe('—');
     expect(formatTokens(-1)).toBe('—');
-  });
-});
-
-describe('formatTokenEstimate', () => {
-  it('marks an estimate, in the same format as a reported count', () => {
-    expect(formatTokenEstimate(59_400)).toBe('≈59.4k');
-    expect(formatTokenEstimate(400)).toBe('≈400');
-  });
-
-  it('leaves the dash for a missing count unmarked', () => {
-    expect(formatTokenEstimate(null)).toBe('—');
   });
 });

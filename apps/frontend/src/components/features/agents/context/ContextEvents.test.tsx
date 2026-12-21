@@ -157,7 +157,7 @@ it('marks estimates, retried attempts, and changes, and opens the step or turn',
   );
   const [injection, retried, , , modelSwitch, mode] = rowsOf();
   expect(injection).toHaveTextContent('Platform: memory');
-  expect(injection).toHaveTextContent('≈30 tokens, estimated from 120 characters');
+  expect(injection).toHaveTextContent('30 tokens, estimated from 120 characters');
   expect(retried).toHaveTextContent('From an attempt that was retried; not counted.');
   // An injection whose size the platform cannot see is not given one.
   expect(retried).toHaveTextContent('Its size is not visible to the platform');

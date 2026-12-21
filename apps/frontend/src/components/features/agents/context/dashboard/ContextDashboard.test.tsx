@@ -427,8 +427,8 @@ describe('ContextDashboard', () => {
       'aria-pressed',
       'true',
     );
-    // Estimates carry their mark; the reported counts are gone from the ring.
-    expect(within(tokens).getAllByText('≈1.2k').length).toBeGreaterThan(0);
+    // The estimates replace the reported counts in the ring.
+    expect(within(tokens).getAllByText('1.2k').length).toBeGreaterThan(0);
     expect(within(tokens).queryByText('6k')).not.toBeInTheDocument();
   });
 
@@ -483,7 +483,7 @@ describe('ContextDashboard', () => {
     const browser = card('Context browser');
     // Request 4: the measured prefix (3k), the platform's skills (50) and the
     // stored items (406), one total in both cards.
-    const sentence = '≈3.5k recorded of 4k observed.';
+    const sentence = '3.5k recorded of 4k observed.';
     expect(await within(latest).findByText(sentence)).toBeInTheDocument();
     expect(within(browser).getByText(sentence)).toBeInTheDocument();
     expect(vi.mocked(getRequestComposition).mock.calls.filter(([, id]) => id === 103)).toHaveLength(
@@ -510,7 +510,7 @@ describe('ContextDashboard', () => {
     }));
     const { rerender } = show();
     expect(
-      await within(card('Latest observed request')).findByText('≈406 recorded of 4k observed.'),
+      await within(card('Latest observed request')).findByText('406 recorded of 4k observed.'),
     ).toBeInTheDocument();
     expect(within(card('Latest observed request')).getAllByText('not recorded')).toHaveLength(2);
 
@@ -521,7 +521,7 @@ describe('ContextDashboard', () => {
       </LocaleProvider>,
     );
     const latest = card('Latest observed request');
-    expect(await within(latest).findByText('≈3.4k recorded of 4k observed.')).toBeInTheDocument();
+    expect(await within(latest).findByText('3.4k recorded of 4k observed.')).toBeInTheDocument();
     expect(within(latest).queryByText('not recorded')).not.toBeInTheDocument();
   });
 
@@ -548,7 +548,7 @@ describe('ContextDashboard', () => {
     fireEvent.keyDown(chart(), { key: 'ArrowRight' });
     fireEvent.keyDown(chart(), { key: 'ArrowLeft' });
     expect(
-      await within(card('Selected request')).findByText('≈206 recorded of 2k observed.'),
+      await within(card('Selected request')).findByText('206 recorded of 2k observed.'),
     ).toBeInTheDocument();
 
     // Run 1 is over: a new read of the view does not read its requests again.
@@ -562,14 +562,14 @@ describe('ContextDashboard', () => {
     });
     expect([reads(100), reads(101)]).toEqual(before);
     expect(
-      within(card('Selected request')).getByText('≈206 recorded of 2k observed.'),
+      within(card('Selected request')).getByText('206 recorded of 2k observed.'),
     ).toBeVisible();
   });
 
   it('names the system prompt and tool schemas in the window card when nothing measured them', async () => {
     show();
     const latest = card('Latest observed request');
-    expect(await within(latest).findByText('≈406 recorded of 4k observed.')).toBeInTheDocument();
+    expect(await within(latest).findByText('406 recorded of 4k observed.')).toBeInTheDocument();
     expect(within(latest).getByText('System prompt')).toBeInTheDocument();
     expect(within(latest).getByText('Tool schemas')).toBeInTheDocument();
     expect(within(latest).getAllByText('not recorded')).toHaveLength(2);
@@ -596,7 +596,7 @@ describe('ContextDashboard', () => {
     });
     show();
     const latest = card('Latest observed request');
-    const sentence = '≈0 recorded of 4k observed.';
+    const sentence = '0 recorded of 4k observed.';
     expect(await within(latest).findByText(sentence)).toBeInTheDocument();
     expect(within(card('Context browser')).getByText(sentence)).toBeInTheDocument();
     expect(
@@ -1183,7 +1183,7 @@ describe('ContextDashboard', () => {
     show();
     browser = card('Context browser');
     row = await within(browser).findByRole('button', { name: /System prompt/ });
-    expect(row).toHaveTextContent('≈1.7k');
+    expect(row).toHaveTextContent('1.7k');
     fireEvent.click(row);
     expect(
       within(browser).getByText('6,800 characters in one part, measured as the request was sent.'),

@@ -14,7 +14,13 @@
 
 import type { AgentJobApi } from '@/lib/api/agents';
 import { useConversationAttempts } from '../job-detail/conversationMetrics';
-import { attemptSum, attemptTotal, useAttemptTimings, type AttemptTiming } from './attemptTimings';
+import {
+  attemptSum,
+  attemptTotal,
+  leavesOutRuns,
+  useAttemptTimings,
+  type AttemptTiming,
+} from './attemptTimings';
 import { useLiveAttempts } from './liveAttempts';
 
 const NO_JOBS: AgentJobApi[] = [];
@@ -22,12 +28,10 @@ const NO_JOBS: AgentJobApi[] = [];
 export interface TimeBreakdown {
   /** Each attempt, a running one with its time so far. */
   attempts: AttemptTiming[];
-  /** The steps hold turns whose rows are not loaded, so every sum is a floor. */
-  partial: boolean;
   /** Some attempt's tool time came from message timing. */
   approximate: boolean;
-  /** Some attempt has no remainder: it is running, or its timing is missing. */
-  incomplete: boolean;
+  /** Which sums leave out a turn that is not loaded, or an attempt with no time. */
+  leftOut: { execution: boolean; tools: boolean; other: boolean };
   execution: string;
   tools: string;
   other: string;
@@ -58,12 +62,15 @@ export function useTimeBreakdown(jobs: AgentJobApi[]): TimeBreakdown {
   const partial = shared?.partial ?? false;
   return {
     attempts,
-    partial,
     approximate: attempts.some((attempt) => attempt.approximate),
-    incomplete: attempts.some((attempt) => attempt.otherMs === null),
-    execution: attemptTotal(attempts, 'durationMs', partial),
-    tools: attemptTotal(attempts, 'toolsMs', partial),
-    other: attemptTotal(attempts, 'otherMs', partial),
+    leftOut: {
+      execution: leavesOutRuns(attempts, 'durationMs', partial),
+      tools: leavesOutRuns(attempts, 'toolsMs', partial),
+      other: leavesOutRuns(attempts, 'otherMs', partial),
+    },
+    execution: attemptTotal(attempts, 'durationMs'),
+    tools: attemptTotal(attempts, 'toolsMs'),
+    other: attemptTotal(attempts, 'otherMs'),
     shares: sharesOf(attempts),
     live,
   };

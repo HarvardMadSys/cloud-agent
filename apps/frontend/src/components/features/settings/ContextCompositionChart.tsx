@@ -91,7 +91,7 @@ function Legend({ parts }: { parts: CompositionSlice[] }) {
             <span className="truncate">{t(categoryLabel(part.key))}</span>
           </span>
           <span className="shrink-0 tabular-nums text-foreground">
-            ≈{compactCount(part.tokens)} · {Math.round(part.share * 100)}%
+            {compactCount(part.tokens)} · {Math.round(part.share * 100)}%
           </span>
         </li>
       ))}

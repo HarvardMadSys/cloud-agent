@@ -11,7 +11,7 @@ export interface SliceRow {
   key: string;
   bg: string;
   label: string;
-  /** e.g. "≈12.3K"; empty when nothing is known. */
+  /** e.g. "12.3k"; empty when nothing is known. */
   count: string;
   /** e.g. "34%"; null when the row has no share. */
   pct: string | null;

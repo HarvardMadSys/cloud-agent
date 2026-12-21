@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
@@ -100,10 +100,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Timing stats ring', () => {
-  it('draws no start-up and wrap-up while a turn is not loaded, and keeps the centre a floor', async () => {
+  it('draws no start-up and wrap-up while a turn is not loaded, and says what the centre leaves out', async () => {
     show(turns(6_000), [OLDER_TURN_STEP]);
-    expect(await screen.findByText('≥ 12s')).toBeInTheDocument();
-    expect(centre()).toHaveTextContent('≥ 12s');
+    expect(await screen.findByText('12s')).toBeInTheDocument();
+    expect(centre()).toHaveTextContent('12s');
+    await waitFor(() =>
+      expect(centre()).toHaveAttribute('title', expect.stringMatching(/leaves out runs/)),
+    );
     expect(screen.queryByText('Start-up and wrap-up')).not.toBeInTheDocument();
     // The shares are of the spans alone.
     expect(screen.getByText('Tool runs').closest('li')).toHaveTextContent('40%');
@@ -121,6 +124,6 @@ describe('Timing stats ring', () => {
     show(turns(6_000));
     expect(await screen.findByText('Start-up and wrap-up')).toBeInTheDocument();
     expect(centre()).toHaveTextContent('12s');
-    expect(centre()).not.toHaveTextContent('≥');
+    expect(centre()).not.toHaveAttribute('title', expect.stringMatching(/leaves out runs/));
   });
 });

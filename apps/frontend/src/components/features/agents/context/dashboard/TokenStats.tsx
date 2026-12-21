@@ -25,7 +25,7 @@ import { useState } from 'react';
 import { useLocale } from '@/components/providers';
 import type { AgentThreadStatsApi, SessionTokensApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { formatTokenEstimate, formatTokens } from '@/lib/metricFormat';
+import { formatTokens } from '@/lib/metricFormat';
 import type { ThreadStatsStatus } from '../../conversation/useThreadStats';
 import { DashCard, Toggle, shareText } from './DashCard';
 import { Donut, type DonutSegment } from './Donut';
@@ -142,12 +142,12 @@ function recordedView(tokens: SessionTokensApi, t: Translator, locale: string): 
         key: share.key,
         bg: swatchOf(share.key).bg,
         label: t(labelOf(share.key)),
-        count: formatTokenEstimate(share.tokens),
+        count: formatTokens(share.tokens),
         pct: shareText(share.tokens, total),
         tip: t('dashboard.tokens.items', { count: share.items.toLocaleString(locale) }),
       })),
     ],
-    center: formatTokenEstimate(total),
+    center: formatTokens(total),
     sub: t('dashboard.tokens.recordedSub'),
     note: t('dashboard.tokens.recordedNote', {
       read: tokens.turns_read.toLocaleString(locale),

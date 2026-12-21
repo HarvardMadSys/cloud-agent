@@ -12,7 +12,7 @@ import { useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { TERM_CLASS } from '@/components/ui/Term';
 import type { MeasuredPrefixApi } from '@/lib/api/agents';
-import { formatTokenEstimate } from '@/lib/metricFormat';
+import { formatTokens } from '@/lib/metricFormat';
 import { shareText } from './DashCard';
 import { labelOf, swatchOf } from './palette';
 
@@ -112,7 +112,7 @@ function Label({ category, count }: { category: string; count?: string }) {
 function Size({ tokens, total }: { tokens: number; total?: number }) {
   return (
     <span className="shrink-0 tabular-nums text-foreground">
-      {formatTokenEstimate(tokens)}
+      {formatTokens(tokens)}
       {total ? <span className="ml-1.5 text-muted">{shareText(tokens, total)}</span> : null}
     </span>
   );
@@ -151,7 +151,7 @@ function ToolSchemasRow({ prefix, total }: { prefix: MeasuredPrefixApi; total?: 
                   {tool.label}
                 </span>
                 <span className="shrink-0 tabular-nums text-muted">
-                  {formatTokenEstimate(tool.tokens)}
+                  {formatTokens(tool.tokens)}
                 </span>
               </li>
             ))}

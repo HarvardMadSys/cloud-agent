@@ -89,9 +89,9 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
     '报告的输入中没有任何记录逐项列出的部分：这里包括这次运行没有测量的系统提示词和工具定义，以及存下时被截短的文字。这部分不标大小。',
   'dashboard.window.uncoveredMeasured':
     '报告的输入中没有任何记录逐项列出的部分：存下时被截短的文字、分叉时复制过来的运行，以及估算的误差。这部分不标大小。',
-  'dashboard.window.estimate': '观测 {observed} 中，记录约 {estimate}。',
+  'dashboard.window.estimate': '观测 {observed} 中，记录 {estimate}。',
   'dashboard.window.exceeds':
-    '估算（约 {estimate}）超过了观测的 {observed}：估算只是粗略值，或者 CLI 实际发送的比存下的少。',
+    '估算（{estimate}）超过了观测的 {observed}：估算只是粗略值，或者 CLI 实际发送的比存下的少。',
   'dashboard.window.noRecorded': '这次请求没有记录的构成。',
   'dashboard.window.nextLead': '下一次请求：',
   'dashboard.window.next':
@@ -151,7 +151,7 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.browser.request': '第 {index} 次请求 · 第 {turn} 次运行',
   'dashboard.browser.bar': '构成（估算）',
   'dashboard.browser.platform':
-    '其中约 {tokens} 是平台在运行的提示词外加上的文字（附件、记忆、技能、SSH 服务器、沙箱提示、目标），在每次运行开始时测量。这些文字本身不保存，所以这里没有对应条目。',
+    '其中 {tokens} 是平台在运行的提示词外加上的文字（附件、记忆、技能、SSH 服务器、沙箱提示、目标），在每次运行开始时测量。这些文字本身不保存，所以这里没有对应条目。',
   'dashboard.browser.dna': '这次请求的条目（按顺序）',
   'dashboard.browser.dnaTip': '这次请求带上的每一项存储内容，按顺序排列（记录估算）。',
   'dashboard.browser.added': '与比较的请求相比新增 {count} 项',

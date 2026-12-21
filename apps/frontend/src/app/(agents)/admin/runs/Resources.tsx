@@ -11,8 +11,8 @@ import { countOf } from '../hosts/format';
 import { turnSummaryRows } from './presentTurnResources';
 import { accessDenied, BUTTON, CARD, ErrorNotice } from '../shared';
 
-function metric(value: string | null, partial = false): string {
-  return value === null ? 'Unavailable' : `${partial ? '≥ ' : ''}${value}`;
+function metric(value: string | null): string {
+  return value ?? 'Unavailable';
 }
 
 export function Resources({
@@ -183,7 +183,6 @@ function ResourceReadings({ resources }: { resources: AttemptResourcesApi }) {
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-white/5">
               {tools.map((tool) => {
-                const partial = observerPartial || tool.process_resources_partial;
                 return (
                   <tr key={tool.call_seq} className="align-top">
                     <th scope="row" className="max-w-52 px-4 py-3 text-left font-normal">
@@ -207,16 +206,16 @@ function ResourceReadings({ resources }: { resources: AttemptResourcesApi }) {
                           : 'Unavailable'}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 tabular-nums">
-                      {metric(formatCpu(tool.process_cpu_usec), partial)}
+                      {metric(formatCpu(tool.process_cpu_usec))}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 tabular-nums">
-                      {metric(formatBytes(tool.process_mem_peak_bytes), partial)}
+                      {metric(formatBytes(tool.process_mem_peak_bytes))}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 tabular-nums">
-                      {metric(formatBytes(tool.process_io_read_bytes), partial)}
+                      {metric(formatBytes(tool.process_io_read_bytes))}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 tabular-nums">
-                      {metric(formatBytes(tool.process_io_write_bytes), partial)}
+                      {metric(formatBytes(tool.process_io_write_bytes))}
                     </td>
                   </tr>
                 );
@@ -311,10 +310,10 @@ function ResourceReadings({ resources }: { resources: AttemptResourcesApi }) {
             </p>
             <dl className="mt-4 grid grid-cols-2 gap-4 text-xs sm:grid-cols-4">
               {[
-                ['CPU', metric(formatCpu(resources.cpu_usec), sampleIncomplete)],
-                ['Peak memory', metric(formatBytes(resources.mem_peak_bytes), sampleIncomplete)],
-                ['Read', metric(formatBytes(resources.io_read_bytes), sampleIncomplete)],
-                ['Write', metric(formatBytes(resources.io_write_bytes), sampleIncomplete)],
+                ['CPU', metric(formatCpu(resources.cpu_usec))],
+                ['Peak memory', metric(formatBytes(resources.mem_peak_bytes))],
+                ['Read', metric(formatBytes(resources.io_read_bytes))],
+                ['Write', metric(formatBytes(resources.io_write_bytes))],
               ].map(([label, value]) => (
                 <div key={label}>
                   <dt className="text-gray-500 dark:text-gray-400">{label}</dt>

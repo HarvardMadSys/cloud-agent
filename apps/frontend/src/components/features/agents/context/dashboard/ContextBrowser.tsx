@@ -16,7 +16,7 @@
 import { useState } from 'react';
 import { useLocale } from '@/components/providers';
 import type { CompositionEntryApi, ContextPointApi, RequestCompositionApi } from '@/lib/api/agents';
-import { formatTokenEstimate, formatTokens } from '@/lib/metricFormat';
+import { formatTokens } from '@/lib/metricFormat';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import {
   BoundaryNote,
@@ -344,7 +344,7 @@ function CategoryRow({
           <ItemCount category={category} delta={countDelta} />
         </span>
         <span className="shrink-0 tabular-nums text-foreground">
-          {formatTokenEstimate(category.tokens)}
+          {formatTokens(category.tokens)}
           <Change value={tokenDelta} text={formatTokens} />
           {category.truncated_entries > 0 ? (
             <span className="ml-1 text-muted">
@@ -362,7 +362,7 @@ function CategoryRow({
           {category.platform > 0 ? (
             <p className="mt-1 text-[12px] text-muted">
               {t('dashboard.browser.platform', {
-                tokens: formatTokenEstimate(category.platform),
+                tokens: formatTokens(category.platform),
               })}
             </p>
           ) : null}

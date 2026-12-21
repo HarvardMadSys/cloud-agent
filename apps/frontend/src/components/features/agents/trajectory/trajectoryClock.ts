@@ -6,13 +6,13 @@
 // the request left. So a model step is drawn from the last record its attempt
 // stored before the step's first record (what the model was answering) to the
 // step's last output record. Both ends are receipt times, so the width is
-// approximate (≈) and includes the harness's time between records, as the
+// approximate and includes the harness's time between records, as the
 // time breakdown's "Other work" does. The platform records no first token, so
 // none is marked.
 //
 // A model step with no earlier record in its attempt has no recorded start,
-// and one still being written has no recorded end: either width is a floor
-// (≥). Nothing here invents a time; a step whose records carry none has no
+// and one still being written has no recorded end: either width is a floor.
+// Nothing here invents a time; a step whose records carry none has no
 // start on the clock.
 
 import type { StoredEvent, TrajectoryStep } from './trajectorySteps';

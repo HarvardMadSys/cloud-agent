@@ -104,7 +104,8 @@ export function OverviewStrip({
   onOpen: () => void;
 }) {
   const t = useT();
-  const { execution, tools, other, live } = useTimeBreakdown(jobs);
+  const { execution, tools, other, approximate, leftOut, live } = useTimeBreakdown(jobs);
+  const partial = leftOut.execution || leftOut.tools || leftOut.other;
   const label = t('trajectory.time.execution');
   return (
     <div
@@ -127,7 +128,13 @@ export function OverviewStrip({
       <MiniTimeline model={model} onOpen={onOpen} />
       <dl className="flex shrink-0 items-center text-[12px] tabular-nums text-gray-600 dark:text-gray-300">
         <div
-          title={`${label}: ${execution}\n${t('trajectory.time.split', { tools, other })}\n${t('metric.recordedExecution')}`}
+          title={[
+            `${label}: ${execution}`,
+            t('trajectory.time.split', { tools, other }),
+            t('metric.recordedExecution'),
+            ...(approximate ? [t('trajectory.time.approximate')] : []),
+            ...(partial ? [t('trajectory.time.partial')] : []),
+          ].join('\n')}
           className="flex items-center gap-1.5"
         >
           <dt className="sr-only">{label}</dt>

@@ -31,11 +31,10 @@ import {
  *
  * A running turn counts up from the start its row records, as the
  * trajectory's Recorded execution does (`liveAttempts`). One whose row does
- * not say when it started is left out, and the sum carries the trajectory's
- * "≥" until it ends. The count is in the words a turn's own line uses.
+ * not say when it started is left out until it ends, which the tooltip says. The count is in the words a turn's own line uses.
  */
 export function statsText(
-  { elapsed, toolCalls }: ConversationMetrics,
+  { elapsed, toolCalls }: Pick<ConversationMetrics, 'elapsed' | 'toolCalls'>,
   t: Translator,
 ): string | null {
   const words = toolCalls === 1 ? 'turnFooter.toolCalls.one' : 'turnFooter.toolCalls.other';
@@ -50,7 +49,10 @@ export function ThreadStatsBar() {
   const openContext = useOpenThreadContext();
   if (!metrics) return null;
   const text = statsText(metrics, t);
-  const title = t('threadStats.title');
+  const title =
+    metrics.elapsed !== null && metrics.leftOut
+      ? `${t('threadStats.title')}\n${t('trajectory.time.partial')}`
+      : t('threadStats.title');
   return (
     // One line's height, filled or not.
     <div

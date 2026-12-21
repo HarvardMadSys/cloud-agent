@@ -6,26 +6,29 @@ import { useTimeBreakdown } from './useTimeBreakdown';
 
 /**
  * The runs' one length, Elapsed, over a bar of its two parts: time using tools
- * and the rest. What a ≈, ≥ or — means is said in the tooltip of the number
- * it marks.
+ * and the rest. What a total leaves out, what a — means, and that calls were
+ * timed from messages, is said in the number's tooltip.
  */
 export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
   const t = useT();
-  const { attempts, partial, approximate, incomplete, execution, tools, other, shares, live } =
+  const { attempts, approximate, leftOut, execution, tools, other, shares, live } =
     useTimeBreakdown(jobs);
-  const floorNote = partial || incomplete ? t('trajectory.time.partial') : null;
+  const missing = (value: string, partial: boolean) => {
+    if (value === '—') return t('trajectory.time.unavailable');
+    return partial ? t('trajectory.time.partial') : null;
+  };
   const tip = (...lines: (string | null)[]) => lines.filter(Boolean).join('\n');
   const approximateNote = approximate ? t('trajectory.time.approximate') : null;
   const parts = [
     {
       label: t('trajectory.time.tools'),
-      tip: tip(t('metric.usingTools'), approximateNote, floorNote),
+      tip: tip(t('metric.usingTools'), approximateNote, missing(tools, leftOut.tools)),
       value: tools,
       swatch: TIME_SWATCH.tools,
     },
     {
       label: t('trajectory.time.other'),
-      tip: tip(t('metric.otherWork'), approximateNote, floorNote),
+      tip: tip(t('metric.otherWork'), approximateNote, missing(other, leftOut.other)),
       value: other,
       swatch: TIME_SWATCH.other,
     },
@@ -48,7 +51,7 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
               title={tip(
                 t('metric.recordedExecution'),
                 live ? t('trajectory.time.live') : null,
-                floorNote,
+                missing(execution, leftOut.execution),
               )}
               className="flex items-baseline gap-2"
             >
@@ -116,13 +119,9 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
                           {formatDuration(attempt.durationMs) ?? '—'}
                         </td>
                         <td className="pr-3 text-right">
-                          {attempt.approximate ? '≈ ' : ''}
                           {formatDuration(attempt.toolsMs) ?? '—'}
                         </td>
-                        <td className="text-right">
-                          {attempt.approximate && attempt.otherMs !== null ? '≈ ' : ''}
-                          {formatDuration(attempt.otherMs) ?? '—'}
-                        </td>
+                        <td className="text-right">{formatDuration(attempt.otherMs) ?? '—'}</td>
                       </tr>
                     ))}
                   </tbody>

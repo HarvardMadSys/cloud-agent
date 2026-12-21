@@ -27,6 +27,7 @@ export const trajectoryEn = {
   'trajectory.track': 'Execution overview; scroll to zoom, drag to select',
   'trajectory.span': '{label} ({kind}, step {step})',
   'trajectory.spanTitle': '{label} ({kind})',
+  'trajectory.spanPartial': 'Its start or its end is not recorded.',
   // What kind of step a mark stands for, lowercase inside the span and
   // spanTitle frames. `stepDetails.kind.*` is the capitalized word for the
   // inspector's heading: merging the two would change English labels.
@@ -69,7 +70,7 @@ export const trajectoryEn = {
   'trajectory.lane.other': 'Other',
   'trajectory.laneSteps': 'Steps on this lane: {count}',
   'trajectory.modelLaneTime':
-    'Each bar runs from the record the model answered to its last output, as the platform received them (≈)',
+    'Each bar runs from the record the model answered to its last output, as the platform received them',
   'trajectory.search': 'Search steps',
   'trajectory.source': 'Show steps from',
   'trajectory.allAgents': 'All agents',
@@ -157,8 +158,11 @@ export const trajectoryEn = {
   'trajectory.time.other': 'Other work',
   // The parts of Elapsed, in the folded overview's tooltip.
   'trajectory.time.split': 'Using tools {tools} · Other work {other}',
-  'trajectory.time.approximate': '≈ uses message timing, including event-processing delay.',
-  'trajectory.time.partial': '≥ marks a partial total; — means unavailable.',
+  'trajectory.time.approximate':
+    'Some tool calls are timed from messages, including event-processing delay.',
+  'trajectory.time.partial':
+    'This total leaves out runs that are not loaded and attempts with no recorded time.',
+  'trajectory.time.unavailable': '— means unavailable.',
   'trajectory.time.live': 'Elapsed counts up while a run is going.',
   'trajectory.time.byAttempt': 'By run and attempt ({count})',
   'trajectory.time.turnAttempt': 'Run / attempt',

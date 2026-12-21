@@ -37,7 +37,7 @@ export const contextParityEn = {
   'context.events.change': '{from} → {to}',
   'context.events.changeTo': 'Now {to}',
   'context.events.items': 'Items: {count}',
-  'context.events.estimate': '≈{tokens} tokens, estimated from {chars} characters',
+  'context.events.estimate': '{tokens} tokens, estimated from {chars} characters',
   'context.events.chars': '{chars} characters',
   'context.events.unsized': 'Its size is not visible to the platform',
   'context.events.mode.plan_entered': 'Entered plan mode',
@@ -136,10 +136,10 @@ export const contextParityEn = {
   'contextInsights.composition.recorded': 'Recorded content (estimate)',
   'contextInsights.composition.recordedNote':
     'Every stored item counted once: run prompts, what the platform added, answers, reasoning, tool calls and results, compaction summaries and text the CLI injected. Estimated from characters. CLI system prompts and tool definitions are never stored, so no category stands for them. This is not billed usage: the tokens and cache hit providers reported are in History above.',
-  'contextInsights.composition.total': '≈{tokens} tokens recorded',
+  'contextInsights.composition.total': '{tokens} tokens recorded',
   'contextInsights.composition.coverage': 'Runs read: {profiled} of {turns}',
   'contextInsights.composition.truncated':
     'Runs with clipped records, which are undercounted: {count}',
   'contextInsights.composition.none': 'Nothing recorded yet for these tasks.',
-  'contextInsights.row.recorded': '≈{tokens} recorded',
+  'contextInsights.row.recorded': '{tokens} recorded',
 } as const;

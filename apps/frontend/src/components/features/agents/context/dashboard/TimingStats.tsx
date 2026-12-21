@@ -8,8 +8,8 @@
 // of Elapsed. That slice is drawn only when every turn is loaded, every attempt
 // has ended and has its length, and Elapsed is longer than the spans; only then
 // does the ring add up to the centre. Otherwise the ring is the spans alone, and
-// on a partly loaded page the centre keeps its ≥. Layout adapted from
-// bowenliang123/dsh-context `statsTiming.tsx` and `timingStrip.tsx`
+// on a partly loaded page the centre's tooltip says that turns are left out.
+// Layout adapted from bowenliang123/dsh-context `statsTiming.tsx` and `timingStrip.tsx`
 // (Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001). The numbers
 // come from `GET …/thread/context/timing` (see `cloud_agent.context.context_timing`):
 // tool windows from the event ledger, and the rest of each execution as model
@@ -23,7 +23,7 @@ import type { ThreadTimingApi, TimingKind } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
 import { useConversationAttempts } from '../../job-detail/conversationMetrics';
-import { attemptSum, attemptTotal } from '../../trajectory/attemptTimings';
+import { attemptSum, attemptTotal, leavesOutRuns } from '../../trajectory/attemptTimings';
 import { DashCard, shareText } from './DashCard';
 import { Donut } from './Donut';
 import { SliceList, type SliceRow } from './SliceList';
@@ -47,17 +47,27 @@ const TIP: Partial<Record<TimingKind, TranslationKey>> = {
  * The conversation's Elapsed as the Trajectory writes it, and the part of it
  * outside the recorded spans: null while an attempt runs, while some attempt
  * has no length or some turn is not loaded, and when Elapsed is not longer.
+ * `leftOut` says that Elapsed is short of the whole conversation.
  */
-function useElapsed(timing: ThreadTimingApi | null): { text: string; overheadMs: number | null } {
+function useElapsed(timing: ThreadTimingApi | null): {
+  text: string;
+  overheadMs: number | null;
+  leftOut: boolean;
+} {
   const conversation = useConversationAttempts();
-  if (!conversation || conversation.attempts.length === 0) return { text: '—', overheadMs: null };
+  if (!conversation || conversation.attempts.length === 0)
+    return { text: '—', overheadMs: null, leftOut: false };
   const { attempts, partial, live } = conversation;
   const elapsedMs = partial || live ? null : attemptSum(attempts, 'durationMs');
   const overheadMs =
     elapsedMs !== null && timing && elapsedMs > timing.active_ms
       ? elapsedMs - timing.active_ms
       : null;
-  return { text: attemptTotal(attempts, 'durationMs', partial), overheadMs };
+  return {
+    text: attemptTotal(attempts, 'durationMs'),
+    overheadMs,
+    leftOut: leavesOutRuns(attempts, 'durationMs', partial),
+  };
 }
 
 /**
@@ -150,7 +160,11 @@ export function TimingStats({
           segments={segments}
           centerTop={elapsed.text}
           centerSub={t('dashboard.timing.elapsed')}
-          centerTip={t('metric.recordedExecution')}
+          centerTip={
+            elapsed.leftOut
+              ? `${t('metric.recordedExecution')}\n${t('trajectory.time.partial')}`
+              : t('metric.recordedExecution')
+          }
           hoverKey={hover}
           onHoverKey={setHover}
         />

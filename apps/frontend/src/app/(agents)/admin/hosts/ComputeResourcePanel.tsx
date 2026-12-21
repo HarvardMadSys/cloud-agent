@@ -185,8 +185,8 @@ export default function ComputeResourcePanel({
           </dl>
           {allocation.check_interval_seconds != null && (
             <p className="text-xs text-gray-500 dark:text-gray-400">
-              Periodic provider checks: about {everyInterval(allocation.check_interval_seconds)}.
-              Pending operations can delay a check.
+              Periodic provider checks: {everyInterval(allocation.check_interval_seconds)}. Pending
+              operations can delay a check.
             </p>
           )}
         </>
