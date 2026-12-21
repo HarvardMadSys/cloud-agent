@@ -241,6 +241,18 @@ async def test_an_owner_reads_each_provided_models_listed_price_and_context_size
     assert "retired" not in str(config)
 
 
+async def test_a_price_that_may_be_per_token_is_left_out_and_its_context_size_kept() -> None:
+    store = _Store()
+    store.prices[PROVIDED] = {
+        "glm-5.1": ModelPrices(input=3, output=15),
+        "kimi-x": ModelPrices(input=0, output=1_200_000),
+    }
+    store.context_lengths[PROVIDED] = {"glm-5.1": 200_000}
+    [source] = (await _config(store))["provided_sources"]
+    assert source["model_prices"] == {"kimi-x": {"input_price": 0, "output_price": 1_200_000}}
+    assert source["model_context_lengths"] == {"glm-5.1": 200_000}
+
+
 async def test_a_model_not_offered_to_an_owner_takes_its_price_and_context_size_along() -> None:
     store = _Store()
     listed = ModelPrices(input=1_000_000, output=2_000_000)

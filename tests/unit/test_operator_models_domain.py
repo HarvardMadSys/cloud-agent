@@ -20,6 +20,7 @@ from cloud_agent.domain.operator_models import (
     relay_query,
     relay_route,
     request_cost,
+    shown_prices,
 )
 
 
@@ -61,10 +62,37 @@ def test_a_listing_gives_prices_in_dollars_per_million_tokens(pricing, prices) -
         {"prompt": "1e7", "completion": "1"},
         {"prompt": True, "completion": "1"},
         {"prompt": "one", "completion": "1"},
+        # Too small to keep in whole micro-dollars: not listed, never free.
+        {"prompt": "0.0000004", "completion": "1"},
+        {"prompt": "1", "completion": "0.0000001"},
     ],
 )
 def test_a_listing_without_two_readable_prices_gives_none(pricing) -> None:
     assert listed_prices(pricing) is None
+
+
+@pytest.mark.parametrize(
+    ("pricing", "shown"),
+    [
+        # Dollars per token, as some gateways list: a $3 and $15 model.
+        ({"prompt": "0.000003", "completion": "0.000015"}, None),
+        # One doubtful price leaves out both.
+        ({"prompt": "0.000999", "completion": "1.2"}, None),
+        ({"prompt": "0", "completion": "0.000015"}, None),
+        ({"prompt": "0.001", "completion": "1.2"}, (1_000, 1_200_000)),
+        # Zero is a price in either unit, alone or beside one that is not.
+        ({"prompt": "0", "completion": "0"}, (0, 0)),
+        ({"prompt": "0", "completion": "1.2"}, (0, 1_200_000)),
+    ],
+)
+def test_owners_are_shown_no_price_whose_unit_is_in_doubt(pricing, shown) -> None:
+    prices = listed_prices(pricing)
+    # Still kept for the administrator and the usage table.
+    assert prices is not None
+    assert shown_prices(prices) == (
+        None if shown is None else {"input_price": shown[0], "output_price": shown[1]}
+    )
+    assert shown_prices(None) is None
 
 
 @pytest.mark.parametrize(
@@ -77,6 +105,8 @@ def test_a_listing_without_two_readable_prices_gives_none(pricing) -> None:
         # Not a size in whole tokens a model could take: none, never a guess.
         (None, None),
         (0, None),
+        ("1e-999999999", None),
+        (1, 1),
         (-1, None),
         (True, None),
         (8192.5, None),

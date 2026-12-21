@@ -1267,9 +1267,10 @@ rather than switch to another source with the same model name.
 Under a provided model, one line gives the context size and the input and output
 prices its provider lists (*200k context · $0.30 in / $1.20 out per 1M
 tokens*). A part the provider does not list is left out, and a listed price of
-zero reads *$0.00*. While a row shows either, a note under the last row says
-that they are the provider's listed values, that the deployment pays, and that
-an agent may use a smaller window. Moving to the last row with the arrow keys
+zero reads *$0.00*; prices whose unit is in doubt are left out
+([operations](operations.md#provided-models)). While a row shows either, a note under the last row says
+that, for included models, they are the provider's listed values, that the
+deployment pays, and that an agent may use a smaller window on them. Moving to the last row with the arrow keys
 brings the note into view, and a screen reader reads it with the list. A
 model with no description and nothing listed, and every model on the owner's own
 connection, shows its ID alone. The follow-up and Side chat model menus show the

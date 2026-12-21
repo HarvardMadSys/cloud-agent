@@ -63,6 +63,9 @@ TOKENS_PER_PRICE = 1_000_000
 _MICRO = Decimal("0.000001")
 #: The dearest price a listing is believed: a million dollars per million tokens.
 _MAX_LISTED_USD = Decimal(1_000_000)
+#: The lowest price above zero owners are shown: $0.001 per million tokens. A
+#: listed value under it may be in dollars per token, as some gateways list.
+_MIN_SHOWN_PRICE = 1_000
 #: The largest context size a listing is believed: a billion tokens.
 _MAX_LISTED_CONTEXT = 1_000_000_000
 #: The longest description an administrator may give a provided model: a few
@@ -141,8 +144,10 @@ def listed_prices(pricing: Any) -> ModelPrices | None:
     them: ``pricing`` with ``prompt``, ``completion`` and, optionally,
     ``input_cache_reads`` and ``input_cache_writes``, each in US dollars per
     million tokens, as text or a number. A listing without both of the first
-    two, or with a value that is not a non-negative number, gives none; a
-    cache price of zero is no cache price, as the gateway reads it.
+    two, or with a value that is not a non-negative number, gives none, and so
+    does one with a price above zero too small to keep, which would otherwise
+    read as free. A cache price of zero is no cache price, as the gateway
+    reads it.
     """
     if not isinstance(pricing, dict):
         return None
@@ -159,7 +164,10 @@ def listed_prices(pricing: Any) -> ModelPrices | None:
 
 
 def _listed_usd(value: Any) -> int | None:
-    """Dollars per million tokens as micro-dollars per million tokens; ``None`` if unreadable."""
+    """Dollars per million tokens as micro-dollars per million tokens.
+
+    ``None`` if unreadable, or if a price above zero would round to zero.
+    """
     if isinstance(value, bool) or not isinstance(value, (str, int, float)):
         return None
     try:
@@ -168,7 +176,22 @@ def _listed_usd(value: Any) -> int | None:
         return None
     if not dollars.is_finite() or dollars < 0 or dollars > _MAX_LISTED_USD:
         return None
-    return int((dollars * MICROUSD_PER_USD).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    kept = int((dollars * MICROUSD_PER_USD).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    return None if kept == 0 and dollars > 0 else kept
+
+
+def shown_prices(prices: ModelPrices | None) -> dict[str, int] | None:
+    """The input and output prices owners read for a model, or ``None`` for neither.
+
+    Neither when one of them is above zero and under ``_MIN_SHOWN_PRICE``: its
+    listing may count dollars per token, and its unit is not guessed. Zero is
+    a price of nothing in either unit.
+    """
+    if prices is None:
+        return None
+    if any(0 < price < _MIN_SHOWN_PRICE for price in (prices.input, prices.output)):
+        return None
+    return {"input_price": prices.input, "output_price": prices.output}
 
 
 def listed_context_length(value: Any) -> int | None:
@@ -183,7 +206,7 @@ def listed_context_length(value: Any) -> int | None:
         tokens = Decimal(str(value).strip())
     except InvalidOperation:
         return None
-    if not tokens.is_finite() or not 0 < tokens <= _MAX_LISTED_CONTEXT or tokens % 1:
+    if not tokens.is_finite() or not 1 <= tokens <= _MAX_LISTED_CONTEXT or tokens % 1:
         return None
     return int(tokens)
 
@@ -373,4 +396,5 @@ __all__ = [
     "relay_query",
     "relay_route",
     "request_cost",
+    "shown_prices",
 ]

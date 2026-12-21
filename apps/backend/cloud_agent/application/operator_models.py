@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.application.model_connection_status import model_efforts, usable_runtimes
 from cloud_agent.application.residency import close_released_residencies
-from cloud_agent.domain.operator_models import first_usable_model, model_notes
+from cloud_agent.domain.operator_models import first_usable_model, model_notes, shown_prices
 from cloud_agent.logging_utils import get_logger
 
 if TYPE_CHECKING:
@@ -79,12 +79,9 @@ async def provided_sources(operator_models: OperatorModelRepository) -> list[dic
                 "model_runtimes": {model: runtimes[model] for model in models},
                 "model_efforts": model_efforts({**row, "models": models}),
                 "model_prices": {
-                    model: {
-                        "input_price": listed_prices[model].input,
-                        "output_price": listed_prices[model].output,
-                    }
+                    model: shown
                     for model in models
-                    if model in listed_prices
+                    if (shown := shown_prices(listed_prices.get(model))) is not None
                 },
                 "model_context_lengths": _of(models, context_lengths.get(row["id"], {})),
                 "model_notes": model_notes(row.get("model_notes"), models),

@@ -99,7 +99,7 @@ class ProvidedModelSource(BaseModel):
     model_runtimes: dict[str, list[str]] = Field(default_factory=dict)
     model_efforts: dict[str, dict[str, ModelEffortOffer]] = Field(default_factory=dict)
     #: The prices the provider's listing gives each model; one it gives none
-    #: for is absent. The deployment pays them, not the owner.
+    #: for, or gives in a doubtful unit, is absent. The deployment pays them, not the owner.
     model_prices: dict[str, ProvidedModelPrice] = Field(default_factory=dict)
     #: The context size, in tokens, the provider's listing gives each model;
     #: one it gives none for is absent. An agent may use a smaller window.
