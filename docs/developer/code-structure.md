@@ -274,8 +274,8 @@ Inside `components/features/agents/`, each concern has its own folder:
 | `workspace/` | Workspace files and tabs, terminals, recorded diffs, temporary workspaces |
 | `trajectory/` | Trajectory view, step inspector, and the protocol and step projections |
 
-Feature areas such as `context/`, `environment/`, `goal/`, `mcp/` and `skills/`
-follow the same rule. The top level keeps what several folders share:
+Feature areas such as `context/`, `environment/`, `fork/`, `goal/`, `mcp/` and
+`skills/` follow the same rule. The top level keeps what several folders share:
 `types.ts`, the job and conversation records, the read and push providers, and
 the job page. Tests sit next to the module they test.
 
