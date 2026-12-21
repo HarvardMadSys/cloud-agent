@@ -132,6 +132,9 @@ describe('the previous window', () => {
     expect(change(110, 100)).toBe('+10%');
     expect(change(95, 100)).toBe('−5%');
     expect(change(100.2, 100)).toBe('0%');
+    // Past tenfold, how many times: the staging week read "+87,180%" for 41 → 35.8K.
+    expect(change(35_800, 41)).toBe('873×');
+    expect(change(999, 100)).toBe('+899%');
     expect(change(5, 0)).toBeNull();
     expect(change(null, 100)).toBeNull();
     expect(change(100, null)).toBeNull();

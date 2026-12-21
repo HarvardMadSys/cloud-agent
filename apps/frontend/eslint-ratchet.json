@@ -130,7 +130,8 @@
     {
       "files": [
         "src/app/(agents)/admin/users/teams/\\[teamId\\]/page.tsx",
-        "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx"
+        "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx",
+        "src/app/(agents)/admin/sandboxes/SandboxResults.tsx"
       ],
       "rules": {
         "complexity": ["error", 24]
@@ -148,7 +149,6 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/sandboxes/SandboxResults.tsx",
         "src/lib/api/agentChanges.ts"
       ],
       "rules": {

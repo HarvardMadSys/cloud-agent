@@ -80,6 +80,11 @@ export function selectSandboxes(
   observations: SandboxObservation[],
   filters: { search: string; host: string; activity: SandboxActivityFilter },
   sort: SandboxSort,
+  /** The names the table shows for a host and an owner, so a search finds them too. */
+  names: {
+    host?: (host: string) => string | null | undefined;
+    owner?: (id: string) => string | null | undefined;
+  } = {},
 ): SandboxObservation[] {
   const terms = filters.search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const filtered = observations.filter(({ sandbox }) => {
@@ -98,7 +103,9 @@ export function selectSandboxes(
       sandbox.title,
       sandbox.repo,
       sandbox.user_id,
+      names.owner?.(sandbox.user_id),
       sandbox.host,
+      names.host?.(sandbox.host),
       sandbox.container_id,
       sandbox.container_name,
       sandbox.runtime_id,
