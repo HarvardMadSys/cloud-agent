@@ -620,12 +620,13 @@ that recorded status, never the result's words: the call's chip reads
 edge, and the **Errors** chip, the `e` key and the overview's red marks pass
 over it (`trajectoryStepRecords.ts`, `transcriptFold.ts`). In the Context
 tab's **File activity** such an edit reads **skipped** in grey, and a
-cancelled call **cancelled**; neither counts as a write or as failed, and the
-conversation's `failed_tool_calls` leaves both out (`file_activity/normalize.py`,
-`domain/thread_stats.py`). Claude Code checks for identical strings before it
-looks for the file, so an edit whose two strings are the same reads as
-skipped even when its path was wrong. Results stored before the host recorded
-them as skipped still read as failed.
+cancelled call **cancelled**; neither counts as a write or as failed
+(`file_activity/normalize.py`). The `failed_tool_calls` of
+`GET …/thread/stats` still counts both, since leaving them out would rebuild
+every stored usage rollup; nothing in the web app shows it. Claude Code
+checks for identical strings before it looks for the file, so an edit whose
+two strings are the same reads as skipped even when its path was wrong.
+Results stored before the host recorded them as skipped still read as failed.
 
 When Chat shows a subagent's own calls, it draws them under the call that
 started the subagent rather than among the main agent's calls: a violet header

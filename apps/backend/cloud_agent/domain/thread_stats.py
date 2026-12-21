@@ -75,11 +75,6 @@ _ERROR = "error"
 #: whole block is complete, so its timestamp is not the model's first token.
 _FIRST_OUTPUT_KINDS = frozenset({_MESSAGE, _THINKING, _TOOL_USE})
 
-#: ``native_tool_status`` values a runtime adapter gives an error result that
-#: is no failure of the call: one stopped on purpose, or an edit with nothing
-#: to change. Such a result is not counted as a failed tool call.
-_NOT_FAILED_RESULTS = frozenset({"cancelled", "skipped"})
-
 #: Token-count key spellings seen across runtimes. Claude reports the
 #: Anthropic wire shape verbatim; pi's adapter and the Codex driver (from
 #: Codex's ``thread/tokenUsage/updated``) normalize to the second spelling.
@@ -120,7 +115,6 @@ SUMMARY_PAYLOAD_KEYS = (
     "id",
     "tool_use_id",
     "is_error",
-    "native_tool_status",
     *(key for group in TOKEN_KEY_GROUPS for key in group),
 )
 
@@ -186,8 +180,7 @@ class ThreadStats:
 #: this value so an unchanged event stream is reduced again from its first
 #: event instead of serving, or resuming, what an older reducer wrote.
 #: Version 3 added the cache-inclusive input sums and the stored state.
-#: Version 4 stopped counting a cancelled or skipped result as a failed call.
-ATTEMPT_ROLLUP_VERSION = 4
+ATTEMPT_ROLLUP_VERSION = 3
 
 
 @dataclass(frozen=True)
@@ -290,7 +283,7 @@ class AttemptStatsAccumulator:
             if timestamp is not None and call_id is not None:
                 self._opened_tools[str(call_id)] = timestamp
         elif event_type == _TOOL_RESULT:
-            if _failed_result(payload):
+            if payload.get("is_error"):
                 self.failed_tool_calls += 1
             call_id = payload.get("tool_use_id")
             started = (
@@ -671,7 +664,7 @@ def summarize_thread(
         failed_tool_calls += sum(
             1
             for event in ordered
-            if event.get("event_type") == _TOOL_RESULT and _failed_result(_payload(event))
+            if event.get("event_type") == _TOOL_RESULT and _payload(event).get("is_error")
         )
 
         # Timed per execution -- one attempt of the turn -- and summed, as the
@@ -1085,13 +1078,6 @@ def _usage_of(event: Mapping[str, Any]) -> Mapping[str, Any] | None:
         nested = payload.get("usage")
         return nested if isinstance(nested, Mapping) else None
     return None
-
-
-def _failed_result(payload: Mapping[str, Any]) -> bool:
-    """Whether a tool result records a failed call, as the run's outcome counts one."""
-    return bool(payload.get("is_error")) and (
-        payload.get("native_tool_status") not in _NOT_FAILED_RESULTS
-    )
 
 
 def _payload(event: Mapping[str, Any]) -> Mapping[str, Any]:
