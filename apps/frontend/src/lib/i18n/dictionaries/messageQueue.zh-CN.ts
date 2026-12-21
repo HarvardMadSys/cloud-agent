@@ -1,0 +1,46 @@
+// The Chinese for `./messageQueue.ts`. Only `./zh-CN.ts` imports it, so only
+// readers of Chinese download it (see `../translate.ts`).
+
+import type { messageQueueEn } from './messageQueue';
+
+export const messageQueueZhCN: Record<keyof typeof messageQueueEn, string> = {
+  'queue.region': '待发送消息',
+  'queue.countOne': '1 条待发送',
+  'queue.countMany': '{count} 条待发送',
+  'queue.afterThisTurn': '本次运行结束后发送',
+  'queue.steerHint': '{keys} 插入本次运行',
+  'queue.state.editing': '编辑中',
+  'queue.state.refused': '校验失败',
+  'queue.state.sending': '待插入',
+  'queue.state.sendingTitle':
+    '会在它下一次调用工具前插入本次运行；如果本次运行直接答完，就开始下一次运行。',
+  'queue.paused.stopped': '已暂停：已停止',
+  'queue.paused.failed': '已暂停：上一次运行失败',
+  'queue.paused.archived': '已暂停：已归档',
+  'queue.resume': '继续',
+  'queue.resumeLabel': '继续发送',
+  'queue.edit': '编辑',
+  'queue.editLabel': '编辑待发送消息',
+  'queue.delete': '删除',
+  'queue.deleteLabel': '删除待发送消息',
+  'queue.sendNow': '插入本次运行',
+  'queue.sendNowLabel': '插入正在进行的运行',
+  'queue.sendNowFiles': '带附件的消息会单独开始一次运行，不能插入正在进行的运行。',
+  'queue.notDelivered.turnEnded': '本次运行刚好结束，这条消息会开始下一次运行。',
+  'queue.notDelivered.unreachable': '暂时连不上执行本次运行的主机，会在本次运行结束后发送。',
+  'queue.notDelivered.other': '没能送入本次运行，会在本次运行结束后发送。',
+  'queue.sendNowRefused.notRunning': '本次运行正在停止，消息留在队列里。',
+  'queue.sendNowRefused.unsupported': '这个任务不支持在运行中插入消息，会在本次运行结束后发送。',
+  'queue.save': '保存',
+  'queue.saving': '正在保存…',
+  'queue.cancelEdit': '取消',
+  'queue.editHint': '编辑时暂停发送，后面的消息也会等它 · 回车保存 · Esc 取消',
+  'queue.emptyPrompt': '消息不能为空。',
+  'queue.conflict': '这条消息已在另一个标签页被修改，卡片显示的是最新内容；你的文字保留在这里。',
+  'queue.gone': '这条消息已发送或已删除；你的文字保留在这里。',
+  'queue.latest': '最新版本：',
+  'queue.dismiss': '关闭',
+  'queue.removed': '已删除',
+  'queue.attachmentsOne': '1 个附件',
+  'queue.attachmentsMany': '{count} 个附件',
+};

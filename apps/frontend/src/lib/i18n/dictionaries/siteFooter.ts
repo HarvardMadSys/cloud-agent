@@ -20,6 +20,10 @@ export const siteFooterEn = {
   'team.none': 'This deployment has not published its team.',
   'team.website': 'Website',
   'team.photoAlt': 'Photo of {name}',
+  // The deployment's version and date, in the footer and in About (`DeploymentDetails.tsx`).
+  'deployment.version': 'Version',
+  'deployment.date': 'Deployed',
+  'deployment.unavailable': 'Not available',
   // Above the agents shell when the server runs a newer deployment than the
   // one that rendered the page (`agents/NewVersionNotice.tsx`).
   'deployment.newVersion': 'A new version is available.',
