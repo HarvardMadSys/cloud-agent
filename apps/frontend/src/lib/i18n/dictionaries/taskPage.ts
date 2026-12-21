@@ -293,6 +293,8 @@ export const taskPageEn = {
   'gitPanel.region': 'Git workspace',
   // Under a temporary workspace's name in its Changes panel, beside Download workspace.
   'gitPanel.scratchFiles': 'Files stay in this task’s workspace and are not saved to GitHub.',
+  'gitPanel.scratchIgnored':
+    'Caches and installed packages, such as __pycache__, .venv and node_modules, are not listed.',
   'gitPanel.unavailable': 'Unavailable',
   'gitPanel.refresh': 'Refresh',
   'gitPanel.refreshing': 'Refreshing…',

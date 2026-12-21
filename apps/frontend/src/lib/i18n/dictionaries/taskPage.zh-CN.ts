@@ -262,6 +262,7 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
 
   'gitPanel.region': 'Git 工作区',
   'gitPanel.scratchFiles': '文件保存在这个任务的工作区，不会同步到 GitHub。',
+  'gitPanel.scratchIgnored': '不会列出 __pycache__、.venv、node_modules 等缓存和已安装的依赖。',
   'gitPanel.unavailable': '不可用',
   'gitPanel.refresh': '刷新',
   'gitPanel.refreshing': '正在刷新…',

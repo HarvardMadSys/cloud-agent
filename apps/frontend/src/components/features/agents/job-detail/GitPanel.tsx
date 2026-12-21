@@ -125,7 +125,10 @@ function GitHeading({
           <p className="truncate text-sm font-medium text-gray-800 dark:text-gray-200">
             {t('temporaryWorkspace.name')}
           </p>
-          <p className="mt-0.5 text-xs leading-5 text-muted">{t('gitPanel.scratchFiles')}</p>
+          {/* The host's Git leaves these out, as a repository's .gitignore would. */}
+          <p className="mt-0.5 text-xs leading-5 text-muted">
+            {t('gitPanel.scratchFiles')} {t('gitPanel.scratchIgnored')}
+          </p>
         </div>
         <WorkspaceDownloadButton jobId={job.id} />
       </>

@@ -117,6 +117,10 @@ describe('the Changes panel of a conversation without a repository', () => {
     expect(git).toHaveTextContent(
       'Files stay in this task’s workspace and are not saved to GitHub.',
     );
+    // Its Git leaves out generated folders, which the reader would otherwise look for.
+    expect(git).toHaveTextContent(
+      'Caches and installed packages, such as __pycache__, .venv and node_modules, are not listed.',
+    );
     // The branch of a repository nobody pushes is not the reader's concern.
     expect(within(git).queryByText('main')).not.toBeInTheDocument();
     expect(within(git).getByRole('button', { name: 'Download workspace' })).toBeEnabled();
@@ -245,6 +249,7 @@ describe('the Changes panel of a conversation with a repository', () => {
     expect(within(git).getByText('main')).toBeInTheDocument();
     expect(within(git).queryByRole('button', { name: 'Download workspace' })).toBeNull();
     expect(git).not.toHaveTextContent('not saved to GitHub');
+    expect(git).not.toHaveTextContent('are not listed');
     expect(getAgentJobFiles).not.toHaveBeenCalled();
   });
 });
@@ -272,5 +277,8 @@ describe('in Chinese', () => {
     ).toEqual(['预览', '差异', '提交']);
     expect(await screen.findByRole('region', { name: 'notes.md 的预览' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '下载工作区' })).toBeInTheDocument();
+    expect(
+      screen.getByText(/不会列出 __pycache__、\.venv、node_modules 等缓存和已安装的依赖。/),
+    ).toBeInTheDocument();
   });
 });

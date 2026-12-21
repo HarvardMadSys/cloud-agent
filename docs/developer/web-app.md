@@ -966,7 +966,7 @@ its preview says so and offers **Retry** and **Show the diff**, which opens
 **Diff** at that file. **Diff** is the next view, and there is no **Review**
 view, since no pull request can come from it. The workspace's Git ignores
 Python bytecode, tool caches, `.venv` and `node_modules`, so they are not
-listed or counted as changes
+listed or counted as changes, and the line about the workspace says so
 ([Temporary workspaces](operations.md#temporary-workspaces)).
 
 Git's diffs, and a turn's recorded diffs, show only the hunks. Git's header
