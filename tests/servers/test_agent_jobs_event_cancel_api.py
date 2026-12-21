@@ -19,8 +19,7 @@ import pytest
 
 # Imported pytest fixtures are intentionally named by test parameters.
 # ruff: noqa: F811
-from tests.servers.test_agent_jobs_api import (  # noqa: F401 - shared pytest fixtures
-    FakeStorage,
+from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _create_job,
     client,
@@ -32,6 +31,9 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerErr
 
 if TYPE_CHECKING:
     from httpx import AsyncClient, Response
+    from tests.support.fake_storage import (
+        FakeStorage,
+    )
 
 pytestmark = pytest.mark.asyncio
 

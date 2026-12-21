@@ -20,14 +20,16 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.servers.test_agent_jobs_api import (  # noqa: F401 -- autouse fixtures
+from tests.servers.test_worker_claim import _app as _claim_app, _ClaimStore
+from tests.support.fake_storage import (
     _OWNER,
     FakeStorage,
+)
+from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _build_app,
     _FakeOwners,
 )
-from tests.servers.test_worker_claim import _app as _claim_app, _ClaimStore
 from tests.support.owners import on_connection
 from tests.support.refusals import raises_http
 
