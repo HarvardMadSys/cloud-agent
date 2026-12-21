@@ -23,6 +23,9 @@ import type { McpChoice } from './useComposerMcp';
 // which is why nothing here is on by default — the control plane reads an
 // omitted selection as none rather than as "all of them".
 
+/** A list shorter than this shows whole, so it needs no search field. */
+const SEARCH_FROM = 6;
+
 function ServerMark({ label }: { label: string }) {
   return (
     <span
@@ -31,6 +34,73 @@ function ServerMark({ label }: { label: string }) {
     >
       {label.trim().slice(0, 1) || '?'}
     </span>
+  );
+}
+
+/** No server yet: adding one is the only thing to do here, so it is the main action. */
+function NoServers() {
+  const t = useT();
+  return (
+    <div className="flex flex-col items-center gap-3 px-2.5 py-5 text-center">
+      <p className="text-[13px] text-muted">{t('attach.mcpEmpty')}</p>
+      <Link
+        href="/settings/plugins"
+        className="ui-button ui-button-primary min-h-9 text-[13px] [@media(pointer:coarse)]:min-h-11"
+      >
+        {t('attach.mcpAdd')}
+      </Link>
+    </div>
+  );
+}
+
+/** Tool permissions, and adding a server unless the list above already offers it. */
+function SubmenuFooter({
+  onPermissions,
+  addServer,
+}: {
+  onPermissions?: () => void;
+  addServer: boolean;
+}) {
+  const t = useT();
+  if (!onPermissions && !addServer) return null;
+  return (
+    <>
+      <div className={`${MENU_DIVIDER} m-0`} role="presentation" />
+      <div className="p-1.5">
+        {onPermissions ? (
+          <button type="button" onClick={onPermissions} className={MENU_FOOTER_ACTION}>
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.8}
+              aria-hidden="true"
+              className="h-4 w-4"
+            >
+              <path strokeLinecap="round" d="M4 7h10M18 7h2M4 17h4M12 17h8" />
+              <circle cx="16" cy="7" r="2" />
+              <circle cx="10" cy="17" r="2" />
+            </svg>
+            {t('attach.mcpPermissions')}
+          </button>
+        ) : null}
+        {addServer ? (
+          <Link href="/settings/plugins" className={MENU_FOOTER_ACTION}>
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.8}
+              aria-hidden="true"
+              className="h-4 w-4"
+            >
+              <path strokeLinecap="round" d="M12 5v14M5 12h14" />
+            </svg>
+            {t('attach.mcpAdd')}
+          </Link>
+        ) : null}
+      </div>
+    </>
   );
 }
 
@@ -54,26 +124,30 @@ export function McpSubmenu({
 }) {
   const t = useT();
   const [query, setQuery] = useState('');
+  const searchable = choices.length >= SEARCH_FROM;
+  const empty = !loading && !error && choices.length === 0;
   const shown = useMemo(() => {
-    const needle = query.trim().toLowerCase();
+    const needle = searchable ? query.trim().toLowerCase() : '';
     if (!needle) return choices;
     return choices.filter((choice) => choice.connection.label.toLowerCase().includes(needle));
-  }, [choices, query]);
+  }, [choices, query, searchable]);
 
   return (
     <div
       className={`flex max-h-[320px] flex-col overflow-hidden ${embedded ? 'w-full' : `w-[280px] ${MENU_SURFACE}`}`}
     >
-      <div className={`${MENU_SEARCH} !m-0 rounded-none border-0 border-b border-border`}>
-        <input
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          aria-label={t('attach.mcpSearch')}
-          placeholder={t('attach.mcpSearch')}
-          className={MENU_SEARCH_INPUT}
-        />
-      </div>
+      {searchable ? (
+        <div className={`${MENU_SEARCH} !m-0 rounded-none border-0 border-b border-border`}>
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            aria-label={t('attach.mcpSearch')}
+            placeholder={t('attach.mcpSearch')}
+            className={MENU_SEARCH_INPUT}
+          />
+        </div>
+      ) : null}
 
       <div className={MENU_SCROLL}>
         {loading ? (
@@ -91,10 +165,10 @@ export function McpSubmenu({
               {t('attach.mcpRetry')}
             </button>
           </div>
+        ) : empty ? (
+          <NoServers />
         ) : shown.length === 0 ? (
-          <p className={MENU_EMPTY}>
-            {choices.length === 0 ? t('attach.mcpEmpty') : t('attach.mcpNoMatch')}
-          </p>
+          <p className={MENU_EMPTY}>{t('attach.mcpNoMatch')}</p>
         ) : (
           <ul>
             {shown.map((choice) => (
@@ -142,39 +216,7 @@ export function McpSubmenu({
         )}
       </div>
 
-      <div className={`${MENU_DIVIDER} m-0`} role="presentation" />
-      <div className="p-1.5">
-        {onPermissions ? (
-          <button type="button" onClick={onPermissions} className={MENU_FOOTER_ACTION}>
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.8}
-              aria-hidden="true"
-              className="h-4 w-4"
-            >
-              <path strokeLinecap="round" d="M4 7h10M18 7h2M4 17h4M12 17h8" />
-              <circle cx="16" cy="7" r="2" />
-              <circle cx="10" cy="17" r="2" />
-            </svg>
-            {t('attach.mcpPermissions')}
-          </button>
-        ) : null}
-        <Link href="/settings/plugins" className={MENU_FOOTER_ACTION}>
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.8}
-            aria-hidden="true"
-            className="h-4 w-4"
-          >
-            <path strokeLinecap="round" d="M12 5v14M5 12h14" />
-          </svg>
-          {t('attach.mcpAdd')}
-        </Link>
-      </div>
+      <SubmenuFooter onPermissions={onPermissions} addServer={!empty} />
     </div>
   );
 }

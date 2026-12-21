@@ -19,7 +19,7 @@ export const attachmentsEn = {
   'attach.mcpEmpty': 'No MCP servers connected yet.',
   'attach.mcpNoMatch': 'No server matches.',
   'attach.mcpTools': '{count} tools',
-  'attach.mcpAdd': 'Add MCP',
+  'attach.mcpAdd': 'Add MCP server',
   'attach.mcpPermissions': 'Tool permissions',
   'attach.mcpPermissionsHint':
     'Agents call these tools without asking. Deny a tool to keep the agent from calling it.',

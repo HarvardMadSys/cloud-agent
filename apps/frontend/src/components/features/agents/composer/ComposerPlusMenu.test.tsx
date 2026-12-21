@@ -157,9 +157,10 @@ describe('ComposerPlusMenu', () => {
     fireEvent.click(within(open()).getByRole('menuitem', { name: 'MCP servers' }));
     const panel = screen.getByRole('dialog', { name: 'MCP servers' });
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-    const search = within(panel).getByRole('searchbox');
-    expect(search).toHaveFocus();
-    fireEvent.keyDown(search, { key: 'Escape' });
+    // No server yet, so no search field: focus starts on the way back.
+    const back = within(panel).getByRole('button', { name: /Back/ });
+    expect(back).toHaveFocus();
+    fireEvent.keyDown(back, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'MCP servers' })).toHaveFocus();
 
