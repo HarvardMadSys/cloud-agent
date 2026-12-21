@@ -80,6 +80,24 @@ class AdminConversationQueries(Protocol):
         ...
 
 
+class AdminCredentialQueries(Protocol):
+    """What one account has connected that holds a credential, never the credential."""
+
+    async def account_credentials(self, account_id: str) -> dict[str, list[dict[str, Any]]]:
+        """The account's live rows of each kind, oldest first, without a secret column.
+
+        ``model_connections`` (id, name, base_url, enabled, created_at),
+        ``kept_sign_ins`` (runtime, updated_at), ``github`` (github_user_id,
+        login, connected_at), ``gitlab`` (id, username, web_url, created_at),
+        ``mcp`` (id, label, url, auth_kind, account_label, hint, enabled,
+        status, created_at) and ``ssh_servers`` (id, name, address, port,
+        username, public_key, status, created_at). ``last_turns`` has one row
+        per source the account's turns ran on (``source``, ``at``): the newest
+        turn it started there, a Fork's copied turns left out.
+        """
+        ...
+
+
 class AdminDatabaseQueries(Protocol):
     """Read-only, parameterized access to explicitly reviewed Agent columns."""
 

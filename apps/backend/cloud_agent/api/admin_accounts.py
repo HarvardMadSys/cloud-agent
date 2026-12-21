@@ -41,6 +41,7 @@ from cloud_agent.api.deps import (
     verify_admin_access,
 )
 from cloud_agent.api.errors import typed_error
+from cloud_agent.application.account_credentials import connected_credentials
 from cloud_agent.application.owner_termination import terminate_owner_access
 from cloud_agent.domain.accounts import AccountNotFound
 from cloud_agent.logging_utils import get_logger
@@ -51,6 +52,8 @@ from cloud_agent.schemas.accounts import (
     AccountNotesRequest,
     AccountTeam,
     AdminAccountsResponse,
+    ConnectedCredential,
+    ConnectedCredentialsResponse,
     EraseAccountRequest,
     EraseAccountResponse,
     LoginEventEntry,
@@ -357,6 +360,24 @@ async def account_login_events(
     """The account's most recent sign-in attempts, newest first."""
     rows = await local_accounts(request).login_events(account_id=account_id, limit=limit)
     return LoginEventsResponse(events=[LoginEventEntry(**row) for row in rows])
+
+
+@router.get("/{account_id}/credentials", response_model=ConnectedCredentialsResponse)
+async def account_credentials(
+    account_id: str, request: Request, _admin: str = Depends(verify_admin_access)
+) -> ConnectedCredentialsResponse:
+    """What the account has connected that holds a credential, never the credential.
+
+    Its model keys, the vendor sign-ins kept for its chats, its GitHub and
+    GitLab connections, its MCP connections and its SSH servers. Read-only:
+    nothing here uses, changes or revokes one. 404 for an id no account has.
+    """
+    if await local_accounts(request).get_account(account_id) is None:
+        raise AccountNotFound(account_id)
+    listed = await connected_credentials(require_store(app_storage(request)), account_id=account_id)
+    return ConnectedCredentialsResponse(
+        credentials=[ConnectedCredential(**item) for item in listed]
+    )
 
 
 @router.post(
