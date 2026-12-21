@@ -348,6 +348,41 @@ describe('ConversationMetricsProvider', () => {
     // One read of the turns' timing for both.
     expect(getAgentTrajectoryTimings).toHaveBeenCalledTimes(1);
   });
+
+  it('counts a turn that starts long after the page was drawn from the time it starts', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-10-17T00:00:00Z'), shouldAdvanceTime: false });
+    vi.mocked(getAgentTrajectoryTimings).mockRejectedValue(new Error('offline'));
+    const finished = turn('job-1', 1, 100_000);
+    const page = (jobs: AgentJobApi[]) => (
+      <ConversationMetricsProvider job={SETTLED} jobs={jobs} getSteps={() => STEPS}>
+        <Line />
+        <TrajectoryTimeBreakdown jobs={jobs} />
+      </ConversationMetricsProvider>
+    );
+    const { rerender } = render(page([finished]));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByText(/^1m 40s \| /)).toBeInTheDocument();
+
+    // An hour later, with nothing running in between to tick the clock, a new
+    // turn has been going for ten seconds.
+    vi.setSystemTime(Date.parse('2026-10-17T01:00:00Z'));
+    const running = {
+      ...turn('job-2', 2, 0),
+      state: 'running',
+      duration_ms: null,
+      finished_at: null,
+      started_at: '2026-10-17T00:59:50Z',
+    };
+    running.attempt_telemetry = [{ ...running.attempt_telemetry[0], duration_ms: null }];
+    rerender(page([finished, running as AgentJobApi]));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+
+    // Before the first tick: 1m 40s and 10s, not 1m 40s and a clamped 0s.
+    expect(screen.getByText(/^1m 50s \| /)).toBeInTheDocument();
+    expect(
+      screen.getByText('Recorded execution').parentElement!.querySelector('dd'),
+    ).toHaveTextContent(/^1m 50s/);
+  });
 });
 
 describe('useSteerStep', () => {
