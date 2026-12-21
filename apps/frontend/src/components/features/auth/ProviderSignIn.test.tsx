@@ -112,7 +112,10 @@ describe('the sign-in page', () => {
       '/terms',
     );
     // Someone with an account here is told to link it instead of making another.
-    expect(screen.getByText(/link Example Inference from your Account page/)).toBeVisible();
+    const hint = screen.getByText(/link Example Inference from your Account page/);
+    expect(hint).toBeVisible();
+    // The hint sits under the form, so it names no direction that could point at nothing.
+    expect(hint.textContent).not.toMatch(/\b(?:below|above)\b/i);
     // The password form stays the way in: the provider is a quiet line under it.
     expect(comesAfter(screen.getByLabelText('Password'), button)).toBe(true);
     expect(comesAfter(screen.getByRole('link', { name: 'Create account' }), button)).toBe(true);
