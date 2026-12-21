@@ -231,9 +231,15 @@
       }
     },
     {
-      "files": ["src/app/(agents)/admin/measurements/page.tsx"],
+      "files": ["src/app/(agents)/admin/measurements/SamplesPanel.tsx"],
       "rules": {
         "complexity": ["error", 37]
+      }
+    },
+    {
+      "files": ["src/app/(agents)/admin/measurements/Timeline.tsx"],
+      "rules": {
+        "complexity": ["error", 21]
       }
     },
     {
@@ -371,17 +377,6 @@
           "error",
           {
             "max": 1235
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/app/(agents)/admin/measurements/page.tsx"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 1111
           }
         ]
       }
