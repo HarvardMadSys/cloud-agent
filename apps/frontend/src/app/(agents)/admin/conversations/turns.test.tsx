@@ -49,6 +49,11 @@ vi.mock('@/components/providers/AuthProvider', async () => {
   );
   return { ...actual };
 });
+// The user filter names the applied user through the account search.
+vi.mock('@/lib/api/accounts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/accounts')>()),
+  listAccounts: vi.fn(async () => ({ accounts: [], total: 0 })),
+}));
 vi.mock('next/navigation', () => ({
   useParams: () => ({}),
   useSearchParams: () => {
@@ -150,9 +155,40 @@ describe('turn level', () => {
     );
     render(<SessionsPage />);
     await screen.findByTitle('job-1');
-    expect(screen.getByTitle('gpu-box')).toBeInTheDocument();
+    // The server's name, as the Servers page gives it; its host IDs on hover.
+    expect(screen.getByTitle('gpu-box · host ID gpu-box-kata')).toHaveTextContent('gpu-box');
     expect(screen.queryByText('gpu-box-kata')).not.toBeInTheDocument();
     expect(screen.queryByText('+1')).not.toBeInTheDocument();
+  });
+
+  it('says a turn has no title, and why, instead of leaving a gap', async () => {
+    vi.mocked(getAdminRuns).mockResolvedValue(page([run({ title: null })]));
+    render(<SessionsPage />);
+    await screen.findByTitle('job-1');
+    expect(within(row('job-1')).getByText('Untitled')).toHaveAttribute(
+      'title',
+      expect.stringContaining('never one taken from the prompt'),
+    );
+  });
+
+  it('narrows the list to the user of a row, as the user filter does', async () => {
+    render(<SessionsPage />);
+    await screen.findByTitle('job-1');
+    fireEvent.click(within(row('job-1')).getByRole('button', { name: 'Show only other-user' }));
+    await waitFor(() => expect(getAdminRuns).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(getAdminRuns).mock.lastCall![0]).toMatchObject({ user_id: 'other-user' });
+    expect(new URLSearchParams(window.location.search).get('user_id')).toBe('other-user');
+    const controls = within(screen.getByRole('group', { name: 'Filters' }));
+    expect(controls.getByTitle('other-user')).toHaveTextContent('other-user');
+    // The list shows only that user now, so its rows offer nothing to narrow.
+    await screen.findByTitle('job-1');
+    expect(
+      within(row('job-1')).queryByRole('button', { name: 'Show only other-user' }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(controls.getByRole('button', { name: 'Remove the user filter' }));
+    await waitFor(() => expect(getAdminRuns).toHaveBeenCalledTimes(3));
+    expect(vi.mocked(getAdminRuns).mock.lastCall![0].user_id).toBeUndefined();
   });
 
   it('counts tool calls in English, as the page is, in a German browser', async () => {
@@ -171,7 +207,9 @@ describe('turn level', () => {
     );
     render(<SessionsPage />);
     await screen.findByTitle('job-1');
-    expect(screen.getByTitle('box-a, box-b')).toBeInTheDocument();
+    expect(
+      screen.getByTitle('box-a, box-b · host IDs runner-a, runner-b, runner-c'),
+    ).toBeInTheDocument();
     expect(screen.getByText('+1')).toBeInTheDocument();
   });
 
@@ -215,7 +253,10 @@ describe('turn level', () => {
     const controls = within(screen.getByRole('group', { name: 'Filters' }));
     expect(controls.getAllByRole('combobox')).toHaveLength(2);
     expect(controls.getByRole('button', { name: 'Refresh' })).toBeInTheDocument();
-    expect(controls.queryByRole('textbox')).not.toBeInTheDocument();
+    // The one text field searches for a user; nothing else is typed in.
+    expect(controls.getAllByRole('textbox')).toEqual([
+      controls.getByRole('textbox', { name: 'User' }),
+    ]);
     expect(
       screen.queryByRole('button', { name: /More filters|Apply filters|Clear filters/ }),
     ).not.toBeInTheDocument();
@@ -257,8 +298,11 @@ describe('turn level', () => {
     // The control names the window that is applied: a week that ended a month
     // ago is Custom, not "Last 7 days".
     expect(screen.getByLabelText('Turn created')).toHaveTextContent('Custom');
-    // No control shows the identities the link arrived with, so they are stated.
-    expect(screen.getByText('User: owner-one · Model: model-a')).toBeInTheDocument();
+    // The user filter shows the user the link arrived with; no control shows
+    // the model, so it is stated.
+    const controls = within(screen.getByRole('group', { name: 'Filters' }));
+    expect(controls.getByTitle('owner-one')).toHaveTextContent('owner-one');
+    expect(screen.getByText('Model: model-a')).toBeInTheDocument();
   });
 
   it('keeps a linked window on Refresh instead of drifting with the clock', async () => {

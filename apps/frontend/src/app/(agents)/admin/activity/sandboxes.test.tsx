@@ -23,6 +23,11 @@ vi.mock('@/components/providers', () => ({
     },
   }),
 }));
+// The user filter names the applied user through the account search.
+vi.mock('@/lib/api/accounts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/accounts')>()),
+  listAccounts: vi.fn(async () => ({ accounts: [], total: 0 })),
+}));
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(context.query),
 }));
@@ -157,8 +162,9 @@ describe('sandboxes in admin activity', () => {
     context.query = new URLSearchParams(scope).toString();
     render(<ActivityPage />);
     await screen.findByRole('link', { name: 'Linked session' });
-    expect(screen.getByText(/User: linked-owner/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Turn result')).toHaveTextContent('failed');
+    expect(screen.getByRole('button', { name: 'Remove the user filter' })).toBeInTheDocument();
+    expect(screen.getByText(/Repository: org\/linked-repo/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Turn result')).toHaveTextContent('Has a turn that failed');
     expect(screen.getByText('Oct 1 – Oct 2 UTC')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Sandboxes' }));
@@ -166,7 +172,10 @@ describe('sandboxes in admin activity', () => {
     expect(screen.getByRole('button', { name: 'Sandboxes', pressed: true })).toBeInTheDocument();
     expect(screen.queryByLabelText('Turn created')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Turn result')).not.toBeInTheDocument();
-    expect(screen.queryByText(/User: linked-owner/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Remove the user filter' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Repository: org\/linked-repo/)).not.toBeInTheDocument();
     expect(screen.queryByText('Oct 1 – Oct 2 UTC')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Sandbox state')).toHaveTextContent('Running');
     expect(screen.getAllByRole('button', { name: 'Refresh' })).toHaveLength(1);
@@ -189,7 +198,7 @@ describe('sandboxes in admin activity', () => {
     expect(getAdminRuns).toHaveBeenCalledWith({ ...scope, limit: 50 }, expect.any(AbortSignal));
     expect(screen.getByLabelText('Turn result')).toHaveTextContent('failed');
     expect(screen.getByLabelText('Turn created')).toHaveTextContent('Custom');
-    expect(screen.getByText(/User: linked-owner/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove the user filter' })).toBeInTheDocument();
     expect(screen.queryByText('sandbox-one')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Sessions' }));

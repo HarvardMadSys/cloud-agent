@@ -6,8 +6,6 @@ import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
-import { Select } from '@/components/ui/Select';
-import type { AgentJobApiState } from '@/lib/api/agents';
 import type { AdminRunFilters } from '@/lib/api/adminRuns';
 import {
   getAdminConversations,
@@ -15,50 +13,16 @@ import {
   type AdminConversationMatch,
   type AdminConversationsPage,
 } from '@/lib/api/adminConversations';
-import {
-  queryFromSelection,
-  selectionFromQuery,
-  windowFilters,
-  windowOfLength,
-  type ActivitySelection,
-} from './filters';
+import { ActivityFilters } from './ActivityFilters';
+import { queryFromSelection, selectionFromQuery, type ActivitySelection } from './filters';
 
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
 import { TurnResults } from '../runs/AllRuns';
+import { UserCell } from '../runs/UserCell';
 import { SandboxResults } from '../sandboxes/SandboxResults';
-import { shortDay } from '../usage/dashboard';
-import { presetKey } from '../usage/present';
-import {
-  AdminRequired,
-  ago,
-  BUTTON,
-  CARD,
-  dateTime,
-  ErrorNotice,
-  ICON_BUTTON,
-  RunState,
-  timeTitle,
-  TOOLBAR_SELECT,
-} from '../shared';
+import { AdminRequired, ago, BUTTON, CARD, ErrorNotice, RunState, timeTitle } from '../shared';
 import { useCursorPages } from '../useCursorPages';
-import { AccountName } from '../accountNames';
-
-const STATES: AgentJobApiState[] = ['queued', 'running', 'succeeded', 'failed', 'cancelled'];
-
-const DEFAULT_WINDOW_MS = 7 * 86_400_000;
-
-/** How long the applied window is, read from the window itself. */
-function windowLength(filters: AdminRunFilters): number {
-  const span = Date.parse(filters.until ?? '') - Date.parse(filters.since ?? '');
-  return Number.isFinite(span) && span > 0 ? span : DEFAULT_WINDOW_MS;
-}
-
-/** The exact ends of a linked window, local and then UTC, for its label's hover. */
-function windowTitle({ since, until }: AdminRunFilters): string {
-  const ends = (utc: boolean) => `${dateTime(since, { utc })} – ${dateTime(until, { utc })}`;
-  return `${ends(false)}\n${ends(true)}`;
-}
 
 /**
  * The levels Activity lists, one selection at a time.
@@ -148,18 +112,19 @@ function ConversationsList() {
   // window included.
   const [view, select] = useActivitySelection();
   const { level, filters } = view;
-  // The window the admin is actually looking at, so the control names it
-  // instead of claiming the last preset that was clicked. A one-day link is
-  // Custom, and changing Status must not re-anchor it to seven days.
-  const windowDays = presetKey(filters);
   const [loading, setLoading] = useState(!view.error);
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
+  // A row's user narrows the list to that user, as the user filter does.
+  const onUser = useCallback(
+    (userId: string) =>
+      select((current) => ({ ...current, filters: { ...current.filters, user_id: userId } })),
+    [select],
+  );
   const active = LEVELS.find((item) => item.key === level) ?? LEVELS[0];
-  // The identities a usage link arrived with. No control on this page shows
-  // them, so they are stated here.
+  // The other identities a usage link arrived with. No control on this page
+  // shows them, so they are stated here; the user filter shows its own.
   const selection = [
-    filters.user_id && `User: ${filters.user_id}`,
     filters.repo && `Repository: ${filters.repo}`,
     filters.runtime && `Agent: ${filters.runtime}`,
     filters.model && `Model: ${filters.model}`,
@@ -213,94 +178,7 @@ function ConversationsList() {
             </span>
           )}
           {level !== 'sandboxes' && (
-            <div
-              role="group"
-              aria-label="Filters"
-              className="ml-auto flex flex-wrap items-center gap-2"
-            >
-              {windowDays === 'custom' && (
-                <span
-                  className="text-xs text-gray-500 dark:text-gray-400"
-                  title={windowTitle(filters)}
-                >
-                  {shortDay(filters.since)} – {shortDay(filters.until)} UTC
-                </span>
-              )}
-              <Select
-                aria-label="Turn created"
-                className={`${TOOLBAR_SELECT} shrink-0`}
-                value={windowDays}
-                onValueChange={(next) => {
-                  // Choosing a preset is the only action that re-anchors the
-                  // window, and it keeps every other filter, including the
-                  // identity a usage link arrived with.
-                  const days = Number(next);
-                  select((current) => ({
-                    ...current,
-                    days,
-                    filters: windowFilters(days, current.filters),
-                  }));
-                }}
-                options={[
-                  { value: '7', label: 'Last 7 days' },
-                  { value: '30', label: 'Last 30 days' },
-                  { value: '90', label: 'Last 90 days' },
-                  ...(windowDays === 'custom' ? [{ value: 'custom', label: 'Custom' }] : []),
-                ]}
-              />
-              <Select
-                aria-label="Turn result"
-                className={`${TOOLBAR_SELECT} shrink-0`}
-                value={filters.state ?? ''}
-                onValueChange={(next) =>
-                  // Status is not part of the window. Changing it keeps the exact
-                  // since/until on screen: re-deriving them from a preset here
-                  // widened a one-day link back to seven days.
-                  select((current) => ({
-                    ...current,
-                    filters: { ...current.filters, state: next || undefined },
-                  }))
-                }
-                options={[
-                  { value: '', label: 'All results' },
-                  ...STATES.map((value) => ({ value, label: value })),
-                ]}
-              />
-              <button
-                className={ICON_BUTTON}
-                type="button"
-                aria-label="Refresh"
-                title="Refresh"
-                disabled={loading}
-                onClick={() =>
-                  select((current) => ({
-                    ...current,
-                    // A linked window is absolute and stays as linked. Any other
-                    // window keeps its own length and re-anchors at now, which is
-                    // what refreshing a list is for.
-                    filters:
-                      current.days === null
-                        ? { ...current.filters }
-                        : windowOfLength(windowLength(current.filters), current.filters),
-                  }))
-                }
-              >
-                <svg
-                  aria-hidden
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={1.6}
-                  className="h-4 w-4"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M16.3 10a6.3 6.3 0 1 1-1.85-4.45M16.3 3.8v3.4h-3.4"
-                  />
-                </svg>
-              </button>
-            </div>
+            <ActivityFilters view={view} select={select} loading={loading} />
           )}
         </div>
 
@@ -310,9 +188,19 @@ function ConversationsList() {
         ) : level === 'sandboxes' ? (
           <SandboxResults onDenied={onDenied} />
         ) : level === 'sessions' ? (
-          <SessionResults filters={filters} onLoading={setLoading} onDenied={onDenied} />
+          <SessionResults
+            filters={filters}
+            onLoading={setLoading}
+            onDenied={onDenied}
+            onUser={onUser}
+          />
         ) : (
-          <TurnResults filters={filters} onLoading={setLoading} onDenied={onDenied} />
+          <TurnResults
+            filters={filters}
+            onLoading={setLoading}
+            onDenied={onDenied}
+            onUser={onUser}
+          />
         )}
       </section>
     </div>
@@ -324,10 +212,12 @@ function SessionResults({
   filters,
   onLoading,
   onDenied,
+  onUser,
 }: {
   filters: AdminRunFilters;
   onLoading: (loading: boolean) => void;
   onDenied: () => void;
+  onUser: (userId: string) => void;
 }) {
   const first = useCallback(
     (signal: AbortSignal) => getAdminConversations(filters, signal),
@@ -369,7 +259,7 @@ function SessionResults({
                 No sessions match these filters.
               </p>
             ) : (
-              <ConversationsTable page={page} filters={filters} />
+              <ConversationsTable page={page} filters={filters} onUser={onUser} />
             )}
             {page.next_cursor && (
               <div className="mt-5 flex justify-center">
@@ -432,9 +322,11 @@ function LatestAgent({
 function ConversationsTable({
   page,
   filters,
+  onUser,
 }: {
   page: AdminConversationsPage;
   filters: AdminRunFilters;
+  onUser: (userId: string) => void;
 }) {
   const now = Date.now();
   return (
@@ -504,9 +396,10 @@ function ConversationsTable({
                 <LatestAgent conversation={conversation} className={NARROW_LINE} />
               </th>
               <td className="px-3 py-2.5">
-                <AccountName
-                  id={conversation.user_id}
-                  className="text-xs text-gray-500 dark:text-gray-400"
+                <UserCell
+                  userId={conversation.user_id}
+                  filtered={filters.user_id}
+                  onUser={onUser}
                 />
               </td>
               <td className="px-3 py-2.5">

@@ -14,10 +14,12 @@ function Field({
   initial = '',
   suggestions = MODELS,
   onChange = vi.fn(),
+  onChoose,
 }: {
   initial?: string;
   suggestions?: readonly string[] | null;
   onChange?: (value: string) => void;
+  onChoose?: (value: string) => void;
 }) {
   const [value, setValue] = useState(initial);
   return (
@@ -28,6 +30,7 @@ function Field({
         name="model"
         value={value}
         suggestions={suggestions}
+        onChoose={onChoose}
         onChange={(event) => {
           setValue(event.target.value);
           onChange(event.target.value);
@@ -165,6 +168,53 @@ describe('SuggestionInput', () => {
     expect(onChange).toHaveBeenCalledExactlyOnceWith('glm-5.1');
     expect(input).toHaveFocus();
     expect(listbox()).toBeNull();
+  });
+
+  it('says which suggestion was chosen, after the value, and nothing for typing', () => {
+    const calls: string[] = [];
+    render(
+      <Field
+        onChange={(value) => calls.push(`change ${value}`)}
+        onChoose={(value) => calls.push(`choose ${value}`)}
+      />,
+    );
+    const input = field();
+    input.focus();
+    fireEvent.change(input, { target: { value: 'deepseek' } });
+    // Enter with nothing highlighted is the form's, not a choice.
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.click(input);
+    fireEvent.click(within(listbox()!).getByRole('option', { name: 'glm-5.1' }));
+    // A suggestion that is already the value is still a choice.
+    fireEvent.click(input);
+    fireEvent.click(within(listbox()!).getByRole('option', { name: 'glm-5.1' }));
+    expect(calls).toEqual([
+      'change deepseek',
+      'change deepseek-v4-pro',
+      'choose deepseek-v4-pro',
+      'change glm-5.1',
+      'choose glm-5.1',
+      'choose glm-5.1',
+    ]);
+    expect(input).not.toHaveAttribute('onchoose');
+  });
+
+  it('shows suggestions that arrive while the field is in use, and not after it is left', () => {
+    const { rerender } = render(<Field suggestions={null} />);
+    const input = screen.getByRole('textbox', { name: 'Model' });
+    input.focus();
+    fireEvent.change(input, { target: { value: 'deep' } });
+    rerender(<Field suggestions={MODELS} />);
+    expect(field()).toHaveAttribute('aria-expanded', 'true');
+    expect(optionNames()).toEqual(['deepseek-v4-flash', 'deepseek-v4-pro']);
+
+    rerender(<Field suggestions={null} />);
+    fireEvent.blur(input);
+    rerender(<Field suggestions={MODELS} />);
+    expect(field()).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('follows catalog updates, and is a plain input without suggestions', () => {

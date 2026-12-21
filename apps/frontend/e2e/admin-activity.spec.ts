@@ -1,0 +1,252 @@
+import { type Page } from '@playwright/test';
+import { expect, test } from './network-change';
+
+// Activity's user filter and a failed turn's page in the production build,
+// beside the task list on a screen about 1,100px wide: the filter fits the
+// toolbar, focus moves between the search and the chosen user, and the turn
+// says why it failed and names its server as the Servers page does.
+
+const now = Date.UTC(2026, 11, 20, 12);
+const iso = (time: number) => new Date(time).toISOString();
+const ADA = '01JF8Z6Q3V0R5K7N2M4P6T8W9Y';
+const VISITOR = 'a-very-long-account-identifier-for-a-visiting-researcher';
+const MODEL = 'claude-sonnet-4-5-20250929';
+
+const accounts = [
+  {
+    id: ADA,
+    email: 'ada@example.com',
+    email_verified: true,
+    status: 'active',
+    is_admin: false,
+    waitlist: { status: 'approved', version: 1 },
+    created_at: iso(now - 30 * 86_400_000),
+    identity: { user_name: 'Ada Lovelace', label: 'ada@example.com' },
+  },
+];
+
+function sessions(userId: string | null) {
+  const rows = [ADA, VISITOR].map((owner, index) => ({
+    thread_id: `thread_${index}`,
+    title: index ? null : 'Fix the flaky scheduler test that times out under load',
+    user_id: owner,
+    repo: 'example/cloud-agent',
+    created_at: iso(now - 7_200_000),
+    last_activity_at: iso(now - 3_600_000),
+    last_matching_turn_at: iso(now - 3_600_000),
+    archived_at: null,
+    deleted_at: null,
+    state: 'idle',
+    turn_count: 3,
+    latest_job_id: `ajob_${index}`,
+    latest_turn_no: 3,
+    latest_turn_state: 'failed',
+    latest_runtime: 'claude-code',
+    latest_model: MODEL,
+  }));
+  return {
+    conversations: rows.filter((row) => !userId || row.user_id === userId),
+    next_cursor: null,
+    since: iso(now - 7 * 86_400_000),
+    until: iso(now),
+  };
+}
+
+const run = {
+  id: 'ajob_failed',
+  title: null,
+  thread_id: 'thread_0',
+  turn_no: 1,
+  user_id: ADA,
+  repo: null,
+  runtime: 'claude-code',
+  model: MODEL,
+  reasoning_effort: null,
+  execution_profile: 'untrusted-kata-v1',
+  state: 'failed',
+  created_at: iso(now - 600_000),
+  updated_at: iso(now - 540_000),
+  hosts: ['runner-host-a'],
+  physical_hosts: ['atlas'],
+  tool_calls: 0,
+  resource_summary: null,
+};
+
+const failedTurn = {
+  run,
+  attempts: [
+    {
+      attempt_id: 7,
+      attempt_no: 1,
+      host: 'runner-host-a',
+      physical_host: 'atlas',
+      status: 'finished',
+      started_at: iso(now - 590_000),
+      finished_at: iso(now - 540_000),
+    },
+  ],
+  usage: {
+    runtime: {
+      source: 'runtime',
+      input_tokens: null,
+      output_tokens: null,
+      cache_read_tokens: null,
+    },
+  },
+  session_statistics: null,
+  sandbox_id: 'sbx_4f2e',
+  failure: { reason: 'agent_exited', exit_code: 137 },
+};
+
+async function asAdministrator(page: Page) {
+  // Pages this spec opens only to leave read nothing it checks.
+  for (const pattern of ['**/api/admin/**', '**/api/v1/admin/**']) {
+    await page.route(pattern, (route) =>
+      route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
+    );
+  }
+  await page.route('**/api/v1/session/me', (route) =>
+    route.fulfill({
+      json: {
+        id: 'browser-owner',
+        agent_access: { allowed: true, permissions: ['agent.use', 'agent.admin'] },
+      },
+    }),
+  );
+  await page.route('**/api/admin/agent/settings', (route) =>
+    route.fulfill({
+      json: {
+        revision: 1,
+        definitions: [],
+        values: {},
+        secret_configured: {},
+        setup: { required: false, groups: [], bootstrap_missing: [] },
+      },
+    }),
+  );
+  await page.route('**/api/admin/agent/conversations?*', (route) =>
+    route.fulfill({ json: sessions(new URL(route.request().url()).searchParams.get('user_id')) }),
+  );
+  await page.route('**/api/v1/admin/accounts?*', (route) => {
+    const q = new URL(route.request().url()).searchParams.get('q')?.toLowerCase() ?? '';
+    const found = accounts.filter((account) =>
+      [account.id, account.email, account.identity.user_name].some((value) =>
+        value.toLowerCase().includes(q),
+      ),
+    );
+    return route.fulfill({ json: { accounts: found, total: found.length } });
+  });
+  await page.route('**/api/admin/agent/runs/ajob_failed', (route) =>
+    route.fulfill({ json: failedTurn }),
+  );
+  await page.route('**/api/admin/agent/runs/ajob_failed/attempts/7/resources', (route) =>
+    route.fulfill({
+      json: {
+        attempt_id: 7,
+        attempt_no: 1,
+        continuity_mode: 'cold',
+        context_status: 'live',
+        duration_ms: 50_000,
+        resources: null,
+      },
+    }),
+  );
+  await page.route('**/api/admin/agent/measurements?*', (route) =>
+    route.fulfill({
+      json: { measurements: [], count: 0, limit: 1, next_cursor: null },
+    }),
+  );
+}
+
+test.beforeEach(async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+  await asAdministrator(page);
+});
+test.afterEach(async ({ request }) => {
+  const state = await (await request.get('/__fixture/state')).json();
+  expect(state.unknown).toEqual([]);
+});
+
+test.describe('beside the task list at 1,100px', () => {
+  test.use({ viewport: { width: 1100, height: 760 } });
+
+  test('Activity finds a user by name and moves focus with the filter', async ({ page }) => {
+    await page.goto('/admin/activity');
+    const table = page.getByRole('region', { name: 'Sessions table' });
+    await expect(table.getByRole('rowheader')).toHaveCount(2);
+    const toolbar = page.getByRole('group', { name: 'Filters' });
+    // A text box, then a combobox once the search has accounts to offer.
+    const field = toolbar.getByLabel('User', { exact: true });
+    await field.fill('lovelace');
+    const option = page.getByRole('option', { name: 'Ada Lovelace · ada@example.com' });
+    await expect(option).toBeVisible();
+    await field.press('ArrowDown');
+    await field.press('Enter');
+
+    // The chosen user replaces the search, its remove button in focus.
+    const remove = toolbar.getByRole('button', { name: 'Remove the user filter' });
+    await expect(remove).toBeFocused();
+    await expect(toolbar.getByTitle(`Ada Lovelace · ada@example.com · ${ADA}`)).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`user_id=${ADA}`));
+    await expect(table.getByRole('rowheader')).toHaveCount(1);
+    expect(await table.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+
+    await remove.press('Enter');
+    await expect(field).toBeFocused();
+    await expect(page).not.toHaveURL(/user_id=/);
+    await expect(table.getByRole('rowheader')).toHaveCount(2);
+  });
+
+  test('a row narrows Activity to its user, and the toolbar stays on the card', async ({
+    page,
+  }) => {
+    await page.goto('/admin/activity');
+    const table = page.getByRole('region', { name: 'Sessions table' });
+    const button = table.getByRole('button', { name: `Show only ${VISITOR}` });
+    // The long ID is cut to its cell, whole on hover.
+    expect(await button.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(
+      true,
+    );
+    expect(await table.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+    await button.click();
+    await expect(page).toHaveURL(new RegExp(`user_id=${VISITOR}`));
+    await expect(table.getByRole('rowheader')).toHaveCount(1);
+
+    const card = (await page.getByRole('group', { name: 'Level' }).locator('..').boundingBox())!;
+    for (const control of [
+      page.getByRole('button', { name: 'Remove the user filter' }),
+      page.getByLabel('Turn created'),
+      page.getByLabel('Turn result'),
+      page.getByRole('button', { name: 'Refresh' }),
+    ]) {
+      const box = (await control.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(card.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
+    }
+    await expect(page.getByLabel('Turn result')).toHaveText('All sessions');
+  });
+
+  test('a failed turn says why, links its people and places, and names its server', async ({
+    page,
+  }) => {
+    await page.goto('/admin/runs/ajob_failed');
+    const failure = page.getByRole('region', { name: 'Why it failed' });
+    await expect(failure).toContainText(
+      'The agent exited before it finished the turn. It exited with code 137',
+    );
+    await expect(page.getByRole('link', { name: ADA })).toHaveAttribute(
+      'href',
+      `/admin/users?q=${ADA}`,
+    );
+    await expect(page.getByRole('link', { name: 'sbx_4f2e' })).toHaveAttribute(
+      'href',
+      '/admin/sandboxes/sbx_4f2e',
+    );
+    const server = page.getByRole('link', { name: 'atlas' });
+    await expect(server).toHaveAttribute('title', 'atlas · host ID runner-host-a');
+    await expect(page.getByText('runner-host-a')).toHaveCount(0);
+    await expect(
+      page.getByText('Unavailable: the turn recorded no agent activity to estimate them from.'),
+    ).toBeVisible();
+  });
+});

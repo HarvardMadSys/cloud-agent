@@ -12,7 +12,7 @@ vi.mock('@/lib/api/adminSettings', () => ({
   }),
 }));
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
@@ -39,6 +39,11 @@ vi.mock('@/components/providers', () => ({
     },
   }),
 }));
+// The user filter names the applied user through the account search.
+vi.mock('@/lib/api/accounts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/accounts')>()),
+  listAccounts: vi.fn(async () => ({ accounts: [], total: 0 })),
+}));
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(context.query),
   useParams: () => ({ threadId: context.threadId }),
@@ -58,7 +63,7 @@ import Detail from './[threadId]/page';
 import ActivityList from '../activity/page';
 import SessionList from '../sessions/page';
 import SessionDetail from '../sessions/[threadId]/page';
-import { chooseOption } from '@/components/ui/__tests__/select';
+import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 
 const since = '2026-09-10T08:00:00Z';
 const until = '2026-09-17T08:00:00Z';
@@ -242,9 +247,15 @@ describe('session navigation', () => {
       'title',
       expect.stringMatching(/\nSep 10, 2026, 8:00:00\sAM UTC – Sep 17, 2026, 8:00:00\sAM UTC$/),
     );
-    // No control shows the identities the link arrived with, so they are stated.
+    // The user filter shows the user the link arrived with; no control shows
+    // the other identities, so they are stated.
+    const toolbar = within(screen.getByRole('group', { name: 'Filters' }));
+    expect(toolbar.getByRole('button', { name: 'Remove the user filter' })).toBeInTheDocument();
+    expect(toolbar.getByTitle('owner')).toHaveTextContent('owner');
+    // A list of one user's sessions offers no row button to narrow it further.
+    expect(screen.queryByRole('button', { name: 'Show only owner' })).not.toBeInTheDocument();
     expect(
-      screen.getByText('User: owner · Repository: org/repo · Agent: claude-code · Model: model-a'),
+      screen.getByText('Repository: org/repo · Agent: claude-code · Model: model-a'),
     ).toBeInTheDocument();
     const params = new URL(link.getAttribute('href')!, 'http://test').searchParams;
     expect(Object.fromEntries(params)).toEqual(
@@ -277,7 +288,7 @@ describe('session navigation', () => {
     render(<List />);
     await screen.findByRole('link', { name: 'Fix login' });
     fireEvent.click(screen.getByRole('button', { name: 'Load more sessions' }));
-    chooseOption(screen.getByLabelText('Turn result'), 'failed');
+    chooseOption(screen.getByLabelText('Turn result'), 'Has a turn that failed');
     await screen.findByRole('link', { name: 'Failed conversation' });
     expect(vi.mocked(getAdminConversations).mock.lastCall![0]).toMatchObject({
       since,
@@ -332,12 +343,44 @@ describe('session navigation', () => {
   });
 });
 
+describe('session filters', () => {
+  it('says the result filter lists sessions with a turn that has the result', async () => {
+    render(<List />);
+    await screen.findByRole('link', { name: 'Fix login' });
+    expect(screen.getByLabelText('Turn result')).toHaveTextContent('All sessions');
+    expect(optionNames(screen.getByLabelText('Turn result'))).toEqual([
+      'All sessions',
+      'Has a turn that is queued',
+      'Has a turn that is running',
+      'Has a turn that succeeded',
+      'Has a turn that failed',
+      'Has a turn that was cancelled',
+    ]);
+  });
+
+  it('narrows the sessions to the user of a row', async () => {
+    render(<List />);
+    await screen.findByRole('link', { name: 'Fix login' });
+    fireEvent.click(screen.getByRole('button', { name: 'Show only owner' }));
+    await waitFor(() => expect(getAdminConversations).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(getAdminConversations).mock.lastCall![0]).toMatchObject({
+      user_id: 'owner',
+    });
+    expect(
+      within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', {
+        name: 'Remove the user filter',
+      }),
+    ).toBeVisible();
+    expect(new URLSearchParams(window.location.search).get('user_id')).toBe('owner');
+  });
+});
+
 describe('level switch', () => {
   it('switches between sessions and turns without losing the selection', async () => {
     render(<List />);
     await screen.findByRole('link', { name: 'Fix login' });
     expect(screen.getByRole('button', { name: 'Sessions', pressed: true })).toBeInTheDocument();
-    chooseOption(screen.getByLabelText('Turn result'), 'failed');
+    chooseOption(screen.getByLabelText('Turn result'), 'Has a turn that failed');
     chooseOption(screen.getByLabelText('Turn created'), 'Last 30 days');
     await waitFor(() => expect(getAdminConversations).toHaveBeenCalledTimes(3));
     const selection = vi.mocked(getAdminConversations).mock.lastCall![0];
@@ -362,6 +405,15 @@ describe('level switch', () => {
 });
 
 describe('session turns', () => {
+  it('links the session’s user to People', async () => {
+    render(<Detail />);
+    const label = await screen.findByText('User', { selector: 'dt' });
+    expect(within(label.parentElement!).getByRole('link', { name: 'owner' })).toHaveAttribute(
+      'href',
+      '/admin/users?q=owner',
+    );
+  });
+
   it('keeps all turns in order, marks matches and carries selection to execution details', async () => {
     context.query = new URLSearchParams({ since, until, model: 'model-a' }).toString();
     render(<Detail />);
