@@ -46,6 +46,14 @@ deadline is not spent waiting; the check then ends ``rate_limited`` as before.
 A check that cannot finish (``INCONCLUSIVE_FAILURES``) is still no verdict on
 the API: the owner's per-model re-check asks again, and keeps what an earlier
 check found for any API it cannot finish either.
+
+The checks one save runs share a pace toward the provider (``_Pace``). A rate
+limit any of them meets slows the whole save: from then on it verifies at most
+``_FEWEST_MODELS_AT_ONCE`` models at a time instead of ``VERIFY_CONCURRENCY``,
+and the wait it asks again after holds every request of the save, so the other
+checks do not each run into the same limit and spend their repeats on it. A
+save that has no rate limit keeps its full pace and its deadline. The save
+holds its requests ``_SAVE_RATE_LIMIT_WAIT_S`` in all at most.
 """
 
 from __future__ import annotations
@@ -54,6 +62,7 @@ import asyncio
 import ipaddress
 import json
 import secrets
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -103,7 +112,7 @@ from cloud_agent_shared.protocol_compat.stream import ClientStream, parse_frames
 from cloud_agent_shared.ssh_access import SshAccessError, require_public_ipv4
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Iterable
+    from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 
 logger = get_logger(__name__)
 
@@ -111,6 +120,8 @@ logger = get_logger(__name__)
 CHECKS_PER_HOUR = 20
 #: Models one save verifies side by side; each is three checks of two requests.
 VERIFY_CONCURRENCY = 4
+#: Models one save verifies side by side once the provider has rate limited it.
+_FEWEST_MODELS_AT_ONCE = 2
 _CONNECT_TIMEOUT_S = 10.0
 _READ_TIMEOUT_S = 60.0
 _CHECK_TIMEOUT_S = 150.0
@@ -124,6 +135,10 @@ _MAX_RATE_LIMIT_WAIT_S = 10.0
 _RATE_LIMIT_JITTER_S = 1.0
 #: The most one check waits for rate limits in all, across its requests.
 _RATE_LIMIT_WAIT_BUDGET_S = 12.0
+#: The most one save holds all its requests for rate limits, in all.
+_SAVE_RATE_LIMIT_WAIT_S = 30.0
+#: How early the event loop may wake from a wait; a hold this close to over is over.
+_CLOCK_SLACK_S = 0.01
 _MAX_MODELS_BYTES = 1024 * 1024
 _MAX_DISCOVERED = 200
 _TOOL_NAME = "cloud_agent_check"
@@ -361,6 +376,70 @@ async def _pause(seconds: float) -> None:
     await asyncio.sleep(seconds)
 
 
+def _now() -> float:
+    """The event loop's clock, which ``_pause`` waits on."""
+    return asyncio.get_running_loop().time()
+
+
+class _Pace:
+    """How one save asks one provider: how many models at once, and when to send.
+
+    Every check of a save shares one, so a rate limit that one of them meets
+    slows them all (as the module says); a check run on its own has its own.
+    """
+
+    def __init__(self, models_at_once: int = VERIFY_CONCURRENCY) -> None:
+        self.models_at_once = models_at_once
+        self._running = 0
+        self._turn = asyncio.Condition()
+        #: When the save may send again, on ``_now``'s clock; past is now.
+        self._hold_until = 0.0
+        self._hold_left = _SAVE_RATE_LIMIT_WAIT_S
+
+    @asynccontextmanager
+    async def model(self) -> AsyncIterator[None]:
+        """Hold one of the save's model places while a model is verified."""
+        async with self._turn:
+            await self._turn.wait_for(lambda: self._running < self.models_at_once)
+            self._running += 1
+        try:
+            yield
+        finally:
+            async with self._turn:
+                self._running -= 1
+                self._turn.notify_all()
+
+    async def ready(self) -> None:
+        """Wait out a hold another check's rate limit started, before sending.
+
+        Each held request adds its own random part, as a repeat does, so the
+        save's requests do not all go out again at the same moment.
+        """
+        delay = self._hold_until - _now()
+        if delay > _CLOCK_SLACK_S:
+            await _pause(delay + _RATE_LIMIT_JITTER_S * secrets.randbelow(1001) / 1000)
+
+    def rate_limited(self, wait: float | None) -> bool:
+        """Note a 429; with ``wait``, hold every request that long, if the save can.
+
+        Fewer models start at once from now on. ``False`` when the save has no
+        hold left for ``wait``: the check keeps its rate limit then.
+        """
+        self.models_at_once = min(self.models_at_once, _FEWEST_MODELS_AT_ONCE)
+        if wait is None:
+            return False
+        now = _now()
+        until = now + wait
+        longer = until - max(now, self._hold_until)
+        # Within the clock's slack: a sum of float times is never exact.
+        if longer > self._hold_left + _CLOCK_SLACK_S:
+            return False
+        if longer > 0:
+            self._hold_left = max(0.0, self._hold_left - longer)
+            self._hold_until = until
+        return True
+
+
 _CHAT_FINISHED = frozenset({"stop", "tool_calls", "function_call"})
 _RESPONSES_FAILED = frozenset({"response.failed", "response.incomplete", "error"})
 
@@ -586,15 +665,26 @@ async def _stream_retrying(
     *,
     model: str,
     budget: _WaitBudget,
+    pace: _Pace,
 ) -> StreamedTurn:
-    """``_stream``, asked again after a rate limit the check can still wait out."""
+    """``_stream``, asked again after a rate limit the check can still wait out.
+
+    The wait also holds the save's other requests (``_Pace``), and every
+    request first waits out a hold another check started.
+    """
     attempt = 0
     while True:
+        await pace.ready()
         try:
             return await _stream(client, url, api_key, body, dialect, model=model)
         except CheckStop as stop:
+            if stop.category != "rate_limited":
+                raise
             wait = _rate_limit_wait(stop, attempt)
-            if wait is None or wait > budget.seconds:
+            if wait is not None and wait > budget.seconds:
+                wait = None
+            held = pace.rate_limited(wait)
+            if wait is None or not held:
                 raise
             budget.seconds -= wait
             await _pause(wait)
@@ -717,6 +807,7 @@ async def _run(
     api_key: str,
     *,
     transport: httpx.AsyncBaseTransport | None,
+    pace: _Pace,
 ) -> None:
     nonce = f"check-{secrets.token_hex(4)}"
     first, second = _requests(result.protocol, result.model, nonce)
@@ -726,13 +817,20 @@ async def _run(
     budget = _WaitBudget()
     async with _client(transport) as client:
         turn = await _stream_retrying(
-            client, url, api_key, first, dialect, model=model, budget=budget
+            client, url, api_key, first, dialect, model=model, budget=budget, pace=pace
         )
         result.streaming = True
         call = _the_call(turn, nonce)
         result.tool_call = True
         final = await _stream_retrying(
-            client, url, api_key, second(turn, call), dialect, model=model, budget=budget
+            client,
+            url,
+            api_key,
+            second(turn, call),
+            dialect,
+            model=model,
+            budget=budget,
+            pace=pace,
         )
         # An answer that asks for another tool has not answered yet.
         if final.calls or nonce not in final.text:
@@ -777,11 +875,13 @@ async def check_connection(
     upstream_protocol: str | None = None,
     resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
+    pace: _Pace | None = None,
 ) -> CheckResult:
     """Run one check and say what it found; never raises for an upstream's behaviour.
 
     ``protocol`` is the client protocol tested; ``upstream_protocol``, when it
-    differs, is the Chat Completions upstream of a translated plan.
+    differs, is the Chat Completions upstream of a translated plan. ``pace``
+    is the save's, when the check is one of a save's; else its own.
     """
     upstream = upstream_protocol or protocol
     if protocol not in PROTOCOLS or not MODEL_ID.fullmatch(model):
@@ -797,7 +897,7 @@ async def check_connection(
     try:
         async with asyncio.timeout(_CHECK_TIMEOUT_S):
             await guard_base_url(base_url, resolve=resolve)
-            await _run(result, base_url, api_key, transport=transport)
+            await _run(result, base_url, api_key, transport=transport, pace=pace or _Pace())
     except CheckStop as stop:
         result.category = stop.category
         result.http_status = stop.http_status
@@ -813,6 +913,7 @@ async def verify_model(
     model: str,
     resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
+    pace: _Pace | None = None,
 ) -> dict[str, Any]:
     """Which native APIs ``model`` streams a tool round trip on, as stored per model.
 
@@ -824,8 +925,9 @@ async def verify_model(
     ``supported``, ``unsupported`` (the provider answered and could not) or
     ``failed`` (it could not be determined) -- a failure is never read as the
     API existing, nor as it missing. A rate-limited request is asked again
-    first, as the module says.
+    first, as the module says; ``pace`` is the save's, else the model's own.
     """
+    pace = pace or _Pace()
     results = await asyncio.gather(
         *(
             check_connection(
@@ -835,6 +937,7 @@ async def verify_model(
                 model=model,
                 resolve=resolve,
                 transport=transport,
+                pace=pace,
             )
             for protocol in PROTOCOLS
         )
@@ -862,20 +965,22 @@ async def verify_models(
 ) -> dict[str, dict[str, Any]]:
     """``verify_model`` for each of ``models``, at most ``VERIFY_CONCURRENCY`` at a time.
 
-    The caller bounds ``models`` (``MAX_MODELS``) and has reserved one hourly
-    check per model; with every check under its own timeout, a save takes at
-    most two waves of ``_CHECK_TIMEOUT_S``.
+    All share one ``_Pace``: once the provider rate limits any request, at most
+    ``_FEWEST_MODELS_AT_ONCE`` models run at a time and the wait it names
+    holds every request. The caller bounds ``models`` (``MAX_MODELS``) and has
+    reserved one hourly check per model; every check is under its own timeout.
     """
-    gate = asyncio.Semaphore(VERIFY_CONCURRENCY)
+    pace = _Pace()
 
     async def one(model: str) -> dict[str, Any]:
-        async with gate:
+        async with pace.model():
             return await verify_model(
                 base_url=base_url,
                 api_key=api_key,
                 model=model,
                 resolve=resolve,
                 transport=transport,
+                pace=pace,
             )
 
     results = await asyncio.gather(*(one(model) for model in models))
