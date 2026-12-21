@@ -7,7 +7,22 @@ function duration(seconds: number | null | undefined): string {
   return formatDuration(typeof seconds === 'number' ? seconds * 1000 : null) ?? 'Unavailable';
 }
 
-/** Turn-scoped presentation only: the totals cover every run of the turn. */
+/** Whether the turn recorded anything these estimates come from. */
+function measured(statistics: AdminSessionStatistics | null): boolean {
+  if (!statistics) return false;
+  return [
+    statistics.model_seconds,
+    statistics.tool_seconds,
+    statistics.first_output_seconds,
+    statistics.output_tokens_per_second,
+  ].some((value) => typeof value === 'number');
+}
+
+/**
+ * Turn-scoped presentation only: the totals cover every run of the turn. A
+ * turn with nothing to estimate from, such as one that failed before its
+ * agent said anything, gets one line saying so instead of a column of gaps.
+ */
 export function SessionStatistics({ statistics }: { statistics: AdminSessionStatistics | null }) {
   const rate = statistics?.output_tokens_per_second;
   const rows = [
@@ -47,18 +62,26 @@ export function SessionStatistics({ statistics }: { statistics: AdminSessionStat
       >
         Turn statistics
       </h2>
-      <dl
-        className={`${CARD} mt-4 divide-y divide-gray-100 overflow-hidden text-sm dark:divide-white/5`}
-      >
-        {rows.map((row) => (
-          <div key={row.label} className="flex items-baseline justify-between gap-5 px-5 py-3">
-            <dt className="text-gray-600 dark:text-gray-400" title={row.description}>
-              {row.label}
-            </dt>
-            <dd className="shrink-0 tabular-nums text-gray-900 dark:text-gray-100">{row.value}</dd>
-          </div>
-        ))}
-      </dl>
+      {measured(statistics) ? (
+        <dl
+          className={`${CARD} mt-4 divide-y divide-gray-100 overflow-hidden text-sm dark:divide-white/5`}
+        >
+          {rows.map((row) => (
+            <div key={row.label} className="flex items-baseline justify-between gap-5 px-5 py-3">
+              <dt className="text-gray-600 dark:text-gray-400" title={row.description}>
+                {row.label}
+              </dt>
+              <dd className="shrink-0 tabular-nums text-gray-900 dark:text-gray-100">
+                {row.value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className={`${CARD} mt-4 p-5 text-sm text-gray-500 dark:text-gray-400`}>
+          Unavailable: the turn recorded no agent activity to estimate them from.
+        </p>
+      )}
     </section>
   );
 }

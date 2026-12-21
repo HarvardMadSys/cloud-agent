@@ -16,27 +16,18 @@ import { AdminNavigation } from '../../AdminNavigation';
 import { CopyableId } from '../../CopyableId';
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
 import { Resources } from '../Resources';
+import { serverName } from '../../serverName';
 import { SessionStatistics } from '../SessionStatistics';
+import { TurnFacts } from '../TurnFacts';
+import { TurnFailure } from '../TurnFailure';
 import { duration, sampleResult } from '../../measurements/present';
 import { EMPTY_SELECTION, MEASUREMENTS_PATH, selectionHref } from '../../measurements/selection';
-import {
-  accessDenied,
-  AdminRequired,
-  BUTTON,
-  CARD,
-  dateTime,
-  ErrorNotice,
-  RunState,
-  TimeWithUtc,
-} from '../../shared';
+import { accessDenied, AdminRequired, BUTTON, dateTime, ErrorNotice, RunState } from '../../shared';
 import { UsageSnapshot } from '../UsageSnapshot';
-import { AccountName } from '../../accountNames';
-
-const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 
 /** How an earlier run of the turn ended, in the words an admin reads it in. */
 function earlierRun(attempt: AdminAttempt): string {
-  const host = attempt.host || 'an unknown server';
+  const host = attempt.host ? serverName(attempt.host, attempt.physical_host) : 'an unknown server';
   const at = dateTime(attempt.finished_at ?? attempt.started_at);
   if (attempt.status === 'superseded') return `the run on ${host} stopped responding (${at})`;
   if (attempt.status === 'aborted') return `the run on ${host} could not start (${at})`;
@@ -165,6 +156,9 @@ function RunDetails({ jobId }: { jobId: string }) {
   const first = attempts[attempts.length - 1];
   const restarted = restartNote(attempts);
   const startup = useStartupSample(jobId, latest?.attempt_id ?? null, revision);
+  const sessionHref = detail?.run.thread_id
+    ? conversationHref(detail.run.thread_id, linked.filters ?? {})
+    : null;
   if (denied) return <AdminRequired />;
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
@@ -176,14 +170,10 @@ function RunDetails({ jobId }: { jobId: string }) {
         <AdminNavigation current="runs" />
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
           <Link
-            href={
-              detail?.run.thread_id
-                ? conversationHref(detail.run.thread_id, linked.filters ?? {})
-                : '/admin/activity'
-            }
+            href={sessionHref ?? '/admin/activity'}
             className="ui-focus-ring inline-flex min-h-11 items-center rounded-lg text-sm text-accent hover:underline"
           >
-            {detail?.run.thread_id ? '← Back to session' : '← All sessions'}
+            {sessionHref ? '← Back to session' : '← All sessions'}
           </Link>
           <button
             className={BUTTON}
@@ -212,34 +202,14 @@ function RunDetails({ jobId }: { jobId: string }) {
               <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">Waiting to start</p>
             )}
             <CopyableId value={detail.run.id} name="turn ID" />
-            <dl className={`${CARD} mt-5 grid grid-cols-2 gap-5 p-5 text-sm lg:grid-cols-3`}>
-              {(
-                [
-                  ['User', <AccountName key="user" id={detail.run.user_id} />],
-                  ['Repository', detail.run.repo ?? 'None (Scratch)'],
-                  ['Agent', detail.run.runtime],
-                  ['Model', detail.run.model],
-                  ['Effort', detail.run.reasoning_effort || 'Auto'],
-                  ['Sandbox profile', detail.run.execution_profile],
-                  ['Created', <TimeWithUtc key="created" value={detail.run.created_at} />],
-                  ...(first
-                    ? [['Started', <TimeWithUtc key="started" value={first.started_at} />]]
-                    : []),
-                  ...(latest?.finished_at && TERMINAL.has(detail.run.state)
-                    ? [['Finished', <TimeWithUtc key="finished" value={latest.finished_at} />]]
-                    : []),
-                  ...(startup ? [['Startup', startupValue(startup)]] : []),
-                  ...(latest ? [['Server', latest.host || 'Unknown host']] : []),
-                  ['Turn', String(detail.run.turn_no)],
-                  ['Session', detail.run.thread_id || 'Unavailable'],
-                ] as [string, ReactNode][]
-              ).map(([label, value]) => (
-                <div key={label} className="min-w-0">
-                  <dt className="text-xs text-gray-500 dark:text-gray-400">{label}</dt>
-                  <dd className="mt-1 break-words text-gray-800 dark:text-gray-200">{value}</dd>
-                </div>
-              ))}
-            </dl>
+            {detail.failure && <TurnFailure failure={detail.failure} />}
+            <TurnFacts
+              detail={detail}
+              latest={latest}
+              first={first}
+              startup={startup ? startupValue(startup) : null}
+              sessionHref={sessionHref}
+            />
             {restarted && (
               <p className="mt-3 text-sm text-amber-700 dark:text-amber-400" title={RESTART_SCOPE}>
                 {restarted}

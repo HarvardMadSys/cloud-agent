@@ -61,7 +61,12 @@ describe('turn statistics', () => {
     } satisfies AdminSessionStatistics,
   ])('does not turn absent statistics into zero: %j', (statistics) => {
     render(<SessionStatistics statistics={statistics} />);
-    expect(screen.getAllByText('Unavailable')).toHaveLength(4);
+    const section = within(screen.getByRole('region', { name: 'Turn statistics' }));
+    expect(
+      section.getByText('Unavailable: the turn recorded no agent activity to estimate them from.'),
+    ).toBeVisible();
+    expect(section.queryByText('Unavailable')).not.toBeInTheDocument();
+    expect(section.queryByText('LLM time')).not.toBeInTheDocument();
     expect(screen.queryByText('0ms')).not.toBeInTheDocument();
     expect(screen.queryByText('0 tok/s')).not.toBeInTheDocument();
   });

@@ -76,6 +76,8 @@ export interface AdminAttempt {
   attempt_id: number;
   attempt_no: number;
   host: string | null;
+  /** The host's server name as the Servers page shows it, else its ID. */
+  physical_host?: string | null;
   status: string;
   started_at: string;
   finished_at: string | null;
@@ -91,12 +93,45 @@ export interface AdminSessionStatistics {
   timing_source: 'message_events';
 }
 
+/**
+ * Why a failed turn ended, as a fixed reason. The stored message never
+ * reaches admin pages: it can quote the owner's prompt, code or the agent's
+ * output.
+ */
+export type AdminRunFailureReason =
+  | 'agent_error'
+  | 'agent_exited'
+  | 'setup_failed'
+  | 'timed_out'
+  | 'repository_too_large'
+  | 'site_misconfigured'
+  | 'sign_in_required'
+  | 'sandbox_failed'
+  | 'agent_missing'
+  | 'dispatch_failed'
+  | 'host_error'
+  | 'sandbox_not_restored'
+  | 'finalization_expired'
+  | 'server_lost'
+  | 'unrecognized'
+  | 'not_recorded';
+
+export interface AdminRunFailure {
+  reason: AdminRunFailureReason;
+  /** The exit code the message names, for an agent or setup exit. */
+  exit_code?: number | null;
+}
+
 export interface AdminRunDetail {
   run: AdminRun;
   attempts: AdminAttempt[];
   usage: AgentJobUsageApi;
   /** Null when the run recorded no activity to estimate from. */
   session_statistics: AdminSessionStatistics | null;
+  /** The sandbox the turn's session is a member of now, if any. */
+  sandbox_id?: string | null;
+  /** Null unless the turn failed. */
+  failure?: AdminRunFailure | null;
 }
 
 function query(values: Record<string, string | number | undefined>): string {

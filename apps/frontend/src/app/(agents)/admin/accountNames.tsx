@@ -8,6 +8,7 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { lookupAccounts } from '@/lib/api/accountLookup';
+import { adminUserHref } from './adminLinks';
 import { accountLabel } from './users/naming';
 
 /** The most ids one lookup asks for; the server accepts as many. */
@@ -133,7 +134,7 @@ export function AccountName({ id, className = '' }: { id: string; className?: st
   }
   return (
     <Link
-      href={`/admin/users?q=${encodeURIComponent(accountId)}`}
+      href={adminUserHref(accountId)}
       className={`block truncate hover:underline ${className}`}
       title={`${name} · ${accountId}`}
     >

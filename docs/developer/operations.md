@@ -609,9 +609,9 @@ The admin **Sandboxes** tab lists every group recorded as running, including
 containers retained between turns; the state filter adds stopped, starting,
 stopping or failed groups, and Fork members share one row. It refreshes every 30
 seconds from `GET /admin/agent/sandboxes` (default `state=running`; `state=all`
-for every state). Search covers titles, repositories, owners, hosts, agent
-versions and container identifiers, and combines with the host and activity
-filters; unchecking **Auto-refresh** pauses polling. A sandbox's details show its
+for every state). Search covers titles, repositories, owners, hosts and their
+server names, agent versions and container identifiers, and combines with the
+host and activity filters; unchecking **Auto-refresh** pauses polling. A sandbox's details show its
 member sessions, host, runtime, container identity and lifecycle, but no native
 session identifiers, credentials, prompts or raw container diagnostics.
 
@@ -1624,7 +1624,7 @@ sharding.
 | `AGENT_EGRESS_PROTECTED_CIDRS` | none | Extra IPv4 blocks to refuse on top of the built-in ranges, such as an institution's services on public addresses. It can only add protection. Set the same value on the control plane, whose SSH server and model connection checks and MCP connections refuse these blocks too |
 | `AGENT_RELAY_NETWORK` | derived | Where lifecycle finds the MCP relay: `<COMPOSE_PROJECT>-agent-relays`. It must exist and be `internal`, and no sandbox group joins it. Set it only to name an existing network |
 | `AGENT_RUNNER_HOST` | host name | The enrolled execution environment that the admin placement switch picks between; `sandbox_host.sh` fills it from the host's name. After enrollment the persisted credential decides identity, so editing it renames nothing. Unset keeps the host out of the pool |
-| `AGENT_PHYSICAL_HOST` | `hostname -s` | Display-only name of the physical server, used to group the admin inventory. Set it explicitly when invoking Compose directly |
+| `AGENT_PHYSICAL_HOST` | `hostname -s` | Display-only name of the physical server. The admin inventory groups hosts by it, and admin pages that name a host (Activity, a turn, Sandboxes) show it, with the host ID on hover. Set it explicitly when invoking Compose directly |
 | `AGENT_HOST_SLOTS` | `3` | Turns at once until an admin sets a number on the Servers page; 2 to 128 |
 | `AGENT_RETAINED_DOCKER_DATA_ROOT` | `/var/lib/docker` | Expected daemon `DockerRootDir`. Keep the default; see [Retained Docker storage](#retained-docker-storage-on-a-host) |
 | `AGENT_HOST_STORAGE_PROBE` | `overlay_root` | Probe behind the Servers page's Storage column; `off` turns it off. See [How full is the sandbox storage?](#how-full-is-the-sandbox-storage) |
