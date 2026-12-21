@@ -3,7 +3,9 @@
 //
 // Following the end, the transcript would otherwise keep its end in place: an
 // opened Show tool calls grew the page upward, carried the toggle out of view
-// with what it opened, and the click seemed to do nothing. Holding a reading
+// with what it opened, and the click seemed to do nothing. It still follows
+// when what opened is short enough to leave the toggle on screen, so output
+// streaming in meanwhile does not stop it following. Holding a reading
 // position, it keeps the row at the reading line, which moves a toggle above
 // that line the same way. `useConversationScroll` makes the write; this module
 // finds the toggle and says where the write has to put the page.
@@ -26,6 +28,10 @@ export interface HeldDisclosure {
   generation: number;
   /** `performance.now()` after which the hold has ended. */
   until: number;
+  /** The id the toggle named in `aria-controls` at the press, if any. */
+  controls: string | null;
+  /** The height of what the toggle opens or closes, at the press (`regionOf`). */
+  height: number;
 }
 
 /**
@@ -51,22 +57,60 @@ export function holdDisclosure(
   if (toggle === null || !container.contains(toggle)) return null;
   if (toggle.closest('[data-turn-key]') === null) return null;
   const offset = toggle.getBoundingClientRect().top - container.getBoundingClientRect().top;
-  return { element: toggle, offset, generation, until: performance.now() + HOLD_MS };
+  const controls = toggle.getAttribute('aria-controls');
+  return {
+    element: toggle,
+    offset,
+    generation,
+    until: performance.now() + HOLD_MS,
+    controls,
+    height: heightOf(regionOf(toggle, controls)),
+  };
+}
+
+/**
+ * What a toggle opens or closes: the element its `aria-controls` names, the
+ * `<details>` of a summary, or else the block, or failing that the turn, that
+ * it sits in.
+ */
+function regionOf(toggle: Element, controls: string | null): Element | null {
+  if (controls !== null) return toggle.ownerDocument.getElementById(controls);
+  if (toggle.tagName === 'SUMMARY') return toggle.parentElement;
+  return toggle.closest('[data-block-key]') ?? toggle.closest('[data-turn-key]');
+}
+
+function heightOf(region: Element | null): number {
+  return region === null ? 0 : region.getBoundingClientRect().height;
+}
+
+/** How much taller what the toggle opens or closes is than at the press; below 0 once closed. */
+export function openedHeight(held: HeldDisclosure): number {
+  const controls = held.element.getAttribute('aria-controls') ?? held.controls;
+  const now = heightOf(regionOf(held.element, controls));
+  // A toggle that names what it controls only while open had none of it at the press.
+  return now - (controls === held.controls ? held.height : 0);
 }
 
 /**
  * The scroll offset that puts a held toggle back where it was, or null when
  * nothing is held any more: the hold ran out, a later intent (a gesture, a
- * jump, Back to bottom) ended it, or the toggle left the page.
+ * jump, Back to bottom) ended it, or the toggle left the page. Null as well
+ * while the transcript follows the end and following would leave the toggle
+ * on screen: what it opened is short, or it closed. Only what the toggle
+ * opened counts toward that, not output streamed elsewhere in the meantime.
  */
 export function heldScrollTop(
   held: HeldDisclosure | null,
   container: Element,
-  generation: number,
-  maxScroll: number,
+  {
+    generation,
+    maxScroll,
+    following,
+  }: { generation: number; maxScroll: number; following: boolean },
 ): number | null {
   if (held === null || held.generation !== generation || !held.element.isConnected) return null;
   if (performance.now() > held.until) return null;
+  if (following && held.offset - openedHeight(held) >= 0) return null;
   const moved =
     held.element.getBoundingClientRect().top - container.getBoundingClientRect().top - held.offset;
   return clampScrollTop(container.scrollTop + moved, maxScroll);

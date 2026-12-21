@@ -17,13 +17,20 @@ import { useConversationScroll } from './useConversationScroll';
 const VIEWPORT = 600;
 const COMPOSER = 100;
 
-/** Content coordinates of what the boxes report. */
-let layout: { content: number; toggle: number; row: number };
+/** Content coordinates of what the boxes report, and the height of what the toggle opens. */
+let layout: { content: number; toggle: number; row: number; calls: number };
 
 /** The browser lays out what the toggle opened, between it and the row after it. */
 function opened(height: number): void {
   layout.content += height;
   layout.row += height;
+  layout.calls += height;
+  FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+}
+
+/** Output streams in at the end, below everything the toggle touches. */
+function streamed(height: number): void {
+  layout.content += height;
   FakeResizeObserver.instances.forEach((observer) => observer.trigger());
 }
 
@@ -42,10 +49,13 @@ class FakeResizeObserver {
   }
 }
 
-function stubTop(element: Element, top: () => number, height = 20): void {
+function stubTop(element: Element, top: () => number, height: number | (() => number) = 20): void {
   Object.defineProperty(element, 'getBoundingClientRect', {
     configurable: true,
-    value: () => ({ top: top(), bottom: top() + height, height, left: 0, right: 800, width: 800 }),
+    value: () => {
+      const tall = typeof height === 'number' ? height : height();
+      return { top: top(), bottom: top() + tall, height: tall, left: 0, right: 800, width: 800 };
+    },
   });
 }
 
@@ -58,9 +68,15 @@ function Harness() {
         <div>
           <section data-turn-key="t1" data-testid="turn-t1" />
           <section data-turn-key="t2" data-testid="turn-t2">
-            <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls="calls"
+              onClick={() => setOpen(!open)}
+            >
               Show tool calls
             </button>
+            <div id="calls" data-testid="calls" />
             <div data-testid="row" data-block-key="t2:row" />
           </section>
         </div>
@@ -70,6 +86,9 @@ function Harness() {
       <output data-testid="new">{String(scroll.hasNewContent)}</output>
       <button type="button" onClick={() => scroll.jumpToTurn('t2')}>
         jump
+      </button>
+      <button type="button" onClick={() => scroll.jumpToTurn('t3')}>
+        jump to a turn not on the page
       </button>
     </div>
   );
@@ -87,6 +106,11 @@ function renderTranscript() {
   const toggle = screen.getByRole('button', { name: 'Show tool calls' });
   stubTop(toggle, () => layout.toggle - region.scrollTop);
   stubTop(screen.getByTestId('row'), () => layout.row - region.scrollTop);
+  stubTop(
+    screen.getByTestId('calls'),
+    () => layout.toggle + 20 - region.scrollTop,
+    () => layout.calls,
+  );
   return { region, toggle };
 }
 
@@ -99,7 +123,7 @@ async function settle(): Promise<void> {
 }
 
 beforeEach(() => {
-  layout = { content: 2000, toggle: 1500, row: 1540 };
+  layout = { content: 2000, toggle: 1500, row: 1540, calls: 0 };
   FakeResizeObserver.instances = [];
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
 });
@@ -133,7 +157,7 @@ describe('a disclosure the reader toggles', () => {
   it('stays where it was above the reading line while holding a reading position', async () => {
     // The row after the toggle is under the reading line, so it is what a
     // reflow would otherwise keep in place.
-    layout = { content: 2000, toggle: 1010, row: 1060 };
+    layout = { content: 2000, toggle: 1010, row: 1060, calls: 0 };
     const { toggle } = renderTranscript();
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'jump' }));
@@ -170,5 +194,47 @@ describe('a disclosure the reader toggles', () => {
     await settle();
     expect(region.scrollTop).toBe(layout.content - VIEWPORT);
     expect(screen.getByTestId('mode')).toHaveTextContent('following');
+  });
+  it('keeps following when what opened is short, through output streaming in meanwhile', async () => {
+    layout = { content: 2000, toggle: 1800, row: 1840, calls: 0 };
+    const { region, toggle } = renderTranscript();
+    await settle();
+    expect(toggle.getBoundingClientRect().top).toBe(400);
+
+    // Output alone, after a press that opened nothing yet.
+    fireEvent.click(toggle);
+    streamed(100);
+    await settle();
+    expect(region.scrollTop).toBe(layout.content - VIEWPORT);
+    expect(screen.getByTestId('mode')).toHaveTextContent('following');
+
+    // A press that opens 60px while more output streams in: following still
+    // leaves the toggle on screen, so the transcript follows.
+    fireEvent.click(toggle);
+    opened(60);
+    streamed(100);
+    await settle();
+    expect(region.scrollTop).toBe(layout.content - VIEWPORT);
+    expect(screen.getByTestId('mode')).toHaveTextContent('following');
+    expect(toggle.getBoundingClientRect().top).toBe(140);
+  });
+
+  it('holds nothing for a press while a jump is still landing', async () => {
+    layout = { content: 2000, toggle: 1010, row: 1060, calls: 0 };
+    const { toggle } = renderTranscript();
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'jump' }));
+    await settle();
+    const before = toggle.getBoundingClientRect().top;
+
+    // The jump looks for its turn again on the next frame; the press comes first.
+    fireEvent.click(screen.getByRole('button', { name: 'jump to a turn not on the page' }));
+    fireEvent.click(toggle);
+    await settle();
+    opened(300);
+    await settle();
+
+    // Nothing held the toggle: the row at the reading line kept its place.
+    expect(toggle.getBoundingClientRect().top).toBe(before - 300);
   });
 });

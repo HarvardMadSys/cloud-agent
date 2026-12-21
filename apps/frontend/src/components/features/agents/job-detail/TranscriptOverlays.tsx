@@ -1,8 +1,9 @@
 'use client';
 
 // What floats over Chat's transcript, in the column's positioning layer: the
-// turn rail and Back to bottom in the gutter beside the text, and the jump
-// notice above the composer.
+// turn rail beside the text with Back to bottom under it, and the jump notice
+// above the composer. Without the rail, Back to bottom sits on the composer
+// (`ComposerBackToBottom`).
 
 import type { ConversationTurnNavigationEntry } from '../conversation/conversationTurnNavigation';
 import { BackToBottom, TurnRail } from '../conversation/TurnNavigator';
@@ -23,7 +24,7 @@ const BACK_TO_BOTTOM_INSET = 16;
 const BACK_TO_BOTTOM_SIZE = 32;
 /**
  * Back to bottom's distance from the right edge of Chat's scroller, which puts
- * it inside the column's 2.5rem gutter with 4px to spare on each side.
+ * it inside the rail's 2.5rem gutter with 4px to spare on each side.
  */
 const BACK_TO_BOTTOM_RIGHT = 4;
 /** The rail's band ends above Back to bottom, which shares its gutter. */
@@ -44,25 +45,15 @@ export const CHAT_COLUMN_MAX_WIDTH = 'max-w-[clamp(56rem,100%_-_16rem,74rem)]';
 // column has at least 8rem free on its right (CHAT_COLUMN_MAX_WIDTH). The
 // rail, 2rem wide and 0.75rem from Chat's edge, then sits beside the column.
 const RAIL_BESIDE_COLUMN_FROM = 72 * 16;
-// From this width of Chat (a 56rem column and 1.5rem on each side), the
-// column's 1rem of padding and the 1.5rem beside it make the 2.5rem gutter
-// Back to bottom needs.
-const BACK_TO_BOTTOM_BESIDE_COLUMN_FROM = 56 * 16 + 48;
 
 /**
- * The Chat column's side padding. Where the column reaches the rail, or comes
- * within 1.5rem of Chat's right edge, it keeps 2.5rem on the right: a gutter
- * for the rail and Back to bottom, so neither covers the text. Elsewhere both
- * sides take the usual 1rem, and the rail and Back to bottom sit in the margin
- * beside the column.
- *
- * `--chat-gutter` is the gutter's width beyond the usual 1rem. The composer,
- * below both, reaches across it (`JobComposer`), so it keeps its width, and its
- * controls their row, whether or not the column has the gutter.
+ * The Chat column's side padding. Where the column reaches the rail, it keeps
+ * 2.5rem on the right so the text runs under neither the marks nor Back to
+ * bottom below them; once the rail is in the margin beside it, both sides take
+ * the usual 1rem.
  */
 export function chatColumnPadding(showRail: boolean, chatWidth: number): string {
-  const gutterBelow = showRail ? RAIL_BESIDE_COLUMN_FROM : BACK_TO_BOTTOM_BESIDE_COLUMN_FROM;
-  return chatWidth < gutterBelow ? 'pl-4 pr-10 [--chat-gutter:1.5rem]' : 'px-4';
+  return showRail && chatWidth < RAIL_BESIDE_COLUMN_FROM ? 'pl-4 pr-10' : 'px-4';
 }
 
 /**
@@ -136,10 +127,11 @@ export function TurnRailOverlay({
 
 /**
  * Where the reader's last jump landed, centered on the column just above the
- * composer, and Back to bottom at the same height in the gutter at the right
- * (`chatColumnPadding`). Centered over the column it covered the text it sat
- * on; at the column's right edge it covered a row's own controls (Show tool
- * call, View execution) as they scrolled under it. The gutter holds neither.
+ * composer, and, with the rail, Back to bottom at the same height under the
+ * rail, in its gutter at the right (`chatColumnPadding`). Centered over the
+ * column it covered the text it sat on; at the column's right edge it covered
+ * a row's own controls (Show tool call, View execution) as they scrolled under
+ * it. The gutter holds neither.
  */
 export function BackToBottomOverlay({
   scroll,
@@ -152,7 +144,7 @@ export function BackToBottomOverlay({
     'viewport' | 'unavailableKey' | 'awayFromBottom' | 'hasNewContent' | 'returnToBottom'
   >;
   composerHeight: number;
-  /** The column leaves the rail its width, as the transcript does. */
+  /** The column leaves the rail its width, as the transcript does; Back to bottom sits under it. */
   showRail: boolean;
   navigationNotice: string;
 }) {
@@ -185,11 +177,39 @@ export function BackToBottomOverlay({
           {navigationNotice}
         </p>
       </div>
-      {scroll.awayFromBottom ? (
+      {scroll.awayFromBottom && showRail ? (
         <div className="absolute bottom-0" style={{ right: BACK_TO_BOTTOM_RIGHT }}>
           <BackToBottom hasNewContent={scroll.hasNewContent} onReturn={scroll.returnToBottom} />
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * Back to bottom without the rail: at the right end of the composer's top
+ * edge, in a band of the page's surface that the sticky composer
+ * (`JobComposer`) extends upward while the end is out of view. The transcript
+ * scrolls under the band as it does under the composer, so the button covers
+ * none of its text, and the column needs no gutter for it. The band is part
+ * of the scroller, so a wheel over it still scrolls the transcript, and it is
+ * not measured as the composer: the reading position does not move when it
+ * comes and goes.
+ */
+export function ComposerBackToBottom({
+  tab,
+  showRail,
+  scroll,
+}: {
+  tab: JobDetailPanels['tab'];
+  /** With the rail, Back to bottom sits under it instead (`BackToBottomOverlay`). */
+  showRail: boolean;
+  scroll: Pick<ConversationScroll, 'awayFromBottom' | 'hasNewContent' | 'returnToBottom'>;
+}) {
+  if (tab !== 'chat' || showRail || !scroll.awayFromBottom) return null;
+  return (
+    <div className="absolute inset-x-0 bottom-full flex justify-end bg-surface px-1 pt-2">
+      <BackToBottom hasNewContent={scroll.hasNewContent} onReturn={scroll.returnToBottom} />
     </div>
   );
 }

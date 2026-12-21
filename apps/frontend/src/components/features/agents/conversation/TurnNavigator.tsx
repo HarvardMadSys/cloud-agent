@@ -272,8 +272,8 @@ function TurnRailRail({
     <nav
       ref={frameRef}
       aria-label={t('turnNavigation.rail')}
-      // `group/rail`: while the pointer is on the rail, its resting marks
-      // darken, so the marks it can reach are easy to see.
+      // `group/rail`: while the pointer or focus is on the rail, its resting
+      // marks darken, so the marks it can reach are easy to see.
       className="group/rail pointer-events-auto relative w-8 shrink-0"
       style={{ height: Math.min(naturalHeight, maxHeightPx) }}
       onPointerEnter={() => {
@@ -364,8 +364,8 @@ function TurnRailRail({
                       active
                         ? 'bg-gray-900 dark:bg-gray-100'
                         : previewing
-                          ? 'bg-gray-700 dark:bg-gray-300'
-                          : 'bg-gray-300 group-hover/rail:bg-gray-500 dark:bg-white/25 dark:group-hover/rail:bg-white/50'
+                          ? 'bg-gray-600 dark:bg-gray-400'
+                          : 'bg-gray-300 group-focus-within/rail:bg-gray-500 group-hover/rail:bg-gray-500 dark:bg-white/25 dark:group-focus-within/rail:bg-white/40 dark:group-hover/rail:bg-white/40'
                     } group-focus-visible:bg-crimson dark:group-focus-visible:bg-crimson-light`}
                     style={{ width }}
                   />
@@ -415,9 +415,9 @@ export const TurnRail = memo(TurnRailRail);
  * how following resumes, so the count of what was missed never has to be
  * maintained as a number the reader would only ever mis-read.
  *
- * 32px, to fit the Chat column's 2.5rem gutter (`chatColumnPadding`), solid
- * and with a shadow, so it reads as a control over the page. A touch screen
- * gets a 40x44 target around it.
+ * 32px, to fit the 2.5rem gutter Chat's column keeps for the turn rail
+ * (`chatColumnPadding`), solid and with a shadow, so it reads as a control
+ * over the page. A touch screen gets a 40x44 target around it.
  */
 export function BackToBottom({
   hasNewContent,

@@ -353,11 +353,16 @@ export function useConversationScroll({
       // are measured when a position is needed, not on every frame of output.
       geometryStaleRef.current = true;
 
-      const held = heldScrollTop(heldRef.current, target, generationRef.current, maxScroll);
+      const held = heldScrollTop(heldRef.current, target, {
+        generation: generationRef.current,
+        maxScroll,
+        following: modeRef.current === 'following' && wasAtEnd,
+      });
       if (held !== null) {
         // The disclosure the reader just toggled stays under their hand, where
-        // following would carry it up with what it opened, and what it opened
-        // is not news. Opened, it leaves the end, so the transcript then holds.
+        // following would carry it out of view with what it opened, and what
+        // it opened is not news. Opened, it leaves the end, so the transcript
+        // then holds.
         writeScrollTop(target, held);
         if (held < maxScroll - BOTTOM_EPSILON_PX) enterMode('reading');
       } else if (modeRef.current === 'following' && wasAtEnd) {
@@ -693,8 +698,12 @@ export function useConversationScroll({
     };
     // Captured before the toggle's own handler changes the page: where it is
     // now is where it stays. A click comes from a pointer and from Enter or Space.
+    // A jump still landing owns the position, so a press during it holds nothing.
     const onClick = (event: MouseEvent) => {
-      heldRef.current = holdDisclosure(event.target, container, generationRef.current);
+      heldRef.current =
+        modeRef.current === 'jumping'
+          ? null
+          : holdDisclosure(event.target, container, generationRef.current);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       // The composer lives inside this region. Its arrow keys, Home/End and

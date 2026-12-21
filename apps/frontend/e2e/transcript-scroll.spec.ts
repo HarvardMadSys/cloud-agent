@@ -6,6 +6,8 @@ import { expect, test } from './network-change';
 // grew the page upward and carried itself out of view, so the click seemed to
 // do nothing. Back to bottom sat over the transcript's text. The turn rail's
 // marks were faint on hover, and a mark's preview stayed after the pointer left.
+// Gray in the app is zinc: zinc-300 is rgb(212, 212, 216), zinc-500
+// rgb(113, 113, 122), zinc-600 rgb(82, 82, 91) and zinc-900 rgb(24, 24, 27).
 
 const T0 = Date.parse('2026-10-17T00:00:05.000Z');
 const PARAGRAPH =
@@ -123,23 +125,68 @@ async function columnEdges(transcript: Locator) {
   });
 }
 
-/** Back to bottom is in the gutter beside the text, solid, 16px above the composer. */
-async function expectInGutter(page: Page, transcript: Locator) {
-  const button = await box(back(page));
-  const edges = await columnEdges(transcript);
-  expect(button.x).toBeGreaterThan(edges.text);
-  expect(button.x + button.width).toBeLessThanOrEqual(edges.right);
-  expect(edges.composer - (button.y + button.height)).toBeCloseTo(16, 0);
+/** Back to bottom is solid, with a shadow. */
+async function expectSolid(page: Page) {
   const paint = await back(page).evaluate((element) => {
     const style = getComputedStyle(element);
     return { background: style.backgroundColor, shadow: style.boxShadow };
   });
   expect(paint.background).toBe('rgb(255, 255, 255)');
   expect(paint.shadow).not.toBe('none');
-  // The composer reaches across the gutter, so it keeps the column's width.
-  const composer = await box(page.locator('.ui-composer'));
-  expect(composer.x + composer.width).toBeCloseTo(edges.right - 16, 0);
+}
+
+/** With the rail, Back to bottom is in its gutter beside the text, 16px above the composer. */
+async function expectInGutter(page: Page, transcript: Locator) {
+  const button = await box(back(page));
+  const edges = await columnEdges(transcript);
+  expect(button.x).toBeGreaterThan(edges.text);
+  expect(button.x + button.width).toBeLessThanOrEqual(edges.right);
+  expect(edges.composer - (button.y + button.height)).toBeCloseTo(16, 0);
+  await expectSolid(page);
   return button;
+}
+
+/**
+ * Without the rail, Back to bottom is at the right end of the composer's top
+ * edge, in a band of the page's surface as wide as the composer's own, so the
+ * text scrolls under the band and is never under the button. The column keeps
+ * its usual 1rem on each side.
+ */
+async function expectOnComposer(page: Page, transcript: Locator) {
+  const found = await back(page).evaluate((button) => {
+    const band = button.parentElement!;
+    const composer = band.parentElement!;
+    const rect = (element: Element) => element.getBoundingClientRect();
+    const [mine, strip, sticky] = [rect(button), rect(band), rect(composer)];
+    const box = rect(composer.querySelector('.ui-composer')!);
+    // What the reader sees in the band beside the button, and on the button.
+    const beside = document.elementFromPoint(strip.left + 24, mine.top + mine.height / 2);
+    const on = document.elementFromPoint(mine.left + mine.width / 2, mine.top + mine.height / 2);
+    return {
+      button: { top: mine.top, bottom: mine.bottom, right: mine.right },
+      band: { top: strip.top, bottom: strip.bottom, left: strip.left, right: strip.right },
+      sticky: { top: sticky.top, left: sticky.left, right: sticky.right },
+      composer: { top: box.top, right: box.right },
+      paint: [getComputedStyle(band).backgroundColor, getComputedStyle(composer).backgroundColor],
+      beside: beside === band,
+      on: on !== null && button.contains(on),
+    };
+  });
+  expect(found.band.bottom).toBeCloseTo(found.sticky.top, 0);
+  expect(found.band.left).toBeCloseTo(found.sticky.left, 0);
+  expect(found.band.right).toBeCloseTo(found.sticky.right, 0);
+  expect(found.paint[0]).toBe(found.paint[1]);
+  expect(found.paint[0]).not.toBe('rgba(0, 0, 0, 0)');
+  expect(found.button.top).toBeGreaterThanOrEqual(found.band.top);
+  expect(found.button.bottom).toBeLessThanOrEqual(found.band.bottom + 0.5);
+  expect(found.button.right).toBeCloseTo(found.composer.right, 0);
+  expect(found.composer.top - found.button.bottom).toBeLessThanOrEqual(16);
+  expect(found.beside).toBe(true);
+  expect(found.on).toBe(true);
+  await expectSolid(page);
+  // No gutter: the text runs to 1rem from the column's right edge.
+  const edges = await columnEdges(transcript);
+  expect(edges.right - edges.text).toBeCloseTo(16, 0);
 }
 
 test.beforeEach(async ({ request }) => {
@@ -207,12 +254,19 @@ test.describe('at 1084x685', () => {
     await expect(transcript.getByText(/part3 line 12/)).toBeVisible();
   });
 
-  test('Back to bottom sits in the gutter beside the text', async ({ page, request }) => {
+  test('without the rail, Back to bottom sits on the composer, over no text', async ({
+    page,
+    request,
+  }) => {
     const transcript = await oneTurn(page, request);
     await page.mouse.move(600, 300);
     await page.mouse.wheel(0, -200);
     await expect(back(page)).toBeVisible();
-    await expectInGutter(page, transcript);
+    await expectOnComposer(page, transcript);
+    // Back at the end, the band goes with the button.
+    await back(page).click();
+    await expect(back(page)).toBeHidden();
+    await expect(transcript.getByText(`Answer 2: ${PARAGRAPH}`).last()).toBeVisible();
   });
 
   test('Back to bottom sits under the rail, which shares its gutter', async ({ page, request }) => {
@@ -235,12 +289,16 @@ test.describe('at 1084x685', () => {
     const resting = page.getByRole('button', { name: 'Go to run 1' }).locator('span');
     const current = page.getByRole('button', { name: 'Go to run 2' });
     await expect(current).toHaveAttribute('aria-current', 'true');
-    // zinc-300 at rest (the app's gray is zinc), zinc-500 while the pointer is on the rail.
+    // zinc-300 at rest, zinc-500 while the pointer is on the rail.
     await expect(resting).toHaveCSS('background-color', 'rgb(212, 212, 216)');
     await current.hover();
     await expect(resting).toHaveCSS('background-color', 'rgb(113, 113, 122)');
     const preview = page.getByRole('tooltip');
     await expect(preview).toBeVisible();
+    // A previewed mark is zinc-600, three steps from the current mark's zinc-900.
+    await page.getByRole('button', { name: 'Go to run 1' }).hover();
+    await expect(resting).toHaveCSS('background-color', 'rgb(82, 82, 91)');
+    await expect(current.locator('span')).toHaveCSS('background-color', 'rgb(24, 24, 27)');
 
     // Time stands still but for the 100ms the test lets pass.
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
@@ -249,17 +307,23 @@ test.describe('at 1084x685', () => {
     await expect(preview).toBeHidden();
     await page.clock.resume();
     await expect(resting).toHaveCSS('background-color', 'rgb(212, 212, 216)');
+
+    // Focus on the rail raises the marks as the pointer does.
+    await current.focus();
+    await expect(resting).toHaveCSS('background-color', 'rgb(113, 113, 122)');
   });
 });
 
-test.describe('at 404x685', () => {
-  test.use({ viewport: { width: 404, height: 685 } });
+for (const width of [404, 320]) {
+  test.describe(`at ${width}x685`, () => {
+    test.use({ viewport: { width, height: 685 } });
 
-  test('Back to bottom sits in the gutter beside the text', async ({ page, request }) => {
-    const transcript = await oneTurn(page, request);
-    await page.mouse.move(200, 300);
-    await page.mouse.wheel(0, -200);
-    await expect(back(page)).toBeVisible();
-    await expectInGutter(page, transcript);
+    test('Back to bottom sits on the composer, over no text', async ({ page, request }) => {
+      const transcript = await oneTurn(page, request);
+      await page.mouse.move(width / 2, 300);
+      await page.mouse.wheel(0, -200);
+      await expect(back(page)).toBeVisible();
+      await expectOnComposer(page, transcript);
+    });
   });
-});
+}
