@@ -360,6 +360,44 @@ test.describe('in a 1046x685 window', () => {
     await expect(page.locator('.ui-composer-controls')).toBeVisible();
   });
 
+  test('the Trajectory keys move past a resting composer, and are text once it is focused', async ({
+    page,
+    request,
+  }) => {
+    await configure(request, { threadEvents: { source: steps(12) } });
+    await open(page);
+    await openTrajectory(page);
+    const selected = page.locator('[data-step-key][aria-current="true"]');
+    const controlsRow = page.locator('.ui-composer-controls');
+
+    // From no selection, k goes to the last step, the one by the composer.
+    await page.keyboard.press('k');
+    await expect(selected).toHaveCount(1);
+    const last = await page.locator('[data-step-key]').last().getAttribute('data-step-key');
+    await expect(selected).toHaveAttribute('data-step-key', last!);
+    await expect(followUp(page)).not.toBeFocused();
+    await expect(controlsRow).toBeHidden();
+    // It lands below the sticky toolbar and above the composer.
+    await expect
+      .poll(async () => {
+        const row = await box(selected);
+        const toolbar = await box(page.getByTestId('trajectory-overview-toolbar'));
+        const field = await box(composer(page));
+        return row.y >= toolbar.y + toolbar.height - 1 && row.y + row.height <= field.y;
+      })
+      .toBe(true);
+    await page.keyboard.press('k');
+    const before = await selected.getAttribute('data-step-key');
+    expect(before).not.toBe(last);
+
+    // In the composer the same keys are what the reader types.
+    await followUp(page).click();
+    await expect(controlsRow).toBeVisible();
+    await page.keyboard.type('jk');
+    await expect(followUp(page)).toHaveValue('jk');
+    await expect(selected).toHaveAttribute('data-step-key', before!);
+  });
+
   test('queued messages over the Trajectory stay clear of its search box', async ({
     page,
     request,
