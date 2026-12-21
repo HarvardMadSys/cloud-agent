@@ -26,6 +26,7 @@ import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
 import { TurnResults } from '../runs/AllRuns';
 import { SandboxResults } from '../sandboxes/SandboxResults';
+import { shortDay } from '../usage/dashboard';
 import { presetKey } from '../usage/present';
 import {
   AdminRequired,
@@ -52,16 +53,6 @@ function windowLength(filters: AdminRunFilters): number {
 }
 
 /** A UTC calendar day as a toolbar can afford it: `Sep 21`. */
-function shortDay(value: string | undefined): string {
-  const time = Date.parse(value ?? '');
-  if (!Number.isFinite(time)) return '—';
-  return new Date(time).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
-}
-
 /**
  * The levels Activity lists, one selection at a time.
  *
