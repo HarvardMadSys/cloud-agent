@@ -9,6 +9,8 @@ import pytest
 from cloud_agent.tokens import (
     ENV_SIGNING_SECRET,
     InvalidAgentToken,
+    looks_like_host_token,
+    mint_host_token,
     mint_residency_mcp_token,
     mint_worker_token,
     parse_residency_mcp_token,
@@ -136,3 +138,11 @@ def test_a_tampered_residency_credential_is_rejected():
 def test_a_residency_credential_needs_a_thread_and_a_generation(thread_id, generation):
     with pytest.raises(ValueError):
         mint_residency_mcp_token(thread_id=thread_id, residency_generation=generation)
+
+
+def test_only_a_host_credential_looks_like_one():
+    """The prefix check the claim path makes before touching the signing key."""
+    assert looks_like_host_token(mint_host_token(host="host-a"))
+    worker = mint_worker_token(job_id="job-1", attempt_id=1, lease_generation=1)
+    for other in (worker, "aht", "ahtx.payload.sig", "Bearer aht.x.y", ""):
+        assert not looks_like_host_token(other)

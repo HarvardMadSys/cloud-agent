@@ -34,6 +34,7 @@ from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api._sensitive_routes import no_store, no_store_exception
 from cloud_agent.api._workspace_access import _workspace_id, _workspace_not_ready
 from cloud_agent.api.deps import (
+    bearer_token,
     get_agent_app_credentials,
     get_owner_directory,
     get_source_control,
@@ -100,6 +101,7 @@ from cloud_agent.tokens import (
     SCOPE_FULL,
     InvalidAgentToken,
     InvalidHostToken,
+    looks_like_host_token,
     mint_residency_mcp_token,
     parse_host_token,
     parse_worker_token,
@@ -203,12 +205,6 @@ class _WorkerStorage(ClaimStorage, Protocol):
     source_control: SourceControlPort
 
 
-#: Cheap structural check before touching the signing key: host credentials
-#: carry their own token prefix, so unrelated credentials never reach the host
-#: parser at all.
-_HOST_TOKEN_HINT = "aht."
-
-
 async def verify_claiming_host(
     authorization: str | None = Header(None),
     # The assembly, because that is what `get_storage` returns. Annotating one
@@ -223,10 +219,10 @@ async def verify_claiming_host(
     same transaction that takes a capacity slot. There is no shared claim
     token and no request-body host name, so a machine cannot claim as a peer.
     """
-    presented = (
-        authorization[7:].strip() if authorization and authorization.startswith("Bearer ") else ""
-    )
-    if presented and store is not None and presented.startswith(_HOST_TOKEN_HINT):
+    presented = bearer_token(authorization)
+    # Host credentials carry their own prefix, so unrelated credentials never
+    # reach the host parser or the signing key at all.
+    if presented and store is not None and looks_like_host_token(presented):
         try:
             claims = parse_host_token(presented)
         except (InvalidHostToken, ValueError):
@@ -245,7 +241,7 @@ async def verify_claiming_host(
 
 def _worker_claims(authorization: str | None) -> dict[str, Any]:
     """Parse and verify the worker capability token from the auth header."""
-    token = authorization[7:] if authorization and authorization.startswith("Bearer ") else None
+    token = bearer_token(authorization)
     if not token:
         raise typed_error(401, "unauthorized", "Missing worker token.")
     try:
