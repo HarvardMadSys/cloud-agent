@@ -173,7 +173,11 @@ def build_manifest(*, web: str, name: str, public: bool) -> dict[str, Any]:
         "url": web,
         "redirect_url": f"{web}{SETUP_PATH}",
         "callback_urls": [f"{web}{CONNECT_CALLBACK_PATH}"],
-        "request_oauth_on_install": False,
+        # GitHub sends a browser back to the callback only when it authorizes
+        # the user during installation. Without it a new installation stayed
+        # on GitHub's own page and was not recorded until the user connected
+        # again (#1575). GitHub then sends no browser to a Setup URL.
+        "request_oauth_on_install": True,
         "setup_on_update": False,
         "public": public,
         "hook_attributes": {"url": web, "active": False},
