@@ -35,7 +35,6 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
-import { Select } from '@/components/ui/Select';
 import type {
   AgentHostCapacityHistory,
   AgentRunnerHost,
@@ -62,6 +61,7 @@ import ComputeResources from './ComputeResources';
 import HostRow from './HostRow';
 import { ServerDefaultsNote, ServerSettingsPanel } from './HostSettings';
 import { HostTableHead, TableSkeleton } from './HostTableHead';
+import PlacementControl from './PlacementControl';
 import hostStyles from './host-controls.module.css';
 import {
   type HostGroupCapacity,
@@ -70,15 +70,7 @@ import {
   liveAgeSeconds,
   monotonicNow,
 } from './capacity';
-import {
-  countOf,
-  curveSource,
-  curveSourceHosts,
-  formatAge,
-  placementLabel,
-  serverInventory,
-  UNAVAILABLE_PLACEMENT,
-} from './format';
+import { countOf, curveSource, curveSourceHosts, formatAge, serverInventory } from './format';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
 import { accessDenied, AdminRequired } from '../shared';
@@ -783,45 +775,16 @@ function HostsView() {
 
         <ComputeResources
           placementControl={
-            <div className="mb-4 rounded-2xl border border-border bg-surface p-4 shadow-subtle sm:p-5">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <label htmlFor="server-placement" className="text-sm font-semibold text-foreground">
-                  New sandbox location
-                </label>
-                <Select
-                  id="server-placement"
-                  disabled={busy || pool === null}
-                  value={activeHost ? (selectionUnavailable ? '__unavailable__' : activeHost) : ''}
-                  onValueChange={(next) => void handlePin(next || null)}
-                  className="ui-input min-h-11 w-full sm:w-auto sm:min-w-64"
-                  options={[
-                    { value: '', label: 'Automatic — available servers' },
-                    ...(selectionUnavailable ? [UNAVAILABLE_PLACEMENT] : []),
-                    ...availableHosts.map((host) => ({
-                      value: host.host,
-                      label: placementLabel(host.host, servers, computeInventory),
-                    })),
-                  ]}
-                />
-              </div>
-              <p className="mt-3 text-sm leading-6 text-muted">
-                All new sandboxes use this location. Existing sandboxes stay on their current
-                server.
-              </p>
-              {selectionUnavailable && (
-                <div role="alert" className="mt-3 text-sm text-amber-700 dark:text-amber-300">
-                  The selected server cannot accept new chats.
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handlePin(null)}
-                    className="ml-2 underline"
-                  >
-                    Clear unavailable selection
-                  </button>
-                </div>
-              )}
-            </div>
+            <PlacementControl
+              busy={busy}
+              loaded={pool !== null}
+              activeHost={activeHost}
+              selectionUnavailable={selectionUnavailable}
+              availableHosts={availableHosts}
+              servers={servers}
+              computeInventory={computeInventory}
+              onPin={handlePin}
+            />
           }
           onHostsChanged={() => void load(true)}
           onInventory={setComputeInventory}
