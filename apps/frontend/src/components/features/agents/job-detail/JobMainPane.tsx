@@ -1,0 +1,72 @@
+'use client';
+
+import type { ReactNode } from 'react';
+import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
+import { SubagentConversation } from '../conversation/SubagentConversation';
+import { SubagentLinks } from '../conversation/SubagentSwitch';
+import type { TranscriptPresentation } from '../conversation/transcriptPresentation';
+import type { AgentJob } from '../types';
+import { ContextView, TrajectoryView } from './LazyPanels';
+import type { OpenSubagent } from './useOpenSubagent';
+import type { JobDetailPanels } from './useJobDetailPanels';
+
+/**
+ * The view of the selected tab, above the composer: Context, the trajectory,
+ * the open subagent's conversation, or else the transcript it is given, where
+ * each delegating call can open the subagent it started.
+ */
+export function JobMainPane({
+  panels,
+  job,
+  events,
+  threadJobs,
+  presentation,
+  subagentView,
+  transcript,
+}: {
+  panels: JobDetailPanels;
+  job: AgentJob;
+  events: (AgentJobEventApi | AgentThreadEventApi)[];
+  threadJobs: AgentJobApi[];
+  presentation: { mode: TranscriptPresentation };
+  subagentView: OpenSubagent;
+  transcript: ReactNode;
+}) {
+  const { tab, subagent, setSubagent, inspector, focusJobId, selectStep, openRun } = panels;
+  const { trajectoryQuery, setTrajectoryQuery } = panels;
+  const { openSubagent, openSubagentJobId, subagentEvents, subagentOfCall } = subagentView;
+  const { trajectorySubagents, shownTrajectorySteps } = subagentView;
+  return tab === 'context' ? (
+    <ContextView job={job} onOpenPoint={panels.openContextPoint} onOpenTurn={openRun} />
+  ) : tab === 'trajectory' ? (
+    <div className="flex-1">
+      <TrajectoryView
+        events={events}
+        jobs={threadJobs}
+        steps={shownTrajectorySteps}
+        query={trajectoryQuery}
+        onQueryChange={setTrajectoryQuery}
+        subagents={trajectorySubagents}
+        subagentFilter={
+          openSubagent && subagent ? JSON.stringify([subagent.jobId, subagent.key]) : ''
+        }
+        onSubagentFilterChange={panels.setSubagentFilter}
+        selectedKey={inspector?.kind === 'step' ? inspector.stepKey : null}
+        onSelectStep={selectStep}
+        onOpenRun={openRun}
+        focusJobId={focusJobId}
+      />
+    </div>
+  ) : openSubagent ? (
+    <SubagentConversation
+      agent={openSubagent}
+      events={subagentEvents}
+      jobId={openSubagentJobId ?? job.id}
+      presentation={presentation.mode}
+      onBack={() => setSubagent(null)}
+      onInspectEvent={events.length > 0 ? panels.inspectTranscriptEvent : undefined}
+    />
+  ) : (
+    <SubagentLinks.Provider value={subagentOfCall}>{transcript}</SubagentLinks.Provider>
+  );
+}

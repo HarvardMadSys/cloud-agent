@@ -7,13 +7,22 @@ import { JobDetailProviders } from './job-detail/JobDetailProviders';
 import { JobDetailSidePanels } from './job-detail/JobDetailSidePanels';
 import { JobSubagentPane, useSubagentPane } from './job-detail/JobSubagentPane';
 import { JobTranscript } from './job-detail/JobTranscript';
-import { ContextView, TrajectoryView } from './job-detail/LazyPanels';
 import { useJobConversation } from './job-detail/useJobConversation';
 import { useJobDetailPanels } from './job-detail/useJobDetailPanels';
 import { useJobRunActions } from './job-detail/useJobRunActions';
 import { useSignInAgain } from './job-detail/useSignInAgain';
 import { useTerminalWorkspaceReady } from './job-detail/terminalWorkspaceReady';
-import { useActivityWindow, useActivityWindowEscape } from './job-detail/JobActivityWindow';
+import {
+  JobActivityWindow,
+  useActivityWindow,
+  useActivityWindowEscape,
+} from './job-detail/JobActivityWindow';
+import { JobMainPane } from './job-detail/JobMainPane';
+import {
+  BackToBottomOverlay,
+  showsTurnRail,
+  TurnRailOverlay,
+} from './job-detail/TranscriptOverlays';
 import { useFollowUpSend } from './job-detail/useFollowUpSend';
 import { useFollowUpState } from './job-detail/useFollowUpState';
 import { useOpenSubagent } from './job-detail/useOpenSubagent';
@@ -22,11 +31,6 @@ import { useT } from '@/components/providers';
 import { useMountedRef } from '@/lib/useMountedRef';
 
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
-import { ActivityWindow } from './conversation/ActivityWindow';
-import { SubagentLinks } from './conversation/SubagentSwitch';
-import { FloatingActivityWindow } from './conversation/FloatingActivityWindow';
-import { SubagentConversation } from './conversation/SubagentConversation';
-import { BackToBottom, TurnRail } from './conversation/TurnNavigator';
 import { turnActivityOverview } from './conversation/activityOverview';
 import { codeReviewPrompt } from './conversation/codeReview';
 import { hasLostContext } from './conversationJob';
@@ -39,15 +43,6 @@ import { useComposerDraftStore } from './composer/useComposerDraft';
 
 const EMPTY_STORED_EVENTS: (AgentJobEventApi | AgentThreadEventApi)[] = [];
 const EMPTY_THREAD_JOBS: AgentJobApi[] = [];
-
-// The rail needs room to sit beside the text rather than over it, and a band
-// tall enough that its marks mean something. Otherwise the transcript keeps
-// its normal scrolling, without adding a second navigation surface.
-const RAIL_MIN_COLUMN_WIDTH = 720;
-const RAIL_MIN_READING_HEIGHT = 200;
-const RAIL_MAX_HEIGHT = 420;
-const RAIL_BAND_MARGIN = 64;
-const BACK_TO_BOTTOM_INSET = 16;
 
 /** Coordinates conversation requests and composes the focused job-detail views. */
 export function JobDetail({
@@ -70,20 +65,11 @@ export function JobDetail({
   const panels = useJobDetailPanels({ job, userId, events, threadJobs });
   const {
     tab,
-    setTab,
-    subagent,
-    setSubagent,
     setWorkspaceOpen,
     workspaceTabs,
     activityToggleRef,
-    inspector,
     setInspector,
-    focusJobId,
-    trajectoryQuery,
-    setTrajectoryQuery,
     layoutContainerRef,
-    selectStep,
-    openRun,
   } = panels;
   const liveAttempt = useMemo(
     () => (job.attempts.length > 0 ? job.attempts[job.attempts.length - 1].no : 0),
@@ -184,7 +170,7 @@ export function JobDetail({
     holdReading: scroll.holdReading,
   });
   const activity = useActivityWindow({ panels, subagentPane });
-  const { hasActivity, activityVisible, closeActivity, toggleActivity } = activity;
+  const { hasActivity, activityVisible, toggleActivity } = activity;
   const subagentView = useOpenSubagent({
     panels,
     currentTurn,
@@ -193,8 +179,7 @@ export function JobDetail({
     threadJobs,
     t,
   });
-  const { openSubagent, openSubagentJobId, subagentEvents, showingSubagent } = subagentView;
-  const { subagentOfCall, trajectorySubagents, shownTrajectorySteps } = subagentView;
+  const { openSubagent, showingSubagent } = subagentView;
   useActivityWindowEscape(activity, panels);
   const send = useFollowUpSend({
     job,
@@ -213,14 +198,13 @@ export function JobDetail({
   const { queue, outgoing, canWatchPr, watchPr } = send;
   const { insertGoalCommand, applyGoalObjective, submitFollowUp, steerNow } = send;
   const signInAgain = useSignInAgain({ job, config, queue, panels, onError: setActionError });
-  const showRail =
-    tab === 'chat' &&
-    !showingSubagent &&
-    !activityVisible &&
-    navigationEntries.length > 1 &&
-    scroll.viewport.width >= RAIL_MIN_COLUMN_WIDTH &&
-    scroll.viewport.readingHeight >= RAIL_MIN_READING_HEIGHT &&
-    scroll.viewport.finePointer;
+  const showRail = showsTurnRail({
+    tab,
+    showingSubagent,
+    activityVisible,
+    navigationEntries,
+    scroll,
+  });
   const composerHeight = scroll.viewport.composerHeight;
 
   const content = (
@@ -272,38 +256,14 @@ export function JobDetail({
                 tab !== 'chat' ? 'px-4' : `mx-auto max-w-4xl ${showRail ? 'pl-4 pr-10' : 'px-4'}`
               }`}
             >
-              {tab === 'context' ? (
-                <ContextView job={job} onOpenPoint={panels.openContextPoint} onOpenTurn={openRun} />
-              ) : tab === 'trajectory' ? (
-                <div className="flex-1">
-                  <TrajectoryView
-                    events={events}
-                    jobs={threadJobs}
-                    steps={shownTrajectorySteps}
-                    query={trajectoryQuery}
-                    onQueryChange={setTrajectoryQuery}
-                    subagents={trajectorySubagents}
-                    subagentFilter={
-                      openSubagent && subagent ? JSON.stringify([subagent.jobId, subagent.key]) : ''
-                    }
-                    onSubagentFilterChange={panels.setSubagentFilter}
-                    selectedKey={inspector?.kind === 'step' ? inspector.stepKey : null}
-                    onSelectStep={selectStep}
-                    onOpenRun={openRun}
-                    focusJobId={focusJobId}
-                  />
-                </div>
-              ) : openSubagent ? (
-                <SubagentConversation
-                  agent={openSubagent}
-                  events={subagentEvents}
-                  jobId={openSubagentJobId ?? job.id}
-                  presentation={presentation.mode}
-                  onBack={() => setSubagent(null)}
-                  onInspectEvent={events.length > 0 ? panels.inspectTranscriptEvent : undefined}
-                />
-              ) : (
-                <SubagentLinks.Provider value={subagentOfCall}>
+              <JobMainPane
+                panels={panels}
+                job={job}
+                events={events}
+                threadJobs={threadJobs}
+                presentation={presentation}
+                subagentView={subagentView}
+                transcript={
                   <JobTranscript
                     panels={panels}
                     job={job}
@@ -330,8 +290,8 @@ export function JobDetail({
                     laterTurn={parentTurn !== undefined}
                     outgoing={outgoing.shown}
                   />
-                </SubagentLinks.Provider>
-              )}
+                }
+              />
 
               <JobComposer
                 job={job}
@@ -366,81 +326,34 @@ export function JobDetail({
             </div>
           </div>
 
-          <FloatingActivityWindow visible={activityVisible} bottom={composerHeight + 64}>
-            {(moveHandleProps, maximize) => (
-              <ActivityWindow
-                moveHandleProps={moveHandleProps}
-                maximize={maximize}
-                overview={subagentPane.windowOverview}
-                turnNo={currentTurn.displayNo}
-                attemptNo={attemptNo}
-                onClose={closeActivity}
-                openSubagentKey={
-                  openSubagent && subagent?.jobId === currentTurn.jobId ? subagent.key : null
-                }
-                onOpenSubagent={(key) => {
-                  setTab('chat');
-                  setSubagent({ jobId: currentTurn.jobId, key });
-                }}
-              />
-            )}
-          </FloatingActivityWindow>
+          <JobActivityWindow
+            activity={activity}
+            panels={panels}
+            subagentPane={subagentPane}
+            currentTurn={currentTurn}
+            attemptNo={attemptNo}
+            openSubagent={openSubagent}
+            composerHeight={composerHeight}
+          />
 
           {/* Above the transcript, below its composer and the page header:
               the design's order is body, rail preview, composer, header. */}
           {showRail ? (
-            <div
-              className="pointer-events-none absolute right-3 top-0 z-0 flex flex-col justify-center"
-              style={{ bottom: composerHeight }}
-            >
-              <TurnRail
-                entries={navigationEntries}
-                activeKey={scroll.activeKey}
-                onNavigate={jumpToTurn}
-                maxHeightPx={Math.min(
-                  RAIL_MAX_HEIGHT,
-                  scroll.viewport.readingHeight - RAIL_BAND_MARGIN,
-                )}
-              />
-            </div>
+            <TurnRailOverlay
+              navigationEntries={navigationEntries}
+              scroll={scroll}
+              jumpToTurn={jumpToTurn}
+              composerHeight={composerHeight}
+            />
           ) : null}
 
           {tab === 'chat' && !showingSubagent ? (
-            <div
-              className="pointer-events-none absolute left-0 z-0 w-full max-w-full"
-              style={{
-                bottom: composerHeight + BACK_TO_BOTTOM_INSET,
-                // Match the scroller's usable width, including when a native
-                // scrollbar occupies space beside the conversation.
-                width: scroll.viewport.width || undefined,
-              }}
-            >
-              <div
-                className={`mx-auto flex w-full max-w-4xl flex-col items-end gap-2 ${showRail ? 'pl-4 pr-10' : 'px-4'}`}
-              >
-                {/* One live region for both answers: where a jump landed, and
-                  when it could not land at all. It is always in the DOM, since
-                  a region added at the same moment as its text announces
-                  nothing. */}
-                <p
-                  role="status"
-                  aria-live="polite"
-                  className={
-                    scroll.unavailableKey === null
-                      ? 'sr-only'
-                      : 'rounded-full bg-white/95 px-3 py-1 text-xs text-gray-600 shadow-card dark:bg-gray-900/95 dark:text-gray-300'
-                  }
-                >
-                  {navigationNotice}
-                </p>
-                {scroll.awayFromBottom ? (
-                  <BackToBottom
-                    hasNewContent={scroll.hasNewContent}
-                    onReturn={scroll.returnToBottom}
-                  />
-                ) : null}
-              </div>
-            </div>
+            <BackToBottomOverlay
+              scroll={scroll}
+              composerHeight={composerHeight}
+              showRail={showRail}
+              navigationNotice={navigationNotice}
+            />
           ) : null}
         </div>
 

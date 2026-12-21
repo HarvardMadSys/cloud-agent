@@ -344,12 +344,6 @@
       }
     },
     {
-      "files": ["src/components/features/agents/JobDetail.tsx"],
-      "rules": {
-        "complexity": ["error", 31]
-      }
-    },
-    {
       "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
       "rules": {
         "complexity": ["error", 69]

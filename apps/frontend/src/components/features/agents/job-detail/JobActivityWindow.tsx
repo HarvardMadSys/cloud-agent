@@ -1,13 +1,17 @@
 'use client';
 
 // The Tasks and subagents window that floats over Chat: whether it shows, how
-// it opens and closes, and Escape inside it.
+// it opens and closes, Escape inside it, and the window itself.
 
 import { useCallback, useEffect } from 'react';
 import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts';
+import { ActivityWindow } from '../conversation/ActivityWindow';
 import { hasActivityOverview } from '../conversation/activityOverview';
+import type { ConversationTurnDescription } from '../conversation/conversationTurnNavigation';
+import { FloatingActivityWindow } from '../conversation/FloatingActivityWindow';
 import type { SubagentPaneState } from './JobSubagentPane';
 import type { JobDetailPanels } from './useJobDetailPanels';
+import type { OpenSubagent } from './useOpenSubagent';
 
 /**
  * Whether the window has anything to show and shows it: it gives way to the
@@ -79,4 +83,47 @@ export function useActivityWindowEscape(
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [activityVisible, closeActivity, setWorkspaceOpen]);
+}
+
+/** The window, above the composer: the shown turn's tasks and the subagents it started. */
+export function JobActivityWindow({
+  activity,
+  panels,
+  subagentPane,
+  currentTurn,
+  attemptNo,
+  openSubagent,
+  composerHeight,
+}: {
+  activity: ActivityWindowState;
+  panels: JobDetailPanels;
+  subagentPane: Pick<SubagentPaneState, 'windowOverview'>;
+  currentTurn: Pick<ConversationTurnDescription, 'jobId' | 'displayNo'>;
+  attemptNo: number;
+  openSubagent: OpenSubagent['openSubagent'];
+  composerHeight: number;
+}) {
+  const { activityVisible, closeActivity } = activity;
+  const { subagent, setTab, setSubagent } = panels;
+  return (
+    <FloatingActivityWindow visible={activityVisible} bottom={composerHeight + 64}>
+      {(moveHandleProps, maximize) => (
+        <ActivityWindow
+          moveHandleProps={moveHandleProps}
+          maximize={maximize}
+          overview={subagentPane.windowOverview}
+          turnNo={currentTurn.displayNo}
+          attemptNo={attemptNo}
+          onClose={closeActivity}
+          openSubagentKey={
+            openSubagent && subagent?.jobId === currentTurn.jobId ? subagent.key : null
+          }
+          onOpenSubagent={(key) => {
+            setTab('chat');
+            setSubagent({ jobId: currentTurn.jobId, key });
+          }}
+        />
+      )}
+    </FloatingActivityWindow>
+  );
 }
