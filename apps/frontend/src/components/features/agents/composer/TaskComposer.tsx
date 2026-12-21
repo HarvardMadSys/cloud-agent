@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
-import { createAgentJob, listRepoBranches } from '@/lib/api/agents';
+import { createAgentJob } from '@/lib/api/agents';
 import type {
   AgentConfigApi,
   AgentPluginInputApi,
@@ -54,6 +54,8 @@ import type { SelectedSkillApi } from '@/lib/api/skills';
 import { readNewTaskDraft } from './newTaskDraft';
 import { newTaskRequest } from './newTaskRequest';
 import { pluginGate } from './pluginGate';
+import { useBranchChoice, useBranchList } from './useBranchChoice';
+import { useRepositoryRequest } from './useRepositoryRequest';
 import { canRunInRepository, selectableRepos } from './repositoryChoice';
 import { ComposerModeNotices, PlanHint } from './SubscriptionMode';
 import { KeptModelsNotice } from './KeptModelsNotice';
@@ -154,9 +156,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const keyboardHintId = useId();
   // Someone with no conversation yet is told, in one line, what a task becomes.
   const { newcomer: firstVisit, configRead } = useFirstRun();
-  const [branches, setBranches] = useState<string[]>([]);
-  const [branch, setBranch] = useState(draft?.branch ?? '');
-  const [branchOptionsRepo, setBranchOptionsRepo] = useState<string | null>(null);
+  const branchChoice = useBranchChoice(draft);
+  const { branches, branch, setBranch, branchOptionsRepo } = branchChoice;
   // Models on a connection, or the owner's own plan with an agent's vendor.
   const modes = useComposerMode(config, draft);
   const { mode, runtime, setRuntime } = modes;
@@ -212,10 +213,10 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       configRead(cfg);
       adoptModels(cfg);
       // A re-read keeps every choice still on offer and drops only the ones that
-      // are not. A repository is never filled in: see the effect below. With no
-      // repository on offer — GitHub not connected, down, or giving the App none
-      // — the temporary workspace is the only place a task can run, and it
-      // changes no real repository, so it is chosen.
+      // are not. A repository is never filled in: see useRepositoryRequest
+      // below. With no repository on offer — GitHub not connected, down, or
+      // giving the App none — the temporary workspace is the only place a task
+      // can run, and it changes no real repository, so it is chosen.
       const repos = selectableRepos(cfg);
       setRepo((current) =>
         current === TEMPORARY_WORKSPACE || (current && repos.includes(current))
@@ -230,56 +231,16 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     [adoptModels, configRead, setRuntime],
   );
 
-  // The one place a repository is chosen for the owner: they opened the page
-  // from a project's "New task in …", which is them choosing it. Applied when
-  // the request changes rather than on every config read, so refreshing the
-  // list cannot overwrite a choice made since — and plain "New task" clears
-  // whatever the last project link chose. An unavailable request is reported
-  // and leaves the choice empty. It used to fall back to the first repository
-  // in the list: a task for one repository, silently sent to another.
-  //
-  // Not while GitHub is disconnected or down: the list is empty then for a
-  // reason that has nothing to do with the request, which is kept for when
-  // the repositories come back.
-  const appliedRequest = useRef<string | null>(null);
-  useEffect(() => {
-    // "New task" in the temporary workspaces' folder asks for one, which needs
-    // no connection and is always on offer.
-    if (initialRepo === TEMPORARY_WORKSPACE) {
-      if (!config || appliedRequest.current === initialRepo) return;
-      appliedRequest.current = initialRepo;
-      setRepo(TEMPORARY_WORKSPACE);
-      setUnavailableRepo(null);
-      return;
-    }
-    if (!config?.github_connected || appliedRequest.current === (initialRepo ?? '')) return;
-    const first = appliedRequest.current === null;
-    appliedRequest.current = initialRepo ?? '';
-    // Back from GitHub: the owner's own last choices outrank the link that
-    // opened the page, wherever they are still on offer.
-    if (first && draft) {
-      if (draft.runtime && config.runtimes.includes(draft.runtime)) setRuntime(draft.runtime);
-      if (
-        (!initialRepo || draft.repo === initialRepo) &&
-        draft.repo &&
-        (draft.repo === TEMPORARY_WORKSPACE || config.repos.includes(draft.repo))
-      ) {
-        setRepo(draft.repo);
-        setUnavailableRepo(null);
-        return;
-      }
-    }
-    const available = Boolean(initialRepo && config.repos.includes(initialRepo));
-    setRepo(available ? initialRepo! : config.repos.length === 0 ? TEMPORARY_WORKSPACE : '');
-    setUnavailableRepo(initialRepo && !available ? initialRepo : null);
-    // Back with a task written and nowhere to run it yet — the usual shape of
-    // a first visit, which connects GitHub mid-sentence. Ask where, as Enter
-    // would have, so the next key sends it.
-    if (first && draft?.task.trim() && !available && config.repos.length > 0) {
-      setRepoPickerFromTask(true);
-      setRepoPickerOpen(true);
-    }
-  }, [config, draft, initialRepo, setRuntime]);
+  useRepositoryRequest({
+    initialRepo,
+    config,
+    draft,
+    setRuntime,
+    setRepo,
+    setUnavailableRepo,
+    setRepoPickerFromTask,
+    setRepoPickerOpen,
+  });
 
   useEffect(() => {
     if (draft) forgetComposerDraft(userId);
@@ -303,39 +264,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   // to a pair without the chosen level puts it back on Auto, visibly.
   const effortChoice = useOfferedEffort(config, runtime, model, connectionId, effort, setEffort);
 
-  // Branches follow the selected repository, so they reload when it changes —
-  // and are dropped at once, so the previous repository's branch can never be
-  // sent with this one while the new list is on its way.
-  useEffect(() => {
-    setBranchOptionsRepo(null);
-    setBranches([]);
-    setBranch('');
-    // A temporary workspace has no branches: it starts from one empty commit.
-    if (!repo || temporary || !config?.github_connected) return undefined;
-    let cancelled = false;
-    listRepoBranches(repo)
-      .then((found) => {
-        if (cancelled) return;
-        setBranches(found.branches);
-        setBranchOptionsRepo(repo);
-        const restored = draft?.repo === repo ? draft.branch : '';
-        setBranch(
-          found.branches.includes(restored) ? restored : (found.default ?? found.branches[0] ?? ''),
-        );
-      })
-      .catch(() => {
-        // No branch list is a working state: the job then runs against the
-        // repository's own default, which is what omitting a ref means.
-        if (!cancelled) {
-          setBranches([]);
-          setBranch('');
-          setBranchOptionsRepo(repo);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [config?.github_connected, repo, temporary, draft]);
+  useBranchList(branchChoice, repo, temporary, config, draft);
 
   const { pluginsSupported, pluginBlockedReason, pluginsBlocked } = pluginGate(
     config,
