@@ -74,6 +74,7 @@ export const trajectoryEn = {
   'trajectory.actor.context': 'context',
   'trajectory.actor.system': 'system',
   'trajectory.actor.runtime': 'runtime',
+  'trajectory.actor.workspace': 'workspace',
   'trajectory.generatingText': 'Generating…',
   'trajectory.noText': '(no text recorded)',
   'trajectory.noOutput': '(no output)',
@@ -216,14 +217,14 @@ export const trajectoryEn = {
     '{count} recorded thinking blocks — open Preview to read them.',
   'stepDetails.noHarness': 'This step recorded no harness report.',
   'stepDetails.noTools': 'The runtime named no tools.',
-  'stepDetails.toolsReported': 'Tools reported ({count})',
+  'stepDetails.toolsReported': 'Names the CLI listed ({count})',
   'stepDetails.toolsTruncated.one':
     'The platform stored the first {count} tool name. The runtime reported more, and the rest were not kept.',
   'stepDetails.toolsTruncated.other':
     'The platform stored the first {count} tool names. The runtime reported more, and the rest were not kept.',
   'stepDetails.mcpServers': 'MCP servers reported',
   'stepDetails.toolsNote':
-    'These are the names the CLI listed when it started. It does not report what each tool accepts, so no argument or schema is shown here.',
+    'These are the names the CLI listed when it started: its whole menu, not the tools this turn used. The platform does not check that each one can work in this sandbox, and the CLI does not report what each tool accepts, so no argument or schema is shown here.',
   'stepDetails.systemPromptNote':
     'The runtime builds its system prompt inside the CLI and does not report it, so the platform holds none to show. What the CLI did report about the session it started is below.',
   'stepDetails.runtimeVersion': 'Runtime version',

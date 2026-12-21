@@ -42,6 +42,7 @@ const ACTOR_TONE: Record<TrajectoryStep['actor'], string> = {
   context: 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
   system: 'bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-400',
   runtime: 'bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-400',
+  workspace: 'bg-slate-50 dark:bg-slate-500/10 text-slate-600 dark:text-slate-400',
 };
 
 const STATUS_TONE: Partial<Record<TrajectoryStep['status'], string>> = {

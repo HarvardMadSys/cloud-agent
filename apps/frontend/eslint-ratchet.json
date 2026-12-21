@@ -37,7 +37,8 @@
         "src/app/(agents)/admin/usage/page.tsx",
         "src/components/features/agents/mcp/McpSessionPanel.tsx",
         "src/components/features/agents/sidebar/ArchiveProjectSection.tsx",
-        "src/components/features/agents/skills/SkillsSection.tsx"
+        "src/components/features/agents/skills/SkillsSection.tsx",
+        "src/components/features/agents/trajectory/trajectory.ts"
       ],
       "rules": {
         "complexity": ["error", 16]
@@ -48,7 +49,6 @@
         "src/app/(agents)/admin/database/PgAdminTools.tsx",
         "src/components/features/agents/conversation/NativeQuestionPrompt.tsx",
         "src/components/features/agents/workspace/TerminalWorkspace.tsx",
-        "src/components/features/agents/trajectory/trajectory.ts",
         "src/app/(agents)/admin/conversations/page.tsx",
         "src/components/features/agents/conversation/conversationTurnNavigation.ts",
         "src/lib/pluginConfiguration.ts"

@@ -194,10 +194,9 @@ const CLAUDE_TURN = [
     order:
       'key kind jobId turnNo attemptId stepNo anchorEventId sourceEvents lane actor label detail at isError status truncated timing harness diagnostic',
     where: { kind: 'event', jobId: 'a', turnNo: 1, attemptId: 1, stepNo: 0, anchorEventId: 1 },
-    shown: { lane: 'other', actor: 'runtime', label: 'started', at: '2026-08-19T10:00:01.000Z' },
+    shown: { lane: 'other', actor: 'workspace', label: 'started', at: '2026-08-19T10:00:01.000Z' },
     state: { status: 'recorded', isError: false, truncated: false },
-    detail:
-      '{"phase":"started","runtime_version":"2.1.0","model":"claude-test","harness":{"tools":["Bash","Read",""],"tools_truncated":true,"mcp_servers":[{"name":"docs","…',
+    detail: 'runtime_version: 2.1.0 · model: claude-test',
     timing: { source: null, startedAt: null, finishedAt: null, durationMs: null },
     sourceEvents: [1],
     harness: {
@@ -495,9 +494,9 @@ const CLAUDE_TURN = [
     order:
       'key kind jobId turnNo attemptId stepNo anchorEventId sourceEvents lane actor label detail at isError status truncated timing',
     where: { kind: 'event', jobId: 'a', turnNo: 1, attemptId: 1, stepNo: 11, anchorEventId: 19 },
-    shown: { lane: 'other', actor: 'runtime', label: 'failed', at: '2026-08-19T10:00:19.000Z' },
+    shown: { lane: 'other', actor: 'system', label: 'failed', at: '2026-08-19T10:00:19.000Z' },
     state: { status: 'failed', isError: true, truncated: false },
-    detail: '{"phase":"failed","error":"exit 1"}',
+    detail: 'error: exit 1',
     timing: { source: null, startedAt: null, finishedAt: null, durationMs: null },
     sourceEvents: [19],
   },
@@ -508,7 +507,7 @@ const CLAUDE_TURN = [
     where: { kind: 'event', jobId: 'a', turnNo: 1, attemptId: 1, stepNo: 12, anchorEventId: 20 },
     shown: { lane: 'other', actor: 'runtime', label: 'result', at: '2026-08-19T10:00:20.000Z' },
     state: { status: 'failed', isError: true, truncated: false },
-    detail: '{"phase":"result","status":"error"}',
+    detail: 'status: error',
     timing: { source: null, startedAt: null, finishedAt: null, durationMs: null },
     sourceEvents: [20],
   },
@@ -585,8 +584,7 @@ const CLAUDE_TURN = [
     where: { kind: 'event', jobId: 'a', turnNo: 1, attemptId: 1, stepNo: 0, anchorEventId: 25 },
     shown: { lane: 'other', actor: 'runtime', label: 'init', at: '2026-08-19T10:00:25.000Z' },
     state: { status: 'recorded', isError: false, truncated: false },
-    detail:
-      '{"phase":"init","harness":{"tools":"Bash","mcp_servers":[{"name":"docs","status":1}],"permission_mode":"plan"}}',
+    detail: '',
     timing: { source: null, startedAt: null, finishedAt: null, durationMs: null },
     sourceEvents: [25],
     harness: {
@@ -606,7 +604,7 @@ const CLAUDE_TURN = [
     where: { kind: 'event', jobId: 'a', turnNo: 1, attemptId: 1, stepNo: 0, anchorEventId: 26 },
     shown: { lane: 'other', actor: 'runtime', label: 'init', at: '2026-08-19T10:00:26.000Z' },
     state: { status: 'recorded', isError: false, truncated: false },
-    detail: '{"phase":"init","harness":{"tools":[],"permission_mode":" "}}',
+    detail: '',
     timing: { source: null, startedAt: null, finishedAt: null, durationMs: null },
     sourceEvents: [26],
     diagnostic: true,

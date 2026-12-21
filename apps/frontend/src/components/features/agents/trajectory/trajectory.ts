@@ -24,7 +24,7 @@ export interface TrajectoryRow {
   seq: number;
   eventType: string;
   /** Who or what this row is, in the vocabulary the reader sees. */
-  actor: 'user' | 'assistant' | 'tool' | 'context' | 'system' | 'runtime';
+  actor: 'user' | 'assistant' | 'tool' | 'context' | 'system' | 'runtime' | 'workspace';
   lane: TrajectoryLane;
   /** One-line label: the tool's name, the lifecycle phase, the event type. */
   label: string;
@@ -67,6 +67,66 @@ const ACTOR_BY_TYPE: Record<string, TrajectoryRow['actor']> = {
   raw: 'runtime',
 };
 
+/**
+ * Lifecycle phases in which the platform prepares, saves or publishes the
+ * container and its workspace, rather than the agent session doing anything.
+ */
+const WORKSPACE_PHASES: ReadonlySet<string> = new Set([
+  'started',
+  'workspace_preparing',
+  'workspace_reused',
+  'workspace_created',
+  'checked_out',
+  'base_imported',
+  'context_restored',
+  'uploads_imported',
+  'setup',
+  'environment_prepared',
+  'workspace_ready',
+  'workspace_finalizing',
+  'shared_tool_errors_observed',
+  'shared_workspace_settled',
+  'publishing',
+  'published',
+  'shared_snapshot_publishing',
+  'shared_snapshot_published',
+]);
+
+/** Lifecycle phases the agent session reports about itself: its start, compactions, its end. */
+const SESSION_PHASES: ReadonlySet<string> = new Set([
+  'init',
+  'turn_started',
+  'api_retry',
+  'rate_limit',
+  'context_injection',
+  'context_prune',
+  'context_snapshot',
+  'compaction_start',
+  'compaction_summary',
+  'compaction_aborted',
+  'compact_boundary',
+  'background_task_ended',
+  'result',
+]);
+
+/**
+ * Who a lifecycle row is, from its phase rather than its type: the platform
+ * preparing the workspace, or the agent session's own milestones. A phase on
+ * neither list reads as the system's, so a new one is never taken for either.
+ */
+function lifecycleActor(payload: Record<string, unknown>): TrajectoryRow['actor'] {
+  const phase = asText(payload.phase);
+  if (WORKSPACE_PHASES.has(phase)) return 'workspace';
+  if (SESSION_PHASES.has(phase)) return 'runtime';
+  return 'system';
+}
+
+function actorOf(eventType: string, payload: Record<string, unknown>): TrajectoryRow['actor'] {
+  if (eventType === 'lifecycle') return lifecycleActor(payload);
+  // Own entries only: a type of `__proto__` must not find Object.prototype's.
+  return Object.hasOwn(ACTOR_BY_TYPE, eventType) ? ACTOR_BY_TYPE[eventType] : 'runtime';
+}
+
 /** A single line, trimmed and bounded — rows are one line high. */
 export function preview(value: unknown, limit = 160): string {
   return boundedLine(value, limit).text;
@@ -89,6 +149,25 @@ function labelOf(eventType: string, payload: Record<string, unknown>): string {
   return eventType;
 }
 
+/**
+ * What a lifecycle row says beyond its phase, as `key: value` pairs.
+ *
+ * Only the scalar facts: the phase is already the label, nested reports
+ * (a harness inventory, a snapshot) have their own tabs, and the text of a
+ * `result` is the assistant's answer, which its own row above already shows.
+ * Repeating it here attributed one sentence to the model and to the platform.
+ */
+function lifecycleDetail(payload: Record<string, unknown>): string {
+  const facts: string[] = [];
+  for (const [key, value] of Object.entries(payload)) {
+    if (key === 'phase' || key === 'text') continue;
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+      facts.push(`${key}: ${String(value)}`);
+    }
+  }
+  return preview(facts.join(' · '));
+}
+
 function detailOf(eventType: string, payload: Record<string, unknown>): string {
   if (eventType === 'tool_use') {
     return preview(payload.detail ?? payload.input ?? payload.text);
@@ -96,6 +175,7 @@ function detailOf(eventType: string, payload: Record<string, unknown>): string {
   if (eventType === 'tool_result') {
     return preview(payload.content ?? payload.output ?? payload.aggregated_output ?? payload.text);
   }
+  if (eventType === 'lifecycle') return lifecycleDetail(payload);
   if (eventType === 'raw') {
     // The whole point of a raw row is that nobody parsed it. Show the line.
     return preview(payload.text ?? payload);
@@ -139,7 +219,7 @@ export function toTrajectory(events: (AgentJobEventApi | AgentThreadEventApi)[])
       seq: event.seq,
       eventType,
       // Own entries only: a type of `__proto__` must not find Object.prototype's.
-      actor: Object.hasOwn(ACTOR_BY_TYPE, eventType) ? ACTOR_BY_TYPE[eventType] : 'runtime',
+      actor: actorOf(eventType, payload),
       lane: Object.hasOwn(LANE_BY_TYPE, eventType) ? LANE_BY_TYPE[eventType] : 'other',
       label: labelOf(eventType, payload),
       detail: detailOf(eventType, payload),
