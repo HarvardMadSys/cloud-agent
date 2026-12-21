@@ -7,18 +7,10 @@ import { cancelAgentJob, type AgentConfigApi, type AgentJobApi } from '@/lib/api
 import { submitThreadMessage, type ThreadMessageRequest } from '@/lib/api/pendingMessages';
 import { useT } from '@/components/providers/LocaleProvider';
 import { Tooltip } from '@/components/ui/Tooltip';
-import {
-  hasLostContext,
-  isActiveConversationState,
-  isActiveJobState,
-  isSuccessfulState,
-  latestAttempt,
-  latestJob,
-  ownerRunNote,
-} from '../conversationJob';
+import { latestAttempt, latestJob, ownerRunNote } from '../conversationJob';
 import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import { useAttachments } from '../attachments/useAttachments';
-import { sideChatKeys } from './sideChatStorage';
+import { readSideChatDraft, sideChatDraftKey, storeSideChatDraft } from './sideChatDraft';
 import {
   composerOverrides,
   ComposerTextarea,
@@ -28,11 +20,8 @@ import { HistoryTurn } from './ChatMessages';
 import { ThreadHistoryButton } from './ThreadHistoryButton';
 import { codeReviewFixPrompt } from './codeReview';
 import { LiveAgentStatus } from './LiveAgentStatus';
-import { isLiveTranscript, showsLiveStatus } from './transcriptStatus';
-import {
-  describeConversationTurns,
-  type ConversationTurnDescription,
-} from './conversationTurnNavigation';
+import { showsLiveStatus } from './transcriptStatus';
+import { describeConversationTurns } from './conversationTurnNavigation';
 import { useOfferedEffort } from '../composer/effort';
 import { EffortPicker } from '../composer/EffortPicker';
 import {
@@ -51,6 +40,7 @@ import { markConversationRead } from '../sidebar/useConversationReadState';
 import { useConversationScroll } from './useConversationScroll';
 import { usePendingMessages } from '../composer/usePendingMessages';
 import { sideChatFailure, useSideChatSession, type SideChatSource } from './useSideChatSession';
+import { liveTurnOf, sideChatBusy, sideChatReview, sideChatTurnState } from './sideChatState';
 import type { SideChatTab } from '../workspace/useWorkspaceTabs';
 
 interface SideChatProps {
@@ -61,22 +51,6 @@ interface SideChatProps {
   config: AgentConfigApi | null;
   active: boolean;
   tab: SideChatTab;
-}
-
-function sideChatBusy(submitting: boolean, active: boolean, status: string): boolean {
-  return submitting || (active && status === 'preparing');
-}
-
-/**
- * The side chat's running turn, whose newest status is current. The pane
- * always shows its newest turn's latest attempt, which is the live one.
- */
-function liveTurnOf(
-  current: AgentJob | null,
-  turns: readonly ConversationTurnDescription[],
-): ConversationTurnDescription | undefined {
-  if (!current || !isLiveTranscript(current, true)) return undefined;
-  return turns.find((turn) => turn.isCurrent && turn.jobId === current.id);
 }
 
 function SideChatBoundary(props: SideChatProps) {
@@ -125,14 +99,8 @@ function SideChatContent({
     error: loadError,
     reload,
   } = useAgentJob(session?.jobId ?? '', { active, hideForkedHistory: true });
-  const draftKey = userId ? sideChatKeys(userId, sourceJob.threadId, tab.id).draft : '';
-  const [draft, setDraft] = useState(() => {
-    try {
-      return draftKey ? (sessionStorage.getItem(draftKey) ?? '') : '';
-    } catch {
-      return '';
-    }
-  });
+  const draftKey = sideChatDraftKey(userId, sourceJob.threadId, tab.id);
+  const [draft, setDraft] = useState(() => readSideChatDraft(draftKey));
   // The model with its source; the same name elsewhere is another choice.
   const [model, setModel] = useState(() => turnChoice(sourceJob));
   const [effort, setEffort] = useState(sourceJob.reasoningEffort ?? '');
@@ -157,26 +125,17 @@ function SideChatContent({
   }, []);
 
   useEffect(() => {
-    if (!draftKey) return;
-    try {
-      if (draft) sessionStorage.setItem(draftKey, draft);
-      else sessionStorage.removeItem(draftKey);
-    } catch {
-      // Switching tabs still preserves the in-memory draft.
-    }
+    storeSideChatDraft(draftKey, draft);
   }, [draft, draftKey]);
 
-  const belongsToSide = Boolean(
-    session &&
-    job &&
-    job.threadId === session.threadId &&
-    job.sandboxId === session.sandboxId &&
-    job.sandboxId === sourceJob.sandboxId,
-  );
-  const current = belongsToSide && job?.id === session?.jobId ? job : null;
-  const ready = Boolean(status === 'ready' && current && !loading && !loadError);
-  const running = isActiveJobState(current?.state);
-  const unavailable = Boolean(current?.archivedAt || (current && hasLostContext(current)));
+  const { belongsToSide, current, ready, running, unavailable } = sideChatTurnState({
+    session,
+    job,
+    sourceJob,
+    status,
+    loading,
+    loadError,
+  });
   // Messages sent while the side chat's turn runs wait here. A turn one of
   // them became — sent by the server when the turn in front ended, or by a
   // save or continue here — is found by reloading, which the effect below
@@ -245,22 +204,17 @@ function SideChatContent({
   }, [belongsToSide, job, session?.threadId, threadJobs]);
   const turnKeys = useMemo(() => turns.map((turn) => turn.key), [turns]);
   const liveTurn = liveTurnOf(current, turns);
-  const completedReview = Boolean(
-    tab.reviewPrompt &&
-    session?.reviewSent &&
-    current?.prompt === tab.reviewPrompt &&
-    isSuccessfulState(current?.state) &&
-    turns.some((turn) => turn.jobId === current.id) &&
-    latestJob(threadJobs)?.id === current.id,
-  );
-  const canFixReview = Boolean(
-    completedReview &&
-    ready &&
-    !unavailable &&
-    !isActiveConversationState(current?.conversationState) &&
-    !submitting &&
-    !queue.messages.some((message) => message.prompt === codeReviewFixPrompt),
-  );
+  const { completedReview, canFixReview } = sideChatReview({
+    tab,
+    session,
+    current,
+    turns,
+    threadJobs,
+    ready,
+    unavailable,
+    submitting,
+    queue,
+  });
   const scroll = useConversationScroll({
     conversationKey: session?.threadId ?? 'side-chat-preparing',
     turnKeys,

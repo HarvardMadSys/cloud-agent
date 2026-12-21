@@ -337,7 +337,7 @@
     {
       "files": ["src/components/features/agents/conversation/SideChat.tsx"],
       "rules": {
-        "complexity": ["error", 67]
+        "complexity": ["error", 45]
       }
     },
     {
