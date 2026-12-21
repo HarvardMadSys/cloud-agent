@@ -1,8 +1,11 @@
 import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
 
 import '../styles/globals.css';
 import { Providers } from '@/components/providers';
+import { agentApiBase } from '@/config/env';
 import { readRuntimeSiteConfig } from '@/config/site.server';
+import { maySendSession } from '@/lib/auth/sessionCookie';
 import { themeBootScript } from '@/lib/theme';
 
 // The root document.
@@ -26,6 +29,12 @@ import { themeBootScript } from '@/lib/theme';
 // feeds both the document's metadata and the provider tree, so the title in the
 // tab and the name in the header can never disagree, and neither can be frozen
 // into the image at build time.
+//
+// It also tells the provider tree whether this request carried a session
+// cookie. A visitor with none cannot be signed in, so the home page shows its
+// signed-out view without waiting for the browser's read of the session
+// (`ProtectedRoute`); a browser that holds one waits for the read as before,
+// and never sees the signed-out view first.
 
 export async function generateMetadata(): Promise<Metadata> {
   const site = await readRuntimeSiteConfig();
@@ -37,6 +46,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const site = await readRuntimeSiteConfig();
+  const sessionCookie = maySendSession(await cookies(), agentApiBase);
 
   return (
     // `suppressHydrationWarning` is load-bearing, not noise suppression: the
@@ -53,7 +63,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <script dangerouslySetInnerHTML={{ __html: themeBootScript() }} />
       </head>
       <body className="flex min-h-screen flex-col bg-surface-muted font-sans text-foreground antialiased">
-        <Providers siteConfig={site}>{children}</Providers>
+        <Providers siteConfig={site} sessionCookie={sessionCookie}>
+          {children}
+        </Providers>
       </body>
     </html>
   );

@@ -37,7 +37,11 @@ const SESSION_ERRORS = {
 /**
  * `signedOut`, when given, is what a visitor without a session sees instead of
  * being sent to `/login`: the app's root shows its home page this way. Errors
- * and the loading state are unchanged.
+ * and the loading state are unchanged, except that a visitor whose request for
+ * the page carried no session cookie sees `signedOut` while the read of the
+ * session that loading the page started is under way: that read can only find
+ * nobody signed in, so it is no reason to show a spinner. Should it fail, its
+ * error replaces the page (#1678).
  */
 export function ProtectedRoute({
   children,
@@ -46,7 +50,7 @@ export function ProtectedRoute({
   children: React.ReactNode;
   signedOut?: ReactNode;
 }) {
-  const { state, refreshUser } = useAuth();
+  const { state, refreshUser, noSessionCookie } = useAuth();
   // The page also waits for the reader's language, so one who reads another
   // does not see it in English first; a load that hangs holds it for
   // `SETTLE_LIMIT_MS` at most. Only the first resolution holds it: a language
@@ -121,7 +125,9 @@ export function ProtectedRoute({
     );
   }
 
-  if (!loading && !state.isAuthenticated && signedOut) return <>{signedOut}</>;
+  // Even then the reader's language holds it, as it holds every page here.
+  const signedOutNow = !state.isAuthenticated && (!state.loading || noSessionCookie === true);
+  if (signedOut && !settling && signedOutNow) return <>{signedOut}</>;
 
   if (loading || !state.isAuthenticated) {
     return (

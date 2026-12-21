@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
+import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentAccessApi } from '@/lib/api/session';
@@ -435,4 +436,78 @@ it('same-account local approval and revocation update on focus without a loading
   expect(current().isAuthenticated).toBe(true);
   expect(current().loading).toBe(false);
   vi.restoreAllMocks();
+});
+
+describe('a page whose request carried no session cookie', () => {
+  function CookieHint() {
+    const { noSessionCookie, refreshUser } = useAuth();
+    return (
+      <>
+        <output data-testid="hint">{String(noSessionCookie)}</output>
+        <button onClick={() => void refreshUser()}>Read again</button>
+      </>
+    );
+  }
+  const hint = () => screen.getByTestId('hint').textContent;
+
+  function pending() {
+    let answer: (user: { id: string } | null) => void = () => {};
+    getMe.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    return (user: { id: string } | null) => act(async () => answer(user));
+  }
+
+  it('says so only until the read loading it started answers', async () => {
+    const answer = pending();
+    render(
+      <AuthProvider sessionCookie={false}>
+        <CookieHint />
+      </AuthProvider>,
+    );
+    expect(hint()).toBe('true');
+    await answer(null);
+    expect(hint()).toBe('false');
+  });
+
+  it('says so through a strict double mount, which reads twice on load', async () => {
+    const first = pending();
+    const second = pending();
+    render(
+      <StrictMode>
+        <AuthProvider sessionCookie={false}>
+          <CookieHint />
+        </AuthProvider>
+      </StrictMode>,
+    );
+    expect(hint()).toBe('true');
+    await first(null);
+    expect(hint()).toBe('true');
+    await second(null);
+    expect(hint()).toBe('false');
+  });
+
+  it('stops saying so when another read starts, which may follow a sign-in', async () => {
+    pending();
+    const later = pending();
+    render(
+      <AuthProvider sessionCookie={false}>
+        <CookieHint />
+      </AuthProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Read again' }));
+    expect(hint()).toBe('false');
+    await later({ id: 'u1' });
+    expect(hint()).toBe('false');
+  });
+
+  it('never says so for a request that may have carried one', async () => {
+    const answer = pending();
+    render(
+      <AuthProvider>
+        <CookieHint />
+      </AuthProvider>,
+    );
+    expect(hint()).toBe('false');
+    await answer(null);
+    expect(hint()).toBe('false');
+  });
 });
