@@ -299,10 +299,13 @@
       }
     },
     {
-      "files": [
-        "src/components/features/agents/trajectory/ToolStepDetails.tsx",
-        "src/components/features/agents/sidebar/AgentsSidebar.tsx"
-      ],
+      "files": ["src/components/features/agents/sidebar/AgentsSidebar.tsx"],
+      "rules": {
+        "complexity": ["error", 43]
+      }
+    },
+    {
+      "files": ["src/components/features/agents/trajectory/ToolStepDetails.tsx"],
       "rules": {
         "complexity": ["error", 60]
       }
@@ -362,17 +365,6 @@
           "error",
           {
             "max": 807
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/components/features/agents/sidebar/AgentsSidebar.tsx"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 958
           }
         ]
       }

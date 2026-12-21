@@ -4,20 +4,16 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth, useT } from '@/components/providers';
 import { useKeyboardShortcuts } from '@/components/features/settings/keyboardShortcutPreferences';
-import { matchesShortcut } from '@/lib/keyboardShortcuts';
 import { SettingsSidebar } from '@/components/features/settings/SettingsSidebar';
 import { useSidebarScroll } from './useSidebarScroll';
 import { AccountMenu } from './AccountMenu';
 import { SidebarSearchButton } from './SidebarSearchButton';
-import { archiveAgentJob, deleteAgentSessions, pinAgentJob, unpinAgentJob } from '@/lib/api/agents';
-import { failure, say, type Message } from '@/lib/i18n/translate';
-import { APIError } from '@/lib/utils/errors';
+import { say } from '@/lib/i18n/translate';
 import { useAgentReads } from '../AgentReadProvider';
-import { ArchiveDeleteDialog, SESSION_ERROR_KEYS, scratchJobIds } from './ArchiveControls';
+import { ArchiveDeleteDialog, scratchJobIds } from './ArchiveControls';
 import { createProjectRefreshTracker } from './sidebarProjectRefresh';
 import { createSidebarReadQueue } from './sidebarReadQueue';
 import { sidebarFolders } from './sidebarFolders';
-import { readConversationSelection } from '../conversation/threadHistory';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '../agentPush';
 import { changesSidebarRows, SIDEBAR_ACTIVITY_REFRESH_MS } from './sidebarRecordChanges';
@@ -26,16 +22,22 @@ import { PaneResizer } from '../PaneResizer';
 import { useAgentProjects } from '../useAgentProjects';
 import { useSidebarBackgroundRefresh } from './useSidebarBackgroundRefresh';
 import { announcePaneResize, useResizablePane } from '../useResizablePane';
-import { useSidebarPreferences, manualOrder, moveBefore } from './sidebarPreferences';
+import { useSidebarPreferences, manualOrder } from './sidebarPreferences';
+import { withNewProjects, withNewTasks, withViewOption } from './sidebarManualOrder';
+import { useSidebarReorder } from './useSidebarReorder';
+import { useSearchResults, useSearchShortcut, useSearchState } from './useSidebarSearch';
+import { conversationActions, useConversationActionState } from './conversationActions';
+import {
+  currentConversation,
+  useSelectedConversation,
+  type SelectedConversation,
+} from './useSelectedConversation';
+import { flatListRows, pinnedListRows, visibleRows } from './sidebarListRows';
 import { SidebarViewMenu } from './SidebarViewMenu';
 import { SearchControls } from './SearchControls';
 import { AddWorkspace } from './AddWorkspace';
 import { useConversationReadState } from './useConversationReadState';
-import {
-  useConversationList,
-  conversationRow,
-  type SidebarConversation,
-} from './useConversationList';
+import { useConversationList, type SidebarConversation } from './useConversationList';
 import {
   TaskRow,
   ProjectFolder,
@@ -43,7 +45,6 @@ import {
   reconcileSidebarPins,
   type SidebarPinUpdate,
   type RowActions,
-  type SidebarReorderProps,
 } from './SidebarRows';
 export const SIDEBAR_WIDTH_STORAGE_KEY = 'agents.sidebar.width';
 export function AgentsSidebar({
@@ -103,27 +104,33 @@ export function AgentsSidebar({
     pathname,
   );
 
-  const [selected, setSelected] = useState<{
-    path: string;
-    userId?: string;
-    row: SidebarConversation;
-    refresh: number;
-  } | null>(null);
+  const [selected, setSelected] = useState<SelectedConversation | null>(null);
   const sessionGeneration = useRef(0);
   const [sessionRefresh, setSessionRefresh] = useState(0);
   const [hiddenThreads, setHiddenThreads] = useState<Set<string>>(new Set());
-  const [archiving, setArchiving] = useState<string | null>(null);
-  const [pinning, setPinning] = useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<SidebarConversation | null>(null);
-  const [deletingBusy, setDeletingBusy] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<Message | null>(null);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const [debounced, setDebounced] = useState('');
-  const [scope, setScope] = useState('all');
-  const [includeArchived, setIncludeArchived] = useState(false);
-  const searching = searchOpen && (query.trim() !== '' || scope !== 'all' || includeArchived);
+  const actionState = useConversationActionState();
+  const {
+    archiving,
+    pinning,
+    pendingDelete,
+    setPendingDelete,
+    deletingBusy,
+    deleteError,
+    actionError,
+  } = actionState;
+  const searchState = useSearchState();
+  const {
+    searchOpen,
+    setSearchOpen,
+    query,
+    setQuery,
+    debounced,
+    scope,
+    setScope,
+    includeArchived,
+    setIncludeArchived,
+    searching,
+  } = searchState;
   const list = useConversationList({
     userId,
     refresh,
@@ -155,33 +162,24 @@ export function AgentsSidebar({
     side: 'start',
     maxViewportFraction: 0.4,
   });
-  const selectedRow =
-    selected?.path === pathname && selected.userId === userId
-      ? reconcileSidebarPins([selected.row], pinUpdates, selected.refresh)[0]
-      : undefined;
-  const loadedCurrent =
-    [...pinnedList.rows, ...list.rows].find((row) =>
-      row.jobIds.some((id) => pathname === `/${id}`),
-    ) ?? [...knownRows.values()].find((row) => row.jobIds.some((id) => pathname === `/${id}`));
-  const current = selectedRow ?? loadedCurrent;
+  const current = currentConversation({
+    selected,
+    pathname,
+    userId,
+    pinUpdates,
+    pinnedList,
+    list,
+    knownRows,
+  });
   const activeKey = current?.key ?? null;
   const activeRepo = pathname === '/' ? params.get('repo') : (current?.job.repo ?? null);
-  const search = useConversationList({
-    q: debounced,
-    repo: scope === 'current' ? (activeRepo ?? undefined) : undefined,
-    includeArchived,
-    enabled: active && searching && debounced === query.trim(),
+  const search = useSearchResults(searchState, {
+    active,
+    activeRepo,
     userId,
     refresh,
-    reorder: activityMoved,
+    activityMoved,
   });
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(query.trim()), 250);
-    return () => clearTimeout(timer);
-  }, [query]);
-  useEffect(() => {
-    if (!activeRepo) setScope('all');
-  }, [activeRepo]);
   useEffect(() => {
     announcePaneResize();
   }, [collapsed]);
@@ -210,42 +208,18 @@ export function AgentsSidebar({
       }),
     [knownRows, pinUpdates, reload],
   );
-  useEffect(() => {
-    let cancelled = false;
-    const detailRefresh = refreshRef.current;
-    const generation = sessionGeneration.current;
-    if (!active) return;
-    setSelected(null);
-    const id = /^\/([^/]+)$/.exec(pathname)?.[1];
-    if (
-      !id ||
-      ['archived', 'integrations', 'settings', 'connected', 'admin', 'login', 'setup'].includes(id)
-    )
-      return;
-    readConversationSelection(reads, id)
-      .then(({ job, thread, latest }) => {
-        if (cancelled || generation !== sessionGeneration.current) return;
-        const row = conversationRow({
-          job: latest,
-          title: thread?.title ?? job.title ?? job.task_prompt.split('\n')[0],
-          archived: Boolean(thread?.archived_at),
-          last_activity_at: thread?.updated_at ?? latest.created_at ?? null,
-        });
-        row.jobIds = [...new Set([id, ...(thread?.jobs.map((turn) => turn.id) ?? [])])];
-        knownRows.set(row.key, row);
-        setSelected({ path: pathname, userId, row, refresh: detailRefresh });
-        updatePreferences((old) => ({
-          ...old,
-          expanded: { ...old.expanded, [row.job.repo]: true },
-        }));
-      })
-      .catch(() => {
-        /* Detail page owns errors; never guess a project. */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [active, pathname, userId, updatePreferences, knownRows, sessionRefresh, reads]);
+  useSelectedConversation({
+    active,
+    pathname,
+    userId,
+    reads,
+    knownRows,
+    refreshRef,
+    sessionGeneration,
+    sessionRefresh,
+    setSelected,
+    updatePreferences,
+  });
   // The owner's change stream says when a conversation or turn changed; the
   // clock below is the backstop for when it is not flowing.
   const activityRefresh = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -281,36 +255,13 @@ export function AgentsSidebar({
     const timer = setInterval(refreshInBackground, pushLive ? PUSH_FALLBACK_POLL_MS : 10000);
     return () => clearInterval(timer);
   }, [active, hasActiveProjects, pushLive, refreshInBackground]);
-  const closeSearch = useCallback(() => {
-    setSearchOpen(false);
-    setQuery('');
-    setDebounced('');
-    setScope('all');
-    setIncludeArchived(false);
-    searchButton.current?.focus();
-  }, []);
-  useEffect(() => {
-    if (!active) return;
-    const keydown = (event: KeyboardEvent) => {
-      if (matchesShortcut(event, shortcuts.search) && !collapsed) {
-        event.preventDefault();
-        if (event.repeat) return;
-        // Search must not pull focus out of a modal, including dialogs that
-        // render through a portal outside the sidebar.
-        if (
-          [...document.querySelectorAll('[aria-modal="true"], dialog[open]')].some(
-            (dialog) => !dialog.closest('[hidden], [aria-hidden="true"]'),
-          )
-        ) {
-          return;
-        }
-        setSearchOpen(true);
-        requestAnimationFrame(() => searchInput.current?.focus());
-      }
-    };
-    document.addEventListener('keydown', keydown);
-    return () => document.removeEventListener('keydown', keydown);
-  }, [active, collapsed, shortcuts.search]);
+  const closeSearch = useSearchShortcut(searchState, {
+    active,
+    collapsed,
+    shortcuts,
+    searchInput,
+    searchButton,
+  });
   const registerRows = useCallback(
     (sourceRows: SidebarConversation[], loadedRefresh: number | null) => {
       const rows = reconcileSidebarPins(sourceRows, pinUpdates, loadedRefresh);
@@ -332,20 +283,7 @@ export function AgentsSidebar({
           refresh: loadedRefresh,
         };
       });
-      updatePreferences((old) => {
-        if (!old.manualInitialized && old.order !== 'manual') return old;
-        const tasks = { ...old.tasks };
-        let changed = false;
-        for (const row of rows)
-          for (const group of row.job.pinnedAt ? ['pinned'] : ['flat', `repo:${row.job.repo}`]) {
-            const ids = tasks[group] ?? [];
-            if (!ids.includes(row.key)) {
-              tasks[group] = [...ids, row.key];
-              changed = true;
-            }
-          }
-        return changed ? { ...old, tasks } : old;
-      });
+      updatePreferences((old) => withNewTasks(old, rows));
     },
     [updatePreferences, knownRows, pinUpdates],
   );
@@ -366,212 +304,34 @@ export function AgentsSidebar({
     [projects, list.rows, activeRepo, preferences.group, preferences.addedProjects],
   );
   useEffect(() => {
-    updatePreferences((old) => {
-      if (!old.manualInitialized && old.order !== 'manual') return old;
-      const added = baseFolders.map((p) => p.repo).filter((repo) => !old.projects.includes(repo));
-      return added.length ? { ...old, projects: [...old.projects, ...added] } : old;
-    });
+    updatePreferences((old) => withNewProjects(old, baseFolders));
   }, [baseFolders, updatePreferences]);
   const folders =
     preferences.order === 'manual'
       ? manualOrder(baseFolders, preferences.projects, (p) => p.repo)
       : baseFolders;
   const defaultRepo = activeRepo ?? folders[0]?.repo;
-  const drag = useRef<{ group: string; id: string } | null>(null);
-  const [announcement, setAnnouncement] = useState('');
-  const pointerAllowsDrag = useRef(true);
-  const [dropTarget, setDropTarget] = useState<{
-    group: string;
-    id: string;
-    position: 'before' | 'after';
-  } | null>(null);
-  function reorder(group: string, ids: string[], source: string, target: string, after = false) {
-    let next = moveBefore(ids, source, target);
-    if (after && source !== target && ids.includes(source) && ids.includes(target)) {
-      next = ids.filter((id) => id !== source);
-      next.splice(next.indexOf(target) + 1, 0, source);
-    }
-    updatePreferences((old) => {
-      if (group === 'projects') return { ...old, projects: next };
-      const saved = old.tasks[group] ?? ids;
-      const peers = new Set(ids);
-      let index = 0;
-      const merged = saved.map((id) => (peers.has(id) ? next[index++] : id));
-      merged.push(...next.slice(index));
-      return { ...old, tasks: { ...old.tasks, [group]: merged } };
+  const { announcement, reorderProps, orderedRows, taskReorder } = useSidebarReorder(
+    preferences,
+    updatePreferences,
+    searching,
+    t,
+  );
+  const { archiveConversation, requestDelete, confirmDelete, setConversationPinned } =
+    conversationActions(actionState, {
+      activeKey,
+      current,
+      search,
+      knownRows,
+      pinUpdates,
+      refreshRef,
+      router,
+      t,
+      reload,
+      reloadProjects,
+      setSelected,
+      setHiddenThreads,
     });
-    setAnnouncement(t('sidebar.moved'));
-  }
-  function reorderProps(group: string, ids: string[], id: string): SidebarReorderProps {
-    if (preferences.order !== 'manual' || searching) return {};
-    const canDrop = () =>
-      drag.current?.group === group && drag.current.id !== id && ids.includes(drag.current.id);
-    const positionAt = (element: HTMLElement, y: number): 'before' | 'after' => {
-      const rect = element.getBoundingClientRect();
-      return y > rect.top + rect.height / 2 ? 'after' : 'before';
-    };
-    return {
-      draggable: true,
-      title: t('sidebar.reorderHint'),
-      'data-drop-position':
-        dropTarget?.group === group && dropTarget.id === id ? dropTarget.position : undefined,
-      onPointerDownCapture: (event) => {
-        pointerAllowsDrag.current = !(event.target as Element).closest(
-          'button:not([data-reorder-project]), [data-row-action]',
-        );
-      },
-      onDragStart: (event) => {
-        if (
-          !pointerAllowsDrag.current ||
-          (event.target as Element).closest('button:not([data-reorder-project]), [data-row-action]')
-        ) {
-          event.preventDefault();
-          event.stopPropagation();
-          return;
-        }
-        drag.current = { group, id };
-        setDropTarget(null);
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.clearData?.();
-        event.dataTransfer.setData('text/plain', id);
-        event.stopPropagation();
-      },
-      onDragEnd: () => {
-        drag.current = null;
-        setDropTarget(null);
-        pointerAllowsDrag.current = true;
-      },
-      onDragOver: (event) => {
-        if (!canDrop()) {
-          setDropTarget(null);
-          return;
-        }
-        event.preventDefault();
-        event.stopPropagation();
-        if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-        const position = positionAt(event.currentTarget, event.clientY);
-        setDropTarget((old) =>
-          old?.group === group && old.id === id && old.position === position
-            ? old
-            : { group, id, position },
-        );
-      },
-      onDragLeave: (event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-          setDropTarget((old) => (old?.group === group && old.id === id ? null : old));
-        }
-      },
-      onDrop: (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (canDrop())
-          reorder(
-            group,
-            ids,
-            drag.current!.id,
-            id,
-            positionAt(event.currentTarget, event.clientY) === 'after',
-          );
-        drag.current = null;
-        setDropTarget(null);
-        pointerAllowsDrag.current = true;
-      },
-      onKeyDown: (event) => {
-        if (!event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        const index = ids.indexOf(id),
-          target = ids[index + (event.key === 'ArrowDown' ? 1 : -1)];
-        if (target) reorder(group, ids, id, target, event.key === 'ArrowDown');
-      },
-    };
-  }
-  function orderedRows(rows: SidebarConversation[], group = `repo:${rows[0]?.job.repo}`) {
-    if (preferences.order !== 'manual') return rows;
-    const result = manualOrder(rows, preferences.tasks[group] ?? [], (row) => row.key);
-    return result;
-  }
-  function taskReorder(
-    rows: SidebarConversation[],
-    row: SidebarConversation,
-    group = `repo:${row.job.repo}`,
-  ) {
-    return reorderProps(
-      group,
-      rows.map((peer) => peer.key),
-      row.key,
-    );
-  }
-  async function archiveConversation(key: string, jobId: string) {
-    setArchiving(key);
-    setActionError(null);
-    try {
-      await archiveAgentJob(jobId);
-      setHiddenThreads((old) => new Set(old).add(key));
-      reload();
-      reloadProjects();
-      if (activeKey === key) router.replace('/');
-    } catch (cause) {
-      setActionError(failure(cause, 'sidebar.archiveFailed'));
-    } finally {
-      setArchiving(null);
-    }
-  }
-  function requestDelete(row: SidebarConversation) {
-    setDeleteError(null);
-    setPendingDelete(row);
-  }
-  async function confirmDelete() {
-    if (!pendingDelete) return;
-    const { key } = pendingDelete;
-    setDeletingBusy(true);
-    setDeleteError(null);
-    try {
-      await deleteAgentSessions([key]);
-      setHiddenThreads((old) => new Set(old).add(key));
-      setPendingDelete(null);
-      reload();
-      reloadProjects();
-      if (activeKey === key) router.replace('/');
-    } catch (cause) {
-      const code = cause instanceof APIError ? cause.code : undefined;
-      // Own entries only: a code of `__proto__` must not find Object.prototype's.
-      const reason =
-        code && Object.hasOwn(SESSION_ERROR_KEYS, code)
-          ? SESSION_ERROR_KEYS[code as keyof typeof SESSION_ERROR_KEYS]
-          : undefined;
-      setDeleteError(reason ? t(reason) : say(t, failure(cause, 'archive.deleteFailed')));
-    } finally {
-      setDeletingBusy(false);
-    }
-  }
-  async function setConversationPinned(key: string, jobId: string, _repo: string, pinned: boolean) {
-    setPinning(key);
-    setActionError(null);
-    try {
-      const result = await (pinned ? pinAgentJob(jobId) : unpinAgentJob(jobId));
-      const previous = knownRows.get(key) ?? search.rows.find((row) => row.key === key) ?? current;
-      if (previous?.key === key) {
-        const row = {
-          ...previous,
-          job: {
-            ...previous.job,
-            pinnedAt: pinned ? (result?.pinned_at ?? new Date().toISOString()) : undefined,
-          },
-        };
-        const revision = refreshRef.current + 1;
-        pinUpdates.set(key, { row, refresh: revision });
-        knownRows.set(key, row);
-        setSelected((old) => (old?.row.key === key ? { ...old, row, refresh: revision } : old));
-      }
-      reload();
-      reloadProjects();
-    } catch (cause) {
-      setActionError(failure(cause, 'sidebar.pinFailed'));
-    } finally {
-      setPinning(null);
-    }
-  }
   const actions: RowActions = {
     activeKey,
     isUnread: (row) => isReady(row) && isUnread(row),
@@ -583,40 +343,9 @@ export function AgentsSidebar({
     onSetPinned: setConversationPinned,
     onDelete: requestDelete,
   };
-  const visible = (rows: SidebarConversation[]) =>
-    rows.filter((row) => row.archived || !hiddenThreads.has(row.key));
-  const flatSource = reconcileSidebarPins(list.rows, pinUpdates, list.loadedRefresh, true);
-  if (current && !current.archived && !flatSource.some((row) => row.key === current.key))
-    flatSource.push(current);
-  const flatRows = orderedRows(
-    visible(flatSource)
-      .filter((row) => !row.job.pinnedAt && !row.archived)
-      .sort(
-        (a, b) =>
-          (Date.parse(b.lastActivityAt ?? '') || 0) - (Date.parse(a.lastActivityAt ?? '') || 0),
-      ),
-    'flat',
-  );
-  const pinnedSource = reconcileSidebarPins(
-    pinnedList.rows,
-    pinUpdates,
-    pinnedList.loadedRefresh,
-    true,
-  );
-  if (
-    current?.job.pinnedAt &&
-    !current.archived &&
-    !pinnedSource.some((row) => row.key === current.key)
-  )
-    pinnedSource.push(current);
+  const flatRows = orderedRows(flatListRows(list, pinUpdates, current, hiddenThreads), 'flat');
   const pinnedRows = orderedRows(
-    visible(pinnedSource)
-      .filter((row) => row.job.pinnedAt && !row.archived)
-      .sort(
-        (a, b) =>
-          (Date.parse(b.job.pinnedAt ?? '') || 0) - (Date.parse(a.job.pinnedAt ?? '') || 0) ||
-          (Date.parse(b.lastActivityAt ?? '') || 0) - (Date.parse(a.lastActivityAt ?? '') || 0),
-      ),
+    pinnedListRows(pinnedList, pinUpdates, current, hiddenThreads),
     'pinned',
   );
   const pinnedSelectedIndex = pinnedRows.findIndex((row) => row.key === activeKey);
@@ -716,30 +445,9 @@ export function AgentsSidebar({
               <SidebarViewMenu
                 value={preferences}
                 onChange={(field, value) =>
-                  updatePreferences((old) => {
-                    if (field !== 'order' || value !== 'manual' || old.manualInitialized)
-                      return { ...old, [field]: value };
-                    const rows = [...knownRows.values()].sort(
-                      (a, b) =>
-                        (Date.parse(b.job.pinnedAt ?? '') || 0) -
-                          (Date.parse(a.job.pinnedAt ?? '') || 0) ||
-                        (Date.parse(b.lastActivityAt ?? '') || 0) -
-                          (Date.parse(a.lastActivityAt ?? '') || 0),
-                    );
-                    const tasks: Record<string, string[]> = {
-                      flat: rows.filter((row) => !row.job.pinnedAt).map((row) => row.key),
-                      pinned: rows.filter((row) => row.job.pinnedAt).map((row) => row.key),
-                    };
-                    for (const row of rows)
-                      if (!row.job.pinnedAt) (tasks[`repo:${row.job.repo}`] ??= []).push(row.key);
-                    return {
-                      ...old,
-                      order: 'manual',
-                      manualInitialized: true,
-                      projects: baseFolders.map((p) => p.repo),
-                      tasks,
-                    };
-                  })
+                  updatePreferences((old) =>
+                    withViewOption(old, field, value, knownRows, baseFolders),
+                  )
                 }
               />
               <AddWorkspace
@@ -815,11 +523,12 @@ export function AgentsSidebar({
             >
               {active &&
                 debounced === query.trim() &&
-                visible(reconcileSidebarPins(search.rows, pinUpdates, search.loadedRefresh)).map(
-                  (row) => (
-                    <TaskRow key={row.key} row={row} flat search query={debounced} {...actions} />
-                  ),
-                )}
+                visibleRows(
+                  reconcileSidebarPins(search.rows, pinUpdates, search.loadedRefresh),
+                  hiddenThreads,
+                ).map((row) => (
+                  <TaskRow key={row.key} row={row} flat search query={debounced} {...actions} />
+                ))}
               <ListStatus
                 loading={search.showLoading || debounced !== query.trim()}
                 error={search.error}
