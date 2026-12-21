@@ -66,6 +66,16 @@ and the web app denies access when that field is missing.
 | The account store cannot be read | 503; the web app hides protected content and offers a retry |
 | `AGENT_LOCAL_SESSION_SECRET` or `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` missing, or a retired Gateway variable set | The control plane does not start, and names what to set or remove |
 
+When the session cannot be read, an admin page keeps the admin sections and
+says why it waits. A request that got no answer, timed out, or was answered
+with 429 or a 5xx status means the service cannot be reached: the page reads
+the session again after 2, 4, 8 and 15 seconds, then every 30 seconds, and
+opens as soon as the service answers. **Try again** reads it at once. Any other
+status, such as 403, means the service refused the session: the page offers
+**Sign in again** and does not read again by itself. Where the deployment has a
+status page (`site.status_url`), the notice links to it. The rest of the app
+shows one notice with **Try again**.
+
 Owner streams (job events, the change feed, terminal output) re-read the
 session and the admission every 30 seconds between frames, and end on a
 refusal. Every stream also ends within 15 minutes, at a random point in the

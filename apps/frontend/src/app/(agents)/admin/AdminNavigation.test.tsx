@@ -2,12 +2,11 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AdminNavigation } from './AdminNavigation';
+import { AdminNavigation, adminSectionAt } from './AdminNavigation';
 
 // The setup notice above the sections reads the settings; it has its own tests.
-vi.mock('@/lib/api/adminSettings', () => ({
-  getAgentAdminSettings: () => new Promise(() => {}),
-}));
+const settings = vi.hoisted(() => vi.fn(() => new Promise(() => {})));
+vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: settings }));
 
 const labels = (element: HTMLElement) =>
   within(element)
@@ -62,5 +61,29 @@ describe('AdminNavigation', () => {
     expect(links).toHaveLength(9);
     for (const link of links) expect(link).not.toHaveAttribute('aria-current');
     await waitFor(() => expect(document.title).toMatch(/^Page not found · Admin/));
+  });
+
+  it('reads no settings when asked to show no setup notice', () => {
+    settings.mockClear();
+    render(<AdminNavigation current="users" setupNotice={false} />);
+    expect(screen.getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
+    expect(settings).not.toHaveBeenCalled();
+  });
+});
+
+describe('adminSectionAt', () => {
+  it.each([
+    ['/admin/users/teams/team_1', 'users', 'Users'],
+    ['/admin/hosts', 'servers', 'Servers'],
+    ['/admin/servers', 'servers', 'Servers'],
+    ['/admin/conversations/thread_1', 'activity', 'Activity'],
+    ['/admin/runs/job_1', 'activity', 'Activity'],
+    ['/admin/settings/github-app', 'settings', 'Settings'],
+  ])('finds the section that marks %s', (pathname, key, label) => {
+    expect(adminSectionAt(pathname)).toEqual({ key, label });
+  });
+
+  it.each(['/admin', '/admin/no-such-page'])('finds none at %s', (pathname) => {
+    expect(adminSectionAt(pathname)).toBeNull();
   });
 });

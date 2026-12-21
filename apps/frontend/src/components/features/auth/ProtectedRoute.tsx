@@ -42,13 +42,19 @@ const SESSION_ERRORS = {
  * session that loading the page started is under way: that read can only find
  * nobody signed in, so it is no reason to show a spinner. Should it fail, its
  * error replaces the page (#1678).
+ *
+ * `unavailable`, when given, is shown in place of the notice below when the
+ * session cannot be read (`unavailable`): the admin console keeps its sections
+ * on screen and tries again by itself. The other errors are unchanged.
  */
 export function ProtectedRoute({
   children,
   signedOut,
+  unavailable,
 }: {
   children: React.ReactNode;
   signedOut?: ReactNode;
+  unavailable?: ReactNode;
 }) {
   const { state, refreshUser, noSessionCookie } = useAuth();
   // The page also waits for the reader's language, so one who reads another
@@ -82,6 +88,8 @@ export function ProtectedRoute({
     const query = new URLSearchParams({ return_to: returnTo });
     window.location.assign(`/login?${query.toString()}`);
   }, [state.loading, state.error, state.isAuthenticated, signedOut]);
+
+  if (state.error === 'unavailable' && unavailable) return <>{unavailable}</>;
 
   if (state.error) {
     const text = SESSION_ERRORS[state.error];

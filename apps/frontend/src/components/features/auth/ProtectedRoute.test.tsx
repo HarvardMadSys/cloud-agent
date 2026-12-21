@@ -109,6 +109,38 @@ describe('ProtectedRoute', () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
+  // The admin console passes its own view, which keeps its sections and tries
+  // again by itself; the other errors still need the operator.
+  it('shows the view it was given in place of the outage notice', async () => {
+    vi.mocked(getSessionUser).mockRejectedValueOnce(new APIError('NETWORK_ERROR', 'No answer'));
+    render(
+      <AuthProvider>
+        <ProtectedRoute unavailable={<h1>admin outage</h1>}>
+          <p>task list</p>
+        </ProtectedRoute>
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'admin outage' })).toBeInTheDocument();
+    expect(screen.queryByText(/cannot confirm your access/)).not.toBeInTheDocument();
+    expect(screen.queryByText('task list')).not.toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('keeps the configuration notice when given an outage view', async () => {
+    vi.mocked(getSessionUser).mockRejectedValueOnce(new APIError('UNKNOWN_ERROR', 'Gone', 404));
+    render(
+      <AuthProvider>
+        <ProtectedRoute unavailable={<h1>admin outage</h1>}>
+          <p>task list</p>
+        </ProtectedRoute>
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('not configured correctly');
+    expect(screen.queryByRole('heading', { name: 'admin outage' })).not.toBeInTheDocument();
+  });
+
   it("sends an unauthenticated visitor to this app's own login page, building no PKCE flow and parking nothing a script could read", async () => {
     // Not straight at the control plane. Somebody who has never seen this
     // service should be told what it is and which authority they are about to

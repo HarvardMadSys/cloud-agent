@@ -13,17 +13,18 @@ import { sideChatKeys } from '@/components/features/agents/conversation/sideChat
 import { peekComposerDraft, rememberReturn } from '@/components/features/agents/githubReturn';
 import { endSession, getSessionUser } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
-import { AuthProvider, hasAgentPermission, useAuth } from './AuthProvider';
+import { AuthProvider, hasAgentPermission, RETRY_TIMEOUT_MS, useAuth } from './AuthProvider';
 
 const getMe = vi.mocked(getSessionUser);
 
 function Consumer() {
-  const { state, refreshUser, logout } = useAuth();
+  const { state, refreshUser, retrySession, logout } = useAuth();
   return (
     <>
       <button onClick={() => void logout()}>Sign out</button>
       <output data-testid="auth">{JSON.stringify(state)}</output>
       <button onClick={() => void refreshUser()}>Refresh</button>
+      <button onClick={() => void retrySession()}>Retry quietly</button>
     </>
   );
 }
@@ -121,6 +122,72 @@ describe('AuthProvider current decision', () => {
     await waitFor(() => expect(current().isAuthenticated).toBe(false));
     expect(current().user).toBeNull();
     expect(current().error).toBe('unavailable');
+  });
+});
+
+// The admin console tells a refused session from a service it cannot reach by
+// the status of the failed read, and asks again without the loading state.
+describe('a failed session read', () => {
+  function renderConsumer() {
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>,
+    );
+  }
+
+  it.each([
+    [new APIError('SERVICE_UNAVAILABLE', 'HTTP 503', 503), 503],
+    [new APIError('UNKNOWN_ERROR', 'Forbidden', 403), 403],
+    [new APIError('NETWORK_ERROR', 'Failed to fetch'), null],
+    [new Error('Gateway unavailable'), null],
+  ])('keeps the status that answered %s', async (error, status) => {
+    getMe.mockRejectedValue(error);
+    renderConsumer();
+    await waitFor(() => expect(current().error).toBe('unavailable'));
+    expect(current().errorStatus).toBe(status);
+  });
+
+  it('is read again quietly: the failure stays until the answer replaces it', async () => {
+    getMe.mockRejectedValueOnce(new APIError('SERVICE_UNAVAILABLE', 'HTTP 503', 503));
+    renderConsumer();
+    await waitFor(() => expect(current().error).toBe('unavailable'));
+    let answer!: (me: { id: string }) => void;
+    getMe.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry quietly' }));
+    expect(getMe).toHaveBeenCalledTimes(2);
+    expect(current()).toMatchObject({ loading: false, error: 'unavailable', errorStatus: 503 });
+
+    await act(async () => answer({ id: 'u1' }));
+    expect(current()).toMatchObject({ loading: false, isAuthenticated: true });
+    expect(current()).not.toHaveProperty('error');
+  });
+
+  it('counts a quiet read that does not answer in time as no answer', async () => {
+    vi.useFakeTimers();
+    try {
+      getMe.mockRejectedValueOnce(new APIError('SERVICE_UNAVAILABLE', 'HTTP 503', 503));
+      renderConsumer();
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(current().errorStatus).toBe(503);
+      getMe.mockImplementationOnce(
+        (signal) =>
+          new Promise((_, reject) =>
+            signal?.addEventListener('abort', () =>
+              reject(new DOMException('The read took too long', 'AbortError')),
+            ),
+          ),
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Retry quietly' }));
+      await act(() => vi.advanceTimersByTimeAsync(RETRY_TIMEOUT_MS - 1));
+      expect(current().errorStatus).toBe(503);
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(current()).toMatchObject({ error: 'unavailable', errorStatus: null });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
