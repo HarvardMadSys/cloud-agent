@@ -1808,17 +1808,23 @@ msgid ""
 "platform's key"
 msgstr "名称、`user@address:port` 以及平台密钥的 SHA-256 指纹"
 
-#: ../developer/local-accounts.md:601
+#: ../developer/local-accounts.md:602
 msgid ""
 "A model key or MCP connection its owner turned off, and a sign-in kept "
 "for an agent the deployment no longer keeps sign-ins for, are marked "
 "**Off**. Deleted model and MCP connections, archived SSH servers and "
 "forgotten sign-ins are left out, since nothing can use them again. A "
-"Fork's copied turns ran on nothing and are not counted as use. "
-"Environment variables and Secrets are not on the list."
+"connection that stores no credential is left out as well: a GitHub "
+"connection whose token GitHub refused, which its owner's page shows as "
+"not connected, and an MCP connection with no key, token, client secret or"
+" program key, such as one without authentication or one whose OAuth sign-"
+"in was never completed. A Fork's copied turns ran on nothing and are not "
+"counted as use. Environment variables and Secrets are not on the list."
 msgstr ""
 "所有者关闭的模型密钥或 MCP 连接，以及部署已不再为其 agent 保存登录的已保存登录，会标为 **Off**。已删除的模型连接和 MCP "
-"连接、已归档的 SSH 服务器和已忘记的登录不会列出，因为它们都不会再被使用。Fork 复制的轮次没有在任何连接上运行，不计为使用。环境变量和 Secret"
+"连接、已归档的 SSH 服务器和已忘记的登录不会列出，因为它们都不会再被使用。不保存任何凭据的连接也不会列出：GitHub "
+"拒绝了其令牌的 GitHub 连接（所有者自己的页面显示为未连接），以及没有密钥、令牌、客户端密钥或程序密钥的 MCP "
+"连接，例如不需要认证的连接，或 OAuth 登录从未完成的连接。Fork 复制的轮次没有在任何连接上运行，不计为使用。环境变量和 Secret"
 " 不在此列表中。"
 
 #: ../developer/local-accounts.md:607

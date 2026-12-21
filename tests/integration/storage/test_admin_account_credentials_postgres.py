@@ -3,8 +3,10 @@
 The read names every kind of stored credential the account holds (model keys,
 kept vendor sign-ins, GitHub and GitLab connections, MCP connections and SSH
 servers) without selecting a single secret column, leaves out what was
-deleted, forgotten or archived and another owner's rows, and finds the newest
-turn on each model key and subscription, a Fork's copied turns left out.
+deleted, forgotten or archived, what stores no credential (a GitHub connection
+whose tokens were cleared, an MCP connection with no token, client secret or
+program key) and another owner's rows, and finds the newest turn on each model
+key and subscription, a Fork's copied turns left out.
 """
 
 from __future__ import annotations
@@ -28,7 +30,17 @@ from cloud_agent_shared.subscriptions import subscription_source_id
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 #: Stand-ins for what the tables keep encrypted. None may come back.
-_SECRETS = ("gh-token-ct", "gh-refresh-ct", "gl-token-ct", "mcp-key-ct", "ssh-private-ct")
+_SECRETS = (
+    "gh-token-ct",
+    "gh-refresh-ct",
+    "gl-token-ct",
+    "mcp-key-ct",
+    "mcp-oauth-ct",
+    "mcp-refresh-ct",
+    "mcp-client-ct",
+    "mcp-program-ct",
+    "ssh-private-ct",
+)
 _DIGEST = "a" * 64
 _PUBLIC = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB c"
 
@@ -106,6 +118,31 @@ async def _connect_everything(pool: Any, user_id: str, *, login: str, github_id:
             "NOW())",
             user_id,
         )
+        # A connection is listed while it stores a token, a client secret or a
+        # program's key, whatever its status, and left out when it stores none.
+        await conn.execute(
+            "INSERT INTO agent_mcp_connections (user_id, label, transport, location, url, "
+            "launch_spec, auth_kind, auth_config, account_label, access_token_ciphertext, "
+            "refresh_token_ciphertext, client_secret_ciphertext, status) VALUES "
+            "($1, 'Notion', 'streamable-http', 'remote', 'https://mcp.example/notion', NULL, "
+            "'oauth', '{}'::jsonb, $2, 'mcp-oauth-ct', 'mcp-refresh-ct', NULL, 'active'), "
+            "($1, 'Docs', 'streamable-http', 'remote', 'https://mcp.example/docs', NULL, "
+            "'none', '{}'::jsonb, NULL, NULL, NULL, NULL, 'active'), "
+            "($1, 'Half signed in', 'streamable-http', 'remote', 'https://mcp.example/half', "
+            "NULL, 'oauth', '{}'::jsonb, NULL, NULL, NULL, NULL, 'draft'), "
+            "($1, 'Own client', 'streamable-http', 'remote', 'https://mcp.example/own', NULL, "
+            """'oauth', '{"client_id": "c1"}'::jsonb, NULL, NULL, NULL, 'mcp-client-ct', """
+            "'draft'), "
+            "($1, 'Browser', 'stdio', 'sandbox', NULL, "
+            """'{"command": "npx", "env": {"API_KEY": "secret://API_KEY"}, """
+            """"env_secrets": {"API_KEY": "mcp-program-ct"}}'::jsonb, """
+            "'none', '{}'::jsonb, NULL, NULL, NULL, NULL, 'draft'), "
+            "($1, 'Local tools', 'stdio', 'sandbox', NULL, "
+            """'{"command": "npx", "env": {}}'::jsonb, """
+            "'none', '{}'::jsonb, NULL, NULL, NULL, NULL, 'active')",
+            user_id,
+            f"{login}@example.edu",
+        )
         await conn.execute(
             "INSERT INTO agent_ssh_servers (id, user_id, name, address, port, username, "
             "public_key, private_key_ciphertext, status, archived_at) VALUES "
@@ -146,12 +183,38 @@ async def test_the_read_names_each_kind_without_a_secret_and_skips_what_holds_no
     assert [row["runtime"] for row in found["kept_sign_ins"]] == ["codex"]
     assert [row["login"] for row in found["github"]] == ["octo"]
     assert [row["username"] for row in found["gitlab"]] == ["octo-gl"]
-    assert [(row["label"], row["hint"]) for row in found["mcp"]] == [("Linear", "skyz")]
+    assert [(row["label"], row["hint"], row["account_label"]) for row in found["mcp"]] == [
+        ("Linear", "skyz", None),
+        ("Notion", None, "octo@example.edu"),
+        ("Own client", None, None),
+        ("Browser", None, None),
+    ]
     assert [row["name"] for row in found["ssh_servers"]] == ["build-box"]
     assert found["last_turns"] == []
 
     nobody = await storage.admin_credentials.account_credentials("01NOSUCHACCOUNT")
     assert all(rows == [] for rows in nobody.values())
+
+
+async def test_a_github_connection_whose_token_github_refused_holds_none(storage, pool):
+    owner = await make_account(storage, "owner@example.edu", admission="approved")
+    await _connect_everything(pool, owner, login="octo", github_id=1001)
+    found = await storage.admin_credentials.account_credentials(owner)
+    assert [row["login"] for row in found["github"]] == ["octo"]
+
+    # GitHub refused the token: both tokens are cleared and the row stays,
+    # which the owner's own page reads as not connected.
+    assert await storage.source_control.clear_github_tokens(
+        user_id=owner, access_token_ciphertext="gh-token-ct"
+    )
+
+    found = await storage.admin_credentials.account_credentials(owner)
+    assert found["github"] == []
+    async with pool.acquire() as conn:
+        kept = await conn.fetchval(
+            "SELECT login FROM agent_github_accounts WHERE user_id = $1", owner
+        )
+    assert kept == "octo"
 
 
 async def test_last_use_is_the_newest_turn_on_each_key_or_subscription(storage, pool, monkeypatch):

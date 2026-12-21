@@ -5,7 +5,9 @@ private key, a login file or its digest) is ever selected, so none can reach
 the route. Every kind is read in one repeatable-read transaction, so the list
 is one view of the account. Deleted model connections, deleted MCP
 connections, archived SSH servers and forgotten kept sign-ins are left out:
-nothing can use them again.
+nothing can use them again. A row that stores no credential is left out too:
+a GitHub connection whose tokens were cleared, and an MCP connection that
+stores no token, client secret or program key.
 """
 
 from __future__ import annotations
@@ -29,21 +31,32 @@ _KINDS = {
         WHERE user_id = $1 AND login_ciphertext IS NOT NULL
         ORDER BY runtime
     """,
+    # A row whose tokens GitHub refused (``clear_github_tokens``) stays, empty;
+    # the owner's page reads it as not connected.
     "github": """
         SELECT github_user_id, login, connected_at
         FROM agent_github_accounts
-        WHERE user_id = $1
+        WHERE user_id = $1 AND access_token_ciphertext IS NOT NULL
     """,
     "gitlab": """
         SELECT id, username, web_url, created_at
         FROM agent_gitlab_connections
         WHERE user_id = $1
     """,
+    # Only a connection that stores a secret: the ones a disconnect clears (a
+    # static key or OAuth token, a refresh token, an OAuth client secret) or a
+    # program's sealed keys. One with no authentication, or an OAuth sign-in
+    # never completed, stores none, whatever its status.
     "mcp": """
         SELECT id, label, url, auth_kind, account_label, auth_config->>'hint' AS hint,
                enabled, status, created_at
         FROM agent_mcp_connections
         WHERE user_id = $1 AND deleted_at IS NULL
+          AND (access_token_ciphertext IS NOT NULL
+               OR refresh_token_ciphertext IS NOT NULL
+               OR client_secret_ciphertext IS NOT NULL
+               OR (jsonb_typeof(launch_spec -> 'env_secrets') = 'object'
+                   AND launch_spec -> 'env_secrets' <> '{}'::jsonb))
         ORDER BY created_at, id
     """,
     "ssh_servers": """

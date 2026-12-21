@@ -608,8 +608,12 @@ column, and nothing on the page uses, changes or revokes a credential.
 A model key or MCP connection its owner turned off, and a sign-in kept for an
 agent the deployment no longer keeps sign-ins for, are marked **Off**. Deleted
 model and MCP connections, archived SSH servers and forgotten sign-ins are left
-out, since nothing can use them again. A Fork's copied turns ran on nothing and
-are not counted as use. Environment variables and Secrets are not on the list.
+out, since nothing can use them again. A connection that stores no credential is
+left out as well: a GitHub connection whose token GitHub refused, which its
+owner's page shows as not connected, and an MCP connection with no key, token,
+client secret or program key, such as one without authentication or one whose
+OAuth sign-in was never completed. A Fork's copied turns ran on nothing and are
+not counted as use. Environment variables and Secrets are not on the list.
 
 Withdrawing access, suspending and deleting the account change none of these.
 They stop the account's work ([above](#stopping-an-accounts-work)), and since
