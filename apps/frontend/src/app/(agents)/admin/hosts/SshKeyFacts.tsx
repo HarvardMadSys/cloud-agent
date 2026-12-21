@@ -142,7 +142,9 @@ function HostKeys({ keys, unreadable }: { keys: ComputeHostKey[]; unreadable: nu
  * What an SSH key row says about the key: the public half a machine must hold
  * for the key to sign in, and the verified host keys of the machines it may
  * sign in to. The public half's fingerprint is beside the key's name
- * (`SshKeyName`), which every place that shows these facts shows too.
+ * (`SshKeyName`), which every place that shows these facts shows too. For a
+ * key whose public half is not known yet, the name says how Check finds it,
+ * so the Public key section does not say it again.
  */
 export default function SshKeyFacts({ connection }: { connection: ComputeConnection }) {
   const publicKey = connection.configuration.public_key;
@@ -154,7 +156,7 @@ export default function SshKeyFacts({ connection }: { connection: ComputeConnect
           {typeof publicKey === 'string' ? (
             <PublicKey name={connection.name} value={publicKey} />
           ) : (
-            <p className={muted}>Not shown yet: Check reads it from the private key.</p>
+            <p className={muted}>Not shown yet.</p>
           )}
         </dd>
       </div>

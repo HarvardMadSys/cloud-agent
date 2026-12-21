@@ -269,11 +269,12 @@ describe('SavedConnections', () => {
       'Verified host keysNone. Only a new CloudLab or Chameleon server, which registers its own host key at first boot, can use this key.',
     );
     const web = row('web key');
-    // Saved before its public half was kept: Check derives it.
+    // Saved before its public half was kept: Check derives it, which the row says once.
     expect(web).toHaveTextContent(
       'web keyNo fingerprint yet: Check reads it from the private key.',
     );
-    expect(web).toHaveTextContent('Public keyNot shown yet: Check reads it from the private key.');
+    expect(web).toHaveTextContent('Public keyNot shown yet.Verified host keys');
+    expect(within(web).getAllByText(/Check reads it from the private key/)).toHaveLength(1);
     expect(within(web).queryByLabelText('Public key of web key')).not.toBeInTheDocument();
     expect(web).toHaveTextContent('203.0.113.7 · ED25519 SHA256:webEd25519');
     expect(web).toHaveTextContent('[203.0.113.7]:2222, a hashed host name · ECDSA SHA256:webEcdsa');
