@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from datetime import UTC, datetime
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
@@ -124,3 +125,12 @@ def test_only_an_ssh_key_carries_key_facts() -> None:
         "host_keys": [],
         "unreadable_host_keys": 0,
     }
+
+
+def test_a_connection_says_when_it_was_added() -> None:
+    """Shown beside the key's name, with who added it, wherever a key is named."""
+    added = datetime(2026, 12, 3, 16, 12, tzinfo=UTC)
+
+    shown = public_connection({**_record({}), "created_at": added})
+
+    assert shown["created_at"] == added

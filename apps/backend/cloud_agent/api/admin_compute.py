@@ -19,6 +19,7 @@ from cloud_agent.api.deps import app_storage, get_client_ip, log_admin_action, v
 from cloud_agent.application.compute_resources import (
     ComputeCommands,  # noqa: TC001 - FastAPI resolves annotations.
 )
+from cloud_agent.domain.audit import actor_account_id
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.ports.errors import ConflictCode
 from cloud_agent.schemas.compute import (  # noqa: TC001 - FastAPI request models.
@@ -77,6 +78,38 @@ async def _audit(request: Request, actor: str, action: str, **identifiers: str) 
         details=identifiers,
         actor_id=actor,
     )
+
+
+async def _with_added_by(request: Request, connections: list[dict[str, Any]]) -> None:
+    """Name who added each account and SSH key, as ``added_by``.
+
+    A connection's own row does not record it; the audit trail's
+    ``connection.create`` row does, with the actor as the Audit log shows it.
+    A connection without one (its audit write failed) gets ``None``.
+    """
+    store = app_storage(request)
+    rows = (
+        await store.audit_log.first_actions(
+            action="agent.compute.connection.create",
+            target_type="compute_connection",
+            target_ids=[connection["id"] for connection in connections],
+        )
+        if store is not None and connections
+        else {}
+    )
+    for connection in connections:
+        row = rows.get(connection["id"])
+        connection["added_by"] = (
+            None
+            if row is None
+            else {
+                "actor_id": row["actor_id"],
+                "actor_type": row["actor_type"],
+                "actor_account_id": actor_account_id(row["actor_id"]),
+                "actor_label": row["actor_label"],
+                "actor_deleted": bool(row["actor_deleted"]),
+            }
+        )
 
 
 @router.get("/compute-providers")
@@ -239,10 +272,13 @@ async def set_cloudlab_autoscaling(
 
 @router.get("/compute-connections")
 async def connections(
+    request: Request,
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """List connection metadata without plaintext credentials or ciphertext."""
-    return await commands.connections()
+    listing = await commands.connections()
+    await _with_added_by(request, listing["connections"])
+    return listing
 
 
 @router.post("/compute-connections", status_code=201)
@@ -255,6 +291,7 @@ async def create_connection(
     """Save a write-only credential in the configured encrypted store."""
     connection = await commands.create_connection(payload)
     await _audit(request, actor, "connection.create", connection_id=connection["id"])
+    await _with_added_by(request, [connection])
     return {"connection": connection}
 
 
@@ -268,6 +305,7 @@ async def generate_ssh_key(
     """Make and save a new SSH key; its private half never leaves the encrypted store."""
     connection = await commands.generate_ssh_key(payload.name)
     await _audit(request, actor, "connection.create", connection_id=connection["id"])
+    await _with_added_by(request, [connection])
     return {"connection": connection}
 
 
@@ -282,6 +320,7 @@ async def update_connection(
     """Replace connection metadata or credentials against the observed revision."""
     connection = await commands.update_connection(connection_id, payload)
     await _audit(request, actor, "connection.update", connection_id=connection_id)
+    await _with_added_by(request, [connection])
     return {"connection": connection}
 
 
@@ -302,6 +341,7 @@ async def remove_connection(
 @router.post("/compute-connections/{connection_id}/validate")
 async def validate_connection(
     connection_id: str,
+    request: Request,
     _actor: str = Depends(verify_admin_access),
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
@@ -311,6 +351,7 @@ async def validate_connection(
     not audited, as the reads above are not.
     """
     connection = await commands.validate_connection(connection_id)
+    await _with_added_by(request, [connection])
     return {"connection": connection}
 
 

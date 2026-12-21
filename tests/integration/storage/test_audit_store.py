@@ -21,6 +21,8 @@ the rows it is handed. Three things only Postgres can settle:
   counted instead, and the caller's transaction carries on.
 - **A ``requested`` row reads with its final result**, reported by a worker
   or read from the compute operation it names.
+- **The first row of an action on each target** answers who added a compute
+  account or SSH key, whose own row does not record it.
 """
 
 from __future__ import annotations
@@ -221,6 +223,47 @@ async def test_people_users_and_targets_narrow_the_read(
     ]
     assert await _actions(log, target=("sandbox", "asbx_1")) == ["agent.sandbox.delete.requested"]
     assert await _actions(log, target=("host", "runner-a")) == ["agent.runner_host.drain"]
+
+
+async def test_the_oldest_row_of_an_action_says_who_added_each_target(
+    store: PostgresAuditRepository, log: PostgresAuditLogRepository
+) -> None:
+    """Who added each compute account and SSH key: its first ``connection.create`` row."""
+    created = "agent.compute.connection.create"
+    for action, actor_id, key in (
+        (created, "admin:u-1", "key-1"),
+        ("agent.compute.connection.update", "admin-token", "key-1"),
+        (created, "admin-token", "key-2"),
+        # Never written for one connection twice; the first stays the answer.
+        (created, "admin:u-2", "key-2"),
+        (created, "admin:u-3", "key-3"),
+    ):
+        await _record(
+            store,
+            action=action,
+            actor_id=actor_id,
+            target_user_id=None,
+            details={"connection_id": key},
+        )
+
+    first = await log.first_actions(
+        action=created, target_type="compute_connection", target_ids=["key-1", "key-2", "key-9"]
+    )
+
+    assert {key: (row["actor_id"], row["actor_type"]) for key, row in first.items()} == {
+        "key-1": ("admin:u-1", "admin"),
+        "key-2": ("admin-token", "break_glass"),
+    }
+    assert first["key-1"]["action"] == created
+    assert first["key-1"]["actor_deleted"] is False
+    assert (
+        await log.first_actions(action=created, target_type="compute_connection", target_ids=[])
+        == {}
+    )
+    assert (
+        await log.first_actions(action=created, target_type="compute_server", target_ids=["key-1"])
+        == {}
+    )
 
 
 async def test_a_row_stores_what_it_acted_on_and_its_outcome(
