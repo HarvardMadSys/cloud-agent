@@ -264,6 +264,41 @@ describe('Picker', () => {
     ]);
   });
 
+  it('highlights the option whose label fits the search over one matched by its note', () => {
+    const agents = ['claude', 'codex', 'opencode', 'kilo', 'gemini', 'qwen', 'cursor', 'pi'];
+    const labels = { claude: 'Claude Code', kilo: 'Kilo Code', pi: 'pi', opencode: 'OpenCode' };
+    const onChange = vi.fn();
+    render(
+      <Picker
+        label="Agent"
+        value="claude"
+        options={agents}
+        optionLabels={labels}
+        optionNotes={{ claude: 'Anthropic’s coding agent', opencode: 'Open source, pick a model' }}
+        onChange={onChange}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Agent' }));
+    const search = screen.getByRole('combobox');
+    fireEvent.change(search, { target: { value: 'pi' } });
+    // Rows keep their listed order; the highlight moves to the label match.
+    expect(
+      screen.getAllByRole('option').map((option) => option.textContent?.split(' ')[0]),
+    ).toEqual(['Claude', 'OpenCode', 'pi']);
+    expect(search).toHaveAttribute(
+      'aria-activedescendant',
+      screen.getByRole('option', { name: 'pi' }).id,
+    );
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('pi');
+
+    // A label that starts with the query beats earlier labels that only hold it.
+    fireEvent.click(screen.getByRole('button', { name: 'Agent' }));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'code' } });
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+    expect(onChange).toHaveBeenLastCalledWith('codex');
+  });
+
   it('finds a group’s options by its heading in a long list', () => {
     render(
       <Picker
