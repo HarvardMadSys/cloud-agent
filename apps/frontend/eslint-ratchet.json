@@ -307,7 +307,7 @@
     {
       "files": ["src/components/features/agents/trajectory/ToolStepDetails.tsx"],
       "rules": {
-        "complexity": ["error", 60]
+        "complexity": ["error", 54]
       }
     },
     {
