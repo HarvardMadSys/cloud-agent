@@ -17,6 +17,7 @@ import { FileGlyph } from './FileGlyph';
 import { TreeLevel } from './WorkspaceFileTree';
 import { useSettledCount } from './useSettledCount';
 import { ErrorText, StatusLine } from '@/components/ui/ErrorText';
+import { CHANGE_INK } from '@/components/features/agents/changeInks';
 
 /** Below this the tree and the file take turns instead of sharing the width. */
 const TWO_PANE_MIN_WIDTH = 560;
@@ -81,8 +82,8 @@ function ChangedList({
           </span>
           {row.stat ? (
             <span aria-hidden="true" className="shrink-0 font-mono text-[12px] text-muted">
-              <span className="text-emerald-600 dark:text-emerald-400">+{row.stat.add}</span>{' '}
-              <span className="text-red-500 dark:text-red-400">−{row.stat.del}</span>
+              <span className={CHANGE_INK.added}>+{row.stat.add}</span>{' '}
+              <span className={CHANGE_INK.deleted}>−{row.stat.del}</span>
             </span>
           ) : null}
         </button>

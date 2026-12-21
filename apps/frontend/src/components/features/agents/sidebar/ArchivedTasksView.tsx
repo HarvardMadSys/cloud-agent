@@ -378,7 +378,7 @@ export function ArchivedTasksView() {
             type="button"
             disabled={controlsDisabled || loading || error || filterPending}
             onClick={() => void prepareDelete()}
-            className={`ml-auto inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-100 disabled:opacity-40 dark:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/20 ${ARCHIVE_FOCUS}`}
+            className={`ml-auto inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-40 dark:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/20 ${ARCHIVE_FOCUS}`}
           >
             <ArchiveIcon name="delete" />
             {t(filtered ? 'archive.deleteFiltered' : 'archive.deleteAll')}

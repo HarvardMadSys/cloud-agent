@@ -8,6 +8,7 @@ import { highlightCode, TOKEN_CLASS, type CodeToken } from '@/lib/codeHighlight'
 
 import { basename, FittedImage, LargeFilePreview } from './WorkspaceImage';
 import { WorkspaceMarkdown } from './WorkspaceMarkdown';
+import { CHANGE_INK } from '@/components/features/agents/changeInks';
 
 /** Rows rendered at once; the API already caps a preview at 512 KB. */
 const MAX_PREVIEW_LINES = 4000;
@@ -15,9 +16,9 @@ const MAX_PREVIEW_LINES = 4000;
 export type FileStatus = 'added' | 'modified' | 'deleted';
 
 export function statusClass(status?: FileStatus | null): string {
-  if (status === 'added') return 'text-emerald-600 dark:text-emerald-400';
-  if (status === 'deleted') return 'text-red-500 dark:text-red-400';
-  return 'text-amber-600 dark:text-amber-400';
+  if (status === 'added') return CHANGE_INK.added;
+  if (status === 'deleted') return CHANGE_INK.deleted;
+  return CHANGE_INK.modified;
 }
 
 function formatFileSize(size?: number | null): string {

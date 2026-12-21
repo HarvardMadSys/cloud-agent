@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'rea
 import { useT } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import type { AgentDiffFile } from '../types';
+import { CHANGE_INK } from '@/components/features/agents/changeInks';
 
 // Every changed file of the Changes panel, one after another in the panel's
 // own scroll, as a pull request's files are read: the reader scrolls through
@@ -49,8 +50,8 @@ function useNearView(ref: RefObject<HTMLElement>): boolean {
 function LineCounts({ file }: { file: AgentDiffFile }) {
   return (
     <span className="shrink-0 font-mono">
-      <span className="text-emerald-600 dark:text-emerald-400">+{file.add}</span>{' '}
-      <span className="text-red-500 dark:text-red-400">−{file.del}</span>
+      <span className={CHANGE_INK.added}>+{file.add}</span>{' '}
+      <span className={CHANGE_INK.deleted}>−{file.del}</span>
     </span>
   );
 }
