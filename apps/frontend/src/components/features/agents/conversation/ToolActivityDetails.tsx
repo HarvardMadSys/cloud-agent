@@ -151,7 +151,7 @@ export function ToolActivityDetails({
                     <span className="min-w-0 break-words text-xs text-gray-700 dark:text-gray-200">
                       {task.subject}
                     </span>
-                    {/* A task without a recorded status shows none, rather than a chip saying so. */}
+                    {/* A task without a recorded status shows no chip saying so. */}
                     {task.status ? <Status value={task.status} /> : null}
                   </div>
                   {task.description ? (

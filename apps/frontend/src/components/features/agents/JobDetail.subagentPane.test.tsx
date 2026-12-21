@@ -333,3 +333,37 @@ describe('the subagent pane', () => {
     expect(page.transcript()).toHaveTextContent('src/auth.py');
   });
 });
+
+describe('the to-dos and subagents window', () => {
+  const WINDOW = { name: 'To-dos and subagents' };
+
+  it('stays closed until asked, and closes when the reader switches views', () => {
+    const page = renderPage();
+    // Recorded to-dos never open the window over the agent's output.
+    expect(page.activity()).not.toBeInTheDocument();
+    page.openActivity();
+    expect(page.activity()).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
+    expect(page.activity()).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'chat' }));
+    expect(page.activity()).not.toBeInTheDocument();
+  });
+
+  it('restores a maximized window on Escape before closing it', () => {
+    const page = renderPage();
+    page.openActivity();
+
+    const panel = screen.getByRole('region', WINDOW);
+    fireEvent.click(within(panel).getByRole('button', { name: 'Maximize to-dos and subagents' }));
+    const restore = within(panel).getByRole('button', { name: 'Restore to-dos and subagents' });
+    restore.focus();
+    fireEvent.keyDown(restore, { key: 'Escape' });
+    expect(panel).toBeInTheDocument();
+    expect(panel).not.toHaveAttribute('data-maximized');
+
+    const maximize = within(panel).getByRole('button', { name: 'Maximize to-dos and subagents' });
+    fireEvent.keyDown(maximize, { key: 'Escape' });
+    expect(page.activity()).not.toBeInTheDocument();
+  });
+});

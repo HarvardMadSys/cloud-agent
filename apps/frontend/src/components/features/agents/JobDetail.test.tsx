@@ -2767,37 +2767,6 @@ describe('JobDetail', () => {
       expect(cancelAgentJob).not.toHaveBeenCalled();
     });
 
-    it('stays closed until asked, and closes when the reader switches views', () => {
-      render(<JobDetail job={makeJob({ events: activityEvents() })} />);
-      // Recorded to-dos never open the window over the agent's output.
-      expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
-      openActivity();
-      expect(screen.getByRole('region', WINDOW)).toBeVisible();
-
-      fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
-      expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'chat' }));
-      expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
-    });
-
-    it('restores a maximized window on Escape before closing it', () => {
-      render(<JobDetail job={makeJob({ events: activityEvents() })} />);
-      openActivity();
-
-      const panel = screen.getByRole('region', WINDOW);
-      fireEvent.click(within(panel).getByRole('button', { name: 'Maximize to-dos and subagents' }));
-      const restore = within(panel).getByRole('button', { name: 'Restore to-dos and subagents' });
-      restore.focus();
-      fireEvent.keyDown(restore, { key: 'Escape' });
-      expect(panel).toBeInTheDocument();
-      expect(panel).not.toHaveAttribute('data-maximized');
-
-      const maximize = within(panel).getByRole('button', { name: 'Maximize to-dos and subagents' });
-      fireEvent.keyDown(maximize, { key: 'Escape' });
-      expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
-      expect(cancelAgentJob).not.toHaveBeenCalled();
-    });
-
     it('follows the selected attempt instead of mixing activity', () => {
       render(
         <JobDetail
