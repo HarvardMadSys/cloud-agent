@@ -1,0 +1,32 @@
+import { describe, expect, it, vi } from 'vitest';
+import { contractErrors } from './__tests__/contract';
+import { fetchWithAuth } from './client';
+
+vi.mock('./client', async (original) => ({
+  ...(await original<typeof import('./client')>()),
+  fetchWithAuth: vi.fn(),
+}));
+
+const { getAdminQueueStatus, getQueueStatus } =
+  await vi.importActual<typeof import('./queueStatus')>('./queueStatus');
+
+describe('queue status reads', () => {
+  it.each([
+    ['owner', getQueueStatus, '/v1/agent/queue-status', { stalled: null }],
+    [
+      'admin',
+      getAdminQueueStatus,
+      '/admin/agent/queue-status',
+      { alarm: '', queue: {}, checked_at: '2026-12-21T00:00:00Z' },
+    ],
+  ] as const)('the %s read calls the published route uncached', async (_, read, path, body) => {
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce(
+      new Response(JSON.stringify(body), { status: 200 }),
+    );
+    expect(await read()).toEqual(body);
+    const [base, called, init] = vi.mocked(fetchWithAuth).mock.calls.at(-1)!;
+    expect(called).toBe(path);
+    expect(init?.cache).toBe('no-store');
+    expect(contractErrors('GET', `${base}${called}`)).toEqual([]);
+  });
+});

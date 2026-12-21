@@ -31,6 +31,7 @@ import { isLiveTranscript, showsLiveStatus } from '../conversation/transcriptSta
 import type { RunState } from '../runState';
 import type { AgentEvent, AgentJob } from '../types';
 import { OutgoingMessage, type OutgoingMessageView } from './OutgoingMessage';
+import { QueueWaitNotice } from './QueueWaitNotice';
 import { OutcomeCard, StoredTurnActions, offersDownload, type OutcomeSignIn } from './RunOutcome';
 import type { RunRecovery } from './runRecovery';
 import type { JobDetailPanels } from './useJobDetailPanels';
@@ -520,12 +521,7 @@ export function JobTranscript({
             selectedAttemptIsCurrent={selectedAttemptIsCurrent}
             laterTurn={laterTurn}
           />
-          {job.state === 'queued' && visibleEvents.length === 0 ? (
-            <div className="flex items-center gap-2 py-1 text-[13px] text-gray-500 dark:text-gray-400">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-gray-400 dark:bg-gray-600" />
-              {t('jobPage.waitingToStart')}
-            </div>
-          ) : null}
+          <QueueWaitNotice waiting={job.state === 'queued' && visibleEvents.length === 0} />
         </div>
 
         <CurrentTurnEnd

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Fragment, useEffect, useId, useRef } from 'react';
 import { useDocumentTitle } from '@/components/DocumentTitle';
+import { AdminQueueNotice } from './AdminQueueNotice';
 import { AdminSetupNotice } from './AdminSetupNotice';
 
 /** One admin section: what marks it current, its name in the strip, and its address. */
@@ -106,6 +107,7 @@ export function AdminNavigation({
   }, [section]);
   return (
     <>
+      <AdminQueueNotice />
       {current !== 'settings' && <AdminSetupNotice />}
       <nav
         ref={navigation}
