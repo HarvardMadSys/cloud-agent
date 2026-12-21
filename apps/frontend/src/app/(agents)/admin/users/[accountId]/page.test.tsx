@@ -24,6 +24,7 @@ vi.mock('@/components/providers/AuthProvider', () => ({
 vi.mock('@/lib/api/accounts', () => ({ updateAccount: vi.fn() }));
 vi.mock('@/lib/api/accountAdmin', () => ({
   getAccount: vi.fn(),
+  listAccountCredentials: vi.fn(),
   listLoginEvents: vi.fn(),
   listOwnedTeams: vi.fn(),
 }));
@@ -78,6 +79,20 @@ beforeEach(() => {
   address.query = '';
   window.localStorage.clear();
   vi.mocked(admin.getAccount).mockResolvedValue(withdrawn);
+  vi.mocked(admin.listAccountCredentials).mockResolvedValue({
+    credentials: [
+      {
+        kind: 'github',
+        id: '42',
+        name: 'former-gh',
+        provider: null,
+        identifier: null,
+        enabled: true,
+        added_at: '2026-10-02T12:00:00Z',
+        last_used_at: null,
+      },
+    ],
+  });
   auth.refreshUser.mockResolvedValue(undefined);
 });
 afterEach(() => cleanup());
@@ -114,6 +129,13 @@ describe("an account's own page", () => {
     expect(screen.getByRole('link', { name: 'Show audit history' })).toHaveAttribute(
       'href',
       '/admin/audit?user=01WITHDRAWN',
+    );
+    // What it connected, read for this account.
+    const connected = await screen.findByRole('region', { name: 'Connected credentials' });
+    expect(within(connected).getByText('former-gh')).toBeInTheDocument();
+    expect(admin.listAccountCredentials).toHaveBeenCalledWith(
+      '01WITHDRAWN',
+      expect.any(AbortSignal),
     );
   });
 
@@ -173,5 +195,8 @@ describe("an account's own page", () => {
     expect(screen.getByText('已撤销权限')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '返回用户列表' })).toBeInTheDocument();
     expect(screen.getByText('2026/12/19')).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: '已连接的凭据' })).toHaveTextContent(
+      '2026/10/2',
+    );
   });
 });

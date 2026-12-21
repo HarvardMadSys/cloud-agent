@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-21 05:46+0000\n"
+"POT-Creation-Date: 2026-12-21 13:00+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -43,15 +43,16 @@ msgid ""
 "with its application state, account state, teams, last sign-in and last "
 "activity, and **Review** opens an account's actions, note and sign-in "
 "history. Each account also has a page of its own, `/admin/users/<account "
-"id>`, which its name in the list opens and which shows the same. "
-"**Withdrawn** lists the active accounts whose access was withdrawn; "
-"suspension and deletion withdraw access too, and those accounts are under"
-" **Suspended** and **Deleted**. **Last active** is the latest of the "
-"account's last sign-in, the last turn it started (a goal's automatic "
-"rounds excluded) and the last change the audit log records it making, as "
-"an administrator or to its own account. A session lasts 30 days by "
-"default, so the last sign-in alone can be weeks older than what the "
-"account did since. **Teams** lists every team "
+"id>`, which its name in the list opens and which shows the same, and "
+"below it what the account has connected ([below](#what-an-account-has-"
+"connected)). **Withdrawn** lists the active accounts whose access was "
+"withdrawn; suspension and deletion withdraw access too, and those "
+"accounts are under **Suspended** and **Deleted**. **Last active** is the "
+"latest of the account's last sign-in, the last turn it started (a goal's "
+"automatic rounds excluded) and the last change the audit log records it "
+"making, as an administrator or to its own account. A session lasts 30 "
+"days by default, so the last sign-in alone can be weeks older than what "
+"the account did since. **Teams** lists every team "
 "([Teams](operations.md#teams)). The account pages follow the "
 "administrator's language (English or Simplified Chinese); most other "
 "admin pages are English only."
@@ -59,9 +60,9 @@ msgstr ""
 "管理员在 **Admin → Users** 中工作。**People** "
 "列出每个账号的申请状态、账号状态、所属团队、最近登录时间和最近活动时间，**Review** "
 "会打开某个账号的操作、备注和登录历史。每个账号还有自己的页面 `/admin/users/<account "
-"id>`，在列表中点击账号名称即可打开，内容与展开的行相同。**Withdrawn** "
-"列出权限已被撤销但账号仍为正常状态的账号；停用和删除账号也会撤销权限，这些账号分别列在 **Suspended** 和 **Deleted** "
-"下。**Last active** "
+"id>`，在列表中点击账号名称即可打开，内容与展开的行相同，下方还列出该账号连接的内容（[见下文](#what-an-account-has-"
+"connected)）。**Withdrawn** 列出权限已被撤销但账号仍为正常状态的账号；停用和删除账号也会撤销权限，这些账号分别列在 "
+"**Suspended** 和 **Deleted** 下。**Last active** "
 "取以下时间中最晚的一个：账号最近一次登录、最近一次发起的轮次（不含目标自动发起的轮次），以及审计日志记录的该账号最近一次以管理员身份或对自己账号所做的更改。会话默认持续"
 " 30 天，因此仅凭最近登录时间，可能比账号此后的实际操作早好几周。**Teams** "
 "列出所有团队（[Teams](operations.md#teams)）。账号页面跟随管理员的语言（英文或简体中文）；其他管理页面大多只有英文。"
@@ -1360,6 +1361,19 @@ msgstr "备注（从不向该账号显示）和停用说明（登录时显示）
 
 #: ../developer/local-accounts.md
 #, python-brace-format
+msgid "`GET /v1/admin/accounts/{id}/credentials`"
+msgstr "`GET /v1/admin/accounts/{id}/credentials`"
+
+#: ../developer/local-accounts.md
+msgid ""
+"[What the account has connected](#what-an-account-has-connected), read-"
+"only and without any secret; 404 `not_found` for an id no account has"
+msgstr ""
+"[该账号连接的内容](#what-an-account-has-connected)，只读，不含任何密钥；没有账号使用该 ID 时返回 404 "
+"`not_found`"
+
+#: ../developer/local-accounts.md
+#, python-brace-format
 msgid ""
 "`GET`/`POST /v1/admin/accounts/signup-domains`, `DELETE "
 "/v1/admin/accounts/signup-domains/{domain}`, `DELETE /v1/admin/accounts"
@@ -1682,6 +1696,152 @@ msgstr "沙箱组终端与环境操作"
 #: ../developer/local-accounts.md
 msgid "Killed by a pass; retried at each check until the host acknowledges"
 msgstr "由清理轮次终止；每次检查都会重试，直到主机确认完成"
+
+#: ../developer/local-accounts.md:583
+msgid "What an account has connected"
+msgstr "账号连接的内容"
+
+#: ../developer/local-accounts.md:585
+#, python-brace-format
+msgid ""
+"An account's page lists every stored credential the account holds, so an "
+"administrator can see what a suspended or withdrawn account could still "
+"use if it got access back. `GET /v1/admin/accounts/{id}/credentials` "
+"([`application/account_credentials.py`](../../apps/backend/cloud_agent/application/account_credentials.py))"
+" answers administrators only, like the other account routes, and writes "
+"no audit row, as no other read of an account does. Its read selects no "
+"secret column, and nothing on the page uses, changes or revokes a "
+"credential."
+msgstr ""
+"账号页面列出该账号保存的每一项凭据，让管理员能看到一个已停用或已撤销权限的账号在重新获得权限后仍可使用什么。`GET "
+"/v1/admin/accounts/{id}/credentials`（[`application/account_credentials.py`](../../apps/backend/cloud_agent/application/account_credentials.py)）和其他账号路由一样只回应管理员，并且不写审计记录，其他读取账号的路由也都不写。它的查询不选取任何存放密钥的列，页面上也没有任何操作会使用、修改或撤销凭据。"
+
+#: ../developer/local-accounts.md
+msgid "Kind"
+msgstr "类型"
+
+#: ../developer/local-accounts.md
+msgid "Named by"
+msgstr "如何标识"
+
+#: ../developer/local-accounts.md
+msgid "Added"
+msgstr "添加时间"
+
+#: ../developer/local-accounts.md
+msgid "Last used"
+msgstr "最近使用"
+
+#: ../developer/local-accounts.md
+msgid "Model API key (`model_key`)"
+msgstr "模型 API 密钥（`model_key`）"
+
+#: ../developer/local-accounts.md
+msgid ""
+"Its name and Base URL. The key is write-only and nothing records a hint "
+"of it"
+msgstr "名称和 Base URL。密钥只写不读，也没有保存它的任何提示"
+
+#: ../developer/local-accounts.md
+msgid "When it was saved"
+msgstr "保存的时间"
+
+#: ../developer/local-accounts.md
+msgid "The newest turn started on it"
+msgstr "最近一次在其上开始的轮次"
+
+#: ../developer/local-accounts.md
+msgid "Kept agent sign-in (`kept_sign_in`)"
+msgstr "保存的 agent 登录（`kept_sign_in`）"
+
+#: ../developer/local-accounts.md
+msgid "The agent and its vendor account"
+msgstr "agent 及其厂商账号"
+
+#: ../developer/local-accounts.md
+msgid ""
+"When its current copy was stored; each refresh of the sign-in stores a "
+"new one"
+msgstr "当前这份副本的保存时间；每次刷新登录都会保存一份新的"
+
+#: ../developer/local-accounts.md
+msgid "The newest turn on that agent's subscription"
+msgstr "最近一次使用该 agent 订阅的轮次"
+
+#: ../developer/local-accounts.md
+msgid "GitHub, GitLab"
+msgstr "GitHub、GitLab"
+
+#: ../developer/local-accounts.md
+msgid "The user it connected as, and GitLab's profile address"
+msgstr "连接时使用的用户，以及 GitLab 的个人主页地址"
+
+#: ../developer/local-accounts.md
+msgid "When it was connected"
+msgstr "连接的时间"
+
+#: ../developer/local-accounts.md
+msgid "Not recorded"
+msgstr "没有记录"
+
+#: ../developer/local-accounts.md
+msgid "MCP connection (`mcp`)"
+msgstr "MCP 连接（`mcp`）"
+
+#: ../developer/local-accounts.md
+msgid ""
+"Its label and URL, with a static key's hint (`ab****yz`) or the account "
+"an OAuth sign-in signed in as"
+msgstr "名称和 URL，以及静态密钥的提示（`ab****yz`）或 OAuth 登录所用的账号"
+
+#: ../developer/local-accounts.md
+msgid "When it was added"
+msgstr "添加的时间"
+
+#: ../developer/local-accounts.md
+msgid "SSH server (`ssh_server`)"
+msgstr "SSH 服务器（`ssh_server`）"
+
+#: ../developer/local-accounts.md
+msgid ""
+"Its name, `user@address:port` and the SHA-256 fingerprint of the "
+"platform's key"
+msgstr "名称、`user@address:port` 以及平台密钥的 SHA-256 指纹"
+
+#: ../developer/local-accounts.md:602
+msgid ""
+"A model key or MCP connection its owner turned off, and a sign-in kept "
+"for an agent the deployment no longer keeps sign-ins for, are marked "
+"**Off**. Deleted model and MCP connections, archived SSH servers and "
+"forgotten sign-ins are left out, since nothing can use them again. A "
+"connection that stores no credential is left out as well: a GitHub "
+"connection whose token GitHub refused, which its owner's page shows as "
+"not connected, and an MCP connection with no key, token, client secret or"
+" program key, such as one without authentication or one whose OAuth sign-"
+"in was never completed. A Fork's copied turns ran on nothing and are not "
+"counted as use. Environment variables and Secrets are not on the list."
+msgstr ""
+"所有者关闭的模型密钥或 MCP 连接，以及部署已不再为其 agent 保存登录的已保存登录，会标为 **Off**。已删除的模型连接和 MCP "
+"连接、已归档的 SSH 服务器和已忘记的登录不会列出，因为它们都不会再被使用。不保存任何凭据的连接也不会列出：GitHub "
+"拒绝了其令牌的 GitHub 连接（所有者自己的页面显示为未连接），以及没有密钥、令牌、客户端密钥或程序密钥的 MCP "
+"连接，例如不需要认证的连接，或 OAuth 登录从未完成的连接。Fork 复制的轮次没有在任何连接上运行，不计为使用。环境变量和 Secret"
+" 不在此列表中。"
+
+#: ../developer/local-accounts.md:607
+msgid ""
+"Withdrawing access, suspending and deleting the account change none of "
+"these. They stop the account's work ([above](#stopping-an-accounts-"
+"work)), and since only a running turn or the owner's own request uses a "
+"credential, none is used after that. Each stays stored until the account "
+"is erased, which removes it with the rest of the account's Agent data, "
+"and nothing is revoked at GitHub, GitLab, a model provider or a vendor. "
+"The page says this above the list. Revoking a credential from here is not"
+" built."
+msgstr ""
+"撤销权限、停用和删除账号都不会改动这些凭据。这些操作会停止账号的工作（[见上文](#stopping-an-accounts-"
+"work)），而凭据只会被正在运行的轮次或所有者本人的请求使用，因此之后不会再有凭据被使用。每项凭据都会一直保存，直到账号被擦除，届时它会和账号的其余"
+" Agent "
+"数据一起删除；GitHub、GitLab、模型服务商或厂商那里的授权都不会被撤销。页面在列表上方说明了这一点。目前不能在这里撤销凭据。"
 
 #: ../developer/local-accounts.md:581
 msgid "Models"

@@ -1,8 +1,9 @@
 'use client';
 // Admin → Users → People → one account, at an address of its own: what its row
-// in People opens under it, so an administrator can link to a person. Its Back
-// and Close return to the People view it was opened from, which its `from`
-// query names. Like People, it follows the administrator's language.
+// in People opens under it, so an administrator can link to a person, and what
+// the account has connected. Its Back and Close return to the People view it
+// was opened from, which its `from` query names. Like People, it follows the
+// administrator's language.
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
@@ -17,6 +18,7 @@ import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../AdminPageHeader';
 import { ErasureSummary, SUMMARY } from '../AccountActions';
 import { AccountPanel } from '../AccountPanel';
+import { ConnectedCredentials } from '../ConnectedCredentials';
 import { peopleHref } from '../filters';
 import { accountName, signInLabel } from '../naming';
 import { AccountSummary } from '../UserTable';
@@ -126,6 +128,9 @@ function AccountView() {
                 }}
                 onSaved={refresh}
               />
+            </div>
+            <div className="mt-4">
+              <ConnectedCredentials accountId={account.id} />
             </div>
           </>
         )}

@@ -348,19 +348,6 @@ class TestResult(BaseModel):
 # --------------------------------------------------------------------------
 
 
-def _render_hint(stored: Any) -> str | None:
-    """Render the stored four-character hint, or ``None`` when there is none.
-
-    The stored value is two leading and two trailing characters of the
-    credential. Rendering it as ``ab****yz`` is what lets somebody recognise
-    *which* credential is stored; the page never holds a usable value, and the
-    response model has no field one could travel in.
-    """
-    if not isinstance(stored, str) or len(stored) < 4:
-        return None
-    return f"{stored[:2]}{'*' * 4}{stored[-2:]}"
-
-
 async def _view(store: _McpConnectionsStorage, row: Mapping[str, Any]) -> ConnectionView:
     """Build the owner-facing view of one connection row."""
     connection = connection_from_row(row)
@@ -387,7 +374,7 @@ async def _view(store: _McpConnectionsStorage, row: Mapping[str, Any]) -> Connec
         # The stored hint is already two characters and two more; rendering it
         # here rather than masking again keeps it recognisable without ever
         # having held the whole value.
-        secret_hint=_render_hint(settings.get("hint")),
+        secret_hint=inputs.render_secret_hint(settings.get("hint")),
         expires_at=row.get("expires_at"),
         config_revision=connection.config_revision,
         authorization_epoch=connection.authorization_epoch,

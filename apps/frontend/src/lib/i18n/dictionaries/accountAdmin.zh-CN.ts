@@ -140,6 +140,34 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.teams.teamAdmin': '{label}（团队管理员）',
   'adminAccounts.teams.handOver': '移交',
 
+  'adminAccounts.credentials.title': '已连接的凭据',
+  'adminAccounts.credentials.description':
+    '该账号连接的内容。这里从不显示密钥本身，只显示能区分它们的信息。',
+  'adminAccounts.credentials.lifecycle':
+    '撤销权限、停用或删除该账号会停止其工作，之后这些凭据都不会再被使用。它们会一直保存，直到账号被擦除；GitHub 和各服务商那里的授权不会被撤销。',
+  'adminAccounts.credentials.loading': '正在加载已连接的凭据…',
+  'adminAccounts.credentials.none':
+    '没有连接任何内容：没有模型 API 密钥、保存的 agent 登录、GitHub 或 GitLab 连接、MCP 连接或 SSH 服务器。',
+  'adminAccounts.credentials.kind.model_key': '模型 API 密钥',
+  'adminAccounts.credentials.kind.kept_sign_in': '保存的 agent 登录',
+  'adminAccounts.credentials.kind.github': 'GitHub',
+  'adminAccounts.credentials.kind.gitlab': 'GitLab',
+  'adminAccounts.credentials.kind.mcp': 'MCP 连接',
+  'adminAccounts.credentials.kind.ssh_server': 'SSH 服务器',
+  'adminAccounts.credentials.plan': '{account} 套餐',
+  'adminAccounts.credentials.added': '添加时间',
+  'adminAccounts.credentials.stored': '保存时间',
+  'adminAccounts.credentials.storedHint':
+    '当前这份登录的保存时间。agent 每次刷新登录后都会重新保存。',
+  'adminAccounts.credentials.lastUsed': '最近使用',
+  'adminAccounts.credentials.lastUsedHint':
+    '最近一次在其上开始运行的时间。GitHub、GitLab、MCP 和 SSH 凭据的最近使用时间没有记录。',
+  'adminAccounts.credentials.noRun': '尚无运行',
+  'adminAccounts.credentials.notRecorded': '未记录',
+  'adminAccounts.credentials.off': '已关闭',
+  'adminAccounts.credentials.offHint':
+    '关闭期间不会使用：账号本人关闭了它，或者本部署已不再为该 agent 保存登录。',
+
   'adminAccounts.notes.note': '管理员备注（账号本人看不到）',
   'adminAccounts.notes.message': '停用账号登录时显示的消息',
   'adminAccounts.notes.save': '保存备注',

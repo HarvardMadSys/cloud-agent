@@ -11610,6 +11610,107 @@
         "title": "ComputeOperationAction",
         "type": "object"
       },
+      "ConnectedCredential": {
+        "additionalProperties": false,
+        "description": "One thing an account connected that holds a credential; never the credential.\n\n``kind`` says what it is: a model API key (``model_key``), a vendor sign-in\nkept for the account's chats (``kept_sign_in``), a GitHub or GitLab\nconnection, an MCP connection (``mcp``) or an SSH server's platform key\n(``ssh_server``).",
+        "properties": {
+          "added_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Added At"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "identifier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identifier"
+          },
+          "kind": {
+            "enum": [
+              "model_key",
+              "kept_sign_in",
+              "github",
+              "gitlab",
+              "mcp",
+              "ssh_server"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name"
+        ],
+        "title": "ConnectedCredential",
+        "type": "object"
+      },
+      "ConnectedCredentialsResponse": {
+        "description": "What one account has connected, by kind, oldest first.",
+        "properties": {
+          "credentials": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectedCredential"
+            },
+            "title": "Credentials",
+            "type": "array"
+          }
+        },
+        "required": [
+          "credentials"
+        ],
+        "title": "ConnectedCredentialsResponse",
+        "type": "object"
+      },
       "ConnectionView": {
         "additionalProperties": false,
         "description": "One connection, as its owner sees it.\n\nNo field here can hold a secret. ``has_credential`` and ``secret_hint`` are\nthe whole disclosure: enough to tell a configured connection from an\nunconfigured one, and not enough to use either.",
@@ -37845,6 +37946,65 @@
           }
         },
         "summary": "Change Account",
+        "tags": [
+          "admin-accounts"
+        ]
+      }
+    },
+    "/v1/admin/accounts/{account_id}/credentials": {
+      "get": {
+        "description": "What the account has connected that holds a credential, never the credential.\n\nIts model keys, the vendor sign-ins kept for its chats, its GitHub and\nGitLab connections, its MCP connections and its SSH servers. Read-only:\nnothing here uses, changes or revokes one. 404 for an id no account has.",
+        "operationId": "account_credentials_v1_admin_accounts__account_id__credentials_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectedCredentialsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Account Credentials",
         "tags": [
           "admin-accounts"
         ]

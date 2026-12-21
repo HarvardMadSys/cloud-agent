@@ -74,6 +74,7 @@ from cloud_agent.storage.repositories import (
 from cloud_agent.storage.repositories.admin.conversations import (
     PostgresAdminConversationQueries,
 )
+from cloud_agent.storage.repositories.admin.credentials import PostgresAdminCredentialQueries
 from cloud_agent.storage.repositories.admin.database import PostgresAdminDatabaseQueries
 from cloud_agent.storage.repositories.admin.runs import PostgresAdminRunQueries
 from cloud_agent.storage.repositories.admin.sandboxes import PostgresAdminSandboxQueries
@@ -132,6 +133,7 @@ if TYPE_CHECKING:
     )
     from cloud_agent.ports.admin_queries import (
         AdminConversationQueries,
+        AdminCredentialQueries,
         AdminDatabaseQueries,
         AdminRunQueries,
         AdminSandboxQueries,
@@ -232,6 +234,7 @@ class Storage:
         which need them stop reaching into another object's pool to build one.
         """
         self.admin_conversations: AdminConversationQueries = PostgresAdminConversationQueries(pool)
+        self.admin_credentials: AdminCredentialQueries = PostgresAdminCredentialQueries(pool)
         self.admin_database: AdminDatabaseQueries = PostgresAdminDatabaseQueries(pool)
         self.admin_runs: AdminRunQueries = PostgresAdminRunQueries(pool)
         self.admin_sandboxes: AdminSandboxQueries = PostgresAdminSandboxQueries(pool)
