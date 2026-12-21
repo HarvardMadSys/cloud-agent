@@ -259,6 +259,17 @@ describe('the card of a stopped run', () => {
     await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_1'));
   });
 
+  it('keeps the fork unavailable, with the page’s reason, while a run goes in the workspace', async () => {
+    // Another chat sharing the workspace is running: the server says so.
+    render(<JobDetail userId="alice" job={stoppedRun({ nativeForkUnavailable: 'running' })} />);
+    const fork = within(card()).getByRole('button', { name: 'Fork from run 1' });
+    expect(fork).toHaveAttribute('aria-disabled', 'true');
+    expect(fork).toHaveAccessibleDescription('Wait for the run to finish.');
+    fireEvent.click(fork);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(forkAgentJob).not.toHaveBeenCalled();
+  });
+
   it('offers no fork when no earlier run can be forked from', () => {
     render(<JobDetail userId="alice" job={stoppedRun({ turnNo: 1, historyTurns: [] })} />);
     expect(within(card()).getByRole('button', { name: 'Retry' })).toBeInTheDocument();

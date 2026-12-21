@@ -215,7 +215,6 @@ export function JobDetail({
     fork: {
       turns: historyTurns,
       anchorJobId: currentRewindAnchor,
-      canFork: canForkWorkspace,
       forkFrom,
     },
   });

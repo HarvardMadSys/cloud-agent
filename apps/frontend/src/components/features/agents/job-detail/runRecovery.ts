@@ -10,6 +10,7 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import type { ConversationTurnDescription } from '../conversation/conversationTurnNavigation';
 import type { PendingQueue } from '../composer/usePendingMessages';
 import { hasLostContext, isActiveConversationState, isActiveJobState } from '../conversationJob';
+import { hasForkWorkspace, offersFork } from '../fork/forkAvailability';
 import type { AgentJob } from '../types';
 
 /** A message the follow-up composer's actions send by themselves, leaving the draft alone. */
@@ -100,7 +101,11 @@ export interface RunRecovery {
   resume?: RecoveryAction;
   /** Send the run's message again. Absent when it has none of its owner's. */
   retry?: RecoveryAction;
-  /** Fork from the last earlier run a fork can start from. */
+  /**
+   * Fork from the last earlier run a fork can start from. Its button is a
+   * `ForkActionButton`, so it is unavailable, with the page's reason, exactly
+   * when the messages' Fork from here is (`messageForkBlocked`).
+   */
   fork?: { runNumber: number; onFork: () => void };
 }
 
@@ -132,7 +137,9 @@ function recoverable(job: AgentJob, laterTurn: boolean): boolean {
  *
  * The fork starts from the last earlier run a fork can start from, the anchor
  * Edit & rewind uses (`useJobConversation`), and goes through the page's one
- * Fork confirmation. A stopped or failed run is never an anchor itself.
+ * Fork confirmation. It is offered where that run's Fork from here is: the
+ * task has a workspace to share and the run offers a fork (`offersFork`). A
+ * stopped or failed run is never an anchor itself.
  */
 export function runRecovery({
   job,
@@ -151,14 +158,12 @@ export function runRecovery({
   fork: {
     turns: readonly ConversationTurnDescription[];
     anchorJobId?: string;
-    /** The task's workspace can be forked now (`useJobRunActions`). */
-    canFork: boolean;
     forkFrom: (anchorJobId: string) => void;
   };
 }): RunRecovery | undefined {
   if (!recoverable(job, laterTurn)) return undefined;
-  const anchor = fork.canFork
-    ? fork.turns.find((turn) => turn.jobId === fork.anchorJobId)
+  const anchor = hasForkWorkspace(job)
+    ? fork.turns.find((turn) => turn.jobId === fork.anchorJobId && offersFork(turn))
     : undefined;
   return {
     ...(job.attempts.length > 0 ? { resume: { ...resume, busy: submitting === 'resume' } } : {}),

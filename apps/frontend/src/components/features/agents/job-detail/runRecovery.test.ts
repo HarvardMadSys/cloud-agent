@@ -20,6 +20,8 @@ function stopped(extra: Partial<AgentJob> = {}): AgentJob {
       {},
     ),
     attempts: [{ no: 1, status: 'finished' }],
+    sandboxId: 'asbx_1',
+    workspaceShared: true,
     ...extra,
   };
 }
@@ -98,8 +100,8 @@ describe('resumeBlocker and retryBlocker', () => {
 
 describe('runRecovery', () => {
   const turns = [
-    { jobId: 'ajob_first', displayNo: 1 },
-    { jobId: 'ajob_second', displayNo: 2 },
+    { jobId: 'ajob_first', displayNo: 1, state: 'done', forkable: true },
+    { jobId: 'ajob_second', displayNo: 2, state: 'done', forkable: true },
   ] as ConversationTurnDescription[];
 
   function card(job: AgentJob, overrides: Partial<Parameters<typeof runRecovery>[0]> = {}) {
@@ -109,7 +111,7 @@ describe('runRecovery', () => {
       submitting: null,
       resume: { run: vi.fn(), blocked: null },
       retry: { run: vi.fn(), blocked: null },
-      fork: { turns, anchorJobId: 'ajob_second', canFork: true, forkFrom: vi.fn() },
+      fork: { turns, anchorJobId: 'ajob_second', forkFrom: vi.fn() },
       ...overrides,
     });
   }
@@ -117,7 +119,7 @@ describe('runRecovery', () => {
   it('offers Resume, Retry and a fork from the last run a fork can start from', () => {
     const forkFrom = vi.fn();
     const recovery = card(stopped(), {
-      fork: { turns, anchorJobId: 'ajob_first', canFork: true, forkFrom },
+      fork: { turns, anchorJobId: 'ajob_first', forkFrom },
     });
     expect(recovery?.resume).toMatchObject({ blocked: null, busy: false });
     expect(recovery?.retry).toMatchObject({ blocked: null, busy: false });
@@ -143,17 +145,32 @@ describe('runRecovery', () => {
     expect(card(stopped(), { retry: { run: vi.fn(), blocked: 'recovery.noMessage' } })).toEqual(
       expect.not.objectContaining({ retry: expect.anything() }),
     );
-    // No earlier run to fork from, or a workspace that cannot be forked now.
+    // No earlier run to fork from, or no workspace a fork could share.
     expect(
       card(stopped(), {
-        fork: { turns: [], anchorJobId: undefined, canFork: true, forkFrom: vi.fn() },
+        fork: { turns: [], anchorJobId: undefined, forkFrom: vi.fn() },
       })?.fork,
     ).toBeUndefined();
-    expect(
+    expect(card(stopped({ sandboxId: undefined }))?.fork).toBeUndefined();
+    expect(card(stopped({ workspaceShared: false }))?.fork).toBeUndefined();
+  });
+
+  it('offers the fork where that run’s Fork from here is offered', () => {
+    const fork = (turn: Partial<ConversationTurnDescription>) =>
       card(stopped(), {
-        fork: { turns, anchorJobId: 'ajob_first', canFork: false, forkFrom: vi.fn() },
-      })?.fork,
-    ).toBeUndefined();
+        fork: {
+          turns: [{ ...turns[0], forkable: false, ...turn } as ConversationTurnDescription],
+          anchorJobId: 'ajob_first',
+          forkFrom: vi.fn(),
+        },
+      })?.fork;
+    // A run or a fork going in the workspace passes: the button stays, and
+    // the page's reason makes it unavailable until then.
+    expect(fork({ forkUnavailable: 'running' })?.runNumber).toBe(1);
+    expect(fork({ forkUnavailable: 'forking' })?.runNumber).toBe(1);
+    // A lasting reason offers none, as on the message.
+    expect(fork({ forkUnavailable: 'session' })).toBeUndefined();
+    expect(fork({ forkUnavailable: 'running', state: 'failed' })).toBeUndefined();
   });
 
   it('offers nothing where another way on applies, or none does', () => {
