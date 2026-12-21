@@ -117,6 +117,10 @@ describe('the sign-in page', () => {
     expect(comesAfter(screen.getByLabelText('Password'), button)).toBe(true);
     expect(comesAfter(screen.getByRole('link', { name: 'Create account' }), button)).toBe(true);
     expect(button).not.toHaveClass('ui-button');
+    // Quiet, but still something to press: coloured and underlined like a link,
+    // not grey caption text.
+    expect(button).toHaveClass('text-accent', 'underline');
+    expect(button).not.toHaveClass('text-muted');
 
     fireEvent.click(button);
     await waitFor(() =>

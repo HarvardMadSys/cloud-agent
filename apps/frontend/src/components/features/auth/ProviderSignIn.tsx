@@ -17,9 +17,14 @@ import { AccountNotice } from './AccountFrame';
 import { rememberProviderTrip } from './providerTrip';
 
 const TERMS_LINK = 'ui-focus-ring rounded-sm font-medium text-accent hover:underline';
-/** Beside the deployment's own form: a muted line, so the form stays the way in. */
+/**
+ * Beside the deployment's own form: a small line, not a button, so the form
+ * stays the way in. It is coloured and underlined like the page's other links
+ * (Create account, Forgot password), because muted grey text read as a caption
+ * rather than something to press (#1679).
+ */
 const QUIET_CHOICE =
-  'ui-focus-ring rounded-sm text-[13px] font-medium text-muted underline-offset-2 hover:text-foreground hover:underline disabled:opacity-60';
+  'ui-focus-ring rounded-sm text-[13px] font-medium text-accent underline underline-offset-2 hover:text-accent-hover disabled:opacity-60';
 
 /** Off to the provider's page, noting where to land once signed in. */
 function useProviderSignInStart(name: string, kind: 'sign_in' | 'again') {
