@@ -262,6 +262,23 @@ class AgentJobCreate(BaseModel):
         return value
 
 
+#: Why a turn is not a Fork anchor now, the first that applies
+#: (``api._job_views.native_fork_blocker``): a run is still going in the
+#: conversation, a Fork of it is being made, the turn did not succeed, its
+#: agent has no native fork, it ran on the owner's own subscription, its
+#: host cannot fork, its native session is not ready, or it has no workspace.
+NativeForkBlocker = Literal[
+    "running",
+    "forking",
+    "not_succeeded",
+    "runtime",
+    "subscription",
+    "host",
+    "session",
+    "workspace",
+]
+
+
 class AgentJobResponse(BaseModel):
     """One agent job as returned to its owner."""
 
@@ -362,6 +379,13 @@ class AgentJobResponse(BaseModel):
     native_state: Literal["new", "ready", "fork_preparing", "lost"] | None = None
     fork_anchor_job_id: str | None = None
     native_fork_available: bool = False
+    native_fork_unavailable: NativeForkBlocker | None = Field(
+        None,
+        description=(
+            "Why this turn cannot be forked now, the first reason that applies; "
+            "null exactly when native_fork_available is true."
+        ),
+    )
     mid_turn_input_supported: bool = Field(
         False,
         description=(
