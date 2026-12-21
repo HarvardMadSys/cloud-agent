@@ -79,6 +79,25 @@ function pickerKeyDown(
   }
 }
 
+/**
+ * The option a search should highlight: the one whose label fits the query
+ * best, so Enter picks what was typed rather than an earlier row that matched
+ * only by its note, tag or heading. An exact label beats one that starts with
+ * the query, which beats one that holds it, which beats every other match; a
+ * tie goes to the row listed first. Rows stay in their listed order.
+ */
+function bestMatch(enabled: string[], needle: string, labelOf: (option: string) => string) {
+  const rank = (option: string) => {
+    const label = labelOf(option).toLocaleLowerCase();
+    if (label === needle) return 0;
+    if (label.startsWith(needle)) return 1;
+    return label.includes(needle) ? 2 : 3;
+  };
+  let best = enabled[0] ?? '';
+  for (const option of enabled) if (rank(option) < rank(best)) best = option;
+  return best;
+}
+
 function moveActive(
   key: string,
   matches: string[],
@@ -335,7 +354,9 @@ export function Picker({
   );
   // What can be chosen: the highlight and the keyboard move over these alone.
   const enabled = matches.filter((option) => !disabledOptions.includes(option));
-  const current = enabled.includes(active) ? active : (enabled[0] ?? '');
+  const current = enabled.includes(active)
+    ? active
+    : bestMatch(enabled, needle, (option) => optionLabels[option] ?? option);
   const activeId = enabled.length ? `${id}-option-${matches.indexOf(current)}` : undefined;
   const visible = open && !disabled && options.length > 0;
   const classes = pickerClasses(variant, visible, Boolean(value));
