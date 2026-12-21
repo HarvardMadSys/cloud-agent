@@ -18,7 +18,6 @@ import type { TrajectoryStep } from './trajectorySteps';
 import { executionSteps, filterSteps, stepDetail, stepLabel } from './trajectoryStepText';
 import { rowResultText, rowShowsResult, stepReading } from './toolStepReading';
 import { ToolCallRowText } from '../conversation/ToolCallReadingView';
-import { toSessionLog } from './trajectory';
 import { formatDuration } from '@/lib/metricFormat';
 import { copyText } from './StepDetailParts';
 import { StepFilterChips } from './TrajectoryFilters';
@@ -41,11 +40,11 @@ import {
   type DomainRange,
   type TimelineMode,
 } from './trajectoryTimeline';
-import { saveFile } from '@/lib/saveFile';
 import type { Translator } from '@/lib/i18n/translate';
 import type { InheritedSteps } from '../fork/forkLineage';
 import { TrajectoryForkDivider } from '../fork/ForkParent';
 import { trajectoryRows } from './trajectoryRows';
+import { DownloadIcon, saveTaskLog } from './taskLog';
 
 const EMPTY_TIMING_JOBS: AgentJobApi[] = [];
 const EMPTY_SUBAGENT_OPTIONS: readonly { value: string; label: string }[] = [];
@@ -234,7 +233,7 @@ export function TrajectoryView({
   });
 
   function download() {
-    saveFile(new Blob([toSessionLog(events)], { type: 'application/x-ndjson' }), 'task-log.ndjson');
+    saveTaskLog(events, 'task-log.ndjson', t);
   }
 
   if (allSteps.length === 0 && !subagentFilter && !inherited) {
@@ -325,10 +324,11 @@ export function TrajectoryView({
           <button
             type="button"
             onClick={download}
-            title={t('taskActions.downloadLog')}
-            className="shrink-0 rounded-lg border border-gray-200 dark:border-white/10 px-2.5 py-1.5 text-[12px] text-gray-600 dark:text-gray-400 transition-colors hover:border-gray-300 dark:hover:border-white/20 hover:text-gray-900 dark:hover:text-gray-100"
+            title={t('trajectory.downloadLogTitle')}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 dark:border-white/10 px-2.5 py-1.5 text-[12px] text-gray-600 dark:text-gray-400 transition-colors hover:border-gray-300 dark:hover:border-white/20 hover:text-gray-900 dark:hover:text-gray-100"
           >
-            {t('trajectory.sessionLog')}
+            <DownloadIcon />
+            {t('taskActions.downloadLog')}
           </button>
         </div>
         <StepFilterChips

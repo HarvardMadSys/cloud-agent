@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import { chooseOption } from '@/components/ui/__tests__/select';
 import { downloadAgentWorkspace, getAgentJobFiles } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
@@ -41,6 +40,16 @@ const PATCH = [
   '+++ /dev/null',
   '@@ -1 +0,0 @@',
   '-old text',
+].join('\n');
+
+const SECOND = [
+  'diff --git a/later.md b/later.md',
+  'new file mode 100644',
+  'index 0000000..3b18e51',
+  '--- /dev/null',
+  '+++ b/later.md',
+  '@@ -0,0 +1 @@',
+  '+# Later',
 ].join('\n');
 
 const LIVE = {
@@ -108,6 +117,10 @@ describe('the Changes panel of a conversation without a repository', () => {
     expect(git).toHaveTextContent(
       'Files stay in this task’s workspace and are not saved to GitHub.',
     );
+    // Its Git leaves out generated folders, which the reader would otherwise look for.
+    expect(git).toHaveTextContent(
+      'Caches and installed packages, such as __pycache__, .venv and node_modules, are not listed.',
+    );
     // The branch of a repository nobody pushes is not the reader's concern.
     expect(within(git).queryByText('main')).not.toBeInTheDocument();
     expect(within(git).getByRole('button', { name: 'Download workspace' })).toBeEnabled();
@@ -129,8 +142,7 @@ describe('the Changes panel of a conversation without a repository', () => {
     render(<GitPanel job={job(TEMPORARY_WORKSPACE)} active />);
     await screen.findByRole('region', { name: 'Preview of notes.md' });
 
-    chooseOption(screen.getByRole('combobox', { name: 'Changed file' }), /^gone\.txt /);
-
+    // Below the first file's preview, in the same scroll.
     const preview = screen.getByRole('region', { name: 'Preview of gone.txt' });
     expect(preview).toHaveTextContent('This file was deleted by the run.');
     expect(getAgentJobFiles).not.toHaveBeenCalledWith('job', 'gone.txt');
@@ -169,6 +181,46 @@ describe('the Changes panel of a conversation without a repository', () => {
       '+A new paragraph.',
     );
     expect(screen.getByRole('tab', { name: 'diff' })).toHaveAttribute('aria-selected', 'true');
+    // The diff shown is that file's, whichever of the stacked files it is.
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'notes.md' })).toHaveFocus());
+  });
+
+  it('reads a file for its preview only once its place comes near the visible part of the panel', async () => {
+    const observed: [Element, IntersectionObserverCallback][] = [];
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(private readonly callback: IntersectionObserverCallback) {}
+        observe(target: Element) {
+          observed.push([target, this.callback]);
+        }
+        disconnect() {}
+      },
+    );
+    vi.mocked(loadWorkspaceGit).mockResolvedValue({ ...LIVE, patch: `${PATCH}\n${SECOND}` });
+    try {
+      render(<GitPanel job={job(TEMPORARY_WORKSPACE)} active />);
+      expect(await screen.findByRole('heading', { name: 'later.md' })).toBeInTheDocument();
+      expect(getAgentJobFiles).not.toHaveBeenCalled();
+
+      const [target, near] = observed.find(([node]) =>
+        node.contains(screen.getByRole('heading', { name: 'later.md' })),
+      )!;
+      act(() =>
+        near(
+          [{ isIntersecting: true, target } as unknown as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        ),
+      );
+
+      expect(
+        await screen.findByRole('region', { name: 'Preview of later.md' }),
+      ).toBeInTheDocument();
+      expect(getAgentJobFiles).toHaveBeenCalledTimes(1);
+      expect(getAgentJobFiles).toHaveBeenCalledWith('job', 'later.md');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('reads nothing while the panel is not shown', async () => {
@@ -197,6 +249,7 @@ describe('the Changes panel of a conversation with a repository', () => {
     expect(within(git).getByText('main')).toBeInTheDocument();
     expect(within(git).queryByRole('button', { name: 'Download workspace' })).toBeNull();
     expect(git).not.toHaveTextContent('not saved to GitHub');
+    expect(git).not.toHaveTextContent('are not listed');
     expect(getAgentJobFiles).not.toHaveBeenCalled();
   });
 });
@@ -224,5 +277,8 @@ describe('in Chinese', () => {
     ).toEqual(['预览', '差异', '提交']);
     expect(await screen.findByRole('region', { name: 'notes.md 的预览' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '下载工作区' })).toBeInTheDocument();
+    expect(
+      screen.getByText(/不会列出 __pycache__、\.venv、node_modules 等缓存和已安装的依赖。/),
+    ).toBeInTheDocument();
   });
 });

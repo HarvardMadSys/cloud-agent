@@ -1588,7 +1588,7 @@ describe('JobDetail', () => {
     try {
       render(<JobDetail job={makeJob({ threadId: 'thread-1' })} />);
       fireEvent.click(screen.getByRole('button', { name: 'Task actions' }));
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Download task log' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Download log' }));
       expect(screen.getByRole('menuitem', { name: 'Downloading…' })).toBeDisabled();
       expect(listAllAgentThreadEvents).toHaveBeenCalledWith('ajob_1', {
         signal: expect.any(AbortSignal),
@@ -1618,9 +1618,9 @@ describe('JobDetail', () => {
     vi.mocked(listAllAgentThreadEvents).mockRejectedValueOnce(new Error('job not found'));
     render(<JobDetail job={makeJob()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Task actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Download task log' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Download log' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('job not found');
-    expect(screen.getByRole('menuitem', { name: 'Download task log' })).toBeEnabled();
+    expect(screen.getByRole('menuitem', { name: 'Download log' })).toBeEnabled();
   });
 
   it('says a session log failed even after its menu was dismissed, and leaves focus alone', async () => {
@@ -1634,7 +1634,7 @@ describe('JobDetail', () => {
       render(<JobDetail job={makeJob()} />);
       const trigger = screen.getByRole('button', { name: 'Task actions' });
       fireEvent.click(trigger);
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Download task log' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Download log' }));
       fireEvent.keyDown(window, { key: 'Escape' });
       expect(screen.queryByRole('menu')).not.toBeInTheDocument();
       const elsewhere = screen.getAllByRole('textbox')[0];
@@ -3334,7 +3334,7 @@ describe('JobDetail', () => {
 
     const git = screen.getByLabelText('Git workspace');
     await waitFor(() => expect(within(git).getByText('-plain text')).toBeInTheDocument());
-    expect(optionNames(within(git).getByRole('combobox', { name: 'Changed file' }))).toEqual([
+    expect(optionNames(within(git).getByRole('combobox', { name: 'Jump to a file' }))).toEqual([
       'config.yml (+1 −1)',
     ]);
     expect(within(git).getByText('+shared/config.yml')).toBeInTheDocument();
@@ -3361,7 +3361,7 @@ describe('JobDetail', () => {
     expect(tabs[2]).toHaveFocus();
   });
 
-  it('selects full changed paths without a tall file list and exposes a keyboard-scrollable diff', async () => {
+  it('jumps to full changed paths without a tall file list and exposes a keyboard-scrollable diff', async () => {
     render(
       <JobDetail
         job={makeJob({
@@ -3379,7 +3379,7 @@ describe('JobDetail', () => {
       />,
     );
     openWorkspace();
-    const picker = screen.getByRole('combobox', { name: 'Changed file' });
+    const picker = screen.getByRole('combobox', { name: 'Jump to a file' });
     expect(optionNames(picker)).toEqual(['src/auth/index.ts (+1 −0)', 'src/ui/index.ts (+1 −0)']);
     chooseOption(picker, 'src/ui/index.ts (+1 −0)');
     const diff = screen.getByRole('region', { name: 'Diff for src/ui/index.ts' });

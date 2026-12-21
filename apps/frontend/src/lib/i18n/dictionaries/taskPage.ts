@@ -211,7 +211,8 @@ export const taskPageEn = {
   'taskActions.pin': 'Pin',
   'taskActions.unpin': 'Unpin',
   'taskActions.fork': 'Fork',
-  'taskActions.downloadLog': 'Download task log',
+  'taskActions.downloadLog': 'Download log',
+  'taskActions.downloadLogStarted': 'Download started: {file}',
   'taskActions.downloadingLog': 'Downloading…',
   'taskActions.cancel': 'Cancel',
   'taskActions.save': 'Save',
@@ -292,6 +293,8 @@ export const taskPageEn = {
   'gitPanel.region': 'Git workspace',
   // Under a temporary workspace's name in its Changes panel, beside Download workspace.
   'gitPanel.scratchFiles': 'Files stay in this task’s workspace and are not saved to GitHub.',
+  'gitPanel.scratchIgnored':
+    'Caches and installed packages, such as __pycache__, .venv and node_modules, are not listed.',
   'gitPanel.unavailable': 'Unavailable',
   'gitPanel.refresh': 'Refresh',
   'gitPanel.refreshing': 'Refreshing…',
@@ -318,7 +321,8 @@ export const taskPageEn = {
   'gitPanel.showRest.other': 'Show the remaining {count} lines',
   'gitPanel.files.one': '{count} changed file',
   'gitPanel.files.other': '{count} changed files',
-  'gitPanel.changedFile': 'Changed file',
+  'gitPanel.fileList': 'Changed files',
+  'gitPanel.jumpToFile': 'Jump to a file',
   'gitPanel.noChanges': 'No changes yet.',
   'gitPanel.showDiff': 'Show the diff',
   'gitPanel.noPreview': 'This path has no preview. The diff view shows its change.',
