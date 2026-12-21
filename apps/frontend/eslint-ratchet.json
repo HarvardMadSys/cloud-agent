@@ -37,8 +37,7 @@
         "src/app/(agents)/admin/usage/page.tsx",
         "src/components/features/agents/mcp/McpSessionPanel.tsx",
         "src/components/features/agents/sidebar/ArchiveProjectSection.tsx",
-        "src/components/features/agents/skills/SkillsSection.tsx",
-        "src/components/features/agents/job-detail/JobTranscript.tsx"
+        "src/components/features/agents/skills/SkillsSection.tsx"
       ],
       "rules": {
         "complexity": ["error", 16]
