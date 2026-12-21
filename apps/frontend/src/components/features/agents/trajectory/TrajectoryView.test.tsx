@@ -250,18 +250,26 @@ describe('TrajectoryView', () => {
     expect(screen.queryByText('the build passes')).toBeNull();
   });
 
-  it('offers the stored stream as a download rather than a rendering of it', () => {
+  it('offers the stored stream as a download rather than a rendering of it, and says it started', async () => {
     const created = vi.fn(() => 'blob:x');
     vi.stubGlobal('URL', { createObjectURL: created, revokeObjectURL: vi.fn() });
     const click = vi
       .spyOn(HTMLAnchorElement.prototype, 'click')
       .mockImplementation(() => undefined);
+    const toast = await import('react-hot-toast');
+    const started = vi.spyOn(toast.default, 'success').mockImplementation(() => '');
 
     render(<Harness events={EVENTS} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Task log' }));
+    // Named for what it does, with the download icon, so it does not read as a view.
+    const button = screen.getByRole('button', { name: 'Download log' });
+    expect(button).toHaveAttribute('title', 'Save every event of this task as an .ndjson file');
+    expect(button.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    fireEvent.click(button);
 
     expect(created).toHaveBeenCalledTimes(1);
     expect(click).toHaveBeenCalledTimes(1);
+    expect(started).toHaveBeenCalledWith('Download started: task-log.ndjson');
+    started.mockRestore();
     click.mockRestore();
     vi.unstubAllGlobals();
   });
@@ -721,9 +729,9 @@ describe('TrajectoryView in Chinese', () => {
       'placeholder',
       '搜索步骤',
     );
-    expect(screen.getByRole('button', { name: '任务日志' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: '下载日志' })).toHaveAttribute(
       'title',
-      '下载任务日志',
+      '将此任务的所有事件保存为 .ndjson 文件',
     );
     expect(screen.getByRole('region', { name: '时间分布' })).toHaveTextContent('还没有记录时间。');
     expect(screen.getByText('第 1 次运行')).toBeInTheDocument();

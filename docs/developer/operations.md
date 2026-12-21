@@ -457,7 +457,11 @@ A job created with `"repo": null` starts a conversation without a repository.
 Any user with `agent.use` may create one, and its claim carries no clone or
 `GH_TOKEN` credential. The host makes `/workspace` a new Git repository on `main`
 with one empty commit, the same on every host
-(`77bbec2039abcd5c7663078db4f90f3c860a751a`), which becomes the job's base. A
+(`77bbec2039abcd5c7663078db4f90f3c860a751a`), which becomes the job's base. Its
+`.git/info/exclude` ignores Python bytecode, `.pytest_cache`, `.mypy_cache`,
+`.ruff_cache`, `.venv` and `node_modules`, as a repository's `.gitignore`
+would, so the Git view and the changed-file counts leave them out; build
+output such as `dist/` is still listed. A
 request that also names `base_ref`, `base_sha` or `environment_id` is refused.
 The GitHub relay sends the agent's requests without credentials and records no
 pull request. Everything else (archive, delete, Fork, Side chat, goals, MCP,
@@ -3233,8 +3237,8 @@ Every model request carries a system prompt and tool schemas ahead of the
 conversation. No CLI reports their size and the platform stores neither, so the
 member's loopback service measures each request as it passes and writes the
 sizes, never the text, on the CLI's stderr. The conversation's **Context** tab
-shows them as estimates in Token stats and the Context browser, and as not
-recorded until one of the conversation's turns is measured. A CLI or a sibling
+shows them as estimates in Token stats, the window card and the Context browser,
+and as not recorded until one of the conversation's turns is measured. A CLI or a sibling
 member can forge a record, so records are only shown to the owner and nothing
 acts on them; the request meter entry in [AGENTS.md](../../AGENTS.md) §7
 describes the boundary.

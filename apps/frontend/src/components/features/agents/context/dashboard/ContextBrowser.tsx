@@ -7,18 +7,15 @@
 // previous step or turn, previous/next navigation, search and the item rows.
 // Here the items are the platform's reconstruction from stored events
 // (`…/thread/context/requests/{id}`): estimates, with the observed input beside
-// them as the provider reported it. A change is counted only by item identity
-// (the stored event, a turn's prompt). It follows the trend's selection; a
-// reply for another request or conversation is dropped.
+// them as the provider reported it. Its totals, bar and rows are the request's
+// ledger (`requestLedger`), which the window card draws too. A change is
+// counted only by item identity (the stored event, a turn's prompt). It
+// follows the trend's selection; a reply for another request or conversation
+// is dropped (`useComposition`).
 
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useLocale } from '@/components/providers';
-import {
-  getRequestComposition,
-  type CompositionEntryApi,
-  type ContextPointApi,
-  type RequestCompositionApi,
-} from '@/lib/api/agents';
+import type { CompositionEntryApi, ContextPointApi, RequestCompositionApi } from '@/lib/api/agents';
 import { formatTokenEstimate, formatTokens } from '@/lib/metricFormat';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import {
@@ -34,9 +31,10 @@ import { filterEntries, type EntryOrder } from '../requestPresent';
 import { DashCard, Toggle, shareText } from './DashCard';
 import { labelOf, swatchOf } from './palette';
 import { PrefixRows } from './PrefixRows';
+import { requestLedger, type LedgerCategory } from './requestLedger';
+import { useComposition, type CompositionCache, type LoadedComposition } from './useComposition';
 
 type Base = 'step' | 'turn';
-type RebuiltApi = RequestCompositionApi['reconstructed'];
 
 export function itemKey(entry: CompositionEntryApi): string {
   return entry.event_id !== null ? `e${entry.event_id}` : `p${entry.job_id}`;
@@ -55,48 +53,10 @@ export function basePoint(
   return null;
 }
 
-/** One composition per request event, cached per conversation; stale replies dropped. */
-function useComposition(jobId: string, conversationKey: string, eventId: number | null) {
-  const cache = useRef<{ key: string; map: Map<number, RequestCompositionApi | null> }>({
-    key: conversationKey,
-    map: new Map(),
-  });
-  if (cache.current.key !== conversationKey)
-    cache.current = { key: conversationKey, map: new Map() };
-  const [state, setState] = useState<{
-    eventId: number;
-    value: RequestCompositionApi | null;
-    error: boolean;
-  } | null>(null);
-  useEffect(() => {
-    if (eventId === null) return undefined;
-    const store = cache.current;
-    if (store.map.has(eventId)) {
-      setState({ eventId, value: store.map.get(eventId) ?? null, error: false });
-      return undefined;
-    }
-    const controller = new AbortController();
-    getRequestComposition(jobId, eventId, controller.signal).then(
-      (value) => {
-        if (controller.signal.aborted || cache.current !== store) return;
-        store.map.set(eventId, value);
-        if (store.map.size > 64) store.map.delete(store.map.keys().next().value as number);
-        setState({ eventId, value, error: false });
-      },
-      () => {
-        if (!controller.signal.aborted) setState({ eventId, value: null, error: true });
-      },
-    );
-    return () => controller.abort();
-  }, [jobId, eventId, conversationKey]);
-  if (eventId === null || !state || state.eventId !== eventId)
-    return { value: null, loading: eventId !== null, error: false };
-  return { value: state.value, loading: false, error: state.error };
-}
-
 export function ContextBrowser({
   jobId,
-  conversationKey,
+  compositions,
+  current,
   points,
   selected,
   onSelect,
@@ -104,7 +64,10 @@ export function ContextBrowser({
   onOpenTurn,
 }: {
   jobId: string;
-  conversationKey: string;
+  /** The dashboard's compositions, which the compared request is read into. */
+  compositions: CompositionCache;
+  /** The selected request's composition, as the dashboard read it. */
+  current: LoadedComposition;
   points: ContextPointApi[];
   selected: number | null;
   onSelect: (index: number) => void;
@@ -115,8 +78,7 @@ export function ContextBrowser({
   const [base, setBase] = useState<Base>('step');
   const point = points.find((p) => p.index === selected) ?? points.at(-1) ?? null;
   const previous = point ? basePoint(points, point, base) : null;
-  const current = useComposition(jobId, conversationKey, point?.event_id ?? null);
-  const before = useComposition(jobId, conversationKey, previous?.event_id ?? null);
+  const before = useComposition(jobId, compositions, previous);
   const at = point ? points.findIndex((p) => p.index === point.index) : -1;
   const nav = (
     <BrowserNav
@@ -149,7 +111,7 @@ export function ContextBrowser({
         <Carried
           composition={composition}
           observed={point.prompt_tokens}
-          baseEntries={before.value?.reconstructed.entries ?? null}
+          base={before.value}
           jobId={jobId}
           onOpenPoint={onOpenPoint}
           onOpenTurn={onOpenTurn}
@@ -159,18 +121,19 @@ export function ContextBrowser({
   );
 }
 
-/** The selected request's categories, as one bar, its DNA and the accordion. */
+/** The selected request's ledger, as one bar, its DNA and the accordion. */
 function Carried({
   composition,
   observed,
-  baseEntries,
+  base,
   jobId,
   onOpenPoint,
   onOpenTurn,
 }: {
   composition: RequestCompositionApi;
   observed: number;
-  baseEntries: CompositionEntryApi[] | null;
+  /** The compared request's composition, once read. */
+  base: RequestCompositionApi | null;
   jobId: string;
   onOpenPoint: OpenPoint;
   onOpenTurn: OpenTurn;
@@ -180,13 +143,16 @@ function Carried({
   const [query, setQuery] = useState('');
   const [order, setOrder] = useState<EntryOrder>('largest');
   const rebuilt = composition.reconstructed;
+  const ledger = requestLedger(composition);
+  const baseCategories = base ? requestLedger(base).categories : null;
+  const baseEntries = base?.reconstructed.entries ?? null;
   const baseKeys = baseEntries ? new Set(baseEntries.map(itemKey)) : null;
   return (
     <>
       <p className="mt-1 text-[12px] tabular-nums text-muted">
-        {t('dashboard.browser.totals', {
+        {t(ledger.estimate > observed ? 'dashboard.window.exceeds' : 'dashboard.window.estimate', {
+          estimate: formatTokens(ledger.estimate),
           observed: formatTokens(observed),
-          estimate: formatTokens(rebuilt.estimated_tokens),
         })}
       </p>
       <div
@@ -194,25 +160,27 @@ function Carried({
         aria-label={t('dashboard.browser.bar')}
         className="mt-1 flex h-2.5 overflow-hidden rounded-full bg-surface-muted"
       >
-        {rebuilt.categories.map((category) => (
+        {ledger.parts.map((part) => (
           <span
-            key={category.key}
-            className={`h-full ${swatchOf(category.key).bg}`}
-            style={{
-              width: `${(category.tokens / Math.max(1, rebuilt.estimated_tokens)) * 100}%`,
-            }}
+            key={part.key}
+            className={`h-full ${swatchOf(part.key).bg}`}
+            style={{ width: `${(part.tokens / Math.max(1, ledger.estimate)) * 100}%` }}
           />
         ))}
       </div>
       <DnaStrip entries={rebuilt.entries} />
       <ul className="mt-2 divide-y divide-border rounded-lg border border-border text-xs">
-        {rebuilt.categories.map((category) => (
+        {ledger.categories.map((category) => (
           <CategoryRow
             key={category.key}
             category={category}
             entries={rebuilt.entries}
-            total={rebuilt.estimated_tokens}
-            baseEntries={baseEntries}
+            total={ledger.estimate}
+            baseCategory={
+              baseCategories
+                ? (baseCategories.find((known) => known.key === category.key) ?? null)
+                : undefined
+            }
             baseKeys={baseKeys}
             expanded={open === category.key}
             onToggle={() => setOpen(open === category.key ? null : category.key)}
@@ -225,7 +193,7 @@ function Carried({
             onOpenTurn={onOpenTurn}
           />
         ))}
-        <PrefixRows prefix={composition.prefix} />
+        <PrefixRows prefix={composition.prefix} total={ledger.estimate} />
       </ul>
       <BoundaryNote rebuilt={rebuilt} />
       {/* Where the numbers come from, and what was left out: on request. */}
@@ -304,13 +272,23 @@ function Change({ value, text }: { value: number | null; text: (value: number) =
   );
 }
 
-type Category = RebuiltApi['categories'][number];
+/** A category's item count and its change; none for text the platform added and did not store. */
+function ItemCount({ category, delta }: { category: LedgerCategory; delta: number | null }) {
+  const { locale } = useLocale();
+  if (category.entries === 0 && category.platform > 0) return null;
+  return (
+    <span className="tabular-nums text-muted">
+      {category.entries.toLocaleString(locale)}
+      <Change value={delta} text={String} />
+    </span>
+  );
+}
 
 function CategoryRow({
   category,
   entries,
   total,
-  baseEntries,
+  baseCategory,
   baseKeys,
   expanded,
   onToggle,
@@ -322,10 +300,11 @@ function CategoryRow({
   onOpenPoint,
   onOpenTurn,
 }: {
-  category: Category;
+  category: LedgerCategory;
   entries: CompositionEntryApi[];
   total: number;
-  baseEntries: CompositionEntryApi[] | null;
+  /** The compared request's same category: null when it had none, undefined until read. */
+  baseCategory: LedgerCategory | null | undefined;
   baseKeys: ReadonlySet<string> | null;
   expanded: boolean;
   onToggle: () => void;
@@ -337,13 +316,11 @@ function CategoryRow({
   onOpenPoint: OpenPoint;
   onOpenTurn: OpenTurn;
 }) {
-  const { t, locale } = useLocale();
+  const { t } = useLocale();
   const own = entries.filter((entry) => entry.category === category.key);
-  const baseCategory = baseEntries?.filter((entry) => entry.category === category.key) ?? null;
-  const countDelta = baseCategory ? category.entries - baseCategory.length : null;
-  const tokenDelta = baseCategory
-    ? category.tokens - baseCategory.reduce((sum, entry) => sum + entry.tokens, 0)
-    : null;
+  const compared = baseCategory !== undefined;
+  const countDelta = compared ? category.entries - (baseCategory?.entries ?? 0) : null;
+  const tokenDelta = compared ? category.tokens - (baseCategory?.tokens ?? 0) : null;
   const isNew = (entry: CompositionEntryApi) => baseKeys !== null && !baseKeys.has(itemKey(entry));
   const added = own.filter(isNew).length;
   const shown = expanded ? filterEntries(entries, category.key, query, order) : [];
@@ -364,10 +341,7 @@ function CategoryRow({
             className={`h-2 w-2 shrink-0 rounded-full ${swatchOf(category.key).bg}`}
           />
           <span className="truncate text-foreground">{t(labelOf(category.key))}</span>
-          <span className="tabular-nums text-muted">
-            {category.entries.toLocaleString(locale)}
-            <Change value={countDelta} text={String} />
-          </span>
+          <ItemCount category={category} delta={countDelta} />
         </span>
         <span className="shrink-0 tabular-nums text-foreground">
           {formatTokenEstimate(category.tokens)}
@@ -382,16 +356,25 @@ function CategoryRow({
       </button>
       {expanded ? (
         <div className="border-t border-border px-2 pb-2">
-          <EntryControls query={query} onQuery={onQuery} order={order} onOrder={onOrder} />
+          {category.entries > 0 ? (
+            <EntryControls query={query} onQuery={onQuery} order={order} onOrder={onOrder} />
+          ) : null}
+          {category.platform > 0 ? (
+            <p className="mt-1 text-[12px] text-muted">
+              {t('dashboard.browser.platform', {
+                tokens: formatTokenEstimate(category.platform),
+              })}
+            </p>
+          ) : null}
           {added > 0 ? (
             <p className="mt-1 text-[12px] text-muted">
               {t('dashboard.browser.added', { count: added })}
             </p>
           ) : null}
-          {shown.length === 0 ? (
+          {shown.length === 0 && category.entries > 0 ? (
             <p className="mt-1 text-[12px] text-muted">{t('dashboard.browser.noMatch')}</p>
           ) : null}
-          <ul className="mt-1 divide-y divide-border rounded border border-border">
+          <ul className="mt-1 divide-y divide-border rounded border border-border empty:hidden">
             {shown.map((entry) => (
               <EntryRow
                 key={itemKey(entry)}

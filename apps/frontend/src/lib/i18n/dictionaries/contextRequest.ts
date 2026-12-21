@@ -55,6 +55,8 @@ export const contextRequestEn = {
   'contextRequest.entry.hide': 'Hide content',
   'contextRequest.entry.more': 'Load more',
   'contextRequest.entry.loading': 'Loading…',
+  'contextRequest.entry.gap':
+    'The text read did not continue where the text above ends. Load more to try again.',
   'contextRequest.entry.of': '{shown} of {total} characters',
   'contextRequest.entry.storedClipped': 'This is the clipped preview the platform stored.',
   'contextRequest.category.system_prompt': 'System prompt',

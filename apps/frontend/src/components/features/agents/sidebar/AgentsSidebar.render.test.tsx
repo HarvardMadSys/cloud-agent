@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJobApi, AgentProjectApi } from '@/lib/api/agents';
 import { jobRow } from '@/test/agentJobs';
+import { QUIET_MS, readAnswered, readFailed } from '@/lib/api/serverReach';
+import { APIError } from '@/lib/utils/errors';
 
 const mocks = vi.hoisted(() => ({
   listAgentJobs: vi.fn(),
@@ -144,6 +146,52 @@ describe('AgentsSidebar layout', () => {
 
     expect(sidebar).toHaveStyle({ width: '360px' });
     expect(localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)).toBe('360');
+  });
+
+  it('says the projects did not load, with a space before Retry, when the server refused', async () => {
+    mocks.listAgentProjects
+      .mockRejectedValueOnce(new APIError('SERVER_ERROR', 'HTTP 500', 500))
+      .mockResolvedValue([]);
+    render(<AgentsSidebar />);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/^Could not load projects\. Retry$/);
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
+  it('shows no error of its own, and is still loading, while the server does not answer', async () => {
+    mocks.listAgentProjects.mockRejectedValue(new APIError('NETWORK_ERROR', 'Failed to fetch'));
+    mocks.listAgentConversations.mockRejectedValue(
+      new APIError('SERVICE_UNAVAILABLE', 'HTTP 502', 502),
+    );
+    render(<AgentsSidebar />);
+    await waitFor(() => expect(mocks.listAgentProjects).toHaveBeenCalled());
+    await waitFor(() => expect(mocks.listAgentConversations).toHaveBeenCalled());
+    expect(await screen.findByText('Loading…')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText('No tasks yet.')).not.toBeInTheDocument();
+  });
+
+  it('dims the list in place while the shell says it is reconnecting', async () => {
+    render(<AgentsSidebar />);
+    await waitFor(() => expect(screen.getByText('No tasks yet.')).toBeInTheDocument());
+    const sidebar = document.getElementById('agents-sidebar')!;
+    const width = sidebar.style.width;
+    expect(sidebar).not.toHaveClass('opacity-60');
+    vi.useFakeTimers();
+    try {
+      act(() => {
+        readFailed(new APIError('NETWORK_ERROR', 'Failed to fetch'));
+        vi.advanceTimersByTime(QUIET_MS);
+      });
+      expect(sidebar).toHaveClass('opacity-60', 'motion-reduce:transition-none', 'z-20');
+      expect(sidebar.style.width).toBe(width);
+      act(() => readAnswered());
+      expect(sidebar).not.toHaveClass('opacity-60');
+      expect(sidebar).not.toHaveClass('z-20');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('renders neither the list nor its seam when collapsed', () => {

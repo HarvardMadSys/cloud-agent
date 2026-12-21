@@ -528,6 +528,33 @@ def prepare_worktree(
     return resolved or (base_sha or "")
 
 
+#: What a temporary workspace's Git ignores from the start, written to its
+#: ``.git/info/exclude``. A repository's own ``.gitignore`` keeps these out of
+#: the Git view, the changed-file counts and a push; a temporary workspace has
+#: none, so running Python or installing packages would otherwise list
+#: thousands of generated files as its changes. Only caches and installed
+#: dependencies, which nobody asks an agent to write: build output such as
+#: ``dist/`` may be the work itself, so it stays listed. The file is outside the
+#: commit, so the base stays the same everywhere, and the agent may change it.
+TEMPORARY_WORKSPACE_IGNORES = (
+    "__pycache__/",
+    "*.py[cod]",
+    ".pytest_cache/",
+    ".mypy_cache/",
+    ".ruff_cache/",
+    ".venv/",
+    "node_modules/",
+)
+
+
+def _ignore_generated_files(workdir: str) -> None:
+    """Add :data:`TEMPORARY_WORKSPACE_IGNORES` to a new repository's local exclude file."""
+    info = pathlib.Path(workdir, ".git", "info")
+    info.mkdir(exist_ok=True)
+    with (info / "exclude").open("a", encoding="utf-8") as exclude:
+        exclude.write("".join(f"{pattern}\n" for pattern in TEMPORARY_WORKSPACE_IGNORES))
+
+
 def prepare_temporary_worktree(*, workdir: str, stop: threading.Event | None = None) -> str:
     """Start a temporary workspace in ``workdir`` and return its first commit.
 
@@ -536,8 +563,10 @@ def prepare_temporary_worktree(*, workdir: str, stop: threading.Event | None = N
     empty commit on ``main``. It is the same commit in every temporary
     workspace (see :mod:`cloud_agent_shared.git.temporary_workspace`), which
     the control plane already recorded as the job's base, so it is checked
-    rather than trusted. As in :func:`prepare_worktree`, running git here is
-    safe because the agent has not touched this directory yet.
+    rather than trusted. Its Git ignores generated caches and dependencies
+    (:data:`TEMPORARY_WORKSPACE_IGNORES`). As in :func:`prepare_worktree`,
+    running git and writing under ``.git`` here is safe because the agent has
+    not touched this directory yet.
     """
 
     def git(
@@ -555,6 +584,7 @@ def prepare_temporary_worktree(*, workdir: str, stop: threading.Event | None = N
         return result.stdout.strip()
 
     git(["init", "--quiet", workdir])
+    _ignore_generated_files(workdir)
     # Written rather than assumed: commit-tree refuses a tree it cannot read.
     if git(["mktree"], input_text="") != EMPTY_TREE_SHA:
         raise WorktreeError("could not start the temporary workspace: unexpected empty tree")

@@ -48,6 +48,7 @@
       "files": [
         "src/app/(agents)/admin/database/PgAdminTools.tsx",
         "src/components/features/agents/conversation/NativeQuestionPrompt.tsx",
+        "src/components/features/agents/conversation/useNativeQuestions.ts",
         "src/components/features/agents/workspace/TerminalWorkspace.tsx",
         "src/app/(agents)/admin/conversations/page.tsx",
         "src/components/features/agents/conversation/conversationTurnNavigation.ts",
@@ -74,7 +75,8 @@
       "files": [
         "src/app/(agents)/admin/measurements/present.ts",
         "src/lib/workspaceLink.ts",
-        "src/lib/api/client.ts"
+        "src/lib/api/client.ts",
+        "src/components/features/agents/job-detail/GitPanel.tsx"
       ],
       "rules": {
         "complexity": ["error", 19]
@@ -86,7 +88,6 @@
         "src/app/(agents)/admin/runs/Resources.tsx",
         "src/components/features/agents/conversation/recordedTurnOutputs.ts",
         "src/components/features/agents/sidebar/useConversationReadState.ts",
-        "src/components/features/agents/conversation/useNativeQuestions.ts",
         "src/components/features/teams/JoinTeamView.tsx",
         "src/components/features/agents/environment/EnvironmentManager.tsx",
         "src/lib/api/agents/terminals.ts"
@@ -100,7 +101,6 @@
         "src/components/features/agents/AgentNotifications.tsx",
         "src/components/features/agents/trajectory/AssistantStepDetails.tsx",
         "src/components/features/settings/ProfileSettings.tsx",
-        "src/components/features/agents/job-detail/GitPanel.tsx",
         "src/components/features/agents/composer/Picker.tsx",
         "src/components/features/agents/trajectory/TrajectoryInspector.tsx"
       ],
@@ -131,7 +131,8 @@
       "files": [
         "src/app/(agents)/admin/users/teams/\\[teamId\\]/page.tsx",
         "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx",
-        "src/app/(agents)/admin/sandboxes/SandboxResults.tsx"
+        "src/app/(agents)/admin/sandboxes/SandboxResults.tsx",
+        "src/components/features/agents/composer/PendingMessageQueue.tsx"
       ],
       "rules": {
         "complexity": ["error", 24]
@@ -140,8 +141,7 @@
     {
       "files": [
         "src/app/(agents)/admin/hosts/CapacityPanel.tsx",
-        "src/app/(agents)/admin/settings/AgentVersions.tsx",
-        "src/components/features/agents/composer/PendingMessageQueue.tsx"
+        "src/app/(agents)/admin/settings/AgentVersions.tsx"
       ],
       "rules": {
         "complexity": ["error", 25]

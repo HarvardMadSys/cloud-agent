@@ -374,6 +374,21 @@
       var(--ui-shadow-md);
   }
 
+  /* The follow-up composer's controls keep one row from the `sm` width up.
+     In a narrow composer, beside the workspace or the inspector, the words
+     that repeat a control's name or tooltip give way. */
+  .ui-composer-controls {
+    container: composer-controls / inline-size;
+  }
+
+  @media (min-width: 640px) {
+    @container composer-controls (max-width: 36rem) {
+      .ui-composer-controls [data-composer-optional] {
+        display: none;
+      }
+    }
+  }
+
   /* The new-task page's prompt box is the page's subject: it sits higher. */
   .ui-composer-hero {
     box-shadow: var(--ui-shadow-md);
@@ -519,8 +534,15 @@
     flex-wrap: nowrap;
   }
 
-  .agent-conversation-repo {
+  .agent-conversation-repo,
+  .agent-conversation-fork {
     flex-shrink: 1000;
+  }
+
+  /* A fork's Shared workspace badge keeps its icon here, so the title keeps
+     its width; the name is still the badge's text and its tooltip explains. */
+  .agent-conversation-badge-label {
+    @apply sr-only;
   }
 }
 
@@ -538,15 +560,34 @@
   }
 }
 
+/* The Changes panel's files, one after another in the panel's scroll. A
+   narrow panel jumps between them from a selector that stays at the top, with
+   the name of the file being read held just below it; a wide one lists them
+   in a column that stays beside the files. The Git tab pads its scroll by
+   --agent-git-pad (its p-5), and a sticky box stops at that padding, so each
+   one is raised by it: at 0, lines of the file scrolled past would show above
+   the bars. The selector's height is fixed and its text does not wrap, so the
+   name bar below it is placed from that height. */
 .agent-git-workspace {
   container: git-workspace / inline-size;
+  --agent-git-pad: 1.25rem;
+  --agent-git-picker: 3rem;
 }
-.agent-git-file-list,
-.agent-git-selected-path {
+.agent-git-file-list {
   display: none;
 }
 .agent-git-file-picker {
-  display: block;
+  display: flex;
+  position: sticky;
+  top: calc(-1 * var(--agent-git-pad));
+  z-index: 2;
+  height: var(--agent-git-picker);
+}
+.agent-git-file-name {
+  top: calc(var(--agent-git-picker) - var(--agent-git-pad));
+}
+.agent-git-file {
+  scroll-margin-top: var(--agent-git-picker);
 }
 @container git-workspace (min-width: 640px) {
   .agent-git-diff {
@@ -555,14 +596,22 @@
   }
   .agent-git-file-list {
     display: block;
+    position: sticky;
+    top: calc(-1 * var(--agent-git-pad));
+    align-self: start;
     border-bottom: 0;
-    border-right: 1px solid rgb(var(--ui-border));
   }
-  .agent-git-selected-path {
-    display: block;
+  .agent-git-files {
+    border-left: 1px solid rgb(var(--ui-border));
   }
   .agent-git-file-picker {
     display: none;
+  }
+  .agent-git-file-name {
+    top: calc(-1 * var(--agent-git-pad));
+  }
+  .agent-git-file {
+    scroll-margin-top: 0;
   }
 }
 

@@ -15,6 +15,7 @@ import { useSidebarFoldPreference } from '@/components/features/agents/sidebar/s
 import { useAgentChangeStream } from '@/components/features/agents/agentPush';
 import { AgentNotifications } from '@/components/features/agents/AgentNotifications';
 import { NewVersionNotice } from '@/components/features/agents/NewVersionNotice';
+import { ReconnectingNotice } from '@/components/features/agents/ReconnectingNotice';
 import { FirstRunProvider } from '@/components/features/agents/firstRun';
 import { AgentReadProvider } from '@/components/features/agents/AgentReadProvider';
 import { isUnknownTaskAddress } from '@/components/features/agents/taskAddress';
@@ -552,6 +553,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
                 ) : undefined
               }
             />
+            <ReconnectingNotice />
             <NewVersionNotice />
             <AgentsShell
               settingsNavigation={

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CompositionEntryApi } from '@/lib/api/agents';
-import { filterEntries } from './requestPresent';
+import { filterEntries, withPage } from './requestPresent';
 
 function entry(
   event_id: number | null,
@@ -52,5 +52,32 @@ describe('filterEntries', () => {
     ]);
     // The server's order is kept otherwise.
     expect(filterEntries(ENTRIES, null)).toEqual(ENTRIES);
+  });
+});
+
+describe('withPage', () => {
+  const page = (offset: number, text: string, next: number | null) => ({
+    event_id: 41,
+    event_type: 'user_message',
+    phase: null,
+    offset,
+    text,
+    total_chars: 6,
+    truncated: false,
+    next_offset: next,
+  });
+
+  it('starts the text over at its first window and joins a later one only where it ends', () => {
+    const first = page(0, 'abc', 3);
+    const second = page(3, 'def', null);
+    expect(withPage([], first)).toEqual([first]);
+    expect(withPage([first], second)).toEqual([first, second]);
+    // The same item read again: its first window does not repeat the text.
+    expect(withPage([first, second], first)).toEqual([first]);
+    // A window that does not follow the text is not joined: the same list comes back.
+    const read = [first, second];
+    expect(withPage(read, second)).toBe(read);
+    const none: (typeof first)[] = [];
+    expect(withPage(none, second)).toBe(none);
   });
 });

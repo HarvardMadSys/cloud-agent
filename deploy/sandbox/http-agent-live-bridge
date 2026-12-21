@@ -466,6 +466,120 @@ def owns_peer(
     return bool(ends) and all(sock.uid == uid for sock in ends)
 
 
+# -- What a stopped turn leaves running ---------------------------------------
+#
+# OpenCode's abort does not return while a cancelled tool's command still runs:
+# a Stop during ``sleep 90`` waited the whole 90 seconds, its requests timed
+# out, and the session was lost (#1689). A slow abort is given the end of the
+# processes the turn started: once they are gone, the server's cancellation can
+# finish.
+#
+# A turn's process is one of this member's UID that was not running when the
+# turn was admitted, and that is either below the server or carries the
+# server's mark. The server is this bridge's child, so a command it runs starts
+# below it; but one that detaches (a double fork, ``nohup … &``, ``disown``, a
+# background job whose shell has already exited) is reparented away from it,
+# and one in a session of its own leaves the server's session and process group
+# too (a tool may start every command that way). What none of them leaves is
+# the environment it inherited, so the server starts with a random mark in its
+# own, and the processes below it inherit the mark wherever they go. A process
+# that clears its environment and leaves the tree escapes; nothing else of this
+# UID carries the mark, so nothing else is taken for the turn's: not the bridge,
+# not the host's own commands in this member, which start from the host's
+# environment. The UID bounds it all: another member runs as another UID, and
+# a member has no capability to signal any process but its own.
+
+#: How long an abort may take before the turn's processes are stopped for it.
+ABORT_GRACE_S = 2.0
+#: How long a stopped process has to exit on SIGTERM before it is killed, and
+#: how long a killed one has to be gone.
+PROCESS_TERM_WAIT_S = 1.0
+#: The variable that carries the server's mark into every process it starts.
+PROCESS_MARK_ENV = "AGENT_LIVE_PROCESS_MARK"
+#: The most of a process's environment read to find the mark.
+MAX_ENVIRON_BYTES = 1 << 20
+
+
+class ProcessIdentity(NamedTuple):
+    """One process: its pid and its start time, which no later reuse of the pid shares."""
+
+    pid: int
+    started: int
+
+
+def _process_entry(pid: int, uid: int) -> tuple[ProcessIdentity, int] | None:
+    """The live (not zombie) process ``pid`` of ``uid`` and its parent's pid, if there is one."""
+    try:
+        if os.stat(f"/proc/{pid}").st_uid != uid:
+            return None
+        with open(f"/proc/{pid}/stat", encoding="ascii", errors="replace") as handle:
+            raw = handle.read()
+        # comm is parenthesized and may hold spaces or ')': the fields after
+        # its last ") " start with state (field 3), then ppid (4); the start
+        # time is field 22.
+        fields = raw.rsplit(") ", 1)[1].split()
+        if fields[0] in {"Z", "X"}:
+            return None
+        return ProcessIdentity(pid, int(fields[19])), int(fields[1])
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def process_table(uid: int) -> dict[ProcessIdentity, int]:
+    """Each live (not zombie) process of ``uid``, with its parent's pid."""
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return {}
+    entries = (
+        _process_entry(int(name), uid) for name in names if name.isascii() and name.isdigit()
+    )
+    return dict(entry for entry in entries if entry is not None)
+
+
+def running(processes: set[ProcessIdentity], uid: int) -> set[ProcessIdentity]:
+    """Those of ``processes`` still running as themselves, not as a reused pid."""
+    return {
+        process
+        for process in processes
+        if (entry := _process_entry(process.pid, uid)) is not None and entry[0] == process
+    }
+
+
+def carries_mark(pid: int, entry: bytes) -> bool:
+    """Whether the environment the process ``pid`` started with holds ``entry`` (``NAME=value``)."""
+    try:
+        fd = os.open(f"/proc/{pid}/environ", os.O_RDONLY | os.O_CLOEXEC)
+    except OSError:
+        return False
+    try:
+        chunks: list[bytes] = []
+        size = 0
+        while size < MAX_ENVIRON_BYTES and (chunk := os.read(fd, 65536)):
+            chunks.append(chunk)
+            size += len(chunk)
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+    return entry in b"".join(chunks)[:MAX_ENVIRON_BYTES].split(b"\0")
+
+
+def descendants(table: dict[ProcessIdentity, int], root: int) -> set[ProcessIdentity]:
+    """The processes of ``table`` below the process ``root``."""
+    children: dict[int, list[ProcessIdentity]] = {}
+    for identity, parent in table.items():
+        children.setdefault(parent, []).append(identity)
+    found: set[ProcessIdentity] = set()
+    pending = [root]
+    while pending:
+        for identity in children.get(pending.pop(), ()):
+            if identity not in found:
+                found.add(identity)
+                pending.append(identity.pid)
+    return found
+
+
 class _ServerConnection(http.client.HTTPConnection):
     """A connection that sends nothing until the bridge has proven who receives it."""
 
@@ -497,6 +611,11 @@ class _ServerHandler(urllib.request.HTTPHandler):
 class Bridge:
     #: The turn-start context read in flight, if any (see ``_start_context_read``).
     _context_reader: threading.Thread | None = None
+    #: The ``serve`` process, once ``start`` has spawned it.
+    child: subprocess.Popen[str] | None = None
+    #: Every process of this UID when the active turn was admitted: none of
+    #: them is the turn's (see ``_turn_processes``).
+    _turn_baseline: frozenset[ProcessIdentity] = frozenset()
 
     def __init__(self, runtime: str) -> None:
         if runtime not in _RUNTIMES:
@@ -519,6 +638,11 @@ class Bridge:
         )
         self.uid = os.getuid()
         self._tcp_sockets = tcp_sockets
+        self._process_table = process_table
+        # Not a secret: it only tells the server's processes from the rest.
+        self.process_mark = secrets.token_hex(16)
+        mark_entry = f"{PROCESS_MARK_ENV}={self.process_mark}".encode()
+        self._marked = lambda pid: carries_mark(pid, mark_entry)
         # No proxy: the password goes to the verified loopback server or nowhere.
         self._opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}), _ServerHandler(self)
@@ -526,7 +650,7 @@ class Bridge:
         self._port_reservation = self._reserve_port()
         self.port = int(self._port_reservation.getsockname()[1])
         self.base_url = f"http://127.0.0.1:{self.port}"
-        self.child: subprocess.Popen[str] | None = None
+        self.child = None
         self._stdout_lock = threading.Lock()
         self._stopping = threading.Event()
         self._turn_lock = threading.Lock()
@@ -602,6 +726,105 @@ class Bridge:
             time.sleep(delay)
             delay = min(delay * 2, 0.05)
 
+    def _turn_processes(self) -> set[ProcessIdentity]:
+        """The processes the active turn started (see "What a stopped turn leaves running").
+
+        Neither the server nor this bridge is ever among them.
+        """
+        child = self.child
+        if child is None:
+            return set()
+        table = self._process_table(self.uid)
+        exempt = {child.pid, os.getpid()}
+        new = {
+            process
+            for process in table
+            if process not in self._turn_baseline and process.pid not in exempt
+        }
+        if not new:
+            return set()
+        # A dead server's pid may be another process's by now.
+        below = descendants(table, child.pid) if child.poll() is None else set()
+        return {process for process in new if process in below or self._marked(process.pid)}
+
+    def _stop_processes(self, processes: set[ProcessIdentity]) -> None:
+        """End ``processes`` and the turn's others: SIGTERM, then SIGKILL a second later.
+
+        The turn's processes are looked for again before each pass and while
+        the killed ones go: a SIGTERM handler may fork, and so may a process
+        between one look and its signal. Each pass waits at most
+        ``PROCESS_TERM_WAIT_S``.
+        """
+        known = set(processes)
+        signalled: set[ProcessIdentity] = set()
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            known |= self._turn_processes()
+            alive = running(known, self.uid) if known else set()
+            if not alive:
+                return
+            sys.stderr.write(
+                f"[{self.runtime} bridge] stopping {len(alive)} process(es) the stopped turn "
+                f"left running ({sig.name})\n"
+            )
+            sys.stderr.flush()
+            signalled.clear()
+            deadline = time.monotonic() + PROCESS_TERM_WAIT_S
+            while alive and time.monotonic() < deadline:
+                for process in alive - signalled:
+                    with contextlib.suppress(OSError):
+                        os.kill(process.pid, sig)
+                signalled |= alive
+                time.sleep(0.02)
+                if sig is signal.SIGKILL:
+                    # Whatever appeared since is killed too, not left to a
+                    # parent that is gone.
+                    known |= self._turn_processes()
+                    alive = running(known, self.uid)
+                else:
+                    alive = running(alive, self.uid)
+
+    def _abort_session(self, *, timeout: float) -> None:
+        """POST the session-wide abort, and end what the turn left running.
+
+        The request runs beside this wait. If it has not returned within
+        ``ABORT_GRACE_S``, the processes the turn started are stopped, so that a
+        server waiting for its cancelled commands can finish cancelling. Those
+        the abort leaves running are stopped once it returns too: a stopped
+        turn's command must neither keep running nor hold up the next prompt.
+        Raises the abort's own ``BridgeError``.
+
+        Bounded: the request is waited for until one second past its own
+        ``timeout``, the first stop runs within that wait (when ``timeout`` is
+        at least ``ABORT_GRACE_S + 1``), and the stop after it takes at most two
+        ``PROCESS_TERM_WAIT_S``. With the defaults this returns within
+        ``timeout + 3`` seconds, and within about ``timeout + 2`` unless a
+        process outlives its SIGKILL.
+        """
+        at_stop = self._turn_processes()
+        path = f"/session/{urllib.parse.quote(str(self.session_id), safe='')}/abort"
+        failures: list[Exception] = []
+        done = threading.Event()
+
+        def abort() -> None:
+            try:
+                self.request("POST", path, timeout=timeout)
+            except Exception as exc:
+                failures.append(exc)
+            finally:
+                done.set()
+
+        deadline = time.monotonic() + timeout + 1
+        threading.Thread(target=abort, daemon=True).start()
+        if not done.wait(ABORT_GRACE_S):
+            self._stop_processes(at_stop)
+            # The request's own timeout bounds it; this wait only backs that up.
+            done.wait(max(0.0, deadline - time.monotonic()))
+        self._stop_processes(at_stop)
+        if failures:
+            raise failures[0]
+        if not done.is_set():
+            raise BridgeError(f"POST {path} failed: timed out")
+
     def request(
         self,
         method: str,
@@ -636,6 +859,7 @@ class Bridge:
         env = dict(os.environ)
         env[str(self.config["password_env"])] = self.password
         env[str(self.config["username_env"])] = self.username
+        env[PROCESS_MARK_ENV] = self.process_mark
         argv = [
             str(self.config["wrapper"]),
             "serve",
@@ -818,12 +1042,12 @@ class Bridge:
                 return
             self.emit({"bridge": "diagnostic", "detail": detail})
 
-            abort_path = f"/session/{urllib.parse.quote(str(self.session_id), safe='')}/abort"
             try:
                 # Both pinned servers finish cancellation before this request
-                # returns. Keep ownership throughout so the session-wide abort
-                # cannot race with admission of a replacement turn.
-                self.request("POST", abort_path, timeout=5)
+                # returns, once the turn's commands have ended. Keep ownership
+                # throughout so the session-wide abort cannot race with
+                # admission of a replacement turn.
+                self._abort_session(timeout=5)
             except BridgeError as abort_error:
                 self._events_connected.clear()
                 self._turn_id = None
@@ -1095,6 +1319,13 @@ class Bridge:
                 self._permission_sessions = {str(self.session_id)}
                 self._turn_saw_busy = False
                 self._turn_failed = False
+                # Nothing running now is this turn's to stop. Without a server
+                # the turn has no processes (see ``_turn_processes``).
+                self._turn_baseline = (
+                    frozenset(self._process_table(self.uid))
+                    if self.child is not None
+                    else frozenset()
+                )
                 admitted_ms = time.time() * 1000 - 1
                 try:
                     # Hold the ownership lock through admission. A concurrent
@@ -1124,9 +1355,9 @@ class Bridge:
             with self._turn_lock:
                 if self._turn_id != command.get("turn_id"):
                     raise BridgeError("interrupt targets a stale turn")
-            self.request(
-                "POST", f"/session/{urllib.parse.quote(str(self.session_id), safe='')}/abort"
-            )
+            # A slow abort is not fatal here: the commands it waits for are
+            # stopped, and the turn still ends at the server's own idle.
+            self._abort_session(timeout=30)
             self.emit({"bridge": "interrupt_accepted", "id": command_id})
             return
         if kind == "question":

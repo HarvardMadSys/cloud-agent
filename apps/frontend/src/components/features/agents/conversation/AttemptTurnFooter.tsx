@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 
 import { useT } from '@/components/providers';
 import { getAgentAttemptTelemetry, type AgentAttemptTelemetryApi } from '@/lib/api/agents';
+import { onRetryReads, readAnswered, readFailed } from '@/lib/api/serverReach';
 
 import { toAttemptTelemetry } from '../adapt/resources';
 import { TurnFooter, type TurnFooterVariant } from './TurnFooter';
@@ -38,15 +39,23 @@ export function AttemptTurnFooter({
   useEffect(() => {
     if (key === null || attemptId === undefined) return;
     const controller = new AbortController();
+    let stopRetrying = () => {};
     getAgentAttemptTelemetry(job.id, attemptId, controller.signal)
       .then((data) => {
+        readAnswered();
         if (data.attempt_id !== attemptId) throw new Error('Attempt identity mismatch');
         if (!controller.signal.aborted) setLoaded({ key, data });
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setLoaded({ key, failed: true });
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return;
+        // Unanswered by the server: still loading, and read again when asked.
+        if (readFailed(cause)) stopRetrying = onRetryReads(() => setRetry((value) => value + 1));
+        else setLoaded({ key, failed: true });
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      stopRetrying();
+    };
   }, [key, job.id, attemptId]);
 
   // Matching the key during render also prevents one frame of stale data when

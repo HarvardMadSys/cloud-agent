@@ -15,6 +15,8 @@ import {
   workspaceStarted,
 } from '../conversationJob';
 import type { AgentJob } from '../types';
+import type { RunRecovery } from './runRecovery';
+import { RunRecoveryActions } from './RunRecoveryActions';
 
 /** Whether a turn offers the workspace's files: a chat stopped before it ran has none. */
 export function offersDownload(job: Pick<AgentJob, 'repo' | 'sandboxId' | 'diffFiles'>): boolean {
@@ -335,15 +337,21 @@ function SignInRequiredCard({ job, signIn }: { job: AgentJob; signIn: OutcomeSig
   );
 }
 
-/** A turn that failed or was stopped: why, and what the owner can do next. */
+/**
+ * A turn that failed or was stopped: why, and what the owner can do next.
+ * Its changes are the workspace's: the Git view shows every change in it, and
+ * the card says so where the turn offers that view.
+ */
 function StoppedOutcome({
   job,
   signIn,
   laterTurn,
+  recovery,
 }: {
   job: AgentJob;
   signIn?: OutcomeSignIn;
   laterTurn: boolean;
+  recovery?: RunRecovery;
 }) {
   const t = useT();
   const runNote = ownerRunNote(job, t('runDetails.failureMissing'));
@@ -364,6 +372,13 @@ function StoppedOutcome({
         </p>
       ) : null}
       <RunGuidance job={job} laterTurn={laterTurn} />
+      {recovery ? <RunRecoveryActions recovery={recovery} /> : null}
+      {/* Under an earlier turn the footer's own note says it (`WorkspaceNowNote`). */}
+      {job.diffFiles.length > 0 && !laterTurn ? (
+        <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+          {t('outcome.wholeWorkspace')}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -374,14 +389,18 @@ function OutcomeNotice({
   signIn,
   firstRun,
   laterTurn,
+  recovery,
 }: {
   job: AgentJob;
   signIn?: OutcomeSignIn;
   firstRun: boolean;
   laterTurn: boolean;
+  recovery?: RunRecovery;
 }) {
   const successful = isSuccessfulState(job.state);
-  if (!successful) return <StoppedOutcome job={job} signIn={signIn} laterTurn={laterTurn} />;
+  if (!successful) {
+    return <StoppedOutcome job={job} signIn={signIn} laterTurn={laterTurn} recovery={recovery} />;
+  }
   if (firstRun && job.prUrl) return <FirstRunOutcome />;
   return hasLostContext(job) ? (
     <div className="mt-4">
@@ -405,6 +424,7 @@ export function OutcomeCard({
   status,
   onOpenRun,
   laterTurn = false,
+  recovery,
 }: {
   job: AgentJob;
   onOpenDiff: () => void;
@@ -419,6 +439,8 @@ export function OutcomeCard({
   onOpenRun?: () => void;
   /** A later turn exists, so the workspace may have changed since this one. */
   laterTurn?: boolean;
+  /** What a turn that stopped or failed offers on its card (`runRecovery`). */
+  recovery?: RunRecovery;
 }) {
   const settled = !isActiveJobState(job.state);
   // A pull request is reviewed or watched from a turn that finished; a turn
@@ -427,7 +449,13 @@ export function OutcomeCard({
   return (
     <>
       {settled ? (
-        <OutcomeNotice job={job} signIn={signIn} firstRun={firstRun} laterTurn={laterTurn} />
+        <OutcomeNotice
+          job={job}
+          signIn={signIn}
+          firstRun={firstRun}
+          laterTurn={laterTurn}
+          recovery={recovery}
+        />
       ) : null}
       <TurnActionRow
         jobId={job.id}

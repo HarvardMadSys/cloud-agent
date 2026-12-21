@@ -8,6 +8,7 @@ import {
 } from '@/lib/api/questions';
 import { getErrorMessage } from '@/lib/utils/errors';
 import type { QuestionReadScope } from '@/lib/api/questionReadScope';
+import { onRetryReads, readAnswered, readFailed } from '@/lib/api/serverReach';
 import { useQuestionReads } from '../AgentReadProvider';
 
 /**
@@ -59,6 +60,21 @@ function sameView(shown: QuestionView, next: QuestionView): boolean {
     shown.error === next.error &&
     shown.submitting === next.submitting
   );
+}
+
+/**
+ * Whether a failed read leaves the question on offer as it is, with no error.
+ *
+ * Shared reads are cancelled when the shell invalidates its cache: the known
+ * question stays until the next poll confirms its state. A read the server did
+ * not answer is reported (`serverReach.ts`), which says it is reconnecting.
+ * The conversation's own clock goes on reading on its ticks meanwhile, and the
+ * hook reads at once when the server answers again.
+ */
+function keepsWhatIsShown(cause: unknown): boolean {
+  const cancelled =
+    typeof cause === 'object' && cause !== null && 'name' in cause && cause.name === 'AbortError';
+  return cancelled || readFailed(cause);
 }
 
 /**
@@ -136,6 +152,7 @@ export function useNativeQuestions({
       const version = readVersion;
       try {
         const result = await reads.listThreadQuestions(threadId, controller.signal);
+        readAnswered();
         if (!current() || version !== readVersion) return;
         // A refresh can race a turn transition. Only the active generation's
         // own snapshot can put an answer button on this page.
@@ -146,15 +163,7 @@ export function useNativeQuestions({
         snapshot = next;
         update({ snapshot, error: answerError });
       } catch (cause) {
-        // Shared reads are cancelled when the shell invalidates its cache.
-        // Keep the known question until the next poll confirms its state.
-        if (
-          typeof cause === 'object' &&
-          cause !== null &&
-          'name' in cause &&
-          cause.name === 'AbortError'
-        )
-          return;
+        if (keepsWhatIsShown(cause)) return;
         if (current() && version === readVersion) update({ error: getErrorMessage(cause) });
       } finally {
         reading = false;
@@ -217,10 +226,13 @@ export function useNativeQuestions({
     operations.current = { refresh, answer };
     // The clock reads now, then on its ticks, and pauses while the tab is hidden.
     const leave = reads.watch(threadId, { intervalMs, pushedIntervalMs }, () => void refresh());
+    // And at once when an outage ends, not at the clock's next tick.
+    const stopRetrying = onRetryReads(() => void refresh());
     return () => {
       disposed = true;
       controller.abort();
       leave();
+      stopRetrying();
     };
   }, [scope, active, threadId, jobId, attemptId, reads, intervalMs, pushedIntervalMs]);
 

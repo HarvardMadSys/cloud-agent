@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { TERM_CLASS } from '@/components/ui/Term';
 
 /** One dashboard card: a titled surface with an optional control on the right. */
 export function DashCard({
@@ -57,7 +58,8 @@ export function Toggle<T extends string>({
               : 'text-muted hover:text-foreground'
           } disabled:cursor-not-allowed disabled:opacity-50`}
         >
-          {option.label}
+          {/* An option that explains itself on hover says so with the dotted underline. */}
+          {option.tip ? <span className={TERM_CLASS}>{option.label}</span> : option.label}
         </button>
       ))}
     </div>

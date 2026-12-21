@@ -3,6 +3,8 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentConversationApi } from '@/lib/api/agents';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
+import { readAnswered } from '@/lib/api/serverReach';
+import { APIError } from '@/lib/utils/errors';
 import { jobRow } from '@/test/agentJobs';
 import { receiveThreadChange, resetAgentPush } from '../agentPush';
 const api = vi.hoisted(() => ({ list: vi.fn() }));
@@ -251,6 +253,28 @@ describe('conversation navigation queries', () => {
     expect(result.current.rows[0].job.title).toBe('Try it the other way');
     expect(result.current.rows[0].forked).toBe(false);
   });
+  it('drops the Fork mark at once when the owner renames the copy here', async () => {
+    const fork = row('fork', 'Main task (fork)');
+    fork.job.title_source = 'inherited';
+    api.list.mockResolvedValue({ conversations: [fork], next_cursor: null });
+    // A managed list keeps its rows until its owner reads the page again.
+    const { result } = renderHook(() => useConversationList({ refresh: 0, managedRefresh: true }));
+    await waitFor(() => expect(result.current.rows).toHaveLength(1));
+    // A generated title never replaces a copied one, so it says nothing of the mark.
+    act(() =>
+      announceAgentSessionsChanged({
+        threadIds: ['fork'],
+        title: 'Generated',
+        titleSource: 'generated',
+      }),
+    );
+    expect(result.current.rows[0].forked).toBe(true);
+    act(() => announceAgentSessionsChanged({ threadIds: ['fork'], pinnedAt: null }));
+    expect(result.current.rows[0].forked).toBe(true);
+    act(() => announceAgentSessionsChanged({ threadIds: ['fork'], title: 'Mine now' }));
+    expect(result.current.rows[0].job.title).toBe('Mine now');
+    expect(result.current.rows[0].forked).toBe(false);
+  });
   it('ignores late responses after changing query, archive scope, and account', async () => {
     let resolveOld!: (value: unknown) => void;
     api.list.mockImplementationOnce(
@@ -376,6 +400,45 @@ describe('conversation navigation queries', () => {
     act(() => result.current.loadMore());
     await waitFor(() => expect(result.current.rows).toHaveLength(2));
     expect(result.current.error).toBeNull();
+  });
+});
+
+describe('while the server does not answer', () => {
+  const unanswered = () => new APIError('NETWORK_ERROR', 'Failed to fetch');
+
+  it('keeps its rows, with no error, and reads them again once a read is answered', async () => {
+    api.list.mockResolvedValueOnce({ conversations: [row('first')], next_cursor: null });
+    const { result, rerender } = renderHook((options) => useConversationList(options), {
+      initialProps: { refresh: 0 },
+    });
+    await waitFor(() => expect(result.current.rows).toHaveLength(1));
+    api.list.mockRejectedValueOnce(unanswered());
+    rerender({ refresh: 1 });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.error).toBeNull();
+    expect(result.current.showLoading).toBe(false);
+    expect(result.current.rows.map((item) => item.key)).toEqual(['first']);
+
+    api.list.mockResolvedValueOnce({
+      conversations: [row('first'), row('second')],
+      next_cursor: null,
+    });
+    act(() => readAnswered());
+    await waitFor(() => expect(result.current.rows).toHaveLength(2));
+    expect(api.list).toHaveBeenCalledTimes(3);
+  });
+
+  it('is still loading, not empty, while its first read goes unanswered', async () => {
+    api.list.mockRejectedValueOnce(new APIError('SERVICE_UNAVAILABLE', 'HTTP 502', 502));
+    const { result } = renderHook(() => useConversationList());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.showLoading).toBe(true);
+    expect(result.current.error).toBeNull();
+
+    api.list.mockResolvedValueOnce({ conversations: [row('first')], next_cursor: null });
+    act(() => readAnswered());
+    await waitFor(() => expect(result.current.rows).toHaveLength(1));
+    expect(result.current.showLoading).toBe(false);
   });
 });
 

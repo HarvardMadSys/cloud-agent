@@ -12,6 +12,7 @@ import {
   type ThreadMessageResultApi,
   type ThreadQueueApi,
 } from '@/lib/api/pendingMessages';
+import { onRetryReads, readAnswered, readFailed } from '@/lib/api/serverReach';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { useMountedRef } from '@/lib/useMountedRef';
 
@@ -194,19 +195,39 @@ export function usePendingMessages({
     [announce],
   );
 
+  // The newest read of this conversation went unanswered, and reads again when
+  // `serverReach.ts` asks. An older read, or one of another conversation,
+  // that ends later does not decide it.
+  const unanswered = useRef(false);
   const refresh = useCallback(async () => {
     const target = threadRef.current;
     if (!target || document.visibilityState === 'hidden') return;
     const seq = ++readSeq.current;
+    const newest = () => seq === readSeq.current && target === threadRef.current;
     try {
       const queue = await getThreadQueue(target);
+      // The server answered, whichever read asked.
+      readAnswered();
+      if (newest()) unanswered.current = false;
       if (mounted.current) applyRead(queue, seq);
     } catch (cause) {
-      // A failed read keeps what is on screen; the next one tries again.
+      // A failed read keeps what is on screen; the next one tries again. One
+      // the server did not answer shows no notice here: the shell says it is
+      // reconnecting.
+      const quiet = readFailed(cause);
+      if (newest()) unanswered.current = quiet;
+      if (quiet) return;
       if (mounted.current && target === threadRef.current && seq >= appliedSeq.current)
         setRefreshError(getErrorMessage(cause));
     }
   }, [applyRead, mounted]);
+  useEffect(
+    () =>
+      onRetryReads(() => {
+        if (unanswered.current) void refresh();
+      }),
+    [refresh],
+  );
 
   // Another conversation's queue is not this one's.
   useEffect(() => {
@@ -216,6 +237,7 @@ export function usePendingMessages({
     announced.current = new Set();
     readSeq.current += 1;
     appliedSeq.current = readSeq.current;
+    unanswered.current = false;
     setMessages([]);
     setPausedReason(null);
     setCanSendNow(false);

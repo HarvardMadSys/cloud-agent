@@ -128,12 +128,20 @@ describe('TokenStats, reported', () => {
     expect(row(card, 'Cache read')).toContain('9k');
     expect(row(card, 'Cache write')).toContain('500');
     expect(within(card).getByText('Cache hit 86%')).toBeInTheDocument();
+    // Each part says on hover how it relates to the input tokens other screens show.
+    const tip = (label: string) => within(card).getByText(label).closest('li')!.title;
+    expect(tip('Input, not cached')).toMatch(/Input tokens elsewhere include both/);
+    expect(tip('Cache read')).toMatch(/part of the input tokens, not added to them/);
+    expect(tip('Cache write')).toMatch(/part of the input tokens, not added to them/);
   });
 
   it('falls back to the raw input when the server could not split it', () => {
     const card = show(makeStats({ uncached_input_tokens: null, cache_hit_ratio: null }));
 
     expect(row(card, 'Input')).toContain('5.8M');
+    expect(within(card).getByText('Input').closest('li')!.title).toMatch(
+      /do not say whether its input includes cache reads/,
+    );
     expect(within(card).queryByText('Cache read')).not.toBeInTheDocument();
     // Without a split there is no cache hit to state, not a 0% one.
     expect(within(card).queryByText(/Cache hit/)).not.toBeInTheDocument();

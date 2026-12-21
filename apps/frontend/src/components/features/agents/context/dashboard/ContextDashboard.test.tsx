@@ -11,12 +11,14 @@ import {
   getThreadContextTiming,
   type AgentThreadStatsApi,
   type ContextPointApi,
+  type MeasuredPrefixApi,
   type RequestCompositionApi,
   type ThreadContextApi,
   type ThreadTimingApi,
 } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { ContextDashboard } from './ContextDashboard';
+import { advancedInUse, type TrendState } from './TrendControls';
 
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
@@ -207,6 +209,24 @@ function composition(eventId: number): RequestCompositionApi {
   };
 }
 
+/** The request meter's measurement: a 1k system prompt and 2k of tool schemas. */
+const PREFIX: MeasuredPrefixApi = {
+  source: 'member_request_meter',
+  token_basis: 'chars_cjk_v1',
+  event_id: 7,
+  protocol: 'anthropic_messages',
+  mode: 'passthrough',
+  system_chars: 4000,
+  system_tokens: 1000,
+  system_parts: 1,
+  tool_count: 3,
+  tool_chars: 8000,
+  tool_tokens: 2000,
+  tools: [],
+  tools_omitted: 0,
+  other_prefixes: 0,
+};
+
 function Harness({
   jobId = 'j',
   conversationKey = 'k',
@@ -245,6 +265,11 @@ function show(props: Parameters<typeof Harness>[0] = {}) {
 
 function card(title: string): HTMLElement {
   return screen.getByRole('heading', { name: title }).closest('section')!;
+}
+
+/** Opens the trend's Advanced views, where Delta, DNA, Duration and Adaptive are. */
+function openAdvanced(trend: HTMLElement) {
+  fireEvent.click(within(trend).getByRole('button', { name: 'Advanced' }));
 }
 
 beforeEach(() => {
@@ -292,6 +317,13 @@ describe('ContextDashboard', () => {
       ),
     ).toBeInTheDocument();
     expect(getThreadContextTiming).toHaveBeenCalledTimes(1);
+    // What active time and tool runs count, and the Trajectory numbers they differ from.
+    expect(within(timing).getByText('Tool runs').closest('li')!.title).toMatch(
+      /The Trajectory’s Using tools times the same calls in the sandbox/,
+    );
+    expect(within(timing).getByText('active').closest('[title]')!.getAttribute('title')).toMatch(
+      /^From each execution’s first recorded event to its last/,
+    );
   });
 
   it('compares active time with the Trajectory’s Recorded execution, which every screen shows', async () => {
@@ -343,6 +375,7 @@ describe('ContextDashboard', () => {
   it('offers duration once a request joins a measured latency', async () => {
     show();
     const trend = card('Context trend');
+    openAdvanced(trend);
     const duration = within(trend).getByRole('button', { name: 'Duration' });
     await vi.waitFor(() => expect(duration).toBeEnabled());
     fireEvent.click(duration);
@@ -374,9 +407,142 @@ describe('ContextDashboard', () => {
     await vi.waitFor(() => expect(pending.has(102)).toBe(true));
     await act(async () => pending.get(103)?.(composition(103)));
     // Request 4's reply arrives after request 3 was chosen: not shown.
-    expect(within(browser).queryByText(/Observed 4k/)).not.toBeInTheDocument();
+    expect(within(browser).queryByText(/of 4k observed/)).not.toBeInTheDocument();
     await act(async () => pending.get(102)?.(composition(102)));
-    expect(within(browser).queryByText(/Observed 3k/)).toBeInTheDocument();
+    expect(within(browser).queryByText(/of 3k observed/)).toBeInTheDocument();
+  });
+
+  it('draws the window card and the browser from one read and one ledger of the request', async () => {
+    vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) => ({
+      ...composition(eventId),
+      prefix: PREFIX,
+      platform: [{ key: 'skill', tokens: 50 }],
+    }));
+    show();
+    const latest = card('Latest observed request');
+    const browser = card('Context browser');
+    // Request 4: the measured prefix (3k), the platform's skills (50) and the
+    // stored items (406), one total in both cards.
+    const sentence = '≈3.5k recorded of 4k observed.';
+    expect(await within(latest).findByText(sentence)).toBeInTheDocument();
+    expect(within(browser).getByText(sentence)).toBeInTheDocument();
+    expect(vi.mocked(getRequestComposition).mock.calls.filter(([, id]) => id === 103)).toHaveLength(
+      1,
+    );
+    // The window card's bar lists the parts the browser lists.
+    for (const label of ['System prompt', 'Tool schemas', 'Skills', 'Tool results']) {
+      expect(within(latest).getByText(label)).toBeInTheDocument();
+      expect(within(browser).getAllByText(label).length).toBeGreaterThan(0);
+    }
+    expect(within(latest).queryByText('not recorded')).not.toBeInTheDocument();
+    // What the platform added has a size and no items to search.
+    fireEvent.click(within(browser).getByRole('button', { name: /Skills/ }));
+    expect(within(browser).getByText(/of this is text the platform added/)).toBeInTheDocument();
+    expect(within(browser).queryByRole('searchbox')).not.toBeInTheDocument();
+  });
+
+  it('reads the newest turn’s request again with each read of the view', async () => {
+    // The request meter's measurement reaches the attempt after its requests are listed.
+    let measured = false;
+    vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) => ({
+      ...composition(eventId),
+      prefix: measured ? PREFIX : null,
+    }));
+    const { rerender } = show();
+    expect(
+      await within(card('Latest observed request')).findByText('≈406 recorded of 4k observed.'),
+    ).toBeInTheDocument();
+    expect(within(card('Latest observed request')).getAllByText('not recorded')).toHaveLength(2);
+
+    measured = true;
+    rerender(
+      <LocaleProvider>
+        <Harness data={{ ...view(), generated_at: '2026-10-29T12:00:05Z' }} />
+      </LocaleProvider>,
+    );
+    const latest = card('Latest observed request');
+    expect(await within(latest).findByText('≈3.4k recorded of 4k observed.')).toBeInTheDocument();
+    expect(within(latest).queryByText('not recorded')).not.toBeInTheDocument();
+  });
+
+  it('keeps an earlier turn’s request through a new read of the view, but never a missing one', async () => {
+    let stored = false;
+    vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) =>
+      eventId === 101 && !stored ? null : composition(eventId),
+    );
+    const reads = (eventId: number) =>
+      vi.mocked(getRequestComposition).mock.calls.filter(([, id]) => id === eventId).length;
+    const { rerender } = show();
+    const chart = () => screen.getByRole('group', { name: /Context chart\. Columns: 4\./ });
+    fireEvent.keyDown(chart(), { key: 'ArrowLeft' });
+    fireEvent.keyDown(chart(), { key: 'ArrowLeft' });
+    // Request 2, of run 1, before its events could be read.
+    expect(
+      await within(card('Selected request')).findByText(
+        'No recorded composition for this request.',
+      ),
+    ).toBeInTheDocument();
+
+    // Not kept: shown again, it is read again.
+    stored = true;
+    fireEvent.keyDown(chart(), { key: 'ArrowRight' });
+    fireEvent.keyDown(chart(), { key: 'ArrowLeft' });
+    expect(
+      await within(card('Selected request')).findByText('≈206 recorded of 2k observed.'),
+    ).toBeInTheDocument();
+
+    // Run 1 is over: a new read of the view does not read its requests again.
+    const before = [reads(100), reads(101)];
+    await act(async () => {
+      rerender(
+        <LocaleProvider>
+          <Harness data={{ ...view(), generated_at: '2026-10-29T12:00:05Z' }} />
+        </LocaleProvider>,
+      );
+    });
+    expect([reads(100), reads(101)]).toEqual(before);
+    expect(
+      within(card('Selected request')).getByText('≈206 recorded of 2k observed.'),
+    ).toBeVisible();
+  });
+
+  it('names the system prompt and tool schemas in the window card when nothing measured them', async () => {
+    show();
+    const latest = card('Latest observed request');
+    expect(await within(latest).findByText('≈406 recorded of 4k observed.')).toBeInTheDocument();
+    expect(within(latest).getByText('System prompt')).toBeInTheDocument();
+    expect(within(latest).getByText('Tool schemas')).toBeInTheDocument();
+    expect(within(latest).getAllByText('not recorded')).toHaveLength(2);
+  });
+
+  it('gives a read with nothing recorded the browser’s sentence, not a missing read’s', async () => {
+    vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) => {
+      const read = composition(eventId);
+      return {
+        ...read,
+        reconstructed: {
+          ...read.reconstructed,
+          categories: read.reconstructed.categories.map((category) => ({
+            ...category,
+            entries: 0,
+            chars: 0,
+            tokens: 0,
+          })),
+          entries: [],
+          entries_total: 0,
+          estimated_tokens: 0,
+        },
+      };
+    });
+    show();
+    const latest = card('Latest observed request');
+    const sentence = '≈0 recorded of 4k observed.';
+    expect(await within(latest).findByText(sentence)).toBeInTheDocument();
+    expect(within(card('Context browser')).getByText(sentence)).toBeInTheDocument();
+    expect(
+      within(latest).queryByText('No recorded composition for this request.'),
+    ).not.toBeInTheDocument();
+    expect(within(latest).getAllByText('not recorded')).toHaveLength(2);
   });
 
   it('shows the window share only for a reported window', async () => {
@@ -531,6 +697,7 @@ describe('ContextDashboard', () => {
     expect(
       within(trend).getByRole('group', { name: /Context chart\. Columns: 2\./ }),
     ).toBeInTheDocument();
+    openAdvanced(trend);
     expect(within(trend).getByRole('button', { name: 'DNA' })).toBeDisabled();
     const strip = within(trend).getByRole('group', { name: 'Request details' });
     const browser = card('Context browser');
@@ -577,6 +744,7 @@ describe('ContextDashboard', () => {
     expect(overview).toHaveAttribute('aria-pressed', 'false');
     expect(overview.className).not.toMatch(/text-accent/);
     // Adaptive's own style never leaks onto Overview.
+    openAdvanced(trend);
     const adaptive = within(trend).getByRole('button', { name: 'Adaptive' });
     fireEvent.click(adaptive);
     expect(adaptive.className).toMatch(/text-accent/);
@@ -603,6 +771,7 @@ describe('ContextDashboard', () => {
     show();
     const trend = card('Context trend');
     expect(getThreadContextDna).not.toHaveBeenCalled();
+    openAdvanced(trend);
     fireEvent.click(within(trend).getByRole('button', { name: 'DNA' }));
     await vi.waitFor(() =>
       expect(getThreadContextDna).toHaveBeenCalledWith('j', 0, 3, expect.anything()),
@@ -655,6 +824,7 @@ describe('ContextDashboard', () => {
         <Harness data={refreshedAgain} />
       </LocaleProvider>,
     );
+    openAdvanced(trend);
     fireEvent.click(within(trend).getByRole('button', { name: 'Delta' }));
     fireEvent.click(within(trend).getByRole('button', { name: 'Overview' }));
     expect(within(trend).getByText('Showing 11–130 of 135')).toBeInTheDocument();
@@ -753,6 +923,212 @@ describe('ContextDashboard', () => {
     expect(
       await within(card('Context browser')).findByText('Request 3 · run 1'),
     ).toBeInTheDocument();
+  });
+
+  it('keeps the closer-look views behind Advanced, and counts those in use while it is closed', () => {
+    show();
+    const trend = card('Context trend');
+    const advanced = within(trend).getByRole('button', { name: 'Advanced' });
+    expect(advanced).toHaveAttribute('aria-expanded', 'false');
+    for (const name of ['Delta', 'Areas', 'DNA', 'Duration', 'Adaptive']) {
+      expect(within(trend).queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+    // The everyday controls stay in view.
+    expect(within(trend).getByRole('button', { name: 'Run' })).toBeInTheDocument();
+    expect(within(trend).getByRole('button', { name: 'Overview' })).toBeInTheDocument();
+    fireEvent.click(advanced);
+    expect(advanced).toHaveAttribute('aria-expanded', 'true');
+    // The button names what it opens; the opened views are not a second "Advanced".
+    const views = document.getElementById(advanced.getAttribute('aria-controls')!)!;
+    expect(within(views).getByRole('button', { name: 'Delta' })).toBeInTheDocument();
+    expect(within(trend).queryByRole('group', { name: 'Advanced' })).not.toBeInTheDocument();
+    fireEvent.click(within(trend).getByRole('button', { name: 'Delta' }));
+    fireEvent.click(advanced);
+    // Closed again, it says a view is on, and the chart still shows changes.
+    expect(within(trend).getByRole('button', { name: 'Advanced (1 on)' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(within(trend).queryByRole('button', { name: 'Delta' })).not.toBeInTheDocument();
+    expect(within(trend).getByText(/run 2 · observed \+1k/)).toBeInTheDocument();
+  });
+
+  it('counts a closed Advanced view only while it applies to the plot', () => {
+    show();
+    const trend = card('Context trend');
+    openAdvanced(trend);
+    fireEvent.click(within(trend).getByRole('button', { name: 'DNA' }));
+    fireEvent.click(within(trend).getByRole('button', { name: 'Advanced' }));
+    expect(within(trend).getByRole('button', { name: 'Advanced (1 on)' })).toBeInTheDocument();
+    // Per run DNA is disabled and draws nothing, so the closed button counts none.
+    fireEvent.click(within(trend).getByRole('button', { name: 'Run' }));
+    expect(within(trend).getByRole('button', { name: 'Advanced' })).toBeInTheDocument();
+    // The same for a kept Adaptive scale under Overview and Duration with no step times.
+    const state: TrendState = {
+      granularity: 'step',
+      mode: 'total',
+      view: 'areas',
+      adaptive: true,
+      overlay: 'duration',
+    };
+    const applies = { overview: false, dnaAllowed: true, hasDuration: true };
+    expect(advancedInUse(state, applies)).toBe(2);
+    expect(advancedInUse(state, { ...applies, overview: true })).toBe(1);
+    expect(advancedInUse(state, { ...applies, hasDuration: false })).toBe(1);
+    expect(advancedInUse({ ...state, mode: 'delta' }, { ...applies, overview: true })).toBe(2);
+  });
+
+  it('explains its terms on hover, and marks each one that does', async () => {
+    show();
+    const trend = card('Context trend');
+    openAdvanced(trend);
+    const tips: [string, RegExp][] = [
+      ['Areas', /^Areas: the stored text each request carried, stacked by category/],
+      ['DNA', /^DNA: each request drawn as the stored items it carried/],
+      ['Adaptive', /^Adaptive scale: fit the height to the requests shown/],
+      ['Delta', /^Delta: how much each request’s stored text grew or shrank/],
+    ];
+    for (const [name, tip] of tips) {
+      const button = within(trend).getByRole('button', { name });
+      expect(button.getAttribute('title')).toMatch(tip);
+      expect(within(button).getByText(name)).toHaveClass('decoration-dotted');
+    }
+    // A plain option has no hover text and no mark.
+    expect(within(trend).getByRole('button', { name: 'Total' })).not.toHaveAttribute('title');
+    const timing = card('Timing stats');
+    const harness = await within(timing).findByText('Model + harness');
+    expect(harness.closest('li')!.title).toMatch(/^Model \+ harness: time outside tool runs/);
+    expect(harness).toHaveClass('decoration-dotted');
+    const latest = card('Latest observed request');
+    const rest = await within(latest).findByText('Rest of the input, not itemized');
+    expect(rest).toHaveClass('decoration-dotted');
+    expect(rest.closest('li')!.title).toMatch(
+      /^The part of the reported input that no record itemizes: here the system prompt and tool schemas/,
+    );
+  });
+
+  it('says what the next request sends under the latest request, and warns from 70% of the window', async () => {
+    const data = view();
+    const nearlyFull = point(3, { prompt_tokens: 150_000 });
+    data.requests = [...data.requests.slice(0, 3), nearlyFull];
+    data.latest = { ...data.latest!, point: nearlyFull };
+    show({ data });
+    const latest = card('Latest observed request');
+    // Nothing says the conversation continues, so both say what follows if it does.
+    expect(within(latest).getByText('Next request:')).toBeInTheDocument();
+    expect(
+      within(latest).getByText(
+        /^if the conversation continues, it sends these parts again, with this request’s reply/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(latest).getByText(
+        /^75% of the reported window is in use\. If the conversation continues, the agent may compact it/,
+      ),
+    ).toBeInTheDocument();
+    // Another request is not the next one's starting point; the card leads back.
+    fireEvent.keyDown(screen.getByRole('group', { name: /Context chart\. Columns: 4\./ }), {
+      key: 'ArrowLeft',
+    });
+    const selected = card('Selected request');
+    expect(within(selected).queryByText('Next request:')).not.toBeInTheDocument();
+    expect(
+      within(selected).queryByText(/of the reported window is in use/),
+    ).not.toBeInTheDocument();
+    fireEvent.click(within(selected).getByRole('button', { name: 'Show the latest request' }));
+    expect(card('Latest observed request')).toBeInTheDocument();
+    expect(within(card('Context browser')).getByText('Request 4 · run 2')).toBeInTheDocument();
+  });
+
+  it('warns from exactly 70% of the window, and not just under it', () => {
+    const at = (prompt_tokens: number) => {
+      const data = view();
+      const latest = point(3, { prompt_tokens });
+      data.requests = [...data.requests.slice(0, 3), latest];
+      data.latest = { ...data.latest!, point: latest };
+      return data;
+    };
+    // 140k of 200k is the threshold itself.
+    show({ data: at(140_000) });
+    expect(screen.getByText(/^70% of the reported window is in use\./)).toBeInTheDocument();
+    cleanup();
+    // One token under it rounds to 70% but is below the share: no warning.
+    show({ data: at(139_999) });
+    expect(screen.queryByText(/of the reported window is in use/)).not.toBeInTheDocument();
+    expect(within(card('Latest observed request')).getByText('Next request:')).toBeInTheDocument();
+  });
+
+  it('warns of a compaction only from 70% of a reported window, and not after one', () => {
+    // 2% of the window: the next request is described, with no warning.
+    show();
+    expect(within(card('Latest observed request')).getByText('Next request:')).toBeInTheDocument();
+    expect(screen.queryByText(/of the reported window is in use/)).not.toBeInTheDocument();
+    cleanup();
+    // No reported window: no share to warn about.
+    const unknown = view();
+    const noWindow = point(3, { prompt_tokens: 150_000, context_window: null });
+    unknown.requests = [...unknown.requests.slice(0, 3), noWindow];
+    unknown.latest = { ...unknown.latest!, point: noWindow };
+    show({ data: unknown });
+    expect(screen.queryByText(/of the reported window is in use/)).not.toBeInTheDocument();
+    cleanup();
+    // A compaction came after it: the card says so, and nothing about sending these parts again.
+    const compacted = view();
+    const full = point(3, { prompt_tokens: 190_000 });
+    compacted.requests = [...compacted.requests.slice(0, 3), full];
+    compacted.latest = { ...compacted.latest!, point: full, compacted_after: true };
+    show({ data: compacted });
+    const latest = card('Latest observed request');
+    expect(
+      within(latest).getByText(/compacted the context after this request/),
+    ).toBeInTheDocument();
+    expect(within(latest).queryByText('Next request:')).not.toBeInTheDocument();
+    expect(within(latest).queryByText(/of the reported window is in use/)).not.toBeInTheDocument();
+  });
+
+  it('opens the system prompt row to say what is known of its text', async () => {
+    show();
+    let browser = card('Context browser');
+    let row = await within(browser).findByRole('button', { name: /System prompt/ });
+    expect(row).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(row);
+    expect(row).toHaveAttribute('aria-expanded', 'true');
+    expect(within(browser).getByText(/nothing measured it for these runs/)).toBeInTheDocument();
+    expect(
+      within(browser).getByText(
+        'The platform records only the system prompt’s size, never its text, so the text cannot be shown here.',
+      ),
+    ).toBeInTheDocument();
+    cleanup();
+    const prefix: MeasuredPrefixApi = {
+      source: 'member_request_meter',
+      token_basis: 'chars_cjk_v1',
+      event_id: 7,
+      protocol: 'anthropic_messages',
+      mode: 'passthrough',
+      system_chars: 6800,
+      system_tokens: 1700,
+      system_parts: 1,
+      tool_count: 3,
+      tool_chars: 8000,
+      tool_tokens: 2000,
+      tools: [],
+      tools_omitted: 0,
+      other_prefixes: 0,
+    };
+    vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) => ({
+      ...composition(eventId),
+      prefix,
+    }));
+    show();
+    browser = card('Context browser');
+    row = await within(browser).findByRole('button', { name: /System prompt/ });
+    expect(row).toHaveTextContent('≈1.7k');
+    fireEvent.click(row);
+    expect(
+      within(browser).getByText('6,800 characters in one part, measured as the request was sent.'),
+    ).toBeInTheDocument();
+    expect(within(browser).getByText(/never its text/)).toBeInTheDocument();
   });
 
   it('answers in Chinese', async () => {

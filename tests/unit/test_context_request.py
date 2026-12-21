@@ -11,6 +11,7 @@ from typing import Any
 
 from cloud_agent.context.context_profile import ContextProfileAccumulator
 from cloud_agent.context.context_request import assemble_request, locate_request
+from cloud_agent.context.context_running import POINT_CATEGORIES
 from cloud_agent.context.context_view import request_points
 from cloud_agent_shared.text_tokens import estimate_from_counts, split_counts
 
@@ -418,3 +419,90 @@ def test_copied_fork_turns_are_counted_not_reconstructed_and_clipped_previews_ar
     result = next(e for e in rebuilt.entries if e.category == "tool_results")
     assert result.truncated is True
     assert {c.key: c.truncated_entries for c in rebuilt.categories}["tool_results"] == 1
+
+
+def _tokens(text: str) -> int:
+    return estimate_from_counts(*split_counts(text))
+
+
+def _started(event_id: int, *wrappers: tuple[str, int]) -> tuple[int, str, dict[str, Any]]:
+    """An attempt's ``started`` event with the platform's prompt wrapping, sizes only."""
+    injections = [
+        {"producer": producer, "items": 1, "chars": chars, "ascii": chars, "cjk": 0}
+        for producer, chars in wrappers
+    ]
+    return (event_id, "lifecycle", {"phase": "started", "context_injections": injections})
+
+
+def test_a_request_has_one_ledger_in_the_view_and_in_its_composition():
+    # A Fork: turn 1 is a copy of the source's turn, turn 2 the Fork's own,
+    # its prompt wrapped by the platform (an attached file's path, a skill).
+    profile = _profile(
+        5,
+        "j2",
+        [
+            _started(49, ("attachments", 120), ("skills", 80)),
+            (50, "message", {**_usage("m9", 10), "text": "x"}),
+        ],
+    )
+    copied, own = "Build a small Python CLI that counts words", "go on with the tests"
+    jobs = [
+        _job("j1", 1, copied=True, prompt_tokens=_tokens(copied)),
+        _job("j2", 2, prompt_tokens=_tokens(own)),
+    ]
+    attempts = [{"attempt_id": 5, "job_id": "j2", "profile": profile}]
+    _located, composition = _compose(
+        jobs,
+        attempts,
+        50,
+        events=[],
+        prompts=[_prompt("j1", 1, copied), _prompt("j2", 2, own)],
+        usage_id="m9",
+    )
+    platform = {part.key: part.tokens for part in composition.platform}
+    assert platform == {
+        "inject": estimate_from_counts(120, 0, 0),
+        "skill": estimate_from_counts(80, 0, 0),
+    }
+    point = request_points(jobs=jobs, attempts=attempts).find(50)
+    assert point is not None and point.categories is not None
+    vector = dict(zip(POINT_CATEGORIES, point.categories, strict=True))
+    # The copied turn's prompt is in neither: its content stays with the source.
+    assert vector["user"] == _tokens(own)
+    assert composition.reconstructed.copied_turns == 1
+    assert vector["inject"] == platform["inject"] and vector["skill"] == platform["skill"]
+    assert sum(point.categories) == (
+        composition.reconstructed.estimated_tokens + sum(platform.values())
+    )
+
+
+def test_a_compaction_drops_the_platform_wrapping_it_came_after():
+    profile = _profile(
+        5,
+        "j1",
+        [
+            _started(40, ("memory", 400)),
+            (41, "lifecycle", {"phase": "compact_boundary", "compaction": {"trigger": "auto"}}),
+            (
+                42,
+                "lifecycle",
+                {"phase": "compaction_summary", "text_chars": 7, "ascii": 7, "cjk": 0},
+            ),
+            (43, "message", {**_usage("m1", 10), "text": "x"}),
+        ],
+    )
+    jobs = [_job("j1", 1, prompt_tokens=_tokens("start"))]
+    attempts = [{"attempt_id": 5, "job_id": "j1", "profile": profile}]
+    events = [
+        _row(41, 5, 2, "lifecycle", "", phase="compact_boundary"),
+        _row(42, 5, 3, "lifecycle", "summary", phase="compaction_summary"),
+    ]
+    _located, composition = _compose(
+        jobs, attempts, 43, events=events, prompts=[_prompt("j1", 1, "start")], usage_id="m1"
+    )
+    assert composition.platform == []
+    point = request_points(jobs=jobs, attempts=attempts).find(43)
+    assert point is not None and point.categories is not None
+    vector = dict(zip(POINT_CATEGORIES, point.categories, strict=True))
+    assert vector["inject"] == 0 and vector["user"] == 0
+    assert sum(point.categories) == composition.reconstructed.estimated_tokens

@@ -5610,6 +5610,28 @@
             "title": "Native Fork Available",
             "type": "boolean"
           },
+          "native_fork_unavailable": {
+            "anyOf": [
+              {
+                "enum": [
+                  "running",
+                  "forking",
+                  "not_succeeded",
+                  "runtime",
+                  "subscription",
+                  "host",
+                  "session",
+                  "workspace"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why this turn cannot be forked now, the first reason that applies; null exactly when native_fork_available is true.",
+            "title": "Native Fork Unavailable"
+          },
           "native_state": {
             "anyOf": [
               {
@@ -7922,6 +7944,30 @@
         "title": "AgentThreadEventsResponse",
         "type": "object"
       },
+      "AgentThreadForkSource": {
+        "description": "The conversation a Fork, an Edit & rewind or a side chat was copied from.",
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "thread_id",
+          "title"
+        ],
+        "title": "AgentThreadForkSource",
+        "type": "object"
+      },
       "AgentThreadMessageCreate": {
         "additionalProperties": false,
         "description": "A message for a conversation: the next turn now, or queued behind the running one.\n\nA follow-up without ``runtime`` or ``goal``. The harness is the thread's and\ncannot change, and a goal has its own routes; a request that still sends\neither is refused rather than having the field quietly dropped.",
@@ -8376,6 +8422,16 @@
               }
             ],
             "title": "Current Job Id"
+          },
+          "forked_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentThreadForkSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "jobs": {
             "items": {
@@ -20412,6 +20468,31 @@
         "title": "PhoneVerifyRequest",
         "type": "object"
       },
+      "PlatformContext": {
+        "additionalProperties": false,
+        "description": "What the platform wrapped the carried turns' prompts in, by category (estimate).",
+        "properties": {
+          "key": {
+            "enum": [
+              "inject",
+              "skill"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "tokens": {
+            "minimum": 0.0,
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "tokens"
+        ],
+        "title": "PlatformContext",
+        "type": "object"
+      },
       "PrefixTool": {
         "additionalProperties": false,
         "description": "One tool schema a request sent, by its name.",
@@ -21735,6 +21816,13 @@
           "native_status": {
             "title": "Native Status",
             "type": "string"
+          },
+          "platform": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformContext"
+            },
+            "title": "Platform",
+            "type": "array"
           },
           "prefix": {
             "anyOf": [

@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from cloud_agent.domain.execution import SUCCEEDED
+from cloud_agent.domain.execution import QUEUED, RUNNING, SUCCEEDED
 from cloud_agent.domain.sandbox_group import GroupState
 from cloud_agent.schemas import (
     BASE_REF_METADATA_KEY,
@@ -37,6 +37,8 @@ from cloud_agent_shared.subscriptions import is_subscription_source
 
 if TYPE_CHECKING:
     from typing import Any
+
+    from cloud_agent.schemas import NativeForkBlocker
 
 
 _EVENT_PAGE_SIZE = 500
@@ -137,6 +139,45 @@ def _native_state(sandbox: dict[str, Any]) -> Any:
     return sandbox.get("native_state")
 
 
+def native_fork_blocker(job: dict[str, Any], sandbox: dict[str, Any]) -> NativeForkBlocker | None:
+    """Why ``job`` is not a Fork anchor now, or None when it is one.
+
+    The turn is an anchor only when every check passes, so ``None`` here is
+    exactly ``native_fork_available``. The first check that fails is the
+    reason the owner is shown beside a Fork control they cannot use, so the
+    checks run in the order an owner can act on: a run still going or a Fork
+    in progress ends by itself, a run that did not succeed can be forked from
+    an earlier one, and the rest say what the turn ran on.
+    """
+    if not sandbox:
+        return "workspace"
+    if job.get("state") in (QUEUED, RUNNING) or sandbox.get("active_attempt_id") is not None:
+        return "running"
+    if sandbox.get("fork_operation_id") is not None or _native_state(sandbox) == "fork_preparing":
+        return "forking"
+    if job.get("state") != SUCCEEDED:
+        return "not_succeeded"
+    # An agent with no native fork (Grok Build) is never a Fork anchor, and a
+    # turn on its owner's own subscription is none yet
+    # (application.session_fork.refuse_ineligible_anchor).
+    if not runtime_forks(str(job.get("runtime") or "")):
+        return "runtime"
+    if is_subscription_source(job.get("model_connection_id")):
+        return "subscription"
+    if sandbox.get("native_fork_capable") is not True:
+        return "host"
+    native_turn_no = job.get("native_turn_no")
+    if (
+        _native_state(sandbox) != "ready"
+        or not sandbox.get("last_settled_job_id")
+        or not isinstance(native_turn_no, int)
+        or isinstance(native_turn_no, bool)
+        or native_turn_no <= 0
+    ):
+        return "session"
+    return None
+
+
 def _job_response(
     job: dict[str, Any],
     telemetry: dict[str, Any] | None = None,
@@ -148,22 +189,7 @@ def _job_response(
     if not isinstance(base_ref, str):
         base_ref = None
     sandbox = job.get("thread_sandbox") or {}
-    native_fork_available = bool(
-        # An agent with no native fork (Grok Build) is never a Fork anchor,
-        # and a turn on its owner's own subscription is none yet
-        # (application.session_fork.refuse_ineligible_anchor).
-        runtime_forks(str(job.get("runtime") or ""))
-        and not is_subscription_source(job.get("model_connection_id"))
-        and sandbox.get("native_fork_capable") is True
-        and _native_state(sandbox) == "ready"
-        and sandbox.get("fork_operation_id") is None
-        and sandbox.get("active_attempt_id") is None
-        and bool(sandbox.get("last_settled_job_id"))
-        and job.get("state") == SUCCEEDED
-        and isinstance(job.get("native_turn_no"), int)
-        and not isinstance(job.get("native_turn_no"), bool)
-        and int(job["native_turn_no"]) > 0
-    )
+    fork_blocker = native_fork_blocker(job, sandbox)
     return AgentJobResponse(
         id=job["id"],
         thread_id=job["thread_id"],
@@ -227,7 +253,8 @@ def _job_response(
         workspace_shared=bool(sandbox),
         native_state=_native_state(sandbox),
         fork_anchor_job_id=sandbox.get("fork_anchor_job_id"),
-        native_fork_available=native_fork_available,
+        native_fork_available=fork_blocker is None,
+        native_fork_unavailable=fork_blocker,
         mid_turn_input_supported=mid_turn_input_supported(job),
         workspace_pr_url=sandbox.get("workspace_pr_url"),
         workspace_epoch=sandbox.get("workspace_epoch"),

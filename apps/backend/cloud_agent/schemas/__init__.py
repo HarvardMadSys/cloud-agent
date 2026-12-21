@@ -230,6 +230,7 @@ from cloud_agent.schemas.conversations import (
     AgentSessionSelection,
     AgentSessionState,
     AgentThreadArchiveResponse,
+    AgentThreadForkSource,
     AgentThreadPinResponse,
     AgentThreadRenameRequest,
     AgentThreadRenameResponse,
@@ -287,6 +288,7 @@ from cloud_agent.schemas.jobs import (
     AgentJobCreate,
     AgentJobListResponse,
     AgentJobResponse,
+    NativeForkBlocker,
 )
 from cloud_agent.schemas.mcp import (
     McpBindingInput,
@@ -573,6 +575,7 @@ __all__ = [
     "AgentThreadArchiveResponse",
     "AgentThreadEvent",
     "AgentThreadEventsResponse",
+    "AgentThreadForkSource",
     "AgentThreadMessageCreate",
     "AgentThreadMessageResponse",
     "AgentThreadMessageResult",
@@ -686,6 +689,7 @@ __all__ = [
     "ModelEffortOffer",
     "ModelPreferenceView",
     "ModelSignInOffer",
+    "NativeForkBlocker",
     "NotificationStateCursor",
     "OAuthConnectRequest",
     "OkResponse",

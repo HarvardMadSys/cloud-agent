@@ -54,6 +54,7 @@ async def test_a_turn_on_its_owners_own_subscription_offers_no_fork_and_refuses_
     fork = await client.post(f"/v1/agent/jobs/{job_id}/fork")
 
     assert detail.json()["native_fork_available"] is False
+    assert detail.json()["native_fork_unavailable"] == "subscription"
     assert fork.status_code == 409
     assert fork.json()["detail"]["error"]["type"] == "fork_unsupported"
     assert len(store.jobs) == 1
@@ -84,6 +85,7 @@ async def test_a_grok_build_chat_offers_no_fork_and_refuses_one(
     fork = await client.post(f"/v1/agent/jobs/{job_id}/fork")
 
     assert detail.json()["native_fork_available"] is False
+    assert detail.json()["native_fork_unavailable"] == "runtime"
     assert fork.status_code == 409
     assert fork.json()["detail"]["error"]["type"] == "fork_unsupported"
     assert len(store.jobs) == 1

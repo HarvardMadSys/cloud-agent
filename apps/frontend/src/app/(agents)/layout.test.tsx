@@ -17,6 +17,8 @@ import type { AgentEvent, AgentJob } from '@/components/features/agents/types';
 import { KeyboardShortcutsSettings } from '@/components/features/settings/KeyboardShortcutsSettings';
 import { TaskListSettings } from '@/components/features/settings/TaskListSettings';
 import { onPlatform } from '@/lib/platformTestSupport';
+import { QUIET_MS, readAnswered, readFailed } from '@/lib/api/serverReach';
+import { APIError } from '@/lib/utils/errors';
 
 let access: AgentAccessApi | undefined;
 let role = 'internal';
@@ -1129,5 +1131,34 @@ describe('AgentsLayout sign-out', () => {
     );
     expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
     expect(screen.getByRole('banner')).toContainElement(screen.getByTestId('account-menu-header'));
+  });
+});
+
+describe('AgentsLayout while the server does not answer', () => {
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it('says so once, over the page, and leaves the page around the task as it is', () => {
+    vi.useFakeTimers();
+    render(
+      <AgentsLayout>
+        <p>job</p>
+      </AgentsLayout>,
+    );
+    const workspace = document.getElementById('agents-workspace')!;
+    act(() => {
+      readFailed(new APIError('NETWORK_ERROR', 'Failed to fetch'));
+      vi.advanceTimersByTime(QUIET_MS);
+    });
+    expect(screen.getAllByText('Reconnecting…')).toHaveLength(1);
+    // What shows stale data dims itself: the task list and the task's view.
+    // The page, with its composer, keeps its contrast.
+    expect(workspace).not.toHaveClass('opacity-60');
+    expect(screen.getByTestId('sidebar-stub').parentElement).not.toHaveClass('opacity-60');
+
+    act(() => readAnswered());
+    expect(screen.queryByText('Reconnecting…')).not.toBeInTheDocument();
   });
 });

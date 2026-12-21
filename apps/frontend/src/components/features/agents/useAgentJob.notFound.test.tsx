@@ -84,7 +84,7 @@ it('drops the turn on screen once a refresh finds it gone', async () => {
 
 it('still reports any other failure, which a retry can get past', async () => {
   vi.mocked(getAgentJob).mockRejectedValue(
-    new APIError('SERVICE_UNAVAILABLE', 'HTTP 503: Service Unavailable', 503),
+    new APIError('SERVER_ERROR', 'HTTP 500: Internal Server Error', 500),
   );
   vi.mocked(getAgentJobThread).mockResolvedValue(null);
 
@@ -93,4 +93,21 @@ it('still reports any other failure, which a retry can get past', async () => {
   await waitFor(() => expect(result.current.loading).toBe(false));
   expect(result.current.job).toBeNull();
   expect(result.current.error).toBe('could not load the task');
+});
+
+it('keeps loading, with no error, while the edge answers in the server’s place', async () => {
+  // The edge's own 503 page: the control plane did not answer, so the page
+  // waits for it (`serverReach.ts`) instead of saying the task failed to load.
+  vi.mocked(getAgentJob).mockRejectedValue(
+    new APIError('SERVICE_UNAVAILABLE', 'HTTP 503: Service Unavailable', 503),
+  );
+  vi.mocked(getAgentJobThread).mockResolvedValue(null);
+
+  const { result } = renderHook(() => useAgentJob('ajob_seen'));
+
+  await waitFor(() => expect(getAgentJob).toHaveBeenCalled());
+  await act(async () => {});
+  expect(result.current.loading).toBe(true);
+  expect(result.current.job).toBeNull();
+  expect(result.current.error).toBeNull();
 });

@@ -28,6 +28,8 @@ from tests.unit.test_runner_host_settings import _JOB
 from cloud_agent.api.environments import RuntimeRefreshInput, refresh_runtime_environment
 from cloud_agent.goals.controller import _check_access
 from cloud_agent.memory.agent_memory import claim_agent_memories as _claim_agent_memories
+from cloud_agent_host.container.sandbox import ProcessBackend
+from cloud_agent_host.manager_api.workspace_commands import _run_git, _run_git_metadata
 from cloud_agent_host.turn import source_preparation
 from cloud_agent_host.turn.source_preparation import prepare_temporary_worktree
 from cloud_agent_shared.git.temporary_workspace import (
@@ -69,6 +71,43 @@ def test_the_host_starts_main_on_the_fixed_commit_every_time(tmp_path) -> None:
     assert _git(str(first), "status", "--porcelain") == ""
     assert _git(str(first), "remote") == ""
     assert sorted(path.name for path in first.iterdir()) == [".git"]
+
+
+def test_the_changes_leave_out_caches_and_installed_dependencies(tmp_path, monkeypatch) -> None:
+    """The Git view lists what the agent wrote, not the bytecode and packages it generated.
+
+    A temporary workspace has no ``.gitignore`` of its own, so its local exclude
+    file stands in for one: the Changes panel's list and its count leave the
+    generated files out, and build output stays listed.
+    """
+    monkeypatch.setenv("HOME", str(tmp_path))
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    prepare_temporary_worktree(workdir=str(workspace))
+    written = ["main.py", "dist/index.html", "src/app.js"]
+    generated = [
+        "__pycache__/main.cpython-312.pyc",
+        "src/__pycache__/util.cpython-312.pyc",
+        "legacy.pyc",
+        ".pytest_cache/v/cache/nodeids",
+        ".venv/bin/python",
+        "node_modules/left-pad/index.js",
+    ]
+    for name in written + generated:
+        (workspace / name).parent.mkdir(parents=True, exist_ok=True)
+        (workspace / name).write_text("x\n")
+    backend = ProcessBackend(acknowledged_unsafe=True)
+
+    metadata = _run_git_metadata(backend, workspace, TEMPORARY_WORKSPACE_BASE_SHA)
+    view = _run_git(backend, workspace, TEMPORARY_WORKSPACE_BASE_SHA)
+
+    assert sorted(change["path"] for change in metadata["changes"]) == sorted(written)
+    assert metadata["change_count"] == len(written)
+    assert sorted(change["path"] for change in view["changes"]) == sorted(written)
+    assert "pyc" not in view["patch"] and "node_modules" not in view["patch"]
+    assert sorted(_git(str(workspace), "ls-files", "-o", "--exclude-standard").split()) == sorted(
+        written
+    )
 
 
 def test_the_runner_builds_a_temporary_workspace_instead_of_cloning(monkeypatch) -> None:

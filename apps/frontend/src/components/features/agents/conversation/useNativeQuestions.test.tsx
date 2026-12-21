@@ -7,6 +7,8 @@ import {
   listThreadQuestions,
   type AgentQuestionsApi,
 } from '@/lib/api/questions';
+import { readAnswered } from '@/lib/api/serverReach';
+import { APIError } from '@/lib/utils/errors';
 import { AgentReadProvider, useQuestionReads } from '../AgentReadProvider';
 import { PUSH_FALLBACK_POLL_MS, resetAgentPush, setAgentPushLive } from '../agentPush';
 import {
@@ -181,6 +183,47 @@ it('renders again only when a poll changes the question on offer or its error', 
   await act(async () => vi.advanceTimersByTimeAsync(QUESTION_POLL_MS));
   expect(listThreadQuestions).toHaveBeenCalledTimes(7);
   expect(renders).toBe(shown + 2);
+});
+
+it('keeps the question on offer, with no error, while the server does not answer', async () => {
+  vi.useFakeTimers();
+  vi.mocked(listThreadQuestions).mockResolvedValue(pending);
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <AgentReadProvider userId="alice">{children}</AgentReadProvider>
+  );
+  const { result } = renderHook(() => useNativeQuestions(activeTurn), { wrapper });
+  await act(async () => {});
+  expect(result.current.request?.request_id).toBe('question');
+  vi.mocked(listThreadQuestions).mockRejectedValue(new APIError('NETWORK_ERROR', 'offline'));
+  await act(async () => vi.advanceTimersByTimeAsync(QUESTION_POLL_MS));
+  expect(listThreadQuestions).toHaveBeenCalledTimes(2);
+  expect(result.current.error).toBeNull();
+  expect(result.current.request?.request_id).toBe('question');
+  // The clock reads on, and the first answer is shown.
+  vi.mocked(listThreadQuestions).mockResolvedValue({ ...pending, questions: [] });
+  await act(async () => vi.advanceTimersByTimeAsync(QUESTION_POLL_MS));
+  expect(result.current.request).toBeNull();
+  expect(result.current.error).toBeNull();
+});
+
+it('reads at once when the server answers again, not at its next tick', async () => {
+  vi.useFakeTimers();
+  vi.mocked(listThreadQuestions).mockResolvedValue(pending);
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <AgentReadProvider userId="alice">{children}</AgentReadProvider>
+  );
+  const { result } = renderHook(() => useNativeQuestions(activeTurn), { wrapper });
+  await act(async () => {});
+  vi.mocked(listThreadQuestions).mockRejectedValue(new APIError('NETWORK_ERROR', 'offline'));
+  await act(async () => vi.advanceTimersByTimeAsync(QUESTION_POLL_MS));
+  expect(listThreadQuestions).toHaveBeenCalledTimes(2);
+
+  // Another request is answered: the outage ends, and this read goes at once.
+  vi.mocked(listThreadQuestions).mockResolvedValue({ ...pending, questions: [] });
+  await act(async () => readAnswered());
+  expect(listThreadQuestions).toHaveBeenCalledTimes(3);
+  expect(result.current.request).toBeNull();
+  expect(result.current.error).toBeNull();
 });
 
 it('reads once per tick for the page and its row, at the page pace only while it is open', async () => {

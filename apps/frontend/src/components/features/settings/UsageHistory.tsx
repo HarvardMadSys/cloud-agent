@@ -245,7 +245,11 @@ function UsageByModel({ usage }: { usage: OwnerTokenUsage }) {
             <th scope="col" className="py-1.5 pr-3 font-medium">
               {t('settings.usage.model')}
             </th>
-            <th scope="col" className="py-1.5 pr-3 text-right font-medium">
+            <th
+              scope="col"
+              className="py-1.5 pr-3 text-right font-medium"
+              title={t('metric.inputTokens')}
+            >
               {t('settings.usage.tokensIn')}
             </th>
             <th scope="col" className="py-1.5 pr-3 text-right font-medium">

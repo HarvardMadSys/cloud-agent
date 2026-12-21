@@ -88,16 +88,19 @@ function MiniTimeline({ model, onOpen }: { model: TimelineModel; onOpen: () => v
   );
 }
 
-/** A number of the strip, named for screen readers and in a tooltip. */
+/** A number of the strip, named for screen readers and in a tooltip with what it counts. */
 function StripNumber({
   label,
   value,
+  tip,
   swatch,
   live = false,
   detail = false,
 }: {
   label: string;
   value: string;
+  /** What the number counts: the card's hover text for it (`metrics.ts`). */
+  tip: string;
   swatch?: string;
   live?: boolean;
   /** Left out when the strip is too narrow for every number. */
@@ -105,7 +108,7 @@ function StripNumber({
 }) {
   return (
     <div
-      title={`${label}: ${value}`}
+      title={`${label}: ${value}\n${tip}`}
       className={`flex items-center gap-1.5 ${detail ? 'trajectory-strip-detail' : ''}`}
     >
       <dt className="sr-only">{label}</dt>
@@ -154,16 +157,23 @@ export function OverviewStrip({
       </h2>
       <MiniTimeline model={model} onOpen={onOpen} />
       <dl className="flex shrink-0 items-center gap-3 text-[12px] tabular-nums text-gray-600 dark:text-gray-300">
-        <StripNumber label={t('trajectory.time.execution')} value={execution} live={live} />
+        <StripNumber
+          label={t('trajectory.time.execution')}
+          value={execution}
+          tip={t('metric.recordedExecution')}
+          live={live}
+        />
         <StripNumber
           label={t('trajectory.time.tools')}
           value={tools}
+          tip={t('metric.usingTools')}
           swatch={TIME_SWATCH.tools}
           detail
         />
         <StripNumber
           label={t('trajectory.time.other')}
           value={other}
+          tip={t('metric.otherWork')}
           swatch={TIME_SWATCH.other}
           detail
         />
