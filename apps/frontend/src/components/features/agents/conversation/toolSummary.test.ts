@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toolKind, toolNeedsAttention, toolSummary } from './toolSummary';
+import { shellCommand, toolKind, toolNeedsAttention, toolSummary } from './toolSummary';
 import type { AgentEvent } from '../types';
 
 type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
@@ -67,6 +67,41 @@ describe('recorded tool summaries', () => {
     expect(summary.startsWith('Write: src/')).toBe(true);
     expect(summary.endsWith('…')).toBe(true);
     expect(summary.length).toBeLessThanOrEqual(180);
+  });
+});
+
+describe("Codex's shell commands", () => {
+  it('shows the command a recorded shell wrapper ran', () => {
+    const recorded = '/bin/bash -lc "cat << \'EOF\' > /workspace/fizzbuzz.py"';
+    const call = tool('Shell', recorded, { detail: recorded });
+    expect(toolSummary(call)).toBe("Shell: cat << 'EOF' > /workspace/fizzbuzz.py");
+    expect(toolKind(call)).toBe('command');
+    expect(toolSummary(tool('Shell', "/bin/bash -lc 'python3 -m pytest -q'"))).toBe(
+      'Shell: python3 -m pytest -q',
+    );
+  });
+
+  it.each([
+    ['/bin/bash -lc "echo \\"hi\\" \\$HOME \\\\"', 'echo "hi" $HOME \\'],
+    ["/bin/bash -lc 'echo '\\''hi'\\'''", "echo 'hi'"],
+    ["/bin/sh -c 'echo '\"'\"'hi'\"'\"''", "echo 'hi'"],
+    ['/usr/bin/zsh -lc ls', 'ls'],
+    ['  /bin/bash -c "ls -la"  ', 'ls -la'],
+  ])('unquotes %s', (recorded, shown) => {
+    expect(shellCommand(recorded)).toBe(shown);
+  });
+
+  it.each(['python3 /workspace/hello.py', 'bash -lc "ls"', '/bin/bash script.sh', '/bin/bash -lc'])(
+    'leaves %s as recorded',
+    (recorded) => {
+      expect(shellCommand(recorded)).toBe(recorded);
+    },
+  );
+
+  it('keeps a wrapped body that is not one quoted word, without the wrapper', () => {
+    expect(shellCommand('/bin/bash -lc "a" && "b"')).toBe('"a" && "b"');
+    expect(shellCommand("/bin/bash -lc 'a' 'b'")).toBe("'a' 'b'");
+    expect(shellCommand('/bin/bash -lc "unclosed\\"')).toBe('"unclosed\\"');
   });
 });
 

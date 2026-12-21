@@ -91,9 +91,55 @@ function taskSubject(event: ToolUseEvent): string | undefined {
   return `${completed}/${tasks.length}`;
 }
 
+/** The text of one double-quoted shell word, or nothing if `body` is not exactly one. */
+function doubleQuoted(body: string): string | undefined {
+  let out = '';
+  for (let index = 1; index < body.length - 1; index += 1) {
+    const char = body[index];
+    const next = body[index + 1];
+    if (char === '"') return undefined;
+    if (char === '\\' && '\\"$`'.includes(next)) {
+      // A backslash before the closing quote leaves the word unclosed.
+      if (index === body.length - 2) return undefined;
+      out += next;
+      index += 1;
+    } else out += char;
+  }
+  return out;
+}
+
+/**
+ * The text of one single-quoted shell word, or nothing if it is not one. A
+ * quote inside it is written `'\''` or `'"'"'`, the two usual spellings.
+ */
+function singleQuoted(body: string): string | undefined {
+  const parts = body.slice(1, -1).split(/'\\''|'"'"'/);
+  return parts.some((part) => part.includes("'")) ? undefined : parts.join("'");
+}
+
+/**
+ * The command a shell was asked to run. Codex records each command wrapped as
+ * `/bin/bash -lc '…'`; the wrapper is the same on every call and would push
+ * the command itself out of a chip's width. A command that does not take
+ * exactly that form reads as recorded, and the record itself keeps it whole.
+ */
+export function shellCommand(command: string): string {
+  const wrapped = /^(?:\/usr)?\/bin\/(?:ba|z)?sh\s+-l?c\s+([\s\S]+)$/.exec(command.trim());
+  if (!wrapped) return command;
+  const body = wrapped[1].trim();
+  const quote = body.length > 1 && body[0] === body.at(-1) ? body[0] : '';
+  const inner = quote === '"' ? doubleQuoted(body) : quote === "'" ? singleQuoted(body) : undefined;
+  return inner ?? body;
+}
+
+function commandSubject(event: ToolUseEvent, input: Record<string, unknown>): string | undefined {
+  const command = text(input.command, input.cmd, typeof event.input === 'string' && event.input);
+  return command ? shellCommand(command) : text(input.description);
+}
+
 function subjectOf(event: ToolUseEvent, input: Record<string, unknown>): string | undefined {
   const key = toolKey(event.tool);
-  if (COMMAND_TOOLS.includes(key)) return text(input.command, input.cmd, input.description);
+  if (COMMAND_TOOLS.includes(key)) return commandSubject(event, input);
   if (FILE_TOOLS.includes(key)) return text(input.file_path, input.path, input.filePath);
   if (SEARCH_TOOLS.includes(key)) {
     const query = text(input.query, input.pattern, input.glob);
