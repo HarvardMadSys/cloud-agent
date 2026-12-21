@@ -23,6 +23,7 @@ import {
   useReportPending,
   type ReportPending,
 } from '../SettingsSection';
+import { SettingHelp } from '../settings/SettingHelp';
 
 import {
   amountIn,
@@ -364,7 +365,13 @@ function GlobalSettingsSection({
                       </span>
                     )}
                   </p>
-                  <p className="mt-1.5 text-sm leading-6 text-muted">{definition.description}</p>
+                  <SettingHelp
+                    id={`host-setting-${definition.key}-help`}
+                    text={definition.description}
+                    guide={definition.guide}
+                    about={definition.label}
+                    className="mt-1.5 text-sm leading-6 text-muted"
+                  />
                   <p className="mt-2 text-xs leading-5 text-muted">
                     {rolloutText(definition, values, hosts, nameOf)}
                   </p>

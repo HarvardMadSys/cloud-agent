@@ -220,6 +220,23 @@ describe('sandbox member visibility and control', () => {
     expect(screen.getByRole('button', { name: 'Stop idle sandbox' })).toBeDisabled();
   });
 
+  it('says how many member sessions a stop affects in the right number', async () => {
+    mount();
+    expect(
+      await screen.findByText(
+        'Affects all 2 member sessions. The server checks that the sandbox is still idle.',
+      ),
+    ).toBeInTheDocument();
+    cleanup();
+    vi.mocked(getAdminSandbox).mockResolvedValue(detail({ member_count: 1 }));
+    mount();
+    expect(
+      await screen.findByText(
+        'Affects its 1 member session. The server checks that the sandbox is still idle.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('does not post when the operator cancels the confirmation', async () => {
     vi.mocked(window.confirm).mockReturnValue(false);
     mount();

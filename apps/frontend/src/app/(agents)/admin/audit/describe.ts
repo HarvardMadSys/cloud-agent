@@ -6,6 +6,7 @@
 
 import type { AdminAuditActor, AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
 
+import { countOf } from '../hosts/format';
 import { formatSettingValue } from '../hosts/settings';
 import { agentName } from '../settings/AgentVersions';
 
@@ -289,7 +290,7 @@ const SENTENCES: Record<string, Sentence> = {
   ...PROVIDED_SENTENCES,
   'agent.local_login_events.purge': (details, _host, _definitions, entry) => {
     const days = count(details.older_than_days);
-    const age = days === null ? '' : ` older than ${days} days`;
+    const age = days === null ? '' : ` older than ${countOf(days, 'day', 'days')}`;
     return entry.target_user_id
       ? `Purged ${subject(entry)}'s sign-in history${age}`
       : `Purged everyone's sign-in history${age}`;
@@ -359,7 +360,7 @@ const SENTENCES: Record<string, Sentence> = {
     const previous = count(details.old_slots);
     return next === null
       ? `Put ${host} back on its own number of turns at once`
-      : `Set ${host} to ${next} turns at once (was ${previous ?? 'its own'})`;
+      : `Set ${host} to ${countOf(next, 'turn', 'turns')} at once (was ${previous ?? 'its own'})`;
   },
   'agent.runner_host.drain': (_details, host) => `Paused new work on ${host}`,
   'agent.runner_host.undrain': (_details, host) => `Resumed new work on ${host}`,

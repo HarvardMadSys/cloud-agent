@@ -848,7 +848,7 @@ describe('running sandbox inventory', () => {
     expect(screen.getByText('sandbox-one')).toBeInTheDocument();
     expect(statValue('Measured CPU')).toHaveTextContent('Unavailable');
     expect(statValue('Measured memory')).toHaveTextContent('Unavailable');
-    expect(screen.getAllByText('0 / 1 sandboxes · fresh samples only')).toHaveLength(2);
+    expect(screen.getAllByText('0 / 1 sandbox · fresh samples only')).toHaveLength(2);
     const row = screen.getByRole('button', { name: 'Fix login' }).closest('tr')!;
     expect(row).toHaveTextContent('Stale sample');
     expect(row).toHaveTextContent('0.25 cores');

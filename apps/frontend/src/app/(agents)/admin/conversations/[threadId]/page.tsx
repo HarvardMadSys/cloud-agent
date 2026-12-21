@@ -6,14 +6,28 @@ import { Suspense, useCallback, useMemo, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
-import { getAdminConversation, conversationQuery } from '@/lib/api/adminConversations';
+import {
+  getAdminConversation,
+  conversationQuery,
+  type AdminConversationDetail,
+} from '@/lib/api/adminConversations';
 
 import { AdminNavigation } from '../../AdminNavigation';
+import { CopyableId } from '../../CopyableId';
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
 import { AdminRequired, BUTTON, CARD, dateTime, ErrorNotice, RunState } from '../../shared';
 import { useCursorPages } from '../../useCursorPages';
 import { conversationLink } from '../filters';
 import { AccountName } from '../../accountNames';
+
+/**
+ * The session's title when admin pages may show it: one its agent or owner
+ * gave it. A title taken from the owner's prompt is not sent to admin pages,
+ * so such a session is named by its repository rather than by its ID twice.
+ */
+function sessionHeading({ title, repo }: AdminConversationDetail['conversation']): string {
+  return title ?? (repo ? `Session in ${repo}` : 'Scratch session');
+}
 
 export default function AdminConversationPage() {
   const { state } = useAuth();
@@ -85,7 +99,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
           <>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <h2 className="break-words text-xl font-semibold text-gray-900 dark:text-gray-50">
-                {conversation.title ?? conversation.thread_id}
+                {sessionHeading(conversation)}
               </h2>
               <RunState state={conversation.state} />
               {(conversation.deleted_at || conversation.archived_at) && (
@@ -94,9 +108,12 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
                 </span>
               )}
             </div>
-            <p className="mt-2 break-all font-mono text-xs text-gray-500 dark:text-gray-400">
-              {conversation.thread_id}
-            </p>
+            <CopyableId value={conversation.thread_id} name="session ID" />
+            {!conversation.title && (
+              <p className="mt-1 text-xs text-muted">
+                Admin pages do not show titles taken from the owner&apos;s prompt.
+              </p>
+            )}
             <dl className={`${CARD} mt-5 grid grid-cols-2 gap-5 p-5 text-sm lg:grid-cols-4`}>
               {[
                 ['User', <AccountName key="user" id={conversation.user_id} />],

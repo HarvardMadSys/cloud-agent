@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 19:20+0000\n"
+"POT-Creation-Date: 2026-12-21 05:46+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -308,6 +308,18 @@ msgstr ""
 
 #: ../developer/operations.md:67
 msgid ""
+"Each field has a one-line summary, and **Learn more** opens, in a new "
+"tab, the section of these guides that explains the setting. The setting's"
+" definition names that section as its `guide` (`page.md#section` under "
+"`docs/developer`), and a test checks that the section exists, so renaming"
+" a heading means updating the settings that link to it."
+msgstr ""
+"每个字段都有一行摘要，**Learn more** 会在新标签页中打开这些指南里解释该设置的章节。设置的定义用 "
+"`guide` 指明这个章节（`docs/developer` 下的 `page.md#section`），并有测试检查该章节存在，"
+"所以改了标题，就要同时更新链接到它的设置。"
+
+#: ../developer/operations.md:67
+msgid ""
 "A saved credential is sent only where it was entered for. The SMTP "
 "password goes with the SMTP host, port and security, and the provider "
 "sign-in **Application secret** with the **Inference Base URL**: while one"
@@ -335,15 +347,15 @@ msgstr ""
 "3}}`。带上 `\"expected_revision\"` 并填入你读到的 `revision`，如果期间有人保存过，这次写入会以 409 "
 "被拒绝；编辑器总会带上它。写入记录在审计日志中。"
 
-#: ../developer/operations.md:81
+#: ../developer/operations.md:87
 msgid ""
-"Listeners pick up saved changes every five seconds, and each setting's "
-"description says when a change takes effect. The web server reads the "
+"Listeners pick up saved changes every five seconds; a setting's summary "
+"says so when a change waits for more than that. The web server reads the "
 "public appearance on every request, within 400 ms; when that fails, it "
 "uses the last appearance it read, or neutral defaults before its first "
 "successful read."
 msgstr ""
-"各监听进程每五秒同步一次已保存的修改，每项设置的说明里写明修改何时生效。Web 服务器在每个请求上读取公开外观，时限 400 "
+"各监听进程每五秒同步一次已保存的修改；修改要等更久才生效的设置，会在摘要里写明。Web 服务器在每个请求上读取公开外观，时限 400 "
 "ms；读取失败时使用它上次读到的外观，首次成功读取之前则使用中性的默认值。"
 
 #: ../developer/operations.md:86
@@ -1137,6 +1149,18 @@ msgid ""
 msgstr ""
 "平台不会为标题调用任何模型；按运行时的启动方式，Claude Code 也不会生成标题：固定版本的 CLI 只有在由 Agent SDK "
 "宿主启动且允许非必要流量时才会让模型生成标题，而启动时设置了 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`。"
+
+#: ../developer/operations.md:513
+msgid ""
+"Admin pages show an agent's name and the owner's rename, never a title "
+"taken from the prompt. An admin session page without one is headed "
+"**Session in *owner/name***, or **Scratch session** without a repository,"
+" and a turn page **Turn *n***. The ID follows once under the heading, "
+"with **Copy**."
+msgstr ""
+"管理端页面只显示 agent 起的名字和所有者改的名字，从不显示取自提示词的标题。"
+"会话页没有这样的标题时，以 **Session in *owner/name*** 为标题，没有仓库时为 **Scratch session**；"
+"轮次页则为 **Turn *n***。ID 只在标题下方出现一次，旁边有 **Copy**。"
 
 #: ../developer/operations.md:507
 msgid "Conversation status and run history"

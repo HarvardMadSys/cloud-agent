@@ -13,6 +13,7 @@ import { conversationLink } from '../../conversations/filters';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { AdminNavigation } from '../../AdminNavigation';
+import { CopyableId } from '../../CopyableId';
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
 import { Resources } from '../Resources';
 import { SessionStatistics } from '../SessionStatistics';
@@ -202,14 +203,14 @@ function RunDetails({ jobId }: { jobId: string }) {
           <>
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <h2 className="break-words text-xl font-semibold text-gray-900 dark:text-gray-50">
-                {detail.run.title || detail.run.id}
+                {detail.run.title || `Turn ${detail.run.turn_no}`}
               </h2>
               <RunState state={detail.run.state} />
             </div>
             {detail.run.state === 'queued' && (
               <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">Waiting to start</p>
             )}
-            <p className="mt-2 break-all font-mono text-xs text-muted">{detail.run.id}</p>
+            <CopyableId value={detail.run.id} name="turn ID" />
             <dl className={`${CARD} mt-5 grid grid-cols-2 gap-5 p-5 text-sm lg:grid-cols-3`}>
               {(
                 [

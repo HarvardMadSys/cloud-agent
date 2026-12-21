@@ -670,7 +670,9 @@ function RankRow({
   const part = share(usage, whole);
   const detail = [
     `${number(usage.run_count)} turn${usage.run_count === 1 ? '' : 's'}`,
-    tokens === null ? 'no usage reported yet' : `${number(tokens)} tokens reported`,
+    tokens === null
+      ? 'no usage reported yet'
+      : `${number(tokens)} token${tokens === 1 ? '' : 's'} reported`,
     `${Math.round(part * 100)}% of the selection`,
   ].join(' · ');
   // A long user or model name wraps rather than being cut off.

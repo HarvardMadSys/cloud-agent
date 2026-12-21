@@ -14,6 +14,7 @@ import type {
 } from '@/lib/api/adminSandboxes';
 
 import { AdminNavigation } from '../../AdminNavigation';
+import { countOf } from '../../hosts/format';
 import { formatBytes } from '../present';
 import { discardDescription, isDeletionPending, observedAt } from '../sandboxActions';
 import { AdminRequired, BUTTON, CARD, dateTime, ErrorNotice, number } from '../../shared';
@@ -403,8 +404,9 @@ function Members({
       </h3>
       {truncated && (
         <p className="mt-2 text-sm text-amber-700 dark:text-amber-300" role="status">
-          Showing {members.length} of {totalCount} historical member sessions. The complete count is
-          retained even though this view is limited.
+          Showing {members.length} of{' '}
+          {countOf(totalCount, 'historical member session', 'historical member sessions')}. The
+          complete count is retained even though this view is limited.
         </p>
       )}
       {members.length ? (

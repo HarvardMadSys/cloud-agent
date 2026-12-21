@@ -272,6 +272,8 @@ export interface HostSettingDefinition {
   env: string;
   label: string;
   description: string;
+  /** The guide section that explains it, as `page.md#section`. */
+  guide?: string;
   unit: HostSettingUnit;
   /** The built-in value when neither an admin nor the host's `.env` sets it. */
   default: number;

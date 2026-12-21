@@ -114,8 +114,9 @@ function choose(action: string) {
 }
 async function review(count: number) {
   fireEvent.click(screen.getByRole('button', { name: 'Review selected sandboxes' }));
+  const noun = count === 1 ? 'sandbox' : 'sandboxes';
   await waitFor(() =>
-    expect(screen.getByRole('button', { name: `Apply to ${count} sandboxes` })).toBeEnabled(),
+    expect(screen.getByRole('button', { name: `Apply to ${count} ${noun}` })).toBeEnabled(),
   );
 }
 function mutations() {
@@ -185,6 +186,30 @@ describe('reviewed batch sandbox changes', () => {
     expect(onBusyChange).toHaveBeenLastCalledWith(false);
   });
 
+  it('counts one sandbox and one session in the singular, and names an untitled one once', async () => {
+    vi.mocked(getAdminSandbox).mockImplementation(async (id) =>
+      detail(id, { title: null, member_count: 1 }),
+    );
+    render(controls([observation('solo', { title: null, member_count: 1 })]));
+    expect(screen.getByText('1 sandbox selected')).toBeInTheDocument();
+    await review(1);
+    const reviewed = screen.getByRole('list', { name: 'Sandbox batch review' });
+    expect(reviewed).toHaveTextContent(/^solo: Ready · 1 member session$/);
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to 1 sandbox' }));
+    await waitFor(() => expect(onCompleted).toHaveBeenCalledWith(['solo']));
+    expect(window.confirm).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^Archive to S3 and delete for 1 sandbox shared by 1 member session\? /,
+      ),
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Batch finished. 1 of 1 sandbox accepted.',
+    );
+    expect(screen.getByRole('list', { name: 'Sandbox batch results' })).toHaveTextContent(
+      /^solo: requested — /,
+    );
+  });
+
   it('performs no mutation when the single batch confirmation is cancelled', async () => {
     vi.mocked(window.confirm).mockReturnValue(false);
     render(controls([observation('one'), observation('two')]));
@@ -215,8 +240,8 @@ describe('reviewed batch sandbox changes', () => {
       vi.mocked(performance.now).mockReturnValue(91_001);
       return true;
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Apply to 1 sandboxes' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('0 of 1 sandboxes accepted');
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to 1 sandbox' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('0 of 1 sandbox accepted');
     for (const operation of mutations()) expect(operation).not.toHaveBeenCalled();
     expect(onChanged).not.toHaveBeenCalled();
     expect(onCompleted).not.toHaveBeenCalled();
@@ -246,7 +271,7 @@ describe('reviewed batch sandbox changes', () => {
     expect(screen.getByRole('list', { name: 'Sandbox batch review' })).toHaveTextContent(
       'Sandbox identity changed. Review it again.',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Apply to 1 sandboxes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to 1 sandbox' }));
     await waitFor(() => expect(onCompleted).toHaveBeenCalledWith(['valid']));
     expect(deleteAdminSandbox).toHaveBeenCalledOnce();
     expect(vi.mocked(deleteAdminSandbox).mock.calls[0][0]).toBe('valid');
@@ -262,7 +287,7 @@ describe('reviewed batch sandbox changes', () => {
       render(controls([observation('one')]));
       choose(action);
       await review(1);
-      fireEvent.click(screen.getByRole('button', { name: 'Apply to 1 sandboxes' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Apply to 1 sandbox' }));
       await waitFor(() => expect(onCompleted).toHaveBeenCalledWith(['one']));
       expect(deleteAdminSandbox).toHaveBeenCalledWith(
         'one',
@@ -312,7 +337,7 @@ describe('reviewed batch sandbox changes', () => {
     render(controls([observation('removed'), observation('present')]));
     choose('restore');
     await review(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Apply to 1 sandboxes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to 1 sandbox' }));
     await waitFor(() => expect(onCompleted).toHaveBeenCalledWith(['removed']));
     expect(restoreAdminSandbox).toHaveBeenCalledOnce();
     expect(restoreAdminSandbox).toHaveBeenCalledWith(
@@ -383,7 +408,7 @@ describe('reviewed batch sandbox changes', () => {
     vi.mocked(deleteAdminSandbox).mockReturnValue(pending.promise);
     const view = render(controls([observation('one')]));
     await review(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Apply to 1 sandboxes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to 1 sandbox' }));
     await waitFor(() => expect(deleteAdminSandbox).toHaveBeenCalledOnce());
     const signal = vi.mocked(deleteAdminSandbox).mock.calls[0][2];
     view.unmount();
@@ -461,7 +486,7 @@ describe('cold sandboxes in a batch', () => {
     expect(screen.getByRole('list', { name: 'Sandbox batch review' })).toHaveTextContent(
       'so there is no container to archive. Use Delete without archive',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Apply to 1 sandboxes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to 1 sandbox' }));
     await waitFor(() => expect(onCompleted).toHaveBeenCalledWith(['running']));
     expect(deleteAdminSandbox).toHaveBeenCalledOnce();
   });

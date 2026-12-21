@@ -187,6 +187,39 @@ describe('session navigation', () => {
     expect(screen.getByText('None (Scratch)')).toBeInTheDocument();
   });
 
+  it('heads a session with its title and its ID once, which a button copies', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    render(<Detail />);
+    expect(await screen.findByRole('heading', { name: 'Fix login' })).toBeInTheDocument();
+    expect(screen.getAllByText('thread-1')).toHaveLength(1);
+    expect(screen.queryByText(/titles taken from the owner/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy session ID' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('thread-1'));
+    expect(await screen.findByText('session ID copied')).toHaveAttribute('role', 'status');
+    vi.unstubAllGlobals();
+  });
+
+  it('names a session whose title came from its prompt by its repository, not its ID twice', async () => {
+    vi.mocked(getAdminConversation).mockResolvedValue({
+      ...detail(),
+      conversation: conversation({ title: null }),
+    });
+    render(<Detail />);
+    expect(await screen.findByRole('heading', { name: 'Session in org/repo' })).toBeInTheDocument();
+    expect(screen.getAllByText('thread-1')).toHaveLength(1);
+    expect(
+      screen.getByText("Admin pages do not show titles taken from the owner's prompt."),
+    ).toBeInTheDocument();
+    cleanup();
+    vi.mocked(getAdminConversation).mockResolvedValue({
+      ...detail(),
+      conversation: conversation({ title: null, repo: null }),
+    });
+    render(<SessionDetail />);
+    expect(await screen.findByRole('heading', { name: 'Scratch session' })).toBeInTheDocument();
+  });
+
   it('preserves usage filters, a fixed window, and pagination in session links', async () => {
     context.query = new URLSearchParams({
       since,

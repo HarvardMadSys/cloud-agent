@@ -171,6 +171,38 @@ describe('sandbox setting organization', () => {
   );
 });
 
+describe('sandbox setting help', () => {
+  it('follows each summary with a link to the guide section that explains it', () => {
+    render(
+      <GlobalSettingsCard
+        title="Sandbox defaults"
+        definitions={[
+          {
+            ...definition('sandbox_cpu_millicores', 'Container CPU'),
+            guide: 'operations.md#sandbox-settings',
+          },
+          definition('agent_timeout_s', 'Turn time limit'),
+        ]}
+        values={{}}
+        servers={[]}
+        busy={false}
+        onChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Description of Container CPU.')).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: 'Learn more about Container CPU (opens in a new tab)' }),
+    ).toHaveAttribute(
+      'href',
+      'https://doc.agent.hybridinference.org/operations.html#sandbox-settings',
+    );
+    // A setting no guide explains shows its summary alone.
+    expect(screen.getByText('Description of Turn time limit.')).toBeVisible();
+    expect(screen.getAllByRole('link', { name: /^Learn more/ })).toHaveLength(1);
+  });
+});
+
 describe('ServerDefaultsNote', () => {
   it('links to each Settings tab whose values every server shares', () => {
     render(<ServerDefaultsNote />);

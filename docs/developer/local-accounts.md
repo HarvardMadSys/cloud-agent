@@ -282,6 +282,12 @@ off. Only `link` and `operator` prove
 a mailbox, which the administrator address list and the signup domain list
 require.
 
+**Require email verification** (Admin → Settings → Accounts, on by default)
+decides how a new email address is verified. Off, sign-up accepts it at once,
+as `policy`, and sends no link, so sign-up works without mail; the address
+proves nothing until a link sent to it is followed. Accounts created while it
+was on still verify their address.
+
 A password reset that proves a `policy` email takes the account back from
 whoever claimed the address first. Their display name, language, Terms
 acceptance and application text are cleared. The account's phone number and

@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, type ComponentProps } from 'react';
+import { countOf } from '../hosts/format';
 import { ago, dateTime } from '../shared';
 import {
   finiteMetric,
@@ -170,7 +171,8 @@ export function FleetSummary({
             </dd>
             {coverage !== undefined && (
               <dd className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {coverage} / {summary.sandboxCount} sandboxes · fresh samples only
+                {coverage} / {countOf(summary.sandboxCount, 'sandbox', 'sandboxes')} · fresh samples
+                only
               </dd>
             )}
           </div>

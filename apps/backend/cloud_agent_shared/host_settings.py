@@ -5,7 +5,9 @@ server's details on the Servers page for that server alone. Each host picks the
 values up from its next heartbeat answer, without a redeploy.
 
 ``label`` and ``description`` are what those pages show, so a description says
-when a new value takes effect where that is not the next turn.
+when a new value takes effect where that is not the next turn. ``guide`` is the
+guide section the pages link to as "Learn more", as ``page.md#section`` under
+``docs/developer``.
 
 Precedence, highest first:
 
@@ -55,6 +57,9 @@ class HostSetting:
     minimum: int
     maximum: int
     scope: SettingScope
+    #: Every one is on the Sandbox tab, which this section explains; a setting
+    #: another section explains better names that one.
+    guide: str = "operations.md#sandbox-settings"
 
     def accepts(self, value: object) -> bool:
         """Whether ``value`` is a whole number an admin may set for this setting."""
@@ -108,10 +113,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         env="AGENT_SANDBOX_DISK_MIB",
         label="Container disk",
         description=(
-            "Writable disk limit for one new sandbox, including its workspace and installed "
-            "files. Set 0 for no disk quota. Requires Docker overlay2 on XFS with project "
-            "quotas enabled; an unsupported server cannot create a sandbox with a quota. "
-            "Existing sandboxes and their forks keep their original limit."
+            "Writable disk limit for one new sandbox; 0 means no quota. Needs XFS with project "
+            "quotas. Existing sandboxes keep their limit."
         ),
         unit="MiB",
         default=0,
@@ -127,6 +130,7 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
             "How long one agent turn may run before the host stops it. Applies to "
             "turns that start after the server picks the value up."
         ),
+        guide="operations.md#safety-watchdogs",
         unit="seconds",
         default=7200,
         minimum=60,
@@ -138,10 +142,10 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         env="AGENT_SOURCE_IMPORT_MAX_MIB",
         label="Repository size limit",
         description=(
-            "Largest repository a session's first turn may import, counting the "
-            "checkout's files and the fetched commit's Git objects. A larger "
-            "repository fails before the agent starts."
+            "Largest repository a session's first turn may import, files and Git objects "
+            "together. A larger one fails before the agent starts."
         ),
+        guide="configuration.md#sandbox-manager-runtime-and-reporting",
         unit="MiB",
         default=1024,
         minimum=1,
@@ -153,11 +157,10 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         env="AGENT_CHAT_IDLE_TIMEOUT_S",
         label="Sandbox idle timeout",
         description=(
-            "How long a session's sandbox keeps running with no turn, file, Git "
-            "or terminal activity before it is stopped. A stopped sandbox is kept "
-            "and restarts on the next turn. A new value applies from each "
-            "sandbox's next idle period."
+            "How long an unused sandbox keeps running before it is stopped; it restarts on the "
+            "next turn. Applies from each sandbox's next idle period."
         ),
+        guide="operations.md#the-idle-clock-and-safety-watchdogs",
         unit="seconds",
         default=1800,
         minimum=60,
@@ -169,11 +172,10 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         env="AGENT_STORAGE_MIN_AVAILABLE_MIB",
         label="Storage reserve for new sandboxes",
         description=(
-            "Decline new sandbox allocations when verified Docker writable-layer "
-            "storage has less available space than this reserve. Existing sessions "
-            "can resume. This admission guard is not a disk quota; unavailable "
-            "or unverified capacity remains reported as unmeasured."
+            "New sandboxes are declined while the server's sandbox storage has less free space "
+            "than this. Existing sessions can resume."
         ),
+        guide="configuration.md#sandbox-manager-runtime-and-reporting",
         unit="MiB",
         default=1024,
         minimum=1,
@@ -185,10 +187,10 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         env="AGENT_SHARED_RESIDENT_CAPACITY",
         label="Sessions per sandbox",
         description=(
-            "How many sessions — a conversation and its forks — one new sandbox "
-            "can hold; Fork is refused once it is full. Sandboxes that already "
-            "exist keep the number they were created with."
+            "How many sessions, a conversation and its forks, one new sandbox can hold. Fork "
+            "is refused once it is full. Existing sandboxes keep theirs."
         ),
+        guide="configuration.md#sandbox-manager-runtime-and-reporting",
         unit="count",
         default=8,
         minimum=MIN_RESIDENT_SLOTS,
@@ -200,10 +202,10 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         env="AGENT_LEASE_TTL",
         label="Turn lease",
         description=(
-            "How long the control plane holds a claimed turn for this server between "
-            "renewals before giving it to another server. Applies to turns claimed after "
-            "the server picks the value up; a running turn keeps the lease it claimed with."
+            "How long a claimed turn stays with its server between renewals before another "
+            "server may take it. Applies to turns claimed later."
         ),
+        guide="configuration.md#scheduling",
         unit="seconds",
         default=120,
         # Longer than one heartbeat interval plus one request timeout (30 + 10
@@ -221,6 +223,7 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
             "How long an interactive terminal may sit with no input or output "
             "before it is closed. Applies to open terminals too."
         ),
+        guide="operations.md#safety-watchdogs",
         unit="seconds",
         default=1800,
         minimum=60,
@@ -232,10 +235,10 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         env="AGENT_TERMINAL_HARD_TTL_SECONDS",
         label="Terminal max lifetime",
         description=(
-            "The longest one interactive terminal may stay open, even while it is "
-            "in use. Applies to open terminals too: a shorter value closes those "
-            "already past it."
+            "The longest one terminal may stay open, even in use. A shorter value also closes "
+            "open terminals already past it."
         ),
+        guide="operations.md#safety-watchdogs",
         unit="seconds",
         default=28800,
         minimum=60,
@@ -331,9 +334,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         env="AGENT_WORKSPACE_DOWNLOAD_MAX_MIB",
         label="Workspace download size limit",
         description=(
-            "Largest workspace a person may download as one archive, measured before "
-            "compression. A larger workspace is refused rather than sent in part. "
-            "Applies to new requests."
+            "Largest workspace one archive download may hold, before compression; a larger one "
+            "is refused. Applies to new requests."
         ),
         unit="MiB",
         default=1024,
@@ -401,12 +403,10 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         env="AGENT_KATA_GUEST_NETWORK_RESYNC_S",
         label="Kata guest network rewrite interval",
         description=(
-            "Not yet qualified on a Kata host: keep 0. At 0 the sandbox manager rewrites a "
-            "running Kata sandbox's /etc/hosts and /etc/resolv.conf inside its guest at every "
-            "activation. Above 0 it skips that rewrite while both files read back from the "
-            "host as current, for at most this long after a rewrite it saw reach them. "
-            "Applies from the next activation."
+            "Keep 0 until qualified on a Kata host. Above 0, a Kata sandbox's network files are "
+            "rewritten less often. Applies from the next activation."
         ),
+        guide="operations.md#guest-networking",
         unit="seconds",
         default=0,
         minimum=0,

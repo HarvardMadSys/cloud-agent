@@ -362,8 +362,8 @@ restarts. The MCP tunnel is a host setting
 
 | Variable | Value / who provisions |
 |---|---|
-| `WEB_SEARCH_PROVIDER` | *Optional initial import.* Provider behind the built-in `web_search` tool: `auto` (default), `serper`, `brave` or `parallel`. Saved in Admin → Settings → Integrations → Web search. The supported control-plane Compose file does not pass it: set it in Admin Settings, or pass it through an override for the first import. |
-| `SERPER_API_KEY` / `BRAVE_SEARCH_API_KEY` / `PARALLEL_API_KEY` | *Optional initial import.* Provider keys for the built-in `web_search` tool, stored encrypted in Admin → Settings → Integrations → Web search and never sent to a sandbox. Imported once, as above. |
+| `WEB_SEARCH_PROVIDER` | *Optional initial import.* Provider behind the built-in `web_search` tool: `auto` (default; the first of Serper, Brave and Parallel that has a key), `serper`, `brave` or `parallel`. Saved in Admin → Settings → Integrations → Web search. The supported control-plane Compose file does not pass it: set it in Admin Settings, or pass it through an override for the first import. |
+| `SERPER_API_KEY` / `BRAVE_SEARCH_API_KEY` / `PARALLEL_API_KEY` | *Optional initial import.* Provider keys for the built-in `web_search` tool, stored encrypted in Admin → Settings → Integrations → Web search and never sent to a sandbox. Queries go only to the provider in use; review its data-use, retention and end-user terms before saving its key. Imported once, as above. |
 
 ### Sandbox settings from the admin pages
 

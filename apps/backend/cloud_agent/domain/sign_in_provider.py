@@ -92,11 +92,10 @@ SIGN_IN_PROVIDER_SETTINGS: tuple[Setting, ...] = (
         check=_name,
         hint="1 to 64 characters.",
         description=(
-            "The identity provider people can sign in with. The sign-in and sign-up pages show "
-            "Continue with this name, and Account settings offers to link it. Signing in with "
-            "the provider is off until every setting in this section above Approve new accounts "
-            "is filled in."
+            "The identity provider people can sign in with. Off until every setting above "
+            "Approve new accounts is filled in."
         ),
+        guide="local-accounts.md#signing-in-with-another-service",
     ),
     Setting(
         KEY_AUTHORIZE_URL,
@@ -108,11 +107,10 @@ SIGN_IN_PROVIDER_SETTINGS: tuple[Setting, ...] = (
         check=_plain_https,
         hint=_URL_HINT,
         description=(
-            "The provider's page that signs the person in there and asks them to continue. The "
-            "browser is sent there with client_id, redirect_uri, state, code_challenge and "
-            "code_challenge_method=S256 added. The provider must allow exactly <web app URL>"
+            "The provider's sign-in page. The provider must allow exactly <web app URL>"
             f"{CALLBACK_PATH} as the redirect."
         ),
+        guide="local-accounts.md#signing-in-with-another-service",
     ),
     Setting(
         KEY_TOKEN_URL,
@@ -124,10 +122,10 @@ SIGN_IN_PROVIDER_SETTINGS: tuple[Setting, ...] = (
         check=_plain_https,
         hint=_URL_HINT,
         description=(
-            "Where the control plane exchanges the provider's one-time code and its PKCE "
-            "verifier for an identity token: a JSON POST of code, code_verifier, client_id and "
-            "redirect_uri, answered with access_token. Called from the control plane only."
+            "Where the control plane trades the provider's one-time code for an identity token. "
+            "Called from the control plane only."
         ),
+        guide="local-accounts.md#signing-in-with-another-service",
     ),
     Setting(
         KEY_JWKS_URL,
@@ -138,11 +136,8 @@ SIGN_IN_PROVIDER_SETTINGS: tuple[Setting, ...] = (
         https_only=True,
         check=_plain_https,
         hint=_URL_HINT,
-        description=(
-            "The provider's published verification keys (a JWKS). Identity tokens are RS256 "
-            "and are checked with the key their kid names; keys are kept five minutes and "
-            "fetched again for a kid not seen yet."
-        ),
+        description="The provider's published keys (a JWKS) that identity tokens are checked with.",
+        guide="local-accounts.md#signing-in-with-another-service",
     ),
     Setting(
         KEY_ISSUER,
@@ -152,10 +147,10 @@ SIGN_IN_PROVIDER_SETTINGS: tuple[Setting, ...] = (
         check=_token(MAX_ISSUER_CHARS),
         hint="The exact iss the provider's tokens carry, without spaces.",
         description=(
-            "A token is accepted only with this issuer. Accounts are linked to the issuer and "
-            "the provider's account id together, so changing it unlinks every account: their "
-            "owners then sign in another way and link again."
+            "Tokens must name this issuer. Changing it unlinks every account, and their owners "
+            "must link again."
         ),
+        guide="local-accounts.md#signing-in-with-another-service",
     ),
     Setting(
         KEY_CLIENT_ID,
@@ -165,6 +160,7 @@ SIGN_IN_PROVIDER_SETTINGS: tuple[Setting, ...] = (
         check=_token(MAX_CLIENT_ID_CHARS),
         hint="Printable characters without spaces.",
         description=("The client id this service presents, and the audience its tokens must name."),
+        guide="local-accounts.md#signing-in-with-another-service",
     ),
     Setting(
         KEY_APPROVE,
@@ -173,11 +169,10 @@ SIGN_IN_PROVIDER_SETTINGS: tuple[Setting, ...] = (
         False,
         kind="boolean",
         description=(
-            "Approves at once each account the provider's sign-in creates, so that anyone the "
-            "provider lets sign in may use Agent. Off, a new account waits for approval like "
-            "any other. Leave it off unless the provider's own sign-up is gated as this "
-            "deployment wants."
+            "Approves at once each account the provider's sign-in creates. Leave off unless the "
+            "provider's own sign-up is gated as you want."
         ),
+        guide="local-accounts.md#signing-in-with-another-service",
     ),
 )
 

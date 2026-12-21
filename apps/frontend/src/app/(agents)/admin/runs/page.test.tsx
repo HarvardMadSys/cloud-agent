@@ -429,6 +429,18 @@ describe('admin run observation', () => {
     ).toBeVisible();
   });
 
+  it('heads a turn with its session title, or its number, and gives its ID once', async () => {
+    render(<AdminRunPage />);
+    expect(await screen.findByRole('heading', { name: 'Inspect parser' })).toBeInTheDocument();
+    expect(screen.getAllByText('job-1')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Copy turn ID' })).toBeInTheDocument();
+    cleanup();
+    vi.mocked(getAdminRun).mockResolvedValue(detail({ run: run({ title: null }) }));
+    render(<AdminRunPage />);
+    expect(await screen.findByRole('heading', { name: 'Turn 2' })).toBeInTheDocument();
+    expect(screen.getAllByText('job-1')).toHaveLength(1);
+  });
+
   it('explains a queued turn without assuming why it has not started', async () => {
     vi.mocked(getAdminRun).mockResolvedValue(
       detail({ run: run({ state: 'queued' }), attempts: [] }),

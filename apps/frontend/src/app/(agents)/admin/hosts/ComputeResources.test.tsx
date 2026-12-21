@@ -707,7 +707,7 @@ describe('resource management', () => {
     fireEvent.click(screen.getByText('Release cloud resource'));
     fireEvent.click(screen.getByRole('button', { name: 'Preview retirement impact' }));
     expect(
-      await screen.findByText('1 running attempts · 2 retained sandbox groups'),
+      await screen.findByText('1 running attempt · 2 retained sandbox groups'),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'Start retirement for entire resource' }),
