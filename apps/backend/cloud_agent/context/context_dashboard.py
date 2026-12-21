@@ -192,7 +192,13 @@ def session_tokens(
     jobs: Sequence[Mapping[str, Any]],
     by_job: Mapping[str, Sequence[Mapping[str, Any]]],
 ) -> SessionTokens:
-    """Recorded content (kept attempts, once) beside the providers' totals (every attempt)."""
+    """Recorded content (kept attempts, once) beside the providers' totals (every attempt).
+
+    A turn a Fork copied counts nowhere here, as in the request vectors
+    (``CategoryCarry.start_job``): its content and usage belong to the source
+    conversation.
+    """
+    jobs = [job for job in jobs if not job.get("copied")]
     tokens = dict.fromkeys(POINT_CATEGORIES, 0)
     items = dict.fromkeys(POINT_CATEGORIES, 0)
     sums = dict.fromkeys(

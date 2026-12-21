@@ -1491,8 +1491,11 @@ msgid "Token stats in Context, **Estimated**, and the Context browser"
 msgstr "Context 中的 Token stats（**Estimated**）和 Context browser"
 
 #: ../developer/web-app.md
-msgid "Stored text priced from its characters, always written with `≈`."
-msgstr "按存储文本的字符数估算，总是带 `≈`。"
+msgid ""
+"Stored text priced from its characters, always written with `≈`. A turn a"
+" Fork copied counts in neither the totals nor a request's composition: "
+"its text belongs to the conversation it was copied from."
+msgstr "按存储文本的字符数估算，总是带 `≈`。Fork 复制来的轮次既不计入总数，也不计入某次请求的构成：它的文字属于被复制的那个对话。"
 
 #: ../developer/web-app.md
 msgid "A request's composition"
