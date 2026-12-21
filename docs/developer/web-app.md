@@ -295,7 +295,9 @@ On the Trajectory tab the composer is one line high, with no controls, until
 it is used. Focus, a draft, an attachment or open prompt options keep it
 whole. It folds again once focus has left it and the press that moved focus
 has ended, so a click on a step row selects the row under the pointer
-(`composerRest.ts`). The queue of messages waiting to be sent is one line
+(`composerRest.ts`). Skills and tool permissions, opened from the **+** menu,
+give focus back to the message box when they close, on either tab: the menu
+item that opened them is gone by then. The queue of messages waiting to be sent is one line
 there too until the reader opens it, and lists at most 8rem when open. While
 it is folded, that line says **Not sent** when the server refused a message,
 whose reason is in the list. Chat keeps the whole composer, and its queue

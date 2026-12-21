@@ -398,6 +398,50 @@ test.describe('in a 1046x685 window', () => {
     await expect(selected).toHaveAttribute('data-step-key', before!);
   });
 
+  test('Skills, opened from the composer on the Trajectory, gives focus back to its message box', async ({
+    page,
+    request,
+  }) => {
+    await configure(request, { threadEvents: { source: steps(12) } });
+    await open(page);
+    await openTrajectory(page);
+    const controlsRow = page.locator('.ui-composer-controls');
+    const skills = page.getByRole('dialog', { name: 'Skills' });
+    const closers: [string, () => Promise<void>][] = [
+      ['Escape', () => page.keyboard.press('Escape')],
+      ['Close', () => skills.getByRole('button', { name: 'Close skill dialog' }).click()],
+      ['Cancel', () => skills.getByRole('button', { name: 'Cancel' }).click()],
+    ];
+    for (const [how, close] of closers) {
+      // From the one-line box: focus opens it, and its + menu offers Skills.
+      await followUp(page).click();
+      await page.getByRole('button', { name: 'Add to message' }).click();
+      await page.getByRole('menuitem', { name: /^Skills/ }).click();
+      await expect(skills).toBeVisible();
+      await close();
+      await expect(skills, how).toBeHidden();
+      // The menu item that opened it is gone: focus goes to the message box,
+      // and the composer is open around it.
+      await expect(followUp(page), how).toBeFocused();
+      await expect(controlsRow, how).toBeVisible();
+      // Leaving it folds it again for the next round.
+      await page.getByRole('searchbox', { name: 'Search steps' }).click();
+      await expect(controlsRow, how).toBeHidden();
+    }
+
+    // Chat's composer gets focus back the same way.
+    await page
+      .getByRole('navigation', { name: 'Run views' })
+      .getByRole('button', { name: 'chat' })
+      .click();
+    await followUp(page).click();
+    await page.getByRole('button', { name: 'Add to message' }).click();
+    await page.getByRole('menuitem', { name: /^Skills/ }).click();
+    await expect(skills).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(followUp(page)).toBeFocused();
+  });
+
   test('queued messages over the Trajectory stay clear of its search box', async ({
     page,
     request,

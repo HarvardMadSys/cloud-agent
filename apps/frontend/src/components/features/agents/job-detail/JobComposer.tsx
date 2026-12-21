@@ -208,7 +208,10 @@ export function JobComposer({
     onContext: openContext,
   });
   const [skillsOpen, setSkillsOpen] = useState(false);
-  const permissions = useMcpPermissionsDialog(job);
+  // The dialogs the + menu opens give focus back to the message box: the menu
+  // item that opened them is gone, and on the Trajectory tab the + button may
+  // be hidden by the time they close (composerRest.ts).
+  const permissions = useMcpPermissionsDialog(job, followUpBox);
   const [dropping, setDropping] = useState(false);
   const options = useComposerOptions(rewriting);
   const rest = useComposerRest({
@@ -514,12 +517,14 @@ export function JobComposer({
               <ComposerDialogLoading
                 title={t('skills.title')}
                 onClose={() => setSkillsOpen(false)}
+                returnFocus={followUpBox}
               />
             }
           >
             <SkillSelectionDialog
               limits={config?.skill_limits}
               selected={selectedSkills}
+              returnFocus={followUpBox}
               onClose={() => setSkillsOpen(false)}
               onApply={(skills) => {
                 const originalIds = new Set(selectedSkills.map((skill) => skill.id));

@@ -1,16 +1,25 @@
 'use client';
 
-import { useId, useRef } from 'react';
+import { useId, useRef, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 
 /** Own focus and Escape while an optional dialog's code is downloading. */
-export function ComposerDialogLoading({ title, onClose }: { title: string; onClose: () => void }) {
+export function ComposerDialogLoading({
+  title,
+  onClose,
+  returnFocus,
+}: {
+  title: string;
+  onClose: () => void;
+  /** Where focus goes on close, as for the dialog it stands in for. */
+  returnFocus?: RefObject<HTMLElement>;
+}) {
   const t = useT();
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  useModalDialog(panel, { onClose, initialFocus: 'button' });
+  useModalDialog(panel, { onClose, initialFocus: 'button', returnFocus });
   if (typeof document === 'undefined') return null;
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/25 p-4 dark:bg-black/50">
