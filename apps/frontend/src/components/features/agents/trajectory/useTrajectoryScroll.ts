@@ -13,11 +13,15 @@ import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
 import {
   atListEnd,
   leftListEnd,
+  newStepCount,
+  NO_NEWS,
   shownAnchor,
-  stepsAfter,
+  stepsArrived,
+  stepsSeen,
   topRowIndex,
   type ListEnd,
   type RowPlace,
+  type StepNews,
 } from './trajectoryReading';
 import type { TrajectoryStep } from './trajectorySteps';
 
@@ -36,14 +40,25 @@ function scrollerOf(section: HTMLElement): HTMLElement | null {
   return null;
 }
 
-function rowsOf(section: HTMLElement): HTMLElement[] {
-  return [...section.querySelectorAll<HTMLElement>('[data-step-key]')];
+interface Rows {
+  all: readonly HTMLElement[];
+  selected?: HTMLElement;
 }
 
-/** The bottom of the list's sticky header: rows are placed relative to it. */
+function rowsOf(section: HTMLElement | null, selectedKey: string | null): Rows {
+  if (!section) return { all: [] };
+  const all = [...section.querySelectorAll<HTMLElement>('[data-step-key]')];
+  return { all, selected: all.find((row) => row.dataset.stepKey === selectedKey) };
+}
+
+/**
+ * Where the list's sticky header ends once it sticks: rows are placed relative
+ * to it. At the top of the page the header itself is lower, by the padding
+ * above it, so its own position would change with the scroll.
+ */
 function headerBottom(section: HTMLElement, scroller: HTMLElement): number {
   const header = section.querySelector('[data-trajectory-header]');
-  return (header ?? scroller).getBoundingClientRect()[header ? 'bottom' : 'top'];
+  return scroller.getBoundingClientRect().top + (header?.getBoundingClientRect().height ?? 0);
 }
 
 function dockOf(scroller: HTMLElement): HTMLElement | null {
@@ -56,17 +71,32 @@ interface Places {
   selected: RowPlace | null;
 }
 
-function placesOf(section: HTMLElement, scroller: HTMLElement, selectedKey: string | null): Places {
-  const edge = headerBottom(section, scroller);
-  const rows = rowsOf(section);
+function placesOf({ all: rows, selected }: Rows, edge: number): Places {
   const place = (row: HTMLElement | undefined): RowPlace | null =>
     row ? { key: row.dataset.stepKey ?? '', offset: row.getBoundingClientRect().top - edge } : null;
   return {
     top: place(
       rows[topRowIndex(rows.length, (at) => rows[at].getBoundingClientRect().bottom, edge)],
     ),
-    selected: place(rows.find((row) => row.dataset.stepKey === selectedKey)),
+    selected: place(selected),
   };
+}
+
+/** What the list was drawn for. */
+interface Drawn {
+  narrowed: boolean;
+  live: boolean;
+  selectedKey: string | null;
+  source: string;
+}
+
+/** Whether a list that was `following` its end still is, or starts to, now that it changed. */
+function follows(following: boolean, was: Drawn, now: Drawn, seen: ListEnd | null): boolean {
+  // Opening a step, from a link too, holds the list on it.
+  if (now.selectedKey !== null) return following && now.selectedKey === was.selectedKey;
+  // A run that starts while the reader is at the end is followed.
+  const starts = now.live && !was.live && seen !== null && atListEnd(seen);
+  return following || starts;
 }
 
 export interface TrajectoryScroll {
@@ -88,6 +118,7 @@ export function useTrajectoryScroll({
   selectedKey,
   live,
   loading,
+  source,
   opensElsewhere,
 }: {
   /** Every step, in order. */
@@ -101,8 +132,10 @@ export function useTrajectoryScroll({
   selectedKey: string | null;
   /** The newest run has not ended. */
   live: boolean;
-  /** The page is still reading the conversation, so a step that appears is not news. */
+  /** The page is reading the conversation, for the first time or again. */
   loading: boolean;
+  /** Whose steps these are: a subagent's option value, or '' for every agent. */
+  source: string;
   /** The page opened for a run or a linked step, which a live list must not scroll past. */
   opensElsewhere: boolean;
 }): TrajectoryScroll {
@@ -112,16 +145,25 @@ export function useTrajectoryScroll({
 
   // A live run opens following its end, as Chat does.
   const following = useRef(live && selectedKey === null && !opensElsewhere);
+  /**
+   * The reader, or a step they opened, chose where the list stands. Until then
+   * it stays at its top while steps join above, as a fork's inherited ones do.
+   */
+  const placed = useRef(selectedKey !== null || opensElsewhere);
+  /** The list's rows as last drawn, so that a scroll does not look for them again. */
+  const rows = useRef<Rows>({ all: [] });
+  /** Where they stood. A list without rows leaves the last places there were. */
   const places = useRef<Places>({ top: null, selected: null });
   /** The scroll offset and its limit when this hook last looked. */
   const seen = useRef<ListEnd | null>(null);
-  const before = useRef({ narrowed, live, selectedKey });
-  /** The newest step when the reader was last at the end: later ones are new. */
-  const lastSeenKey = useRef<string | null>(null);
+  const before = useRef<Drawn>({ narrowed, live, selectedKey, source });
+  const news = useRef<StepNews>(NO_NEWS);
+  /** The conversation has been read once: from then on, a step that appears is news. */
+  const readOnce = useRef(false);
   const wrote = useRef(false);
   const gestureAt = useRef(Number.NEGATIVE_INFINITY);
-  const latest = useRef({ steps, listed, selectedKey, loading });
-  latest.current = { steps, listed, selectedKey, loading };
+  const latestSteps = useRef(steps);
+  latestSteps.current = steps;
 
   const scrollTo = useCallback((scroller: HTMLElement, top: number) => {
     const from = scroller.scrollTop;
@@ -131,22 +173,19 @@ export function useTrajectoryScroll({
     if (scroller.scrollTop !== from) wrote.current = true;
   }, []);
 
-  /** Record where the list now stands, and count what is new below it. */
+  /** Record where the list now stands. At its end, nothing below is new any more. */
   const look = useCallback((node: HTMLElement, scroller: HTMLElement) => {
-    const { steps, listed, selectedKey, loading } = latest.current;
     const end: ListEnd = {
       top: scroller.scrollTop,
       max: scroller.scrollHeight - scroller.clientHeight,
     };
     seen.current = end;
-    places.current = placesOf(node, scroller, selectedKey);
-    const known = stepsAfter(steps, listed, lastSeenKey.current);
-    if (loading || known === null || atListEnd(end)) {
-      lastSeenKey.current = steps.at(-1)?.key ?? null;
-      setNewSteps(0);
-    } else {
-      setNewSteps(known);
-    }
+    // A search without a match says nothing about where the reader was.
+    if (rows.current.all.length === 0) return;
+    places.current = placesOf(rows.current, headerBottom(node, scroller));
+    if (!atListEnd(end)) return;
+    news.current = stepsSeen(news.current, latestSteps.current);
+    setNewSteps(0);
   }, []);
 
   /** Go to the end if the list still follows it: something else may have scrolled away. */
@@ -161,7 +200,7 @@ export function useTrajectoryScroll({
 
   const restore = useCallback(
     (node: HTMLElement, scroller: HTMLElement, place: RowPlace | null) => {
-      const row = place && rowsOf(node).find((item) => item.dataset.stepKey === place.key);
+      const row = place && rows.current.all.find((item) => item.dataset.stepKey === place.key);
       if (!row || !place) return;
       const moved = row.getBoundingClientRect().top - headerBottom(node, scroller) - place.offset;
       if (Math.abs(moved) >= 1) scrollTo(scroller, scroller.scrollTop + moved);
@@ -173,8 +212,8 @@ export function useTrajectoryScroll({
   const restoreCleared = useCallback(
     (node: HTMLElement, scroller: HTMLElement, selectedKey: string | null) => {
       const { selected, top } = places.current;
-      restore(node, scroller, selected ?? top);
-      const row = rowsOf(node).find((item) => item.dataset.stepKey === selectedKey);
+      restore(node, scroller, selected?.key === selectedKey ? selected : top);
+      const row = rows.current.selected;
       if (row) {
         const { top: rowTop, bottom } = row.getBoundingClientRect();
         const foot = (dockOf(scroller) ?? scroller).getBoundingClientRect();
@@ -191,22 +230,36 @@ export function useTrajectoryScroll({
     [restore],
   );
 
+  /** The steps changed. Neither the first read nor `another` agent's steps are news. */
+  const arrive = useCallback(
+    (steps: readonly TrajectoryStep[], loading: boolean, another: boolean) => {
+      news.current = stepsArrived(news.current, steps, another || !readOnce.current);
+      readOnce.current ||= !loading;
+    },
+    [],
+  );
+
   // Before the browser paints a changed list: follow its end, or put the row
   // the reader was on back where it was.
   useLayoutEffect(() => {
     const was = before.current;
-    before.current = { narrowed, live, selectedKey };
+    before.current = { narrowed, live, selectedKey, source };
+    const hadRows = rows.current.all.length > 0;
+    rows.current = rowsOf(section, selectedKey);
+    arrive(steps, loading, source !== was.source);
     const scroller = section && scrollerOf(section);
     if (!section || !scroller || scroller.clientHeight === 0) return;
-    // Opening a step, from a link too, holds the list on it.
-    if (selectedKey !== null && selectedKey !== was.selectedKey) following.current = false;
-    // A run that starts while the reader is at the end is followed.
-    const wasAtEnd = seen.current !== null && atListEnd(seen.current);
-    if (live && !was.live && wasAtEnd && selectedKey === null) following.current = true;
+    if (selectedKey !== null || narrowed) placed.current = true;
+    following.current = follows(following.current, was, before.current, seen.current);
 
-    if (was.narrowed && !narrowed) restoreCleared(section, scroller, selectedKey);
-    else if (following.current) keepEnd(scroller);
-    else restore(section, scroller, shownAnchor(places.current.top, steps, shown));
+    // Following outlasts a search that left no row to hold instead.
+    const cleared = was.narrowed && !narrowed;
+    if (following.current && !(cleared && hadRows)) keepEnd(scroller);
+    else if (cleared) restoreCleared(section, scroller, selectedKey);
+    else if (placed.current) {
+      restore(section, scroller, shownAnchor(places.current.top, steps, shown));
+    }
+    setNewSteps(newStepCount(news.current, listed));
     look(section, scroller);
   }, [
     section,
@@ -216,7 +269,9 @@ export function useTrajectoryScroll({
     narrowed,
     live,
     loading,
+    source,
     selectedKey,
+    arrive,
     keepEnd,
     look,
     restore,
@@ -247,18 +302,24 @@ export function useTrajectoryScroll({
       atListEnd({ top: scroller.scrollTop, max: scroller.scrollHeight - scroller.clientHeight });
     const noteGesture = () => {
       gestureAt.current = performance.now();
+      placed.current = true;
       wrote.current = false;
       if (!isAtEnd()) following.current = false;
     };
     const onScroll = () => {
-      const byReader = !wrote.current && performance.now() - gestureAt.current < GESTURE_WINDOW_MS;
+      const ownWrite = wrote.current;
       wrote.current = false;
-      if (byReader) following.current = isAtEnd();
-      else if (following.current) {
-        const max = scroller.scrollHeight - scroller.clientHeight;
-        // Focus, a selection or find in page scrolled the list: it stays there.
-        if (leftListEnd(seen.current, { top: scroller.scrollTop, max })) following.current = false;
-      }
+      const now = {
+        top: scroller.scrollTop,
+        max: scroller.scrollHeight - scroller.clientHeight,
+      };
+      const was = seen.current;
+      // Focus, an interval or find in page moved the list, not a change of its height.
+      if (!ownWrite && was && was.max === now.max && was.top !== now.top) placed.current = true;
+      const byReader = !ownWrite && performance.now() - gestureAt.current < GESTURE_WINDOW_MS;
+      if (byReader && rows.current.all.length > 0) following.current = atListEnd(now);
+      // Something other than the reader's gesture scrolled the list: it stays there.
+      else if (following.current && leftListEnd(was, now)) following.current = false;
       look(section, scroller);
     };
     const onPointerDown = (event: PointerEvent) => {

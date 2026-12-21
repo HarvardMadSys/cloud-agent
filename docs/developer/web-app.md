@@ -552,8 +552,12 @@ The Trajectory's step list follows the same rules (`useTrajectoryScroll.ts`).
 While a run is live the list opens at its end and follows new steps. Scrolling
 up holds the reader's place, and so does opening a step, from a link too. The
 button **N new steps** then counts the listed steps that arrived below, and
-goes to the end; pressing it, or scrolling there, follows again. A list whose
-run has ended opens where the page's scroller is.
+goes to the end; pressing it, or scrolling there, follows again. Reading the
+conversation again, choosing another agent's steps or a completed answer makes
+no known step new. A search without a match keeps the place, and following. A
+list whose run has ended opens where the page's scroller is, and until the
+reader scrolls or opens a step, a fork's inherited steps join above without
+moving it.
 
 The transcript and the rail render from the same turn descriptions
 (`conversationTurnNavigation.ts`), so every mark has a body to land on.
@@ -611,7 +615,8 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   the composer, and Side chat after its turns. In the Trajectory, a running
   call or a streaming answer that is already the list's last step counts the
   time on its own row instead, so the list does not name it twice
-  (`TrajectoryLiveRow.tsx`). The line hides while a retry row is the last row
+  (`TrajectoryLiveRow.tsx`). While the list shows one subagent's steps, the
+  line is above the composer. The line hides while a retry row is the last row
   of Chat, since that row says what is happening.
 
 Between **Sandbox ready** and the agent's first output, the status line and

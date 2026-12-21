@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { atListEnd, leftListEnd, shownAnchor, stepsAfter, topRowIndex } from './trajectoryReading';
+import {
+  atListEnd,
+  leftListEnd,
+  newStepCount,
+  NO_NEWS,
+  shownAnchor,
+  stepsArrived,
+  stepsSeen,
+  topRowIndex,
+} from './trajectoryReading';
 import type { TrajectoryStep } from './trajectorySteps';
 
 const steps = (keys: string) => keys.split('').map((key) => ({ key }) as TrajectoryStep);
@@ -40,14 +49,40 @@ describe('the row to hold', () => {
 });
 
 describe('the new steps', () => {
-  it('are the listed ones after the last one seen', () => {
-    expect(stepsAfter(steps('abcdef'), steps('abcdef'), 'c')).toBe(3);
-    expect(stepsAfter(steps('abcdef'), steps('ae'), 'c')).toBe(1);
-    expect(stepsAfter(steps('abcdef'), steps('abcdef'), 'f')).toBe(0);
+  /** What is news after each list in turn, the reader being away from the end. */
+  const after = (...lists: TrajectoryStep[][]) =>
+    lists.reduce((news, list) => stepsArrived(news, list, false), NO_NEWS);
+
+  it('are the listed ones that joined the end since the reader left it', () => {
+    const news = after(steps('abc'), steps('abcdef'));
+    expect(newStepCount(news, steps('abcdef'))).toBe(3);
+    expect(newStepCount(news, steps('ae'))).toBe(1);
+    expect(newStepCount(stepsSeen(news, steps('abcdef')), steps('abcdef'))).toBe(0);
   });
 
-  it('are unknown when the last one seen is not in the list any more', () => {
-    expect(stepsAfter(steps('xyz'), steps('xyz'), 'c')).toBeNull();
-    expect(stepsAfter(steps('xyz'), steps('xyz'), null)).toBeNull();
+  it('are not the steps of a first list, of a list that shares none, or above the last known', () => {
+    expect(newStepCount(after(steps('abc')), steps('abc'))).toBe(0);
+    expect(newStepCount(after(steps('abc'), steps('xyz')), steps('xyz'))).toBe(0);
+    expect(newStepCount(after(steps('abc'), steps('xyabc')), steps('xyabc'))).toBe(0);
+  });
+
+  it('stay the same ones while the list shows one agent’s steps and then every agent’s', () => {
+    const away = after(steps('abc'), steps('abcde'));
+    const one = stepsSeen(stepsArrived(away, steps('bd'), true), steps('bd'));
+    // Step f came while only b and d were listed.
+    const all = stepsArrived(one, steps('abcdef'), true);
+    expect(newStepCount(all, steps('abcdef'))).toBe(1);
+  });
+
+  it('are still counted when a streamed answer is complete, which changes its key', () => {
+    const answer = (key: string, ...records: number[]) =>
+      ({ key, kind: 'assistant', sourceEvents: records.map((id) => ({ id })) }) as TrajectoryStep;
+    const streamed = answer('preview:p', 5, 6);
+    const complete = answer('assistant:m', 5, 6, 7);
+
+    const read = after([...steps('ab'), streamed], [...steps('ab'), complete, ...steps('cd')]);
+    expect(newStepCount(read, [complete, ...steps('cd')])).toBe(2);
+    const arrived = after(steps('ab'), [...steps('abc'), streamed], [...steps('abc'), complete]);
+    expect(newStepCount(arrived, [...steps('abc'), complete])).toBe(2);
   });
 });

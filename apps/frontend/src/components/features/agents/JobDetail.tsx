@@ -387,6 +387,7 @@ export function JobDetail({
                   loading: eventsLoading,
                 }}
                 view={showingSubagent ? 'subagent' : tab}
+                oneAgent={subagentView.openSubagent !== undefined}
                 commands={commands}
                 run={run}
                 backToBottom={

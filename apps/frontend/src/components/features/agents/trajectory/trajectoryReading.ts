@@ -66,16 +66,62 @@ export function shownAnchor(
 }
 
 /**
- * How many of the `listed` steps come after the step `key`, or null when it is
- * not among `steps` any more, as when the list was narrowed to a subagent.
+ * Which steps are news to the reader. Both sets hold `identityOf`, and a step
+ * the list leaves out for now keeps its place in them.
  */
-export function stepsAfter(
+export interface StepNews {
+  /** Steps the reader has been past, or that were there before they looked. */
+  seen: ReadonlySet<string>;
+  /** Steps that arrived below them since they left the list's end. */
+  fresh: ReadonlySet<string>;
+}
+
+export const NO_NEWS: StepNews = { seen: new Set(), fresh: new Set() };
+
+/**
+ * What a step is known by. An answer's key changes when its complete message
+ * takes the place of the streamed pieces; its first record stays the same.
+ */
+function identityOf(step: TrajectoryStep): string {
+  const first = step.kind === 'assistant' ? step.sourceEvents[0] : undefined;
+  return first ? `record:${first.id}` : step.key;
+}
+
+/**
+ * The news after `steps` changed: the steps that joined the list's end. Steps
+ * that joined further up, such as those a fork inherited, are not news, and
+ * neither is a list with no step in common with what was known. Nothing is
+ * while `quiet`: the page is first read, or shows another agent's steps.
+ */
+export function stepsArrived(
+  news: StepNews,
   steps: readonly TrajectoryStep[],
-  listed: readonly TrajectoryStep[],
-  key: string | null,
-): number | null {
-  const at = steps.findLastIndex((step) => step.key === key);
-  if (at < 0) return null;
-  const later = new Set(steps.slice(at + 1).map((step) => step.key));
-  return listed.filter((step) => later.has(step.key)).length;
+  quiet: boolean,
+): StepNews {
+  const ids = steps.map(identityOf);
+  const known = (id: string) => news.seen.has(id) || news.fresh.has(id);
+  const last = ids.findLastIndex(known);
+  const added = ids.map((id, index) => ({ id, index })).filter(({ id }) => !known(id));
+  if (added.length === 0) return news;
+  const seen = new Set(news.seen);
+  const fresh = new Set(news.fresh);
+  for (const { id, index } of added) (quiet || last < 0 || index < last ? seen : fresh).add(id);
+  return { seen, fresh };
+}
+
+/** The news once the reader is at the end of `steps`. */
+export function stepsSeen(news: StepNews, steps: readonly TrajectoryStep[]): StepNews {
+  if (news.fresh.size === 0) return news;
+  const ids = steps.map(identityOf);
+  const here = new Set(ids);
+  return {
+    seen: new Set([...news.seen, ...ids]),
+    fresh: new Set([...news.fresh].filter((id) => !here.has(id))),
+  };
+}
+
+/** How many of the `listed` steps are news. */
+export function newStepCount(news: StepNews, listed: readonly TrajectoryStep[]): number {
+  if (news.fresh.size === 0) return 0;
+  return listed.filter((step) => news.fresh.has(identityOf(step))).length;
 }

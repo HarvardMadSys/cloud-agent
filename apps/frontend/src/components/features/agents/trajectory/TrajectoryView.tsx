@@ -133,7 +133,8 @@ export function TrajectoryView({
     [shown, context, inherited],
   );
   const narrowed = query.trim() !== '' || filter !== null;
-  const status = trajectoryLiveStatus(live);
+  // One subagent's list does not say what the whole run is doing: the composer does.
+  const status = subagentFilter ? null : trajectoryLiveStatus(live);
   const runningKey = runningStepKey(status, live?.job.id, shown.at(-1));
   const liveRow = status ? (
     <TrajectoryLiveRow status={status} onStepRow={runningKey !== null} />
@@ -146,6 +147,7 @@ export function TrajectoryView({
     selectedKey,
     live: live !== undefined && isLiveRunState(live.run),
     loading,
+    source: subagentFilter,
     opensElsewhere: Boolean(focusJobId) || opensOnStep(),
   });
   const divider = inherited ? <TrajectoryForkDivider inherited={inherited} /> : null;
