@@ -225,17 +225,35 @@ describe('settings tab keys', () => {
   });
 
   it('reads an earlier link’s key as the tab’s key now, and leaves others as they are', () => {
-    expect(requestedSettingsTab('application-Accounts')).toBe('accounts');
-    expect(requestedSettingsTab('application-Operations')).toBe('operations');
-    expect(requestedSettingsTab('application-Future%20%2F%20category%20%E2%9C%93')).toBe(
+    const tabs = ['general', 'accounts', 'operations', 'future-category', 'sandbox'];
+    expect(requestedSettingsTab('application-Accounts', tabs)).toBe('accounts');
+    expect(requestedSettingsTab('application-Operations', tabs)).toBe('operations');
+    expect(requestedSettingsTab('application-Future%20%2F%20category%20%E2%9C%93', tabs)).toBe(
       'future-category',
     );
     // A registry category's own name opens the tab that shows it.
-    expect(requestedSettingsTab('application-Security')).toBe('operations');
+    expect(requestedSettingsTab('application-Security', tabs)).toBe('operations');
     // A malformed name is read as it is, and names no tab.
-    expect(requestedSettingsTab('application-%E0%A4%A')).toBe('e0-a4-a');
-    expect(requestedSettingsTab('accounts')).toBe('accounts');
-    expect(requestedSettingsTab('sandbox')).toBe('sandbox');
-    expect(requestedSettingsTab(null)).toBeNull();
+    expect(requestedSettingsTab('application-%E0%A4%A', tabs)).toBe('e0-a4-a');
+    expect(requestedSettingsTab('accounts', tabs)).toBe('accounts');
+    expect(requestedSettingsTab('sandbox', tabs)).toBe('sandbox');
+    expect(requestedSettingsTab(null, tabs)).toBeNull();
+  });
+
+  it('opens the tab whose key a link gives, even one that begins like an earlier link', () => {
+    const names = [
+      'General',
+      'Accounts',
+      'Future / category ✓',
+      'Application',
+      'Application logs',
+      'Applications',
+      'sandbox',
+      '✓',
+    ];
+    const tabs = names.map(categoryTabKey);
+    expect(tabs).toContain('application-category');
+    expect(tabs).toContain('application-logs');
+    for (const key of tabs) expect(requestedSettingsTab(key, tabs)).toBe(key);
   });
 });

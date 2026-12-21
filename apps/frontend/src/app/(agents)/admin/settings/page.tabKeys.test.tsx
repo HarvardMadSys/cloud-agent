@@ -127,6 +127,61 @@ describe('settings tab keys', () => {
     },
   );
 
+  describe('a category whose key begins like an earlier link', () => {
+    const definition = (key: string, category: string) => ({
+      key,
+      label: category,
+      description: `A setting in ${category}.`,
+      category,
+      kind: 'integer' as const,
+      default: 1,
+      secret: false,
+    });
+    beforeEach(() => {
+      const snapshot = applicationSnapshot();
+      vi.mocked(getAgentAdminSettings).mockResolvedValue({
+        ...snapshot,
+        definitions: [
+          ...snapshot.definitions,
+          definition('future.application', 'Application'),
+          definition('future.logs', 'Application logs'),
+        ],
+        values: { ...snapshot.values, 'future.application': 1, 'future.logs': 1 },
+      });
+    });
+
+    // Until the categories load, a placeholder tab is named Application too.
+    const loaded = () => screen.findByRole('tab', { name: 'Application logs' });
+
+    it('stays open when its tab is clicked', async () => {
+      window.history.replaceState(null, '', '/admin/settings');
+      render(<AdminSettingsPage />);
+      await loaded();
+      for (const [name, key] of [
+        ['Application', 'application-category'],
+        ['Application logs', 'application-logs'],
+      ]) {
+        fireEvent.click(screen.getByRole('tab', { name }));
+        expect(tabKey()).toBe(key);
+        expect(screen.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByRole('tabpanel', { name })).toBeVisible();
+      }
+    });
+
+    it.each([
+      ['application-logs', 'Application logs', 'application-logs'],
+      ['application-category', 'Application', 'application-category'],
+      ['application-Application', 'Application', 'application-category'],
+    ])('opens from a link with %s', async (link, name, key) => {
+      window.history.replaceState(null, '', `/admin/settings?tab=${link}`);
+      render(<AdminSettingsPage />);
+      await loaded();
+      await waitFor(() => expect(tabKey()).toBe(key));
+      expect(screen.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('tabpanel', { name })).toBeVisible();
+    });
+  });
+
   it('leaves a link to a tab that does not exist as it is, and opens the first tab', async () => {
     window.history.replaceState(null, '', '/admin/settings?tab=application-Missing');
     render(<AdminSettingsPage />);

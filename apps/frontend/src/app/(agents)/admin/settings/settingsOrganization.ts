@@ -434,12 +434,14 @@ export function applicationCategoryTab(category: string): string {
 const EARLIER_CATEGORY_KEY = 'application-';
 
 /**
- * The tab a link's `?tab=` names, by its key now. Earlier links named a
- * category's tab `application-` and the category's name, percent-encoded
- * (`application-Accounts`); they open the tab that shows that category.
+ * The tab a link's `?tab=` names, by its key now, given the keys of the tabs
+ * the page shows. Earlier links named a category's tab `application-` and the
+ * category's name, percent-encoded (`application-Accounts`); they open the tab
+ * that shows that category. A key one of the tabs has opens that tab, though it
+ * may begin the same way (`application-logs` for a category `Application logs`).
  */
-export function requestedSettingsTab(key: string | null): string | null {
-  if (!key?.startsWith(EARLIER_CATEGORY_KEY)) return key;
+export function requestedSettingsTab(key: string | null, tabs: readonly string[]): string | null {
+  if (!key?.startsWith(EARLIER_CATEGORY_KEY) || tabs.includes(key)) return key;
   let category = key.slice(EARLIER_CATEGORY_KEY.length);
   try {
     // A link's query may come back decoded, or encoded once more.

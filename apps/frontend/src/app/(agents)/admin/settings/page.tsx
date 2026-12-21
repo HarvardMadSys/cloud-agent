@@ -279,7 +279,10 @@ function SettingsView() {
   // Preserve a requested category in the URL while its definitions are loading.
   // Missing or unknown tabs display the first available category. An earlier
   // link's key, such as `application-Accounts`, names the tab by its key now.
-  const requestedTab = requestedSettingsTab(queryTab);
+  const requestedTab = requestedSettingsTab(
+    queryTab,
+    settingsTabs.map(({ id }) => id),
+  );
   // Without a requested tab, open the first application settings tab, never a
   // tab such as Models that reads the server when it is shown.
   const firstApplicationTab = settingsTabs.find(({ id }) =>
