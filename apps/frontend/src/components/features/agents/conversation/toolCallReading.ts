@@ -5,12 +5,12 @@
 // its generic rendering.
 //
 // The tools are those of the agent CLIs this app runs: Claude Code (`Bash`,
-// `Read`, `Write`, `Edit`, `MultiEdit`), Codex (`commandExecution`, and the
-// older `shell` and `exec_command`), OpenCode and Kilo (`bash`, `read`,
-// `write`, `edit`), pi (`bash`, `read`, `write`, `edit`), and an ACP agent,
-// whose call is named by a title and says its kind (`execute`, `read`,
-// `edit`) beside it. Nothing here says how a call ended: a reading is what the
-// call asked for, never what it did.
+// `Read`, `Write`, `Edit`, `MultiEdit`), Codex (`commandExecution`, which the
+// transcript names Shell, and the older `shell` and `exec_command`), OpenCode
+// and Kilo (`bash`, `read`, `write`, `edit`), pi (`bash`, `read`, `write`,
+// `edit`), and an ACP agent, whose call is named by a title and says its kind
+// (`execute`, `read`, `edit`) beside it. Nothing here says how a call ended: a
+// reading is what the call asked for, never what it did.
 
 import type { Translator } from '@/lib/i18n/translate';
 
@@ -95,15 +95,27 @@ function lineNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
 }
 
+/**
+ * Tools whose input can be the command line itself: Codex records a command
+ * item's command that way, and the transcript names that call Shell.
+ */
+const COMMAND_LINE_TOOLS = new Set(['commandexecution', 'shell']);
+
+/** One argument as a shell reads it: as it is when plain, single-quoted otherwise. */
+function shellWord(word: string): string {
+  if (/^[\w@%+=:,./-]+$/.test(word)) return word;
+  return `'${word.replaceAll("'", "'\\''")}'`;
+}
+
 function commandOf(tool: string, input: unknown): string | undefined {
-  // Codex records a command item's command line itself as the input.
-  if (tool === 'commandexecution' && typeof input === 'string') return text(input);
   const value = record(input);
   const command = value.command ?? value.cmd;
   if (Array.isArray(command) && command.every((part) => typeof part === 'string')) {
-    return text(command.join(' '));
+    // An argument vector, joined as a command line that runs the same words.
+    return text(command.map(shellWord).join(' '));
   }
-  return text(command);
+  if (command !== undefined) return text(command);
+  return typeof input === 'string' && COMMAND_LINE_TOOLS.has(tool) ? text(input) : undefined;
 }
 
 function pathOf(input: Record<string, unknown>): string | undefined {

@@ -4,6 +4,8 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { RUNNING_JOB } from '@/test/agentJobs';
+import { toDisplayJob } from '../adapt/jobAdapter';
 import type { AgentEvent } from '../types';
 import { RESULT_PREVIEW_LINES } from './CallLogEntry';
 import { EventList, EventRow } from './ChatMessages';
@@ -87,20 +89,35 @@ describe('the call log of Detailed', () => {
   });
 
   it('says no exit code where a command recorded none, and reads a Codex one', () => {
-    const [claude, codex] = entries([
-      call(1, { output: ['2 passed'] }),
-      call(2, {
-        tool: 'commandExecution',
-        input: 'cargo build',
-        output: ['error[E0308]'],
-        exitCode: 101,
-        outputIsError: true,
-        resultState: 'failed',
-      }),
-    ]);
+    const [claude] = entries([call(1, { output: ['2 passed'] })]);
     expect(claude).not.toHaveTextContent('Exit code');
-    expect(codex).toHaveTextContent('Exit code 101');
-    expect(codex.querySelector('pre')!.textContent).toBe('cargo build');
+    cleanup();
+    // A Codex command as stored: its command line is the input, its exit code
+    // is on the result, and the transcript names the call Shell.
+    const stored = (id: number, event_type: string, payload: Record<string, unknown>) => ({
+      ...{ id, attempt_id: 1, seq: id, event_type, payload, created_at: null },
+    });
+    const { events } = toDisplayJob(RUNNING_JOB, {
+      events: [
+        stored(1, 'tool_use', {
+          name: 'commandExecution',
+          id: 'item-1',
+          input: '/bin/bash -lc "cargo build"',
+        }),
+        stored(2, 'tool_result', {
+          tool_use_id: 'item-1',
+          content: 'error[E0308]',
+          exit_code: 101,
+          is_error: true,
+        }),
+      ],
+    });
+    const [codex] = entries(events);
+    expect(codex).toHaveTextContent(/^Shell · Call 1Exit code 101/);
+    const [input, result] = codex.querySelectorAll('pre');
+    expect(input.textContent).toBe('/bin/bash -lc "cargo build"');
+    expect(input.className).toContain("before:content-['$']");
+    expect(result.textContent).toBe('error[E0308]');
   });
 
   it('shows the last lines of a long command result and opens to the ones before', () => {

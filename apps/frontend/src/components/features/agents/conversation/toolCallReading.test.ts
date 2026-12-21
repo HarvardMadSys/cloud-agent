@@ -43,9 +43,30 @@ describe('commands', () => {
       kind: 'command',
       command: 'bash -lc ls',
     });
+    // The transcript names a Codex command Shell; its input is still the command line.
+    expect(readToolCall({ tool: 'Shell', input: '/bin/bash -lc "pytest -q"' })).toEqual({
+      kind: 'command',
+      command: '/bin/bash -lc "pytest -q"',
+    });
     expect(
       readToolCall({ tool: 'functions.exec_command', input: JSON.stringify({ cmd: 'rg x' }) }),
     ).toEqual({ kind: 'command', command: 'rg x' });
+  });
+
+  it('writes an argument vector as a command line that runs the same words', () => {
+    const argv = (command: string[]) => readToolCall({ tool: 'shell', input: { command } });
+    expect(argv(['bash', '-lc', 'echo a b'])).toEqual({
+      kind: 'command',
+      command: "bash -lc 'echo a b'",
+    });
+    expect(argv(['git', 'commit', '-m', "it's done"])).toEqual({
+      kind: 'command',
+      command: "git commit -m 'it'\\''s done'",
+    });
+    expect(argv(['ls', '', 'a|b', '$HOME', 'src/app.ts', '--max=2'])).toEqual({
+      kind: 'command',
+      command: "ls '' 'a|b' '$HOME' src/app.ts --max=2",
+    });
   });
 
   it('reads an ACP call by the kind its agent recorded, not by its title', () => {
