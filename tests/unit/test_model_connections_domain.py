@@ -483,6 +483,30 @@ async def test_a_refusal_the_check_cannot_wait_out_is_not_asked_again(answer, pa
     assert result["status"] == "failed" and len(upstream.requests) == 1 and pauses == []
 
 
+async def test_one_check_waits_out_rate_limits_only_within_its_budget(pauses):
+    # A save has a deadline; a provider asking for long waits again and again
+    # leaves the check rate limited rather than spending the save's time.
+    nine = httpx.Response(429, headers={"retry-after": "9"}, text="slow down")
+    upstream = _Upstream(nine, _chat_tool_call, nine, _chat_answer)
+    result = await _check(upstream)
+
+    assert (result["status"], result["category"]) == ("failed", "rate_limited")
+    assert len(upstream.requests) == 3 and len(pauses) == 1
+    assert sum(pauses) <= model_connection_check._RATE_LIMIT_WAIT_BUDGET_S
+
+
+async def test_a_wait_with_its_random_part_stays_within_the_longest_wait(pauses):
+    upstream = _Upstream(
+        httpx.Response(429, headers={"retry-after": "10"}, text="slow down"),
+        _chat_tool_call,
+        _chat_answer,
+    )
+    result = await _check(upstream)
+
+    assert result["status"] == "supported", result
+    assert pauses == [model_connection_check._MAX_RATE_LIMIT_WAIT_S]
+
+
 @pytest.mark.parametrize(
     ("header", "seconds"),
     [
@@ -490,6 +514,8 @@ async def test_a_refusal_the_check_cannot_wait_out_is_not_asked_again(answer, pa
         (" 0 ", 0.0),
         ("Wed, 21 Oct 2015 07:28:00 GMT", 0.0),
         ("soon", None),
+        # A digit outside ASCII is a digit to str.isdigit but not to float().
+        ("\u00b2".encode("latin-1"), None),
         ("-1", None),
         ("", None),
     ],
