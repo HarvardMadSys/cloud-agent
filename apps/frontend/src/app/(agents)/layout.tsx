@@ -232,7 +232,7 @@ function AgentsHeader({
             calls — the guard on the page is the one that counts; hiding the
             link only keeps it out of the way of everyone else. */}
         {hasAgentPermission(state.user?.agent_access, 'agent.admin') && (
-          <AreaLink href="/admin/users" current={area === 'admin'} pathname={pathname}>
+          <AreaLink href="/admin" current={area === 'admin'} pathname={pathname}>
             {t('nav.admin')}
           </AreaLink>
         )}

@@ -7,6 +7,7 @@ export const pageTitlesEn = {
   'pageTitle.chat': 'Task',
   'pageTitle.setup': 'Administrator setup',
   // An admin page: the section it belongs to, as the admin navigation marks it.
+  'pageTitle.admin.overview': 'Overview · Admin',
   'pageTitle.admin.users': 'Users · Admin',
   'pageTitle.admin.servers': 'Servers · Admin',
   'pageTitle.admin.sandboxes': 'Sandboxes · Admin',

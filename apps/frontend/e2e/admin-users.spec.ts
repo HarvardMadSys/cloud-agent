@@ -123,14 +123,17 @@ test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
 
-test('Users is the first admin section, and its filter survives a reload', async ({ page }) => {
+test('Users follows the Overview in the admin sections, and its filter survives a reload', async ({
+  page,
+}) => {
   const listed: URL[] = [];
   await asAdministrator(page, listed);
   await page.goto('/admin/users');
 
   const sections = page.getByRole('navigation', { name: 'Admin sections' }).getByRole('link');
-  await expect(sections.first()).toHaveText('Users');
-  await expect(sections.first()).toHaveAttribute('aria-current', 'page');
+  await expect(sections.nth(0)).toHaveText('Overview');
+  await expect(sections.nth(1)).toHaveText('Users');
+  await expect(sections.nth(1)).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('link', { name: 'Compiler lab (owner)' })).toHaveAttribute(
     'href',
     '/admin/users/teams/team-lab',
