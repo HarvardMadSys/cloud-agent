@@ -13,6 +13,7 @@ import { departure } from '@/lib/utils/tripReturn';
 import { announceModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
 import { leaveFor } from '../agents/githubAccess';
 import { rememberReturn } from '../agents/githubReturn';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 /**
  * Off to the deployment's model provider to sign up or sign in there and
@@ -88,9 +89,9 @@ export function ModelSignInButton({
         {label}
       </button>
       {error ? (
-        <p role="alert" className="text-sm text-status-error">
+        <ErrorText role="alert" className="text-sm">
           {say(t, error)}
-        </p>
+        </ErrorText>
       ) : null}
     </div>
   );

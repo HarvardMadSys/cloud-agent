@@ -25,6 +25,7 @@ import {
   type Translator,
 } from '@/lib/i18n/translate';
 import { SOURCE_CONTROL_RECHECK_MS } from './sourceControlRecovery';
+import { ErrorIcon } from '@/components/ui/ErrorText';
 
 const PROVIDERS: AgentIntegrationProvider[] = ['github', 'gitlab'];
 
@@ -452,7 +453,10 @@ export function IntegrationsView({
           className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 dark:border-red-500/25 bg-red-50 dark:bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-400"
           role="alert"
         >
-          <span className="min-w-0 break-words">{say(t, error.message)}</span>
+          <span className="min-w-0 break-words">
+            <ErrorIcon className="mr-1.5 align-[-0.15em]" />
+            {say(t, error.message)}
+          </span>
           {error.reload ? (
             <button
               type="button"

@@ -82,7 +82,7 @@ export function SettingsSidebar({
   const pathname = usePathname();
   if (collapsed) return null;
   const itemClass = (current: boolean) =>
-    `ui-focus-ring flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors [@media(pointer:coarse)]:min-h-11 ${current ? 'bg-surface-raised font-medium text-foreground shadow-xs ring-1 ring-inset ring-border/80 [&>svg]:text-accent' : 'text-muted hover:bg-surface-hover hover:text-foreground'}`;
+    `ui-focus-ring flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors [@media(pointer:coarse)]:min-h-11 ${current ? 'bg-surface-raised font-medium text-foreground shadow-xs ring-1 ring-inset ring-border/80 [&>svg]:text-foreground' : 'text-muted hover:bg-surface-hover hover:text-foreground'}`;
   return (
     <>
       <aside

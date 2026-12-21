@@ -16,6 +16,7 @@ import {
   validPluginMarketplace,
   validPluginName,
 } from '@/lib/pluginConfiguration';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 export function PluginSelectionDialog({
   selected,
@@ -122,9 +123,9 @@ export function PluginSelectionDialog({
         </div>
         <div className="min-h-0 overflow-y-auto px-6 pb-5">
           {blockedReason ? (
-            <p role="alert" className="mb-4 text-sm text-status-error">
+            <ErrorText role="alert" className="mb-4 text-sm">
               {blockedReason}
-            </p>
+            </ErrorText>
           ) : null}
           {selected.length ? (
             <ul className="mb-5 space-y-3">
@@ -209,9 +210,9 @@ export function PluginSelectionDialog({
               </label>
             ) : null}
             {error ? (
-              <p role="alert" className="text-sm text-status-error">
+              <ErrorText role="alert" className="text-sm">
                 {error}
-              </p>
+              </ErrorText>
             ) : null}
             <div className="flex flex-wrap items-center gap-3">
               <button

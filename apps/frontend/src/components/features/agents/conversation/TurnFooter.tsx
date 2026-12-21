@@ -355,7 +355,7 @@ function ToolTimingTable({
         role="region"
         aria-label={t('turnFooter.measurements')}
         tabIndex={0}
-        className="min-w-0 overflow-x-auto rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+        className="min-w-0 overflow-x-auto rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
       >
         <table className="w-full min-w-[720px] table-fixed text-[12px]">
           <colgroup>

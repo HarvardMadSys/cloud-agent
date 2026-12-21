@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useT } from '@/components/providers/LocaleProvider';
 import { PublicPageFrame } from '@/components/PublicPageFrame';
+import { ErrorIcon } from '@/components/ui/ErrorText';
 
 /**
  * The public pages share the app's mark and footer. Account forms use a narrow,
@@ -69,6 +70,7 @@ export function AccountNotice({ error, children }: { error?: boolean; children: 
       role={error ? 'alert' : 'status'}
       className={`rounded-lg border p-3 text-sm leading-6 ${error ? 'border-red-300 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200' : 'border-border bg-surface-muted text-muted'}`}
     >
+      {error ? <ErrorIcon className="mr-1.5 align-[-0.15em]" /> : null}
       {children}
     </p>
   );
@@ -76,7 +78,7 @@ export function AccountNotice({ error, children }: { error?: boolean; children: 
 export function BackToLogin() {
   const t = useT();
   return (
-    <Link className="ui-focus-ring text-sm text-accent underline" href="/login">
+    <Link className="ui-focus-ring text-sm ui-link" href="/login">
       {t('account.backLogin')}
     </Link>
   );

@@ -26,6 +26,7 @@ import { compactCount } from '@/components/features/settings/usagePresent';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import { FileRow } from './FileActivityRows';
 import { FILTER_LABEL, SORT_LABEL, filterCount } from './fileActivityPresent';
+import { CHANGE_INK } from '@/components/features/agents/changeInks';
 
 /** Rows one page reads; the column scrolls, the totals stay the scan's own. */
 const PAGE = 25;
@@ -465,10 +466,8 @@ function Headline({ view }: { view: FileActivityApi }) {
         className="tabular-nums"
         title={partial ? t('files.churnUnknownTip') : t('files.churnTip')}
       >
-        <span className="text-emerald-600 dark:text-emerald-400">
-          +{compactCount(totals.added)}
-        </span>{' '}
-        <span className="text-rose-600 dark:text-rose-400">−{compactCount(totals.removed)}</span>
+        <span className={CHANGE_INK.added}>+{compactCount(totals.added)}</span>{' '}
+        <span className={CHANGE_INK.deleted}>−{compactCount(totals.removed)}</span>
         {partial ? <span> ~</span> : null}
       </span>
       {unattributed > 0 ? (

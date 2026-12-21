@@ -98,9 +98,7 @@ function SubagentBox({
       aria-labelledby={titleId}
       aria-current={current || undefined}
       className={`flex min-w-0 flex-col rounded-lg border bg-white dark:bg-gray-900 ${
-        current
-          ? 'border-crimson/50 dark:border-crimson-light/50'
-          : 'border-gray-200 dark:border-white/10'
+        current ? 'border-border-strong' : 'border-gray-200 dark:border-white/10'
       }`}
     >
       <header className="flex min-w-0 items-start gap-2 border-b border-gray-200 px-3 py-2 dark:border-white/10">
@@ -126,7 +124,7 @@ function SubagentBox({
           </p>
         </div>
         {current ? (
-          <span className="shrink-0 text-[12px] font-medium text-crimson dark:text-crimson-light">
+          <span className="shrink-0 text-[12px] font-medium text-foreground">
             {t('activityWindow.current')}
           </span>
         ) : (
@@ -146,7 +144,7 @@ function SubagentBox({
         role="group"
         aria-label={t('subagent.activity')}
         tabIndex={0}
-        className="max-h-80 min-h-0 overflow-y-auto px-3 py-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson/40"
+        className="max-h-80 min-h-0 overflow-y-auto px-3 py-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
       >
         {activity.prompt ? (
           <details className="text-xs">

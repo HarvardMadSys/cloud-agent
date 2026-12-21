@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 
 export const FIELD =
-  'mt-1 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm text-gray-900 focus:border-crimson focus:outline-none disabled:opacity-60 dark:border-white/10 dark:text-gray-100';
+  'mt-1 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm text-gray-900 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus disabled:opacity-60 dark:border-white/10 dark:text-gray-100';
 export const BUTTON =
   'rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-white/10 dark:text-gray-200 dark:hover:bg-white/5';
 export const PRIMARY =

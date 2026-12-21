@@ -48,6 +48,7 @@ import {
   type SidebarPinUpdate,
   type RowActions,
 } from './SidebarRows';
+import { ErrorText } from '@/components/ui/ErrorText';
 export const SIDEBAR_WIDTH_STORAGE_KEY = 'agents.sidebar.width';
 export function AgentsSidebar({
   collapsed = false,
@@ -494,17 +495,17 @@ export function AgentsSidebar({
             />
           )}
           {actionError && (
-            <p role="alert" className="px-2 text-[12px] text-status-error">
+            <ErrorText role="alert" className="px-2 text-[12px]">
               {say(t, actionError)}
-            </p>
+            </ErrorText>
           )}
           {projectsError && (
-            <p role="alert" className="px-2 text-[12px] text-status-error">
+            <ErrorText role="alert" className="px-2 text-[12px]">
               {say(t, projectsError)}{' '}
               <button onClick={reloadProjects} className="underline">
                 {t('sidebar.retry')}
               </button>
-            </p>
+            </ErrorText>
           )}
           {searching ? (
             <div

@@ -366,7 +366,7 @@ function TurnRailRail({
                         : previewing
                           ? 'bg-gray-600 dark:bg-gray-400'
                           : 'bg-gray-300 group-focus-within/rail:bg-gray-500 group-hover/rail:bg-gray-500 dark:bg-white/25 dark:group-focus-within/rail:bg-white/40 dark:group-hover/rail:bg-white/40'
-                    } group-focus-visible:bg-crimson dark:group-focus-visible:bg-crimson-light`}
+                    } group-focus-visible:bg-focus`}
                     style={{ width }}
                   />
                 </button>
@@ -436,7 +436,7 @@ export function BackToBottom({
       onClick={onReturn}
       aria-label={label}
       title={label}
-      className="pointer-events-auto relative inline-flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-700 shadow-md transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson/50 focus-visible:ring-offset-2 dark:border-white/10 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:-inset-x-1 [@media(pointer:coarse)]:before:-inset-y-1.5 [@media(pointer:coarse)]:before:content-['']"
+      className="pointer-events-auto relative inline-flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-700 shadow-md transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 dark:border-white/10 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:-inset-x-1 [@media(pointer:coarse)]:before:-inset-y-1.5 [@media(pointer:coarse)]:before:content-['']"
     >
       {hasNewContent ? (
         // The button's name already says it; the tooltip names the dot alone.

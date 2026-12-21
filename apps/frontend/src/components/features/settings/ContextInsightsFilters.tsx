@@ -121,7 +121,7 @@ export function ContextInsightsFilterBar({
           <button
             type="button"
             onClick={() => onChange({ q: '', repo: null, temporary: false, day: null })}
-            className="ui-focus-ring rounded px-1 text-accent hover:underline [@media(pointer:coarse)]:min-h-11"
+            className="ui-focus-ring rounded px-1 ui-link [@media(pointer:coarse)]:min-h-11"
           >
             {t('contextInsights.filters.clear')}
           </button>

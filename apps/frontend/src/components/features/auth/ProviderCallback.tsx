@@ -130,7 +130,7 @@ function CallbackFailed({ trip, error }: { trip: ProviderTrip | null; error: Mes
     >
       <AccountNotice error>{say(t, error)}</AccountNotice>
       {linking || trip?.kind === 'again' ? (
-        <Link className="ui-focus-ring text-sm text-accent underline" href={accountPage(trip)}>
+        <Link className="ui-focus-ring text-sm ui-link" href={accountPage(trip)}>
           {t('providerSignIn.backToAccount')}
         </Link>
       ) : (

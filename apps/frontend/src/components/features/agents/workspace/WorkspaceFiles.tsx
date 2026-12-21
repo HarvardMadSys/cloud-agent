@@ -16,6 +16,8 @@ import { FileTreeToggle } from './FileTreeToggle';
 import { FileGlyph } from './FileGlyph';
 import { TreeLevel } from './WorkspaceFileTree';
 import { useSettledCount } from './useSettledCount';
+import { ErrorText, StatusLine } from '@/components/ui/ErrorText';
+import { CHANGE_INK } from '@/components/features/agents/changeInks';
 
 /** Below this the tree and the file take turns instead of sharing the width. */
 const TWO_PANE_MIN_WIDTH = 560;
@@ -80,8 +82,8 @@ function ChangedList({
           </span>
           {row.stat ? (
             <span aria-hidden="true" className="shrink-0 font-mono text-[12px] text-muted">
-              <span className="text-emerald-600 dark:text-emerald-400">+{row.stat.add}</span>{' '}
-              <span className="text-red-500 dark:text-red-400">−{row.stat.del}</span>
+              <span className={CHANGE_INK.added}>+{row.stat.add}</span>{' '}
+              <span className={CHANGE_INK.deleted}>−{row.stat.del}</span>
             </span>
           ) : null}
         </button>
@@ -357,7 +359,7 @@ export function WorkspaceFiles({
             type="button"
             disabled={copying}
             onClick={() => void copy(selected, 'path')}
-            className="ml-auto shrink-0 rounded px-2 py-1 text-[12px] font-medium text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-white/10"
+            className="ml-auto shrink-0 rounded px-2 py-1 text-[12px] font-medium text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50 dark:text-gray-300 dark:hover:bg-white/10"
           >
             {t('workspaceFiles.copyPath')}
           </button>
@@ -381,23 +383,24 @@ export function WorkspaceFiles({
           maxLength={4096}
           spellCheck={false}
           autoComplete="off"
-          className="min-w-0 flex-1 rounded-md border border-gray-200 bg-transparent px-2 py-1.5 font-mono text-xs text-gray-800 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-white/10 dark:text-gray-100"
+          className="min-w-0 flex-1 rounded-md border border-gray-200 bg-transparent px-2 py-1.5 font-mono text-xs text-gray-800 placeholder:text-muted focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus dark:border-white/10 dark:text-gray-100"
         />
         <button
           type="submit"
           disabled={!pathInput || !active}
-          className="shrink-0 rounded-md border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:opacity-50 dark:border-white/10 dark:text-gray-300 dark:hover:bg-white/10"
+          className="shrink-0 rounded-md border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50 dark:border-white/10 dark:text-gray-300 dark:hover:bg-white/10"
         >
           {t('workspaceFiles.openPath')}
         </button>
       </form>
       {copyNotice ? (
-        <p
-          role={copyNotice.error ? 'alert' : 'status'}
-          className={`shrink-0 px-3 py-1 text-[12px] ${copyNotice.error ? 'text-red-600 dark:text-red-400' : 'text-gray-600 dark:text-gray-300'}`}
+        <StatusLine
+          error={copyNotice.error}
+          className="shrink-0 px-3 py-1 text-[12px]"
+          quietClassName="text-gray-600 dark:text-gray-300"
         >
           {copyNotice.text}
-        </p>
+        </StatusLine>
       ) : null}
 
       {empty ? (
@@ -481,7 +484,7 @@ export function WorkspaceFiles({
                   <button
                     type="button"
                     onClick={showRootDirectory}
-                    className="shrink-0 rounded px-1 py-1 text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-gray-300 dark:hover:bg-white/10"
+                    className="shrink-0 rounded px-1 py-1 text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus dark:text-gray-300 dark:hover:bg-white/10"
                   >
                     {t('workspaceFiles.root')}
                   </button>
@@ -553,14 +556,14 @@ export function WorkspaceFiles({
             ) : fileError ? (
               <PaneMessage>
                 <span className="flex flex-col items-center gap-3">
-                  <span role="alert" className="text-red-600 dark:text-red-400">
+                  <ErrorText as="span" role="alert">
                     {fileError}
-                  </span>
+                  </ErrorText>
                   <button
                     type="button"
                     onClick={retryFile}
                     aria-label={t('workspaceFiles.retryFile')}
-                    className="rounded-md border border-gray-200 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-white/10 dark:text-gray-300 dark:hover:bg-white/5"
+                    className="rounded-md border border-gray-200 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus dark:border-white/10 dark:text-gray-300 dark:hover:bg-white/5"
                   >
                     {t('workspaceFiles.retry')}
                   </button>
@@ -570,9 +573,9 @@ export function WorkspaceFiles({
               <PaneMessage>
                 {directoryPath === null && root?.error ? (
                   <span className="flex flex-col items-center gap-3">
-                    <span role="alert" className="text-red-600 dark:text-red-400">
+                    <ErrorText as="span" role="alert">
                       {root.error}
-                    </span>
+                    </ErrorText>
                     <button
                       type="button"
                       onClick={() => retryDirectory('')}

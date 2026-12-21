@@ -41,7 +41,7 @@ function MarkdownLink({ href, children }: { href?: string; children?: ReactNode 
       <button
         type="button"
         onClick={() => onOpenFile(path)}
-        className="ui-focus-ring rounded-sm text-accent underline underline-offset-2 hover:opacity-80"
+        className="ui-focus-ring rounded-sm ui-link"
         title={path}
       >
         <InsideLinkContext.Provider value={true}>{children}</InsideLinkContext.Provider>
@@ -49,12 +49,7 @@ function MarkdownLink({ href, children }: { href?: string; children?: ReactNode 
     );
   }
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="text-crimson dark:text-crimson-light underline underline-offset-2 hover:opacity-80"
-    >
+    <a href={href} target="_blank" rel="noopener noreferrer" className="ui-link">
       <InsideLinkContext.Provider value={true}>{children}</InsideLinkContext.Provider>
     </a>
   );

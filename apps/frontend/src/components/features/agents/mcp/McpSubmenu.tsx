@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/menuStyles';
 import { SkillSwitch } from '../skills/SkillDialog';
 import type { McpChoice } from './useComposerMcp';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 // Which servers this one task may call, chosen the same way the servers
 // themselves are listed elsewhere: by label, with a switch.
@@ -159,7 +160,7 @@ export function McpSubmenu({
           </p>
         ) : error ? (
           <div className="px-2 py-3">
-            <p className="text-[13px] text-status-error">{error}</p>
+            <ErrorText className="text-[13px]">{error}</ErrorText>
             <button
               type="button"
               onClick={onRetry}

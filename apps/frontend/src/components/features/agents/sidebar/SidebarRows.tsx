@@ -13,6 +13,7 @@ import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
 import { TaskRowMenu } from './TaskRowMenu';
 import { useRowLongPress } from './useRowLongPress';
 import { useRowOpening } from './useRowOpening';
+import { ErrorText } from '@/components/ui/ErrorText';
 export function Highlight({ text, query }: { text: string; query: string }) {
   if (!query) return <>{text}</>;
   const pieces = [];
@@ -279,12 +280,12 @@ export function ListStatus({
         </p>
       )}
       {error && (
-        <p role="alert" className="px-2 py-2 text-[12px] text-status-error">
+        <ErrorText role="alert" className="px-2 py-2 text-[12px]">
           {error}{' '}
           <button onClick={onRetry} className="underline">
             {t('sidebar.retry')}
           </button>
-        </p>
+        </ErrorText>
       )}
       {!loading && !error && empty && (
         <p className="px-2 py-2 text-[12px] text-muted">

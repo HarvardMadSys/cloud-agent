@@ -28,6 +28,7 @@ import {
   splitPath,
 } from './fileActivityPresent';
 import { OPERATIONS_PAGE } from './fileActivityLimits';
+import { CHANGE_INK } from '@/components/features/agents/changeInks';
 
 export function FileRow({
   row,
@@ -164,8 +165,8 @@ function RowSummary({
           className="whitespace-nowrap"
           title={churn.unknown ? t('files.churnUnknownTip') : t('files.churnTip')}
         >
-          <span className="text-emerald-600 dark:text-emerald-400">{churn.added}</span>{' '}
-          <span className="text-rose-600 dark:text-rose-400">{churn.removed}</span>
+          <span className={CHANGE_INK.added}>{churn.added}</span>{' '}
+          <span className={CHANGE_INK.deleted}>{churn.removed}</span>
         </span>
       ) : null}
       <time
@@ -472,8 +473,8 @@ function OperationRow({
       </span>
       {churn ? (
         <span className="shrink-0 whitespace-nowrap tabular-nums">
-          <span className="text-emerald-600 dark:text-emerald-400">{churn.added}</span>{' '}
-          <span className="text-rose-600 dark:text-rose-400">{churn.removed}</span>
+          <span className={CHANGE_INK.added}>{churn.added}</span>{' '}
+          <span className={CHANGE_INK.deleted}>{churn.removed}</span>
         </span>
       ) : null}
       <span className="ml-auto flex shrink-0 gap-0.5">

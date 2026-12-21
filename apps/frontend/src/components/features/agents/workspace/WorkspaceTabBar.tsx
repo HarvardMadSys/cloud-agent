@@ -161,7 +161,7 @@ export function WorkspaceTabBar({
                 // Named by its label, which a narrow bar keeps for screen readers
                 // and this tooltip while it shows only the icon.
                 title={tab.fixed ? tab.label : undefined}
-                className={`ui-tab relative inline-flex min-h-11 items-center rounded-t-lg py-3 aria-selected:bg-surface aria-selected:font-semibold aria-selected:text-accent ${tab.fixed ? 'agent-workspace-tab' : 'pl-3 pr-1'}`}
+                className={`ui-tab relative inline-flex min-h-11 items-center rounded-t-lg py-3 aria-selected:bg-surface aria-selected:font-semibold aria-selected:text-foreground ${tab.fixed ? 'agent-workspace-tab' : 'pl-3 pr-1'}`}
               >
                 {tab.fixed ? (
                   <>

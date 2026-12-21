@@ -13,6 +13,7 @@ import {
   type ProfileNames,
 } from '@/components/features/profile/accountName';
 import { cacheUserProfile } from '@/components/features/profile/useUserProfile';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 /**
@@ -111,9 +112,9 @@ type ImageError = 'type' | 'size' | 'read';
 function ImageAlerts({ picked, refused }: { picked: ImageError | null; refused: boolean }) {
   const t = useT();
   const alert = (reason: ImageError) => (
-    <p role="alert" className="w-full text-sm text-red-600 dark:text-red-400">
+    <ErrorText role="alert" className="w-full text-sm">
       {t(`settings.profile.imageError.${reason}`)}
-    </p>
+    </ErrorText>
   );
   return (
     <>
@@ -534,12 +535,11 @@ function ProfileEditor({
       <SignUpNameHint saved={saved} signUpName={signUpName} />
       <div className="flex flex-wrap items-center justify-end gap-3 pb-5 pt-2">
         {error ? (
-          <div
-            role="alert"
-            className="mr-auto flex min-w-0 flex-wrap items-center gap-2 text-sm text-red-600 dark:text-red-400"
-          >
+          <div role="alert" className="mr-auto flex min-w-0 flex-wrap items-center gap-2 text-sm">
             {/* Put there anew by each failed read, to be said again in the same words. */}
-            <span key={failedReads}>{t(`settings.profile.error.${error}`)}</span>
+            <ErrorText as="span" key={failedReads}>
+              {t(`settings.profile.error.${error}`)}
+            </ErrorText>
             {error === 'load' || error === 'conflict' ? (
               <button
                 type="button"

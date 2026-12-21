@@ -36,7 +36,7 @@ function ProcessDisclosure({
           aria-expanded={expanded}
           aria-controls={bodyId}
           onClick={() => setExpanded((value) => !value)}
-          className="my-2 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 focus-visible:outline-crimson dark:text-gray-400 dark:hover:bg-white/5"
+          className="my-2 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 focus-visible:outline-focus dark:text-gray-400 dark:hover:bg-white/5"
         >
           <Chevron className={expanded ? 'rotate-90' : ''} />
           {t(expanded ? 'transcript.hideProcess' : 'transcript.showProcess', { count })}

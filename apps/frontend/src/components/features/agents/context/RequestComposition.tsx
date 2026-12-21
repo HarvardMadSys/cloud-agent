@@ -196,7 +196,7 @@ function NativeEntries({ snapshot }: { snapshot: NativeSnapshotApi }) {
   if (entries.length === 0) return null;
   return (
     <details className="mt-2 text-xs">
-      <summary className="ui-focus-ring cursor-pointer rounded text-accent">
+      <summary className="ui-focus-ring cursor-pointer rounded text-foreground">
         {t('contextRequest.filter.all')} ({entries.length})
       </summary>
       <ul className="mt-1 max-h-80 divide-y divide-border overflow-y-auto rounded-lg border border-border">
@@ -348,7 +348,7 @@ export function EntryRow({
             type="button"
             aria-expanded={open}
             onClick={() => setOpen((value) => !value)}
-            className="ui-focus-ring rounded text-accent hover:underline [@media(pointer:coarse)]:min-h-11"
+            className="ui-focus-ring rounded ui-link [@media(pointer:coarse)]:min-h-11"
           >
             {t(open ? 'contextRequest.entry.hide' : 'contextRequest.entry.show')}
           </button>
@@ -360,7 +360,7 @@ export function EntryRow({
               ? onOpenTurn(entry.job_id, entry.turn_no)
               : onOpenPoint({ jobId: entry.job_id, turnNo: entry.turn_no, eventId: entry.event_id })
           }
-          className="ui-focus-ring rounded text-accent hover:underline [@media(pointer:coarse)]:min-h-11"
+          className="ui-focus-ring rounded ui-link [@media(pointer:coarse)]:min-h-11"
         >
           {t(entry.event_id === null ? 'context.openTurn' : 'context.openStep')}
         </button>
@@ -437,7 +437,7 @@ function EntryContent({ jobId, eventId }: { jobId: string; eventId: number }) {
         <button
           type="button"
           onClick={() => load(next)}
-          className="ui-focus-ring mt-1 rounded text-accent hover:underline"
+          className="ui-focus-ring mt-1 rounded ui-link"
         >
           {t('contextRequest.entry.more')}
         </button>

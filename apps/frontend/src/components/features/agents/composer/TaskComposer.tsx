@@ -75,6 +75,7 @@ import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { useAgentReads } from '../AgentReadProvider';
 import { openCreatedTask } from '../taskOpening';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 // New-task composer (the /agents index state). Runtime × model are first-class
 // (BYOA × BYOM is the product), so one chip always says which pair runs; the
@@ -528,9 +529,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
             .catch(() => setError(t('attach.dropFailed')))
             .finally(() => setReadingDrops((count) => count - 1));
         }}
-        className={`ui-composer ui-composer-hero ${
-          dropping ? 'border-accent/40 ring-4 ring-accent/[0.08]' : ''
-        } ${locked || noRepositories ? 'mt-3' : 'mt-5'} ${locked ? 'bg-surface-muted' : ''}`}
+        className={`ui-composer ui-composer-hero ${dropping ? 'ui-composer-dropping' : ''} ${locked || noRepositories ? 'mt-3' : 'mt-5'} ${locked ? 'bg-surface-muted' : ''}`}
       >
         <ComposerCommandMenu
           id={goalCommand.menuId}
@@ -686,12 +685,12 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       </div>
 
       {pluginsBlocked ? (
-        <p role="alert" className="mt-3 text-center text-sm text-status-error">
+        <ErrorText role="alert" className="mt-3 text-center text-sm">
           {pluginBlockedReason}{' '}
           <button type="button" className="underline" onClick={() => setPluginsOpen(true)}>
             {t('plugins.manage')}
           </button>
-        </p>
+        </ErrorText>
       ) : null}
 
       {/* Connecting GitHub is offered once, in the repository menu, where a

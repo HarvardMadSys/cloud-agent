@@ -6,6 +6,7 @@ import { downloadAgentWorkspace } from '@/lib/api/agents';
 import { saveFile } from '@/lib/saveFile';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { failureText } from '@/lib/utils/errors';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 // The one way a temporary workspace's files leave it.
 //
@@ -68,9 +69,9 @@ export function WorkspaceDownloadButton({
         {downloading ? t('temporaryWorkspace.downloading') : t('temporaryWorkspace.download')}
       </button>
       {error !== null ? (
-        <span role="alert" className="text-xs text-red-600 dark:text-red-400">
+        <ErrorText as="span" role="alert" className="text-xs">
           {t('temporaryWorkspace.downloadFailed', { message: error })}
-        </span>
+        </ErrorText>
       ) : null}
     </span>
   );

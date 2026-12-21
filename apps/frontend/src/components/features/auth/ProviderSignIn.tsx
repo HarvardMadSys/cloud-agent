@@ -16,15 +16,14 @@ import { leaveFor } from '../agents/githubAccess';
 import { AccountNotice } from './AccountFrame';
 import { rememberProviderTrip } from './providerTrip';
 
-const TERMS_LINK = 'ui-focus-ring rounded-sm font-medium text-accent hover:underline';
+const TERMS_LINK = 'ui-focus-ring rounded-sm font-medium ui-link';
 /**
  * Beside the deployment's own form: a small line, not a button, so the form
- * stays the way in. It takes the accent colour of the page's other links and,
- * unlike them, is underlined all the time, because muted grey text read as a
- * caption rather than something to press (#1679).
+ * stays the way in. It is drawn as the page's other links are, in the
+ * foreground ink and underlined, because muted grey text read as a caption rather
+ * than something to press (#1679).
  */
-const QUIET_CHOICE =
-  'ui-focus-ring rounded-sm text-[13px] font-medium text-accent underline underline-offset-2 hover:text-accent-hover disabled:opacity-60';
+const QUIET_CHOICE = 'ui-focus-ring rounded-sm text-[13px] font-medium ui-link disabled:opacity-60';
 
 /** Off to the provider's page, noting where to land once signed in. */
 function useProviderSignInStart(name: string, kind: 'sign_in' | 'again') {

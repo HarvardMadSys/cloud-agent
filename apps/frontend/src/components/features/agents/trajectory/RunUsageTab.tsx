@@ -10,6 +10,7 @@ import type { AgentJobUsageApi } from '@/lib/api/agents';
 import { DetailRow, DetailRows, DetailSection, EmptyNote, recordedCount } from './StepDetailParts';
 import { usageSourceKey } from '../composer/providedModels';
 import { reportedInput } from '../conversation/reportedInput';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 /** A provided-model turn says it ran on this deployment's key; an owner's turn shows nothing. */
 function UsageSourceRow({ usage }: { usage: Parameters<typeof usageSourceKey>[0] }) {
@@ -54,7 +55,7 @@ export function RunUsageTab({
       <h4 className="text-[12px] font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
         {t('runDetails.usageTitle', { number: turnNo })}
       </h4>
-      {error ? <p className="text-[12px] text-red-600 dark:text-red-400">{error}</p> : null}
+      {error ? <ErrorText className="text-[12px]">{error}</ErrorText> : null}
       <UsageSourceRow usage={usage} />
       <DetailSection title={t('runDetails.reported')}>
         <DetailRows>

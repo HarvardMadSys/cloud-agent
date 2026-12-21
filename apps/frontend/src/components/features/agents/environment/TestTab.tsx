@@ -5,6 +5,7 @@ import { useT } from '@/components/providers';
 import { cancelEnvironmentRun } from '@/lib/api/environments';
 import type { EnvironmentConfig, EnvironmentRun } from '@/lib/api/environments';
 import { EnvironmentSteps, StateBadge } from './EnvironmentStatus';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 /**
  * The environment dialog's Test tab: the latest test's state and steps, and
@@ -74,7 +75,7 @@ export function TestTab({
           {testIsOlder ? (
             <p className="text-xs text-status-warning">{t('environment.olderTest')}</p>
           ) : null}
-          {run.detail ? <p className="text-sm text-status-error">{run.detail}</p> : null}
+          {run.detail ? <ErrorText className="text-sm">{run.detail}</ErrorText> : null}
           <EnvironmentSteps steps={run.steps} />
           {snapshotsEnabled && run.state === 'succeeded' && value.setup_script ? (
             <p className="text-xs text-muted">{t('environment.snapshot.prebuildAfterTest')}</p>

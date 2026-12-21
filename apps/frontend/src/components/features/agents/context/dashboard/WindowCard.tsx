@@ -147,7 +147,7 @@ function NextRequest({
       <button
         type="button"
         onClick={() => onSelect(latest.point.index)}
-        className="ui-focus-ring mt-2 rounded text-[12px] text-accent hover:underline [@media(pointer:coarse)]:min-h-11"
+        className="ui-focus-ring mt-2 rounded text-[12px] ui-link [@media(pointer:coarse)]:min-h-11"
       >
         {t('dashboard.window.showLatest')}
       </button>

@@ -8,6 +8,7 @@ import type {
   EnvironmentSnapshotSummary,
   EnvironmentStep,
 } from '@/lib/api/environments';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 // One vocabulary for every state an environment surface shows. Tests, setup
 // steps and actions report overlapping lowercase states from the server; the
@@ -205,7 +206,7 @@ export function EnvironmentSteps({ steps }: { steps: EnvironmentStep[] }) {
             </summary>
             <div className="space-y-2 border-t border-border px-3 py-2">
               {step.detail && !satisfiedLabel(step) ? (
-                <p className="text-xs text-status-error">{step.detail}</p>
+                <ErrorText className="text-xs">{step.detail}</ErrorText>
               ) : null}
               {step.output ? (
                 <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md bg-surface-muted p-2 font-mono text-xs text-foreground">

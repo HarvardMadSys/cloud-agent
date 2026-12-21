@@ -18,6 +18,7 @@ import {
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { ChevronIcon, PencilIcon, TrashIcon } from './icons';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 const CONTENT_LIMIT = 240;
 
@@ -153,11 +154,8 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
 
   if (!scope) {
     return problem ? (
-      <div
-        role="alert"
-        className="mt-4 flex flex-wrap items-center gap-3 text-sm text-status-error"
-      >
-        <span>{t('settings.memory.error')}</span>
+      <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+        <ErrorText as="span">{t('settings.memory.error')}</ErrorText>
         <button
           type="button"
           onClick={() => void run()}
@@ -279,9 +277,9 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
       ) : null}
 
       {problem ? (
-        <p role="alert" className="mt-3 text-sm text-status-error">
+        <ErrorText role="alert" className="mt-3 text-sm">
           {t(PROBLEMS[problem])}
-        </p>
+        </ErrorText>
       ) : null}
 
       <form

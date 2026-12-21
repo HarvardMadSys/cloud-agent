@@ -87,7 +87,7 @@ export function SubagentConversation({
           ref={backRef}
           type="button"
           onClick={onBack}
-          className="ui-focus-ring rounded text-xs font-medium text-crimson hover:underline dark:text-crimson-light"
+          className="ui-focus-ring rounded text-xs font-medium ui-link"
         >
           {t('subagent.back')}
         </button>

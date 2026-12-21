@@ -104,10 +104,7 @@ export function JobDetailHeader({
     <header className="agent-conversation-header relative z-20 shrink-0 border-b border-border bg-surface px-3 sm:px-4">
       {isArchived ? (
         <div className="flex items-center gap-2 pt-2 text-xs text-gray-500 dark:text-gray-400">
-          <Link
-            href="/archived"
-            className="hover:text-crimson hover:underline dark:hover:text-crimson-light"
-          >
+          <Link href="/archived" className="hover:underline">
             {t('sessionArchive.back')}
           </Link>
           <span aria-hidden="true">/</span>

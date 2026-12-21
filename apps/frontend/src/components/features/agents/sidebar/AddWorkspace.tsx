@@ -17,6 +17,7 @@ import {
 import { useAnchoredPopover, popoverContainer } from '@/components/ui/anchoredPopover';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import { Tooltip } from '@/components/ui/Tooltip';
+import { ErrorText } from '@/components/ui/ErrorText';
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 import { DeferredCreateRepositoryDialog } from '../composer/DeferredCreateRepositoryDialog';
@@ -197,7 +198,7 @@ export function AddWorkspace({
                 </p>
               )}
               {error !== undefined && (
-                <p role="alert" className={`${MENU_EMPTY} text-status-error`}>
+                <ErrorText role="alert" className={MENU_EMPTY}>
                   {say(t, error)}{' '}
                   <button
                     type="button"
@@ -206,7 +207,7 @@ export function AddWorkspace({
                   >
                     {t('sidebar.retry')}
                   </button>
-                </p>
+                </ErrorText>
               )}
               {config?.github_connected &&
                 matches.map((repo) => (

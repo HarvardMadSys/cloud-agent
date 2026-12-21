@@ -47,7 +47,7 @@ export const MENU_FOOTER =
 
 /** The framed search row shared by long selection menus. */
 export const MENU_SEARCH =
-  'm-1.5 mb-1 flex shrink-0 items-center gap-2 rounded-lg border border-border bg-surface-muted px-2.5 focus-within:border-accent/50';
+  'm-1.5 mb-1 flex shrink-0 items-center gap-2 rounded-lg border border-border bg-surface-muted px-2.5 focus-within:border-focus';
 
 /** The text field inside `MENU_SEARCH`. */
 export const MENU_SEARCH_INPUT =
@@ -102,7 +102,7 @@ export function menuRowClass({
   interactive?: boolean;
 } = {}): string {
   // Literal utilities, so Tailwind's scanner emits both variants.
-  const base = `flex min-h-9 w-full gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] leading-5 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent/40 [@media(pointer:coarse)]:min-h-11 ${
+  const base = `flex min-h-9 w-full gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] leading-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus [@media(pointer:coarse)]:min-h-11 ${
     align === 'start' ? 'items-start' : 'items-center'
   }`;
   if (disabled) return `${base} cursor-not-allowed text-muted opacity-50`;
@@ -118,7 +118,7 @@ export function menuRowClass({
   if (destructive) return `${base} cursor-pointer text-status-error ${hover}${SUPPRESS_HIGHLIGHT}`;
   if (selected)
     return `${base} cursor-pointer bg-accent-subtle font-medium text-accent ${hover}${
-      active ? 'ring-1 ring-inset ring-accent/30' : ''
+      active ? 'ring-1 ring-inset ring-focus' : ''
     } ${SUPPRESS_HIGHLIGHT}`;
   const tone = accent ? 'text-accent' : 'text-foreground';
   return `${base} cursor-pointer ${tone} ${hover}${

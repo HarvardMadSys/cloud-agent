@@ -288,7 +288,7 @@ export function JobDetail({
             // and the one thing this feature must never do is move a reader
             // who is looking somewhere else.
             tabIndex={0}
-            className="flex min-w-0 flex-1 flex-col overflow-y-auto overscroll-y-none [overflow-anchor:none] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-crimson/40"
+            className="flex min-w-0 flex-1 flex-col overflow-y-auto overscroll-y-none [overflow-anchor:none] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
           >
             {/* The rail is an overlay, so where the column reaches it the
                 text gives back the width it occupies rather than running

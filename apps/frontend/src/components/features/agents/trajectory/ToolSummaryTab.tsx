@@ -196,7 +196,7 @@ export function ToolSummaryTab({
             <button
               type="button"
               onClick={() => onSelectStep(parent.key)}
-              className="text-left text-crimson hover:underline dark:text-crimson-light"
+              className="text-left ui-link"
             >
               {t('stepDetails.assistantMessage')}
             </button>
@@ -241,7 +241,7 @@ export function ToolSummaryTab({
                   onClick={() => onSelectStep?.(child.key)}
                   className="flex w-full min-w-0 items-baseline gap-2 rounded px-2 py-1 text-left text-xs hover:bg-gray-50 dark:hover:bg-white/5"
                 >
-                  <span className="shrink-0 text-crimson dark:text-crimson-light">
+                  <span className="shrink-0 font-medium text-foreground">
                     {t('stepDetails.step', { step: child.stepNo })}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-gray-700 dark:text-gray-300">
