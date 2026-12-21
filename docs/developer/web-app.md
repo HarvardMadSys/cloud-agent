@@ -162,7 +162,10 @@ conversation. The message and job arrays keep their chronological order:
 at most 50 turn and message entries by default, `limit` up to 100, and at most
 512 KiB serialized. Small histories stay complete. `current_job_id` names the
 newest turn whatever the page, and `anchor=true` starts the page at the
-selected job.
+selected job. On a conversation that a Fork, an Edit & rewind or a side chat
+copied, `forked_from` names the source while its owner still has it: the
+`job_id` the copy was made at, its `thread_id` and its current `title`. The
+task header shows it as **Forked from**, a link to that conversation.
 
 Pass `next_cursor` as `cursor` to load older history. To refresh, keep older
 pages, pass `sync_cursor` as `after`, then pass each returned `next_cursor` as

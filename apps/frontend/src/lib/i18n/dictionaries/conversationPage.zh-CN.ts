@@ -16,6 +16,7 @@ export const conversationPageZhCN: Record<keyof typeof conversationPageEn, strin
   'conversationPage.reportedByAgent': '由 Agent 上报。',
   'conversationPage.reportedByAgentTitle':
     '只统计 Agent 能归到这次运行的模型调用；这次运行结束后仍在继续的 Codex 子智能体工作不计入。',
+  'conversationPage.forkedFrom': 'Fork 自',
   'conversationPage.forkFailed': '无法 Fork 这个任务',
   'fork.dialog.forkTitle': '要 Fork 这个任务吗？',
   'fork.dialog.rewindTitle': '要编辑并回退吗？',

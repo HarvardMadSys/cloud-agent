@@ -28,6 +28,10 @@ export function conversationRow(row: AgentConversationApi): SidebarConversation 
     forked: row.job.title_source === 'inherited',
   };
 }
+/** Whether a change gives a conversation a title other than a generated one. */
+function renamed(change: { title?: string; titleSource?: 'generated' }): boolean {
+  return change.title !== undefined && change.titleSource !== 'generated';
+}
 const EMPTY_ROWS: SidebarConversation[] = [];
 const REORDER_PAGE = 50;
 
@@ -179,6 +183,9 @@ export function useConversationList({
               {
                 ...row,
                 archived: change.archived ?? row.archived,
+                // A title of the owner's own replaces the copied one, and with
+                // it the mark; a generated title never replaces a copied one.
+                forked: renamed(change) ? false : row.forked,
                 job: {
                   ...row.job,
                   title: change.title ?? row.job.title,
