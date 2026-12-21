@@ -121,7 +121,8 @@
     {
       "files": [
         "src/components/features/agents/composer/ComposerPlusMenu.tsx",
-        "src/components/features/agents/conversation/ToolActivityDetails.tsx"
+        "src/components/features/agents/conversation/ToolActivityDetails.tsx",
+        "src/components/features/agents/trajectory/TrajectoryView.tsx"
       ],
       "rules": {
         "complexity": ["error", 23]
@@ -165,10 +166,7 @@
       }
     },
     {
-      "files": [
-        "src/components/features/agents/conversation/TurnFooter.tsx",
-        "src/components/features/agents/trajectory/TrajectoryView.tsx"
-      ],
+      "files": ["src/components/features/agents/conversation/TurnFooter.tsx"],
       "rules": {
         "complexity": ["error", 28]
       }
