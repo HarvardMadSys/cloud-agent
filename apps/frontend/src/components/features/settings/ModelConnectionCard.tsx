@@ -47,6 +47,8 @@ const focusName = (id: string, control: string) => `${id}:${control}`;
 const addControl = (model: string) => `add:${model}`;
 /** A model's Re-check, as a control of the card. */
 const recheckControl = (model: string) => `recheck:${model}`;
+/** A model's row, for focus once a control on it is gone. */
+const rowControl = (model: string) => `model:${model}`;
 
 /**
  * Where focus goes on the card of `id` once it is drawn: to the first of
@@ -284,7 +286,9 @@ export function ModelConnectionCard({
       onChange(answer);
       // Said even when nothing visible changed: a check may still not finish.
       onRefreshed({ version: answer.updated_at, message: 'connections.recheckDone' });
-      onRefocus(recheckControl(model));
+      // A re-check that lets every agent use the model takes its button away:
+      // focus goes to the model's row, which says what the check found.
+      onRefocus(recheckControl(model), rowControl(model));
     } finally {
       setRechecking(null);
     }
@@ -408,6 +412,7 @@ export function ModelConnectionCard({
         statuses={connection.model_status}
         efforts={false}
         action={available && connection.enabled ? recheckAction : undefined}
+        focus={(model) => focusName(connection.id, rowControl(model))}
       />
       <CardOffer
         offer={offer}

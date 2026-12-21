@@ -24,11 +24,14 @@ disabling needs no verification and makes no provider call.
 
 The owner's **re-check** of one saved model (``recheck_model``) verifies it
 again at the connection's saved Base URL with its saved key, for one hourly
-check. A check that cannot finish for a reason that may pass (a rate limit, a
-timeout, a 5xx: ``PASSING_FAILURES``) says nothing about its API, so that API
-keeps the outcome it had; every other result replaces it. Effort facts follow
-the refresh's rule (``refreshed_efforts``). Like a save, it writes nothing
-when the model would be left with no agent that can use it.
+check. A check that cannot finish (a rate limit, a timeout, a 5xx, an
+unexpected status, an error or a cut inside the stream, an answer larger than
+a check reads: ``INCONCLUSIVE_FAILURES``) says nothing about its API, so that
+API keeps the outcome it had. Every other result replaces it, a failure of the
+connection itself (its address, its certificate, a redirect or the key)
+included: an agent would meet that on every request. Effort facts follow the
+refresh's rule (``refreshed_efforts``). Like a save, it writes nothing when
+the model would be left with no agent that can use it.
 """
 
 from __future__ import annotations
@@ -39,7 +42,7 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.model_connection_check import (
     CHECKS_PER_HOUR,
-    PASSING_FAILURES,
+    INCONCLUSIVE_FAILURES,
     verify_models,
 )
 from cloud_agent.application.model_connection_efforts import (
@@ -191,13 +194,14 @@ async def _verify_and_read(
 
 
 def rechecked_entry(previous: dict[str, Any], fresh: dict[str, Any]) -> dict[str, Any]:
-    """``fresh`` native facts for a model, keeping what a passing failure cannot speak to.
+    """``fresh`` native facts for a model, keeping what an unfinished check cannot speak to.
 
     ``previous`` is the model's stored entry at this same endpoint and key
-    (empty when it has none). An API whose new check ended in a failure that
-    may pass keeps its earlier outcome, unless that was such a failure too: a
-    rate limit is never read as the API existing, nor as it missing, and
-    never undoes what an earlier check found. ``checked_at`` becomes the
+    (empty when it has none). An API whose new check could not finish
+    (``INCONCLUSIVE_FAILURES``) keeps its earlier outcome, unless that was
+    such a failure too: a rate limit or a stream cut short is never read as
+    the API existing, nor as it missing, and never undoes what an earlier
+    check found. A failure of the connection itself replaces it. ``checked_at`` becomes the
     re-check's time, as ``efforts_checked_at`` does on a refresh.
     """
     stored = previous.get("protocols")
@@ -205,8 +209,12 @@ def rechecked_entry(previous: dict[str, Any], fresh: dict[str, Any]) -> dict[str
     protocols: dict[str, Any] = {}
     for protocol, result in fresh["protocols"].items():
         kept = before.get(protocol)
-        passing = result.get("category") in PASSING_FAILURES
-        if passing and isinstance(kept, dict) and kept.get("category") not in PASSING_FAILURES:
+        unsettled = result.get("category") in INCONCLUSIVE_FAILURES
+        if (
+            unsettled
+            and isinstance(kept, dict)
+            and kept.get("category") not in INCONCLUSIVE_FAILURES
+        ):
             protocols[protocol] = kept
         else:
             protocols[protocol] = result

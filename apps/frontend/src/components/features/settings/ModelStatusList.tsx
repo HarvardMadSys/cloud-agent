@@ -78,7 +78,8 @@ function effortLines(status: ModelStatus, t: Translator): string[] {
  * names the API checks it needed that did not pass (#1684). Without `efforts`
  * the levels are left out, for a page that shows them on request
  * (`ModelEffortList`). `action` adds a control under a model's lines, such as
- * its Re-check.
+ * its Re-check; `focus` names each model's row (`data-focus`), which can then
+ * take focus from script, for a control on it that an answer took away.
  */
 export function ModelStatusList({
   statuses,
@@ -86,6 +87,7 @@ export function ModelStatusList({
   notUsable,
   efforts = true,
   action,
+  focus,
 }: {
   statuses: ModelStatus[];
   /** One more line under a model, such as its listed prices; `null` adds none. */
@@ -95,12 +97,19 @@ export function ModelStatusList({
   efforts?: boolean;
   /** A control for one model's row; `null` adds none. */
   action?: (status: ModelStatus) => ReactNode;
+  /** A model's row's `data-focus`; without it no row takes focus. */
+  focus?: (model: string) => string;
 }) {
   const t = useT();
   return (
     <ul className="mt-3 divide-y divide-border">
       {statuses.map((status) => (
-        <li key={status.model} className="py-2">
+        <li
+          key={status.model}
+          className="py-2"
+          data-focus={focus?.(status.model)}
+          tabIndex={focus ? -1 : undefined}
+        >
           <p className="break-all font-mono text-[13px]">{status.model}</p>
           <p className={`text-xs ${status.runtimes.length ? 'text-muted' : 'text-status-warning'}`}>
             {status.runtimes.length

@@ -1,15 +1,21 @@
 'use client';
 
 import { useT } from '@/components/providers';
-import { CHECK_LIMIT, VERIFICATION_FAILED, type ModelStatus } from '@/lib/api/modelConnections';
+import {
+  CHECK_LIMIT,
+  CONNECTION_CHANGED,
+  VERIFICATION_FAILED,
+  type ModelStatus,
+} from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 
 /**
  * Whether a model's row offers Re-check: some agent cannot use it, or an API's
  * check could not tell whether it works (`failed`), which leaves an agent on
- * the helper instead of its own API. A check the provider rate limited, or
- * that timed out or met a 5xx, may pass the next time (#1685); a re-check of
- * any other finds out whether the provider changed.
+ * the helper instead of its own API. A check that could not finish (the
+ * provider rate limited it, it timed out, met a 5xx, or the stream broke off)
+ * may pass the next time (#1685); a re-check of any other finds out whether
+ * the provider changed.
  */
 export function canRecheck(status: ModelStatus): boolean {
   return (
@@ -22,6 +28,7 @@ export function canRecheck(status: ModelStatus): boolean {
 export type RecheckError =
   | 'connections.recheckUnusable'
   | 'connections.recheckLimited'
+  | 'connections.recheckChanged'
   | 'connections.recheckFailed';
 
 /** What a refused re-check says. Nothing was changed, whatever the reason. */
@@ -29,6 +36,7 @@ export function recheckFailure(cause: unknown): RecheckError {
   const code = cause instanceof APIError ? cause.code : undefined;
   if (code === VERIFICATION_FAILED) return 'connections.recheckUnusable';
   if (code === CHECK_LIMIT) return 'connections.recheckLimited';
+  if (code === CONNECTION_CHANGED) return 'connections.recheckChanged';
   return 'connections.recheckFailed';
 }
 

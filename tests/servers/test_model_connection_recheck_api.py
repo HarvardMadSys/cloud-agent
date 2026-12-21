@@ -4,8 +4,8 @@ A provider that rate limits a key minted moments before its first save leaves
 a model's APIs ``failed`` with ``rate_limited``, which keeps it from every
 agent that needs them. The owner's re-check verifies that one model again
 with the saved key at the saved Base URL: bounded and owner-scoped like a
-refresh, guarded like an edit, and never taking a passing failure for a
-verdict on the API. The provider is faked (``provider``, ``listings``).
+refresh, guarded like an edit, and never taking a check that could not
+finish for a verdict on the API. The provider is faked (``provider``, ``listings``).
 """
 
 from __future__ import annotations
@@ -49,7 +49,14 @@ _CATEGORY_STATUS = {
     "rate_limited": "failed",
     "unreachable": "failed",
     "upstream_error": "failed",
+    "unexpected_status": "failed",
+    "stream_error": "failed",
+    "incomplete_stream": "failed",
+    "too_large": "failed",
     "auth": "failed",
+    "tls": "failed",
+    "blocked_address": "failed",
+    "redirected": "failed",
 }
 
 
@@ -161,6 +168,23 @@ async def test_a_definite_answer_replaces_the_earlier_one(provider):
     assert {p["runtime"]: p["mode"] for p in _status(response)["paths"]}["codex"] == "translated"
 
 
+async def test_a_stream_cut_short_keeps_an_api_an_earlier_check_found(provider):
+    provider.answers["gpt-4.1"] = _found("supported", "supported", "supported")
+    store = _Store()
+    view = await _create(store)
+    # The provider cut Responses' stream short this time, and reported an
+    # error inside the Messages stream: neither says the API is gone.
+    provider.answers["gpt-4.1"] = _found("supported", "incomplete_stream", "stream_error")
+
+    response = await _recheck(store, view["id"], "gpt-4.1")
+
+    assert response.status_code == 200, response.text
+    protocols = store.model_connections.rows[view["id"]]["model_checks"]["gpt-4.1"]["protocols"]
+    assert protocols["responses"]["category"] == "supported"
+    assert protocols["anthropic_messages"]["category"] == "supported"
+    assert {p["runtime"]: p["mode"] for p in _status(response)["paths"]}["codex"] == "direct"
+
+
 async def test_a_re_check_leaving_the_model_unusable_writes_nothing(provider):
     store, view = await _saved_rate_limited(provider)
     before = copy.deepcopy(store.model_connections.rows[view["id"]])
@@ -267,7 +291,7 @@ async def test_a_re_check_keeps_the_levels_of_a_listing_it_cannot_read(provider,
     assert efforts["anthropic_messages"]["levels"] == ["low"]
 
 
-def test_only_a_passing_failure_keeps_the_earlier_outcome():
+def test_only_an_unfinished_check_keeps_the_earlier_outcome():
     previous = _found("supported", "endpoint_missing", "rate_limited", at="before")
     fresh = _found("unreachable", "rate_limited", "upstream_error", at="now")
 
@@ -282,3 +306,48 @@ def test_only_a_passing_failure_keeps_the_earlier_outcome():
     assert merged["checked_at"] == "now"
     # A model with no stored facts takes the new ones as they are.
     assert rechecked_entry({}, fresh)["protocols"] == fresh["protocols"]
+
+
+@pytest.mark.parametrize(
+    "category",
+    [
+        "rate_limited",
+        "unreachable",
+        "upstream_error",
+        "unexpected_status",
+        "stream_error",
+        "incomplete_stream",
+        "too_large",
+    ],
+)
+def test_a_check_that_could_not_finish_never_undoes_a_supported_api(category):
+    previous = _found("supported", "endpoint_missing", "supported", at="before")
+    fresh = _found(category, category, category, at="now")
+
+    merged = rechecked_entry(previous, fresh)
+
+    assert merged["protocols"] == previous["protocols"]
+    assert check.CheckResult("chat_completions", "m", category).status == "failed"
+
+
+@pytest.mark.parametrize("category", ["auth", "tls", "blocked_address", "redirected"])
+def test_a_failure_of_the_connection_itself_replaces_the_earlier_outcome(category):
+    previous = _found("supported", "supported", "supported", at="before")
+    fresh = _found(category, category, category, at="now")
+
+    merged = rechecked_entry(previous, fresh)
+
+    assert merged["protocols"] == fresh["protocols"]
+
+
+def test_every_failed_category_is_either_inconclusive_or_a_verdict():
+    failed = {
+        category
+        for category in check.CHECK_MESSAGES
+        if check.CheckResult("chat_completions", "m", category).status == "failed"
+    }
+    connection = {"auth", "tls", "blocked_address", "redirected"}
+
+    assert check.INCONCLUSIVE_FAILURES <= failed
+    assert failed == check.INCONCLUSIVE_FAILURES | connection
+    assert not check.INCONCLUSIVE_FAILURES & connection

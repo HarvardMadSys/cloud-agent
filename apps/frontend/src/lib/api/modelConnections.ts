@@ -163,6 +163,12 @@ export const CONNECTION_FULL = 'model_connection_full';
 /** A save refused because the owner's hourly checks are used up. */
 export const CHECK_LIMIT = 'model_connection_check_limit';
 
+/**
+ * A change refused because the connection changed while it was being made
+ * (an edit, another tab): nothing was written.
+ */
+export const CONNECTION_CHANGED = 'model_connection_changed';
+
 /** A save that took longer than verification may. */
 export const VERIFICATION_TIMEOUT = 'model_connection_verification_timeout';
 

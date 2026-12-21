@@ -29,7 +29,7 @@ spends one hourly check, makes at most two listing requests and no inference,
 changes nothing else and closes no process.
 
 A model whose check could not finish -- the provider rate limited it, did not
-answer in time or failed -- is not left that way for good: the owner's
+answer in time, failed or broke off its stream -- is not left that way for good: the owner's
 ``recheck`` verifies that one saved model again with the saved key, for one
 hourly check, and an API it still cannot finish keeps what it had
 (``model_connection_save.recheck_model``). It closes no process.
@@ -1052,8 +1052,9 @@ async def recheck(
     """Verify one saved model again, with the saved key at the saved Base URL.
 
     For a model whose check could not finish when it was saved: the provider
-    rate limited it, did not answer in time or failed (5xx), which says
-    nothing about the API and keeps it from the agents that need it. It
+    rate limited it, did not answer in time, failed (5xx) or broke off its
+    stream, which says nothing about the API and keeps it from the agents
+    that need it. It
     spends one of the owner's hourly checks (429 past them) and runs the
     model's three native checks and the two listings, as a save does for one
     model, within a save's deadline (504). An API whose check still cannot

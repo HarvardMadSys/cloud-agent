@@ -162,6 +162,39 @@ describe('Re-check', () => {
     );
   });
 
+  it('gives focus to the model’s row once its Re-check is gone', async () => {
+    vi.mocked(api.recheckConnectionModel).mockResolvedValue({
+      ...saved,
+      model_status: [status('glm-5.4', ALL), status('qwen3.6-35b', ALL)],
+      updated_at: 'rechecked',
+    });
+    show(saved);
+    const button = await screen.findByRole('button', { name: 'Re-check glm-5.4' });
+    button.focus();
+    fireEvent.click(button);
+
+    await waitFor(() =>
+      expect(within(card()).queryByRole('button', { name: /^Re-check/ })).toBeNull(),
+    );
+    const row = within(card()).getByText('glm-5.4').closest('li');
+    await waitFor(() => expect(row).toHaveFocus());
+    expect(row).toHaveAttribute('tabindex', '-1');
+    expect(within(card()).getByRole('button', { name: 'Edit' })).not.toHaveFocus();
+  });
+
+  it('keeps focus on Re-check while the model still needs one', async () => {
+    vi.mocked(api.recheckConnectionModel).mockResolvedValue({ ...saved, updated_at: 'rechecked' });
+    show(saved);
+    const button = await screen.findByRole('button', { name: 'Re-check glm-5.4' });
+    button.focus();
+    fireEvent.click(button);
+
+    await waitFor(() =>
+      expect(within(card()).getByRole('button', { name: 'Re-check glm-5.4' })).toHaveFocus(),
+    );
+    expect(within(card()).getByRole('button', { name: 'Re-check glm-5.4' })).not.toBe(button);
+  });
+
   it.each([
     [
       new APIError(api.VERIFICATION_FAILED, 'refused', 422),
@@ -170,6 +203,10 @@ describe('Re-check', () => {
     [
       new APIError(api.CHECK_LIMIT, 'limited', 429),
       'Too many checks in the last hour. Nothing was changed; try again later.',
+    ],
+    [
+      new APIError(api.CONNECTION_CHANGED, 'changed', 409),
+      'The connection changed while the model was being checked. Nothing was changed; try again.',
     ],
     [
       new APIError(api.VERIFICATION_TIMEOUT, 'timeout', 504),
@@ -184,6 +221,21 @@ describe('Re-check', () => {
     expect(within(card()).getByRole('button', { name: 'Re-check glm-5.4' })).toHaveAttribute(
       'aria-disabled',
       'false',
+    );
+  });
+
+  it('says in Chinese that the connection changed meanwhile', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    vi.mocked(api.recheckConnectionModel).mockRejectedValue(
+      new APIError(api.CONNECTION_CHANGED, 'changed', 409),
+    );
+    show(saved);
+    fireEvent.click(await screen.findByRole('button', { name: '重新检查 glm-5.4' }));
+
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('article', { name: saved.name })).getByRole('alert'),
+      ).toHaveTextContent('检查此模型期间连接已被修改，未做任何更改，请重试。'),
     );
   });
 });

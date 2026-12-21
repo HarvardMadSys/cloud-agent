@@ -117,6 +117,7 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.recheckUnusable':
     '新的检查发现没有 Agent 能使用此模型，因此未做任何更改，请编辑连接修正。',
   'connections.recheckLimited': '过去一小时内检查次数过多，未做任何更改，请稍后再试。',
+  'connections.recheckChanged': '检查此模型期间连接已被修改，未做任何更改，请重试。',
   'connections.recheckFailed': '无法重新检查此模型，未做任何更改，请稍后重试。',
   'connections.suggest.load': '从服务商获取模型',
   'connections.suggest.loadingShort': '获取中…',
