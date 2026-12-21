@@ -12,6 +12,7 @@
 // a visible step number, because both move when history backfills.
 
 import type { AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
+import { harnessOf } from './harnessInventory';
 import { preview, toTrajectory, type TrajectoryLane, type TrajectoryRow } from './trajectory';
 import { AnswerSteps } from './streamedAnswer';
 import { createConversationStepsReader, type ConversationStepsReader } from './conversationSteps';
@@ -23,6 +24,25 @@ import {
   projectProtocolEvents,
 } from './trajectoryProtocol';
 import { asRecord, asText, isTruncatedPayload } from './payload';
+import {
+  assistantKeyOf,
+  callIdOf,
+  jobIdOf,
+  messageIdOf,
+  resultCallIdOf,
+  scopeOf,
+  toolStepKey,
+  turnNoOf,
+  usageIdOf,
+} from './trajectoryStepIdentity';
+import {
+  blockOf,
+  resultTextOf,
+  resultView,
+  statusOfTool,
+  timingOf,
+  usageOf,
+} from './trajectoryStepRecords';
 
 /** A stored event, with or without the conversation labels a thread read adds. */
 export type StoredEvent = AgentJobEventApi | AgentThreadEventApi;
@@ -184,178 +204,6 @@ export interface TurnContext {
   /** Whether this attempt is the one still running, from the job row. */
   isAttemptActive: (jobId: string, attemptId: number) => boolean;
   inputs?: Array<{ jobId: string; turnNo: number; text: string; at: string | null }>;
-}
-
-const INPUT_KEYS = ['input_tokens', 'input_token_count', 'prompt_tokens'];
-const OUTPUT_KEYS = ['output_tokens', 'output_token_count', 'completion_tokens'];
-const CACHE_READ_KEYS = ['cache_read_input_tokens', 'cache_read_tokens', 'cached_tokens'];
-const CACHE_WRITE_KEYS = ['cache_creation_input_tokens', 'cache_write_tokens'];
-const REASONING_KEYS = ['reasoning_tokens', 'reasoning_output_tokens', 'reasoning'];
-/** Only used when a runtime states the text share directly; never subtracted. */
-const CONTENT_KEYS = ['content_tokens', 'text_tokens'];
-
-const RESULT_TEXT_KEYS = ['content', 'output', 'aggregated_output', 'text'] as const;
-
-/** First recorded finite, non-negative count among a runtime's spellings. */
-function firstCount(record: Record<string, unknown>, keys: string[]): number | null {
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return value;
-  }
-  return null;
-}
-
-/** The tool names a report listed, in the order it listed them. */
-function harnessTools(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((name): name is string => typeof name === 'string' && name.trim().length > 0);
-}
-
-/** The MCP servers a report named, each with the status it gave that server. */
-function harnessMcpServers(value: unknown): HarnessMcpServer[] {
-  if (!Array.isArray(value)) return [];
-  const servers: HarnessMcpServer[] = [];
-  for (const entry of value) {
-    const server = asRecord(entry);
-    const name = typeof server.name === 'string' ? server.name.trim() : '';
-    if (!name) continue;
-    servers.push({ name, status: typeof server.status === 'string' ? server.status : null });
-  }
-  return servers;
-}
-
-/**
- * Read the harness a lifecycle event reported, if it reported one.
- *
- * An inventory is an object or it is nothing. The platform bounds an event
- * payload by replacing an oversized value with a text preview, and a preview is
- * not a record of what a session loaded, so it is refused here rather than
- * parsed for whatever names it happens to contain. An inventory that names no
- * tool, no server and no permission mode is nothing either: the tabs it would
- * open have nothing to show.
- */
-function harnessOf(payload: Record<string, unknown>): HarnessInventory | null {
-  const reported = payload.harness;
-  if (!reported || typeof reported !== 'object' || Array.isArray(reported)) return null;
-  const harness = reported as Record<string, unknown>;
-  const tools = harnessTools(harness.tools);
-  const mcpServers = harnessMcpServers(harness.mcp_servers);
-  const mode = harness.permission_mode;
-  const permissionMode = typeof mode === 'string' && mode.trim() ? mode : null;
-  if (tools.length === 0 && mcpServers.length === 0 && permissionMode === null) return null;
-  return {
-    runtimeVersion: typeof payload.runtime_version === 'string' ? payload.runtime_version : null,
-    model: typeof payload.model === 'string' ? payload.model : null,
-    permissionMode,
-    tools,
-    toolsTruncated: harness.tools_truncated === true,
-    mcpServers,
-  };
-}
-
-function scopeOf(event: StoredEvent): string {
-  return `${jobIdOf(event)}:${event.attempt_id}`;
-}
-
-/** A conversation read labels its events; a job-scoped read does not. */
-function jobIdOf(event: StoredEvent): string {
-  return (event as AgentThreadEventApi).job_id ?? '';
-}
-
-function turnNoOf(event: StoredEvent): number {
-  return (event as AgentThreadEventApi).turn_no ?? 1;
-}
-
-function usageIdOf(payload: Record<string, unknown>): string {
-  const value = payload.usage_id;
-  return typeof value === 'string' ? value : '';
-}
-
-function messageIdOf(payload: Record<string, unknown>): string {
-  return typeof payload.native_item_id === 'string' ? payload.native_item_id : usageIdOf(payload);
-}
-
-function callIdOf(event: StoredEvent): string {
-  const payload = asRecord(event.payload);
-  return event.event_type === 'tool_use' ? asText(payload.id) : '';
-}
-
-function resultCallIdOf(event: AgentThreadEventApi | AgentJobEventApi): string {
-  const payload = asRecord(event.payload);
-  return event.event_type === 'tool_result' ? asText(payload.tool_use_id) : '';
-}
-
-function assistantKeyOf(event: StoredEvent, usageId: string): string {
-  return usageId
-    ? `assistant:${jobIdOf(event)}:${event.attempt_id}:${usageId}`
-    : `assistant:${jobIdOf(event)}:${event.attempt_id}:event:${event.id}`;
-}
-
-// Adapted tool rows can address their diagnostic step without constructing the
-// rest of the trajectory. Native protocol rows supply their projected call id.
-function toolStepKey(event: StoredEvent, callId = callIdOf(event)): string {
-  const scope = `tool:${jobIdOf(event)}:${event.attempt_id}`;
-  // A call with no recorded id has no identity to share, so the record's own
-  // event id keeps it a step of its own instead of folding it into the call
-  // that happened to be stored before it.
-  return callId ? `${scope}:${callId}` : `${scope}:event:${event.id}`;
-}
-
-function timingOf(call: StoredEvent | undefined, result: StoredEvent | undefined): StepTiming {
-  if (!call) {
-    return {
-      source: result ? 'session_timestamps' : null,
-      startedAt: null,
-      finishedAt: result?.created_at ?? null,
-      durationMs: null,
-    };
-  }
-  if (!result) {
-    return { source: null, startedAt: call.created_at ?? null, finishedAt: null, durationMs: null };
-  }
-  const started = call.created_at ? Date.parse(call.created_at) : NaN;
-  const ended = result.created_at ? Date.parse(result.created_at) : NaN;
-  // A negative span is a record we cannot read, not a zero-length call.
-  const durationMs =
-    Number.isFinite(started) && Number.isFinite(ended) && ended >= started ? ended - started : null;
-  return {
-    source: 'session_timestamps',
-    startedAt: call.created_at ?? null,
-    finishedAt: result.created_at ?? null,
-    durationMs,
-  };
-}
-
-function statusOfTool(
-  call: StoredEvent,
-  result: StoredEvent | undefined,
-  context: TurnContext,
-): StepStatus {
-  if (result) {
-    const payload = asRecord(result.payload);
-    if (payload.native_tool_status === 'cancelled') return 'cancelled';
-    const exitCode = payload.exit_code;
-    const failed = payload.is_error === true || (typeof exitCode === 'number' && exitCode !== 0);
-    return failed ? 'failed' : 'completed';
-  }
-  const nativeStatus = asRecord(call.payload).native_tool_status;
-  if (nativeStatus === 'completed') return 'completed';
-  if (nativeStatus === 'failed') return 'failed';
-  if (nativeStatus === 'cancelled') return 'cancelled';
-  // No result record. Only an attempt that is still running can still produce one.
-  if (context.isAttemptActive(jobIdOf(call), call.attempt_id)) return 'waiting';
-  return 'not_recorded';
-}
-
-function blockOf(event: StoredEvent): AssistantBlock | null {
-  const payload = asRecord(event.payload);
-  if (event.event_type === 'thinking') {
-    return { type: 'thinking', text: asText(payload.text) };
-  }
-  if (event.event_type === 'message') {
-    return { type: 'text', text: asText(payload.text) };
-  }
-  return null;
 }
 
 /**
@@ -890,48 +738,4 @@ export function buildTrajectoryStepsWhole(
   }
 
   return steps;
-}
-
-function resultTextOf(payload: Record<string, unknown>): string {
-  for (const key of RESULT_TEXT_KEYS) {
-    if (payload[key] !== undefined && payload[key] !== null) return asText(payload[key]);
-  }
-  return '';
-}
-
-function resultView(events: StoredEvent[]): ToolResultView {
-  const payload = asRecord(events[0].payload);
-  const exitCode = payload.exit_code;
-  return {
-    text: resultTextOf(payload),
-    isError:
-      events.some((event) => asRecord(event.payload).is_error === true) ||
-      (typeof exitCode === 'number' && exitCode !== 0),
-    exitCode: typeof exitCode === 'number' ? exitCode : null,
-    eventIds: events.map((event) => event.id),
-  };
-}
-
-function usageOf(events: StoredEvent[]): AssistantUsage {
-  const snapshots = events
-    .filter((event) => asRecord(event.payload).usage_scope !== 'attempt')
-    .sort((left, right) => right.seq - left.seq)
-    .map((event) => {
-      const payload = asRecord(event.payload);
-      // pi reports a response's counters as a usage event whose payload is
-      // the usage itself; the other runtimes nest it under `usage`.
-      return event.event_type === 'usage' && payload.usage === undefined
-        ? payload
-        : asRecord(payload.usage);
-    });
-  const latestCount = (keys: string[]): number | null =>
-    snapshots.map((usage) => firstCount(usage, keys)).find((count) => count !== null) ?? null;
-  return {
-    outputTokens: latestCount(OUTPUT_KEYS),
-    inputTokens: latestCount(INPUT_KEYS),
-    reasoningTokens: latestCount(REASONING_KEYS),
-    contentTokens: latestCount(CONTENT_KEYS),
-    cacheReadTokens: latestCount(CACHE_READ_KEYS),
-    cacheWriteTokens: latestCount(CACHE_WRITE_KEYS),
-  };
 }
