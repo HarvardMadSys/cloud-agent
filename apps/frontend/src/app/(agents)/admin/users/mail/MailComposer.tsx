@@ -20,6 +20,7 @@ import {
 } from '@/lib/api/accountAdmin';
 import { say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { dateTime } from '../../shared';
 import { FILTERS, STATES, stateLabel } from '../options';
 
 // A deleted account is never mailed, so it is no audience.
@@ -226,7 +227,7 @@ function SendConfirmation({
 }) {
   const { locale, t } = useLocale();
   // In the administrator's language, as the question around it is.
-  const when = scheduledAt?.toLocaleString(locale);
+  const when = scheduledAt ? dateTime(scheduledAt.toISOString(), { locale }) : undefined;
   const one = count === 1;
   const schedule = one
     ? 'adminAccounts.mail.confirmScheduleTextOne'

@@ -13,7 +13,7 @@ import {
 } from '@/lib/api/adminMeasurements';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { accessDenied, BUTTON, CARD, dateTime, ErrorNotice } from '../shared';
+import { accessDenied, BUTTON, CARD, dateTime, ErrorNotice, timeTitle } from '../shared';
 import { RowsSkeleton } from './RowsSkeleton';
 import { SampleBreakdown } from './SampleBreakdown';
 import {
@@ -342,7 +342,7 @@ function SampleRow({
         </td>
         <td
           className="whitespace-nowrap px-5 py-3 text-xs text-gray-500 dark:text-gray-400"
-          title={`Received ${dateTime(row.received_at)}`}
+          title={`${timeTitle(row.observed_at) ?? ''}\nReceived ${dateTime(row.received_at)}`}
         >
           {dateTime(row.observed_at)}
         </td>

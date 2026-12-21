@@ -26,7 +26,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
-import { accessDenied, AdminRequired, dateTime, RetryAlert } from '../shared';
+import { accessDenied, AdminRequired, RetryAlert, Time } from '../shared';
 import {
   accountName,
   auditOutcome,
@@ -294,8 +294,12 @@ function WriteFailures({ failures }: { failures: AdminAuditLogResponse['write_fa
     >
       {failures.count === 1 ? 'One action' : `${failures.count} actions`} in the last 7 days could
       not be recorded here; they went ahead anyway
-      {failures.latest_at ? `, most recently ${dateTime(failures.latest_at)}` : ''}. The control
-      plane&apos;s log has each one as <code>agent_admin_audit_write_failed</code>.
+      {failures.latest_at && (
+        <>
+          , most recently <Time value={failures.latest_at} />
+        </>
+      )}
+      . The control plane&apos;s log has each one as <code>agent_admin_audit_write_failed</code>.
     </p>
   );
 }
@@ -397,13 +401,12 @@ function AuditRow({
             </span>
           )}
         </span>
-        <time
-          dateTime={entry.created_at}
-          title={dateTime(entry.created_at)}
+        <Time
+          value={entry.created_at}
           className="col-start-2 row-start-1 shrink-0 text-xs tabular-nums text-muted"
         >
           {describeWhen(entry.created_at)}
-        </time>
+        </Time>
       </button>
       {open && <RowDetails entry={entry} />}
     </li>
@@ -420,7 +423,9 @@ function RowDetails({ entry }: { entry: AdminAuditLogEntry }) {
       <dt>Action</dt>
       <dd className={CODE}>{entry.action}</dd>
       <dt>When</dt>
-      <dd className={VALUE}>{dateTime(entry.created_at)}</dd>
+      <dd className={VALUE}>
+        <Time value={entry.created_at} />
+      </dd>
       <dt>By</dt>
       <dd className={CODE}>{entry.actor_id}</dd>
       <dt>From</dt>

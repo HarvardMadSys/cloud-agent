@@ -27,7 +27,6 @@ import type {
   ProfilingControlStatus,
   ProfilingRun,
 } from '@/lib/api/adminMeasurements';
-import type { AgentRunnerHost } from '@/lib/api/admin';
 import type { AgentAccessApi } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
 
@@ -94,10 +93,14 @@ import {
   stopProfilingRun,
   summarizeProfilingRun,
 } from '@/lib/api/adminMeasurements';
+import { host } from './measurementTestFixtures';
 import AdminMeasurementsPage from './page';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { runnerPool } from '@/test/runnerPool';
-import { runnerHost } from '@/test/runnerHost';
+import { inTimeZone } from '@/test/timeZone';
+
+// The page says its times in the viewer's zone; these tests view it from New York.
+inTimeZone('America/New_York');
 
 function run(overrides: Partial<ProfilingRun> = {}): ProfilingRun {
   return {
@@ -269,21 +272,6 @@ function control(overrides: Partial<ProfilingControlSnapshot> = {}): ProfilingCo
   };
 }
 
-function host(overrides: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
-  return runnerHost({
-    host: 'host-a',
-    active: true,
-    first_seen_at: '2026-09-21T09:00:00Z',
-    last_seen_at: '2026-09-21T10:00:00Z',
-    seconds_since_seen: 2,
-    slots_total: 2,
-    runner_version: '1.0.0',
-    last_heartbeat_at: '2026-09-21T10:00:00Z',
-    sandbox_runtime: 'io.containerd.kata.v2',
-    ...overrides,
-  });
-}
-
 beforeEach(() => {
   vi.clearAllMocks();
   search.value = '';
@@ -369,7 +357,9 @@ describe('admin measurements page', () => {
       'title',
       expect.stringMatching(/none of these is the wait a user saw/),
     );
-    expect(within(await timings()).getByText('Run Sep 17, 10:00 UTC · host-a')).toBeInTheDocument();
+    expect(
+      within(await timings()).getByText('Run Sep 17, 6:00 AM EDT · host-a'),
+    ).toBeInTheDocument();
     const fileListing = await within(await timings()).findByRole('rowheader', {
       name: 'File listing',
     });
@@ -755,10 +745,10 @@ describe('admin measurements page', () => {
     const replace = vi.spyOn(window.history, 'replaceState');
     render(<AdminMeasurementsPage />);
     const picker = await within(await timings()).findByLabelText('Run');
-    expect(picker).toHaveTextContent('Sep 18, 09:30 UTC · all hosts');
+    expect(picker).toHaveTextContent('Sep 18, 5:30 AM EDT · all hosts');
     expect(vi.mocked(summarizeProfilingRun).mock.calls[0][0]).toBe('run-2');
 
-    chooseOption(picker, 'Sep 17, 10:00 UTC · host-a');
+    chooseOption(picker, 'Sep 17, 6:00 AM EDT · host-a');
     await waitFor(() => expect(summarizeProfilingRun).toHaveBeenCalledTimes(2));
     expect(vi.mocked(summarizeProfilingRun).mock.calls[1][0]).toBe('run-1');
     await waitFor(() =>
@@ -984,7 +974,7 @@ describe('measurement collection control', () => {
     expect(await within(card()).findByText('Measurement on')).toBeInTheDocument();
     expect(within(card()).getByText('Sandbox startup, File access')).toBeInTheDocument();
     expect(within(card()).getByText('host-a')).toBeInTheDocument();
-    expect(within(card()).getByText('since Sep 21, 10:00 UTC')).toBeInTheDocument();
+    expect(within(card()).getByText('since Sep 21, 6:00 AM EDT')).toBeInTheDocument();
     // Collecting until turned off: no deadline and no countdown.
     expect(within(card()).queryByText(/stops/)).not.toBeInTheDocument();
     expect(within(card()).getByText('0 samples')).toBeInTheDocument();
@@ -1123,7 +1113,7 @@ describe('measurement collection control', () => {
 
       expect(await within(card()).findByText('Measurement off')).toBeInTheDocument();
       // An admin's stop is the ordinary one and needs no reason beside it.
-      expect(within(card()).getByText('last run stopped Sep 21, 10:03 UTC')).toHaveAttribute(
+      expect(within(card()).getByText('last run stopped Sep 21, 6:03 AM EDT')).toHaveAttribute(
         'title',
         'prun-1',
       );

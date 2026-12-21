@@ -234,9 +234,13 @@ describe('session navigation', () => {
       .mockResolvedValue(page([conversation({ thread_id: 'thread-2', title: 'Second chat' })]));
     render(<List />);
     const link = await screen.findByRole('link', { name: 'Fix login' });
-    // A linked window is no preset, so the toolbar names its days.
+    // A linked window is no preset, so the toolbar names its days, in UTC as
+    // Usage's are, and its exact ends on hover.
     expect(screen.getByLabelText('Turn created')).toHaveTextContent('Custom');
-    expect(screen.getByText('Sep 10 – Sep 17')).toBeInTheDocument();
+    expect(screen.getByText('Sep 10 – Sep 17 UTC')).toHaveAttribute(
+      'title',
+      expect.stringMatching(/\nSep 10, 2026, 8:00:00\sAM UTC – Sep 17, 2026, 8:00:00\sAM UTC$/),
+    );
     // No control shows the identities the link arrived with, so they are stated.
     expect(
       screen.getByText('User: owner · Repository: org/repo · Agent: claude-code · Model: model-a'),

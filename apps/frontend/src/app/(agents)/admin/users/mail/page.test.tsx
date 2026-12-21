@@ -9,6 +9,7 @@ import type { MailEntry } from '@/lib/api/accountAdmin';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { setBrowserLocale } from '@/test/browserLocale';
 import { LanguageMenu } from '@/test/locale';
+import { inTimeZone } from '@/test/timeZone';
 import AccountMailPage from './page';
 
 vi.mock('@/lib/api/adminSettings', () => ({
@@ -105,7 +106,8 @@ describe('mail to one account', () => {
 });
 
 describe("the mail page's times, in a browser set to Chinese", () => {
-  // Noon UTC is the same calendar day in every time zone the tests may run in.
+  // The page says local times, with the zone named; these tests view it from New York.
+  inTimeZone('America/New_York');
   const NOON = '2026-12-10T12:00:00Z';
   const page = (
     <LocaleProvider>
@@ -142,12 +144,21 @@ describe("the mail page's times, in a browser set to Chinese", () => {
     render(page);
     const scheduled = (await screen.findByText('Upgrade')).closest('li')!;
     const sent = screen.getByText('Survey').closest('li')!;
-    expect(within(scheduled).getByText(/ · 1 recipient · for 12\/10\/2026, /)).toBeInTheDocument();
-    expect(within(sent).getByText(/ · 1 recipient · 12\/10\/2026, /)).toBeInTheDocument();
+    const hover = /^Dec 10, 2026, 7:00:00\sAM EST\nDec 10, 2026, 12:00:00\sPM UTC$/;
+    expect(
+      within(scheduled).getByText(/ · 1 recipient · for Dec 10, 2026, 7:00:00\sAM EST$/),
+    ).toHaveAttribute('title', expect.stringMatching(hover));
+    expect(
+      within(sent).getByText(/ · 1 recipient · Dec 10, 2026, 7:00:00\sAM EST$/),
+    ).toHaveAttribute('title', expect.stringMatching(hover));
 
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
-    expect(within(scheduled).getByText(/ · 1 个收件人 · 定于 2026\/12\/10 /)).toBeInTheDocument();
-    expect(within(sent).getByText(/ · 1 个收件人 · 2026\/12\/10 /)).toBeInTheDocument();
+    expect(
+      within(scheduled).getByText(/ · 1 个收件人 · 定于 2026年12月10日 GMT-5 07:00:00$/),
+    ).toHaveAttribute('title', expect.stringMatching(/\n2026年12月10日 UTC 12:00:00$/));
+    expect(
+      within(sent).getByText(/ · 1 个收件人 · 2026年12月10日 GMT-5 07:00:00$/),
+    ).toBeInTheDocument();
   });
 
   it('asks to schedule a message for a time in the language chosen', async () => {
@@ -156,10 +167,12 @@ describe("the mail page's times, in a browser set to Chinese", () => {
     await previewToOne('2026-12-01T11:00', page);
     fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
     expect(
-      screen.getByText(/^Schedule this message to 1 account for 12\/1\/2026, 11:00:00\s?AM\?$/),
+      screen.getByText(/^Schedule this message to 1 account for Dec 1, 2026, 11:00:00\sAM EST\?$/),
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
-    expect(screen.getByText('在 2026/12/1 11:00:00 把这封邮件发给 1 个账号？')).toBeInTheDocument();
+    expect(
+      screen.getByText('在 2026年12月1日 GMT-5 11:00:00 把这封邮件发给 1 个账号？'),
+    ).toBeInTheDocument();
   });
 });

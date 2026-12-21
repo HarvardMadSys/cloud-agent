@@ -11,7 +11,7 @@ import {
   type ResourceCompleteness,
   type TurnResourceCells,
 } from './presentTurnResources';
-import { ago, BUTTON, dateTime, ErrorNotice, number, RunState } from '../shared';
+import { ago, BUTTON, ErrorNotice, number, RunState, timeTitle } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 import { AccountName } from '../accountNames';
 
@@ -216,7 +216,7 @@ function RunsTable({ runs }: { runs: AdminRunsPage['runs'] }) {
                 </td>
                 <td
                   className="whitespace-nowrap px-3 py-2.5 text-right text-xs text-gray-500 dark:text-gray-400"
-                  title={dateTime(run.created_at)}
+                  title={timeTitle(run.created_at)}
                 >
                   {ago(run.created_at, now)}
                 </td>

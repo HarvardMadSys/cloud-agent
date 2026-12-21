@@ -38,6 +38,7 @@ import {
   ErrorNotice,
   ICON_BUTTON,
   RunState,
+  timeTitle,
   TOOLBAR_SELECT,
 } from '../shared';
 import { useCursorPages } from '../useCursorPages';
@@ -51,6 +52,12 @@ const DEFAULT_WINDOW_MS = 7 * 86_400_000;
 function windowLength(filters: AdminRunFilters): number {
   const span = Date.parse(filters.until ?? '') - Date.parse(filters.since ?? '');
   return Number.isFinite(span) && span > 0 ? span : DEFAULT_WINDOW_MS;
+}
+
+/** The exact ends of a linked window, local and then UTC, for its label's hover. */
+function windowTitle({ since, until }: AdminRunFilters): string {
+  const ends = (utc: boolean) => `${dateTime(since, { utc })} – ${dateTime(until, { utc })}`;
+  return `${ends(false)}\n${ends(true)}`;
 }
 
 /**
@@ -212,8 +219,11 @@ function ConversationsList() {
               className="ml-auto flex flex-wrap items-center gap-2"
             >
               {windowDays === 'custom' && (
-                <span className="text-xs text-gray-500 dark:text-gray-400">
-                  {shortDay(filters.since)} – {shortDay(filters.until)}
+                <span
+                  className="text-xs text-gray-500 dark:text-gray-400"
+                  title={windowTitle(filters)}
+                >
+                  {shortDay(filters.since)} – {shortDay(filters.until)} UTC
                 </span>
               )}
               <Select
@@ -510,7 +520,7 @@ function ConversationsTable({
               </td>
               <td
                 className="whitespace-nowrap px-3 py-2.5 text-right text-xs text-gray-500 dark:text-gray-400"
-                title={dateTime(conversation.last_activity_at)}
+                title={timeTitle(conversation.last_activity_at)}
               >
                 {ago(conversation.last_activity_at, now)}
               </td>

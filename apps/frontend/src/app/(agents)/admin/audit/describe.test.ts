@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
+import { inTimeZone } from '@/test/timeZone';
 
 import actions from './actions.json';
 import {
@@ -501,6 +502,8 @@ describe('every declared action', () => {
 });
 
 describe('describeWhen', () => {
+  inTimeZone('America/New_York');
+
   it('is relative for the last day, then a date', () => {
     const now = Date.parse('2026-10-09T12:00:00Z');
     expect(describeWhen('2026-10-09T11:59:30Z', now)).toBe('Just now');
@@ -510,11 +513,14 @@ describe('describeWhen', () => {
     expect(describeWhen('2026-10-01T09:00:00Z', now)).not.toMatch(/ago/);
   });
 
-  it('counts days in UTC, as every admin page does, so Yesterday is only the day before', () => {
+  it("counts the viewer's local days, as the exact time on hover does, so Yesterday is only the day before", () => {
+    // 8:00 on October 9 in New York.
     const now = Date.parse('2026-10-09T12:00:00Z');
-    expect(describeWhen('2026-10-08T00:30:00Z', now)).toBe('Yesterday');
-    // Under two days old, but two days back.
+    // 0:30 on October 8 there.
+    expect(describeWhen('2026-10-08T04:30:00Z', now)).toBe('Yesterday');
+    // Under two days old, but two days back there: 23:30 on October 7, which
+    // is October 8 in UTC.
+    expect(describeWhen('2026-10-08T03:30:00Z', now)).toBe('Oct 7');
     expect(describeWhen('2026-10-07T13:00:00Z', now)).toBe('Oct 7');
-    expect(describeWhen('2026-10-07T23:30:00Z', Date.parse('2026-10-09T00:30:00Z'))).toBe('Oct 7');
   });
 });

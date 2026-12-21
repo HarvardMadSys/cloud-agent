@@ -1,6 +1,6 @@
 import type { AdminSandbox, AdminSandboxDetail } from '@/lib/api/adminSandboxes';
 
-import { dateTime, ErrorNotice, number } from '../shared';
+import { ErrorNotice, number, Time } from '../shared';
 
 /**
  * Where a deletion stands: in progress, finished, out of automatic retries,
@@ -36,7 +36,12 @@ export function SandboxDeletionNotes({
           {sandbox.deletion_discard
             ? 'Sandbox deleted without an S3 archive. Workspace files and native session history on the host are gone; live native resume is no longer available.'
             : 'Sandbox deleted. Its files and native session history are archived in S3; live native resume is no longer available.'}
-          {sandbox.deleted_at && <> Deleted {dateTime(sandbox.deleted_at)}.</>}
+          {sandbox.deleted_at && (
+            <>
+              {' '}
+              Deleted <Time value={sandbox.deleted_at} />.
+            </>
+          )}
         </p>
       )}
       {sandbox.deletion_retry_exhausted_at && (
@@ -91,7 +96,7 @@ export function DeletionAttempts({
         >
           <p>
             Attempt {attempt.attempt_number} · {attempt.outcome.replaceAll('_', ' ')} ·{' '}
-            {attempt.stage.replaceAll('_', ' ')} · {dateTime(attempt.started_at)}
+            {attempt.stage.replaceAll('_', ' ')} · <Time value={attempt.started_at} />
           </p>
           <p>
             Correlation: <code>{attempt.correlation_id}</code>

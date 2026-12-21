@@ -678,6 +678,12 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "tooling",
+        "The time zone the web unit tests pin while they check the admin pages' local "
+        "times (apps/frontend/src/test/timeZone.ts); the web app never reads it.",
+        names=("TZ",),
+    ),
+    Family(
+        "tooling",
         "The local development stack (deploy/local).",
         names=("PGHOST", "PGUSER", "PGPASSWORD", "PGDATABASE"),
         prefixes=("LOCAL_",),

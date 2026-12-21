@@ -28,7 +28,6 @@ import { OperationTime, ServerActivity, SetupNeedsAttention } from './ServerOper
 import ComputeResourcePanel from './ComputeResourcePanel';
 import ComputeServerList, { type ComputeServerGroup } from './ComputeServerList';
 import {
-  absoluteTime,
   buttonClass,
   dangerClass,
   ErrorNotice,
@@ -38,7 +37,7 @@ import {
   Panel,
   primaryClass,
 } from './compute-ui';
-import { accessDenied } from '../shared';
+import { accessDenied, Time } from '../shared';
 
 type OpenPanel =
   | { kind: 'add' }
@@ -358,7 +357,8 @@ export default function ComputeResources({
         <div className="mb-4 rounded-xl border border-amber-200 p-4 dark:border-amber-500/25">
           <ErrorNotice error={error} />
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            Last updated {absoluteTime(readAt)}. Displayed data may be stale.
+            Last updated <Time value={readAt} fallback="Not observed" />. Displayed data may be
+            stale.
           </p>
           <button className="mt-2 text-sm underline" type="button" onClick={() => void refresh()}>
             Refresh resource state

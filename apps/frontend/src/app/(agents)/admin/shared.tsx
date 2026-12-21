@@ -121,25 +121,86 @@ export function RunState({ state, quiet = false }: { state: string; quiet?: bool
   );
 }
 
+const DATE_FORMS = {
+  // `Dec 10, 2026, 7:00:00 AM EST`: the long time style names the zone.
+  exact: { dateStyle: 'medium', timeStyle: 'long' },
+  // `Dec 10, 7:00 AM EST`, for a label without room for the year and seconds.
+  short: {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  },
+  // `12/10/2026`, the day alone, for a table column; the time is on hover.
+  day: { year: 'numeric', month: 'numeric', day: 'numeric' },
+} satisfies Record<string, Intl.DateTimeFormatOptions>;
+
+export type DateForm = keyof typeof DATE_FORMS;
+
+function readable(value: string | null | undefined): value is string {
+  return Boolean(value) && Number.isFinite(Date.parse(value ?? ''));
+}
+
 /**
- * Render an instant in UTC and say so.
+ * An instant in the viewer's local time, with its zone named, or in UTC when
+ * `utc` is set. Every admin page formats its instants here: in English, or in
+ * the administrator's language on a page that follows it and passes `locale`,
+ * never in the browser's default language.
  *
- * Admin usage is grouped by UTC creation day, so a local-time rendering beside
- * those buckets would disagree with them. Every admin page uses this formatter
- * instead of the host locale's default.
+ * Usage groups turns by UTC day and labels those days as UTC. An instant shown
+ * here names its own zone, so it is not read as one of those days.
  */
-export function dateTime(value: string | null | undefined): string {
-  if (!value || !Number.isFinite(Date.parse(value))) return 'Unavailable';
-  return `${new Date(value).toLocaleString('en-US', {
-    dateStyle: 'medium',
-    timeStyle: 'medium',
-    timeZone: 'UTC',
-  })} UTC`;
+export function dateTime(
+  value: string | null | undefined,
+  {
+    locale = 'en-US',
+    form = 'exact',
+    utc = false,
+  }: { locale?: string; form?: DateForm; utc?: boolean } = {},
+): string {
+  if (!readable(value)) return 'Unavailable';
+  const options: Intl.DateTimeFormatOptions = DATE_FORMS[form];
+  return new Date(value).toLocaleString(locale, utc ? { ...options, timeZone: 'UTC' } : options);
+}
+
+/** What hovering a time shows: its exact local time, and the same instant in UTC below it. */
+export function timeTitle(value: string | null | undefined, locale?: string): string | undefined {
+  if (!readable(value)) return undefined;
+  return `${dateTime(value, { locale })}\n${dateTime(value, { locale, utc: true })}`;
+}
+
+/**
+ * An instant on an admin page: what `children` says (a relative time or a
+ * shorter form), or else the exact local time. Hovering it shows the exact
+ * local time and UTC. `fallback` stands in for a missing or unreadable one.
+ */
+export function Time({
+  value,
+  locale,
+  form,
+  fallback = 'Unavailable',
+  className,
+  children,
+}: {
+  value: string | null | undefined;
+  locale?: string;
+  form?: DateForm;
+  fallback?: string;
+  className?: string;
+  children?: ReactNode;
+}) {
+  if (!readable(value)) return <span className={className}>{fallback}</span>;
+  return (
+    <time dateTime={value} title={timeTitle(value, locale)} className={className}>
+      {children ?? dateTime(value, { locale, form })}
+    </time>
+  );
 }
 
 /**
  * How long ago, as the short label a list row can afford: `4m ago`, `5h ago`,
- * `3d ago`, then a UTC calendar date. The exact instant belongs in a tooltip.
+ * `3d ago`, then the local calendar day. The exact instant belongs on hover.
  */
 export function ago(value: string | null | undefined, now: number = Date.now()): string {
   const time = Date.parse(value ?? '');
@@ -151,11 +212,7 @@ export function ago(value: string | null | undefined, now: number = Date.now()):
   if (hours < 24) return `${hours}h ago`;
   const days = Math.floor(hours / 24);
   if (days < 7) return `${days}d ago`;
-  return new Date(time).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
+  return new Date(time).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
 /**

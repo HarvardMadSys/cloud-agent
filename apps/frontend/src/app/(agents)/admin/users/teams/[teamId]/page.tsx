@@ -24,7 +24,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { AdminNavigation } from '../../../AdminNavigation';
 import { describeTeamEvent } from '../describe';
 import { ADMIN_PAGE } from '../../../AdminPageHeader';
-import { accessDenied, AdminRequired, BUTTON, CARD, ErrorNotice, dateTime } from '../../../shared';
+import { accessDenied, AdminRequired, BUTTON, CARD, ErrorNotice, Time } from '../../../shared';
 
 const ROLE_LABELS = { owner: 'Owner', admin: 'Admin', member: 'Member' } as const;
 const STATE_LABELS = { active: 'Member', left: 'Left', removed: 'Removed' } as const;
@@ -148,7 +148,7 @@ export default function AdminTeamPage() {
             {team?.name ?? (missing ? 'Team not found' : 'Team')}
             {team?.state === 'deleted' && (
               <span className="ml-2 rounded-full bg-surface-muted px-2 py-0.5 align-middle text-xs font-normal text-muted">
-                Deleted {dateTime(team.deleted_at)}
+                Deleted <Time value={team.deleted_at} />
               </span>
             )}
           </p>
@@ -208,14 +208,14 @@ export default function AdminTeamPage() {
                         </td>
                         <td className="px-4 py-3">{ROLE_LABELS[member.role]}</td>
                         <td className="px-4 py-3 text-xs text-muted">
-                          {dateTime(member.joined_at)}
+                          <Time value={member.joined_at} />
                         </td>
                         <td className="px-4 py-3 text-xs">
                           {member.state === 'active' ? (
                             <span className="text-foreground">{STATE_LABELS.active}</span>
                           ) : (
                             <span className="text-muted">
-                              {STATE_LABELS[member.state]} {dateTime(member.departed_at)}
+                              {STATE_LABELS[member.state]} <Time value={member.departed_at} />
                             </span>
                           )}
                         </td>
@@ -248,9 +248,7 @@ export default function AdminTeamPage() {
                         <span className="min-w-0 flex-1 text-foreground">
                           {describeTeamEvent(event)}
                         </span>
-                        <time dateTime={event.created_at} className="text-xs text-muted">
-                          {dateTime(event.created_at)}
-                        </time>
+                        <Time value={event.created_at} className="text-xs text-muted" />
                       </li>
                     ))}
                   </ul>
@@ -283,7 +281,9 @@ export default function AdminTeamPage() {
                     <Person person={team.owner} />
                   </dd>
                   <dt className="text-muted">Created</dt>
-                  <dd>{dateTime(team.created_at)}</dd>
+                  <dd>
+                    <Time value={team.created_at} />
+                  </dd>
                   <dt className="text-muted">Admins</dt>
                   <dd className="tabular-nums">{team.admin_count}</dd>
                   <dt className="text-muted">Links</dt>
@@ -304,8 +304,8 @@ export default function AdminTeamPage() {
                       <li key={request.id} className="px-4 py-3 text-sm">
                         <Person person={request} />
                         <p className="mt-1 text-xs text-muted">
-                          Asked {dateTime(request.created_at)} · expires{' '}
-                          {dateTime(request.expires_at)}
+                          Asked <Time value={request.created_at} /> · expires{' '}
+                          <Time value={request.expires_at} />
                         </p>
                       </li>
                     ))}

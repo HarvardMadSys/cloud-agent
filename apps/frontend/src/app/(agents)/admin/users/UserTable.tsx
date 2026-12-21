@@ -15,6 +15,7 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import type { AccountEntry, AccountTeam } from '@/lib/api/accounts';
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+import { dateTime, Time, timeTitle } from '../shared';
 import type { Density } from './density';
 import { accountLabel, accountName, signInLabel } from './naming';
 import { FILTERS, STATES, stateLabel } from './options';
@@ -72,13 +73,16 @@ const CELL = 'whitespace-nowrap px-2.5 py-1.5';
 const NAME_LINK = 'ui-focus-ring rounded hover:underline';
 const DATE = `${CELL} text-[12px] tabular-nums text-muted`;
 
-/** A day in the administrator's language, as the words around it are, not the browser's. */
-function date(value: string | null | undefined, t: Translator, locale: Locale): string {
-  return value ? new Date(value).toLocaleDateString(locale) : t('adminAccounts.never');
+/**
+ * A day in the administrator's language, as the words around it are, not the
+ * browser's, with its exact local time and UTC on hover.
+ */
+function date(value: string | null | undefined, t: Translator, locale: Locale): ReactNode {
+  return value ? <Time value={value} locale={locale} form="day" /> : t('adminAccounts.never');
 }
 
 /** The day the account last did something recorded, by the same rule as its other days. */
-function lastActive(account: AccountEntry, t: Translator, locale: Locale): string {
+function lastActive(account: AccountEntry, t: Translator, locale: Locale): ReactNode {
   return account.last_active_at
     ? date(account.last_active_at, t, locale)
     : t('adminAccounts.neverActive');
@@ -402,7 +406,11 @@ function reviewedBy(
   const actor = account.reviewed_by && (nameOf(account.reviewed_by) ?? account.reviewed_by);
   const at = account.waitlist.reviewed_at;
   if (!actor) return '';
-  return at ? t('adminAccounts.fact.reviewedBy', { actor, date: date(at, t, locale) }) : actor;
+  if (!at) return actor;
+  return t('adminAccounts.fact.reviewedBy', {
+    actor,
+    date: dateTime(at, { locale, form: 'day' }),
+  });
 }
 
 function teamList(account: AccountEntry, t: Translator): string {
@@ -431,9 +439,13 @@ export function AccountFacts({ account }: { account: AccountEntry }) {
         'adminAccounts.fact.verification',
         t(verified(account) ? 'adminAccounts.identityVerified' : 'adminAccounts.emailUnverified'),
       ],
-      ['adminAccounts.fact.reviewed', reviewedBy(account, t, locale, nameOf)],
+      [
+        'adminAccounts.fact.reviewed',
+        reviewedBy(account, t, locale, nameOf),
+        timeTitle(account.waitlist.reviewed_at, locale),
+      ],
       ['adminAccounts.fact.accountId', account.id],
-    ] as [TranslationKey, string][]
+    ] as [TranslationKey, string, string?][]
   ).filter(([, value]) => value);
   const notes = (
     [
@@ -444,10 +456,12 @@ export function AccountFacts({ account }: { account: AccountEntry }) {
   ).filter(([, value]) => value);
   return (
     <dl className="grid gap-x-6 gap-y-3 text-[13px] sm:grid-cols-2 lg:grid-cols-3">
-      {facts.map(([label, value]) => (
+      {facts.map(([label, value, title]) => (
         <div key={label} className="min-w-0">
           <dt className="text-[12px] font-medium uppercase tracking-wide text-muted">{t(label)}</dt>
-          <dd className="mt-0.5 break-words text-foreground">{value}</dd>
+          <dd className="mt-0.5 break-words text-foreground" title={title}>
+            {value}
+          </dd>
         </div>
       ))}
       {notes.map(([label, value]) => (

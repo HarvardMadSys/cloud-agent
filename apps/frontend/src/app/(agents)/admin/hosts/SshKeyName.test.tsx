@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import type { ComputeConnection } from '@/lib/api/compute';
 
-import { dateTime } from '../shared';
+import { timeTitle } from '../shared';
 import { OneSshKeyNote } from './OneSshKey';
 import SshKeyName from './SshKeyName';
 
@@ -32,11 +32,15 @@ function key(over: Partial<ComputeConnection> = {}): ComputeConnection {
 }
 
 describe('a named SSH key', () => {
-  it('says its fingerprint and when it was added, exactly on hover', () => {
+  it('says its fingerprint and when it was added, exactly and in UTC on hover', () => {
     const { container } = render(<SshKeyName sshKey={key()} />);
 
     expect(container).toHaveTextContent(/^Node keySHA256:nodeKeyAdded 2h ago$/);
-    expect(screen.getByText('2h ago')).toHaveAttribute('title', dateTime(added));
+    const time = screen.getByText('2h ago');
+    expect(time).toHaveAttribute('dateTime', added);
+    // The exact local time, and the same instant in UTC below it.
+    expect(time).toHaveAttribute('title', timeTitle(added));
+    expect(time.getAttribute('title')).toMatch(/\n.* UTC$/);
   });
 
   it('names who added it as the Audit log does', () => {

@@ -1,7 +1,26 @@
 'use client';
 
 // The host table's column headings, shared by the table and its loading
-// placeholder so the two keep the same columns.
+// placeholder so the two keep the same columns, and the note above the table
+// when a refresh fails.
+
+import { Time } from '../shared';
+
+/** Said above the table while it shows an older read, with when that read was. */
+export function StaleReadNote({ observedAt }: { observedAt: string | null | undefined }) {
+  return (
+    <p aria-live="polite" className="mt-3 text-xs text-amber-700 dark:text-amber-300">
+      Refresh failed — showing the last successful read
+      {observedAt && (
+        <>
+          {' from '}
+          <Time value={observedAt} />
+        </>
+      )}
+      .
+    </p>
+  );
+}
 
 export function HostTableHead({ className }: { className: string }) {
   return (
