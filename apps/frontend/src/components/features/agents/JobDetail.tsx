@@ -273,12 +273,21 @@ export function JobDetail({
           so this row overflows by up to the transcript's height. As
           `overflow: hidden` it could be scrolled, and a scroll into view
           moved the chat column up and left a blank band under the composer
-          until the page was reloaded. */}
-      <div ref={layoutContainerRef} className="flex min-h-0 flex-1 overflow-clip">
+          until the page was reloaded.
+          A grid of one row: the conversation is the first track,
+          `minmax(0, 1fr)`, and each pane beside it that is open and in the
+          row adds a track of its own width. Opening a pane narrows the
+          conversation's track, so its views lay out again in what is left
+          and nothing of them runs under the pane. A pane shown as a sheet or
+          in full screen is fixed, so it takes no track. */}
+      <div
+        ref={layoutContainerRef}
+        className="grid min-h-0 flex-1 grid-flow-col grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-clip"
+      >
         {/* The rail's positioning layer: a sibling of the scroller, so it never
             adds to the transcript's scrollHeight, and inside the Chat column,
             so it stays beside the conversation when the workspace opens. */}
-        <div className="relative flex min-w-0 flex-1">
+        <div className="relative flex min-h-0 min-w-0">
           <div
             ref={scroll.containerRef}
             role="region"

@@ -1,0 +1,218 @@
+import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { expect, test } from './network-change';
+
+// The task page's main column with what sits beside and around it, as a
+// browser lays it out. The column and the panes beside it are tracks of one
+// grid, so opening a pane narrows the column's views instead of running them
+// under the pane, where the Token stats card was once cut off mid-label.
+
+const T0 = Date.parse('2026-10-17T00:00:05.000Z');
+
+async function state(request: APIRequestContext) {
+  return (await request.get('/__fixture/state')).json();
+}
+
+async function configure(request: APIRequestContext, config: Record<string, unknown>) {
+  expect((await request.post('/__fixture/config', { data: config })).ok()).toBe(true);
+}
+
+async function box(locator: Locator) {
+  const found = await locator.boundingBox();
+  if (!found) throw new Error(`Not laid out: ${locator}`);
+  return found;
+}
+
+/** Four requests of one conversation, the latest at 75% of a reported window. */
+function contextView() {
+  const requests = [42_000, 88_000, 121_000, 150_000].map((prompt_tokens, index) => ({
+    index,
+    job_id: 'source',
+    turn_no: 1,
+    attempt_id: 1,
+    seq: index + 1,
+    event_id: 100 + index,
+    at: null,
+    prompt_tokens,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    uncached_input_tokens: prompt_tokens,
+    output_tokens: 900,
+    context_window: 200_000,
+    model: 'fixture-model',
+    delta_tokens: null,
+    after_compaction: false,
+    categories: [4000 * (index + 1), 30_000 * (index + 1)],
+    step_ms: 4000,
+    usage_id: `r${index}`,
+  }));
+  return {
+    thread_id: 'thread-source',
+    generated_at: '2026-10-17T00:00:00Z',
+    capabilities: [],
+    latest: { point: requests[3], window_share: 0.75, compacted_after: false, turn_active: false },
+    peak: requests[3],
+    turns: [],
+    requests,
+    compactions: [],
+    largest_changes: [],
+    coverage: {
+      turns: 1,
+      attempts: 1,
+      attempts_observed: 1,
+      main_requests: 4,
+      subagent_requests: 0,
+      compactions: 0,
+      compactions_unknown_outcome: 0,
+      points_omitted: 0,
+      unparsed_raw: 0,
+    },
+    events: [],
+    event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
+    events_omitted: 0,
+    event_capabilities: [],
+    category_keys: ['user', 'tool_results'],
+    tokens: {
+      basis: 'chars_cjk_v1',
+      recorded: [],
+      recorded_total: 0,
+      not_recorded: ['system_prompt', 'tool_schemas'],
+      turns_read: 1,
+      turns: 1,
+      truncated: false,
+      provider: {
+        requests: 4,
+        input_tokens: 401_000,
+        cache_read_tokens: 0,
+        cache_write_tokens: 0,
+        output_tokens: 3600,
+        output_unreported: 0,
+        subagent_requests: 0,
+        subagent_input_tokens: 0,
+        subagent_output_tokens: 0,
+        cache_hit: null,
+      },
+      reported_by: 'provider',
+    },
+  };
+}
+
+/** Where the run's time went: the Timing stats card's numbers, legend and strip. */
+function timing() {
+  const kinds = ['reasoning', 'text', 'toolarg', 'tools'];
+  let at = T0;
+  const segments = Array.from({ length: 40 }, (_, index) => {
+    const ms = 1000 + (index % 5) * 700;
+    at += ms;
+    return { kind: kinds[index % 4], start_ms: at - ms, end_ms: at };
+  });
+  return {
+    active_ms: 151_000,
+    totals: { reasoning: 41_000, text: 20_000, toolarg: 9_000, tools: 61_000, unsplit: 20_000 },
+    executions: 1,
+    tool_calls: 46,
+    tool_calls_unpaired: 0,
+    blocks: {},
+    segments,
+    segments_merged: false,
+  };
+}
+
+/** The reported totals behind the Token stats card. */
+const STATS = {
+  thread_id: 'thread-source',
+  turns: 1,
+  tool_calls: 46,
+  failed_tool_calls: 0,
+  wall_seconds: 168,
+  model_seconds: 90,
+  tool_seconds: 61,
+  first_output_seconds: 4.2,
+  input_tokens: 1_402_000,
+  output_tokens: 23_400,
+  cache_read_tokens: 1_210_000,
+  cache_write_tokens: 0,
+  uncached_input_tokens: 192_000,
+  cache_hit_ratio: 0.86,
+  output_tokens_per_second: 61.2,
+  tokens_source: 'runtime',
+  timing_source: 'events',
+};
+
+/** The Context view of `source`, with its dashboard's cards filled. */
+async function routeContext(page: Page) {
+  await page.route('**/api/v1/agent/jobs/source/thread/context**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/thread/context')) return route.fulfill({ json: contextView() });
+    if (path.endsWith('/thread/context/timing')) return route.fulfill({ json: timing() });
+    return route.fulfill({ status: 404, json: { detail: 'Not in this fixture' } });
+  });
+  await page.route('**/api/v1/agent/jobs/source/thread/stats', (route) =>
+    route.fulfill({ json: STATS }),
+  );
+  await page.route('**/api/v1/agent/jobs/source/thread/files**', (route) =>
+    route.fulfill({ status: 404, json: { detail: 'Not in this fixture' } }),
+  );
+}
+
+/** How far anything in the transcript's column reaches past its right edge, in px. */
+async function overflowPastColumn(page: Page) {
+  return page
+    .getByRole('region', { name: 'Task progress', exact: true })
+    .evaluate((column) => {
+      const edge = column.getBoundingClientRect().right;
+      let reach = column.scrollWidth - column.clientWidth;
+      for (const node of column.querySelectorAll('*')) {
+        const rect = node.getBoundingClientRect();
+        if (rect.width > 0) reach = Math.max(reach, rect.right - edge);
+      }
+      return reach;
+    });
+}
+
+test.beforeEach(async ({ request }) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+});
+test.afterEach(async ({ request }) => {
+  expect((await state(request)).unknown).toEqual([]);
+});
+
+for (const width of [1084, 1024]) {
+  test.describe(`at ${width}x685`, () => {
+    test.use({ viewport: { width, height: 685 } });
+
+    test('Context narrows beside the Changes panel, and none of it runs under the panel', async ({
+      page,
+      request,
+    }) => {
+      await configure(request, {
+        changes: { source: [{ code: ' M', path: 'src/logger.py' }] },
+      });
+      await routeContext(page);
+      await page.goto('/source?view=context');
+      const tokens = page.getByRole('heading', { name: 'Token stats' });
+      await expect(tokens).toBeVisible();
+      await expect(page.getByText('1.4M')).toBeVisible();
+      const column = page.getByRole('region', { name: 'Task progress', exact: true });
+      const wide = await box(column);
+
+      await page.getByRole('button', { name: /^Changes/ }).click();
+      const pane = page.locator('#job-workspace-pane');
+      await expect(pane).toBeVisible();
+      const narrow = await box(column);
+      const beside = await box(pane);
+      // The column gave the pane its width, and the two do not overlap.
+      expect(narrow.width).toBeLessThan(wide.width - 300);
+      expect(narrow.x + narrow.width).toBeLessThanOrEqual(beside.x);
+      // Every card fits the narrowed column: the Token stats toggle is whole,
+      // and the Timing stats legend and strip stay inside it.
+      expect(await overflowPastColumn(page)).toBeLessThanOrEqual(0.5);
+      for (const name of ['Reported', 'Estimated']) {
+        const option = page.getByRole('button', { name, exact: true }).first();
+        const found = await box(option);
+        expect(found.x + found.width).toBeLessThanOrEqual(narrow.x + narrow.width);
+      }
+      await column.evaluate((node) => node.scrollBy(0, 400));
+      expect(await overflowPastColumn(page)).toBeLessThanOrEqual(0.5);
+    });
+  });
+}
