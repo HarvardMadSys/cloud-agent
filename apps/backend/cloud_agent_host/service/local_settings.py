@@ -22,8 +22,8 @@ DEFAULT_AGENT_TIMEOUT_S = float(HOST_SETTINGS_BY_KEY["agent_timeout_s"].default)
 # This host's cap on one first-turn checkout: working tree plus the fetched
 # commit's Git objects, in MiB. Deployment configuration, never a job's choice.
 ENV_SOURCE_IMPORT_MAX_MIB = "AGENT_SOURCE_IMPORT_MAX_MIB"
-#: A typo guard, not a statement about any machine.
-MAX_SOURCE_IMPORT_MIB = 64 * 1024
+#: A typo guard, not a statement about any machine: the setting's own maximum.
+MAX_SOURCE_IMPORT_MIB = HOST_SETTINGS_BY_KEY["source_import_max_mib"].maximum
 
 
 def local_shared_resident_capacity() -> int:
