@@ -133,7 +133,7 @@ def test_a_crowded_string_is_refused_with_a_way_round_it() -> None:
 
 @pytest.mark.parametrize(("before", "line"), [(" \n\t", 2)], ids=["after-whitespace"])
 def test_a_broken_json_paste_leads_with_what_json_says(before: str, line: int) -> None:
-    """A paste that opens with "{" is JSON, so JSON's error comes before the line's."""
+    """A paste that opens with "{" is JSON, so JSON's error is the one given, not TOML's line."""
     hosts = [f"h{index}.example.com" for index in range(1_000)]
     servers = {"mcpServers": {"wiki": {"command": "wiki", "args": hosts}}}
     text = before + json.dumps(servers)[:-1] + ",}"
@@ -143,7 +143,8 @@ def test_a_broken_json_paste_leads_with_what_json_says(before: str, line: int) -
     response = _post(_client(FakeStore()), {"text": text})
 
     assert response.status_code == 400
+    error = broken.value
     assert _message(response) == (
-        f"that is neither a JSON nor a TOML MCP configuration (json: {broken.value}; "
-        f"toml: {_CROWDED.format(line=line)})"
+        f"This is not valid JSON. It stops at line {error.lineno}, column {error.colno}: "
+        f"{error.msg}."
     )
