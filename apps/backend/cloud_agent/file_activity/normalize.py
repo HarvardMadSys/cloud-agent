@@ -406,10 +406,18 @@ def _write_edit_deltas(
     return added, removed
 
 
+#: An error result the runtime adapter marked as no failure of the call, by its
+#: ``native_tool_status``: an edit with nothing to change, or a call stopped on
+#: purpose. Neither changed the file, and neither is counted as failed.
+_SETTLED_ERRORS: dict[str, OperationStatus] = {"skipped": "skipped", "cancelled": "cancelled"}
+
+
 def _operation_status(payload: Mapping[str, Any]) -> OperationStatus:
     """Whether the recorded pair proves the call finished, failed or never ended."""
     if payload.get("result_id") is not None:
-        return "failed" if payload.get("result_error") else "succeeded"
+        if not payload.get("result_error"):
+            return "succeeded"
+        return _SETTLED_ERRORS.get(str(payload.get("result_status")), "failed")
     if payload.get("attempt_running"):
         return "pending"
     return "not_recorded"

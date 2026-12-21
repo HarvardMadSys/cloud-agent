@@ -49,8 +49,13 @@ def call(tool: str, call_id: str, **arguments) -> tuple[str, dict]:
     return ("tool_use", {"name": tool, "id": call_id, "input": arguments})
 
 
-def result(call_id: str, content: str = "ok", *, error: bool = False) -> tuple[str, dict]:
-    return ("tool_result", {"tool_use_id": call_id, "content": content, "is_error": error})
+def result(
+    call_id: str, content: str = "ok", *, error: bool = False, **fields
+) -> tuple[str, dict]:
+    return (
+        "tool_result",
+        {"tool_use_id": call_id, "content": content, "is_error": error, **fields},
+    )
 
 
 async def _view(store, job_id: str, **overrides):
@@ -156,6 +161,40 @@ async def test_failed_pending_and_unrecorded_calls_are_not_completed_work(ledger
         "failed",
         "not_recorded",
         "succeeded",
+    }
+
+
+async def test_a_skipped_or_cancelled_edit_is_not_a_failed_one(ledger_db, ledger_store):
+    """The read takes the result's recorded status, so only a real error fails."""
+    [job] = await conversation(ledger_db, ledger_store, "fa_settled_errors")
+    no_change = "<tool_use_error>No changes to make: old_string and new_string are exactly the same."
+    await events(
+        ledger_db,
+        job,
+        [
+            ("lifecycle", {"phase": "started", "cwd": "/workspace"}),
+            call("Edit", "e1", file_path="a.ts", old_string="x", new_string="x"),
+            result("e1", no_change, error=True, native_tool_status="skipped"),
+            call("Edit", "e2", file_path="a.ts", old_string="x", new_string="y"),
+            result("e2", "stopped", error=True, native_tool_status="cancelled"),
+            call("Edit", "e3", file_path="a.ts", old_string="z", new_string="y"),
+            result("e3", "<tool_use_error>String to replace not found", error=True),
+        ],
+    )
+    view = await _view(ledger_store, job)
+    assert view is not None
+    [row] = view.files
+    assert (row.operations, row.writes, row.failed) == (3, 0, 1)
+    assert (row.added, row.removed) == (0, 0)
+    assert view.totals.failed == 1
+    page = await ledger_store.file_activity_queries.file_operations(
+        job_id=job, user_id=OWNER, path=row.path, cursor=None, limit=50
+    )
+    assert page is not None
+    assert {operation.call_id: operation.status for operation in page.operations} == {
+        "e1": "skipped",
+        "e2": "cancelled",
+        "e3": "failed",
     }
 
 

@@ -14,7 +14,13 @@ const API_BASE = config.apiBase;
 export type FileActivitySort = 'active' | 'lines' | 'latest' | 'path' | 'name';
 export type FileActivityFilter = 'all' | 'read' | 'written' | 'searched' | 'images';
 export type FileOperationKind = 'read' | 'write' | 'edit' | 'search' | 'image';
-export type FileOperationStatus = 'succeeded' | 'failed' | 'pending' | 'not_recorded';
+export type FileOperationStatus =
+  | 'succeeded'
+  | 'failed'
+  | 'skipped'
+  | 'cancelled'
+  | 'pending'
+  | 'not_recorded';
 export type FilePathBasis = 'absolute' | 'cwd_relative' | 'relative' | 'unknown';
 export type FileKind = 'code' | 'data' | 'markup' | 'image' | 'shell' | 'text' | 'other';
 

@@ -618,8 +618,14 @@ the host does not count it among a turn's failed tool calls. The web app reads
 that recorded status, never the result's words: the call's chip reads
 **Skipped** in grey, the Trajectory's row says **Skipped** in grey with no red
 edge, and the **Errors** chip, the `e` key and the overview's red marks pass
-over it (`trajectoryStepRecords.ts`, `transcriptFold.ts`). Results stored
-before the host recorded them as skipped still read as failed.
+over it (`trajectoryStepRecords.ts`, `transcriptFold.ts`). In the Context
+tab's **File activity** such an edit reads **skipped** in grey, and a
+cancelled call **cancelled**; neither counts as a write or as failed, and the
+conversation's `failed_tool_calls` leaves both out (`file_activity/normalize.py`,
+`domain/thread_stats.py`). Claude Code checks for identical strings before it
+looks for the file, so an edit whose two strings are the same reads as
+skipped even when its path was wrong. Results stored before the host recorded
+them as skipped still read as failed.
 
 When Chat shows a subagent's own calls, it draws them under the call that
 started the subagent rather than among the main agent's calls: a violet header

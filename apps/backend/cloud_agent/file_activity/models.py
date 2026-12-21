@@ -14,9 +14,11 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 OperationKind = Literal["read", "write", "edit", "search", "image"]
+#: ``skipped``: an edit with nothing to change, which left the file as it was.
+#: ``cancelled``: the call was stopped on purpose.
 #: ``pending``: the attempt is still running and no result is stored.
 #: ``not_recorded``: the attempt ended without storing a result.
-OperationStatus = Literal["succeeded", "failed", "pending", "not_recorded"]
+OperationStatus = Literal["succeeded", "failed", "skipped", "cancelled", "pending", "not_recorded"]
 PathBasis = Literal["absolute", "cwd_relative", "relative", "unknown"]
 FileKind = Literal["code", "data", "markup", "image", "shell", "text", "other"]
 SortKey = Literal["active", "lines", "latest", "path", "name"]

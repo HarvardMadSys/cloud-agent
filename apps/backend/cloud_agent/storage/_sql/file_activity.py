@@ -289,6 +289,7 @@ FILE_ACTIVITY_EVENT_SQL = rf"""
            {PAYLOAD_SQL} AS payload,
            result.id AS result_id,
            (result.payload->>'is_error')::boolean AS result_error,
+           result.payload->>'native_tool_status' AS result_status,
            left(COALESCE(result.payload->>'content', ''), 4000) AS result_content,
            -- A structural skeleton of the result, for image evidence. Bulky
            -- string values of the payload fields (a base64 body, a text body)

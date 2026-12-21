@@ -113,6 +113,7 @@ def scan_operations(rows: Iterable[Mapping[str, Any]], *, thread_id: str) -> Sca
             "created_at": row.get("created_at") or payload.get("created_at"),
             "result_id": row.get("result_id"),
             "result_error": row.get("result_error"),
+            "result_status": row.get("result_status"),
             "result_content": row.get("result_content"),
             "result_skeleton": row.get("result_skeleton"),
         }

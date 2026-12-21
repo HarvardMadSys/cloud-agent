@@ -575,6 +575,40 @@ def test_multiple_turns_aggregate_across_the_thread() -> None:
     assert stats.wall_seconds == 7.0  # 4s in turn 1, 3s in turn 2
 
 
+@pytest.mark.parametrize("through_rollups", [False, True])
+def test_a_cancelled_or_skipped_result_is_not_a_failed_call(through_rollups) -> None:
+    """Only an error result the adapter left unmarked counts as a failed call.
+
+    The host's run outcome counts the same way, so the two numbers agree.
+    """
+    results = [
+        ("a", {"is_error": True}),
+        ("b", {"is_error": True, "native_tool_status": "cancelled"}),
+        ("c", {"is_error": True, "native_tool_status": "skipped"}),
+        ("d", {"native_tool_status": "skipped"}),
+        ("e", {}),
+    ]
+    events = []
+    for index, (call_id, fields) in enumerate(results):
+        events.append(
+            _event(seq=2 * index + 1, event_type="tool_use", payload={"id": call_id})
+        )
+        events.append(
+            _event(
+                seq=2 * index + 2,
+                event_type="tool_result",
+                payload={"tool_use_id": call_id, **fields},
+                offset=1,
+            )
+        )
+    summarize = _summarize_through_persisted_rollups if through_rollups else summarize_thread
+
+    stats = summarize(job_ids=["job-1"], attempts=[_attempt()], events=events)
+
+    assert stats.tool_calls == 5
+    assert stats.failed_tool_calls == 1
+
+
 def test_the_wait_before_a_retry_is_not_model_time() -> None:
     """A retried turn is two executions, and the wait between them is neither.
 
