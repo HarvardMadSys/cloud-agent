@@ -263,19 +263,6 @@ describe('turn level', () => {
     for (const label of ['User ID', 'Repository', 'Agent', 'Model', 'Host']) {
       expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
     }
-    const nav = screen.getByRole('navigation', { name: 'Admin sections' });
-    expect(within(nav).getByRole('link', { name: 'Activity' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
-    expect(within(nav).getByRole('link', { name: 'Servers' })).toHaveAttribute(
-      'href',
-      '/admin/hosts',
-    );
-    expect(within(nav).getByRole('link', { name: 'Usage' })).toHaveAttribute(
-      'href',
-      '/admin/usage',
-    );
   });
 
   it('honours an absolute window and identities from a usage deep link', async () => {

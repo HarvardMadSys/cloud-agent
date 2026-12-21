@@ -21,6 +21,9 @@ export const appShellEn = {
   'nav.contact': 'Contact us',
   'nav.expandTaskList': 'Expand task list',
   'nav.collapseTaskList': 'Collapse task list',
+  'nav.expandAdminSections': 'Expand admin sections',
+  'nav.collapseAdminSections': 'Collapse admin sections',
+  'nav.resizeAdminSections': 'Resize admin sections',
 
   // Over the top of the page while the server does not answer
   // (`agents/ReconnectingNotice.tsx`).

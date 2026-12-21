@@ -89,7 +89,6 @@ describe('Admin → Teams', () => {
       'href',
       '/admin/users?team=ateam_1',
     );
-    expect(screen.getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
     const row = link.closest('tr')!;
     // The owner is named as every admin page names an account, linking to its page.
     expect(

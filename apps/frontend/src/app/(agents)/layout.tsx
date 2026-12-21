@@ -220,24 +220,55 @@ function CollapsedRail({
   );
 }
 
+/**
+ * Whether the admin sections replace the task list: on an admin page, for an
+ * administrator. Anyone else at an admin address is told they need access,
+ * beside their tasks.
+ */
+function showsAdminSections(
+  pathname: string,
+  access: Parameters<typeof hasAgentPermission>[0],
+): boolean {
+  return areaOf(pathname) === 'admin' && hasAgentPermission(access, 'agent.admin');
+}
+
 /** What every drawing of the list's toggle shares. */
 type ToggleProps = {
   shortcut: ShortcutBinding | null;
   settings: boolean;
+  admin: boolean;
   onToggleSidebar: () => void;
 };
+
+/** What the list's toggle is called: it names the list it opens or closes. */
+function toggleLabel(
+  t: ReturnType<typeof useT>,
+  {
+    settings,
+    admin,
+    sidebarCollapsed,
+  }: { settings: boolean; admin: boolean; sidebarCollapsed: boolean },
+): string {
+  if (settings)
+    return sidebarCollapsed ? t('settings.expandNavigation') : t('settings.collapseNavigation');
+  if (admin)
+    return sidebarCollapsed ? t('nav.expandAdminSections') : t('nav.collapseAdminSections');
+  return sidebarCollapsed ? t('nav.expandTaskList') : t('nav.collapseTaskList');
+}
 
 function SidebarToggleButton({
   sidebarCollapsed,
   onToggleSidebar,
   shortcut,
   settings = false,
+  admin = false,
   ghost = false,
 }: {
   sidebarCollapsed: boolean;
   onToggleSidebar: () => void;
   shortcut: ShortcutBinding | null;
   settings?: boolean;
+  admin?: boolean;
   /**
    * The toggle of a list or header that is on its way out. It is drawn so that
    * nothing jumps, and is neither named nor reachable: the live toggle is
@@ -247,13 +278,7 @@ function SidebarToggleButton({
 }) {
   const t = useT();
   const apple = useApplePlatform();
-  const label = settings
-    ? sidebarCollapsed
-      ? t('settings.expandNavigation')
-      : t('settings.collapseNavigation')
-    : sidebarCollapsed
-      ? t('nav.expandTaskList')
-      : t('nav.collapseTaskList');
+  const label = toggleLabel(t, { settings, admin, sidebarCollapsed });
   const icon = (
     <svg
       aria-hidden="true"
@@ -308,6 +333,7 @@ function AgentsShell({
   mobileSidebarOpen,
   onSidebarNavigate,
   settingsNavigation,
+  adminNavigation,
 }: {
   children: React.ReactNode;
   sidebarCollapsed: boolean;
@@ -321,6 +347,7 @@ function AgentsShell({
   mobileSidebarOpen: boolean;
   onSidebarNavigate: () => void;
   settingsNavigation?: { backHref: string };
+  adminNavigation?: { backHref: string };
 }) {
   const { state } = useAuth();
   const workspace = usePageEntrance<HTMLElement>();
@@ -359,6 +386,7 @@ function AgentsShell({
               collapsed={sidebarCollapsed}
               headerAction={sidebarToggle}
               settingsNavigation={settingsNavigation}
+              adminNavigation={adminNavigation}
             />
           </div>
           {rail}
@@ -379,12 +407,27 @@ function AgentsShell({
   );
 }
 
+/**
+ * What stands in the task list's place: the settings navigation on a settings
+ * page, the admin sections on an admin page, and nothing anywhere else. Each
+ * leads back to the task the reader left.
+ */
+function sidebarNavigation(
+  on: { settings: boolean; admin: boolean },
+  backHref: string,
+): { settingsNavigation?: { backHref: string }; adminNavigation?: { backHref: string } } {
+  if (on.settings) return { settingsNavigation: { backHref } };
+  if (on.admin) return { adminNavigation: { backHref } };
+  return {};
+}
+
 export default function AgentsLayout({ children }: { children: React.ReactNode }) {
   const { state } = useAuth();
   const [shortcuts] = useKeyboardShortcuts(state.user?.id);
   const pathname = usePathname();
   const search = useSearchParams().toString();
   const onSettings = isSettingsPath(pathname ?? '');
+  const onAdmin = showsAdminSections(pathname ?? '', state.user?.agent_access);
   const t = useT();
   const [chatReturn, setChatReturn] = useState<{ userId?: string; href: string }>({ href: '/' });
   useEffect(() => {
@@ -553,6 +596,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
   const toggle = {
     shortcut: shortcuts.sidebar,
     settings: onSettings,
+    admin: onAdmin,
     onToggleSidebar: toggleSidebar,
   };
   const header = chrome.header ? <AgentsHeader chrome={chrome} toggle={toggle} /> : null;
@@ -585,11 +629,10 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
             <ReconnectingNotice />
             <NewVersionNotice />
             <AgentsShell
-              settingsNavigation={
-                onSettings
-                  ? { backHref: chatReturn.userId === state.user?.id ? chatReturn.href : '/' }
-                  : undefined
-              }
+              {...sidebarNavigation(
+                { settings: onSettings, admin: onAdmin },
+                chatReturn.userId === state.user?.id ? chatReturn.href : '/',
+              )}
               sidebarCollapsed={collapsed && !motion.closing}
               sidebarFrame={motion.frameRef}
               header={mobile ? undefined : header}

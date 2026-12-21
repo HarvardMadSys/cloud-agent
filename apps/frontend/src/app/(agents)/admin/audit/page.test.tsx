@@ -169,7 +169,6 @@ describe('admin Audit log', () => {
     expect(
       await screen.findByText('Set Turn time limit to 2 h for all servers (was 1 h)'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Audit log' })).toHaveAttribute('aria-current', 'page');
     const rows = screen.getAllByRole('listitem');
     expect(within(rows[0]).getByText('You')).toBeInTheDocument();
     expect(within(rows[0]).getByText('2 min ago')).toBeInTheDocument();

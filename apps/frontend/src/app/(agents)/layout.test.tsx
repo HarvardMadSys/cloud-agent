@@ -364,7 +364,9 @@ describe('AgentsLayout sidebar collapse', () => {
       };
       const view = render(page('/job-1'));
       const listToggle = () =>
-        screen.getByRole('button', { name: /^(Collapse|Expand) (task list|settings navigation)$/ });
+        screen.getByRole('button', {
+          name: /^(Collapse|Expand) (task list|settings navigation|admin sections)$/,
+        });
       for (const route of ['/job-1', '/admin/hosts', '/settings/plugins', '/admin/users', '/']) {
         view.rerender(page(route));
         const list = document.getElementById('agents-sidebar');
@@ -387,7 +389,7 @@ describe('AgentsLayout sidebar collapse', () => {
 
       // Folding or opening it on Admin is the choice every area keeps.
       view.rerender(page('/admin/hosts'));
-      fireEvent.click(toggle());
+      fireEvent.click(listToggle());
       expect(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY)).toBe(folded === '0' ? '1' : '0');
       view.rerender(page('/job-1'));
       expect(screen.queryByTestId('sidebar-stub') !== null).toBe(folded === '1');
@@ -987,7 +989,9 @@ describe('AgentsLayout areas', () => {
 
       renderLayout();
       fireEvent.click(
-        screen.getByRole('button', { name: /^Collapse (task list|settings navigation)$/ }),
+        screen.getByRole('button', {
+          name: /^Collapse (task list|settings navigation|admin sections)$/,
+        }),
       );
 
       expect(screen.queryByRole('navigation', { name: 'Product navigation' })).toBeNull();

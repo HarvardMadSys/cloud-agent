@@ -380,7 +380,6 @@ describe('admin Settings', () => {
   it('admits a free account with admin permission and opens Application settings', async () => {
     renderSettings();
     await screen.findByText('No application settings are available.');
-    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('tabpanel', { name: 'Application' })).toBeVisible();
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
       'Application',
@@ -601,11 +600,12 @@ describe('application category tabs', () => {
     vi.mocked(getAgentAdminSettings).mockReturnValueOnce(pending.promise);
     renderSettings();
     screen.getByRole('tab', { name: 'Application' }).focus();
-    const settingsLink = screen.getByRole('link', { name: 'Settings' });
-    settingsLink.focus();
+    const outside = document.body.appendChild(document.createElement('button'));
+    outside.focus();
     await act(async () => pending.resolve(applicationSnapshot()));
     expect(screen.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
-    expect(settingsLink).toHaveFocus();
+    expect(outside).toHaveFocus();
+    outside.remove();
   });
 
   it('moves focus to the first remaining category when polling removes the focused tab', async () => {

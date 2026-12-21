@@ -147,7 +147,6 @@ describe('the people table', () => {
       sort: 'created',
       team: '',
     });
-    expect(screen.getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'People' })).toHaveAttribute('aria-current', 'page');
   });
   it('a count shows the accounts it counts and keeps the view in the address bar', async () => {
