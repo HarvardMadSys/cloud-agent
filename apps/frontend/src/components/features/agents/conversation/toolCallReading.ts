@@ -15,6 +15,7 @@
 import type { Translator } from '@/lib/i18n/translate';
 
 import type { DiffLine } from '../types';
+import { asParsedRecord as record, firstText as text } from '../trajectory/payload';
 
 export type ToolCallReading =
   | { kind: 'command'; command: string; description?: string }
@@ -67,23 +68,6 @@ const EDIT_TOOLS = new Set(['edit', 'edit_file', 'editfile', 'multiedit']);
 
 function toolKey(tool: string): string {
   return tool.split(/\.|__/).at(-1)?.toLowerCase() ?? '';
-}
-
-function record(value: unknown): Record<string, unknown> {
-  if (typeof value === 'string') {
-    try {
-      value = JSON.parse(value);
-    } catch {
-      return {};
-    }
-  }
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-function text(...values: unknown[]): string | undefined {
-  return values.find((value): value is string => typeof value === 'string' && !!value.trim());
 }
 
 /** A string as it is, and no other value: an edit of nothing into text is still an edit. */

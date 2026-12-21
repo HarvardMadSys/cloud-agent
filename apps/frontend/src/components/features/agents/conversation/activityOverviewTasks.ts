@@ -2,6 +2,7 @@
 // calls of the selected turn and attempt.
 import { recordedTasks, type ActivityTask, type ToolActivity } from './toolActivity';
 import type { AgentEvent } from '../types';
+import { isRecord, parseJsonText as parsed } from '../trajectory/payload';
 
 type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
 type TaskActivity = Extract<ToolActivity, { kind: 'tasks' }>;
@@ -26,20 +27,9 @@ export interface TaskList {
   tasks: Map<string, ActivityTask>;
 }
 
-function parsed(value: unknown): unknown {
-  if (typeof value !== 'string') return value;
-  try {
-    return JSON.parse(value);
-  } catch {
-    return undefined;
-  }
-}
-
 function record(value: unknown): Record<string, unknown> | undefined {
   const result = parsed(value);
-  return result && typeof result === 'object' && !Array.isArray(result)
-    ? (result as Record<string, unknown>)
-    : undefined;
+  return isRecord(result) ? result : undefined;
 }
 
 function taskSnapshot(value: unknown): unknown[] | undefined {

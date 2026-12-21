@@ -20424,6 +20424,31 @@
         "title": "PhoneVerifyRequest",
         "type": "object"
       },
+      "PlatformContext": {
+        "additionalProperties": false,
+        "description": "What the platform wrapped the carried turns' prompts in, by category (estimate).",
+        "properties": {
+          "key": {
+            "enum": [
+              "inject",
+              "skill"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "tokens": {
+            "minimum": 0.0,
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "tokens"
+        ],
+        "title": "PlatformContext",
+        "type": "object"
+      },
       "PrefixTool": {
         "additionalProperties": false,
         "description": "One tool schema a request sent, by its name.",
@@ -21747,6 +21772,13 @@
           "native_status": {
             "title": "Native Status",
             "type": "string"
+          },
+          "platform": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformContext"
+            },
+            "title": "Platform",
+            "type": "array"
           },
           "prefix": {
             "anyOf": [

@@ -272,13 +272,24 @@ function TimeSplit({
   return (
     <p className="mb-1.5 text-[12px] text-gray-600 dark:text-gray-400">
       {withNodes(t('turnFooter.timeSplit'), {
-        duration: <span className="tabular-nums">{formatDuration(durationMs)}</span>,
+        duration: (
+          <span className="tabular-nums" title={t('metric.recordedExecution')}>
+            {formatDuration(durationMs)}
+          </span>
+        ),
         tools: (
-          <span className="tabular-nums text-gray-800 dark:text-gray-200">
+          <span
+            className="tabular-nums text-gray-800 dark:text-gray-200"
+            title={t('metric.usingTools')}
+          >
             {formatDuration(toolTimeMs)}
           </span>
         ),
-        rest: <span className="tabular-nums">{formatDuration(rest)}</span>,
+        rest: (
+          <span className="tabular-nums" title={t('metric.otherWork')}>
+            {formatDuration(rest)}
+          </span>
+        ),
       })}
     </p>
   );

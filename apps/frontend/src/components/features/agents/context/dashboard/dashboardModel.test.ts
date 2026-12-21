@@ -94,10 +94,13 @@ describe('shareText', () => {
 });
 
 describe('coverageOf', () => {
-  const keys = ['user', 'tool_results'];
+  const parts = (user: number, results: number) => [
+    { key: 'user', tokens: user },
+    { key: 'tool_results', tokens: results },
+  ];
 
   it('hatches what no record explains, without sizing it', () => {
-    const coverage = coverageOf(keys, [100, 300], 1000)!;
+    const coverage = coverageOf(parts(100, 300), 1000)!;
     expect(coverage.estimate).toBe(400);
     expect(coverage.exceeds).toBe(false);
     expect(coverage.parts.map((part) => part.widthPct)).toEqual([10, 30]);
@@ -105,16 +108,18 @@ describe('coverageOf', () => {
   });
 
   it('scales to the estimate when it exceeds the observed input, with no hatch', () => {
-    const coverage = coverageOf(keys, [600, 600], 1000)!;
+    const coverage = coverageOf(parts(600, 600), 1000)!;
     expect(coverage.exceeds).toBe(true);
     expect(coverage.uncoveredPct).toBe(0);
     expect(coverage.parts.map((part) => part.widthPct)).toEqual([50, 50]);
   });
 
-  it('has no track for unknown or mismatched categories', () => {
-    expect(coverageOf(keys, null, 1000)).toBeNull();
-    expect(coverageOf(keys, [1], 1000)).toBeNull();
-    expect(coverageOf(keys, [0, 0], 1000)).toBeNull();
+  it('has no track when no part has a size, and draws no empty part', () => {
+    expect(coverageOf([], 1000)).toBeNull();
+    expect(coverageOf(parts(0, 0), 1000)).toBeNull();
+    expect(coverageOf(parts(0, 500), 1000)!.parts.map((part) => part.key)).toEqual([
+      'tool_results',
+    ]);
   });
 });
 

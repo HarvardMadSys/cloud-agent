@@ -5,7 +5,7 @@
 // called the live window. Each stored item opens its trajectory step, or its
 // turn, and expands into the text the platform stored.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import {
   getEventContent,
@@ -27,6 +27,7 @@ import {
   type EntryOrder,
   nativeCategories,
   nativeState,
+  withPage,
   type BarSegment,
 } from './requestPresent';
 
@@ -376,16 +377,32 @@ function EntryContent({ jobId, eventId }: { jobId: string; eventId: number }) {
   const [pages, setPages] = useState<EventContentApi[]>([]);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  // A window that did not continue the text: not joined, and said so.
+  const [gap, setGap] = useState(false);
+  // Only the newest read answers: the item is read again when the page
+  // refreshes with another of the task's runs as its job.
+  const reads = useRef(0);
   const next = pages.length === 0 ? 0 : pages[pages.length - 1].next_offset;
   const load = (offset: number) => {
+    const read = ++reads.current;
     setLoading(true);
+    setFailed(false);
+    setGap(false);
     getEventContent(jobId, eventId, offset).then(
       (page) => {
+        if (read !== reads.current) return;
         setLoading(false);
-        if (page) setPages((current) => [...current, page]);
-        else setFailed(true);
+        if (!page) {
+          setFailed(true);
+          return;
+        }
+        // Only the newest read answers, so `pages` is still what it asked after.
+        const joined = withPage(pages, page);
+        if (joined === pages) setGap(true);
+        else setPages(joined);
       },
       () => {
+        if (read !== reads.current) return;
         setLoading(false);
         setFailed(true);
       },
@@ -413,6 +430,7 @@ function EntryContent({ jobId, eventId }: { jobId: string; eventId: number }) {
           {last.truncated ? ` · ${t('contextRequest.entry.storedClipped')}` : ''}
         </p>
       ) : null}
+      {gap ? <Note>{t('contextRequest.entry.gap')}</Note> : null}
       {loading ? <Note>{t('contextRequest.entry.loading')}</Note> : null}
       {!loading && next !== null && pages.length > 0 ? (
         <button

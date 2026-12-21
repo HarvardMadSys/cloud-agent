@@ -712,7 +712,7 @@ environment, for standalone development.
 
 | Variable | Notes |
 |---|---|
-| `AGENT_WEB_APP_NAME` | Product name in the header and the document title. Empty shows `Cloud Agent`. |
+| `AGENT_WEB_APP_NAME` | Product name in the header, the document title, the sign-up and waiting-list pages, account mail, and the client name an MCP server's sign-in page shows. Empty shows `Cloud Agent`. |
 | `AGENT_WEB_ORG_NAME` | Optional organisation name beside the product name and above the home page headline. Empty hides it. |
 | `AGENT_WEB_ORG_URL` | Link target for `AGENT_WEB_ORG_NAME`. |
 | `AGENT_WEB_STATUS_URL` | Status page, opened in a new tab from the header. Empty hides the link. |

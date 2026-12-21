@@ -25,7 +25,7 @@ export const landingZhCN: Record<keyof typeof landingEn, string> = {
   'landing.featureMemoryDetail': '规则说一次，之后的每个任务都会遵守。',
   'landing.featureAgentability': 'Agent 驾驭力',
   'landing.featureAgentabilityDetail': '你的画像会指出你的请求缺了什么。',
-  'landing.demoLabel': 'Cloud Agent 工作区：任务列表、与 Agent 的对话，以及它做的修改',
+  'landing.demoLabel': '{app_name} 工作区：任务列表、与 Agent 的对话，以及它做的修改',
   'landing.agentsLabel': '支持的 Agent',
   'landing.agentsTitle': '五个 Agent，共用一份记忆。',
   'landing.agentsDetail': '原生 CLI，保留各自的工具与会话。一个 Agent 记下的规则，五个都会遵守。',

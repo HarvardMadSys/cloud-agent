@@ -13,6 +13,7 @@ import {
 } from './presentTurnResources';
 import { ago, BUTTON, dateTime, ErrorNotice, number, RunState } from '../shared';
 import { useCursorPages } from '../useCursorPages';
+import { AccountName } from '../accountNames';
 
 // The column set is fixed: this list is metadata only, so every cell maps to a
 // field the runs endpoint already returns. Resources are three columns rather
@@ -176,12 +177,10 @@ function RunsTable({ runs }: { runs: AdminRunsPage['runs'] }) {
                   </div>
                 </th>
                 <td className="px-3 py-2.5">
-                  <span
-                    className="block truncate font-mono text-xs text-gray-500 dark:text-gray-400"
-                    title={run.user_id}
-                  >
-                    {run.user_id}
-                  </span>
+                  <AccountName
+                    id={run.user_id}
+                    className="text-xs text-gray-500 dark:text-gray-400"
+                  />
                 </td>
                 <td className="overflow-hidden whitespace-nowrap px-3 py-2.5">
                   <RunState state={run.state} quiet />

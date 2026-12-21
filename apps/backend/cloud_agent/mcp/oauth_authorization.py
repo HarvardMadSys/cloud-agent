@@ -41,6 +41,7 @@ from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS
 from cloud_agent.mcp.models import AuthKind
 from cloud_agent.mcp.net_policy import EndpointRejected
 from cloud_agent.mcp.registry import connection_from_row, oauth_cipher
+from cloud_agent.settings import application_name
 
 if TYPE_CHECKING:
     from cloud_agent.mcp.models import McpConnection
@@ -247,7 +248,9 @@ async def _register_client(
     if not metadata.registration_endpoint:
         raise _invalid("this authorization server has no registration endpoint")
     body = oauth.registration_request_body(
-        client_name="HybridInference Cloud Agent",
+        # The name the authorization server shows the owner on its consent
+        # screen: the product they are using, as the web app names it.
+        client_name=application_name(),
         # The URI the redirect will actually use, computed the same way, not
         # the bare path. A server that checks the registered value against the
         # one in the authorization request -- which the specification requires

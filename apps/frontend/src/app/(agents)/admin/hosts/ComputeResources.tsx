@@ -189,6 +189,16 @@ export default function ComputeResources({
     ]);
     void refresh();
   };
+  // A link from another admin page (Sandboxes' host column) opens one server.
+  const linkedServer = useRef(false);
+  useEffect(() => {
+    if (linkedServer.current || allocations.length === 0) return;
+    linkedServer.current = true;
+    const wanted = new URLSearchParams(window.location.search).get('server');
+    if (wanted && allocations.some((item) => item.id === wanted)) openResource(wanted);
+    // Opened once, when the first inventory arrives; later refreshes leave the panel alone.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allocations]);
   function openResource(id: string) {
     onHostControlsClosed?.();
     setServerTab('overview');

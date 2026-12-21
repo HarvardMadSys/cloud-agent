@@ -28,6 +28,7 @@ import {
   RunState,
 } from '../../shared';
 import { UsageSnapshot } from '../UsageSnapshot';
+import { AccountName } from '../../accountNames';
 
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 
@@ -212,7 +213,7 @@ function RunDetails({ jobId }: { jobId: string }) {
             <dl className={`${CARD} mt-5 grid grid-cols-2 gap-5 p-5 text-sm lg:grid-cols-3`}>
               {(
                 [
-                  ['User ID', detail.run.user_id],
+                  ['User', <AccountName key="user" id={detail.run.user_id} />],
                   ['Repository', detail.run.repo ?? 'None (Scratch)'],
                   ['Agent', detail.run.runtime],
                   ['Model', detail.run.model],

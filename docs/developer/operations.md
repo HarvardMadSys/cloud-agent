@@ -3233,8 +3233,8 @@ Every model request carries a system prompt and tool schemas ahead of the
 conversation. No CLI reports their size and the platform stores neither, so the
 member's loopback service measures each request as it passes and writes the
 sizes, never the text, on the CLI's stderr. The conversation's **Context** tab
-shows them as estimates in Token stats and the Context browser, and as not
-recorded until one of the conversation's turns is measured. A CLI or a sibling
+shows them as estimates in Token stats, the window card and the Context browser,
+and as not recorded until one of the conversation's turns is measured. A CLI or a sibling
 member can forge a record, so records are only shown to the owner and nothing
 acts on them; the request meter entry in [AGENTS.md](../../AGENTS.md) §7
 describes the boundary.
