@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 
 import { useT } from '@/components/providers';
-import { getAgentJobFiles, type AgentJobFilesApi } from '@/lib/api/agents';
+import { getAgentJobFiles, type AgentJobFileApi, type AgentJobFilesApi } from '@/lib/api/agents';
 import { useMountedRef } from '@/lib/useMountedRef';
 
 import { filesError } from '../readFailures';
@@ -117,6 +117,22 @@ function PreviewMessage({
   );
 }
 
+/**
+ * How tall the preview's box is. The Changes panel stacks one preview per
+ * file and draws each only as its place comes near the view, so until the
+ * read answers, the box keeps the space the file held before it was drawn:
+ * shrunk to the loading line, it would bring the files after it near the
+ * view, and each of them would start its own read. Then text is as tall as
+ * it runs, up to the box's limit; a picture, or the message that stands in
+ * for one, takes its size from the box; a message in place of the file is as
+ * tall as its words.
+ */
+function boxHeight(loading: boolean, shown: AgentJobFileApi | null): string {
+  if (loading) return 'h-[min(28rem,60vh)]';
+  if (!shown) return '';
+  return !shown.binary && shown.content != null ? 'max-h-[min(28rem,60vh)]' : 'h-[min(28rem,60vh)]';
+}
+
 export function ChangedFilePreview({
   jobId,
   file,
@@ -144,15 +160,7 @@ export function ChangedFilePreview({
   const [markdownView, setMarkdownView] = useState<MarkdownView>('preview');
   const node = read && 'node' in read ? read.node : null;
   const shown = !deleted && node?.kind === 'file' && node.status !== 'deleted' ? node : null;
-  // The Changes panel stacks one preview per file. Text is as tall as it runs,
-  // up to the box's limit; a picture, or the message that stands in for one,
-  // takes its size from the box; a message in place of the file is as tall as
-  // its words.
-  const height = !shown
-    ? ''
-    : !shown.binary && shown.content != null
-      ? 'max-h-[min(28rem,60vh)]'
-      : 'h-[min(28rem,60vh)]';
+  const height = boxHeight(!deleted && !read, shown);
   return (
     <div
       role="region"

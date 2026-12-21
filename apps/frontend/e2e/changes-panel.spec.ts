@@ -43,11 +43,21 @@ async function box(locator: Locator) {
   return found;
 }
 
-/** The fixture's conversation, changing `files`; without a repository when `scratch`. */
-async function openChanges(page: Page, files: [string, number][], scratch = false) {
+/**
+ * The fixture's conversation, changing `files`; without a repository when
+ * `scratch`. With `hold`, the workspace leaves each file's read unanswered
+ * until `answer` is called.
+ */
+async function openChanges(
+  page: Page,
+  files: [string, number][],
+  { scratch = false, hold = false } = {},
+) {
   const patch = files.map(([path, lines]) => added(path, lines)).join('\n');
   const changes = files.map(([path]) => ({ code: '??', path }));
   const read: string[] = [];
+  const held: (() => Promise<void>)[] = [];
+  let holding = hold;
   if (scratch) {
     await page.route(/\/api\/v1\/agent\/jobs\/source(\/thread)?(\?|$)/, async (route) => {
       const response = await route.fetch();
@@ -74,7 +84,10 @@ async function openChanges(page: Page, files: [string, number][], scratch = fals
         truncated: false,
       };
       const root = { source: 'workspace', path: '', kind: 'directory', entries: [] };
-      return route.fulfill({ json: path ? file : root });
+      const respond = () => route.fulfill({ json: path ? file : root });
+      if (holding && path) held.push(respond);
+      else return respond();
+      return undefined;
     });
   }
   await page.route('**/api/v1/agent/jobs/source/git/metadata', (route) =>
@@ -106,7 +119,12 @@ async function openChanges(page: Page, files: [string, number][], scratch = fals
   await page.getByRole('tab', { name: /^Git/ }).click();
   const git = page.getByLabel('Git workspace');
   const panel = page.locator('#workspace-panel-git');
-  return { git, panel, read };
+  /** Answers the reads held so far, and every read after them at once. */
+  async function answer() {
+    holding = false;
+    await Promise.all(held.splice(0).map((respond) => respond()));
+  }
+  return { git, panel, read, answer };
 }
 
 test.beforeEach(async ({ request }) => {
@@ -182,7 +200,7 @@ test.describe('a task without a repository on a phone', () => {
       `notes/${String(index + 1).padStart(2, '0')}.txt`,
       40,
     ]);
-    const { git, read } = await openChanges(page, many, true);
+    const { git, read } = await openChanges(page, many, { scratch: true });
 
     const first = git.getByRole('region', { name: 'Preview of notes/01.txt' });
     await expect(first).toContainText('notes/01.txt line 1');
@@ -200,5 +218,28 @@ test.describe('a task without a repository on a phone', () => {
     expect(read).toContain('notes/12.txt');
     const shown = await box(git.getByRole('region', { name: 'Preview of notes/12.txt' }));
     expect(shown.x + shown.width).toBeLessThanOrEqual(404);
+  });
+
+  test('holds a file’s place while its preview is read, so the files after it wait', async ({
+    page,
+  }) => {
+    const many: [string, number][] = Array.from({ length: 30 }, (_, index) => [
+      `notes/${String(index + 1).padStart(2, '0')}.txt`,
+      3,
+    ]);
+    const { git, read, answer } = await openChanges(page, many, { scratch: true, hold: true });
+
+    const first = git.getByRole('region', { name: 'Preview of notes/01.txt' });
+    await expect(first).toContainText('Loading file…');
+    // Shrunk to its loading line, the box would bring the next files near
+    // the view, and each would start a read of its own.
+    expect((await box(first)).height).toBeGreaterThan(300);
+    expect(read.length).toBeLessThanOrEqual(4);
+
+    await answer();
+    await expect(first).toContainText('notes/01.txt line 3');
+    // Three lines take less than the box held; the files after it come near and are read.
+    expect((await box(first)).height).toBeLessThan(200);
+    await expect.poll(() => read.length).toBeGreaterThan(4);
   });
 });
