@@ -16970,6 +16970,11 @@
             "title": "Env",
             "type": "string"
           },
+          "guide": {
+            "description": "The guide section that explains the setting, as page.md#section under docs/developer, which the admin pages link to as Learn more.",
+            "title": "Guide",
+            "type": "string"
+          },
           "key": {
             "title": "Key",
             "type": "string"
@@ -17013,6 +17018,7 @@
           "env",
           "label",
           "description",
+          "guide",
           "unit",
           "default",
           "minimum",

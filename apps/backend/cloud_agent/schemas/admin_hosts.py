@@ -285,6 +285,13 @@ class HostSettingDefinition(BaseModel):
     )
     label: str
     description: str
+    guide: str = Field(
+        ...,
+        description=(
+            "The guide section that explains the setting, as page.md#section under "
+            "docs/developer, which the admin pages link to as Learn more."
+        ),
+    )
     unit: SettingUnit
     default: int = Field(..., description="Built-in value when no admin override is set.")
     minimum: int
@@ -306,6 +313,7 @@ def host_setting_definitions() -> list[HostSettingDefinition]:
             env=setting.env,
             label=setting.label,
             description=setting.description,
+            guide=setting.guide,
             unit=setting.unit,
             default=setting.default,
             minimum=setting.minimum,

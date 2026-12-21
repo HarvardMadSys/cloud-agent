@@ -27,6 +27,7 @@ import {
   type Refused,
   type Review,
 } from './settingRefusals';
+import { SettingHelp } from './SettingHelp';
 import { secretsToEnterAgain } from './settingSecrets';
 import { namedOptions, parseValue, valueLabel } from './settingValues';
 
@@ -323,16 +324,6 @@ export function FieldActionsMenu({
   );
 }
 
-/** A field's help line, when it has anything to add to its label. */
-function FieldHelp({ id, text }: { id: string; text: string }) {
-  if (!text) return null;
-  return (
-    <p id={`${id}-help`} className="mt-1 break-words text-xs leading-5 text-muted">
-      {text}
-    </p>
-  );
-}
-
 /** The field's help, when it has any, and its error, when it has one. */
 function describedBy(id: string, help: string, error: string | undefined): string | undefined {
   return [help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(' ') || undefined;
@@ -610,7 +601,13 @@ export function ApplicationSettingGroup({
                 >
                   {field.label}
                 </label>
-                <FieldHelp id={id} text={help} />
+                <SettingHelp
+                  id={`${id}-help`}
+                  text={help}
+                  guide={field.guide}
+                  about={field.label}
+                  className="mt-1 break-words text-xs leading-5 text-muted"
+                />
                 {editable && !field.secret && (
                   <p className="mt-2 break-words text-xs text-muted">
                     Default: {valueLabel(key, field.default) || '(empty)'}

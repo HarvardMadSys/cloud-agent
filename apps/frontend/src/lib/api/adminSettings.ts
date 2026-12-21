@@ -10,7 +10,10 @@ export type AdminSettingValue = string | number | boolean;
 export interface AdminSettingDefinition {
   key: string;
   label: string;
+  /** One short sentence; the longer explanation is in `guide`. */
   description: string;
+  /** The guide section that explains it, as `page.md#section`; absent when none does. */
+  guide?: string;
   category: string;
   kind: 'string' | 'boolean' | 'integer' | 'number';
   default: AdminSettingValue;

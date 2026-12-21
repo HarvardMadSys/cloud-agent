@@ -64,6 +64,12 @@ replacement keeps the saved value. Each field's **More actions** menu offers
 **Restore default…** or **Clear secret…**. The **Administrator setup required**
 prompt links to required or partly configured fields.
 
+Each field has a one-line summary, and **Learn more** opens, in a new tab, the
+section of these guides that explains the setting. The setting's definition
+names that section as its `guide` (`page.md#section` under `docs/developer`),
+and a test checks that the section exists, so renaming a heading means updating
+the settings that link to it.
+
 A saved credential is sent only where it was entered for. The SMTP password
 goes with the SMTP host, port and security, and the provider sign-in
 **Application secret** with the **Inference Base URL**: while one is saved, a
@@ -78,8 +84,8 @@ partial body such as `{"settings": {"max_attempts": 3}}`. Add
 409 if someone saved in the meantime; the editor always sends it. Writes appear
 in the Audit log.
 
-Listeners pick up saved changes every five seconds, and each setting's
-description says when a change takes effect. The web server reads the public
+Listeners pick up saved changes every five seconds; a setting's summary says so
+when a change waits for more than that. The web server reads the public
 appearance on every request, within 400 ms; when that fails, it uses the last
 appearance it read, or neutral defaults before its first successful read.
 
@@ -507,6 +513,11 @@ The platform asks no model for a title, and Claude Code as the runtime
 launches it writes none: the pinned CLI asks its model for a title only when
 an Agent SDK host launched it and nonessential traffic is allowed, and the
 launch sets `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`.
+
+Admin pages show an agent's name and the owner's rename, never a title taken
+from the prompt. An admin session page without one is headed **Session in
+*owner/name***, or **Scratch session** without a repository, and a turn page
+**Turn *n***. The ID follows once under the heading, with **Copy**.
 
 ### Conversation status and run history
 

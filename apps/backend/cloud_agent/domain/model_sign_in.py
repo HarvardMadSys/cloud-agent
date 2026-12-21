@@ -103,13 +103,10 @@ MODEL_SIGN_IN_SETTINGS: tuple[Setting, ...] = (
         CATEGORY,
         "",
         description=(
-            "The model provider owners can sign in to for a key of their own. Owners without a "
-            "connection to it see a button to create or link an account there, or to set one "
-            "up in one click with an Account creation URL, and the connection it saves takes "
-            "this name. Provider sign-in is off until this, the Base URL, the models and either "
-            "the authorization page and key exchange URLs or the Account creation URL are "
-            "filled in."
+            "The model provider owners can sign in to for a key of their own. Off until this "
+            "section is filled in."
         ),
+        guide="operations.md#signing-in-at-a-provider-for-a-key",
         check=_empty_or(clean_name),
         hint="1 to 64 characters.",
     ),
@@ -123,11 +120,10 @@ MODEL_SIGN_IN_SETTINGS: tuple[Setting, ...] = (
         check=_no_fragment,
         hint="An https:// address without a query or fragment.",
         description=(
-            "The provider's page that signs the owner up or in and asks them to approve a key. "
-            "The browser is sent there with callback_url, code_challenge and "
-            "code_challenge_method=S256 added. Register <web app URL>"
-            f"{CALLBACK_PATH} as the callback with the provider."
+            "The provider's page where owners sign in and approve a key. Register <web app URL>"
+            f"{CALLBACK_PATH} as its callback."
         ),
+        guide="operations.md#signing-in-at-a-provider-for-a-key",
     ),
     Setting(
         KEY_KEY_URL,
@@ -139,11 +135,10 @@ MODEL_SIGN_IN_SETTINGS: tuple[Setting, ...] = (
         check=_no_fragment,
         hint="An https:// address without a query or fragment.",
         description=(
-            "Where the control plane exchanges the provider's one-time code and its PKCE "
-            "verifier for the owner's API key: a JSON POST of code, code_verifier and "
-            "code_challenge_method, answered with the key. Called from the control plane "
-            "only, never from a browser or a sandbox."
+            "Where the control plane trades the provider's one-time code for the owner's key. "
+            "Never called from a browser or a sandbox."
         ),
+        guide="operations.md#signing-in-at-a-provider-for-a-key",
     ),
     Setting(
         KEY_ACCOUNT_URL,
@@ -155,15 +150,10 @@ MODEL_SIGN_IN_SETTINGS: tuple[Setting, ...] = (
         check=_no_fragment,
         hint="An https:// address on the Base URL's origin, without a query or fragment.",
         description=(
-            "Optional. Where the control plane asks the provider to make the owner an account "
-            "there and issue its key, so that setting up is one click and the owner never "
-            "leaves this app: a JSON POST of application (this deployment's host) and handle "
-            "(a random value that stands for the owner, the same every time), with the "
-            "Application secret in its header, answered with the key. While it is set, owners "
-            "get this instead of signing in at the provider, and the authorization page and "
-            "key exchange URLs are not used. It must be on the Inference Base URL's origin and "
-            "needs the Application secret; otherwise nothing is offered."
+            "Optional. Owners get an account and key in one click instead of signing in at the "
+            "provider. Needs the Application secret."
         ),
+        guide="operations.md#one-click-where-the-provider-makes-the-account",
     ),
     Setting(
         KEY_BASE_URL,
@@ -171,10 +161,10 @@ MODEL_SIGN_IN_SETTINGS: tuple[Setting, ...] = (
         CATEGORY,
         "",
         description=(
-            "The Base URL the new connection uses, as an owner would type it on the Models "
-            "page. An owner who already has a connection with this Base URL is not offered "
-            "sign-in."
+            "The Base URL the new connection uses. Owners who already have a connection to it "
+            "are not offered sign-in."
         ),
+        guide="operations.md#signing-in-at-a-provider-for-a-key",
         check=_empty_or(clean_base_url),
         hint="An https:// address on port 443, without a query.",
     ),
@@ -184,11 +174,9 @@ MODEL_SIGN_IN_SETTINGS: tuple[Setting, ...] = (
         CATEGORY,
         "",
         description=(
-            "The model ids the new connection lists, separated by commas. Each is verified "
-            "with the new key, which spends the owner's hourly checks; a model no agent can "
-            "use is left off, and one already on another of the owner's connections is "
-            "skipped."
+            "Model ids the new connection lists, comma-separated. Each is checked with the new key."
         ),
+        guide="operations.md#signing-in-at-a-provider-for-a-key",
         check=_empty_or(lambda value: clean_models(split_models(value))),
         hint="1 to 16 model ids.",
     ),
@@ -203,15 +191,10 @@ MODEL_SIGN_IN_SETTINGS: tuple[Setting, ...] = (
         hint="Printable characters without spaces.",
         sent_to=(KEY_BASE_URL,),
         description=(
-            "Optional. A secret the provider issued this deployment, for models it serves to "
-            "this deployment only. While it is set, requests to the Inference Base URL's host "
-            "carry it in the X-Application-Secret header, and a task on any connection to that "
-            "host reaches the provider through the model relay, so that neither the owner's "
-            "key nor this secret enters a sandbox. Only servers with the model relay can run "
-            "such a task. Sent to that host and to no other: changing the Inference Base URL "
-            "needs it entered again, or cleared first. A task already running keeps the "
-            "way it was started; the next one on the connection starts a new agent process."
+            "Optional. A secret the provider issued for models it serves to this deployment "
+            "only. Sent to the Base URL's host and nowhere else."
         ),
+        guide="operations.md#models-the-provider-keeps-for-this-deployment",
     ),
 )
 

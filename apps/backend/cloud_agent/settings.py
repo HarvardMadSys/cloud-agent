@@ -170,9 +170,10 @@ SETTINGS: tuple[Setting, ...] = (
         env="WEB_SEARCH_PROVIDER",
         choices=("auto", "serper", "brave", "parallel"),
         description=(
-            "Selects the provider behind the built-in web_search tool. Auto prefers Serper "
-            "then Brave, then Parallel when multiple provider keys are configured."
+            "The search service behind the built-in web search tool. Auto picks Serper, then "
+            "Brave, then Parallel, among those with a key."
         ),
+        guide="configuration.md#web-search",
     ),
     Setting(
         "serper_api_key",
@@ -182,9 +183,10 @@ SETTINGS: tuple[Setting, ...] = (
         env="SERPER_API_KEY",
         secret=True,
         description=(
-            "Enables Serper.dev for the built-in web_search tool. The key stays in the "
-            "control plane and never enters an agent sandbox."
+            "Enables Serper.dev for web search. The key stays in the control plane and never "
+            "enters a sandbox."
         ),
+        guide="configuration.md#web-search",
     ),
     Setting(
         "brave_search_api_key",
@@ -194,10 +196,10 @@ SETTINGS: tuple[Setting, ...] = (
         env="BRAVE_SEARCH_API_KEY",
         secret=True,
         description=(
-            "Enables Brave Search for the built-in web_search tool. Review Brave's result "
-            "retention and end-user terms before enabling it. Queries go only to Brave, and "
-            "the key never enters an agent sandbox."
+            "Enables Brave Search for web search. Review Brave's retention and end-user terms "
+            "before adding a key."
         ),
+        guide="configuration.md#web-search",
     ),
     Setting(
         "parallel_api_key",
@@ -207,10 +209,10 @@ SETTINGS: tuple[Setting, ...] = (
         env="PARALLEL_API_KEY",
         secret=True,
         description=(
-            "Enables Parallel Search for the built-in web_search tool. Review Parallel's "
-            "data-use, retention, and end-user terms before enabling it. Queries go only "
-            "to Parallel, and the key never enters an agent sandbox."
+            "Enables Parallel Search for web search. Review Parallel's data-use, retention and "
+            "end-user terms before adding a key."
         ),
+        guide="configuration.md#web-search",
     ),
     Setting(
         "site.app_name",
@@ -247,8 +249,8 @@ SETTINGS: tuple[Setting, ...] = (
         url=True,
         mailto=True,
         description=(
-            "Where users reach the operators: a support page, or mailto: and one address. "
-            "Linked as Contact us from the account menu's Help. Empty hides the link."
+            "A support page, or mailto: and one address, linked as Contact us under Help. "
+            "Empty hides the link."
         ),
     ),
     Setting(
@@ -260,10 +262,10 @@ SETTINGS: tuple[Setting, ...] = (
         url=True,
         https_only=True,
         description=(
-            "CloudLab's Portal API: https://boss.emulab.net:43794. The portal's web address, "
-            "www.cloudlab.us, does not serve it. Empty disables CloudLab. Applies to "
-            "subsequent operations after settings synchronize."
+            "CloudLab's Portal API, https://boss.emulab.net:43794, not the portal's web address. "
+            "Empty turns CloudLab off."
         ),
+        guide="operations-compute.md#the-cloudlab-api-endpoint",
     ),
     Setting(
         "compute.registration_url",
@@ -292,7 +294,11 @@ SETTINGS: tuple[Setting, ...] = (
         "Source control",
         "",
         env="AGENT_REPO_ALLOWLIST",
-        description="Comma-separated owner/repository entries or owner/* rules. Every admitted user may have the platform clone these with this deployment's GitHub App, without connecting GitHub. Applies to new repository access decisions.",
+        description=(
+            "Repositories every admitted user may work on through this deployment's GitHub App. "
+            "Comma-separated owner/name or owner/*."
+        ),
+        guide="operations.md#who-may-run-a-job-against-which-repository",
     ),
     Setting("github_app_id", "GitHub App ID", "Source control", "", env="AGENT_GITHUB_APP_ID"),
     Setting(
@@ -342,9 +348,10 @@ SETTINGS: tuple[Setting, ...] = (
         hint="Use an https:// address without a user name, password, query or fragment.",
         keep_refused_saved_value=True,
         description=(
-            "Where the control plane sends GitHub App, token and repository requests, and "
-            "with them the App's credentials and owners' tokens. Only https:// is accepted."
+            "Where GitHub requests go, with the App's credentials and owners' tokens. "
+            "https:// only."
         ),
+        guide="configuration.md#source-control",
     ),
     Setting(
         "gitlab_client_id",
@@ -379,11 +386,10 @@ SETTINGS: tuple[Setting, ...] = (
         "",
         env="AGENT_GITHUB_COAUTHOR",
         description=(
-            "The co-author agents name in their commits, as `Name <email>`. Use the "
-            "GitHub App bot's noreply address (`<bot-user-id>+<app-slug>[bot]@users."
-            "noreply.github.com`) so GitHub shows its avatar. Empty: commits name the "
-            "owner only."
+            "Named in agent commits as Name <email>, normally the App bot's noreply address. "
+            "Empty names the owner only."
         ),
+        guide="configuration.md#source-control",
     ),
     Setting(
         "mcp_public_base_url",
@@ -419,11 +425,10 @@ SETTINGS: tuple[Setting, ...] = (
         secret=True,
         url=True,
         description=(
-            "Where queue and server alerts are posted as JSON. Every address its host resolves "
-            "to must be public: loopback, private, link-local and cloud metadata addresses, and "
-            "blocks in AGENT_EGRESS_PROTECTED_CIDRS, are refused when it is saved and when an "
-            "alert is sent. Redirects are not followed."
+            "Where queue and server alerts are posted as JSON. Its host must resolve to public "
+            "addresses only."
         ),
+        guide="deployment-reliability.md#detection-after-deployment",
     ),
     # How long a residency's lease lives between beats (design §7): the cap on
     # how long an idle resident process keeps running after its host goes
@@ -551,10 +556,10 @@ SETTINGS: tuple[Setting, ...] = (
         env="AGENT_PUBLIC_API_URL",
         url=True,
         description=(
-            "This API's public address, including any proxy prefix, such as "
-            "https://agent.example.com/api. MCP sign-in callbacks and compute node "
-            "registration are built from it unless they have their own address."
+            "This API's public address, with any proxy prefix, such as "
+            "https://agent.example.com/api."
         ),
+        guide="configuration.md#public-addresses",
     ),
     Setting(
         "pgadmin_url",
@@ -563,7 +568,11 @@ SETTINGS: tuple[Setting, ...] = (
         "",
         env="AGENT_PGADMIN_URL",
         url=True,
-        description="Optional private pgAdmin origin. Use http://pgadmin:5050 for the bundled service after enabling its deployment profile. Any other service must also be named by AGENT_PGADMIN_URL or AGENT_PGADMIN_BOOTSTRAP_URL in the deployment environment. Empty disables access.",
+        description=(
+            "Where the control plane reaches pgAdmin, http://pgadmin:5050 for the bundled "
+            "service. Empty turns pgAdmin off."
+        ),
+        guide="operations.md#pgadmin",
     ),
     Setting(
         "pgadmin_public_url",
@@ -572,7 +581,11 @@ SETTINGS: tuple[Setting, ...] = (
         "",
         env="AGENT_PGADMIN_PUBLIC_URL",
         url=True,
-        description="Optional public URL ending in /admin/agent/pgadmin. Empty derives it from the saved web base URL and /api/admin/agent/pgadmin.",
+        description=(
+            "Optional public URL ending in /admin/agent/pgadmin. Empty uses the web app URL "
+            "followed by /api/admin/agent/pgadmin."
+        ),
+        guide="operations.md#pgadmin",
     ),
     Setting(
         "database_backup_download",
@@ -581,11 +594,10 @@ SETTINGS: tuple[Setting, ...] = (
         False,
         kind="boolean",
         description=(
-            "Lets administrators download a full backup of this deployment's database "
-            "(pg_dump custom format) from Admin → Database. The file holds every account, "
-            "conversation and setting; saved secrets stay encrypted under the settings root "
-            "key, which must be kept separately to restore them. Each download is audited."
+            "Lets administrators download a full database backup from Admin → Database. "
+            "Each download is audited."
         ),
+        guide="operations.md#database-backup-download",
         apply_mode="next_operation",
         apply_description="Checked on each backup request; no restart.",
     ),
@@ -597,7 +609,11 @@ SETTINGS: tuple[Setting, ...] = (
         env="AGENT_CONTROL_TOKEN_SECRET",
         secret=True,
         minimum_bytes=MINIMUM_CREDENTIAL_BYTES,
-        description="A random key of at least 32 bytes. Replacing it invalidates existing host and worker credentials; re-enroll hosts before resuming work.",
+        description=(
+            "A random key of at least 32 bytes. Replacing it invalidates host and worker "
+            "credentials, so hosts must enroll again."
+        ),
+        guide="configuration.md#own-secrets",
     ),
     Setting(
         "source_control_encryption_key",
@@ -607,7 +623,11 @@ SETTINGS: tuple[Setting, ...] = (
         env="AGENT_SOURCE_CONTROL_ENCRYPTION_KEY",
         secret=True,
         minimum_bytes=MINIMUM_CREDENTIAL_BYTES,
-        description="A random key of at least 32 bytes. Protects user source-control, MCP, environment, and SSH credentials, and the subscription sign-ins kept for owners. Once configured, rotation requires a separate re-encryption procedure.",
+        description=(
+            "A random key of at least 32 bytes that protects the credentials users save. "
+            "Changing it needs a separate re-encryption."
+        ),
+        guide="configuration.md#own-secrets",
     ),
     Setting(
         "compute_encryption_key",
@@ -617,7 +637,11 @@ SETTINGS: tuple[Setting, ...] = (
         env="AGENT_COMPUTE_SECRET_KEY",
         secret=True,
         minimum_bytes=32,
-        description="A random key of at least 32 bytes. Protects the cloud accounts and SSH keys saved under Settings → Compute. Once configured, rotation requires a separate re-encryption procedure.",
+        description=(
+            "A random key of at least 32 bytes that protects the cloud accounts and SSH keys "
+            "under Compute. Changing it needs a separate re-encryption."
+        ),
+        guide="configuration.md#optional-compute-resource-management",
     ),
     Setting(
         "sandbox_manager_token",
@@ -634,7 +658,11 @@ SETTINGS: tuple[Setting, ...] = (
         "Execution",
         "",
         env="AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS",
-        description="Comma-separated hostnames, or scheme://host:port origins that also pin the scheme and port, allowed to receive the sandbox manager credential. Empty retains unrestricted host selection.",
+        description=(
+            "Hosts, or scheme://host:port origins, that may receive the sandbox manager "
+            "credential. Comma-separated; empty allows any host."
+        ),
+        guide="configuration.md#sandbox-manager-runtime-and-reporting",
     ),
     Setting(
         "default_execution_profile",
@@ -643,7 +671,11 @@ SETTINGS: tuple[Setting, ...] = (
         "trusted-v1",
         env="AGENT_DEFAULT_EXECUTION_PROFILE",
         choices=("trusted-v1", "untrusted-kata-v1"),
-        description="Applies to new root sessions. Public untrusted work requires untrusted-kata-v1 and a qualified Kata host. Existing sessions retain their policy.",
+        description=(
+            "Isolation for new sessions; existing ones keep theirs. Public untrusted work needs "
+            "untrusted-kata-v1 and a qualified Kata host."
+        ),
+        guide="operations.md#scheduling-and-runtime-attestation",
     ),
     Setting(
         "session_cookie_secure",
@@ -661,7 +693,11 @@ SETTINGS: tuple[Setting, ...] = (
         False,
         kind="boolean",
         env="AGENT_TRUST_PROXY_HEADERS",
-        description="The shipped edge is believed without this. Enable only when a reverse proxy of your own is the only way to the control plane and sets or appends X-Forwarded-For: the header is then believed from every peer. Only its rightmost entry is recorded.",
+        description=(
+            "Only for a reverse proxy of your own that is the only way to the control plane. "
+            "The shipped edge needs nothing."
+        ),
+        guide="operations.md#the-edge-and-request-logs",
     ),
     Setting(
         "mcp_allow_private_targets",
@@ -690,11 +726,10 @@ SETTINGS: tuple[Setting, ...] = (
         1_000_000,
         env="AGENT_MAX_STREAMS_PER_USER",
         description=(
-            "How many live-update streams (the change stream and job event streams) one "
-            "account may hold open on one control-plane process; one more answers 429 with "
-            "Retry-After, which the web app backs off on. A browser tab holds one change "
-            "stream and one stream per conversation it is watching."
+            "Live-update streams one account may hold open on one control-plane process. A "
+            "browser tab holds one, plus one per open conversation."
         ),
+        guide="configuration.md#behaviour-switches-read-by-the-control-plane",
         apply_mode="next_operation",
         apply_description="Checked each time a stream opens; open streams are not closed.",
     ),
@@ -707,11 +742,10 @@ SETTINGS: tuple[Setting, ...] = (
         check=_package_registry_url,
         hint="Use an https:// address, or http:// to this machine or a private service name.",
         description=(
-            "The npm registry agent versions are listed from here and downloaded from on "
-            "every server. Empty is the public registry (https://registry.npmjs.org). "
-            "Servers receive it on their next heartbeat; updates are refused until every "
-            "online server reports using it."
+            "The npm registry agent versions are listed and downloaded from. Empty uses the "
+            "public registry."
         ),
+        guide="configuration.md#behaviour-switches-read-by-the-control-plane",
         apply_mode="next_operation",
         apply_description=(
             "Version lists use it at once; each server uses it for downloads it starts "
@@ -726,10 +760,10 @@ SETTINGS: tuple[Setting, ...] = (
         kind="boolean",
         env="AGENT_API_DOCS",
         description=(
-            "Serves /docs, /redoc and /openapi.json on the main API. Keep off in production: "
-            "the schema is unauthenticated, and the two pages load scripts from a CDN at a "
-            "floating version. The MCP-only listener never serves them."
+            "Serves /docs, /redoc and /openapi.json without sign-in. Keep off in production; "
+            "the pages load scripts from a CDN."
         ),
+        guide="configuration.md#behaviour-switches-read-by-the-control-plane",
         apply_mode="next_operation",
         apply_description="Checked on each documentation request; no restart.",
     ),

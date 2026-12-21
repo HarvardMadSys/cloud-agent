@@ -11,6 +11,7 @@ import type {
 import { SANDBOX_ARCHIVE_PREFIX } from '@/lib/api/adminArchiveSettings';
 
 import { AdvancedSettings, SettingsSection } from '../SettingsSection';
+import { LearnMore } from './SettingHelp';
 import {
   GIB,
   MIB,
@@ -278,10 +279,9 @@ export default function SandboxArchiveSettingsCard({
         Sandbox archives
       </h2>
       <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-        Save the initial workspace and each sandbox-manager-managed clean-stop state. Archive to S3
-        and delete also uploads here. Hosts hold no S3 credential: the control plane signs each
-        archive request they make. An AWS access key is stored encrypted for the control plane.
-        Leave it blank to use the control plane&apos;s workload identity.
+        Archive to S3 and delete uses these settings too. The control plane signs every archive
+        request, so hosts hold no S3 credential.{' '}
+        <LearnMore guide="operations.md#sandbox-archives" about="sandbox archives" />
       </p>
       <p className="mt-1 text-[12px] text-gray-500 dark:text-gray-400">
         {rolloutText}
@@ -340,11 +340,8 @@ export default function SandboxArchiveSettingsCard({
                   id="archive-enabled-description"
                   className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400"
                 >
-                  With an access key, the control plane signs archive requests with that key.
-                  Without one, it uses its own workload identity and needs the bucket owner and KMS
-                  key. Bucket versioning is required either way. Archive to S3 and delete works only
-                  while archives are enabled. While they are off, sandboxes of deleted chats are
-                  removed without an archive.
+                  Keeps an initial and a final copy of each sandbox in S3. While off, a deleted
+                  chat&apos;s sandbox is removed without one.
                 </span>
               </span>
             </label>
@@ -423,7 +420,7 @@ export default function SandboxArchiveSettingsCard({
                 note={{
                   id: 'archive-access-key-hint',
                   keptBesideError: false,
-                  text: 'Use this instead of the bucket owner and KMS key.',
+                  text: 'Optional. Without one, the control plane uses its own workload identity, which needs the bucket owner and KMS key.',
                 }}
                 errorId="archive-access-key-error"
                 error={errors.awsAccessKeyId}

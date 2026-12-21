@@ -88,18 +88,8 @@ _TERMS: dict[str, str] = {
 
 
 def _settings(vendor: SubscriptionVendor) -> tuple[Setting, ...]:
-    # Where the vendor does not forbid a platform storing its sign-in, the
-    # one file holding it is kept for the owner's other chats, with no switch
-    # of its own; elsewhere the login is never stored.
-    lasts = (
-        "it lasts while the sandbox runs. The one file holding the login is also stored, "
-        "encrypted with the server's credential key, as soon as the owner signs in, and "
-        "the owner's other chats start signed in with it; owners see and forget it under "
-        "Settings → Models"
-        if vendor.kept_login_file
-        else "it lasts while the sandbox runs and the owner signs in again after it stops; "
-        "this service never reads, stores or forwards it"
-    )
+    # One line on what the switch does, then the vendor's terms, which the
+    # design record has the description quote; the guide says the rest.
     return (
         Setting(
             enabled_key(vendor.runtime),
@@ -109,15 +99,10 @@ def _settings(vendor: SubscriptionVendor) -> tuple[Setting, ...]:
             kind="boolean",
             apply_mode="next_operation",
             description=(
-                f"Lets an owner run {vendor.agent} on their own {vendor.account} subscription "
-                f"instead of a model connection. The owner signs in to {vendor.agent} itself, "
-                "in a terminal inside each chat's sandbox. The login is kept in that sandbox's "
-                f"memory, never on its disk, so {lasts}. Owners choose among the models "
-                f"{vendor.agent} itself lists for their plan once they have signed in. "
-                f"{_TERMS.get(vendor.runtime, '')} Read the operations guide's "
-                '"Bring your own subscription" section before turning this on. Turning it '
-                "off stops new turns on it; a running turn finishes."
-            ),
+                f"Lets owners run {vendor.agent} on their own {vendor.account} plans instead of "
+                f"a model connection. {_TERMS.get(vendor.runtime, '')}"
+            ).strip(),
+            guide="operations.md#bring-your-own-subscription",
         ),
     )
 

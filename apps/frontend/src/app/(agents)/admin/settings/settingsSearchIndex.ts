@@ -125,7 +125,8 @@ const ARCHIVE_FIELDS: StaticSearchField[] = [
     key: 'enabled',
     label: 'Enable sandbox archives',
     description:
-      'With an access key, the control plane signs archive requests with that key. Without one, it uses its own workload identity and needs the bucket owner and KMS key. Bucket versioning is required either way. Archive to S3 and delete works only while archives are enabled. While they are off, sandboxes of deleted chats are removed without an archive.',
+      "Keeps an initial and a final copy of each sandbox in S3. While off, a deleted chat's sandbox is removed without one.",
+    keywords: ['access key', 'workload identity', 'KMS', 'versioning'],
   },
   {
     key: 'checkpoints',
@@ -149,7 +150,8 @@ const ARCHIVE_FIELDS: StaticSearchField[] = [
   {
     key: 'aws_access_key_id',
     label: 'AWS access key ID',
-    description: 'Use this instead of the bucket owner and KMS key.',
+    description:
+      'Optional. Without one, the control plane uses its own workload identity, which needs the bucket owner and KMS key.',
   },
   {
     key: 'aws_secret_access_key',
