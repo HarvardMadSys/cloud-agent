@@ -15,6 +15,7 @@ import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import type { Density } from './density';
 import { accountLabel, accountName, signInLabel } from './naming';
 import { FILTERS, STATES, stateLabel } from './options';
+import { useAccountNames } from '../accountNames';
 
 const COLUMNS: TranslationKey[] = [
   'adminAccounts.column.access',
@@ -320,8 +321,13 @@ function UserRow({
 }
 
 /** Who decided the application, and when, if anyone has. */
-function reviewedBy(account: AccountEntry, t: Translator, locale: Locale): string {
-  const actor = account.reviewed_by;
+function reviewedBy(
+  account: AccountEntry,
+  t: Translator,
+  locale: Locale,
+  nameOf: (actor: string) => string | null,
+): string {
+  const actor = account.reviewed_by && (nameOf(account.reviewed_by) ?? account.reviewed_by);
   const at = account.waitlist.reviewed_at;
   if (!actor) return '';
   return at ? t('adminAccounts.fact.reviewedBy', { actor, date: date(at, t, locale) }) : actor;
@@ -340,6 +346,10 @@ function teamList(account: AccountEntry, t: Translator): string {
 export function AccountFacts({ account }: { account: AccountEntry }) {
   const { locale, t } = useLocale();
   const identity = account.identity;
+  // The reviewer is an `admin:<id>` actor; name the account, as the Audit log does.
+  const nameOf = useAccountNames([
+    account.reviewed_by?.startsWith('admin:') ? account.reviewed_by : null,
+  ]);
   const facts = (
     [
       ['adminAccounts.fact.email', account.email ?? identity?.email ?? ''],
@@ -349,7 +359,7 @@ export function AccountFacts({ account }: { account: AccountEntry }) {
         'adminAccounts.fact.verification',
         t(verified(account) ? 'adminAccounts.identityVerified' : 'adminAccounts.emailUnverified'),
       ],
-      ['adminAccounts.fact.reviewed', reviewedBy(account, t, locale)],
+      ['adminAccounts.fact.reviewed', reviewedBy(account, t, locale, nameOf)],
       ['adminAccounts.fact.accountId', account.id],
     ] as [TranslationKey, string][]
   ).filter(([, value]) => value);

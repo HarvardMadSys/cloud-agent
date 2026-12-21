@@ -492,3 +492,15 @@ async def test_counters_are_shared_by_separate_pools(storage):
         await other.close()
     assert waits[:4] == [0.0] * 4
     assert all(wait > 0 for wait in waits[4:])
+
+
+async def test_get_accounts_reads_the_listed_accounts_that_exist(storage):
+    first = await make_account(storage, "lookup-one@example.org")
+    second = await make_account(storage, "lookup-two@example.org")
+    found = await storage.local_accounts.get_accounts([second, "01NOSUCHACCOUNT", first])
+    assert sorted(record.id for record in found) == sorted([first, second])
+    assert {record.email for record in found} == {
+        "lookup-one@example.org",
+        "lookup-two@example.org",
+    }
+    assert await storage.local_accounts.get_accounts([]) == []

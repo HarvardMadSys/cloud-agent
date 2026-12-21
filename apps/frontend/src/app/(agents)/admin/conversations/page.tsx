@@ -39,6 +39,7 @@ import {
   TOOLBAR_SELECT,
 } from '../shared';
 import { useCursorPages } from '../useCursorPages';
+import { AccountName } from '../accountNames';
 
 const STATES: AgentJobApiState[] = ['queued', 'running', 'succeeded', 'failed', 'cancelled'];
 
@@ -474,12 +475,10 @@ function ConversationsTable({
                 </div>
               </th>
               <td className="px-3 py-2.5">
-                <span
-                  className="block truncate font-mono text-xs text-gray-500 dark:text-gray-400"
-                  title={conversation.user_id}
-                >
-                  {conversation.user_id}
-                </span>
+                <AccountName
+                  id={conversation.user_id}
+                  className="text-xs text-gray-500 dark:text-gray-400"
+                />
               </td>
               <td className="px-3 py-2.5">
                 <RunState state={conversation.state} quiet />

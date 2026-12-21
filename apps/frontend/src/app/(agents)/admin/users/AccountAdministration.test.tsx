@@ -187,6 +187,27 @@ describe('account decisions', () => {
     expect(result).toHaveTextContent('1 team it owned alone was deleted.');
     expect(result).toHaveTextContent('2 team environments it made stay with their teams.');
   });
+  it('chooses no action until the administrator picks one (#1718)', () => {
+    render(<ActionEditor account={base} onDone={vi.fn()} onCancel={vi.fn()} />);
+    expect(screen.getByRole('combobox', { name: 'Action' })).toHaveTextContent('Choose an action');
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Withdraw access' })).not.toBeInTheDocument();
+  });
+  it('asks once more before withdrawing access, and goes back on request (#1718)', async () => {
+    vi.mocked(accounts.updateAccount).mockResolvedValue(base);
+    const done = vi.fn();
+    render(<ActionEditor account={base} onDone={done} onCancel={vi.fn()} />);
+    fireEvent.click(screen.getByRole('combobox', { name: 'Action' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Withdraw access' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Withdraw access' }));
+    expect(accounts.updateAccount).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Withdraw access' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Withdraw access' }));
+    await waitFor(() => expect(accounts.updateAccount).toHaveBeenCalledWith(base, 'revoke', ''));
+    expect(done).toHaveBeenCalled();
+  });
   it('explains that the administrator list undoes withdrawing a listed account', () => {
     render(
       <ActionEditor account={{ ...base, is_admin: true }} onDone={vi.fn()} onCancel={vi.fn()} />,
@@ -203,7 +224,9 @@ describe('account decisions', () => {
           <ActionEditor account={base} onDone={vi.fn()} onCancel={vi.fn()} />
         </LocaleProvider>,
       );
-      expect(await screen.findByRole('button', { name: '撤销权限' })).toBeInTheDocument();
+      fireEvent.click(await screen.findByRole('combobox', { name: '操作' }));
+      fireEvent.click(screen.getByRole('option', { name: '撤销权限' }));
+      expect(screen.getByRole('button', { name: '撤销权限' })).toBeInTheDocument();
       expect(screen.getByText(/停止该账号的 Agent 工作/)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: '关闭' })).toBeInTheDocument();
     } finally {
@@ -221,6 +244,11 @@ describe('account decisions', () => {
     );
     fireEvent.click(screen.getByRole('combobox', { name: 'Action' }));
     fireEvent.click(screen.getByRole('option', { name: 'Delete account' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
+    expect(accounts.updateAccount).not.toHaveBeenCalled();
+    expect(screen.getByRole('alertdialog')).toHaveTextContent(
+      'Delete account for user@example.edu? This applies at once.',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
     await waitFor(() =>
       expect(accounts.updateAccount).toHaveBeenCalledWith(
