@@ -57,6 +57,7 @@ export function displayHistoryTurn(
     state: toDisplayState(job),
     // Only the server can prove the native session and host are forkable.
     forkable: job.native_fork_available === true,
+    ...(job.native_fork_unavailable ? { forkUnavailable: job.native_fork_unavailable } : {}),
     ...(goalTurn ? { goalTurn } : {}),
     ...(attachments ? { attachments } : {}),
     messages: messages.map(mapThreadMessage),

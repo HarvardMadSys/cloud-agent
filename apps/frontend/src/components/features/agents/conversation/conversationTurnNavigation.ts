@@ -63,6 +63,8 @@ export interface ConversationTurnDescription {
    * stored turn can carry it; the newest turn answers the question elsewhere.
    */
   forkable: boolean;
+  /** Why the server cannot fork this stored turn now, when it cannot. */
+  forkUnavailable?: AgentHistoryTurn['forkUnavailable'];
   /** Tool calls the transcript renders for this turn, for its closing ruler. */
   toolCalls: number;
   /** The prompt text a preview should show, whatever owns its rendering. */
@@ -333,6 +335,7 @@ function historyTurnDescription(
     promptCard: null,
     ...promptFiles(turn),
     forkable: turn.forkable,
+    ...(turn.forkUnavailable ? { forkUnavailable: turn.forkUnavailable } : {}),
     toolCalls: toolCallsIn(turn.events),
     prompt: firstUserMessage(turn.messages),
     lastResponse: unfinished

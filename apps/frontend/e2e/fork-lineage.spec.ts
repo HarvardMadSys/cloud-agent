@@ -120,3 +120,30 @@ test('a Fork that cannot fork stays in the menu and says why', async ({ page, re
     'A run on your own subscription cannot be forked yet.',
   );
 });
+
+test('Fork from here stays on the reply and says why while a fork is being made', async ({
+  page,
+  request,
+}) => {
+  await configure(request, {
+    jobs: { source: { native_fork_available: false, native_fork_unavailable: 'forking' } },
+  });
+  await page.goto('/source');
+  const reason = 'A fork of this task is being created. Wait for it to finish.';
+  // A reply's actions show on hover.
+  await page.getByText('Three tests fail in the parser.').hover();
+  const forkHere = page.getByRole('button', { name: 'Fork from here', exact: true });
+  await expect(forkHere).toHaveAttribute('aria-disabled', 'true');
+  await forkHere.hover();
+  await expect(page.getByRole('tooltip')).toHaveText(reason);
+  await forkHere.click({ force: true });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  // Keyboard focus shows the reason too: arrive with Tab from the control before it.
+  await page.mouse.move(0, 0);
+  await forkHere.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(forkHere).toBeFocused();
+  await expect(page.getByRole('tooltip')).toHaveText(reason);
+});

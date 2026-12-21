@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentJob } from '../types';
-import { forkBlockedReason } from './forkAvailability';
+import { forkBlockedReason, messageForkBlocked, offersFork } from './forkAvailability';
 
 /** A settled turn the server says can be forked. */
 const FORKABLE = {
@@ -52,5 +52,55 @@ describe('why Fork cannot fork the shown turn', () => {
     };
     expect(forkBlockedReason(running as AgentJob, true)).toBe('fork.wait');
     expect(forkBlockedReason(running as AgentJob, false)).toBe('fork.blocked.archived');
+  });
+});
+
+describe('Fork from here and Edit & rewind on the messages', () => {
+  it.each([
+    ['a turn that can be forked', { state: 'done', forkable: true }, true],
+    [
+      'a run in the workspace',
+      { state: 'done', forkable: false, forkUnavailable: 'running' },
+      true,
+    ],
+    [
+      'a fork in the workspace',
+      { state: 'done', forkable: false, forkUnavailable: 'forking' },
+      true,
+    ],
+    // The server names a run first, so the turn's own outcome is checked here.
+    [
+      'a failed turn while a run goes',
+      { state: 'failed', forkable: false, forkUnavailable: 'running' },
+      false,
+    ],
+    [
+      'an agent that cannot fork',
+      { state: 'done', forkable: false, forkUnavailable: 'runtime' },
+      false,
+    ],
+    ['a session not ready', { state: 'done', forkable: false, forkUnavailable: 'session' }, false],
+    ['no reason given', { state: 'done', forkable: false }, false],
+  ] as const)('are offered at %s: %s', (_case, anchor, offered) => {
+    expect(offersFork(anchor)).toBe(offered);
+  });
+
+  it.each([
+    ['nothing in the way', FORKABLE, null],
+    ['archived', { ...FORKABLE, archivedAt: '2026-09-10T00:00:00Z' }, 'fork.blocked.archived'],
+    ['running', { ...FORKABLE, state: 'running' as const }, 'fork.blocked.running'],
+    [
+      'a fork in the workspace',
+      { ...FORKABLE, nativeForkAvailable: false, nativeForkUnavailable: 'forking' as const },
+      'fork.blocked.forking',
+    ],
+    // A lasting reason belongs to one turn; it hides that turn's control instead.
+    [
+      'the shown turn’s own reason',
+      { ...FORKABLE, nativeForkAvailable: false, nativeForkUnavailable: 'host' as const },
+      null,
+    ],
+  ])('cannot fork when %s', (_case, job, reason) => {
+    expect(messageForkBlocked(job as AgentJob)).toBe(reason);
   });
 });

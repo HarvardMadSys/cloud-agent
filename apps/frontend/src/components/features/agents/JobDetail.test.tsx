@@ -1666,7 +1666,7 @@ describe('JobDetail', () => {
     const { rerender } = render(<JobDetail job={archived} onReload={onReload} />);
     expect(screen.getByText('I found the', { exact: false })).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Add a follow-up' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Fork from here/ })).not.toBeInTheDocument();
+    // Fork from here stays, unavailable: `JobDetail.fork.test.tsx`.
     expect(screen.getByRole('link', { name: 'Archived tasks' })).toHaveAttribute(
       'href',
       '/archived',

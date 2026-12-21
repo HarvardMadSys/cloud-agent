@@ -12,7 +12,7 @@ import toast from 'react-hot-toast';
 import { updateStoredComposerDraft } from '../composer/useComposerDraft';
 import { hasLostContext, isActiveJobState } from '../conversationJob';
 import type { ForkPhase } from '../fork/ForkActionButton';
-import { forkBlockedReason } from '../fork/forkAvailability';
+import { forkBlockedReason, messageForkBlocked } from '../fork/forkAvailability';
 import type { ForkKind } from '../fork/ForkConfirmDialog';
 import { showForkProgress, showForkReady } from '../fork/forkToast';
 import type { AgentJob } from '../types';
@@ -207,10 +207,10 @@ export function useJobRunActions({
     stop,
     forkFrom,
     unarchive,
-    canForkWorkspace,
-    canForkCurrent,
     /** Why the task menu's Fork cannot fork the shown turn, or null when it can. */
     forkBlocked: forkBlockedReason(job, forking),
+    /** Why the messages' Fork from here and Edit & rewind cannot fork now, or null. */
+    messageForkBlocked: messageForkBlocked(job),
     canReview,
   };
 }

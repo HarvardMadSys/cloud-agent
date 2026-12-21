@@ -203,6 +203,8 @@ export interface AgentHistoryTurn {
   state: AgentJobState;
   /** Only a completed native assistant boundary is a valid fork anchor. */
   forkable: boolean;
+  /** Why the server cannot fork the turn now, when it cannot. */
+  forkUnavailable?: NativeForkBlockerApi;
   messages: AgentThreadMessage[];
   events: AgentEvent[];
   /** How this turn came to exist and what it reported; absent for a person's turn. */

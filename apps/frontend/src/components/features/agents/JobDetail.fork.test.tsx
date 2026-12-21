@@ -434,6 +434,88 @@ describe('a Fork control that cannot fork', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(forkAgentJob).not.toHaveBeenCalled();
   });
+
+  /** A settled earlier turn, as the server reports it while `reason` holds. */
+  const storedTurn = (reason?: 'running' | 'runtime') => ({
+    jobId: 'ajob_0',
+    turnNo: 1,
+    state: 'done' as const,
+    forkable: reason === undefined,
+    ...(reason ? { forkUnavailable: reason } : {}),
+    messages: HISTORY,
+    events: [{ kind: 'message' as const, text: 'Earlier answer', attemptNo: 1 }],
+  });
+
+  it.each([
+    ['before the run started', undefined],
+    ['after the run started', 'running' as const],
+  ])(
+    'keeps Fork from here and Edit & rewind on the messages while a run goes, and says why: read %s',
+    (_read, reason) => {
+      render(
+        <JobDetail
+          job={makeJob({
+            turnNo: 2,
+            state: 'running',
+            nativeForkAvailable: false,
+            nativeForkUnavailable: 'running',
+            historyTurns: [storedTurn(reason)],
+          })}
+        />,
+      );
+      const forkHere = within(screen.getByLabelText('Run 1')).getByRole('button', {
+        name: 'Fork from here',
+      });
+      const rewind = within(screen.getByLabelText('Run 2')).getByRole('button', {
+        name: 'Edit & rewind',
+      });
+      for (const control of [forkHere, rewind]) {
+        expect(control).toHaveAttribute('aria-disabled', 'true');
+        expect(control).toHaveAccessibleDescription('Wait for the run to finish.');
+        fireEvent.click(control);
+      }
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(forkAgentJob).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps Fork from here on an archived task, unavailable until it is unarchived', () => {
+    const archived = makeJob({ archivedAt: '2026-09-10T00:00:00Z' });
+    const { rerender } = render(<JobDetail job={archived} />);
+    const forkHere = screen.getByRole('button', { name: 'Fork from here' });
+    expect(forkHere).toHaveAttribute('aria-disabled', 'true');
+    expect(forkHere).toHaveAccessibleDescription('Unarchive this task to fork it.');
+    fireEvent.click(forkHere);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    rerender(<JobDetail job={{ ...archived, archivedAt: null }} />);
+    expect(screen.getByRole('button', { name: 'Fork from here' })).not.toHaveAttribute(
+      'aria-disabled',
+    );
+  });
+
+  it('says a fork is being created elsewhere on the reply’s Fork from here', () => {
+    render(
+      <JobDetail job={makeJob({ nativeForkAvailable: false, nativeForkUnavailable: 'forking' })} />,
+    );
+    const forkHere = screen.getByRole('button', { name: 'Fork from here' });
+    expect(forkHere).toHaveAttribute('aria-disabled', 'true');
+    expect(forkHere).toHaveAccessibleDescription(
+      'A fork of this task is being created. Wait for it to finish.',
+    );
+  });
+
+  it('offers no Fork from here or Edit & rewind at a turn the server cannot fork for a lasting reason', () => {
+    // The task menu's Fork gives the reason for the turn on screen.
+    render(<JobDetail job={makeJob({ turnNo: 2, historyTurns: [storedTurn('runtime')] })} />);
+    const earlier = within(screen.getByLabelText('Run 1'));
+    expect(earlier.queryByRole('button', { name: 'Fork from here' })).not.toBeInTheDocument();
+    const current = within(screen.getByLabelText('Run 2'));
+    expect(current.getByRole('button', { name: 'Fork from here' })).not.toHaveAttribute(
+      'aria-disabled',
+    );
+    expect(current.queryByRole('button', { name: 'Edit & rewind' })).not.toBeInTheDocument();
+  });
 });
 
 describe('a fork', () => {

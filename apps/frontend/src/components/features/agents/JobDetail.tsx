@@ -112,8 +112,7 @@ export function JobDetail({
   const { actionError, setActionError, setWatchPrAcceptedJobId } = followUp;
   const { config } = settings;
   const runActions = useJobRunActions({ job, userId, onReload, onError: setActionError });
-  const { stopping, forking, stop, forkFrom, canForkWorkspace, canForkCurrent, canReview } =
-    runActions;
+  const { stopping, forking, stop, forkFrom, canReview } = runActions;
   const lineage = useForkLineage({ job, threadJobs, load: panels.trajectoryBuilt });
   // The first turn of the owner's first conversation explains itself as it
   // goes, and says where its pull request is when it has one.
@@ -286,8 +285,6 @@ export function JobDetail({
                     hasStoredEvents={events.length > 0}
                     rewindAnchors={rewindAnchors}
                     currentRewindAnchor={currentRewindAnchor}
-                    canForkWorkspace={canForkWorkspace}
-                    canForkCurrent={canForkCurrent}
                     forking={forking}
                     forkFrom={forkFrom}
                     attemptNo={attemptNo}
@@ -395,7 +392,12 @@ export function JobDetail({
   );
   return (
     <JobDetailProviders panels={panels}>
-      <ForkProviders lineage={lineage} phase={runActions.forkPhase} dialog={runActions.forkDialog}>
+      <ForkProviders
+        lineage={lineage}
+        phase={runActions.forkPhase}
+        blocked={runActions.messageForkBlocked}
+        dialog={runActions.forkDialog}
+      >
         {content}
       </ForkProviders>
     </JobDetailProviders>
