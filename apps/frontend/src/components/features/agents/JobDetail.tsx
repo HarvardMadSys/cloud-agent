@@ -19,6 +19,8 @@ import { useSignInAgain } from './job-detail/useSignInAgain';
 import { useTerminalWorkspaceReady } from './job-detail/terminalWorkspaceReady';
 import { trajectorySubagentOptions } from './job-detail/trajectorySubagentOptions';
 import { subagentSteps, subagentTranscript } from './job-detail/subagentTranscripts';
+import { questionTurnOf } from './job-detail/questionTurn';
+import { offersWatchPr } from './job-detail/watchPrOffer';
 import { useT } from '@/components/providers';
 import { submitThreadMessage, type ThreadMessageResultApi } from '@/lib/api/pendingMessages';
 import { APIError, failureText } from '@/lib/utils/errors';
@@ -41,8 +43,7 @@ import {
 import { useAttachments } from './attachments/useAttachments';
 import { codeReviewPrompt } from './conversation/codeReview';
 import { withGoalCommand } from './composer/composerCommands';
-import { hasLostContext, isActiveConversationState, laterTurn, latestJob } from './conversationJob';
-import { isActiveJobState, isSuccessfulState } from './conversationJob';
+import { hasLostContext, laterTurn } from './conversationJob';
 import { useFirstRun } from './firstRun';
 import { isGoalRevisionConflict, writeGoal } from './goal/goalApi';
 import type { GoalCommandControls } from './goal/useGoalCommand';
@@ -201,22 +202,7 @@ export function JobDetail({
   // current membership truth, so it also closes the composer when someone is
   // viewing an older successful turn after a later admitted turn was lost.
   const contextLost = hasLostContext(job);
-  const latestQuestionTurn = latestJob(threadJobs.filter((turn) => turn.thread_id === threadId));
-  let questionTurn = {
-    id: job.id,
-    attemptId: job.currentAttemptId,
-    active: job.state === 'running' && !contextLost,
-  };
-  if (latestQuestionTurn && latestQuestionTurn.turn_no > job.turnNo) {
-    questionTurn = {
-      id: latestQuestionTurn.id,
-      attemptId: latestQuestionTurn.current_attempt_id,
-      active:
-        latestQuestionTurn.state === 'running' &&
-        !latestQuestionTurn.cancel_requested &&
-        latestQuestionTurn.native_state !== 'lost',
-    };
-  }
+  const questionTurn = questionTurnOf(job, threadJobs, contextLost);
   const terminalWorkspaceReady = useTerminalWorkspaceReady(job);
 
   useEffect(() => setWatchPrAcceptedJobId(null), [job.id]);
@@ -481,27 +467,17 @@ export function JobDetail({
   const outgoing = useOutgoingMessage({ job, queue, draft, followLatest: scroll.followLatest });
   const signInAgain = useSignInAgain({ job, config, queue, panels, onError: setActionError });
   const watchPrPrompt = watchPullRequestPrompt(job);
-  const conversationBusy = isActiveConversationState(job.conversationState);
-  // An idle send resumes a paused queue oldest-first. This action must start
-  // its own request, so wait until the queue is known to have no other work.
-  const canWatchPr = Boolean(
-    userId &&
-    (job.prUrl ?? job.workspacePrUrl) &&
-    isSuccessfulState(job.state) &&
-    !isActiveJobState(job.state) &&
-    !isArchived &&
-    !contextLost &&
-    !submitting &&
-    !mcp.saving &&
-    !ssh.saving &&
-    watchPrAcceptedJobId !== job.id &&
-    queue.loaded &&
-    queue.latestJobId &&
-    ['succeeded', 'failed', 'cancelled'].includes(queue.latestJobState ?? '') &&
-    queue.messages.length === 0 &&
-    !queue.resuming &&
-    !conversationBusy,
-  );
+  const canWatchPr = offersWatchPr({
+    userId,
+    job,
+    isArchived,
+    contextLost,
+    submitting,
+    mcp,
+    ssh,
+    watchPrAcceptedJobId,
+    queue,
+  });
 
   async function watchPr() {
     const latestJobId = queue.latestJobId;
