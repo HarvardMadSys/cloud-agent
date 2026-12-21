@@ -14,6 +14,7 @@ import {
   STEP_COUNT_WINDOW_MS,
   useConversationMetrics,
   useStepCount,
+  useSteerStep,
 } from './conversationMetrics';
 
 vi.mock('@/lib/api/agents', () => ({
@@ -308,5 +309,44 @@ describe('ConversationMetricsProvider', () => {
     );
 
     expect(await screen.findByText(/^≥ 3m \| /)).toBeInTheDocument();
+  });
+});
+
+describe('useSteerStep', () => {
+  function Steers() {
+    const placed = useSteerStep(4);
+    const first = useSteerStep(9);
+    const unlisted = useSteerStep(12);
+    const newer = useSteerStep(20);
+    const unnamed = useSteerStep(undefined);
+    return <p>{[placed, first, unlisted, newer, unnamed].map(String).join(' ')}</p>;
+  }
+
+  const steer = (anchorEventId: number, duringStep: number | null, diagnostic = false) =>
+    ({
+      ...step(`steer:${anchorEventId}`, diagnostic, undefined, 'user', 'user_message'),
+      anchorEventId,
+      steer: { duringStep },
+    }) as TrajectoryStep;
+
+  it('knows no step outside a conversation page, and waits for none', () => {
+    render(<Steers />);
+    expect(screen.getByText('null null null null null')).toBeInTheDocument();
+  });
+
+  it('gives the step each listed message sent into a turn arrived during, once counted', async () => {
+    const call = { ...step('call'), anchorEventId: 3 } as TrajectoryStep;
+    const steps = [call, steer(4, 1), steer(9, null), steer(12, 1, true)];
+    render(
+      <ConversationMetricsProvider job={SETTLED} jobs={[]} getSteps={() => steps}>
+        <Steers />
+      </ConversationMetricsProvider>,
+    );
+
+    // Not counted yet: every steer is still to be read.
+    expect(screen.getByText('undefined undefined undefined undefined null')).toBeInTheDocument();
+    // Counted: a record newer than every counted step is still to be read; an
+    // older one that is no listed steer never will be.
+    expect(await screen.findByText('1 null null undefined null')).toBeInTheDocument();
   });
 });

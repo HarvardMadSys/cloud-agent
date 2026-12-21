@@ -26,6 +26,9 @@
 //
 // Everything else (tokens, cache hits, output speed, where the time went) is
 // in the Context tab, which the line opens.
+//
+// The same count also gives Chat the step each message sent into a running
+// turn arrived during, which its bubble shows as the Trajectory's row does.
 
 import {
   createContext,
@@ -72,8 +75,21 @@ interface ConversationAttempts {
   partial: boolean;
 }
 
+/** The messages sent into running turns that a count of the steps read. */
+interface SteerCount {
+  /** Each one, by its record's id: the step it arrived during. */
+  byEvent: ReadonlyMap<number, number | null>;
+  /** The newest record id among the steps counted: a later steer was not read yet. */
+  newest: number;
+}
+
+/** Before the first count: no steer is read yet. */
+const NOT_COUNTED: SteerCount = { byEvent: new Map(), newest: -Infinity };
+
 const Metrics = createContext<ConversationMetrics | null>(null);
 const Attempts = createContext<ConversationAttempts | null>(null);
+/** Null outside a conversation page, where nothing counts the steps. */
+const SteerSteps = createContext<SteerCount | null>(null);
 
 /** What a count of the trajectory's steps found. */
 interface StepTally {
@@ -83,6 +99,8 @@ interface StepTally {
   tools: number;
   /** The turns (job ids) the projection holds steps of, runtime records included. */
   turns: ReadonlySet<string>;
+  /** The messages sent into running turns, and the newest record the count read. */
+  steers: SteerCount;
 }
 
 /** A step that carries a tool call: one per call record, as a turn's own line counts them. */
@@ -96,6 +114,15 @@ function tallySteps(steps: TrajectoryStep[]): StepTally {
     count: listed.length,
     tools: listed.filter(isToolCall).length,
     turns: new Set(steps.map((step) => step.jobId)),
+    steers: {
+      // Keyed by record id alone: record ids are unique across every job and turn.
+      byEvent: new Map(
+        listed.flatMap((step) =>
+          step.steer ? [[step.anchorEventId, step.steer.duringStep] as const] : [],
+        ),
+      ),
+      newest: steps.reduce((newest, step) => Math.max(newest, step.anchorEventId), -Infinity),
+    },
   };
 }
 
@@ -189,7 +216,9 @@ export function ConversationMetricsProvider({
   const timing = useMemo(() => ({ jobs, attempts, partial }), [jobs, attempts, partial]);
   return (
     <Attempts.Provider value={timing}>
-      <Metrics.Provider value={value}>{children}</Metrics.Provider>
+      <Metrics.Provider value={value}>
+        <SteerSteps.Provider value={tally?.steers ?? NOT_COUNTED}>{children}</SteerSteps.Provider>
+      </Metrics.Provider>
     </Attempts.Provider>
   );
 }
@@ -202,4 +231,20 @@ export function useConversationMetrics(): ConversationMetrics | null {
 /** The attempts behind the elapsed time, or null outside a conversation page. */
 export function useConversationAttempts(): ConversationAttempts | null {
   return useContext(Attempts);
+}
+
+/**
+ * The step a message sent into a running turn arrived during, by its record's
+ * id. Undefined while the steps have not been counted since the record
+ * arrived, which a running turn's throttled count can take up to
+ * `STEP_COUNT_WINDOW_MS`. Null when the agent had taken no step before it, and
+ * when no count will say: outside a conversation page, or a record the count
+ * read that is no steer.
+ */
+export function useSteerStep(eventId: number | undefined): number | null | undefined {
+  const count = useContext(SteerSteps);
+  if (count === null || eventId === undefined) return null;
+  const step = count.byEvent.get(eventId);
+  if (step !== undefined) return step;
+  return eventId > count.newest ? undefined : null;
 }

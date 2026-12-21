@@ -257,6 +257,21 @@ turn, whose own copy then replaces it. A message sent while a turn runs stays
 in the box until the server answers, and then shows in the queue above the
 box.
 
+A message sent into the running turn with **Steer now** shows where the turn
+took it, as the owner's bubble marked **Steer · during step N**, and the
+Trajectory lists it as a **User** step with the same mark. N is the number of
+the agent's last step in that turn before the message arrived, as the
+Trajectory numbers the turn's steps (`numberSteps`). Chat takes the number from
+the step count behind the line under the composer
+([Conversation numbers](#conversation-numbers)). While the turn runs, that count
+can take up to 15 seconds to read a new message; until then the mark keeps its
+line over the bubble but is not shown, and it then appears once, with the
+number. A message shown from its stored copy, as while the conversation's
+history loads, reads **Steer** alone. On a screen narrower than 640 px, the mark
+takes at most two fifths of its Trajectory row and ends in an ellipsis, and its
+tooltip has the whole text
+([`SteerBadge.tsx`](../../apps/frontend/src/components/features/agents/trajectory/SteerBadge.tsx)).
+
 The new turn's workspace status cannot be read until a host takes the turn:
 the server answers `available: false`. Until the turn leaves the queue, or a
 read of it finds the workspace, the header's **Changes** count and the

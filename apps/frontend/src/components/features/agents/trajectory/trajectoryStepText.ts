@@ -16,6 +16,7 @@ import type { StepKind, TrajectoryStep } from './trajectorySteps';
 /** A name the projection gives a step, rather than one its records carry. */
 export type StepLabel =
   | 'user'
+  | 'steer'
   | 'assistant'
   | 'thinking'
   | 'subagent'

@@ -7,6 +7,7 @@ import {
   eventStep,
   orphanResultStep,
   readRecord,
+  steerStep,
   toolStep,
   userStep,
 } from './trajectoryStepBuilders';
@@ -78,6 +79,35 @@ describe('userStep', () => {
     expect(step).toMatchObject({ attemptId: 0, anchorEventId: 0, sourceEvents: [], at: null });
     expect(step.inputText).toBe(text);
     expect(step.detail).toBe(preview(text));
+  });
+});
+
+describe('steerStep', () => {
+  it('makes a user step of a message sent into the turn, keyed by its record', () => {
+    const payload = { text: 'Also   run\nlint', pending_message_id: 'apmsg_1', truncated: true };
+    const record = stored(9, 'user_message', payload, { attempt_id: 3 });
+    expect(steerStep(record, payload)).toEqual({
+      key: 'steer:job-1:3:9',
+      kind: 'user',
+      jobId: 'job-1',
+      turnNo: 2,
+      attemptId: 3,
+      stepNo: 0,
+      anchorEventId: 9,
+      sourceEvents: [record],
+      lane: 'input',
+      actor: 'user',
+      label: 'Steer message',
+      labelKey: 'steer',
+      detail: 'Also run lint',
+      inputText: 'Also   run\nlint',
+      at: AT,
+      isError: false,
+      status: 'recorded',
+      truncated: true,
+      timing: NO_TIMING,
+      steer: { duringStep: null },
+    });
   });
 });
 
