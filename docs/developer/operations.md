@@ -64,6 +64,12 @@ replacement keeps the saved value. Each field's **More actions** menu offers
 **Restore default…** or **Clear secret…**. The **Administrator setup required**
 prompt links to required or partly configured fields.
 
+Each field has a one-line summary, and **Learn more** opens, in a new tab, the
+section of these guides that explains the setting. The setting's definition
+names that section as its `guide` (`page.md#section` under `docs/developer`),
+and a test checks that the section exists, so renaming a heading means updating
+the settings that link to it.
+
 A saved credential is sent only where it was entered for. The SMTP password
 goes with the SMTP host, port and security, and the provider sign-in
 **Application secret** with the **Inference Base URL**: while one is saved, a
@@ -78,8 +84,8 @@ partial body such as `{"settings": {"max_attempts": 3}}`. Add
 409 if someone saved in the meantime; the editor always sends it. Writes appear
 in the Audit log.
 
-Listeners pick up saved changes every five seconds, and each setting's
-description says when a change takes effect. The web server reads the public
+Listeners pick up saved changes every five seconds; a setting's summary says so
+when a change waits for more than that. The web server reads the public
 appearance on every request, within 400 ms; when that fails, it uses the last
 appearance it read, or neutral defaults before its first successful read.
 
@@ -507,6 +513,11 @@ The platform asks no model for a title, and Claude Code as the runtime
 launches it writes none: the pinned CLI asks its model for a title only when
 an Agent SDK host launched it and nonessential traffic is allowed, and the
 launch sets `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`.
+
+Admin pages show an agent's name and the owner's rename, never a title taken
+from the prompt. An admin session page without one is headed **Session in
+*owner/name***, or **Scratch session** without a repository, and a turn page
+**Turn *n***. The ID follows once under the heading, with **Copy**.
 
 ### Conversation status and run history
 
@@ -3185,11 +3196,30 @@ accepted risks.
   checks. A request the provider rate limits (429) is asked again at most twice,
   so a model costs 18 requests at worst. It waits for the `Retry-After` the
   provider sends or a short back-off, at most 10 seconds each time and 12 seconds
-  in all for one check, so waiting does not spend the save's deadline. It dials
+  in all for one check, so waiting does not spend the save's deadline. A rate
+  limit slows the whole save: it then verifies two models at a time instead of
+  four, and the wait holds the save's other requests too, 30 seconds in all at
+  most. It dials
   only public IPv4 HTTPS on port 443, through the MCP
   connection policy and the sandbox's protected ranges (including
   `AGENT_EGRESS_PROTECTED_CIDRS`), pinned to the checked addresses, with no
   redirects or proxy, and never echoes or logs an upstream body or key.
+- **Re-check.** A check that could not finish (still rate limited, timed
+  out, a 5xx or another unexpected status, an error or a cut inside the
+  stream, or an answer larger than a check reads) says nothing about its API,
+  yet keeps the model from the agents that need it. **Re-check** on the
+  model's row in **Settings → Models**
+  (`POST /v1/agent/model-connections/{id}/recheck` with `{"model": ...}`)
+  verifies that one saved model again at the saved Base URL with the saved
+  key, for one of the owner's hourly checks. An API whose check still cannot
+  finish keeps the result it had; any other result replaces it. A refused
+  key, a certificate that does not verify, a redirect or a blocked address
+  replaces it too: those are failures of the connection, which an agent
+  would meet on every request. It answers
+  `422 model_connection_verification_failed` and writes nothing when no agent
+  could use the model afterwards, `409 model_connection_changed` when the
+  connection changed meanwhile, and closes no process. Nothing re-checks a
+  model by itself, since each check spends the owner's quota.
 - **Reasoning levels** come only from the provider's model listings, read with
   each verification and on **Refresh reasoning levels**: `GET <Base URL>/models`
   (`reasoning.supported_efforts`, or DeepSeek's `effort.supported_levels`) and

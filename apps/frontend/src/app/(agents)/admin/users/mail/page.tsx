@@ -19,6 +19,7 @@ import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
+import { dateTime, timeTitle } from '../../shared';
 import { stateLabel } from '../options';
 import { MailComposer } from './MailComposer';
 
@@ -133,8 +134,8 @@ function entryTime(
   t: Translator,
   locale: Locale,
 ): string {
-  if (!entry.scheduled_at) return new Date(entry.created_at).toLocaleString(locale);
-  return t('adminAccounts.mail.for', { when: new Date(entry.scheduled_at).toLocaleString(locale) });
+  if (!entry.scheduled_at) return dateTime(entry.created_at, { locale });
+  return t('adminAccounts.mail.for', { when: dateTime(entry.scheduled_at, { locale }) });
 }
 
 function MailList({ reload }: { reload: number }) {
@@ -176,7 +177,10 @@ function MailList({ reload }: { reload: number }) {
           <li key={entry.id} className="rounded-lg border border-border p-3 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="break-all font-medium">{entry.subject}</span>
-              <span className="text-xs text-muted">
+              <span
+                className="text-xs text-muted"
+                title={timeTitle(entry.scheduled_at ?? entry.created_at, locale)}
+              >
                 {t(
                   entry.recipient_count === 1
                     ? 'adminAccounts.mail.entryOne'

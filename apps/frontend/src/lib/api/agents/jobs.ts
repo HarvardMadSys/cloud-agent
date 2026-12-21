@@ -285,6 +285,11 @@ export async function forkAgentJob(
     requestScope?: string;
     /** A durable coordinator owns this ID and its receipt; this API never rotates it. */
     requestId?: string;
+    /**
+     * The child is a side chat of this conversation: the task lists leave it
+     * out, and archiving or deleting the conversation does the same to it.
+     */
+    sideChat?: boolean;
   } = {},
 ): Promise<AgentJobApi> {
   // Separate entry points can fork the same anchor for different purposes.
@@ -294,7 +299,10 @@ export async function forkAgentJob(
   try {
     const resp = await fetchWithAuth(API_BASE, `/v1/agent/jobs/${encodeURIComponent(jobId)}/fork`, {
       method: 'POST',
-      headers: { 'Idempotency-Key': requestId },
+      headers: options.sideChat
+        ? { 'Idempotency-Key': requestId, 'Content-Type': 'application/json' }
+        : { 'Idempotency-Key': requestId },
+      ...(options.sideChat ? { body: JSON.stringify({ side_chat: true }) } : {}),
     });
     // Network/5xx/ordinary conflict retries must retain this key: the host may
     // already have materialized the child and the repeated request is how the

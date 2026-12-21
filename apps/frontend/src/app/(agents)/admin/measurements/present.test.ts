@@ -6,6 +6,7 @@ import type {
   MeasurementSummaryGroup,
   MeasurementSummaryResponse,
 } from '@/lib/api/adminMeasurements';
+import { inTimeZone } from '@/test/timeZone';
 
 import {
   ATTACHED_STAGE_NOTE,
@@ -22,12 +23,14 @@ import {
   partialReasons,
   sampleResult,
   shareOf,
-  shortTime,
   stageName,
   timelineRows,
   timingRows,
 } from './present';
 import { runLabel } from './runLabel';
+
+// A run's label says its time in the viewer's zone; these tests view it from New York.
+inTimeZone('America/New_York');
 
 function record(overrides: Partial<MeasurementRecord> = {}): MeasurementRecord {
   return {
@@ -124,12 +127,6 @@ describe('durations', () => {
     expect(shareOf(10, null)).toBeNull();
     expect(shareOf(null, 10)).toBeNull();
   });
-
-  it('writes a short UTC time, and a dash for none', () => {
-    expect(shortTime('2026-09-22T08:00:35Z')).toBe('Sep 22, 08:00 UTC');
-    expect(shortTime(null)).toBe('—');
-    expect(shortTime('not a time')).toBe('—');
-  });
 });
 
 describe('names', () => {
@@ -184,9 +181,9 @@ describe('names', () => {
   it('names a run by when it began producing and where', () => {
     expect(
       runLabel({ created_at: '2026-09-22T08:00:35Z', target: { host: 'rtx6000b-kata' } }),
-    ).toBe('Sep 22, 08:00 UTC · rtx6000b-kata');
+    ).toBe('Sep 22, 4:00 AM EDT · rtx6000b-kata');
     expect(runLabel({ created_at: '2026-09-22T08:00:35Z', target: {} })).toBe(
-      'Sep 22, 08:00 UTC · all hosts',
+      'Sep 22, 4:00 AM EDT · all hosts',
     );
   });
 });

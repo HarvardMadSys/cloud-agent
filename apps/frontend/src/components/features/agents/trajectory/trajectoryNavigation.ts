@@ -9,10 +9,14 @@ import type { Translator } from '@/lib/i18n/translate';
 import type { TrajectoryLane } from './trajectory';
 import type { TrajectoryStep } from './trajectorySteps';
 
-/** What a filter chip keeps: failed steps, a lane, or the reader's own messages. */
-export type StepFilter = 'errors' | 'tools' | 'model' | 'user';
+/**
+ * What a filter chip keeps: failed steps, a lane, the reader's own messages,
+ * or every other step. Tools, Model, User/Steer and Other split the list
+ * between them, so their counts always add up to the step total.
+ */
+export type StepFilter = 'errors' | 'tools' | 'model' | 'user' | 'other';
 
-export const STEP_FILTERS: readonly StepFilter[] = ['errors', 'tools', 'model', 'user'];
+export const STEP_FILTERS: readonly StepFilter[] = ['errors', 'tools', 'model', 'user', 'other'];
 
 /** The stored event a steer is recorded as, before or after its row reads as the user's. */
 const STEER_EVENT = 'user_message';
@@ -27,6 +31,11 @@ export function matchesFilter(step: TrajectoryStep, filter: StepFilter): boolean
   if (filter === 'errors') return step.status === 'failed';
   if (filter === 'tools') return step.lane === 'tools';
   if (filter === 'model') return step.lane === 'model';
+  if (filter === 'user') return isUserStep(step);
+  return step.lane !== 'tools' && step.lane !== 'model' && !isUserStep(step);
+}
+
+function isUserStep(step: TrajectoryStep): boolean {
   return (
     step.actor === 'user' || step.sourceEvents.some((event) => event.event_type === STEER_EVENT)
   );
@@ -40,7 +49,7 @@ export function applyStepFilter(
 }
 
 export function filterCounts(steps: TrajectoryStep[]): Record<StepFilter, number> {
-  const counts: Record<StepFilter, number> = { errors: 0, tools: 0, model: 0, user: 0 };
+  const counts: Record<StepFilter, number> = { errors: 0, tools: 0, model: 0, user: 0, other: 0 };
   for (const step of steps) {
     for (const filter of STEP_FILTERS) if (matchesFilter(step, filter)) counts[filter] += 1;
   }

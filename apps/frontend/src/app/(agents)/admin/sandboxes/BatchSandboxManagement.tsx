@@ -6,6 +6,7 @@ import { getAdminSandbox, type AdminSandboxDetail } from '@/lib/api/adminSandbox
 import { Select } from '@/components/ui/Select';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { countOf } from '../hosts/format';
 import { accessDenied, BUTTON } from '../shared';
 import type { SandboxObservation } from './present';
 import {
@@ -26,7 +27,8 @@ const CONCURRENCY = 4;
 
 interface ReviewedSandbox {
   id: string;
-  title: string;
+  /** The session's title, where admin pages may show it; the ID names it otherwise. */
+  title: string | null;
   detail: AdminSandboxDetail | null;
   observedAtMs: number;
   error: string | null;
@@ -34,7 +36,7 @@ interface ReviewedSandbox {
 
 interface BatchResult {
   id: string;
-  title: string;
+  title: string | null;
   status: 'queued' | 'requested' | 'completed' | 'failed' | 'skipped';
   message: string;
 }
@@ -86,7 +88,7 @@ function consequence(kind: SandboxAction, items: ReviewedSandbox[]): string {
 function confirmation(kind: SandboxAction, items: ReviewedSandbox[], skipped: number): string {
   const sessions = items.reduce((sum, item) => sum + (item.detail?.sandbox.member_count ?? 0), 0);
   const label = ACTIONS.find((action) => action.value === kind)!.label;
-  const scope = `${label} for ${items.length} sandboxes shared by ${sessions} member sessions? `;
+  const scope = `${label} for ${countOf(items.length, 'sandbox', 'sandboxes')} shared by ${countOf(sessions, 'member session', 'member sessions')}? `;
   const skipping = skipped
     ? `${skipped} other selected ${skipped === 1 ? 'sandbox is' : 'sandboxes are'} skipped; the review lists why. `
     : '';
@@ -132,7 +134,17 @@ function batchStatus(applying: boolean, results: BatchResult[]): string {
   ).length;
   const skipped = results.filter((item) => item.status === 'skipped').length;
   const skippedNote = skipped ? ` ${skipped} skipped; each says why below.` : '';
-  return `${applying ? 'Batch in progress.' : 'Batch finished.'} ${accepted} of ${results.length} sandboxes accepted.${skippedNote}`;
+  const of = countOf(results.length, 'sandbox', 'sandboxes');
+  return `${applying ? 'Batch in progress.' : 'Batch finished.'} ${accepted} of ${of} accepted.${skippedNote}`;
+}
+
+/** A sandbox in the review and its results: its title, when it has one, and its ID. */
+function SandboxName({ title, id }: { title: string | null; id: string }) {
+  return (
+    <>
+      {title && <span className="font-medium">{title}</span>} <code>{id}</code>
+    </>
+  );
 }
 
 export function BatchSandboxManagement({
@@ -178,7 +190,7 @@ export function BatchSandboxManagement({
     setResults([]);
     const items: ReviewedSandbox[] = selected.map(({ sandbox }) => ({
       id: sandbox.id,
-      title: sandbox.title ?? sandbox.id,
+      title: sandbox.title,
       detail: null,
       observedAtMs: 0,
       error: null,
@@ -277,7 +289,7 @@ export function BatchSandboxManagement({
     <section aria-label="Batch sandbox operations" className="ui-card mt-4 p-4">
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-gray-700 dark:text-gray-200">
-          {selected.length} sandboxes selected
+          {countOf(selected.length, 'sandbox', 'sandboxes')} selected
         </p>
         <Select
           aria-label="Batch sandbox action"
@@ -302,7 +314,9 @@ export function BatchSandboxManagement({
             disabled={busy !== null || eligibleCount === 0}
             onClick={() => void applyReviewed()}
           >
-            {busy === 'apply' ? 'Applying batch…' : `Apply to ${eligibleCount} sandboxes`}
+            {busy === 'apply'
+              ? 'Applying batch…'
+              : `Apply to ${countOf(eligibleCount, 'sandbox', 'sandboxes')}`}
           </button>
         )}
       </div>
@@ -317,9 +331,9 @@ export function BatchSandboxManagement({
         >
           {review.map((item) => (
             <li key={item.id}>
-              <span className="font-medium">{item.title}</span> <code>{item.id}</code>:{' '}
+              <SandboxName title={item.title} id={item.id} />:{' '}
               {blockedReason(item, kind, nowMs) ??
-                `Ready · ${item.detail!.sandbox.member_count} member sessions`}
+                `Ready · ${countOf(item.detail!.sandbox.member_count, 'member session', 'member sessions')}`}
             </li>
           ))}
         </ul>
@@ -335,8 +349,7 @@ export function BatchSandboxManagement({
           >
             {results.map((item) => (
               <li key={item.id}>
-                <span className="font-medium">{item.title}</span> <code>{item.id}</code>:{' '}
-                {item.status} — {item.message}
+                <SandboxName title={item.title} id={item.id} />: {item.status} — {item.message}
               </li>
             ))}
           </ul>

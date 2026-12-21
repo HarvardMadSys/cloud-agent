@@ -13,6 +13,7 @@ table, and the job is only the wiring that runs it.
 
 from __future__ import annotations
 
+import ast
 import copy
 import functools
 import json
@@ -335,10 +336,91 @@ def test_the_default_test_tier_runs_whatever_changed() -> None:
     gate, and left the failure to the next backend change.
     """
     jobs = workflow()["jobs"]
-    for name in ("test", "test-docker"):
-        assert "if" not in jobs[name], jobs[name]["if"]
-        assert jobs[name]["needs"] == "changes"
-        assert name in jobs["ci-gate"]["needs"]
+    assert "if" not in jobs["test"], jobs["test"]["if"]
+    assert jobs["test"]["needs"] == "changes"
+    assert "test" in jobs["ci-gate"]["needs"]
+
+
+def _imported_repository_files(path: str) -> set[str]:
+    """The repository modules one test file imports, as paths."""
+    roots = {"cloud_agent": "apps/backend", "cloud_agent_host": "apps/backend"}
+    roots |= {"cloud_agent_shared": "apps/backend", "tests": ".", "scripts": "."}
+    found = set()
+    for node in ast.walk(ast.parse((REPO_ROOT / path).read_text())):
+        names = []
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            names = [node.module]
+        for name in names:
+            root = roots.get(name.split(".")[0])
+            if root is None:
+                continue
+            base = REPO_ROOT / root / Path(*name.split("."))
+            module = (
+                base.with_suffix(".py")
+                if base.with_suffix(".py").is_file()
+                else base / "__init__.py"
+            )
+            assert module.is_file(), name
+            found.add(module.relative_to(REPO_ROOT).as_posix())
+    return found
+
+
+#: The tests `Real Docker checks` runs, and what else its steps read.
+def _docker_check_inputs() -> list[str]:
+    job = workflow()["jobs"]["test-docker"]
+    text = "\n".join(str(entry.get("run", "")) for entry in job["steps"])
+    tests = set(re.findall(r"tests/external/[\w/]+\.py", text))
+    contexts = set(re.findall(r"tests/external/\w+(?=\s|$)", text))
+    assert tests and contexts, text
+    inputs = tests | {f"{context}/Dockerfile" for context in contexts}
+    for path in tests:
+        inputs |= _imported_repository_files(path)
+    # The reason the job may skip a docs- or web-only change: no test it runs,
+    # and no test helper those tests import directly, reads a file there. The
+    # backend modules further down the imports are not scanned here; they set
+    # `backend` themselves. One of them, cloud_agent_host/member_setup/
+    # compat_helper.py, copies protocol_compat's NOTICE.md and
+    # LICENSE.hybridinference into the helper zipapp byte for byte. A change to
+    # only those two files skips the job, and none of its tests reads them.
+    for path in inputs:
+        if path.startswith("tests/"):
+            source = (REPO_ROOT / path).read_text()
+            assert "docs/" not in source and "apps/frontend" not in source, path
+            assert ".md" not in source, path
+    inputs |= {
+        "deploy/sandbox/Dockerfile.agent-sandbox",
+        "scripts/ci_tests_ran.py",
+        "tests/conftest.py",
+        "pyproject.toml",
+        "uv.lock",
+    }
+    assert all((REPO_ROOT / path).is_file() for path in inputs), sorted(inputs)
+    return sorted(inputs)
+
+
+def test_the_real_docker_checks_run_for_every_change_they_could_see() -> None:
+    """They run whenever `backend` does: their tests and helpers read no docs or web files.
+
+    Each input selects `backend`, alone or beside a docs or web change, and a
+    docs- or web-only change does not.
+    """
+    jobs = workflow()["jobs"]
+    assert jobs["test-docker"]["if"] == "needs.changes.outputs.backend == 'true'"
+    assert jobs["test-docker"]["needs"] == "changes"
+    assert "test-docker" in jobs["ci-gate"]["needs"]
+    for path in _docker_check_inputs():
+        for change in (
+            [path],
+            ["docs/developer/web-app.md", "apps/frontend/src/app/page.tsx", path],
+        ):
+            assert _classify_paths(change)["backend"] == "true", change
+    for change in (
+        ["docs/developer/web-app.md"],
+        ["apps/frontend/src/app/page.tsx", "docs/developer/locale/zh_CN/LC_MESSAGES/web-app.po"],
+    ):
+        assert _classify_paths(change)["backend"] == "false", change
 
 
 def _git(repository: Path, *args: str) -> str:

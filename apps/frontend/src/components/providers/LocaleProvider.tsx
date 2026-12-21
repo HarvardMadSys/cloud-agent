@@ -14,6 +14,7 @@ import {
   LOCALE_HTML_LANG,
   negotiateLocale,
   readStoredLocale,
+  writeLocaleCookie,
   writeStoredLocale,
   type Locale,
 } from '@/lib/i18n/locales';
@@ -21,6 +22,7 @@ import {
   isDictionaryLoaded,
   loadDictionary,
   translate,
+  type Dictionary,
   type Translator,
 } from '@/lib/i18n/translate';
 import { speakErrorsIn } from '@/lib/utils/errors';
@@ -40,7 +42,8 @@ interface LocaleContextValue {
    * load, or has taken `SETTLE_LIMIT_MS`, so `ProtectedRoute` can hold its page
    * rather than show it in English first. It turns false once and never back:
    * a language that lands or is chosen after that changes a page in place, and
-   * never takes it away.
+   * never takes it away. A page the server rendered in its language
+   * (`initialLocale`) starts false: its text is already on screen.
    */
   settling: boolean;
   /** Choose a language: stored at once, and shown once its dictionary is in. */
@@ -78,27 +81,60 @@ function browserLocale(): Locale {
 // first render matches the server's English.
 if (typeof window !== 'undefined') void loadDictionary(browserLocale()).catch(() => undefined);
 
-export function LocaleProvider({ children }: { children: React.ReactNode }) {
-  // Same reason as the theme: the server cannot know, so both it and the first
-  // client render use the default and the effect corrects it. Unlike the theme
-  // there is no boot-script trick available — a script can set `lang`, but it
-  // cannot retranslate markup React has not rendered yet. Everything inside the
-  // shell waits on `ProtectedRoute`, which resolves after mount and holds the
-  // page while `settling`, so the corrected locale is in place before any real
-  // text appears there. A page outside it, such as `/login`, shows the
-  // server's English until then.
+export function LocaleProvider({
+  children,
+  initialLocale,
+  strings,
+}: {
+  children: React.ReactNode;
+  /**
+   * The language the server rendered this page in, given only where it could
+   * tell (a request without a session cookie, `app/layout.tsx`). The page then
+   * opens in it, and is not held: its server-rendered text is already on
+   * screen. Should the browser's own choice differ, the page changes in place.
+   */
+  initialLocale?: Locale;
+  /**
+   * Strings of `initialLocale` sent with the page, read until its dictionary
+   * is in. They stay with this provider, so no other page or request sees them.
+   */
+  strings?: Partial<Dictionary>;
+}) {
+  // Same reason as the theme: without `initialLocale` the server cannot know,
+  // so both it and the first client render use the default and the effect
+  // corrects it. Unlike the theme there is no boot-script trick available — a
+  // script can set `lang`, but it cannot retranslate markup React has not
+  // rendered yet. Everything inside the shell waits on `ProtectedRoute`, which
+  // resolves after mount and holds the page while `settling`, so the corrected
+  // locale is in place before any real text appears there. A page outside it,
+  // such as `/login`, shows the server's English until then.
+  //
+  // A request without a session cookie is the exception (#1678): the server
+  // reads the language from the request and renders the signed-out home page
+  // in it, sending the strings that page needs (`signedOutStrings`). Other
+  // text reads in English until the language's chunk is in, as before.
   //
   // Every language but English is a chunk of its own (`translate.ts`), so the
   // correction waits for it: `locale` moves only once its strings are here,
   // and never dresses English text in another language's dates and `lang`.
-  const [locale, setShownLocale] = useState<Locale>(DEFAULT_LOCALE);
-  const [requestedLocale, setRequestedLocale] = useState<Locale>(DEFAULT_LOCALE);
+  // Only a page the server rendered in a language opens in it before then,
+  // with the strings of its own the server sent.
+  const first = initialLocale ?? DEFAULT_LOCALE;
+  // `complete` is whether `locale`'s own dictionary is in, rather than only the
+  // strings the server sent: its arrival renders the page again, in full.
+  const [shown, setShown] = useState(() => ({
+    locale: first,
+    complete: isDictionaryLoaded(first),
+  }));
+  const locale = shown.locale;
+  const [requestedLocale, setRequestedLocale] = useState<Locale>(first);
   // True on the server and in the first client render alike, so hydration
-  // matches; for a dictionary already in, the mount effect ends it at once.
-  const [settling, setSettling] = useState(true);
+  // matches; for a dictionary already in, the mount effect ends it at once. A
+  // page the server rendered in its language is not held at all.
+  const [settling, setSettling] = useState(initialLocale === undefined);
   // The latest request, so that a slow load never replaces a language asked
   // for after it.
-  const latest = useRef<Locale>(DEFAULT_LOCALE);
+  const latest = useRef<Locale>(first);
   const limit = useRef<ReturnType<typeof setTimeout>>();
 
   const settle = useCallback(() => {
@@ -106,19 +142,25 @@ export function LocaleProvider({ children }: { children: React.ReactNode }) {
     setSettling(false);
   }, []);
 
+  const show = useCallback((next: Locale) => {
+    setShown((current) =>
+      current.locale === next && current.complete ? current : { locale: next, complete: true },
+    );
+  }, []);
+
   const request = useCallback(
     (next: Locale) => {
       latest.current = next;
       setRequestedLocale(next);
       if (isDictionaryLoaded(next)) {
-        setShownLocale(next);
+        show(next);
         settle();
         return;
       }
       loadDictionary(next).then(
         () => {
           if (latest.current !== next) return;
-          setShownLocale(next);
+          show(next);
           settle();
         },
         // Stay on the language on screen, and stop holding the page for this
@@ -129,10 +171,13 @@ export function LocaleProvider({ children }: { children: React.ReactNode }) {
         },
       );
     },
-    [settle],
+    [settle, show],
   );
 
   useEffect(() => {
+    // The server reads the choice from a cookie; one made before the cookie
+    // existed, or removed from storage since, is brought in line here.
+    writeLocaleCookie(readStoredLocale());
     const next = browserLocale();
     const pending = !isDictionaryLoaded(next);
     request(next);
@@ -153,11 +198,18 @@ export function LocaleProvider({ children }: { children: React.ReactNode }) {
     (next: Locale) => {
       request(next);
       writeStoredLocale(next);
+      writeLocaleCookie(next);
     },
     [request],
   );
 
-  const t = useCallback<Translator>((key, vars) => translate(locale, key, vars), [locale]);
+  // A new `t` for each `shown`, so the dictionary's arrival renders anew what
+  // the server's strings left in English. Those strings are of `first` alone.
+  const sent = shown.locale === first ? strings : undefined;
+  const t = useCallback<Translator>(
+    (key, vars) => translate(shown.locale, key, vars, sent),
+    [shown, sent],
+  );
 
   // The client's own words for a failed request (`ERROR_MESSAGES`, and the
   // refusals it words itself) follow the language on screen too, also where a

@@ -48,34 +48,39 @@ export function unexpectedExitCode(code) {
   return typeof code === 'number' && code !== 0 ? code : 1;
 }
 
-/** Own the standalone child immediately, then any browser resources passed to listen. */
+/**
+ * Own the standalone child immediately, then the browser resources passed to
+ * listen: one proxy and fixture per browser-test worker, all in front of the
+ * one app.
+ */
 export function createE2EServerLifecycle({ app, onUnexpectedAppExit = () => {} }) {
-  let proxy;
-  let fixture;
+  let servers = [];
   let resourcesCleaned = false;
   let bindingPromise;
   let stopPromise;
   let exitObserved = false;
 
   async function cleanupOwnedResources() {
-    if (resourcesCleaned || (!proxy && !fixture)) return [];
+    if (resourcesCleaned || servers.length === 0) return [];
     resourcesCleaned = true;
     const failures = [];
-    try {
-      fixture?.close();
-    } catch (error) {
-      failures.push(error);
-    }
-    if (proxy?.listening) {
+    for (const { proxy, fixture } of servers) {
       try {
-        proxy.closeAllConnections();
+        fixture?.close();
       } catch (error) {
         failures.push(error);
       }
-      try {
-        await closeProxy(proxy);
-      } catch (error) {
-        failures.push(error);
+      if (proxy?.listening) {
+        try {
+          proxy.closeAllConnections();
+        } catch (error) {
+          failures.push(error);
+        }
+        try {
+          await closeProxy(proxy);
+        } catch (error) {
+          failures.push(error);
+        }
       }
     }
     return failures;
@@ -128,15 +133,26 @@ export function createE2EServerLifecycle({ app, onUnexpectedAppExit = () => {} }
     throw refused;
   }
 
-  async function listen({ proxy: nextProxy, fixture: nextFixture, port, hostname = '127.0.0.1' }) {
-    if (proxy || fixture) throw new Error('The E2E proxy lifecycle can only listen once');
-    proxy = nextProxy;
-    fixture = nextFixture;
+  // In order, one after another: the Playwright config waits for the last
+  // port to answer, so every proxy is listening once it does.
+  async function bindInOrder(hostname) {
+    for (const { proxy, port } of servers) {
+      if (stopPromise) return;
+      const binding = prepareListening(proxy);
+      binding.start(port, hostname);
+      await binding.promise;
+    }
+  }
+
+  async function listen({ servers: nextServers, hostname = '127.0.0.1' }) {
+    if (servers.length > 0) throw new Error('The E2E proxy lifecycle can only listen once');
+    if (!Array.isArray(nextServers) || nextServers.length === 0) {
+      throw new Error('The E2E proxy lifecycle needs at least one proxy to listen');
+    }
+    servers = [...nextServers];
     if (stopPromise) return refuseLateResources();
 
-    const binding = prepareListening(proxy);
-    bindingPromise = binding.promise;
-    binding.start(port, hostname);
+    bindingPromise = bindInOrder(hostname);
     try {
       await bindingPromise;
     } catch (bindError) {

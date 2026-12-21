@@ -195,11 +195,12 @@ npm run test:browser
 Run them on a test host with Node 22 and Chromium's system libraries; the
 command installs no OS packages, and `PLAYWRIGHT_BROWSERS_PATH` can keep the
 browser in a disposable directory. The runner builds the root web variant,
-picks its own loopback ports and stops its servers afterwards; do not run
-another build against the same `.next` directory at the same time. An HTTP
-fixture serves the API and fails the suite on an unknown request, so these
-tests cover the browser and its API calls, not the control plane, database or
-hosts.
+starts up to three Playwright workers, each with a loopback port and an API
+fixture of its own (`CLOUD_AGENT_E2E_WORKERS` sets how many), and stops its
+servers afterwards; do not run another build against the same `.next`
+directory at the same time. Each fixture serves the API and fails the suite on
+an unknown request, so these tests cover the browser and its API calls, not the
+control plane, database or hosts.
 
 A test whose failed attempt saw `net::ERR_NETWORK_CHANGED` runs once more and
 is reported as flaky; shared CI runners change addresses as other jobs start

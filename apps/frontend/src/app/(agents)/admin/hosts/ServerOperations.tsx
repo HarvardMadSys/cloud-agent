@@ -9,7 +9,8 @@ import {
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { absoluteTime, buttonClass, ErrorNotice } from './compute-ui';
+import { Time } from '../shared';
+import { buttonClass, ErrorNotice } from './compute-ui';
 import { ServerFixes } from './ServerCheckNotice';
 
 // The server's newest setup, when it stopped on reasons a retry can get past.
@@ -99,9 +100,11 @@ function StoppedSetup({
 export function OperationTime({ operation }: { operation: ComputeOperation }) {
   const at = operation.updated_at || operation.created_at;
   return (
-    <time dateTime={at} className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
-      {absoluteTime(at)}
-    </time>
+    <Time
+      value={at}
+      fallback="Not observed"
+      className="mt-1 block text-xs text-gray-500 dark:text-gray-400"
+    />
   );
 }
 

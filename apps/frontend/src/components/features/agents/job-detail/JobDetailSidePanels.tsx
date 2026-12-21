@@ -217,6 +217,11 @@ function WorkspacePanelsView({
             onReview={onReview}
             onWatchPr={onWatchPr}
             onOpenFile={onOpenFile}
+            onShowFiles={() => {
+              onSelect('files');
+              // The button goes with the Git tab; the reader goes on from the Files tab.
+              document.getElementById('workspace-tab-files')?.focus();
+            }}
           />
         )}
       </div>

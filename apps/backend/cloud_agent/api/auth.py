@@ -218,7 +218,9 @@ async def _setup_pending(request: Request) -> bool:
 @router.get("/config", response_model=AuthConfigResponse)
 async def auth_config(request: Request) -> AuthConfigResponse:
     """Which sign-in this deployment offers: read before every page renders, so kept small."""
-    return AuthConfigResponse(signup_enabled=signup_enabled(request))
+    return AuthConfigResponse(
+        signup_enabled=signup_enabled(request), sign_in_provider=_provider_offer()
+    )
 
 
 def _terms() -> dict[str, Any]:

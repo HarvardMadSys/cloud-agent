@@ -16,6 +16,7 @@ import { Select } from '@/components/ui/Select';
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import type { TrajectoryStep } from './trajectorySteps';
 import { executionSteps, filterSteps, stepDetail, stepLabel } from './trajectoryStepText';
+import { taskStepText } from './taskStepText';
 import { rowResultText, rowShowsResult, stepReading } from './toolStepReading';
 import { ToolCallRowText } from '../conversation/ToolCallReadingView';
 import { formatDuration } from '@/lib/metricFormat';
@@ -418,14 +419,7 @@ export function TrajectoryView({
                     className={`min-w-0 flex-1 truncate ${step.kind === 'tool' || step.kind === 'event' ? 'font-mono text-gray-500 dark:text-gray-400' : 'text-gray-700 dark:text-gray-300'}`}
                   >
                     {reading ? <ToolCallRowText reading={reading} /> : null}
-                    {(reading ? '' : stepDetail(t, step)) ||
-                      (step.kind === 'assistant'
-                        ? step.toolKeys?.length
-                          ? ''
-                          : t(step.streaming ? 'trajectory.generatingText' : 'trajectory.noText')
-                        : step.kind === 'user'
-                          ? t('trajectory.noText')
-                          : '')}
+                    {reading ? null : <RowText step={step} />}
                   </span>
                   {rowShowsResult(step, reading) ? (
                     <>
@@ -456,5 +450,30 @@ export function TrajectoryView({
         ) : null}
       </div>
     </section>
+  );
+}
+
+/**
+ * A row's words when no call reading draws them: a task call in words, an
+ * assistant step that only made calls as a muted note, or the recorded line.
+ */
+function RowText({ step }: { step: TrajectoryStep }) {
+  const t = useT();
+  const task = taskStepText(t, step);
+  if (task) return <span className="font-sans text-gray-700 dark:text-gray-300">{task}</span>;
+  const detail = stepDetail(t, step);
+  if (detail) return <>{detail}</>;
+  if (step.kind === 'user') return <>{t('trajectory.noText')}</>;
+  if (step.kind !== 'assistant') return null;
+  const calls = step.toolKeys?.length ?? 0;
+  if (calls === 0) {
+    return <>{t(step.streaming ? 'trajectory.generatingText' : 'trajectory.noText')}</>;
+  }
+  return (
+    <span className="italic text-muted">
+      {t(calls === 1 ? 'trajectory.callsOnly.one' : 'trajectory.callsOnly.other', {
+        count: calls,
+      })}
+    </span>
   );
 }

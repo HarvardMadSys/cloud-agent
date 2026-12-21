@@ -2,8 +2,9 @@ import type { ReactNode } from 'react';
 
 import type { BlockedReason, CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
 
+import { Time } from '../shared';
 import { formatDecision, memberSlots } from './autoscalingPolicy';
-import { absoluteTime, Reasons } from './compute-ui';
+import { Reasons } from './compute-ui';
 
 function Count({ label, value }: { label: string; value: ReactNode }) {
   return (
@@ -31,7 +32,7 @@ export default function AutoscalingStatus({
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-sm font-semibold">Current status</h3>
         <span className="text-xs text-muted">
-          Observed {absoluteTime(snapshot.runtime.observed_at)}
+          Observed <Time value={snapshot.runtime.observed_at} fallback="Not observed" />
         </span>
       </div>
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -45,26 +46,36 @@ export default function AutoscalingStatus({
           <dt className="text-muted">Queue pressure</dt>
           <dd className="text-right">
             {snapshot.runtime.queue_pressure} waiting
-            {snapshot.runtime.pressure_since
-              ? ` · since ${absoluteTime(snapshot.runtime.pressure_since)}`
-              : ''}
+            {snapshot.runtime.pressure_since && (
+              <>
+                {' · since '}
+                <Time value={snapshot.runtime.pressure_since} />
+              </>
+            )}
           </dd>
         </div>
         <div className="flex justify-between gap-4">
           <dt className="text-muted">Last decision</dt>
           <dd className="text-right">
             {formatDecision(snapshot.runtime.last_decision)}
-            {snapshot.runtime.last_decision_at
-              ? ` · ${absoluteTime(snapshot.runtime.last_decision_at)}`
-              : ''}
+            {snapshot.runtime.last_decision_at && (
+              <>
+                {' · '}
+                <Time value={snapshot.runtime.last_decision_at} />
+              </>
+            )}
           </dd>
         </div>
         <div className="flex justify-between gap-4">
           <dt className="text-muted">Cooldown</dt>
           <dd className="text-right">
-            {snapshot.runtime.cooldown_until
-              ? `Until ${absoluteTime(snapshot.runtime.cooldown_until)}`
-              : 'Inactive'}
+            {snapshot.runtime.cooldown_until ? (
+              <>
+                Until <Time value={snapshot.runtime.cooldown_until} />
+              </>
+            ) : (
+              'Inactive'
+            )}
           </dd>
         </div>
       </dl>

@@ -135,6 +135,15 @@ row carries the latest `job`, the canonical `title`, `archived` and
 the one a Fork copied, with `(fork)` added; the sidebar then marks the row Fork
 before its title, which a narrow row cuts short.
 
+A side chat is not listed. It is the Fork a workspace's **Side chat** or
+**Review** tab makes, with `{"side_chat": true}` as the body of
+`POST /v1/agent/jobs/{job_id}/fork`, and it belongs to the conversation it was
+opened beside. The project counts, `/jobs` and `/sessions` leave it out too,
+and archiving, restoring or deleting that conversation does the same to its
+side chats. Restoring it restores every one of them, including one archived on
+its own, which no list showed. The tab, and the side chat's own page, still
+open it.
+
 | Parameter | Meaning |
 | --- | --- |
 | `q` | Case-insensitive literal substring of the title or full repository name, at most 200 characters; `%` and `_` match themselves |
@@ -162,7 +171,10 @@ conversation. The message and job arrays keep their chronological order:
 at most 50 turn and message entries by default, `limit` up to 100, and at most
 512 KiB serialized. Small histories stay complete. `current_job_id` names the
 newest turn whatever the page, and `anchor=true` starts the page at the
-selected job.
+selected job. On a conversation that a Fork, an Edit & rewind or a side chat
+copied, `forked_from` names the source while its owner still has it: the
+`job_id` the copy was made at, its `thread_id` and its current `title`. The
+task header shows it as **Forked from**, a link to that conversation.
 
 Pass `next_cursor` as `cursor` to load older history. To refresh, keep older
 pages, pass `sync_cursor` as `after`, then pass each returned `next_cursor` as
@@ -229,6 +241,27 @@ goal round or another tab starts a newer turn, the page moves to it the same
 way. Each move replaces the browser history entry, so Back leaves the
 conversation, and a reload opens the newest turn with the footer's counts and
 **Changes** read for it.
+
+### Opening a task
+
+Opening a task from the sidebar, or with **Run**, is a navigation, and the page
+on screen would stay until the route's own request had answered. Instead, the
+click replaces it at once with the task being opened: its title and repository
+from the sidebar row, an outline of the transcript, and a composer that takes
+no text, so nothing typed goes to the task being left. After **Run** the
+outline starts with the message just sent, and the conversation's first message
+then takes its place. The page draws the same outline while the task's first
+read is under way, without a title when the address was opened directly
+(`taskOpening.ts`, `TaskOpeningView.tsx`).
+
+The click starts the task's reads, its turn and the conversation page it opens
+on, beside the route's request rather than after it. A mouse resting on a row
+for 150 ms reads them ahead; a touch reads on the tap. A read made ahead
+answers one opening within 10 seconds, and a change the owner's change stream
+reports drops it sooner. While that stream is not live, as on a deployment
+without it or while it reconnects, nothing would drop it, so a read made ahead
+that has already answered is not used and the click reads again
+(`AgentReadScope.prefetch`, `useRowOpening.ts`).
 
 ### The header's controls
 
@@ -622,6 +655,19 @@ limits or exit codes.
 Sources: [`TurnScreenshots.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnScreenshots.tsx)
 and [`sandboxIncidentNotice.ts`](../../apps/frontend/src/components/features/agents/adapt/sandboxIncidentNotice.ts).
 
+### A turn that ends without a reply
+
+A turn that completed with no answer, no tool call, no command output and no
+pull request keeps its Done state, but says where its reply would be that
+**The agent finished without a reply.** The newest turn adds **Send a
+follow-up to try again.** unless the task can't take more messages. A turn
+that ran tools without closing text did its work and says nothing; one that
+only reasoned still counts as ending without a reply. A failed or stopped
+turn has its own card instead.
+
+Sources: [`turnReply.ts`](../../apps/frontend/src/components/features/agents/conversation/turnReply.ts)
+and [`NoReplyNotice.tsx`](../../apps/frontend/src/components/features/agents/conversation/NoReplyNotice.tsx).
+
 ### Stopping a run
 
 **Stop** in the header, or Escape, stops the running turn. Escape stops it from
@@ -984,6 +1030,23 @@ Python bytecode, tool caches, `.venv` and `node_modules`, so they are not
 listed or counted as changes, and the line about the workspace says so
 ([Temporary workspaces](operations.md#temporary-workspaces)).
 
+The Git tab says there are no changes only after a read of the workspace found
+none. While its first read is on the way it says it is loading. When the
+turn's workspace cannot be read yet, as before a host takes the turn, it says
+**Workspace not ready** and that the changes show once it is ready. The host
+returns at most 2 MiB of a Git read (the **Command output size limit** host
+setting). A larger diff, such as thousands of generated files or one very
+large file, is answered with 413, and the tab says the changes are too large
+to preview there. It offers **Open Files**, whose **Changes** list names every
+changed file, and, without a repository, points to **Download workspace**
+([`GitReadState.tsx`](../../apps/frontend/src/components/features/agents/job-detail/GitReadState.tsx)).
+The header's **Changes** count and the Git tab's count come from the lighter
+status read, which leaves out the same ignored files as the diff. From 1,000
+files on they are rounded down to two figures with a plus, such as 2.4K+ in
+English and 2400+ in Chinese, and the **Changes** tooltip gives the exact
+count
+([`changeCount.ts`](../../apps/frontend/src/components/features/agents/workspace/changeCount.ts)).
+
 Git's diffs, and a turn's recorded diffs, show only the hunks. Git's header
 lines (`---` and `+++`, file modes, similarity, renames, copies and binary
 notes) are left out, and what they said shows as a label above the diff:
@@ -1069,7 +1132,11 @@ opens the card's confirmation; nothing is sent before **Confirm**. Each model
 names the agents it works with and, for the agents that cannot use it, the API
 checks they needed that did not pass, each with what it found, worded by the
 page from the check's category (`unavailable` and `protocols` in the model's
-status), never from the provider's own answer. Under its
+status), never from the provider's own answer. Such a model's row, and
+one where a check could not tell whether an API works, also has
+**Re-check**, which runs that model's checks again with the saved key and
+draws the card from the answer; a check that still cannot finish keeps what
+it found before. Under its
 models, the card's **Details**, closed until opened, lists each model's
 reasoning levels for each agent and holds **Refresh reasoning levels**. The
 page keeps whether a card's Details is open while it draws the card anew for

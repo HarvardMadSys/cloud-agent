@@ -35,6 +35,8 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.refresh': '刷新',
   'adminAccounts.loading': '正在加载账号…',
   'adminAccounts.empty': '此视图中没有账号。',
+  'adminAccounts.loadingAccount': '正在加载账号…',
+  'adminAccounts.missing': '没有此 ID 的账号。',
   'adminAccounts.previous': '上一页',
   'adminAccounts.next': '下一页',
   'adminAccounts.page': '第 {from}–{to} 个，共 {total} 个',
@@ -54,6 +56,7 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.count.all': '全部',
   'adminAccounts.count.waiting': '等待中',
   'adminAccounts.count.approved': '已批准',
+  'adminAccounts.count.withdrawn': '已撤销',
   'adminAccounts.count.suspended': '已停用',
   'adminAccounts.count.deleted': '已删除',
   'adminAccounts.dismiss': '关闭',
@@ -62,6 +65,11 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.column.account': '账号状态',
   'adminAccounts.column.teams': '团队',
   'adminAccounts.column.lastSignIn': '最近登录',
+  'adminAccounts.column.lastActive': '最近活动',
+  'adminAccounts.lastActiveHint':
+    '该账号最近一次登录、发送消息开始运行，或做出审计日志记录的更改的时间。目标自动开始的运行和仅浏览页面不计入。',
+  'adminAccounts.lastActiveNote': '最近活动：{hint}',
+  'adminAccounts.neverActive': '从未活动',
   'adminAccounts.column.joined': '注册时间',
   'adminAccounts.fact.email': '邮箱',
   'adminAccounts.fact.username': '用户名',
@@ -131,6 +139,34 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.teams.newOwner': '新 owner',
   'adminAccounts.teams.teamAdmin': '{label}（团队管理员）',
   'adminAccounts.teams.handOver': '移交',
+
+  'adminAccounts.credentials.title': '已连接的凭据',
+  'adminAccounts.credentials.description':
+    '该账号连接的内容。这里从不显示密钥本身，只显示能区分它们的信息。',
+  'adminAccounts.credentials.lifecycle':
+    '撤销权限、停用或删除该账号会停止其工作，之后这些凭据都不会再被使用。它们会一直保存，直到账号被擦除；GitHub 和各服务商那里的授权不会被撤销。',
+  'adminAccounts.credentials.loading': '正在加载已连接的凭据…',
+  'adminAccounts.credentials.none':
+    '没有连接任何内容：没有模型 API 密钥、保存的 agent 登录、GitHub 或 GitLab 连接、MCP 连接或 SSH 服务器。',
+  'adminAccounts.credentials.kind.model_key': '模型 API 密钥',
+  'adminAccounts.credentials.kind.kept_sign_in': '保存的 agent 登录',
+  'adminAccounts.credentials.kind.github': 'GitHub',
+  'adminAccounts.credentials.kind.gitlab': 'GitLab',
+  'adminAccounts.credentials.kind.mcp': 'MCP 连接',
+  'adminAccounts.credentials.kind.ssh_server': 'SSH 服务器',
+  'adminAccounts.credentials.plan': '{account} 套餐',
+  'adminAccounts.credentials.added': '添加时间',
+  'adminAccounts.credentials.stored': '保存时间',
+  'adminAccounts.credentials.storedHint':
+    '当前这份登录的保存时间。agent 每次刷新登录后都会重新保存。',
+  'adminAccounts.credentials.lastUsed': '最近使用',
+  'adminAccounts.credentials.lastUsedHint':
+    '最近一次在其上开始运行的时间。GitHub、GitLab、MCP 和 SSH 凭据的最近使用时间没有记录。',
+  'adminAccounts.credentials.noRun': '尚无运行',
+  'adminAccounts.credentials.notRecorded': '未记录',
+  'adminAccounts.credentials.off': '已关闭',
+  'adminAccounts.credentials.offHint':
+    '关闭期间不会使用：账号本人关闭了它，或者本部署已不再为该 agent 保存登录。',
 
   'adminAccounts.notes.note': '管理员备注（账号本人看不到）',
   'adminAccounts.notes.message': '停用账号登录时显示的消息',

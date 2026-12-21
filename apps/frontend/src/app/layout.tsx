@@ -1,11 +1,13 @@
 import type { Metadata } from 'next';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 
 import '../styles/globals.css';
 import { Providers } from '@/components/providers';
 import { agentApiBase } from '@/config/env';
 import { readRuntimeSiteConfig } from '@/config/site.server';
 import { maySendSession } from '@/lib/auth/sessionCookie';
+import { LOCALE_COOKIE, LOCALE_HTML_LANG, requestLocale, type Locale } from '@/lib/i18n/locales';
+import { signedOutStrings } from '@/lib/i18n/signedOutStrings.server';
 import { themeBootScript } from '@/lib/theme';
 
 // The root document.
@@ -35,6 +37,13 @@ import { themeBootScript } from '@/lib/theme';
 // signed-out view without waiting for the browser's read of the session
 // (`ProtectedRoute`); a browser that holds one waits for the read as before,
 // and never sees the signed-out view first.
+//
+// For a request with no session cookie it also reads the language the page will
+// be shown in (`requestLocale`): the browser's stored choice, which it sends as
+// a cookie, else its `Accept-Language`. The signed-out home page is then
+// rendered here, in that language, rather than only once the browser has run
+// (#1678). A request that may be signed in leaves the language to the browser,
+// as before: its page waits for the session read in any case.
 
 export async function generateMetadata(): Promise<Metadata> {
   const site = await readRuntimeSiteConfig();
@@ -46,7 +55,13 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const site = await readRuntimeSiteConfig();
-  const sessionCookie = maySendSession(await cookies(), agentApiBase);
+  const cookieStore = await cookies();
+  const sessionCookie = maySendSession(cookieStore, agentApiBase);
+  let locale: Locale | undefined;
+  if (!sessionCookie) {
+    const acceptLanguage = (await headers()).get('accept-language');
+    locale = requestLocale(cookieStore.get(LOCALE_COOKIE)?.value, acceptLanguage);
+  }
 
   return (
     // `suppressHydrationWarning` is load-bearing, not noise suppression: the
@@ -54,7 +69,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     // `color-scheme` before React hydrates, so server and client markup are
     // *expected* to differ here. It applies to this element's own attributes
     // only, not to the tree beneath it.
-    <html lang="en" className="h-full" suppressHydrationWarning>
+    <html lang={LOCALE_HTML_LANG[locale ?? 'en']} className="h-full" suppressHydrationWarning>
       <head>
         {/* Runs before first paint. Without it every load renders light and
             then flips, which for a dark-mode user is a full-screen white
@@ -63,7 +78,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <script dangerouslySetInnerHTML={{ __html: themeBootScript() }} />
       </head>
       <body className="flex min-h-screen flex-col bg-surface-muted font-sans text-foreground antialiased">
-        <Providers siteConfig={site} sessionCookie={sessionCookie}>
+        <Providers
+          siteConfig={site}
+          sessionCookie={sessionCookie}
+          locale={locale}
+          strings={locale && signedOutStrings(locale)}
+        >
           {children}
         </Providers>
       </body>

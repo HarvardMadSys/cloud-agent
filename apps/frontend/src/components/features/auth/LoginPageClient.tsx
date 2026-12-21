@@ -31,7 +31,7 @@ export default function LoginPageClient({
     );
   return (
     <Suspense fallback={null}>
-      <LocalLogin signupEnabled={config.signup_enabled} />
+      <LocalLogin signupEnabled={config.signup_enabled} provider={config.sign_in_provider} />
     </Suspense>
   );
 }

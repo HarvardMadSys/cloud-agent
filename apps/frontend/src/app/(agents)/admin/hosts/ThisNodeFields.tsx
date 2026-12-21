@@ -1,9 +1,10 @@
 'use client';
 
-import type { ComputeProvider } from '@/lib/api/compute';
+import type { ComputeConnection, ComputeProvider } from '@/lib/api/compute';
 
 import { inputClass } from './compute-ui';
 import { CredentialFields, initialCredential, SSH_KEY_SECTION } from './ComputeCredentials';
+import SshKeyName from './SshKeyName';
 
 /** The name a key added in Server setup is saved under. */
 export const NEW_KEY_NAME = 'Control-plane key';
@@ -18,6 +19,7 @@ type ControlMachine = { connection_id: string; address: string; port: string; us
 export default function ThisNodeFields({
   control,
   onChange,
+  sshKey,
   keyName,
   addingKey,
   keyWarning,
@@ -28,7 +30,9 @@ export default function ThisNodeFields({
 }: {
   control: ControlMachine;
   onChange: (control: ControlMachine) => void;
-  /** The one SSH key every machine signs in with, if one is named. */
+  /** The saved SSH key setup signs in with, if it is among the saved keys. */
+  sshKey: ComputeConnection | undefined;
+  /** What names the key when it is not among them. */
   keyName: string | null;
   /** None is named: the form adds one, which becomes it. */
   addingKey: boolean;
@@ -72,9 +76,13 @@ export default function ThisNodeFields({
         </label>
         <div className="block text-sm">
           <span className="mb-1 block font-medium">SSH key</span>
-          <p className="flex min-h-11 items-center">
-            {keyName ?? (addingKey ? 'A new key, added below' : 'None chosen yet')}
-          </p>
+          {sshKey ? (
+            <SshKeyName sshKey={sshKey} className="py-1" />
+          ) : (
+            <p className="flex min-h-11 items-center">
+              {keyName ?? (addingKey ? 'A new key, added below' : 'None chosen yet')}
+            </p>
+          )}
           <p className="text-xs text-gray-500 dark:text-gray-400">
             Every server signs in with this key.{' '}
             <a className="underline underline-offset-2" href={`#${SSH_KEY_SECTION}`}>

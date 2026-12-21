@@ -1,0 +1,100 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import type { ComputeConnection } from '@/lib/api/compute';
+
+import { timeTitle } from '../shared';
+import { OneSshKeyNote } from './OneSshKey';
+import SshKeyName from './SshKeyName';
+
+afterEach(cleanup);
+
+const added = new Date(Date.now() - 2 * 3_600_000).toISOString();
+
+function key(over: Partial<ComputeConnection> = {}): ComputeConnection {
+  return {
+    id: 'node-key',
+    name: 'Node key',
+    provider_id: 'existing_ssh',
+    configuration: {},
+    status: 'verified',
+    masked_summary: 'SSH private key configured',
+    revision: 2,
+    blocked_reasons: [],
+    public_key_fingerprint: 'SHA256:nodeKey',
+    created_at: added,
+    added_by: null,
+    ...over,
+  };
+}
+
+describe('a named SSH key', () => {
+  it('says its fingerprint and when it was added, exactly and in UTC on hover', () => {
+    const { container } = render(<SshKeyName sshKey={key()} />);
+
+    expect(container).toHaveTextContent(/^Node keySHA256:nodeKeyAdded 2h ago$/);
+    const time = screen.getByText('2h ago');
+    expect(time).toHaveAttribute('dateTime', added);
+    // The exact local time, and the same instant in UTC below it.
+    expect(time).toHaveAttribute('title', timeTitle(added));
+    expect(time.getAttribute('title')).toMatch(/\n.* UTC$/);
+  });
+
+  it('names who added it as the Audit log does', () => {
+    const { container, rerender } = render(
+      <SshKeyName
+        sshKey={key({
+          added_by: {
+            actor_id: 'admin-token',
+            actor_type: 'break_glass',
+            actor_account_id: null,
+            actor_label: null,
+            actor_deleted: false,
+          },
+        })}
+      />,
+    );
+    expect(container).toHaveTextContent('Added 2h ago by Admin token');
+    expect(screen.getByText('Admin token')).toHaveAttribute(
+      'title',
+      'Access that belongs to no account',
+    );
+
+    rerender(
+      <SshKeyName
+        sshKey={key({
+          added_by: {
+            actor_id: 'admin:01KQ7GRACE0000000000000000',
+            actor_type: 'admin',
+            actor_account_id: '01KQ7GRACE0000000000000000',
+            actor_label: 'grace',
+            actor_deleted: true,
+          },
+        })}
+      />,
+    );
+    expect(container).toHaveTextContent('Added 2h ago by grace (01KQ7GRA…), since deleted');
+  });
+
+  it('says what is missing instead of a fingerprint, and nothing it does not know', () => {
+    const { container } = render(
+      <SshKeyName sshKey={key({ public_key_fingerprint: null, created_at: null })} />,
+    );
+
+    // Saved before its public half was kept, and from before the time was sent.
+    expect(container).toHaveTextContent(
+      /^Node keyNo fingerprint yet: Check reads it from the private key\.$/,
+    );
+  });
+
+  it('is how the autoscaling form names the key every server signs in with', () => {
+    const { container } = render(<OneSshKeyNote sshKey={key()} who="Autoscaled servers" />);
+
+    expect(container).toHaveTextContent(
+      'SSH keyNode keySHA256:nodeKeyAdded 2h agoAutoscaled servers sign in with this key, as every server does. Change it under SSH key',
+    );
+  });
+});

@@ -2,10 +2,8 @@
 
 import { useT } from '@/components/providers';
 import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
-import { failure, say, type Message } from '@/lib/i18n/translate';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ownerFailureMessage } from '../adapt/jobState';
 import { toDiffFileDetails } from '../adapt/diff';
 import type { AgentDiffFile, AgentJob } from '../types';
 import { ChangedFilePreview } from '../workspace/ChangedFilePreview';
@@ -14,6 +12,13 @@ import { diffDisplay } from '../workspace/diffDisplay';
 import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
 import { loadWorkspaceGit } from '../workspace/workspaceGitCache';
 import { ChangedFilesStack } from './ChangedFilesStack';
+import {
+  GitReadChip,
+  GitReadNotice,
+  NoChanges,
+  gitReadFailure,
+  type GitReadFailure,
+} from './GitReadState';
 import { ReviewButton, WatchPullRequestButton } from './RunOutcome';
 
 /** Rows drawn at once, as in the file preview: a lockfile's diff runs to tens of thousands. */
@@ -150,6 +155,7 @@ export function GitPanel({
   onReview,
   onWatchPr,
   onOpenFile,
+  onShowFiles,
 }: {
   job: Pick<
     AgentJob,
@@ -172,6 +178,8 @@ export function GitPanel({
   onWatchPr?: () => void;
   /** Open a workspace file a previewed document links to. */
   onOpenFile?: (path: string) => void;
+  /** Open the Files tab, where a change too large to show here is listed. */
+  onShowFiles?: () => void;
 }) {
   const t = useT();
   const views = isTemporaryWorkspace(job.repo) ? SCRATCH_VIEWS : REPOSITORY_VIEWS;
@@ -181,7 +189,7 @@ export function GitPanel({
   const [loading, setLoading] = useState(true);
   // Translated as it is shown, so the read below needs no `t`: a change of
   // language re-renders the panel and does not read the workspace again.
-  const [error, setError] = useState<Message | null>(null);
+  const [error, setError] = useState<GitReadFailure | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const appliedRefresh = useRef(0);
   const gitTarget = useMemo(
@@ -221,7 +229,7 @@ export function GitPanel({
       .catch((cause: unknown) => {
         if (!cancelled) {
           setLive(null);
-          setError(failure(cause, 'gitPanel.loadFailed'));
+          setError(gitReadFailure(cause));
         }
       })
       .finally(() => {
@@ -257,6 +265,7 @@ export function GitPanel({
     [files],
   );
 
+  const read = { live, loading, failure: error };
   const changedFiles = t(files.length === 1 ? 'gitPanel.files.one' : 'gitPanel.files.other', {
     count: files.length,
   });
@@ -265,13 +274,7 @@ export function GitPanel({
     <div className="agent-git-workspace min-w-0 space-y-4" aria-label={t('gitPanel.region')}>
       <header className="flex flex-wrap items-center gap-3 border-b border-gray-200 dark:border-white/10 pb-3">
         <GitHeading job={job} live={live} />
-        {/* Silent while the workspace is still answering: a badge that appears
-            only to vanish reads as a fault. The Refresh button carries the wait. */}
-        {error || (!loading && !live?.available) ? (
-          <span className="rounded bg-gray-100 dark:bg-white/5 px-2 py-1 text-[12px] text-gray-500 dark:text-gray-400">
-            {t('gitPanel.unavailable')}
-          </span>
-        ) : null}
+        <GitReadChip read={read} />
         <button
           type="button"
           onClick={() => setRefreshKey((value) => value + 1)}
@@ -330,11 +333,11 @@ export function GitPanel({
         ) : null}
       </div>
 
-      {error ? (
-        <p className="text-xs text-red-600 dark:text-red-400">
-          {ownerFailureMessage(say(t, error))}
-        </p>
-      ) : null}
+      <GitReadNotice
+        failure={error}
+        scratch={isTemporaryWorkspace(job.repo)}
+        onShowFiles={onShowFiles}
+      />
 
       <div id={`${gitId}-panel-${view}`} role="tabpanel" aria-labelledby={`${gitId}-tab-${view}`}>
         {view === 'review' ? (
@@ -436,9 +439,7 @@ export function GitPanel({
             }
           </ChangedFilesStack>
         ) : (
-          <div className="rounded-xl border border-dashed border-gray-200 dark:border-white/10 px-5 py-12 text-center text-sm text-muted">
-            {t('gitPanel.noChanges')}
-          </div>
+          <NoChanges read={read} />
         )}
       </div>
     </div>

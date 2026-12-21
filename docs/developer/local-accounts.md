@@ -8,11 +8,21 @@ their account there ([below](#signing-in-with-another-service)); what they get
 is an account of this system all the same. There is no mode to choose.
 
 Administrators work in **Admin → Users**. **People** lists every account with
-its application state, account state, teams and last sign-in, and **Review**
-opens an account's actions, note and sign-in history. **Teams** lists every
-team ([Teams](operations.md#teams)). The account pages follow the
-administrator's language (English or Simplified Chinese); most other admin
-pages are English only.
+its application state, account state, teams, last sign-in and last activity,
+and **Review** opens an account's actions, note and sign-in history. Each
+account also has a page of its own, `/admin/users/<account id>`, which its name
+in the list opens and which shows the same, and below it what the account has
+connected ([below](#what-an-account-has-connected)). **Withdrawn** lists the active
+accounts whose access was withdrawn; suspension and deletion withdraw access
+too, and those accounts are under **Suspended** and **Deleted**. **Last
+active** is the latest of the account's last sign-in, the last turn it started
+(a goal's automatic rounds excluded) and the last change the audit log records
+it making, as an administrator or to its own account. A session lasts 30 days
+by default, so the last sign-in alone can be weeks older than what the account
+did since.
+**Teams** lists every team ([Teams](operations.md#teams)). The account pages
+follow the administrator's language (English or Simplified Chinese); most
+other admin pages are English only.
 
 In **People** and **Teams**, an account without a name of its own is
 **Unnamed user**, shown with its email, login name or phone, or with its account
@@ -184,8 +194,9 @@ by line number only.
 
 A deployment can name one sign-in provider: another service whose people get
 an account here with one click instead of registering again. The sign-in and
-sign-up pages then offer **Continue with *Provider*** as a muted line under
-their own form, which stays the main way in; where email and phone sign-up are
+sign-up pages then offer **Continue with *Provider*** as an underlined link
+under their own form, which stays the main way in, and the sign-in page shows
+it with the form rather than a moment later; where email and phone sign-up are
 both closed, it is the sign-up page's only button. The browser goes to the
 provider's authorization page, where the person signs in there and continues.
 The provider sends the browser back to `<web app URL>/sign-in/provider` with a
@@ -271,6 +282,12 @@ or the code that came with it, `code` for a phone's code, `operator`,
 off. Only `link` and `operator` prove
 a mailbox, which the administrator address list and the signup domain list
 require.
+
+**Require email verification** (Admin → Settings → Accounts, on by default)
+decides how a new email address is verified. Off, sign-up accepts it at once,
+as `policy`, and sends no link, so sign-up works without mail; the address
+proves nothing until a link sent to it is followed. Accounts created while it
+was on still verify their address.
 
 A password reset that proves a `policy` email takes the account back from
 whoever claimed the address first. Their display name, language, Terms
@@ -433,7 +450,7 @@ repeating a password or token.
 
 | Route | Notes |
 |---|---|
-| `GET /v1/auth/config`, `GET /v1/auth/options` | Public. Whether sign-up is open (`{signup_enabled}`), and what the account pages offer: sign-up methods, mail and whether its verification mail shows a code (`email_code`), phone policy, Turnstile key, Terms, pending setup, the browser limit, and the sign-in provider's name |
+| `GET /v1/auth/config`, `GET /v1/auth/options` | Public. Whether sign-up is open (`{signup_enabled}`) and the sign-in provider's name (`sign_in_provider`), which the web server renders the sign-in page with; and what the account pages offer: sign-up methods, mail and whether its verification mail shows a code (`email_code`), phone policy, Turnstile key, Terms, pending setup, the browser limit, and the sign-in provider's name |
 | `POST /v1/auth/signup` | `{email, password, user_name?, use_case?, accepted_tos, turnstile_token?}`. Always `{ok: true}`; a registered address gets a password-reset link instead of a second account. If that address is not yet proven, the verification links already sent to it stop working: whoever signed up first chose the password they would prove it for. Disposable and reserved domains are refused, and a `use_case` also submits the Agent application |
 | `POST /v1/auth/login` | `{identifier, password}`; `identifier` is an email address or a login name. `invalid_credentials` for an unknown identifier and a wrong password alike; `account_deleted`, `account_suspended` and `email_not_verified` only after the right password. `email_not_verified` also gives the browser the account's [sign-up cookie](#sessions-and-credentials) entry |
 | `POST /v1/auth/phone/code`, `/phone/signup`, `/phone/login` | A six-digit code bound to its purpose, number and account, with the same answer for every number. Each code request carries its own Turnstile token when Turnstile is configured |
@@ -445,9 +462,11 @@ repeating a password or token.
 | `POST /v1/auth/setup/admin` | First-run setup |
 | `GET /v1/session/me`, `POST /v1/session/logout` | The account (`id`, `agent_access`, `email`, `waitlist`, `identity`, `is_local_admin`); sign the browser's active account out |
 | `GET`/`POST /v1/waitlist` | A verified account's application. Submitting again while pending changes nothing |
-| `GET /v1/admin/accounts` | Search (`q`) and filter (`status`, `account_status`, `team`, `sort`), with counts per state |
+| `GET /v1/admin/accounts` | Search (`q`) and filter (`status`, `account_status`, `team`, `sort`), with counts per state and per pair of states (`admission:revoked,status:active`). Each account has its teams and `last_active_at` |
+| `GET /v1/admin/accounts/{id}` | One account as the list shows it, for its page; 404 `not_found` for an id no account has |
 | `PATCH /v1/admin/accounts/{id}` | `approve`, `reject`, `revoke`, `suspend`, `restore`, `grant_admin`, `revoke_admin`, `delete` or `resume`, at `expected_version`. Approval and rejection are mailed |
 | `PATCH /v1/admin/accounts/{id}/notes`, `GET /{id}/login-events`, `POST /{id}/erase`, `GET /{id}/teams`, `POST /{id}/teams/{team}/transfer` | The note (never shown to the account) and the suspension message (shown at sign-in), sign-in history, erasure, and the teams a deleted account owns |
+| `GET /v1/admin/accounts/{id}/credentials` | [What the account has connected](#what-an-account-has-connected), read-only and without any secret; 404 `not_found` for an id no account has |
 | `GET`/`POST /v1/admin/accounts/signup-domains`, `DELETE /v1/admin/accounts/signup-domains/{domain}`, `DELETE /v1/admin/accounts/login-events` | The signup domain list; purging sign-in events |
 | `/v1/admin/account-mail` | [Mail to accounts](#mail-to-accounts): `POST /preview`, `POST /test`, create, list, detail and cancel |
 
@@ -567,6 +586,42 @@ open record keeps blocking re-approval.
 | A running turn | Asked to stop by the first pass; it stops at its host's next event upload (while the turn reports output) or heartbeat (every 30 s), or when its 120 s attempt lease lapses if the host is silent |
 | Resident member processes | Closed by a pass, or at the host's next residency heartbeat, which no longer extends them |
 | Group terminals and environment actions | Killed by a pass; retried at each check until the host acknowledges |
+
+## What an account has connected
+
+An account's page lists every stored credential the account holds, so an
+administrator can see what a suspended or withdrawn account could still use if
+it got access back. `GET /v1/admin/accounts/{id}/credentials`
+([`application/account_credentials.py`](../../apps/backend/cloud_agent/application/account_credentials.py))
+answers administrators only, like the other account routes, and writes no
+audit row, as no other read of an account does. Its read selects no secret
+column, and nothing on the page uses, changes or revokes a credential.
+
+| Kind | Named by | Added | Last used |
+|---|---|---|---|
+| Model API key (`model_key`) | Its name and Base URL. The key is write-only and nothing records a hint of it | When it was saved | The newest turn started on it |
+| Kept agent sign-in (`kept_sign_in`) | The agent and its vendor account | When its current copy was stored; each refresh of the sign-in stores a new one | The newest turn on that agent's subscription |
+| GitHub, GitLab | The user it connected as, and GitLab's profile address | When it was connected | Not recorded |
+| MCP connection (`mcp`) | Its label and URL, with a static key's hint (`ab****yz`) or the account an OAuth sign-in signed in as | When it was added | Not recorded |
+| SSH server (`ssh_server`) | Its name, `user@address:port` and the SHA-256 fingerprint of the platform's key | When it was added | Not recorded |
+
+A model key or MCP connection its owner turned off, and a sign-in kept for an
+agent the deployment no longer keeps sign-ins for, are marked **Off**. Deleted
+model and MCP connections, archived SSH servers and forgotten sign-ins are left
+out, since nothing can use them again. A connection that stores no credential is
+left out as well: a GitHub connection whose token GitHub refused, which its
+owner's page shows as not connected, and an MCP connection with no key, token,
+client secret or program key, such as one without authentication or one whose
+OAuth sign-in was never completed. A Fork's copied turns ran on nothing and are
+not counted as use. Environment variables and Secrets are not on the list.
+
+Withdrawing access, suspending and deleting the account change none of these.
+They stop the account's work ([above](#stopping-an-accounts-work)), and since
+only a running turn or the owner's own request uses a credential, none is used
+after that. Each stays stored until the account is erased, which removes it
+with the rest of the account's Agent data, and nothing is revoked at GitHub,
+GitLab, a model provider or a vendor. The page says this above the list.
+Revoking a credential from here is not built.
 
 ## Models
 

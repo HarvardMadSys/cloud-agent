@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
+import { inTimeZone } from '@/test/timeZone';
 import { APIError } from '@/lib/utils/errors';
 
 import { accessDenied, AdminRequired, ago, number, RetryAlert } from './shared';
@@ -12,6 +13,7 @@ import { accessDenied, AdminRequired, ago, number, RetryAlert } from './shared';
 afterEach(cleanup);
 
 describe('list row helpers', () => {
+  inTimeZone('America/New_York');
   const now = Date.parse('2026-09-28T12:00:00Z');
 
   it('says how long ago in the few characters a row can afford', () => {
@@ -19,8 +21,9 @@ describe('list row helpers', () => {
     expect(ago('2026-09-28T11:56:00Z', now)).toBe('4m ago');
     expect(ago('2026-09-28T07:00:00Z', now)).toBe('5h ago');
     expect(ago('2026-09-25T12:00:00Z', now)).toBe('3d ago');
-    // Past a week, "days ago" stops meaning much: the UTC date instead.
-    expect(ago('2026-09-14T23:30:00Z', now)).toBe('Sep 14');
+    // Past a week, "days ago" stops meaning much: the local date instead,
+    // which in New York is still the 14th.
+    expect(ago('2026-09-15T02:00:00Z', now)).toBe('Sep 14');
     expect(ago(null, now)).toBe('Unavailable');
   });
 

@@ -86,6 +86,33 @@ _TEAM_SQL = """
  WHERE tm.team_id = $4 AND tm.user_id = a.id AND tm.state = 'active'))
 """
 
+#: When each listed account last did something the database records: signed
+#: in, started a turn (a goal's automatic rounds excluded), or made a change
+#: the audit log names it the actor of, as an administrator (``admin:``) or on
+#: its own account (``self:``). The turn is read newest first by
+#: ``idx_agent_jobs_user``. The audit log has no index by actor id, so its
+#: rows of those two kinds of actor are read once for the whole page, not once
+#: per account.
+_LAST_ACTIVE_SQL = """
+SELECT a.id, GREATEST(
+    a.last_login_at,
+    (SELECT j.created_at FROM agent_jobs j
+     WHERE j.user_id = a.id AND j.turn_source = 'human'
+     ORDER BY j.created_at DESC LIMIT 1),
+    audit.at
+) AS at
+FROM agent_local_accounts a
+LEFT JOIN (
+    SELECT substr(l.actor_id, strpos(l.actor_id, ':') + 1) AS account_id,
+           max(l.created_at) AS at
+    FROM agent_admin_audit_log l
+    WHERE l.actor_type IN ('admin', 'user')
+      AND substr(l.actor_id, strpos(l.actor_id, ':') + 1) = ANY($1::text[])
+    GROUP BY 1
+) audit ON audit.account_id = a.id
+WHERE a.id = ANY($1::text[])
+"""
+
 
 def _like_term(query: str | None) -> str | None:
     term = (query or "").strip()
@@ -511,18 +538,36 @@ class PostgresLocalAccountRepository(
         return [record(row) for row in rows], int(total)
 
     async def account_counts(self) -> dict[str, int]:
-        """How many accounts are in each account state and each application state."""
+        """How many accounts are in each account state, each application state and each pair.
+
+        A pair is keyed ``admission:<a>,status:<s>``: access withdrawn from an
+        account that is still active is one, which no single state counts.
+        """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT 'status:' || a.status AS k, count(*) AS n FROM agent_local_accounts a "
                 "GROUP BY a.status UNION ALL "
                 "SELECT 'admission:' || m.status, count(*) FROM agent_local_admissions m "
-                "GROUP BY m.status"
+                "GROUP BY m.status UNION ALL "
+                "SELECT 'admission:' || m.status || ',status:' || a.status, count(*) "
+                "FROM agent_local_admissions m JOIN agent_local_accounts a ON a.id = m.account_id "
+                "GROUP BY m.status, a.status"
             )
             total = await conn.fetchval("SELECT count(*) FROM agent_local_accounts")
         counts = {str(row["k"]): int(row["n"]) for row in rows}
         counts["all"] = int(total)
         return counts
+
+    async def last_activity(self, account_ids: list[str]) -> dict[str, datetime]:
+        """When each listed account last signed in, started a turn or made an audited change.
+
+        An account with none of the three is left out.
+        """
+        if not account_ids:
+            return {}
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(_LAST_ACTIVE_SQL, list(account_ids))
+        return {row["id"]: row["at"] for row in rows if row["at"] is not None}
 
     # ── The waiting list and administration ──────────────────────────────
 

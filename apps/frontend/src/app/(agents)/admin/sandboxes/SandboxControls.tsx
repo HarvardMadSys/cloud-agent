@@ -57,7 +57,7 @@ function StopControl({
       {!controlsBlocked && (
         <p className="text-xs text-gray-500 dark:text-gray-400">
           {stopBlocked ??
-            `Affects all ${sandbox.member_count} member sessions. The server checks that the sandbox is still idle.`}
+            `Affects ${sandbox.member_count === 1 ? 'its 1 member session' : `all ${sandbox.member_count} member sessions`}. The server checks that the sandbox is still idle.`}
         </p>
       )}
     </div>

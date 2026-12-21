@@ -5,6 +5,12 @@ import type { SessionUserApi } from './session';
 
 export interface AuthConfig {
   signup_enabled: boolean;
+  /**
+   * The provider the sign-in page offers, as in `AuthOptions`, so the page
+   * renders with it rather than growing a line once the options are read
+   * (#1679). Null when there is none; absent from an older server.
+   */
+  sign_in_provider?: SignInProvider | null;
 }
 export type WaitlistStatus = 'not_applied' | 'pending' | 'approved' | 'rejected' | 'revoked';
 export interface WaitlistEntry {
@@ -50,6 +56,12 @@ export interface AccountEntry {
   reviewed_by?: string | null;
   /** The active teams the account is in, owned ones first; named by the admin list only. */
   teams?: AccountTeam[] | null;
+  /**
+   * When the account last signed in, sent a message that started a run (not
+   * a goal's automatic run) or made a change the audit log records. Read by
+   * the admin list and the admin read of one account only.
+   */
+  last_active_at?: string | null;
 }
 export interface AccountTeam {
   id: string;

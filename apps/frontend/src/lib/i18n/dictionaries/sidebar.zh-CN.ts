@@ -41,6 +41,7 @@ export const sidebarZhCN: Record<keyof typeof sidebarEn, string> = {
   'sidebar.newTask': '新建任务',
   'sidebar.archived': '已归档',
   'sidebar.fork': 'Fork',
+  'sidebar.forkedTitle': '{title}（Fork）',
   'sidebar.noJobs': '还没有任务。',
   'sidebar.resize': '调整任务列表宽度',
   'sidebar.newTaskIn': '在 {project} 中新建任务',

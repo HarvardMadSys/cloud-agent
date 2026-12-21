@@ -51,11 +51,9 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         True,
         kind="boolean",
         env="AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION",
-        description="When off, a new email account is treated as verified at sign-up and no verification "
-        "mail is sent, so sign-up works without SMTP. Such an address is accepted, not proven: "
-        "it neither matches the signup domain list nor the administrator addresses until a "
-        "link sent to it is followed. Accounts created while it was on still verify their "
-        "address.",
+        description="When off, sign-up works without mail, but a new email address is not proven "
+        "until a link sent to it is followed.",
+        guide="local-accounts.md#identity-and-admission",
     ),
     Setting(
         "accounts.approval_policy",
@@ -64,9 +62,9 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         "manual",
         env="AGENT_LOCAL_SIGNUP_APPROVAL",
         choices=("manual", "domains"),
-        description="manual: every account waits for an administrator. domains: an account whose email "
-        "domain is on the signup domain list is approved as soon as it is verified, and with "
-        "an empty list every verified account is.",
+        description="manual: an administrator approves each account. domains: verified accounts on "
+        "the signup domain list are approved at once.",
+        guide="local-accounts.md#identity-and-admission",
     ),
     Setting(
         "accounts.signup_admin_notify",
@@ -113,13 +111,9 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         env="AGENT_LOCAL_ADMIN_EMAILS",
         check=_emails,
         hint="Use comma-separated email addresses.",
-        description="Comma-separated, as HybridInference's ADMIN_EMAILS: an account whose email is listed "
-        "and proven is approved and made an administrator when it signs in. Proven means a "
-        "link sent to the address was followed (verification, address change or password "
-        "reset) or the operator created the account; an address accepted while email "
-        "verification is off is not proven until its owner resets the password. The list "
-        "stays in charge: withdrawing a listed account's administration or access is refused "
-        "until its address is removed here, since it would be granted again at sign-in.",
+        description="Comma-separated. An account whose proven email is listed becomes an "
+        "administrator when it signs in.",
+        guide="local-accounts.md#the-first-administrator",
     ),
     _numeric(
         "accounts.session_ttl_days",
@@ -185,8 +179,9 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         False,
         kind="boolean",
         env="AGENT_LOCAL_SIGNUP_REQUIRE_RESOLVED_CLIENT_IP",
-        description="When the client address cannot be told (behind an untrusted proxy), "
-        "refuse sign-up instead of counting it in the shared unresolved budget.",
+        description="Refuse a sign-up whose client address is unknown, instead of counting it in "
+        "the budget such sign-ups share.",
+        guide="configuration.md#accounts",
     ),
     _numeric(
         "accounts.unresolved_signup_per_hour",
@@ -235,10 +230,8 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         env="AGENT_SMTP_PASSWORD",
         secret=True,
         sent_to=("accounts.smtp_host", "accounts.smtp_port", "accounts.smtp_security"),
-        description=(
-            "Sent only to the SMTP host and port it was saved for, with the same security: "
-            "changing any of them needs the password entered again, or cleared first."
-        ),
+        description="Sent only to the SMTP host, port and security it was saved with.",
+        guide="operations.md#editing-settings",
     ),
     Setting("accounts.smtp_from", "Sender address", CATEGORY, "", env="AGENT_SMTP_FROM"),
     Setting(
@@ -290,12 +283,9 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         0,
         2**31 - 1,
         env="AGENT_TENCENT_SES_TEMPLATE_VERIFICATION_CODE",
-        description=(
-            "0 means none: verification mail goes through the verification template and "
-            "carries its link alone. A template approved with {{code}} beside {{link}} and "
-            "{{site_name}} sends it with the six-digit code that proves the mailbox as the "
-            "link does."
-        ),
+        description="A template that also shows a six-digit code. 0 means none: verification "
+        "mail carries its link alone.",
+        guide="configuration.md#accounts",
     ),
     _numeric(
         "accounts.tencent_ses_template_password_reset",
@@ -481,7 +471,7 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         "",
         env="AGENT_TURNSTILE_SECRET_KEY",
         secret=True,
-        description="When empty, captcha is not checked (as HybridInference).",
+        description="When empty, captcha is not checked.",
     ),
 )
 

@@ -4,7 +4,10 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
+import { inTimeZone } from '@/test/timeZone';
 import { SandboxIncidentBadge } from './SandboxIncidentBadge';
+
+inTimeZone('America/New_York');
 
 function sandbox(fields: Partial<AdminSandbox>): AdminSandbox {
   return fields as AdminSandbox;
@@ -20,9 +23,10 @@ describe('SandboxIncidentBadge', () => {
         })}
       />,
     );
+    // When, in local time and in UTC.
     expect(screen.getByText('Incident: out of memory repeated')).toHaveAttribute(
       'title',
-      '2026-11-05T10:00:00Z',
+      expect.stringMatching(/^Nov 5, 2026, 5:00:00\sAM EST\nNov 5, 2026, 10:00:00\sAM UTC$/),
     );
   });
 

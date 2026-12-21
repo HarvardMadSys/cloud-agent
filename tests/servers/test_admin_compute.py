@@ -113,6 +113,18 @@ class MemoryResources:
     async def record_admin_action(self, **kwargs: Any) -> None:
         self.audit_rows.append(kwargs)
 
+    async def first_actions(self, *, action, target_type, target_ids):
+        """Who added a connection, as the trail reads it: its rows name it in their details."""
+        assert target_type == "compute_connection"
+        first: dict[str, dict[str, Any]] = {}
+        for row in (row for row in self.audit_rows if row["action"] == action):
+            target = (row["details"] or {}).get("connection_id")
+            kind = "break_glass" if row["actor_id"] == "admin-token" else "admin"
+            actor = {"actor_type": kind, "actor_label": None, "actor_deleted": False}
+            if target in target_ids:
+                first.setdefault(target, {**row, **actor})
+        return first
+
     async def provider_defaults(self, provider_id):
         return self.defaults.get(provider_id, {})
 
@@ -146,6 +158,8 @@ class MemoryResources:
         if old and expected != old["revision"]:
             raise StorageConflict(ConflictCode.REVISION_CONFLICT)
         row = {"id": connection_id, **kwargs, "revision": old["revision"] + 1 if old else 1}
+        # As the table's default: the time the row was first saved.
+        row["created_at"] = old.get("created_at") if old else datetime.now(UTC)
         self.connections[connection_id] = row
         return row
 
@@ -377,7 +391,7 @@ async def compute_api(monkeypatch):
     )
     app = FastAPI()
     app.state.compute_commands = commands
-    app.state.storage = SimpleNamespace(audit=repo)
+    app.state.storage = SimpleNamespace(audit=repo, audit_log=repo)
     app.include_router(admin_compute.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client, repo, app

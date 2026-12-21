@@ -41,7 +41,9 @@ from cloud_agent.api.deps import (
     verify_admin_access,
 )
 from cloud_agent.api.errors import typed_error
+from cloud_agent.application.account_credentials import connected_credentials
 from cloud_agent.application.owner_termination import terminate_owner_access
+from cloud_agent.domain.accounts import AccountNotFound
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.accounts import (
     AccountActionRequest,
@@ -50,6 +52,8 @@ from cloud_agent.schemas.accounts import (
     AccountNotesRequest,
     AccountTeam,
     AdminAccountsResponse,
+    ConnectedCredential,
+    ConnectedCredentialsResponse,
     EraseAccountRequest,
     EraseAccountResponse,
     LoginEventEntry,
@@ -107,17 +111,27 @@ async def list_accounts(
         sort=sort,
         team_id=team,
     )
-    teams = await accounts.team_memberships([record.id for record in records])
     return AdminAccountsResponse(
-        accounts=[
-            account_entry(record).model_copy(
-                update={"teams": [AccountTeam(**team) for team in teams.get(record.id, [])]}
-            )
-            for record in records
-        ],
+        accounts=await _listed(accounts, records),
         total=total,
         counts=await accounts.account_counts(),
     )
+
+
+async def _listed(accounts: Any, records: list[Any]) -> list[AccountEntry]:
+    """The accounts as the list shows them: each with its teams and its last activity."""
+    ids = [record.id for record in records]
+    teams = await accounts.team_memberships(ids)
+    active = await accounts.last_activity(ids)
+    return [
+        account_entry(record).model_copy(
+            update={
+                "teams": [AccountTeam(**team) for team in teams.get(record.id, [])],
+                "last_active_at": active.get(record.id),
+            }
+        )
+        for record in records
+    ]
 
 
 # ── Static paths, before the parameterized ones ─────────────────────────
@@ -244,6 +258,19 @@ async def remove_signup_domain(
 # ── One account ─────────────────────────────────────────────────────────
 
 
+@router.get("/{account_id}", response_model=AccountEntry)
+async def read_account(
+    account_id: str, request: Request, _admin: str = Depends(verify_admin_access)
+) -> AccountEntry:
+    """One account as the list shows it, for its own page; 404 for an id no account has."""
+    accounts = local_accounts(request)
+    record = await accounts.get_account(account_id)
+    if record is None:
+        raise AccountNotFound(account_id)
+    (entry,) = await _listed(accounts, [record])
+    return entry
+
+
 @router.patch("/{account_id}", response_model=AccountEntry, dependencies=[Depends(require_json)])
 async def change_account(
     account_id: str,
@@ -333,6 +360,24 @@ async def account_login_events(
     """The account's most recent sign-in attempts, newest first."""
     rows = await local_accounts(request).login_events(account_id=account_id, limit=limit)
     return LoginEventsResponse(events=[LoginEventEntry(**row) for row in rows])
+
+
+@router.get("/{account_id}/credentials", response_model=ConnectedCredentialsResponse)
+async def account_credentials(
+    account_id: str, request: Request, _admin: str = Depends(verify_admin_access)
+) -> ConnectedCredentialsResponse:
+    """What the account has connected that holds a credential, never the credential.
+
+    Its model keys, the vendor sign-ins kept for its chats, its GitHub and
+    GitLab connections, its MCP connections and its SSH servers. Read-only:
+    nothing here uses, changes or revokes one. 404 for an id no account has.
+    """
+    if await local_accounts(request).get_account(account_id) is None:
+        raise AccountNotFound(account_id)
+    listed = await connected_credentials(require_store(app_storage(request)), account_id=account_id)
+    return ConnectedCredentialsResponse(
+        credentials=[ConnectedCredential(**item) for item in listed]
+    )
 
 
 @router.post(

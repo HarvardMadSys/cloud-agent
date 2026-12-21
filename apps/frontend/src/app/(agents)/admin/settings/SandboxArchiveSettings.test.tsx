@@ -58,6 +58,25 @@ describe('sandbox archive settings card', () => {
     expect(screen.getByLabelText('Multipart part bytes')).toBeVisible();
   });
 
+  it('sums up the switch and the access key, and links the guide that explains the rest', () => {
+    render(<SandboxArchiveSettingsCard settings={settings()} busy={false} onSave={vi.fn()} />);
+
+    expect(screen.getByLabelText('Enable sandbox archives')).toHaveAccessibleDescription(
+      "Keeps an initial and a final copy of each sandbox in S3. While off, a deleted chat's " +
+        'sandbox is removed without one.',
+    );
+    expect(screen.getByLabelText('AWS access key ID')).toHaveAccessibleDescription(
+      'Optional. Without one, the control plane uses its own workload identity, which needs ' +
+        'the bucket owner and KMS key.',
+    );
+    expect(
+      screen.getByRole('link', { name: 'Learn more about sandbox archives (opens in a new tab)' }),
+    ).toHaveAttribute(
+      'href',
+      'https://doc.agent.hybridinference.org/operations.html#sandbox-archives',
+    );
+  });
+
   it('separates saved policy from sandbox manager rollout by revision, counting every server toward another bucket', () => {
     const hosts = [
       { host: 'runner-a', sandbox_archive_settings_applied_revision: 7 },

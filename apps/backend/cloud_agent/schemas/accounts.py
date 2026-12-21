@@ -52,9 +52,13 @@ class SignInProviderOffer(BaseModel):
 
 
 class AuthConfigResponse(BaseModel):
-    """Whether this deployment offers sign-up. Public; carries no secret."""
+    """Whether this deployment offers sign-up, and its sign-in provider. Public; no secret."""
 
     signup_enabled: bool
+    #: The provider the sign-in page offers, as in ``AuthOptionsResponse``. It is
+    #: here too so the web server can render the sign-in page with it, instead of
+    #: the page growing a line once the browser reads the options (#1679).
+    sign_in_provider: SignInProviderOffer | None = None
 
 
 class AuthOptionsResponse(BaseModel):
@@ -387,6 +391,11 @@ class AccountEntry(BaseModel):
     reviewed_by: str | None = None
     #: Named by the administration list only; ``None`` where it was not read.
     teams: list[AccountTeam] | None = None
+    #: When the account last signed in, started a turn (not a goal's automatic
+    #: round) or made a change the audit log records. Read by the
+    #: administration list and the one-account read only; ``None`` elsewhere,
+    #: and for an account that has done none of the three.
+    last_active_at: datetime | None = None
 
 
 class AdminAccountsResponse(BaseModel):
@@ -434,6 +443,46 @@ class LoginEventsResponse(BaseModel):
     """An account's most recent sign-in attempts."""
 
     events: list[LoginEventEntry]
+
+
+class ConnectedCredential(BaseModel):
+    """One thing an account connected that holds a credential; never the credential.
+
+    ``kind`` says what it is: a model API key (``model_key``), a vendor sign-in
+    kept for the account's chats (``kept_sign_in``), a GitHub or GitLab
+    connection, an MCP connection (``mcp``) or an SSH server's platform key
+    (``ssh_server``).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["model_key", "kept_sign_in", "github", "gitlab", "mcp", "ssh_server"]
+    id: str
+    #: What the account calls it, or the agent of a kept sign-in, or the
+    #: GitHub or GitLab user it connected as.
+    name: str
+    #: Where it is used: a model key's Base URL, a kept sign-in's vendor
+    #: account, a GitLab profile, an MCP server's URL (none for one that runs
+    #: in the sandbox) or an SSH server's ``user@address:port``.
+    provider: str | None = None
+    #: What tells it apart without being it: an MCP key's hint (``ab****yz``),
+    #: the account an MCP OAuth sign-in signed in as, or an SSH key's
+    #: ``SHA256:`` fingerprint. Nothing records one for a model key.
+    identifier: str | None = None
+    #: False for a model key or MCP connection its owner turned off, and for a
+    #: kept sign-in whose agent the deployment no longer keeps sign-ins for.
+    enabled: bool = True
+    #: When it was added; for a kept sign-in, when its current copy was stored.
+    added_at: datetime | None = None
+    #: The newest turn started on a model key, or on the agent's subscription
+    #: for a kept sign-in; ``None`` where nothing records use.
+    last_used_at: datetime | None = None
+
+
+class ConnectedCredentialsResponse(BaseModel):
+    """What one account has connected, by kind, oldest first."""
+
+    credentials: list[ConnectedCredential]
 
 
 class PurgedResponse(BaseModel):
@@ -631,6 +680,8 @@ __all__ = [
     "BrowserAccountEntry",
     "BrowserAccountsResponse",
     "ChangePasswordRequest",
+    "ConnectedCredential",
+    "ConnectedCredentialsResponse",
     "CreateBroadcastRequest",
     "DeleteAccountRequest",
     "EmailCodeRequest",

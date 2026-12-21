@@ -13,6 +13,9 @@ async function admin<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export type AccountStatus = 'active' | 'suspended' | 'deleted';
+/** One account as the People list shows it, for its own page; 404 for an id no account has. */
+export const getAccount = (accountId: string, signal?: AbortSignal) =>
+  admin<AccountEntry>(`/v1/admin/accounts/${encodeURIComponent(accountId)}`, { signal });
 export const saveAccountNotes = (
   account: AccountEntry,
   notes: { admin_note?: string; suspension_message?: string },
@@ -45,6 +48,34 @@ export function purgeLoginEvents(target: { olderThanDays: number } | { accountId
     method: 'DELETE',
   });
 }
+export type CredentialKind =
+  | 'model_key'
+  | 'kept_sign_in'
+  | 'github'
+  | 'gitlab'
+  | 'mcp'
+  | 'ssh_server';
+/** One thing an account connected that holds a credential; never the credential. */
+export interface ConnectedCredential {
+  kind: CredentialKind;
+  id: string;
+  /** What the account calls it, the agent of a kept sign-in, or the GitHub or GitLab user. */
+  name: string;
+  /** Where it is used: a Base URL, a vendor account, a profile, an MCP URL, `user@host:port`. */
+  provider: string | null;
+  /** What tells it apart without being it: an MCP key's hint or account, an SSH fingerprint. */
+  identifier: string | null;
+  enabled: boolean;
+  /** When it was added; for a kept sign-in, when its current copy was stored. */
+  added_at: string | null;
+  /** The newest run on a model key or a kept sign-in; null where nothing records use. */
+  last_used_at: string | null;
+}
+export const listAccountCredentials = (accountId: string, signal?: AbortSignal) =>
+  admin<{ credentials: ConnectedCredential[] }>(
+    `/v1/admin/accounts/${encodeURIComponent(accountId)}/credentials`,
+    { signal },
+  );
 export interface ErasureResult {
   account: AccountEntry;
   deleted: Record<string, number>;

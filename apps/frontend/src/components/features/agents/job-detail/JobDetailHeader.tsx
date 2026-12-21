@@ -21,12 +21,36 @@ import type { JobDetailPanels } from './useJobDetailPanels';
 import { shortcutAriaLabel, shortcutLabel } from '@/lib/keyboardShortcuts';
 import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
 import { Tooltip } from '@/components/ui/Tooltip';
+import { useChangeCount } from '../workspace/changeCount';
 
 const VIEW_LABELS = {
   chat: 'jobPage.view.chat',
   trajectory: 'jobPage.view.trajectory',
   context: 'jobPage.view.context',
 } as const;
+
+/**
+ * Where a Fork, an Edit & rewind or a side chat was copied from, linking back
+ * to that conversation, which its address opens at its newest turn.
+ */
+function ForkedFrom({ source }: { source: AgentJob['forkedFrom'] }) {
+  const t = useT();
+  if (!source) return null;
+  return (
+    <span
+      className="agent-conversation-fork min-w-0 truncate text-xs text-muted"
+      title={`${t('conversationPage.forkedFrom')} ${source.title}`}
+    >
+      {t('conversationPage.forkedFrom')}{' '}
+      <Link
+        href={`/${source.jobId}`}
+        className="ui-focus-ring rounded-sm hover:text-foreground hover:underline"
+      >
+        {source.title}
+      </Link>
+    </span>
+  );
+}
 
 export function JobDetailHeader({
   panels,
@@ -71,6 +95,7 @@ export function JobDetailHeader({
   const { tab, setTab, openWorkspace, workspaceOpen, toggleWorkspace, workspaceShortcut } = panels;
   const activityLabel = t(activityVisible ? 'jobPage.hideActivity' : 'jobPage.showActivity');
   const workspaceLabel = t(workspaceOpen ? 'jobPage.closeWorkspace' : 'jobPage.openWorkspace');
+  const changes = useChangeCount(job.diffFiles.length);
   return (
     <header className="agent-conversation-header relative z-20 shrink-0 border-b border-border bg-surface px-3 sm:px-4">
       {isArchived ? (
@@ -102,6 +127,7 @@ export function JobDetailHeader({
                 {job.repo}
               </span>
             )}
+            <ForkedFrom source={job.forkedFrom} />
             <SharedWorkspaceBadge shared={Boolean(job.workspaceShared)} />
           </div>
           <ThreadActions
@@ -164,16 +190,18 @@ export function JobDetailHeader({
               </Tooltip>
             ) : null}
             {job.diffFiles.length ? (
-              <button
-                type="button"
-                onClick={() => openWorkspace('git')}
-                className="ui-focus-ring hidden min-h-9 items-center rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-gray-600 dark:text-gray-400 transition-colors hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100 sm:inline-flex [@media(pointer:coarse)]:min-h-11"
-              >
-                {t('jobPage.changes')}
-                <span className="ml-1 rounded bg-gray-100 dark:bg-white/5 px-1.5 py-0.5 text-[12px]">
-                  {job.diffFiles.length}
-                </span>
-              </button>
+              <Tooltip content={changes.title}>
+                <button
+                  type="button"
+                  onClick={() => openWorkspace('git')}
+                  className="ui-focus-ring hidden min-h-9 items-center rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-gray-600 dark:text-gray-400 transition-colors hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100 sm:inline-flex [@media(pointer:coarse)]:min-h-11"
+                >
+                  {t('jobPage.changes')}
+                  <span className="ml-1 rounded bg-gray-100 dark:bg-white/5 px-1.5 py-0.5 text-[12px]">
+                    {changes.label}
+                  </span>
+                </button>
+              </Tooltip>
             ) : null}
             {isActive ? (
               <button

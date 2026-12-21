@@ -28,6 +28,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerE
 import type { AgentHostCapacityPoint, CapacityRange } from '@/lib/api/admin';
 
 import { formatUtcAxisTick } from './capacity';
+import { countOf } from './format';
 import {
   type CapacityMetric,
   CHART_VIEW,
@@ -156,7 +157,7 @@ export default function CapacityChart({
         <span className="text-sm font-semibold text-gray-900 dark:text-gray-50">{title}</span>
         <span className="text-[12px] text-gray-500 dark:text-gray-400">
           {highest === null
-            ? `· ${observed} observations`
+            ? `· ${countOf(observed, 'observation', 'observations')}`
             : `· Highest observed in range: ${highest.toFixed(1)}%`}
         </span>
       </figcaption>

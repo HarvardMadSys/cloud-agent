@@ -67,8 +67,13 @@ class Setting:
     default: SettingValue
     kind: SettingKind = "string"
     env: str | None = None
-    #: What the administrator needs to know beyond the label; empty says nothing.
+    #: What the administrator needs to know beyond the label, in one short
+    #: sentence of plain words; empty says nothing. The rest goes in ``guide``.
     description: str = ""
+    #: The guide section that explains the setting at length, as
+    #: ``page.md#section`` under ``docs/developer``. The admin page links to it
+    #: as "Learn more"; empty links nowhere.
+    guide: str = ""
     minimum: float | None = None
     maximum: float | None = None
     choices: tuple[str, ...] = ()
@@ -190,6 +195,8 @@ class Setting:
             "default": self.default,
             "secret": self.secret,
         }
+        if self.guide:
+            result["guide"] = self.guide
         if self.minimum is not None:
             result["minimum"] = self.minimum
         if self.maximum is not None:
@@ -291,6 +298,7 @@ def _numeric(
     *,
     env: str | None = None,
     description: str = "",
+    guide: str = "",
     apply_mode: ApplyMode = "unverified",
     apply_description: str = "",
 ) -> Setting:
@@ -304,6 +312,7 @@ def _numeric(
         minimum=minimum,
         maximum=maximum,
         description=description,
+        guide=guide,
         apply_mode=apply_mode,
         apply_description=apply_description,
     )

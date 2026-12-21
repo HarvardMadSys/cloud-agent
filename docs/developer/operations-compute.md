@@ -72,6 +72,16 @@ introduced it named the first saved key it found among Server setup's key,
 CloudLab's and then Chameleon's sign-in key, the autoscaling policy's key and
 the newest server's key, preferring a verified one while autoscaling was on.
 
+Wherever the console names a saved SSH key (a server's **Access settings**,
+**SSH key** and **Accounts & SSH keys** in Settings → Compute, **Add server**,
+autoscaling and Server setup), it shows the key's name, the SHA-256 fingerprint
+of its public half as `ssh-keygen -l` prints it, and when the key was added and
+by whom. `GET /admin/agent/compute-connections` returns these as
+`public_key_fingerprint`, `created_at` and `added_by`. `added_by` is the actor
+of the key's `agent.compute.connection.create` audit row, named as the Audit
+log names it, and `null` if that row was never written or could not be read.
+Nothing records when a key last signed in to a machine.
+
 ### Preparing an existing SSH server
 
 An existing machine must meet these requirements before it is added. A new

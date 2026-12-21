@@ -17,8 +17,8 @@ import {
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { Time } from '../shared';
 import {
-  absoluteTime,
   buttonClass,
   ErrorNotice,
   Field,
@@ -28,7 +28,7 @@ import {
   Reasons,
   remainingTime,
 } from './compute-ui';
-import { everyInterval } from './format';
+import { countOf, everyInterval } from './format';
 
 export default function ComputeResourcePanel({
   allocation,
@@ -116,7 +116,7 @@ export default function ComputeResourcePanel({
           </p>
           {allocation.expires_at && (
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              {absoluteTime(allocation.expires_at)}
+              <Time value={allocation.expires_at} />
             </p>
           )}
           {allocation.rotation && <RotationSummary rotation={allocation.rotation} />}
@@ -177,7 +177,9 @@ export default function ComputeResourcePanel({
             ))}
             <div className="flex justify-between gap-4 px-4 py-3">
               <dt className="shrink-0 text-gray-500 dark:text-gray-400">Last observed</dt>
-              <dd className="text-right">{absoluteTime(allocation.observed_at)}</dd>
+              <dd className="text-right">
+                <Time value={allocation.observed_at} fallback="Not observed" />
+              </dd>
             </div>
           </dl>
           {allocation.check_interval_seconds != null && (
@@ -509,11 +511,16 @@ export default function ComputeResourcePanel({
             {impact && (
               <div className="space-y-2 rounded-lg border border-amber-300 p-3 text-sm dark:border-amber-700">
                 <p>
-                  {impact.nodes.length} nodes · {impact.hosts.length} Host environments
+                  {countOf(impact.nodes.length, 'node', 'nodes')} ·{' '}
+                  {countOf(impact.hosts.length, 'Host environment', 'Host environments')}
                 </p>
                 <p>
-                  {impact.active_attempts} running attempts · {impact.retained_groups} retained
-                  sandbox groups
+                  {countOf(impact.active_attempts, 'running attempt', 'running attempts')} ·{' '}
+                  {countOf(
+                    impact.retained_groups,
+                    'retained sandbox group',
+                    'retained sandbox groups',
+                  )}
                 </p>
                 <p>Affected Hosts: {impact.hosts.join(', ') || 'None registered'}</p>
                 {impact.global_active_host && (
@@ -564,10 +571,14 @@ function RotationSummary({ rotation }: { rotation: ComputeRotation }) {
   return (
     <div className="mt-3 space-y-1 text-sm text-gray-500 dark:text-gray-400">
       {rotation.enabled && rotation.decide_at && (
-        <p>Renewed or moved to a new node from {absoluteTime(rotation.decide_at)}</p>
+        <p>
+          Renewed or moved to a new node from <Time value={rotation.decide_at} />
+        </p>
       )}
       {rotation.enabled && rotation.replace_after && (
-        <p>Moved to a new node after {absoluteTime(rotation.replace_after)}</p>
+        <p>
+          Moved to a new node after <Time value={rotation.replace_after} />
+        </p>
       )}
       {last && (
         <p>

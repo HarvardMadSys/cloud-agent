@@ -401,6 +401,7 @@ def public_connection(record: dict[str, Any]) -> dict[str, Any]:
             "masked_summary",
             "revision",
             "observed_at",
+            "created_at",
             "updated_at",
         )
     }

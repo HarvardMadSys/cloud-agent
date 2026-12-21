@@ -74,7 +74,7 @@ for (const width of [1440, 390]) {
     page,
   }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto('/admin/settings?tab=application-Operations');
+    await page.goto('/admin/settings?tab=operations');
     const panel = page.getByRole('tabpanel', { name: 'Operations', exact: true });
     await expect(setting(page, 'log_level')).toBeVisible();
     await expect(setting(page, 'pgadmin_url')).toBeVisible();

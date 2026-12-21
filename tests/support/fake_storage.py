@@ -1113,6 +1113,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         source_job_id: str,
         user_id: str,
         idempotency_key: str,
+        side_chat: bool = False,
     ) -> dict[str, Any] | None:
         """Model the new same-container native-fork saga for route tests."""
         source = self.jobs.get(source_job_id)
@@ -1139,6 +1140,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "state": "preparing",
             "user_id": user_id,
             "idempotency_key": idempotency_key,
+            "target_side_chat_of": source["thread_id"] if side_chat else None,
             "host": sandbox.get("host", "runner-a"),
             "sandbox_id": sandbox["sandbox_id"],
             "sandbox_generation": sandbox.get("generation", 1),
@@ -1319,6 +1321,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             keys.append((turn[m["job_id"]], int(m["role"] != "user"), m["id"], m["job_id"]))
         entries = [dict(zip(_ENTRY_KEYS, k, strict=True)) for k in sorted(keys)[::-1]]
         return {
+            **self._fork_source(jobs, user_id),
             "id": thread_id,
             "repo": job["repo"],
             "title": jobs[0].get("title") or jobs[0]["task_prompt"].splitlines()[0],
@@ -1330,6 +1333,27 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "jobs": jobs,
             "_entries": entries,
             "_has_more": False,
+        }
+
+    def _fork_source(self, jobs: list[dict[str, Any]], user_id: str) -> dict[str, Any]:
+        """As the real read: the conversation the newest copied turn names, if the owner has it.
+
+        This store keeps no thread rows: a deleted job stands for its deleted
+        conversation, as in `get_thread_for_job`, and the title is the source
+        conversation's, from its first turn, as that read names a thread.
+        """
+        copies = [job for job in jobs if job.get("fork_source_job_id")]
+        source = self.jobs.get(copies[-1]["fork_source_job_id"]) if copies else None
+        if source is None or source["user_id"] != user_id or source.get("deleted_at"):
+            return {}
+        first = min(
+            (item for item in self.jobs.values() if item["thread_id"] == source["thread_id"]),
+            key=lambda item: item["turn_no"],
+        )
+        return {
+            "forked_from_job_id": source["id"],
+            "forked_from_thread_id": source["thread_id"],
+            "forked_from_title": first.get("title") or first["task_prompt"].splitlines()[0],
         }
 
     async def thread_stats(self, *, job_id: str, user_id: str) -> dict[str, Any] | None:

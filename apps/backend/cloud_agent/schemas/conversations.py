@@ -20,6 +20,14 @@ AgentSessionState = Literal[
 AgentSessionDeleteBlockReason = Literal["fork_in_progress"]
 
 
+class AgentForkRequest(BaseModel):
+    """What a Fork is for; the body may be left out for an ordinary Fork."""
+
+    #: A side chat of the source's conversation: the owner's lists leave it
+    #: out, and archiving or deleting that conversation does the same to it.
+    side_chat: bool = False
+
+
 class AgentSessionResponse(BaseModel):
     """One conversation with its stable title and latest turn."""
 
@@ -228,6 +236,16 @@ class AgentThreadPinResponse(BaseModel):
     pinned_at: str | None = None
 
 
+class AgentThreadForkSource(BaseModel):
+    """The conversation a Fork, an Edit & rewind or a side chat was copied from."""
+
+    #: The source's turn the copy was made at; its address opens that conversation.
+    job_id: str
+    thread_id: str
+    #: The source conversation's title as it is now, not as it was when copied.
+    title: str
+
+
 class AgentThreadResponse(BaseModel):
     """Conversation context and runs for the thread containing a job."""
 
@@ -246,6 +264,9 @@ class AgentThreadResponse(BaseModel):
     created_at: str | None = None
     updated_at: str | None = None
     archived_at: str | None = None
+    #: Where this conversation was copied from, while its owner still has the
+    #: source; null for a conversation that is not a copy.
+    forked_from: AgentThreadForkSource | None = None
 
 
 class AgentThreadStatsResponse(BaseModel):

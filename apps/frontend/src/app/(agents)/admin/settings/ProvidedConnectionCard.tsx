@@ -11,6 +11,7 @@ import {
   type OperatorModelConnection,
 } from '@/lib/api/adminOperatorModels';
 
+import { dateTime, timeTitle } from '../shared';
 import { ProvidedModelNotes } from './ProvidedModelNotes';
 import { ProvidedModelUsage } from './ProvidedModelUsage';
 import { isAccessDenied, pricesText, providedFailure } from './providedModelsForm';
@@ -202,7 +203,7 @@ export function ProvidedConnectionCard({
   // Model connections switched off for the deployment: nothing can be enabled.
   const blockedBy = !connection.enabled && featureOff ? t('adminModels.card.enableFeatureOff') : '';
   const refusedSince = connection.key_refused_at
-    ? new Date(connection.key_refused_at).toLocaleString(locale)
+    ? dateTime(connection.key_refused_at, { locale })
     : '';
   const keyRefused = refusedSince ? t('adminModels.card.keyRefused', { since: refusedSince }) : '';
 
@@ -269,7 +270,11 @@ export function ProvidedConnectionCard({
         </p>
       ) : null}
       {keyRefused ? (
-        <p role="alert" className="mt-2 text-sm leading-6 text-status-warning">
+        <p
+          role="alert"
+          className="mt-2 text-sm leading-6 text-status-warning"
+          title={timeTitle(connection.key_refused_at, locale)}
+        >
           {keyRefused}
         </p>
       ) : null}

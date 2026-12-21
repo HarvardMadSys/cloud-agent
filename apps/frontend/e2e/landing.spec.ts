@@ -1,5 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './network-change';
+import { NO_SESSION } from './session';
 
 // The signed-out home page's demo is drawn tilted in 3D, so only a real
 // browser can say whether a click on one of its tabs reaches that tab.
@@ -23,6 +24,9 @@ const OPTIONS = {
   setup_required: false,
   max_accounts_per_browser: 5,
 };
+
+// A visitor who has not signed in holds no session cookie.
+test.use({ storageState: NO_SESSION });
 
 test.beforeEach(async ({ request, page }) => {
   await request.post('/__fixture/reset');
