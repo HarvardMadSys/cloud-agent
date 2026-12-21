@@ -9,7 +9,9 @@
 // row ends it. While it runs, its live attempt's records say how far it has got
 // (`liveStage`, `liveNote`). An agent that has ended its turn leaves the run
 // finishing, not done: the platform still saves the workspace and reports the
-// end, and the row says how the run ended once it has.
+// end, and the row says how the run ended once it has. A turn that ended
+// because its agent was not signed in waits for its owner's sign-in
+// (`waitsForSignIn`).
 
 import type { TranslationKey } from '@/lib/i18n/translate';
 import type { AgentJob } from './types';
@@ -25,9 +27,34 @@ export type RunState =
   | 'stopping'
   | 'done'
   | 'stopped'
+  | 'signIn'
   | 'failed';
 
-export type RunStateJob = Pick<AgentJob, 'state' | 'cancelRequested' | 'liveNote' | 'liveStage'>;
+/**
+ * What says whether a turn waits for its owner's sign-in. The failure cause is
+ * the turn's own; the conversation's state is the whole conversation's.
+ */
+type SignInJob = Pick<AgentJob, 'state' | 'conversationState' | 'failureCause'>;
+
+export type RunStateJob = Pick<AgentJob, 'cancelRequested' | 'liveNote' | 'liveStage'> & SignInJob;
+
+/**
+ * Whether a turn ended because its agent was not signed in to its owner's own
+ * plan and is still the conversation's latest turn: `latest` says no later
+ * turn is known, and the conversation's state says none has started since.
+ * The agent waits for that sign-in, which is the owner's next step, and the
+ * turn's card offers it (`useSignInAgain`). An earlier turn that failed this
+ * way waits for nothing once a later one exists, even when that one failed
+ * too. The header's pill and the sidebar row's icon both read it here.
+ */
+export function waitsForSignIn(job: SignInJob, latest: boolean): boolean {
+  return (
+    latest &&
+    job.state === 'failed' &&
+    job.conversationState === 'failed' &&
+    job.failureCause === 'subscription_sign_in_required'
+  );
+}
 
 /** How far a running turn has got, from its live attempt's records. */
 function runningState({ liveNote, liveStage }: RunStateJob): RunState {
@@ -39,20 +66,31 @@ function runningState({ liveNote, liveStage }: RunStateJob): RunState {
   return 'settingUp';
 }
 
-/**
- * The run's state. `stopping` is the page's own Stop request, which the row
- * records as `cancelRequested` once the server has it.
- */
-export function runState(job: RunStateJob, stopping = false): RunState {
+/** What the page knows of a turn beside its row. */
+export interface RunStateContext {
+  /** No later turn of the conversation is known (`waitsForSignIn`). */
+  latest: boolean;
+  /**
+   * The page's own Stop request, which the row records as `cancelRequested`
+   * once the server has it.
+   */
+  stopping?: boolean;
+}
+
+/** The run's state. */
+export function runState(
+  job: RunStateJob,
+  { latest, stopping = false }: RunStateContext,
+): RunState {
   if (job.state === 'done' || job.state === 'needs_review') return 'done';
   if (job.state === 'cancelled') return 'stopped';
-  if (job.state === 'failed') return 'failed';
+  if (job.state === 'failed') return waitsForSignIn(job, latest) ? 'signIn' : 'failed';
   if (stopping || job.cancelRequested) return 'stopping';
   if (job.state === 'queued') return 'queued';
   return runningState(job);
 }
 
-const ENDED: ReadonlySet<RunState> = new Set(['done', 'stopped', 'failed']);
+const ENDED: ReadonlySet<RunState> = new Set(['done', 'stopped', 'signIn', 'failed']);
 
 /** Whether the run has not ended yet: Stop applies, and its time still counts. */
 export function isLiveRunState(state: RunState): boolean {
@@ -71,6 +109,8 @@ export const RUN_STATE_LABELS: Record<RunState, TranslationKey> = {
   stopping: 'runState.stopping',
   done: 'runState.done',
   stopped: 'runState.stopped',
+  // The sidebar's words for it, so the two say it alike.
+  signIn: 'conversation.state.signIn',
   failed: 'runState.failed',
 };
 

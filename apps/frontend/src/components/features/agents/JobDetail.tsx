@@ -127,7 +127,7 @@ export function JobDetail({
   const { stopping, forking, stop, forkFrom, canReview } = runActions;
   // One reading of where the run stands, for every place on the page that says
   // it and for the sidebar row of this conversation.
-  const run = runState(job, stopping);
+  const run = runState(job, { latest: parentTurn === undefined, stopping });
   useShowRun(job);
   const lineage = useForkLineage({ job, threadJobs, load: panels.trajectoryBuilt });
   // The first turn of the owner's first conversation explains itself as it

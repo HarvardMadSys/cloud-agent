@@ -3,6 +3,7 @@
 import { useT } from '@/components/providers';
 
 import { isSuccessfulState } from '../conversationJob';
+import { waitsForSignIn } from '../runState';
 import { useRowRun, type ShownRun } from '../shownRun';
 import { TONE_TEXT } from '../stateTones';
 import { activityLabel } from './relativeTime';
@@ -24,11 +25,12 @@ const ROW_STATUS_KEYS = {
  * rest, how its latest turn ended. A turn that finished without a pull request
  * (`needs_review`) is done as well. One whose agent waits for its owner's
  * sign-in to their own plan has not gone wrong: signing in is its next step.
+ * The header's pill says the same (`waitsForSignIn`). The turn a row reads is
+ * the newest its list has read, or the open page's when that is the same turn
+ * or a later one (`useRowRun`), so it is the conversation's latest.
  */
 function rowStatus(job: StatusJob): RowStatus {
-  if (job.conversationState === 'failed' && job.failureCause === 'subscription_sign_in_required') {
-    return 'signIn';
-  }
+  if (waitsForSignIn(job, true)) return 'signIn';
   if (job.conversationState !== 'idle') return job.conversationState;
   if (job.state === 'cancelled') return 'stopped';
   if (isSuccessfulState(job.state)) return 'done';

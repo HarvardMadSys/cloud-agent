@@ -6,7 +6,8 @@ import type { RunState } from './runState';
  * which used to colour stopped differently. A run under way is blue, done is
  * green, stopped is amber and failed is red; a queued run, one being stopped
  * and a conversation with no finished turn are grey. Amber also marks a turn
- * that waits for its owner's sign-in, which only the sidebar shows.
+ * that waits for its owner's sign-in (`waitsForSignIn`), which has not gone
+ * wrong.
  */
 export type StateTone = 'live' | 'success' | 'warning' | 'error' | 'quiet';
 
@@ -40,5 +41,6 @@ export const RUN_STATE_TONES: Record<RunState, StateTone> = {
   stopping: 'quiet',
   done: 'success',
   stopped: 'warning',
+  signIn: 'warning',
   failed: 'error',
 };

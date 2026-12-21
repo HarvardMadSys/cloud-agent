@@ -1,6 +1,8 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { conversationActivityEn } from '../src/lib/i18n/dictionaries/conversationActivity';
 import { conversationActivityZhCN } from '../src/lib/i18n/dictionaries/conversationActivity.zh-CN';
+import { subscriptionSignInEn } from '../src/lib/i18n/dictionaries/subscriptionSignIn';
+import { subscriptionSignInZhCN } from '../src/lib/i18n/dictionaries/subscriptionSignIn.zh-CN';
 import {
   ONE_ROW_FITS_REM,
   ONE_ROW_FROM_REM,
@@ -755,12 +757,21 @@ function stateNames(words: Record<string, string>) {
     .map(([, name]) => name);
 }
 
+/**
+ * How much wider than the pill a run waiting for its owner's sign-in may make
+ * it. The pill says that state in the sidebar's words (`RUN_STATE_LABELS`),
+ * which in English with a time of hours are about 9px wider than 12rem, so
+ * the pill grows for it once, as the run ends (`globals.css`).
+ */
+const SIGN_IN_GROWTH = 16;
+
 // Where the title can wrap, the pill keeps one width so the title does not
 // move as the run goes from one state to the next. That width has to hold the
-// longest name in each language, with a time of hours.
-for (const [locale, words] of [
-  ['en', conversationActivityEn],
-  ['zh-CN', conversationActivityZhCN],
+// longest name in each language, with a time of hours, but for a run waiting
+// for its owner's sign-in (`SIGN_IN_GROWTH`).
+for (const [locale, words, signIn] of [
+  ['en', conversationActivityEn, subscriptionSignInEn['conversation.state.signIn']],
+  ['zh-CN', conversationActivityZhCN, subscriptionSignInZhCN['conversation.state.signIn']],
 ] as const) {
   test(`in ${locale} the status pill holds every state's name with a long time`, async ({
     page,
@@ -770,36 +781,42 @@ for (const [locale, words] of [
     await page.goto('/source');
     const status = page.locator('.agent-conversation-status');
     await expect(status).toBeVisible();
-    const { fixed, widths } = await status.evaluate((element, names) => {
-      // A copy of the pill without its fixed width, saying each name and time
-      // as the pill draws them: its dot, the name, a dot between and the time.
-      const measure = (name: string) => {
-        const copy = element.cloneNode(true) as HTMLElement;
-        copy.style.minWidth = '0';
-        copy.style.position = 'absolute';
-        const dot = copy.firstElementChild!;
-        copy.replaceChildren(dot);
-        for (const [text, className] of [
-          [name, ''],
-          ['·', 'text-muted'],
-          ['23h 59m', 'tabular-nums text-muted'],
-        ]) {
-          const part = document.createElement('span');
-          part.textContent = text;
-          part.className = className;
-          copy.append(part);
-        }
-        element.parentElement!.append(copy);
-        const width = copy.getBoundingClientRect().width;
-        copy.remove();
-        return [name, width] as const;
-      };
-      return {
-        fixed: parseFloat(getComputedStyle(element).minWidth),
-        widths: names.map(measure),
-      };
-    }, stateNames(words));
-    expect(widths).not.toHaveLength(0);
-    for (const [name, width] of widths) expect(width, name).toBeLessThanOrEqual(fixed);
+    const { fixed, widths } = await status.evaluate(
+      (element, names) => {
+        // A copy of the pill without its fixed width, saying each name and time
+        // as the pill draws them: its dot, the name, a dot between and the time.
+        const measure = (name: string) => {
+          const copy = element.cloneNode(true) as HTMLElement;
+          copy.style.minWidth = '0';
+          copy.style.position = 'absolute';
+          const dot = copy.firstElementChild!;
+          copy.replaceChildren(dot);
+          for (const [text, className] of [
+            [name, ''],
+            ['·', 'text-muted'],
+            ['23h 59m', 'tabular-nums text-muted'],
+          ]) {
+            const part = document.createElement('span');
+            part.textContent = text;
+            part.className = className;
+            copy.append(part);
+          }
+          element.parentElement!.append(copy);
+          const width = copy.getBoundingClientRect().width;
+          copy.remove();
+          return [name, width] as const;
+        };
+        return {
+          fixed: parseFloat(getComputedStyle(element).minWidth),
+          widths: names.map(measure),
+        };
+      },
+      [...stateNames(words), signIn],
+    );
+    expect(widths).toHaveLength(stateNames(words).length + 1);
+    for (const [name, width] of widths.slice(0, -1)) {
+      expect(width, name).toBeLessThanOrEqual(fixed);
+    }
+    expect(widths.at(-1)![1], signIn).toBeLessThanOrEqual(fixed + SIGN_IN_GROWTH);
   });
 }

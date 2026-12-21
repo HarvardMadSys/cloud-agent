@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openAgentTerminal, streamAgentTerminal } from '@/lib/api/agents';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
+import { jobRow } from '@/test/agentJobs';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
 
@@ -203,5 +204,34 @@ describe('the sign-in on a turn that failed for want of it', () => {
     );
     expect(openAgentTerminal).toHaveBeenCalledOnce();
     expect(submitThreadMessage).toHaveBeenCalledOnce();
+  });
+});
+
+// The header's pill reads the turn on screen, with what the page knows of the
+// conversation's later turns: only its latest turn waits for a sign-in.
+describe('the header’s status pill after a turn failed for want of a sign-in', () => {
+  /** A turn of the conversation, as the thread read returns it, failed with `detail`. */
+  const row = (id: string, turnNo: number, detail: string) =>
+    jobRow({
+      id,
+      thread_id: 'athr_sign',
+      turn_no: turnNo,
+      state: 'failed',
+      conversation_state: 'failed',
+      detail,
+    });
+  const pill = () => screen.getByRole('group', { name: 'Run status' });
+
+  it('waits for the sign-in on the latest turn, after an earlier one failed the same way', () => {
+    const second: AgentJob = { ...FAILED, id: 'ajob_sign_2', turnNo: 2 };
+    const threadJobs = [row('ajob_sign', 1, DETAIL), row('ajob_sign_2', 2, DETAIL)];
+    render(<JobDetail userId="alice" job={second} threadJobs={threadJobs} />);
+    expect(pill()).toHaveTextContent(/^Waiting for sign-in/);
+  });
+
+  it('says the earlier turn failed once a later turn has failed another way', () => {
+    const threadJobs = [row('ajob_sign', 1, DETAIL), row('ajob_later', 2, 'agent exited 1')];
+    render(<JobDetail userId="alice" job={FAILED} threadJobs={threadJobs} />);
+    expect(pill()).toHaveTextContent(/^Failed/);
   });
 });

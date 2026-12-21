@@ -257,3 +257,86 @@ for (const width of [1440, 1084, 884, 404, 320]) {
     if (width >= 390) expect(bounds.height).toBeLessThanOrEqual(idle.height + 0.5);
   });
 }
+
+// A turn that ended because its agent was not signed in to its owner's plan
+// waits for that sign-in, which its card offers. The pill says so in the
+// sidebar's words and amber, and leaves the header as any ended run does.
+const SIGN_IN_DETAIL =
+  'Codex is not signed in to ChatGPT in this chat. Open this chat’s Terminal tab, choose ' +
+  'Sign in to ChatGPT, finish signing in there, and send your message again. ' +
+  '(subscription_sign_in_required)';
+
+// A run of hours: in English the state is wider than the pill's fixed width
+// with such a time, and the pill grows for it.
+for (const { width, seconds, clock } of [
+  { width: 1084, seconds: 5, clock: '5s' },
+  { width: 404, seconds: 5, clock: '5s' },
+  { width: 1084, seconds: 23 * 3600 + 59 * 60, clock: '23h 59m' },
+]) {
+  test(`a run of ${clock} waiting for its owner’s sign-in reads alike in the pill and the sidebar at ${width}px`, async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width, height: 685 });
+    await page.route('**/api/v1/agent/config', async (route) => {
+      const config = await (await route.fetch()).json();
+      const plan = {
+        id: 'sub_codex',
+        name: 'ChatGPT',
+        agent: 'Codex',
+        models: ['gpt-5.5'],
+        model_runtimes: { 'gpt-5.5': ['codex'] },
+        model_efforts: {},
+      };
+      await route.fulfill({ json: { ...config, subscription_sources: [plan] } });
+    });
+    const source = {
+      state: 'failed',
+      conversation_state: 'failed',
+      model: 'gpt-5.5',
+      model_connection_id: 'sub_codex',
+      started_at: ago(65 + seconds),
+      finished_at: ago(65),
+      detail: SIGN_IN_DETAIL,
+    };
+    const config = { jobs: { source } };
+    expect((await request.post('/__fixture/config', { data: config })).ok()).toBe(true);
+    // The page looks for the turn's screenshots, of which there are none.
+    await page.route('**/api/v1/agent/jobs/source/artifacts/images**', (route) =>
+      route.fulfill({ json: { images: [], truncated: false } }),
+    );
+    await page.goto('/source');
+
+    await expect(page.getByRole('button', { name: 'Sign in to ChatGPT' })).toBeVisible();
+    await expect(pill(page)).toHaveText(`Waiting for sign-in·${clock}`);
+    await expect(pill(page)).toHaveAttribute('title', `Waiting for sign-in · ${clock}`);
+    // The pill holds its words, growing past its fixed width where it must.
+    const { inside, drawn, fixed } = await pill(page).evaluate((element) => ({
+      inside: element.scrollWidth,
+      drawn: element.clientWidth,
+      fixed: parseFloat(getComputedStyle(element).minWidth),
+    }));
+    expect(inside).toBeLessThanOrEqual(drawn);
+    if (seconds > 3600) expect(drawn).toBeGreaterThan(fixed);
+    await expect(page.getByRole('button', { name: /^Stop/ })).toHaveCount(0);
+    if (width >= 1084) {
+      await expect(sidebarIcon(page)).toHaveAccessibleName(/^Waiting for sign-in/);
+      const dot = pill(page).locator('span').first();
+      const glyph = sidebarIcon(page).locator('svg');
+      const colour = await glyph.evaluate((svg) => getComputedStyle(svg).color);
+      expect(await dot.evaluate((span) => getComputedStyle(span).backgroundColor)).toBe(colour);
+    }
+
+    // The pill, the title and the task menu share the title row, on the page.
+    const shown = await box(pill(page));
+    const title = await box(page.locator('.agent-conversation-title'));
+    const middle = shown.y + shown.height / 2;
+    expect(middle).toBeGreaterThan(title.y);
+    expect(middle).toBeLessThan(title.y + title.height);
+    expect(title.width).toBeGreaterThan(40);
+    const menu = await box(page.getByRole('button', { name: 'Task actions', exact: true }));
+    expect(menu.x).toBeGreaterThanOrEqual(shown.x + shown.width);
+    expect(menu.x + menu.width).toBeLessThanOrEqual(width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
