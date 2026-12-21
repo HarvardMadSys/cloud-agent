@@ -164,6 +164,22 @@ describe('tool_use', () => {
     });
   });
 
+  it("names Codex's shell command Shell, keeping the command as recorded", () => {
+    const command = '/bin/bash -lc "cat << \'EOF\' > fizzbuzz.py"';
+    expectRow(stored('tool_use', { name: 'commandExecution', id: 'item-1', input: command }), {
+      kind: 'tool_use',
+      tool: 'Shell',
+      id: 'item-1',
+      input: command,
+      detail: command,
+      sourceEventId: 7,
+    });
+    // Only an own key renames: an inherited property name stays as recorded.
+    expect(toDisplayEvent(stored('tool_use', { name: 'constructor' }))).toMatchObject({
+      tool: 'constructor',
+    });
+  });
+
   it('marks a cancelled call, and no other native status', () => {
     expect(toDisplayEvent(stored('tool_use', { native_tool_status: 'cancelled' }))).toMatchObject({
       resultState: 'cancelled',

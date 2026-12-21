@@ -210,8 +210,18 @@ function userMessageRow({ payload, sourceEventId }: RowSource): AgentEvent {
   return { kind: 'user_message', text: firstText(payload, 'text'), sourceEventId };
 }
 
+/**
+ * Tools a runtime records by its own item type rather than a name, by the
+ * name the transcript gives them. Codex records a shell command as
+ * `commandExecution`; Trajectory calls it Shell too.
+ */
+const RECORDED_TOOL_NAMES: Record<string, string> = { commandExecution: 'Shell' };
+
 function toolUseRow({ event, payload, owner, sourceEventId }: RowSource): AgentEvent {
-  const name = firstText(payload, 'name', 'tool') || 'Bash';
+  const recorded = firstText(payload, 'name', 'tool');
+  const name = Object.hasOwn(RECORDED_TOOL_NAMES, recorded)
+    ? RECORDED_TOOL_NAMES[recorded]
+    : recorded || 'Bash';
   const mcpServer = firstText(payload, 'mcp_server');
   return {
     kind: 'tool_use',
