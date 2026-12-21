@@ -26,6 +26,17 @@ def test_broken_json_is_reported_as_json_with_where_it_stops() -> None:
     )
 
 
+def test_a_byte_order_mark_before_the_paste_is_not_part_of_it() -> None:
+    assert _refusal('\ufeff{"mcpServers": {') == (
+        "This is not valid JSON. It stops at line 1, column 17: "
+        "Expecting property name enclosed in double quotes."
+    )
+    read = config_import.parse_import(
+        '\ufeff{"mcpServers": {"docs": {"url": "https://docs.example.com/mcp"}}}'
+    )
+    assert [draft.label for draft in read.drafts] == ["docs"]
+
+
 def test_a_paste_that_is_not_json_is_reported_as_toml() -> None:
     assert _refusal("mcpServers = 3 = 4") == (
         "This is not valid JSON or TOML. Read as TOML, it stops at line 1, column 16: "

@@ -203,7 +203,9 @@ def parse_import(text: str, *, format_hint: str | None = None) -> ImportResult:
             "paste only the part that lists the MCP servers"
         )
     try:
-        return _read(text, kind=(format_hint or "").lower())
+        # A byte-order mark an editor saved before the text is not part of it;
+        # json.loads refuses one, and it would hide that the paste opens with "{".
+        return _read(text.removeprefix("\ufeff"), kind=(format_hint or "").lower())
     except RecursionError as exc:
         # Neither format bounds how deeply a document nests, and json.loads,
         # tomllib and str() of a nested value each follow a level with a call of
