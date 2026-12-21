@@ -155,14 +155,14 @@ export const contextDashboardEn = {
   'dashboard.browser.request': 'Request {index} · run {turn}',
   'dashboard.browser.bar': 'Composition (estimate)',
   'dashboard.browser.platform':
-    '{tokens} of this is text the platform added around the runs’ prompts (attached files, memories, skills, SSH servers, sandbox notes, the goal), measured when each run started. That text is not stored, so it has no items here.',
+    '{tokens} of this is text the platform added around the runs’ prompts (attached files, memories, skills, SSH servers, sandbox notes, the goal), estimated from the text’s size when each run started. That text is not stored, so it has no items here.',
   'dashboard.browser.dna': 'Items of this request in order',
   'dashboard.browser.dnaTip':
     'Each stored item this request carried, in order (recorded estimates).',
   'dashboard.browser.added': '{count} new since the compared request',
   'dashboard.browser.new': 'new',
   'dashboard.browser.prefix.measuredTip':
-    'Measured as the request was sent, ahead of the messages; its text is not stored.',
+    'Estimated from its size in characters as the request was sent, ahead of the messages; its text is not stored.',
   'dashboard.browser.prefix.systemMeasured':
     '{chars} characters in {parts} parts, measured as the request was sent.',
   'dashboard.browser.prefix.systemMeasuredOne':

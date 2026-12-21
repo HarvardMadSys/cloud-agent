@@ -128,9 +128,11 @@ describe('renewal timing fields', () => {
 describe('provider check interval', () => {
   it('names the interval in whole units, hourly while the account is rejected', () => {
     renderPanel({ ...allocation(), check_interval_seconds: 3600 });
-    expect(screen.getByText(/Periodic provider checks: every hour\./)).toBeInTheDocument();
+    expect(screen.getByText(/Periodic provider checks: about every hour\./)).toBeInTheDocument();
     cleanup();
     renderPanel({ ...allocation(), check_interval_seconds: 120 });
-    expect(screen.getByText(/Periodic provider checks: every 2 minutes\./)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Periodic provider checks: about every 2 minutes\./),
+    ).toBeInTheDocument();
   });
 });

@@ -11,7 +11,7 @@ import { useT } from '@/components/providers';
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { TrajectoryLane } from './trajectory';
 import type { TimelineModel } from './trajectoryTimeline';
-import { useTimeBreakdown } from './useTimeBreakdown';
+import { elapsedNote, useTimeBreakdown } from './useTimeBreakdown';
 
 /** The lane colours of the overview, for the strip's small marks. */
 const LANE_TONE: Record<TrajectoryLane, string> = {
@@ -105,7 +105,8 @@ export function OverviewStrip({
 }) {
   const t = useT();
   const { execution, tools, other, approximate, leftOut, live } = useTimeBreakdown(jobs);
-  const partial = leftOut.execution || leftOut.tools || leftOut.other;
+  const note = elapsedNote(execution, leftOut.execution);
+  const partMissing = execution !== '—' && (tools === '—' || other === '—');
   const label = t('trajectory.time.execution');
   return (
     <div
@@ -130,10 +131,11 @@ export function OverviewStrip({
         <div
           title={[
             `${label}: ${execution}`,
+            ...(note ? [t(note)] : []),
             t('trajectory.time.split', { tools, other }),
+            ...(partMissing ? [t('trajectory.time.unavailable')] : []),
             t('metric.recordedExecution'),
             ...(approximate ? [t('trajectory.time.approximate')] : []),
-            ...(partial ? [t('trajectory.time.partial')] : []),
           ].join('\n')}
           className="flex items-center gap-1.5"
         >

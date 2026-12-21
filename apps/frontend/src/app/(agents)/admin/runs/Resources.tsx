@@ -182,44 +182,42 @@ function ResourceReadings({ resources }: { resources: AttemptResourcesApi }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-white/5">
-              {tools.map((tool) => {
-                return (
-                  <tr key={tool.call_seq} className="align-top">
-                    <th scope="row" className="max-w-52 px-4 py-3 text-left font-normal">
-                      <span className="break-all font-medium">{tool.tool_name || 'Tool'}</span>
-                      <p className="mt-1 text-gray-500 dark:text-gray-400">
-                        Call {tool.call_seq}
-                        {tool.process_resources_partial ? ' · Incomplete' : ''}
-                      </p>
-                      <p className="mt-1 break-all font-mono text-[12px] text-muted">
-                        {tool.tool_use_id}
-                      </p>
-                    </th>
-                    <td className="whitespace-nowrap px-4 py-3 tabular-nums">
-                      {metric(formatDuration(tool.duration_ms))}
-                    </td>
-                    <td className="px-4 py-3">
-                      {tool.timing_source === 'exact'
-                        ? 'Exact · hooks'
-                        : tool.timing_source === 'message'
-                          ? 'Approximate · messages'
-                          : 'Unavailable'}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 tabular-nums">
-                      {metric(formatCpu(tool.process_cpu_usec))}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 tabular-nums">
-                      {metric(formatBytes(tool.process_mem_peak_bytes))}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 tabular-nums">
-                      {metric(formatBytes(tool.process_io_read_bytes))}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 tabular-nums">
-                      {metric(formatBytes(tool.process_io_write_bytes))}
-                    </td>
-                  </tr>
-                );
-              })}
+              {tools.map((tool) => (
+                <tr key={tool.call_seq} className="align-top">
+                  <th scope="row" className="max-w-52 px-4 py-3 text-left font-normal">
+                    <span className="break-all font-medium">{tool.tool_name || 'Tool'}</span>
+                    <p className="mt-1 text-gray-500 dark:text-gray-400">
+                      Call {tool.call_seq}
+                      {tool.process_resources_partial ? ' · Incomplete' : ''}
+                    </p>
+                    <p className="mt-1 break-all font-mono text-[12px] text-muted">
+                      {tool.tool_use_id}
+                    </p>
+                  </th>
+                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">
+                    {metric(formatDuration(tool.duration_ms))}
+                  </td>
+                  <td className="px-4 py-3">
+                    {tool.timing_source === 'exact'
+                      ? 'Exact · hooks'
+                      : tool.timing_source === 'message'
+                        ? 'Approximate · messages'
+                        : 'Unavailable'}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">
+                    {metric(formatCpu(tool.process_cpu_usec))}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">
+                    {metric(formatBytes(tool.process_mem_peak_bytes))}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">
+                    {metric(formatBytes(tool.process_io_read_bytes))}
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">
+                    {metric(formatBytes(tool.process_io_write_bytes))}
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

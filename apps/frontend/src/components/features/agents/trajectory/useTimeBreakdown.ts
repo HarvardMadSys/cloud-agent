@@ -13,6 +13,7 @@
 // same second.
 
 import type { AgentJobApi } from '@/lib/api/agents';
+import type { TranslationKey } from '@/lib/i18n/translate';
 import { useConversationAttempts } from '../job-detail/conversationMetrics';
 import {
   attemptSum,
@@ -49,6 +50,12 @@ function sharesOf(attempts: AttemptTiming[]): TimeBreakdown['shares'] {
   const other = attemptSum(attempts, 'otherMs');
   if (tools === null || other === null || tools + other <= 0) return null;
   return { tools: tools / (tools + other), other: other / (tools + other) };
+}
+
+/** What the tooltip of Elapsed says when it is missing or short of the whole; null otherwise. */
+export function elapsedNote(elapsed: string, leftOut: boolean): TranslationKey | null {
+  if (elapsed === '—') return 'trajectory.time.noTime';
+  return leftOut ? 'trajectory.time.partial' : null;
 }
 
 export function useTimeBreakdown(jobs: AgentJobApi[]): TimeBreakdown {

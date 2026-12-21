@@ -24,6 +24,7 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
 import { useConversationAttempts } from '../../job-detail/conversationMetrics';
 import { attemptSum, attemptTotal, leavesOutRuns } from '../../trajectory/attemptTimings';
+import { elapsedNote } from '../../trajectory/useTimeBreakdown';
 import { DashCard, shareText } from './DashCard';
 import { Donut } from './Donut';
 import { SliceList, type SliceRow } from './SliceList';
@@ -131,6 +132,7 @@ export function TimingStats({
   const { t, locale } = useLocale();
   const [hover, setHover] = useState<string | null>(null);
   const elapsed = useElapsed(timing);
+  const note = elapsedNote(elapsed.text, elapsed.leftOut);
   if (!timing || timing.active_ms <= 0) {
     return (
       <DashCard title={t('dashboard.timing.title')}>
@@ -161,9 +163,7 @@ export function TimingStats({
           centerTop={elapsed.text}
           centerSub={t('dashboard.timing.elapsed')}
           centerTip={
-            elapsed.leftOut
-              ? `${t('metric.recordedExecution')}\n${t('trajectory.time.partial')}`
-              : t('metric.recordedExecution')
+            note ? `${t('metric.recordedExecution')}\n${t(note)}` : t('metric.recordedExecution')
           }
           hoverKey={hover}
           onHoverKey={setHover}

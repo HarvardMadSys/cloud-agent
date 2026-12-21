@@ -2,7 +2,7 @@ import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
 import type { AgentJobApi } from '@/lib/api/agents';
 import { LiveDot, TIME_SWATCH } from './OverviewStrip';
-import { useTimeBreakdown } from './useTimeBreakdown';
+import { elapsedNote, useTimeBreakdown } from './useTimeBreakdown';
 
 /**
  * The runs' one length, Elapsed, over a bar of its two parts: time using tools
@@ -17,6 +17,7 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
     if (value === '—') return t('trajectory.time.unavailable');
     return partial ? t('trajectory.time.partial') : null;
   };
+  const executionNote = elapsedNote(execution, leftOut.execution);
   const tip = (...lines: (string | null)[]) => lines.filter(Boolean).join('\n');
   const approximateNote = approximate ? t('trajectory.time.approximate') : null;
   const parts = [
@@ -51,7 +52,7 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
               title={tip(
                 t('metric.recordedExecution'),
                 live ? t('trajectory.time.live') : null,
-                missing(execution, leftOut.execution),
+                executionNote ? t(executionNote) : null,
               )}
               className="flex items-baseline gap-2"
             >

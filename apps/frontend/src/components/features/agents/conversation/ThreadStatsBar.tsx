@@ -31,7 +31,8 @@ import {
  *
  * A running turn counts up from the start its row records, as the
  * trajectory's Recorded execution does (`liveAttempts`). One whose row does
- * not say when it started is left out until it ends, which the tooltip says. The count is in the words a turn's own line uses.
+ * not say when it started is left out until it ends, which the tooltip says.
+ * The count is in the words a turn's own line uses.
  */
 export function statsText(
   { elapsed, toolCalls }: Pick<ConversationMetrics, 'elapsed' | 'toolCalls'>,

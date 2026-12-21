@@ -112,6 +112,18 @@ describe('Timing stats ring', () => {
     expect(screen.getByText('Tool runs').closest('li')).toHaveTextContent('40%');
   });
 
+  it('says why the centre has no time, not that a total leaves runs out', async () => {
+    const untimed = turns(6_000).map((job) => ({
+      ...job,
+      duration_ms: null,
+      attempt_telemetry: job.attempt_telemetry!.map((row) => ({ ...row, duration_ms: null })),
+    }));
+    show(untimed, [OLDER_TURN_STEP]);
+    await waitFor(() => expect(centre()).toHaveTextContent('—'));
+    expect(centre().getAttribute('title')).toMatch(/Not available: no loaded run has a recorded/);
+    expect(centre().getAttribute('title')).not.toMatch(/leaves out runs/);
+  });
+
   it('draws no start-up and wrap-up when the spans are not shorter than Elapsed', async () => {
     show(turns(4_000));
     expect(await screen.findByText('8s')).toBeInTheDocument();

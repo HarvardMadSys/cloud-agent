@@ -162,7 +162,8 @@ export const trajectoryEn = {
     'Some tool calls are timed from messages, including event-processing delay.',
   'trajectory.time.partial':
     'This total leaves out runs that are not loaded and attempts with no recorded time.',
-  'trajectory.time.unavailable': '— means unavailable.',
+  'trajectory.time.unavailable': '— means not available: some attempt has no usable time for it.',
+  'trajectory.time.noTime': 'Not available: no loaded run has a recorded time.',
   'trajectory.time.live': 'Elapsed counts up while a run is going.',
   'trajectory.time.byAttempt': 'By run and attempt ({count})',
   'trajectory.time.turnAttempt': 'Run / attempt',

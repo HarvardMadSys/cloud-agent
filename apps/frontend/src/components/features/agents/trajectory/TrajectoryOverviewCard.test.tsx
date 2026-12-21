@@ -153,11 +153,20 @@ describe('the execution overview strip', () => {
       attempt_telemetry: [],
       resources: null,
     } as unknown as AgentJobApi;
-    render(<Harness jobs={[JOB, untimed]} />);
+    const { rerender } = render(<Harness jobs={[JOB, untimed]} />);
 
-    const elapsed = within(strip()).getByText('Elapsed').parentElement!;
-    await waitFor(() => expect(elapsed.getAttribute('title')).toMatch(/leaves out runs/));
-    expect(elapsed).toHaveTextContent('1m 46s');
+    const elapsed = () => within(strip()).getByText('Elapsed').parentElement!;
+    const lines = () => elapsed().getAttribute('title')!.split('\n');
+    await waitFor(() => expect(lines()[1]).toMatch(/^This total leaves out runs/));
+    expect(elapsed()).toHaveTextContent('1m 46s');
+    expect(lines()[2]).toBe('Using tools 16s · Other work —');
+    expect(lines()[3]).toBe('— means not available: some attempt has no usable time for it.');
+
+    // With no time at all there is no total to leave anything out of.
+    rerender(<Harness jobs={[untimed]} />);
+    await waitFor(() => expect(lines()[0]).toBe('Elapsed: —'));
+    expect(lines()[1]).toBe('Not available: no loaded run has a recorded time.');
+    expect(elapsed().getAttribute('title')).not.toMatch(/leaves out runs/);
   });
 
   it('opens on its button, remembers that, and gives focus to the button that folds it', () => {
