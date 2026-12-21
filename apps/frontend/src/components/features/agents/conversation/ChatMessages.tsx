@@ -32,6 +32,8 @@ import {
   type LifecycleEvent,
 } from './transcriptStatus';
 import { TurnActionRow } from './TurnActionRow';
+import { NoReplyNotice } from './NoReplyNotice';
+import { endedWithoutReply } from './turnReply';
 
 /** One row of a transcript: an event, a run of reasoning and calls, or a subagent's start. */
 type TranscriptRow = {
@@ -576,6 +578,8 @@ export function HistoryTurn({
             }
           />
         ))}
+        {/* Says what happened; the newest turn also says how to go on (`JobTranscript`). */}
+        {endedWithoutReply(turn) ? <NoReplyNotice followUp={false} /> : null}
       </div>
       {results}
       <TurnActionRow

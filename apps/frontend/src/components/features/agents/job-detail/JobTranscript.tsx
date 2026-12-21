@@ -7,8 +7,10 @@ import { LiveAgentStatus } from '../conversation/LiveAgentStatus';
 import { useUsageNote } from '../conversation/LedgerUsage';
 import { EventList, EventRow, HistoryTurn } from '../conversation/ChatMessages';
 import { UserMessage } from '../conversation/MessageBubbles';
+import { NoReplyNotice } from '../conversation/NoReplyNotice';
 import { ThreadTurn } from '../conversation/ThreadTurn';
-import { isSuccessfulState, ownerRunNote } from '../conversationJob';
+import { endedWithoutReply } from '../conversation/turnReply';
+import { hasLostContext, isSuccessfulState, ownerRunNote } from '../conversationJob';
 import {
   messageBlockKey,
   type ConversationTurnDescription,
@@ -208,6 +210,29 @@ function placeUsage(
 ): { underReply?: ReactNode; belowTurn?: ReactNode } {
   if (!usageFooter) return {};
   return live || !hasReply ? { belowTurn: usageFooter } : { underReply: usageFooter };
+}
+
+/**
+ * Where the shown turn's reply would be, when it completed without one
+ * (`endedWithoutReply`). Its own pull request is its answer, and an earlier
+ * attempt's rows are not what the turn ended with. It says to try again while
+ * the reader can answer the turn here: not when its session is lost (its card
+ * says to start a new task), the task is archived, or the page shows an
+ * earlier turn of a conversation that has gone on.
+ */
+function CurrentTurnNoReply({
+  job,
+  turn,
+  selectedAttemptIsCurrent,
+  laterTurn,
+}: {
+  job: AgentJob;
+  turn: ConversationTurnDescription;
+  selectedAttemptIsCurrent: boolean;
+  laterTurn: boolean;
+}) {
+  if (!selectedAttemptIsCurrent || job.prUrl || !endedWithoutReply(turn)) return null;
+  return <NoReplyNotice followUp={!hasLostContext(job) && !job.archivedAt && !laterTurn} />;
 }
 
 /** Renders conversation turns; navigation and mutations remain with the page. */
@@ -480,6 +505,12 @@ export function JobTranscript({
           />
           {/* What the agent is doing now, where its next output will appear. */}
           <LiveAgentStatus job={job} inline hidden={!statusShown} />
+          <CurrentTurnNoReply
+            job={job}
+            turn={currentTurn}
+            selectedAttemptIsCurrent={selectedAttemptIsCurrent}
+            laterTurn={laterTurn}
+          />
           {job.state === 'queued' && visibleEvents.length === 0 ? (
             <div className="flex items-center gap-2 py-1 text-[13px] text-gray-500 dark:text-gray-400">
               <span className="h-2 w-2 animate-pulse rounded-full bg-gray-400 dark:bg-gray-600" />

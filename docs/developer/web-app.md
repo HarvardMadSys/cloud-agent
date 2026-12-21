@@ -520,6 +520,19 @@ limits or exit codes.
 Sources: [`TurnScreenshots.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnScreenshots.tsx)
 and [`sandboxIncidentNotice.ts`](../../apps/frontend/src/components/features/agents/adapt/sandboxIncidentNotice.ts).
 
+### A turn that ends without a reply
+
+A turn that completed with no answer, no tool call, no command output and no
+pull request keeps its Done state, but says where its reply would be that
+**The agent finished without a reply.** The newest turn adds **Send a
+follow-up to try again.** unless the task can't take more messages. A turn
+that ran tools without closing text did its work and says nothing; one that
+only reasoned still counts as ending without a reply. A failed or stopped
+turn has its own card instead.
+
+Sources: [`turnReply.ts`](../../apps/frontend/src/components/features/agents/conversation/turnReply.ts)
+and [`NoReplyNotice.tsx`](../../apps/frontend/src/components/features/agents/conversation/NoReplyNotice.tsx).
+
 ### Stopping a run
 
 **Stop** in the header, or Escape, stops the running turn. Escape stops it from

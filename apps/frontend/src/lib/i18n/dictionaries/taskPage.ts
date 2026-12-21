@@ -98,6 +98,9 @@ export const taskPageEn = {
   'transcript.preview': 'Message preview.',
   'transcript.loadMore': 'Load more of this message',
   'transcript.loadMoreFailed': 'Could not load message',
+  // A turn that completed with no reply, no tool call and no output (`endedWithoutReply`).
+  'transcript.noReply': 'The agent finished without a reply.',
+  'transcript.noReplyFollowUp': 'Send a follow-up to try again.',
   'transcript.reasoning': 'Reasoning',
   'transcript.reasoningLabel': 'Agent reasoning',
   'transcript.reasoningSummary': 'Summary',

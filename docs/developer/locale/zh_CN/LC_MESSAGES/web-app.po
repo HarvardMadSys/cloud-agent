@@ -1071,6 +1071,35 @@ msgstr ""
 " 和 "
 "[`sandboxIncidentNotice.ts`](../../apps/frontend/src/components/features/agents/adapt/sandboxIncidentNotice.ts)。"
 
+#: ../developer/web-app.md:412
+msgid "A turn that ends without a reply"
+msgstr "没有回复就结束的轮次"
+
+#: ../developer/web-app.md:414
+msgid ""
+"A turn that completed with no answer, no tool call, no command output and"
+" no pull request keeps its Done state, but says where its reply would be "
+"that **The agent finished without a reply.** The newest turn adds **Send "
+"a follow-up to try again.** unless the task can't take more messages. A "
+"turn that ran tools without closing text did its work and says nothing; "
+"one that only reasoned still counts as ending without a reply. A failed "
+"or stopped turn has its own card instead."
+msgstr ""
+"一轮如果已完成，却没有回答、没有工具调用、没有命令输出，也没有打开 PR，它仍保持 Done 状态，但会在本该显示回复的位置写明 "
+"**The agent finished without a reply.**。最新一轮还会加上 **Send a follow-up to try "
+"again.**，除非任务已不能再接收消息。调用了工具但没有写结尾文字的一轮已经完成了它的工作，不显示这句话；只做了推理的一轮仍算作没有回复就结束。失败或被停止的一轮改由它自己的卡片说明。"
+
+#: ../developer/web-app.md:422
+msgid ""
+"Sources: "
+"[`turnReply.ts`](../../apps/frontend/src/components/features/agents/conversation/turnReply.ts)"
+" and "
+"[`NoReplyNotice.tsx`](../../apps/frontend/src/components/features/agents/conversation/NoReplyNotice.tsx)."
+msgstr ""
+"源码：[`turnReply.ts`](../../apps/frontend/src/components/features/agents/conversation/turnReply.ts)"
+" 和 "
+"[`NoReplyNotice.tsx`](../../apps/frontend/src/components/features/agents/conversation/NoReplyNotice.tsx)。"
+
 #: ../developer/web-app.md:416
 msgid "Stopping a run"
 msgstr "停止运行"
