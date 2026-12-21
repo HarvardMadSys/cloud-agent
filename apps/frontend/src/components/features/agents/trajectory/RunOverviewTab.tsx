@@ -4,6 +4,7 @@
 // it ran, its attempts and its workspace.
 
 import { useT } from '@/components/providers';
+import { Term } from '@/components/ui/Term';
 import type { AgentJobApi, AgentJobApiState } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
 import { say, type Message } from '@/lib/i18n/translate';
@@ -151,7 +152,9 @@ export function RunOverviewTab({
                   {t('turnNavigation.attempt', { attempt: attempt.attempt_no })}
                 </span>
                 <span className="text-gray-500 dark:text-gray-400">
-                  {attempt.continuity_mode ?? t('runDetails.noContinuity')}
+                  <Term tip={t('runDetails.continuityTip')}>
+                    {attempt.continuity_mode ?? t('runDetails.noContinuity')}
+                  </Term>
                 </span>
                 <span className="text-gray-500 dark:text-gray-400">
                   {attempt.context_status ?? t('runDetails.noContext')}

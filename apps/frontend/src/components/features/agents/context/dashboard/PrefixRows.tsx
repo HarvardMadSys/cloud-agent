@@ -5,10 +5,12 @@
 // (`composition.prefix`). Sizes only, estimated from characters; the platform
 // stores neither text. Both count in the request's ledger (`requestLedger`), so
 // each row shows its share of it. Without a measurement (as for a CLI on its
-// vendor's own host) each row says it was not recorded.
+// vendor's own host) each row says it was not recorded. The system prompt row
+// opens to say so in words, since there is no text to show.
 
 import { useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { TERM_CLASS } from '@/components/ui/Term';
 import type { MeasuredPrefixApi } from '@/lib/api/agents';
 import { formatTokenEstimate } from '@/lib/metricFormat';
 import { shareText } from './DashCard';
@@ -28,7 +30,66 @@ function NotRecordedRow({ category }: { category: string }) {
         />
         <span className="text-muted">{t(labelOf(category))}</span>
       </span>
-      <span className="text-muted">{t('dashboard.notRecorded')}</span>
+      <span className={`text-muted ${TERM_CLASS}`}>{t('dashboard.notRecorded')}</span>
+    </li>
+  );
+}
+
+/**
+ * The system prompt's row. It opens to what is known about the text: its
+ * measured size, or that nothing measured it, and that the platform never
+ * stores the text itself.
+ */
+function SystemPromptRow({ prefix, total }: { prefix: MeasuredPrefixApi | null; total?: number }) {
+  const { t, locale } = useLocale();
+  const [open, setOpen] = useState(false);
+  let known = t('dashboard.notRecordedTip');
+  if (prefix) {
+    const size = {
+      chars: prefix.system_chars.toLocaleString(locale),
+      parts: prefix.system_parts.toLocaleString(locale),
+    };
+    known =
+      prefix.system_parts === 1
+        ? t('dashboard.browser.prefix.systemMeasuredOne', size)
+        : t('dashboard.browser.prefix.systemMeasured', size);
+  }
+  return (
+    <li title={t(prefix ? 'dashboard.browser.prefix.measuredTip' : 'dashboard.notRecordedTip')}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="ui-focus-ring flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left [@media(pointer:coarse)]:min-h-11"
+      >
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span aria-hidden="true" className="text-muted">
+            {open ? '▾' : '▸'}
+          </span>
+          {prefix ? (
+            <Label category="system_prompt" />
+          ) : (
+            <span className="flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 shrink-0 rounded-full border border-dashed border-muted"
+              />
+              <span className="text-muted">{t(labelOf('system_prompt'))}</span>
+            </span>
+          )}
+        </span>
+        {prefix ? (
+          <Size tokens={prefix.system_tokens} total={total} />
+        ) : (
+          <span className="text-muted">{t('dashboard.notRecorded')}</span>
+        )}
+      </button>
+      {open ? (
+        <div className="border-t border-border px-2 pb-2 text-[12px] text-muted">
+          <p className="mt-1">{known}</p>
+          <p className="mt-1">{t('dashboard.browser.prefix.systemNoText')}</p>
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -119,25 +180,14 @@ export function PrefixRows({
   if (!prefix) {
     return (
       <>
-        <NotRecordedRow category="system_prompt" />
+        <SystemPromptRow prefix={null} />
         <NotRecordedRow category="tool_schemas" />
       </>
     );
   }
   return (
     <>
-      <li
-        className="flex items-center justify-between gap-2 px-2 py-1.5"
-        title={t('dashboard.browser.prefix.measuredTip')}
-      >
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span aria-hidden="true" className="invisible text-muted">
-            ▸
-          </span>
-          <Label category="system_prompt" />
-        </span>
-        <Size tokens={prefix.system_tokens} total={total} />
-      </li>
+      <SystemPromptRow prefix={prefix} total={total} />
       <ToolSchemasRow prefix={prefix} total={total} />
       {prefix.other_prefixes > 0 ? (
         <li className="px-2 py-1 text-[12px] text-muted">

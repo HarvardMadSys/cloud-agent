@@ -286,6 +286,8 @@ export const trajectoryZhCN: Record<keyof typeof trajectoryEn, string> = {
   'runDetails.reasoning': '推理强度',
   'runDetails.attempts': '尝试',
   'runDetails.noContinuity': '未记录连续性',
+  'runDetails.continuityTip':
+    '连续性：这次尝试如何接上对话的 agent 会话。hot：agent 进程仍在运行，直接接收了消息。warm_native：agent 重新启动，并重新打开了保存的会话。未记录：这次尝试两者都没有报告，比如对话的第一次运行。',
   'runDetails.noContext': '未记录上下文',
   'runDetails.noDuration': '未记录时长',
   'runDetails.workspace': '工作区',

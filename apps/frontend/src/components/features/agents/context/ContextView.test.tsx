@@ -491,6 +491,8 @@ describe('ContextView', () => {
     expect(within(strip()).getByText(/−52k from the previous request/)).toBeInTheDocument();
     expect(within(strip()).getByText(/after a compaction/)).toBeInTheDocument();
     // Delta is the signed change, on the same chart: there is no list of changes.
+    // It is one of the views behind Advanced.
+    fireEvent.click(within(trend).getByRole('button', { name: 'Advanced' }));
     fireEvent.click(within(trend).getByRole('button', { name: 'Delta' }));
     expect(within(trend).getByRole('button', { name: 'Delta' })).toHaveAttribute(
       'aria-pressed',

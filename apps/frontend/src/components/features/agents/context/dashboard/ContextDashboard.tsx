@@ -109,7 +109,13 @@ export function ContextDashboard({
     </div>
   );
   const windowCard = (
-    <WindowCard point={point} latest={view.latest} composition={composition} nowMs={nowMs} />
+    <WindowCard
+      point={point}
+      latest={view.latest}
+      composition={composition}
+      nowMs={nowMs}
+      onSelect={onSelect}
+    />
   );
   const trend = (
     <div ref={trendRef} className="min-w-0 scroll-mt-3">
