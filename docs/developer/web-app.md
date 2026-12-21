@@ -243,6 +243,21 @@ its Esc hint, which its tooltip still gives. Where even those controls do not
 fit, as on a 320px phone or beside the open sidebar on a 768px screen, the
 controls still wrap onto a second row.
 
+### The width of Chat
+
+Chat's transcript and its message box share one column, at most 56rem
+(896px) wide. Where Chat has more room, the column grows up to 74rem (1184px)
+while that leaves at least 8rem on each side. Code blocks then have the same
+edges as Context's cards (72rem), and the turn rail sits in the margin beside
+the column instead of taking 2.5rem of it. A reply's paragraphs, lists,
+headings and quotes stop at 54rem, the text width of a 56rem column, so lines
+of prose get no longer; the extra width goes to code blocks, tables, tool
+calls and the message box. The column follows the width of Chat, not of the
+window: the sidebar, the workspace and the panes beside Chat narrow it. Beside
+the sidebar at its default width, it grows only on a screen wider than 1440px.
+Trajectory takes all the width the inspector leaves
+([`TranscriptOverlays.tsx`](../../apps/frontend/src/components/features/agents/job-detail/TranscriptOverlays.tsx)).
+
 ### A sent follow-up
 
 A follow-up that starts the next turn appears at the end of the transcript as
