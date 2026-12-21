@@ -6,7 +6,15 @@ import { connectionAgentName } from '@/components/features/settings/modelConnect
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { chordLabel } from '@/lib/keyboardShortcuts';
 import { filesFromDataTransfer } from '@/lib/dataTransferFiles';
-import { Suspense, useId, useRef, useState, type FormEvent, type MutableRefObject } from 'react';
+import {
+  Suspense,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type MutableRefObject,
+  type ReactNode,
+} from 'react';
 import { ComposerCommandMenu } from '../composer/ComposerCommandMenu';
 import { ComposerDialogLoading } from '../composer/ComposerDialogLoading';
 import { ComposerPlusMenu } from '../composer/ComposerPlusMenu';
@@ -129,6 +137,7 @@ export function JobComposer({
   view,
   commands,
   run,
+  backToBottom,
 }: {
   job: AgentJob;
   settings: ReturnType<typeof useJobComposerSettings>;
@@ -174,6 +183,8 @@ export function JobComposer({
   commands?: ComposerActions;
   /** Where the run stands (`runState`), which the status line above the box says outside Chat. */
   run: RunState;
+  /** Back to bottom on the top edge, where the turn rail does not show (`ComposerBackToBottom`). */
+  backToBottom?: ReactNode;
 }) {
   const t = useT();
   const apple = useApplePlatform();
@@ -255,6 +266,7 @@ export function JobComposer({
         hidden={view === 'subagent'}
         className="sticky bottom-0 z-10 -mx-1 mt-3 bg-surface px-1 pb-2 pt-2"
       >
+        {backToBottom}
         <LiveAgentStatus job={job} run={run} hidden={view === 'chat'} />
         {/* `/goal` on its own is not an objective. It is consumed
                     rather than sent to the model, and this is where the owner

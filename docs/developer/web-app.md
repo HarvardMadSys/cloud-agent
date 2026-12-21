@@ -413,9 +413,15 @@ whose reason is in the list. Chat keeps the whole composer, and its queue
 stays open unless the reader folded it.
 
 The line under the composer keeps its height while it is empty, so the
-composer stays where it is when the first number arrives. **Back to bottom**
-is centered over the transcript, away from each row's **Show tool call** and
-**View execution** at the right edge.
+composer stays where it is when the first number arrives. With the turn rail,
+**Back to bottom** sits under it, 16px above the composer, in the 2.5rem the
+column leaves the rail at its right. Without the rail it sits at the right end
+of the composer's top edge, in a band of the page's surface that the composer
+extends upward while the end is out of view; the transcript scrolls under the
+band as it does under the composer, and the column keeps its full width
+(`TranscriptOverlays.tsx`). Either way it covers neither the text nor a row's
+**Show tool call** and **View execution** at the right edge. It is solid, with
+a shadow.
 
 The row that holds the chat column and its side panels clips what overflows
 it and cannot scroll (`overflow: clip` in `JobDetail.tsx`). The transcript's
@@ -450,7 +456,8 @@ subagents** window is open. The current mark shows the turn being read, not
 the running one; it is the longest and has the most contrast. Mark length
 shows interaction state only, never message length, duration or tokens. Marks
 stay 24px apart; when they do not fit, the rail scrolls on its own and fades
-at each end that has more marks.
+at each end that has more marks. While the pointer or keyboard focus is on
+the rail, its other marks darken so they are easy to see.
 
 Each mark is one turn, however many attempts, messages and tool calls it
 holds. The rail lists the turns the page has loaded, and **Load older history**
@@ -465,14 +472,15 @@ rail is a named navigation region of buttons with one mark in the tab order;
 arrow keys, Home and End reach the others, and the current mark has
 `aria-current`.
 
-Tab enters the rail on the current mark, and a focused mark shows its preview
-as a hovered one does. Arrow keys only move focus; Enter or Space jumps and
-leaves focus on the rail. Escape closes a preview without also stopping a
-running task. The preview gives screen readers the turn's state and, while the
-transcript shows an older attempt, that attempt's number; marks look alike
-whatever the state. After a jump, a polite live region names the turn; when
-the turn is not on the page, the position stays and a visible notice says it
-could not be located.
+A hovered mark's preview closes within 100ms after the pointer leaves the
+rail and the preview. Tab enters the rail on the current mark, and a focused
+mark shows its preview as a hovered one does. Arrow keys only move focus;
+Enter or Space jumps and leaves focus on the rail. Escape closes a preview
+without also stopping a running task. The preview gives screen readers the
+turn's state and, while the transcript shows an older attempt, that attempt's
+number; marks look alike whatever the state. After a jump, a polite live
+region names the turn; when the turn is not on the page, the position stays
+and a visible notice says it could not be located.
 
 ### Reading position
 
@@ -496,9 +504,20 @@ newest turn holds even when it lands at the end. When anything else, such as
 focus, scrolls the transcript away from the end while it follows, it holds
 where it landed. While holding, a reflow keeps the row at the reading line
 where it was; if that row is gone, the transcript goes to the start of the
-row's turn, or of the nearest remaining turn. The transcript's own scrolling
-is instant, never animated: an animation would race the reader and the output
-that keeps moving its target.
+row's turn, or of the nearest remaining turn. A disclosure the reader opens or
+closes in a turn, such as **Show tool calls**, instead stays where it is on
+screen while what it opens or closes lays out, for half a second or until the
+reader's next scroll or jump (`heldDisclosure.ts`). That holds while the
+transcript follows the end too, where following would carry the toggle off
+the top of the view: what it opened lays out below it, and the transcript
+then holds its position. Where what it opened is short enough to leave the
+toggle on screen, the transcript keeps following, and output streaming in
+meanwhile does not count toward that. A press while a jump is still landing
+holds nothing.
+[`transcript-scroll.spec.ts`](../../apps/frontend/e2e/transcript-scroll.spec.ts)
+checks this, **Back to bottom**'s place and the rail's hover in a browser.
+The transcript's own scrolling is instant, never animated: an animation would
+race the reader and the output that keeps moving its target.
 
 The transcript and the rail render from the same turn descriptions
 (`conversationTurnNavigation.ts`), so every mark has a body to land on.

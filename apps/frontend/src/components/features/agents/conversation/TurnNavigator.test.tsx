@@ -161,6 +161,23 @@ describe('TurnRail', () => {
     }
   });
 
+  it('closes the preview within 100ms after the pointer leaves the rail', () => {
+    vi.useFakeTimers();
+    try {
+      render(<TurnRail entries={ENTRIES} activeKey="t1" onNavigate={vi.fn()} />);
+      const mark = screen.getByRole('button', { name: 'Go to run 2' });
+      fireEvent.pointerOver(mark);
+      fireEvent.pointerOut(mark, { relatedTarget: document.body });
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the preview while the pointer crosses to the card', () => {
     // The card is not a child of the mark, so reaching it is a leave followed
     // by an enter. Closing on the leave alone is what made the card unreadable

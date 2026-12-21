@@ -22,6 +22,7 @@ import {
 import { JobMainPane } from './job-detail/JobMainPane';
 import {
   BackToBottomOverlay,
+  ComposerBackToBottom,
   CHAT_COLUMN_MAX_WIDTH,
   CHAT_PROSE_MEASURE,
   chatColumnPadding,
@@ -372,6 +373,9 @@ export function JobDetail({
                 view={showingSubagent ? 'subagent' : tab}
                 commands={commands}
                 run={run}
+                backToBottom={
+                  <ComposerBackToBottom tab={tab} showRail={showRail} scroll={scroll} />
+                }
               />
             </div>
           </div>

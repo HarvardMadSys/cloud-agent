@@ -140,7 +140,7 @@ test.afterEach(async ({ request }) => {
 test.describe('at 1880 px', () => {
   test.use({ viewport: { width: 1880, height: 1140 } });
 
-  test('the column grows to 74rem, centred, and Back to bottom stays centred on it', async ({
+  test('the column grows to 74rem, centred, and Back to bottom sits on its composer', async ({
     page,
   }) => {
     const { region, column, paragraph, code } = await chat(page);
@@ -159,12 +159,16 @@ test.describe('at 1880 px', () => {
     expect(text.x).toBeCloseTo(drawn.x + 16, 0);
     expect(text.width).toBe(54 * 16);
 
-    // Back to bottom is centred on the column, as it is on a narrower one.
+    // With one turn there is no rail: Back to bottom sits on the composer's
+    // top edge at its right end, as it does on a narrower screen.
     await region.evaluate((element) => element.scrollTo({ top: 0 }));
     const back = page.getByRole('button', { name: 'Back to bottom' });
     await expect(back).toBeVisible();
     const button = await box(back);
-    expect(button.x + button.width / 2).toBeCloseTo(drawn.x + drawn.width / 2, 0);
+    const composer = await box(page.locator('.ui-composer'));
+    expect(button.x + button.width).toBeCloseTo(composer.x + composer.width, 0);
+    expect(button.y + button.height).toBeLessThanOrEqual(composer.y);
+    expect(composer.y - (button.y + button.height)).toBeLessThan(16);
   });
 
   test('Chat’s code has the same edges as Context’s cards', async ({ page }) => {

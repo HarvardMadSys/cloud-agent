@@ -242,18 +242,21 @@ test.describe('in a 1046x685 window', () => {
     await page.mouse.wheel(0, -40);
     const back = page.getByRole('button', { name: /^Back to bottom/ });
     await expect(back).toBeVisible();
-    const column = await box(transcript);
+    // With one turn there is no rail, so it sits on the composer, in a band of
+    // the page's surface that the rows scroll under as they do the composer.
+    const band = await box(back.locator('..'));
     let checked = 0;
     // Every place a row's controls can pass under it, 12px at a time.
     for (let step = 0; step < 30; step += 1) {
       const button = await box(back);
-      expect(Math.abs(button.x + button.width / 2 - (column.x + column.width / 2))).toBeLessThan(
-        24,
-      );
+      expect(button.y).toBeGreaterThanOrEqual(band.y);
       for (const control of await controls.all()) {
         const found = await control.boundingBox();
         if (!found) continue;
-        expect(overlaps(found, button)).toBe(false);
+        // The part of the control above the band, which the reader sees.
+        const seen = { ...found, height: Math.min(found.height, band.y - found.y) };
+        if (seen.height <= 0) continue;
+        expect(overlaps(seen, button)).toBe(false);
         checked += 1;
       }
       await transcript.evaluate((node) => node.scrollBy(0, -12));
