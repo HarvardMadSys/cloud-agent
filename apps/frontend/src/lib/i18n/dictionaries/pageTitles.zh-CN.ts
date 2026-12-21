@@ -16,4 +16,5 @@ export const pageTitlesZhCN: Record<keyof typeof pageTitlesEn, string> = {
   'pageTitle.admin.audit': '审计日志 · 管理后台',
   'pageTitle.admin.settings': '设置 · 管理后台',
   'pageTitle.admin.githubApp': 'GitHub App · 管理后台',
+  'pageTitle.admin.notFound': '未找到页面 · 管理后台',
 };

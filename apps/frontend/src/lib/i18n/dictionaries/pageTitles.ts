@@ -17,4 +17,6 @@ export const pageTitlesEn = {
   'pageTitle.admin.audit': 'Audit log · Admin',
   'pageTitle.admin.settings': 'Settings · Admin',
   'pageTitle.admin.githubApp': 'GitHub App · Admin',
+  // An admin address that matches no page (`admin/not-found.tsx`).
+  'pageTitle.admin.notFound': 'Page not found · Admin',
 } as const;
