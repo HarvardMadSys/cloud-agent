@@ -3,7 +3,7 @@
 // The Tasks and subagents window that floats over Chat: whether it shows, how
 // it opens and closes, Escape inside it, and the window itself.
 
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts';
 import { ActivityWindow } from '../conversation/ActivityWindow';
 import { hasActivityOverview } from '../conversation/activityOverview';
@@ -26,7 +26,15 @@ export function useActivityWindow({
   /** The window shows the pane's share of the turn's tasks and subagents. */
   subagentPane: Pick<SubagentPaneState, 'windowOverview'>;
 }) {
-  const { activityOpen, setActivityOpen, activityToggleRef } = panels;
+  const { activityOpen, setActivityOpen, activityToggleRef, tab } = panels;
+  // The window belongs to the view it was opened in: switching views closes it,
+  // so it never lands over another tab's controls.
+  const openedTab = useRef(tab);
+  useEffect(() => {
+    if (openedTab.current === tab) return;
+    openedTab.current = tab;
+    setActivityOpen(false);
+  }, [tab, setActivityOpen]);
   const { workspaceOpen, setWorkspaceOpen, inspector, setInspector, setFocusJobId } = panels;
   const hasActivity = hasActivityOverview(subagentPane.windowOverview);
   const activityVisible = activityOpen && hasActivity && !workspaceOpen && inspector === null;

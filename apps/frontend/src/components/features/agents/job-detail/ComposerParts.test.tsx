@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ActivityOverview } from '../conversation/activityOverview';
@@ -53,6 +53,34 @@ it('counts tasks that recorded no status, and draws nothing without tasks', () =
   );
   rerender(<ComposerTodos overview={{ subagents: [] }} open={false} toggle={() => {}} />);
   expect(screen.queryByRole('button')).not.toBeInTheDocument();
+});
+
+it('marks the strip for a moment when tasks arrive while the window is closed', () => {
+  vi.useFakeTimers();
+  try {
+    const { rerender } = render(
+      <ComposerTodos overview={overview(['pending'])} open={false} toggle={() => {}} />,
+    );
+    const strip = () => screen.getByRole('button', { name: /^To-dos:/ });
+    expect(strip()).not.toHaveAttribute('data-fresh');
+    rerender(
+      <ComposerTodos overview={overview(['pending', 'pending'])} open={false} toggle={() => {}} />,
+    );
+    expect(strip()).toHaveAttribute('data-fresh', 'true');
+    act(() => vi.advanceTimersByTime(3000));
+    expect(strip()).not.toHaveAttribute('data-fresh');
+    // With the window open, the reader already sees the new task.
+    rerender(
+      <ComposerTodos
+        overview={overview(['pending', 'pending', 'pending'])}
+        open
+        toggle={() => {}}
+      />,
+    );
+    expect(strip()).not.toHaveAttribute('data-fresh');
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 function Options({ initiallyActive = false }: { initiallyActive?: boolean }) {

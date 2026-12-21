@@ -130,7 +130,9 @@ export function useJobDetailPanels({
   );
   const workspaceTriggerRef = useRef<HTMLElement | null>(null);
   const focusWorkspaceRef = useRef(false);
-  const [activityOpen, setActivityOpen] = useState(true);
+  // The Tasks and subagents window opens only when the reader asks: opened on
+  // its own it covered the agent's output. The To-dos strip says when tasks arrive.
+  const [activityOpen, setActivityOpen] = useState(false);
   const [wideLayout, setWideLayout] = useState(false);
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;

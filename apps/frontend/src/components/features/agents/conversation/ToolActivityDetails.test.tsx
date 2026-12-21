@@ -61,7 +61,8 @@ describe('ToolActivityDetails', () => {
     expect(within(plan).getAllByRole('listitem')).toHaveLength(3);
     expect(within(plan).getByText('Completed')).toBeInTheDocument();
     expect(within(plan).getByText('In progress')).toBeInTheDocument();
-    expect(within(plan).getByText('Status not recorded')).toBeInTheDocument();
+    // A step without a recorded status shows no chip, rather than one saying so.
+    expect(within(plan).queryByText('Status not recorded')).not.toBeInTheDocument();
   });
 
   it('shows task IDs, owner and dependencies and reads structured list results', () => {
@@ -77,7 +78,7 @@ describe('ToolActivityDetails', () => {
     expect(screen.getByText('reviewer')).toBeInTheDocument();
     expect(screen.getByText('#1, #2')).toBeInTheDocument();
     expect(screen.getByText('#5')).toBeInTheDocument();
-    expect(screen.getByText('Status not recorded')).toBeInTheDocument();
+    expect(screen.queryByText('Status not recorded')).not.toBeInTheDocument();
     rendered.rerender(
       view(
         'TaskList',
@@ -161,7 +162,7 @@ describe('ToolActivityDetails', () => {
     const rendered = render(
       view('TaskCreate', { subject: 'Implement' }, 'Task created successfully.'),
     );
-    expect(screen.getByText('Status not recorded')).toBeInTheDocument();
+    expect(screen.queryByText('Status not recorded')).not.toBeInTheDocument();
     expect(screen.queryByText('Completed')).not.toBeInTheDocument();
     rendered.rerender(
       view(
@@ -284,7 +285,7 @@ describe('ToolActivityDetails in Chinese', () => {
     expect(within(plan).getByText('已标记完成 1/3')).toBeInTheDocument();
     expect(within(plan).getByText('已完成')).toBeInTheDocument();
     expect(within(plan).getByText('进行中')).toBeInTheDocument();
-    expect(within(plan).getByText('未记录状态')).toBeInTheDocument();
+    expect(within(plan).queryByText('未记录状态')).not.toBeInTheDocument();
     // What the agent wrote stays as it wrote it.
     expect(within(plan).getByText('Implement')).toBeInTheDocument();
   });

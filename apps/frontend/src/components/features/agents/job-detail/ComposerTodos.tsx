@@ -1,5 +1,7 @@
 'use client';
 
+import { useEffect, useRef, useState } from 'react';
+
 import { useT } from '@/components/providers';
 import type { ActivityOverview } from '../conversation/activityOverview';
 import { ActivityIcon } from '../conversation/ActivityWindow';
@@ -26,6 +28,7 @@ const COUNTED = [
 export function ComposerTodos({ overview, open, toggle }: ComposerTodosProps) {
   const t = useT();
   const tasks = overview.taskActivity?.tasks ?? [];
+  const fresh = useFreshTasks(tasks.length, open);
   if (!tasks.length) return null;
   const counts = COUNTED.flatMap(([status, key]) => {
     const count = tasks.filter((task) => task.status === status).length;
@@ -46,7 +49,12 @@ export function ComposerTodos({ overview, open, toggle }: ComposerTodosProps) {
       aria-expanded={open}
       aria-controls="job-activity-window"
       aria-label={`${t('composer.todos')}: ${summary}`}
-      className="ui-focus-ring mx-3 mb-1.5 flex w-[calc(100%-1.5rem)] min-w-0 items-center gap-2.5 rounded-xl border border-border/70 bg-surface-muted px-3 py-1.5 text-left text-xs text-muted transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+      data-fresh={fresh ? 'true' : undefined}
+      className={`ui-focus-ring mx-3 mb-1.5 flex w-[calc(100%-1.5rem)] min-w-0 items-center gap-2.5 rounded-xl border bg-surface-muted px-3 py-1.5 text-left text-xs text-muted transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11 ${
+        fresh
+          ? 'border-amber-300 ring-2 ring-amber-200/70 motion-safe:animate-pulse dark:border-amber-500/50 dark:ring-amber-500/20'
+          : 'border-border/70'
+      }`}
     >
       <ActivityIcon />
       <span className="shrink-0 font-medium text-foreground">{t('composer.todos')}</span>
@@ -63,4 +71,25 @@ export function ComposerTodos({ overview, open, toggle }: ComposerTodosProps) {
       </svg>
     </button>
   );
+}
+
+/** How long the strip marks a grown task list, in milliseconds. */
+const FRESH_MS = 2400;
+
+/**
+ * Whether the task list just grew while the window was closed. The strip
+ * marks it for a moment in place of opening the window over the output.
+ */
+function useFreshTasks(count: number, open: boolean): boolean {
+  const seen = useRef(count);
+  const [fresh, setFresh] = useState(false);
+  useEffect(() => {
+    const grew = count > seen.current;
+    seen.current = count;
+    if (!grew || open) return;
+    setFresh(true);
+    const timer = window.setTimeout(() => setFresh(false), FRESH_MS);
+    return () => window.clearTimeout(timer);
+  }, [count, open]);
+  return fresh && !open;
 }

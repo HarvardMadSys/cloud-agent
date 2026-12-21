@@ -202,6 +202,9 @@ function renderPage() {
     transcript: () => screen.getByRole('region', { name: 'Task progress' }),
     pane: () => screen.queryByRole('region', { name: 'Subagents' }),
     activity: () => screen.queryByRole('region', { name: 'To-dos and subagents' }),
+    /** The window opens only when the reader asks, from the header's toggle. */
+    openActivity: () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Show to-dos and subagents' })),
   };
 }
 
@@ -256,6 +259,7 @@ describe('the subagent pane', () => {
     expect(page.transcript()).not.toHaveTextContent('src/auth.py');
     expect(page.transcript()).not.toHaveTextContent('src/form.tsx');
     // The window keeps the plan; the pane has the subagents.
+    page.openActivity();
     const activity = page.activity()!;
     expect(within(activity).getByRole('region', { name: 'To-dos overview' })).toBeVisible();
     expect(
@@ -322,6 +326,7 @@ describe('the subagent pane', () => {
 
     expect(page.pane()).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /subagents \(\d+\)$/ })).not.toBeInTheDocument();
+    page.openActivity();
     expect(
       within(page.activity()!).getByRole('region', { name: 'Subagents overview' }),
     ).toBeVisible();
