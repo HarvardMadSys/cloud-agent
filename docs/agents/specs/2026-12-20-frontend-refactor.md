@@ -1,7 +1,7 @@
 # Refactoring the frontend: a plan
 
 - **Date**: 2026-12-20.
-- **Status**: accepted. Waves A and B are merged, and Wave C is in progress.
+- **Status**: accepted. Waves A, B and C are merged, except C17, which is left for later. Wave D is not scheduled.
 - **Builds on**: [Restructuring the code](2026-11-28-code-restructure-plan.md),
   whose phase 4 this plan includes (4a is A2, 4b is A3 and A8, 4c is D9) and
   whose move rules it follows;
