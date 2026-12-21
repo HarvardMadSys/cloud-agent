@@ -11,6 +11,30 @@ export function asRecord(value: unknown): Record<string, unknown> {
 }
 
 /**
+ * A string parsed as JSON, and any other value as it is. A string that is not
+ * JSON reads as undefined: tool inputs and outputs arrive either way, and a
+ * caller asks for a record or an array, never for the failed text.
+ */
+export function parseJsonText(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The value, or the JSON string it holds, when that is a record; an empty record otherwise. */
+export function asParsedRecord(value: unknown): Record<string, unknown> {
+  return asRecord(parseJsonText(value));
+}
+
+/** The first value that is a string with something other than whitespace in it. */
+export function firstText(...values: unknown[]): string | undefined {
+  return values.find((value): value is string => typeof value === 'string' && !!value.trim());
+}
+
+/**
  * A string as it is, a number or boolean spelled out, and any other value as
  * JSON. Null, undefined and a value `JSON.stringify` throws on, such as a
  * cycle, read as empty.

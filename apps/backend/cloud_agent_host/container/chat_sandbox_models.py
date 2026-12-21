@@ -14,6 +14,7 @@ from typing import Any
 
 from cloud_agent_shared.environment_snapshots import SNAPSHOT_LABEL
 from cloud_agent_shared.errors import SandboxError
+from cloud_agent_shared.host_settings import MAX_RESIDENT_SLOTS, MIN_RESIDENT_SLOTS
 
 CHAT_SANDBOX_LABEL = "org.freeinference.chat-sandbox"
 CHAT_NAMESPACE_LABEL = "org.freeinference.sandbox-namespace"
@@ -52,7 +53,7 @@ CHAT_NETWORK_POOL_LABEL = "org.freeinference.chat-network-pool"
 CHAT_CONTAINER_PREFIX = "freeinference-chat"
 
 MEMBER_UID_BASE = 11001
-MEMBER_UID_LIMIT = 128
+MEMBER_UID_LIMIT = MAX_RESIDENT_SLOTS
 
 #: Private tmpfs mounts: the sandbox UID's activation state, and one per member slot.
 ACTIVATION_TMPFS = "/run/agent-activation"
@@ -151,6 +152,23 @@ class MemberProcessReceiptMissing(SandboxError):
     """
 
 
+#: What the owner reads when their chat's container has to be created from the
+#: image its group was reserved with, and a deploy has since replaced that
+#: locally built image. The group's image is fixed when it is reserved, and
+#: Docker cannot fetch a local image, so this group's container cannot be made.
+IMAGE_REPLACED_BEFORE_CREATE = (
+    "This chat's sandbox was never started, and the sandbox image it was set up "
+    "with has since been replaced on its server. Start a new chat to continue."
+)
+
+
+class SandboxImageReplaced(SandboxError):
+    """The group's pinned local image is gone, so its container cannot be created."""
+
+    def __init__(self) -> None:
+        super().__init__(IMAGE_REPLACED_BEFORE_CREATE)
+
+
 class SandboxRestoreFailed(SandboxError):
     """A moved group's checkpoint could not become its container on this host.
 
@@ -214,8 +232,10 @@ class ChatSandboxSpec:
             or not 0 <= self.disk_limit_mib <= 16777216
         ):
             raise ValueError("disk_limit_mib must be a whole number between 0 and 16777216")
-        if not 2 <= self.resident_slot_capacity <= MEMBER_UID_LIMIT:
-            raise ValueError(f"resident_slot_capacity must be between 2 and {MEMBER_UID_LIMIT}")
+        if not MIN_RESIDENT_SLOTS <= self.resident_slot_capacity <= MEMBER_UID_LIMIT:
+            raise ValueError(
+                f"resident_slot_capacity must be between {MIN_RESIDENT_SLOTS} and {MEMBER_UID_LIMIT}"
+            )
         reserved = {
             CHAT_SANDBOX_LABEL,
             CHAT_NAMESPACE_LABEL,
@@ -269,6 +289,34 @@ class ChatSandboxSpec:
         labels[CHAT_RESIDENT_CAPACITY_LABEL] = str(self.resident_slot_capacity)
         labels.update(self.labels)
         return labels
+
+    @classmethod
+    def from_labels(cls, labels: dict[str, str]) -> ChatSandboxSpec:
+        """Rebuild a shared group's identity from the labels :meth:`docker_labels` wrote.
+
+        The inverse of :meth:`docker_labels`, so the two cannot drift apart.
+        Of the extra labels a spec carries, only the environment-test run is
+        kept, the one a group needs again to be recognized. Raises ``KeyError``
+        or ``ValueError`` for labels that are missing or malformed, and for a
+        container that is not a shared-live group.
+        """
+        if labels.get(CHAT_SHARED_LABEL) != "true":
+            raise ValueError("not a shared-live sandbox")
+        environment_run = labels.get(ENVIRONMENT_TEST_LABEL) or None
+        return cls(
+            thread_id=labels[CHAT_THREAD_LABEL],
+            sandbox_id=labels[CHAT_SANDBOX_ID_LABEL],
+            generation=int(labels[CHAT_GENERATION_LABEL]),
+            runtime_id=labels[CHAT_RUNTIME_LABEL],
+            runtime_version=labels.get(CHAT_RUNTIME_VERSION_LABEL) or None,
+            sandbox_image_digest=labels.get(CHAT_IMAGE_DIGEST_LABEL) or None,
+            memory_limit=labels[CHAT_MEMORY_LIMIT_LABEL],
+            cpu_limit=labels[CHAT_CPU_LIMIT_LABEL],
+            disk_limit_mib=int(labels.get(CHAT_DISK_LIMIT_LABEL, "0")),
+            stop_timeout_s=int(labels[CHAT_STOP_TIMEOUT_LABEL]),
+            resident_slot_capacity=int(labels[CHAT_RESIDENT_CAPACITY_LABEL]),
+            labels=({ENVIRONMENT_TEST_LABEL: environment_run} if environment_run else {}),
+        )
 
 
 @dataclass(frozen=True)
@@ -339,6 +387,7 @@ __all__ = [
     "CHAT_SHARED_LABEL",
     "CHAT_STOP_TIMEOUT_LABEL",
     "CHAT_THREAD_LABEL",
+    "IMAGE_REPLACED_BEFORE_CREATE",
     "MEMBER_UID_BASE",
     "MEMBER_UID_LIMIT",
     "ChatSandboxInspection",
@@ -347,4 +396,5 @@ __all__ = [
     "RetainedChatFailStopped",
     "RetainedChatLost",
     "SandboxActionFacts",
+    "SandboxImageReplaced",
 ]

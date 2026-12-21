@@ -85,7 +85,7 @@ from cloud_agent.api._github_relay_limits import (
 from cloud_agent.api._relay_response import RelayedAnswer
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.settings import text_setting
+from cloud_agent.settings import application_name
 from cloud_agent.source_control.github_relay_policy import (
     API_HOST,
     MAX_PUSH_COMMAND_BYTES,
@@ -633,7 +633,7 @@ async def relay(  # noqa: PLR0912 — one decision per branch, read top to botto
             host,
             403,
             "The owner of this chat has not connected GitHub, or must reconnect it, "
-            f"in {_application_name()} before this chat can act on GitHub as them.",
+            f"in {application_name()} before this chat can act on GitHub as them.",
         )
     return await _forward_as_owner(
         request, http, store, caller, decision, host, token, limits=limits, key=key
@@ -652,11 +652,6 @@ def _log_refusal(caller: dict[str, Any], method: str, host: str) -> None:
             "host": host,
         },
     )
-
-
-def _application_name() -> str:
-    """The deployment's application name, as the web app shows it when it is empty."""
-    return text_setting("site.app_name").strip() or "Cloud Agent"
 
 
 async def _forward_as_owner(

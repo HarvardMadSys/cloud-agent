@@ -11,6 +11,8 @@ const SECTIONS = Array.from(
   (_, index) => `${index + 1}. Example section ${index + 1}. ${CLAUSE}`,
 );
 const TERMS = ['Last updated: January 1, 2026.', ...SECTIONS].join('\n\n');
+// The fixture names the deployment (AGENT_WEB_APP_NAME in e2e/server.mjs).
+const USE_CASE = 'How will you use Browser Regression Fixture?';
 
 async function serve(page: Page, sent: unknown[]) {
   await page.route('**/api/v1/auth/config', (route) =>
@@ -83,7 +85,7 @@ test('sign-up Terms are read to the end by keyboard and agreed to without leavin
   await expect(opener).toBeFocused();
   await expect(page).toHaveURL(/\/signup$/);
 
-  await page.getByLabel('How will you use Cloud Agent?').fill('Research tooling');
+  await page.getByLabel(USE_CASE, { exact: true }).fill('Research tooling');
   await page.getByLabel('Email', { exact: true }).fill('new@example.test');
   await page.getByLabel('Password', { exact: true }).fill('Example123');
   await page.getByLabel('Confirm password', { exact: true }).fill('Example123');
@@ -95,7 +97,7 @@ test('sign-up Terms are read to the end by keyboard and agreed to without leavin
   await expect(dialog).toBeHidden();
   await expect(page.getByText('You agreed to the Terms of Service.')).toBeVisible();
   await expect(page.getByLabel('Email', { exact: true })).toHaveValue('new@example.test');
-  await expect(page.getByLabel('How will you use Cloud Agent?')).toHaveValue('Research tooling');
+  await expect(page.getByLabel(USE_CASE, { exact: true })).toHaveValue('Research tooling');
   expect(sent).toEqual([]);
   await page.getByRole('button', { name: 'Create account', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();

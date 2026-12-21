@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WaitlistPanel } from './WaitlistPanel';
 import * as api from '@/lib/api/accounts';
 import type { WaitlistEntry } from '@/lib/api/accounts';
+import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
+import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 
 const auth = vi.hoisted(() => ({
   state: {
@@ -81,6 +83,37 @@ describe('waiting list access states', () => {
     render(<WaitlistPanel />);
     await screen.findByText('Waiting for review');
     expect(screen.getByText('owner-lab')).toBeInTheDocument();
+  });
+  it('names the application the deployment configured, in the page and its title', async () => {
+    // free-agent#61: a distribution's own name, never the upstream default.
+    const config = {
+      ...NEUTRAL_SITE_CONFIG,
+      branding: { ...NEUTRAL_SITE_CONFIG.branding, appName: 'Free Agent' },
+    };
+    vi.mocked(api.getWaitlist)
+      .mockResolvedValueOnce({ ...pending, status: 'not_applied', purpose: '' })
+      .mockResolvedValueOnce({ ...pending, status: 'approved' });
+    render(
+      <SiteConfigProvider config={config}>
+        <WaitlistPanel />
+      </SiteConfigProvider>,
+    );
+    expect(
+      await screen.findByText(
+        'Tell us how you plan to use Free Agent. An administrator will review your application.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Free Agent access' }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('How will you use Free Agent?')).toBeInTheDocument();
+    expect(document.title).toBe('Free Agent access · Free Agent');
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
+    expect(await screen.findByRole('link', { name: 'Open Free Agent' })).toBeInTheDocument();
+    expect(
+      screen.getByText('You can now use Free Agent. Configure your model connection to begin.'),
+    ).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('Cloud Agent');
   });
   it('failed reads do not invent an approved or pending state', async () => {
     vi.mocked(api.getWaitlist).mockRejectedValue(new Error('temporarily unavailable'));

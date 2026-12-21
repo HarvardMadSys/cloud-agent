@@ -15,10 +15,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from tests.servers.test_agent_jobs_api import (  # noqa: F401 - pytest fixtures
+from tests.support.fake_storage import (
     _MCP_ENCRYPTION_KEY,
     _OWNER,
     FakeStorage,
+)
+from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _build_app,
     _create_job,
     client,

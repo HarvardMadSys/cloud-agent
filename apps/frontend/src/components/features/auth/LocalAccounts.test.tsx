@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/accounts';
 import { APIError } from '@/lib/utils/errors';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
+import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { MailTokenForm } from './MailTokenForm';
 import { EmailRequestForm } from './EmailRequestForm';
@@ -57,6 +59,20 @@ describe('independent account forms', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
     await screen.findByText('Email verified. Sign in to apply for Cloud Agent access.');
     expect(api.verifyAccountEmail).toHaveBeenCalledWith('mail-secret');
+  });
+  it('a verified link names the application the deployment configured', async () => {
+    vi.mocked(api.verifyAccountEmail).mockResolvedValue({ ok: true });
+    window.history.replaceState(null, '', '/verify-email#token=mail-secret');
+    render(
+      <SiteConfigProvider
+        config={{ branding: { ...NEUTRAL_SITE_CONFIG.branding, appName: 'Free Agent' } }}
+      >
+        <MailTokenForm purpose="verify" />
+      </SiteConfigProvider>,
+    );
+    await waitFor(() => expect(window.location.hash).toBe(''));
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    await screen.findByText('Email verified. Sign in to apply for Free Agent access.');
   });
   it('expired tokens offer recovery without pretending verification succeeded', async () => {
     vi.mocked(api.verifyAccountEmail).mockRejectedValue(

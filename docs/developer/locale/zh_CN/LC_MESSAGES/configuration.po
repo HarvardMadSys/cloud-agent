@@ -1507,13 +1507,16 @@ msgstr ""
 #: ../developer/configuration.md:1
 msgid ""
 "The GitHub App used for repository access. Setting it turns on key "
-"loading; an unreadable key makes GitHub unavailable and is retried every "
-"30 seconds. Set the App's Callback URL for this deployment; it needs no "
-"Setup URL ([credentials](docs/developer/operations.md#2-credentials))."
+"loading; an unreadable key makes GitHub unavailable and is retried "
+"every 30 seconds. Set the App's Callback URL for this deployment and "
+"turn on Request user authorization (OAuth) during installation; it "
+"needs no Setup URL "
+"([credentials](docs/developer/operations.md#2-credentials))."
 msgstr ""
-"用于访问仓库的 GitHub App。设置它会开启密钥加载；密钥无法读取时 GitHub 不可用，每 30 秒重试一次。请为这个部署设置 App "
-"的 Callback URL；它不需要 Setup "
-"URL（见[凭据](docs/developer/operations.md#2-credentials)）。"
+"用于访问仓库的 GitHub App。设置它会开启密钥加载；密钥无法读取时 GitHub 不可用，每 30 秒重试一次。"
+"请为这个部署设置 App 的 Callback URL，并开启 Request user authorization ("
+"OAuth) during installation；它不需要 Setup URL（见[凭据](docs/develop"
+"er/operations.md#2-credentials)）。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_GITHUB_APP_CLIENT_ID`"
@@ -3772,9 +3775,12 @@ msgstr ""
 
 #: ../developer/configuration.md:1
 msgid ""
-"Product name in the header and the document title. Empty shows `Cloud "
-"Agent`."
-msgstr "页头和页面标题里的产品名。留空就显示 `Cloud Agent`。"
+"Product name in the header, the document title, the sign-up and waiting-"
+"list pages, account mail, and the client name an MCP server's sign-in "
+"page shows. Empty shows `Cloud Agent`."
+msgstr ""
+"产品名，显示在页头、页面标题、注册页和等候名单页、账号邮件里，也是 MCP 服务器登录页上显示的客户端名称。留空就显示 `Cloud "
+"Agent`。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_WEB_ORG_NAME`"

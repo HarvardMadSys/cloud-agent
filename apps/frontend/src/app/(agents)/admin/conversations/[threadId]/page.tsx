@@ -13,6 +13,7 @@ import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
 import { AdminRequired, BUTTON, CARD, dateTime, ErrorNotice, RunState } from '../../shared';
 import { useCursorPages } from '../../useCursorPages';
 import { conversationLink } from '../filters';
+import { AccountName } from '../../accountNames';
 
 export default function AdminConversationPage() {
   const { state } = useAuth();
@@ -98,12 +99,12 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
             </p>
             <dl className={`${CARD} mt-5 grid grid-cols-2 gap-5 p-5 text-sm lg:grid-cols-4`}>
               {[
-                ['User', conversation.user_id],
+                ['User', <AccountName key="user" id={conversation.user_id} />],
                 ['Repository', conversation.repo ?? 'None (Scratch)'],
                 ['Created', dateTime(conversation.created_at)],
                 ['Last activity', dateTime(conversation.last_activity_at)],
               ].map(([label, value]) => (
-                <div key={label} className="min-w-0">
+                <div key={String(label)} className="min-w-0">
                   <dt className="text-xs text-gray-500 dark:text-gray-400">{label}</dt>
                   <dd className="mt-1 break-words text-gray-800 dark:text-gray-200">{value}</dd>
                 </div>

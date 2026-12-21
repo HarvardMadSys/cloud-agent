@@ -150,7 +150,8 @@ describe('a step’s address', () => {
       'aria-current',
       'page',
     );
-    expect(screen.getByRole('button', { name: /pytest -q/ })).toHaveAttribute(
+    // The step list renders after the inspector, so wait for its row.
+    expect(await screen.findByRole('button', { name: /pytest -q/ })).toHaveAttribute(
       'aria-current',
       'true',
     );

@@ -17,6 +17,8 @@ from cloud_agent.workers.terminal_replay import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from cloud_agent.ports import (
         AttachmentRepository,
         AttemptCommands,
@@ -221,100 +223,99 @@ async def _run_attempt_reaper(
     (``run_pending_message_maintenance``), and a slow one cannot delay the
     next lease pass.
 
+    Each pass runs in order and alone: one that fails is logged and never
+    keeps the passes after it from running.
+
     Args:
         store: The agent store.
         interval_seconds: Delay between passes.
         max_attempts: How many attempts a job gets before it fails for good.
     """
+    passes: tuple[tuple[str, Callable[[], Awaitable[None]]], ...] = (
+        # Hosts first. A machine that stopped heartbeating should be out of
+        # the claim gate before the pass that requeues its work, otherwise the
+        # requeued job can be handed straight back to the host that just lost
+        # it: the retry budget burns down while nothing moves.
+        ("Host reaper pass", lambda: _reap_offline_hosts(store.host_pool)),
+        # Residencies after hosts, before attempts: a lapsed hot sandbox must
+        # lose its generation (heartbeats, affinity) before the attempt pass
+        # requeues anything that might route back to it.
+        ("Residency reaper pass", lambda: _reap_lapsed_residencies(store.residency)),
+        ("Agent attempt reaper pass", lambda: _reap_expired_attempts(store, max_attempts)),
+        # Stalled Forks after attempts: one that fails on every pass must not
+        # stop the attempt pass from running.
+        ("Stalled Fork reaper pass", lambda: _reconcile_stalled_session_forks(store)),
+        # Abandoned staged uploads count against staging quota until
+        # collected. Pending-message and job-claimed rows are kept by the
+        # repository predicate.
+        ("Staged upload purge", lambda: _purge_stale_staged_uploads(store)),
+    )
     while True:
         await asyncio.sleep(interval_seconds)
-        # Hosts first. A machine that stopped heartbeating should be out of the
-        # claim gate before the pass that requeues its work, otherwise the
-        # requeued job can be handed straight back to the host that just lost
-        # it — the retry budget burns down while nothing moves.
-        #
-        # In its own try, though. Sharing one with the attempt reaper below
-        # would let a host-reaping failure skip lease reaping and stalled
-        # publishes for that pass, which is a strictly worse outage than the
-        # one it was reporting: jobs stop being recovered at all.
+        for description, reap in passes:
+            try:
+                await reap()
+            except Exception:
+                logger.warning("%s failed", description, exc_info=True)
+
+
+async def _reap_expired_attempts(store: _Reaping, max_attempts: int | None) -> None:
+    """Requeue or fail attempts whose leases expired, and clean up their residencies."""
+    actions = await store.attempt_commands.reap_expired(
+        max_attempts=max_attempts if max_attempts is not None else integer_setting("max_attempts")
+    )
+    await _cleanup_reaped_shared_residencies(store.host_pool, actions)
+    if actions:
+        logger.info(
+            "agent_attempts_reaped",
+            extra={"event": "agent_attempts_reaped", "count": len(actions)},
+        )
+
+
+async def _reconcile_stalled_session_forks(store: _Reaping) -> None:
+    """Finalize or clean up each Fork that stalled, each on its own."""
+    stalled_session_forks = await store.session_fork.reap_stalled_session_forks()
+    if not stalled_session_forks:
+        return
+    recovered: list[str] = []
+    cleaned: list[str] = []
+    for operation in stalled_session_forks:
+        operation_id = str(operation["id"])
+        # Each operation in a try of its own. The failed ones are never
+        # returned again, so an error on one must not leave the processes of
+        # the ones after it running.
         try:
-            await _reap_offline_hosts(store.host_pool)
+            if operation.get("recovery_action") == "finalize":
+                if await store.session_fork.finalize_session_fork(operation_id=operation_id):
+                    recovered.append(operation_id)
+                continue
+            await _cleanup_failed_session_fork(store.host_pool, operation)
         except Exception:
-            logger.warning("Host reaper pass failed", exc_info=True)
-        # Residencies after hosts, before attempts: a lapsed hot sandbox must
-        # lose its generation (heartbeats, affinity) before the
-        # attempt pass requeues anything that might route back to it. Its own
-        # try, for the same reason as the host pass above.
-        try:
-            await _reap_lapsed_residencies(store.residency)
-        except Exception:
-            logger.warning("Residency reaper pass failed", exc_info=True)
-        try:
-            actions = await store.attempt_commands.reap_expired(
-                max_attempts=(
-                    max_attempts if max_attempts is not None else integer_setting("max_attempts")
-                )
+            logger.warning(
+                "agent_session_fork_reconcile_failed",
+                extra={
+                    "event": "agent_session_fork_reconcile_failed",
+                    "operation_id": operation_id,
+                },
+                exc_info=True,
             )
-            await _cleanup_reaped_shared_residencies(store.host_pool, actions)
-            if actions:
-                logger.info(
-                    "agent_attempts_reaped",
-                    extra={"event": "agent_attempts_reaped", "count": len(actions)},
-                )
-        except Exception:
-            logger.warning("Agent attempt reaper pass failed", exc_info=True)
-        # Stalled Forks in a try of their own: one that fails on every pass
-        # must not stop the attempt pass above from running.
-        try:
-            stalled_session_forks = await store.session_fork.reap_stalled_session_forks()
-            if stalled_session_forks:
-                recovered: list[str] = []
-                cleaned: list[str] = []
-                for operation in stalled_session_forks:
-                    operation_id = str(operation["id"])
-                    # Each operation in a try of its own. The failed ones are
-                    # never returned again, so an error on one must not leave
-                    # the processes of the ones after it running.
-                    try:
-                        if operation.get("recovery_action") == "finalize":
-                            if await store.session_fork.finalize_session_fork(
-                                operation_id=operation_id
-                            ):
-                                recovered.append(operation_id)
-                            continue
-                        await _cleanup_failed_session_fork(store.host_pool, operation)
-                    except Exception:
-                        logger.warning(
-                            "agent_session_fork_reconcile_failed",
-                            extra={
-                                "event": "agent_session_fork_reconcile_failed",
-                                "operation_id": operation_id,
-                            },
-                            exc_info=True,
-                        )
-                        continue
-                    cleaned.append(operation_id)
-                logger.warning(
-                    "agent_session_forks_reconciled",
-                    extra={
-                        "event": "agent_session_forks_reconciled",
-                        "recovered_operation_ids": recovered,
-                        "cleaned_operation_ids": cleaned,
-                    },
-                )
-        except Exception:
-            logger.warning("Stalled Fork reaper pass failed", exc_info=True)
-        # Abandoned staged uploads count against staging quota until collected.
-        # Pending-message and job-claimed rows are kept by the repository
-        # predicate. Own try: a failure here must not skip later reaping.
-        try:
-            await store.attachments.purge_stale_staged(
-                older_than_hours=integer_setting(
-                    "attachments.staged_retention_hours",
-                )
-            )
-        except Exception:
-            logger.warning("Staged upload purge failed", exc_info=True)
+            continue
+        cleaned.append(operation_id)
+    logger.warning(
+        "agent_session_forks_reconciled",
+        extra={
+            "event": "agent_session_forks_reconciled",
+            "recovered_operation_ids": recovered,
+            "cleaned_operation_ids": cleaned,
+        },
+    )
+
+
+async def _purge_stale_staged_uploads(store: _Reaping) -> None:
+    """Collect staged uploads nobody claimed within the retention."""
+    await store.attachments.purge_stale_staged(
+        older_than_hours=integer_setting("attachments.staged_retention_hours")
+    )
 
 
 async def _recover_send_now_handoffs(store: _Reaping, *, interval_seconds: float) -> None:

@@ -6,23 +6,37 @@ telemetry and session lifecycle independently schedulable.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
-from datetime import timedelta
+import json
+from datetime import (
+    UTC,
+    datetime,
+    timedelta,
+)
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
-from unittest.mock import call
+from typing import (
+    TYPE_CHECKING,
+    Any,
+)
+from unittest.mock import (
+    AsyncMock,
+    call,
+)
 
 # Imported pytest fixtures are intentionally named by test parameters.
 # ruff: noqa: F811
-from tests.servers.test_agent_jobs_api import (  # noqa: F401 - shared pytest fixtures
-    _OTHER,
-    _OWNER,
-    UTC,
-    Any,
+import pytest
+from httpx import (
     ASGITransport,
     AsyncClient,
-    AsyncMock,
+)
+from tests.servers.test_agent_jobs_mcp_api import _binding, _job_body
+from tests.support.fake_storage import (
+    _OWNER,
     FakeStorage,
+)
+from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _attach_shared_workspace,
     _build_app,
@@ -30,20 +44,15 @@ from tests.servers.test_agent_jobs_api import (  # noqa: F401 - shared pytest fi
     _next_turn,
     _send,
     _thread_of,
-    asyncio,
     client,
-    datetime,
-    json,
-    pytest,
-    sandbox_manager_routing,
     store,
 )
-from tests.servers.test_agent_jobs_mcp_api import _binding, _job_body
 from tests.support.owners import on_connection
 
 from cloud_agent.application.follow_ups import PreparedFollowUp
 from cloud_agent.application.sandbox_incidents import BROWSER_NOTE
 from cloud_agent.memory import memory_tool
+from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent_host.observe.tool_windows import MAX_TOOL_CALLS
 
 if TYPE_CHECKING:

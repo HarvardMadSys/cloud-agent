@@ -26,6 +26,7 @@ import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
 import { TurnResults } from '../runs/AllRuns';
 import { SandboxResults } from '../sandboxes/SandboxResults';
+import { shortDay } from '../usage/dashboard';
 import { presetKey } from '../usage/present';
 import {
   AdminRequired,
@@ -49,17 +50,6 @@ const DEFAULT_WINDOW_MS = 7 * 86_400_000;
 function windowLength(filters: AdminRunFilters): number {
   const span = Date.parse(filters.until ?? '') - Date.parse(filters.since ?? '');
   return Number.isFinite(span) && span > 0 ? span : DEFAULT_WINDOW_MS;
-}
-
-/** A UTC calendar day as a toolbar can afford it: `Sep 21`. */
-function shortDay(value: string | undefined): string {
-  const time = Date.parse(value ?? '');
-  if (!Number.isFinite(time)) return '—';
-  return new Date(time).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
 }
 
 /**

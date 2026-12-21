@@ -14,11 +14,6 @@ from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from tests.servers.test_agent_jobs_api import (  # noqa: F401 -- autouse fixtures
-    _api_key_secret,
-    _build_app,
-    _FakeOwners,
-)
 from tests.servers.test_model_connections_api import (  # noqa: F401 -- autouse fixtures
     _KEY,
     PATH,
@@ -37,6 +32,11 @@ from tests.servers.test_model_connections_api import (  # noqa: F401 -- autouse 
     _turn_app,
     _TurnStorage,
     provider,
+)
+from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
+    _api_key_secret,
+    _build_app,
+    _FakeOwners,
 )
 from tests.support.refusals import raises_http
 

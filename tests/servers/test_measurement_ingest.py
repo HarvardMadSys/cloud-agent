@@ -24,7 +24,13 @@ from typing import Any
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from tests.servers.test_agent_jobs_api import FakeStorage, _build_app, _create_job
+from tests.support.fake_storage import (
+    FakeStorage,
+)
+from tests.support.jobs import (
+    _build_app,
+    _create_job,
+)
 
 from cloud_agent.measurement import measurement_ingest
 from cloud_agent.measurement.measurement_ingest import MeasurementRejected
