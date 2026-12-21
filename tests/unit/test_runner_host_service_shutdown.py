@@ -44,6 +44,7 @@ class _SettingsClient(_Recorder):
 
 class _PolicySync(_Recorder):
     fail_install = False
+    fail_stop = False
 
     def __init__(self, events: list[str], **_kwargs: Any) -> None:
         super().__init__("policy_sync", events)
@@ -55,9 +56,15 @@ class _PolicySync(_Recorder):
     def start(self) -> None:
         self.events.append("policy_sync.start")
 
+    def stop(self, *_args: Any) -> None:
+        super().stop()
+        if _PolicySync.fail_stop:
+            raise RuntimeError("policy sync would not close")
+
 
 class _Heartbeat(_Recorder):
     fail = False
+    fail_stop = False
 
     def __init__(self, events: list[str], **kwargs: Any) -> None:
         if _Heartbeat.fail:
@@ -79,6 +86,11 @@ class _Heartbeat(_Recorder):
         # surrounds it, not what it claims.
         runner_stop.STOPPING.set()
 
+    def stop(self, *_args: Any) -> None:
+        super().stop()
+        if _Heartbeat.fail_stop:
+            raise RuntimeError("heartbeat would not stop")
+
     def wake(self) -> None:
         pass
 
@@ -88,7 +100,9 @@ def events(monkeypatch) -> list[str]:
     """``run_forever`` with every background service replaced by a recorder."""
     runner_stop.STOPPING.clear()
     _PolicySync.fail_install = False
+    _PolicySync.fail_stop = False
     _Heartbeat.fail = False
+    _Heartbeat.fail_stop = False
     recorded: list[str] = []
     monkeypatch.setenv("AGENT_DEPLOYMENT_SHA", "sha")
     monkeypatch.setenv("AGENT_HOST_SLOTS", "3")
@@ -172,3 +186,30 @@ def test_a_policy_sync_that_cannot_install_is_closed_and_the_host_still_serves(e
         "settings_client.close",
     ]
     assert "policy_sync.start" not in events
+
+
+def test_a_stop_that_raises_does_not_keep_the_rest_running(events):
+    _Heartbeat.fail_stop = True
+
+    with pytest.raises(RuntimeError, match="heartbeat would not stop"):
+        _serve()
+
+    assert _stops(events) == [
+        "heartbeat.stop",
+        "policy_sync.stop",
+        "capacity.stop",
+        "settings_client.close",
+    ]
+
+
+def test_a_policy_sync_that_cannot_install_or_close_still_lets_the_host_serve(events):
+    _PolicySync.fail_install = True
+    _PolicySync.fail_stop = True
+
+    assert _serve() == 0
+    assert _stops(events) == [
+        "policy_sync.stop",
+        "heartbeat.stop",
+        "capacity.stop",
+        "settings_client.close",
+    ]

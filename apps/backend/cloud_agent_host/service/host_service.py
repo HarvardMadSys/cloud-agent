@@ -822,10 +822,14 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
             # experiment's plumbing a prerequisite for the product. What was built
             # for it is closed: the sync owns both clients once it exists.
             logger.warning("agent_profiling_policy_unavailable", exc_info=True)
-            if policy_sync is not None:
-                policy_sync.stop()
-            elif sandbox_manager_client is not None:
-                sandbox_manager_client.close()
+            try:
+                if policy_sync is not None:
+                    policy_sync.stop()
+                elif sandbox_manager_client is not None:
+                    sandbox_manager_client.close()
+            except Exception:
+                # Nor does a close that fails: the host serves without it.
+                logger.warning("agent_profiling_policy_close_failed", exc_info=True)
             policy_sync = None
         if policy_sync is not None:
             services.callback(policy_sync.stop)
@@ -948,12 +952,13 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
         # per request, so a rotated host credential is used at once and a release
         # sends its own turn's token.
         host_client = keepalive_client()
-        work = _WorkWaiter(base_url=base_url, interval_s=tick_s, client=host_client)
-        refusals = ClaimRefusals(tick_s)
         immediate = False
         rejected = False
         claims = 0
         try:
+            # Inside the try, so the client is closed even if these cannot be built.
+            work = _WorkWaiter(base_url=base_url, interval_s=tick_s, client=host_client)
+            refusals = ClaimRefusals(tick_s)
             while True:
                 for finished in turns.reap():
                     logger.info(
