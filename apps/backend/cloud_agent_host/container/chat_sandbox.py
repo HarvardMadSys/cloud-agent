@@ -85,6 +85,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     RetainedChatFailStopped as RetainedChatFailStopped,
     RetainedChatLost as RetainedChatLost,
     SandboxActionFacts as SandboxActionFacts,
+    SandboxImageReplaced,
     SandboxRestoreFailed as SandboxRestoreFailed,
     antigravity_member_home as antigravity_member_home,
     claude_member_config_dir as claude_member_config_dir,
@@ -117,6 +118,7 @@ from cloud_agent_host.network.chat_sandbox_network import (
 from cloud_agent_host.network.network_guard import GUARD_RECHECK_S
 from cloud_agent_host.observe.guest_observer_locks import GuestObserverLocks
 from cloud_agent_shared.operation_profiling import StageObserver, substage
+from cloud_agent_shared.sandbox_restore import pullable_image
 
 if TYPE_CHECKING:
     import builtins
@@ -128,6 +130,19 @@ if TYPE_CHECKING:
 #: leaves the decision to the caller, so a warning here is the only
 #: record an operator gets of a partially capable guest.
 logger = logging.getLogger("cloud_agent_host.chat_sandbox")
+
+
+def _pinned_image_gone(spec: ChatSandboxSpec, stderr: str) -> bool:
+    """Whether ``docker create`` failed because the group's pinned local image is gone.
+
+    A group reserved by an attempt that stopped before Docker made its
+    container is created later from the image it was reserved with (#219).
+    Once a deploy replaces that locally built image, it no longer exists and
+    Docker cannot fetch it. A pullable digest Docker fetches by itself, so its
+    failure is some other one.
+    """
+    digest = spec.sandbox_image_digest
+    return bool(digest) and not pullable_image(digest) and "no such image" in stderr.lower()
 
 
 class ChatSandboxManager(
@@ -240,6 +255,8 @@ class ChatSandboxManager(
             # resulting container after checking every ownership label.
             raced = self.inspect(spec.container_name)
             if raced is None:
+                if image is None and _pinned_image_gone(spec, created.stderr):
+                    raise SandboxImageReplaced
                 raise SandboxError(
                     "chat sandbox could not be created: " + created.stderr.strip()[:300]
                 )

@@ -151,6 +151,23 @@ class MemberProcessReceiptMissing(SandboxError):
     """
 
 
+#: What the owner reads when their chat's container has to be created from the
+#: image its group was reserved with, and a deploy has since replaced that
+#: locally built image. The group's image is fixed when it is reserved, and
+#: Docker cannot fetch a local image, so this group's container cannot be made.
+IMAGE_REPLACED_BEFORE_CREATE = (
+    "This chat's sandbox was never started, and the sandbox image it was set up "
+    "with has since been replaced on its server. Start a new chat to continue."
+)
+
+
+class SandboxImageReplaced(SandboxError):
+    """The group's pinned local image is gone, so its container cannot be created."""
+
+    def __init__(self) -> None:
+        super().__init__(IMAGE_REPLACED_BEFORE_CREATE)
+
+
 class SandboxRestoreFailed(SandboxError):
     """A moved group's checkpoint could not become its container on this host.
 
@@ -339,6 +356,7 @@ __all__ = [
     "CHAT_SHARED_LABEL",
     "CHAT_STOP_TIMEOUT_LABEL",
     "CHAT_THREAD_LABEL",
+    "IMAGE_REPLACED_BEFORE_CREATE",
     "MEMBER_UID_BASE",
     "MEMBER_UID_LIMIT",
     "ChatSandboxInspection",
@@ -347,4 +365,5 @@ __all__ = [
     "RetainedChatFailStopped",
     "RetainedChatLost",
     "SandboxActionFacts",
+    "SandboxImageReplaced",
 ]

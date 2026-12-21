@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import os
 import secrets
-import subprocess
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
@@ -24,7 +23,6 @@ from cloud_agent_host.service.local_settings import (
     sandbox_resource_setting,
 )
 from cloud_agent_shared import operation_profiling
-from cloud_agent_shared.sandbox_restore import pullable_image
 from cloud_agent_shared.shared_protocol import FORK_HELPER, PLATFORM_MCP_SERVER_PREFIX
 
 if TYPE_CHECKING:
@@ -74,16 +72,6 @@ UNTRUSTED_DISK_QUOTA_RECOMMENDED = (
     "this untrusted sandbox has no container disk quota: set Container disk "
     "(sandbox_disk_mib) above 0 for this server, on Docker overlay2 backed by XFS "
     "with project quotas"
-)
-
-
-#: What the owner reads when their chat's group was reserved but never got a
-#: container, and the image it was reserved with has since been replaced on its
-#: host. The group's image is fixed when it is reserved, so this host cannot
-#: create its container from anything else, and nothing ran in it yet.
-IMAGE_REPLACED_BEFORE_CREATE = (
-    "This chat's sandbox was never started, and the sandbox image it was set up "
-    "with has since been replaced on its server. Start a new chat to continue."
 )
 
 
@@ -169,8 +157,6 @@ def plan_group(
             raise GroupRefused("shared chat was claimed on the wrong host")
         if existing.get("container_name") != seed_spec.container_name:
             raise GroupRefused("shared chat container identity does not match its labels")
-        if not existing.get("container_id") and seed_spec.generation == 1:
-            _refuse_a_replaced_image(backend, seed_spec)
     return GroupPlan(
         job=job,
         mcp_url=mcp_url,
@@ -193,42 +179,6 @@ def _refuse_a_changed_group(
         raise GroupRefused(f"this shared chat is pinned to runtime {existing.get('runtime_id')!r}")
     if existing and existing.get("execution_profile") != job.execution_profile:
         raise GroupRefused("shared chat execution profile cannot change in place")
-
-
-def _refuse_a_replaced_image(backend: ContainerBackend, spec: ChatSandboxSpec) -> None:
-    """Refuse a reserved group whose container was never made, if its image is gone.
-
-    An earlier attempt reserved the group and stopped before Docker returned
-    a container. The group's image is fixed at reservation, so this attempt
-    creates the container from that image too. A locally built image that a
-    deploy has since replaced no longer exists, and Docker cannot fetch it:
-    without this check the owner read Docker's own "No such image" from
-    inside the container creation. A pullable digest Docker fetches by
-    itself, and an image still here needs nothing.
-    """
-    image = spec.sandbox_image_digest
-    if not image or pullable_image(image):
-        return
-    try:
-        inspected = subprocess.run(
-            [backend.docker_binary, "image", "inspect", "--format", "{{.Id}}", image],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        # Docker could not answer: the creation reports its own failure.
-        return
-    if inspected.returncode != 0 and "no such image" in inspected.stderr.lower():
-        logger.warning(
-            "reserved group's image was replaced before its container was created",
-            extra={
-                "event": "agent_group_image_replaced_before_create",
-                "sandbox_id": spec.sandbox_id,
-            },
-        )
-        raise GroupRefused(IMAGE_REPLACED_BEFORE_CREATE)
 
 
 def _group_limits(
