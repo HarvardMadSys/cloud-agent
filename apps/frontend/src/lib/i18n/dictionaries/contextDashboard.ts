@@ -60,8 +60,6 @@ export const contextDashboardEn = {
   'dashboard.timing.text': 'Answers',
   'dashboard.timing.toolarg': 'Tool args',
   'dashboard.timing.tools': 'Tool runs',
-  'dashboard.timing.toolsTip':
-    'From a call to its result as the platform received them, outside model requests; parallel calls count once.',
   'dashboard.timing.unsplit': 'Model + harness',
   'dashboard.timing.unsplitTip':
     'Time outside tool runs: model requests and the harness together, as no request log splits them.',
@@ -78,7 +76,8 @@ export const contextDashboardEn = {
   'dashboard.window.latest': 'Latest observed request',
   'dashboard.window.selected': 'Selected request',
   'dashboard.window.tokens': 'tokens',
-  'dashboard.window.observedNote': 'Input of that request as reported; not the live window.',
+  'dashboard.window.observedNote':
+    'Input of that request as the provider reported it, cache reads and writes included; not the live window.',
   'dashboard.window.observedTrack': 'Observed (reported)',
   'dashboard.window.observedAria': '{used} of a {window} window',
   'dashboard.window.free': '{free} left in the reported window',
@@ -87,6 +86,8 @@ export const contextDashboardEn = {
   'dashboard.window.uncoveredShort': 'Not covered by records (no size)',
   'dashboard.window.uncovered':
     'Not covered by recorded content: system prompt, tool schemas, clipped text. No size claimed.',
+  'dashboard.window.uncoveredMeasured':
+    'Not covered by recorded content or the measured system prompt and tool schemas: clipped text, runs a fork copied, and the error of the estimate. No size claimed.',
   'dashboard.window.estimate': '≈{estimate} recorded of {observed} observed.',
   'dashboard.window.exceeds':
     'The estimate (≈{estimate}) exceeds the observed {observed}: the estimate is rough, or the CLI sent less than was stored.',
@@ -135,9 +136,9 @@ export const contextDashboardEn = {
   'dashboard.browser.previous': 'Previous request',
   'dashboard.browser.next': 'Next request',
   'dashboard.browser.request': 'Request {index} · run {turn}',
-  'dashboard.browser.totals':
-    'Observed {observed} (reported) · reconstructed ≈{estimate} (estimate)',
-  'dashboard.browser.bar': 'Reconstructed composition',
+  'dashboard.browser.bar': 'Composition (estimate)',
+  'dashboard.browser.platform':
+    '≈{tokens} of this is text the platform added around the runs’ prompts (attached files, memories, skills, SSH servers, sandbox notes, the goal), measured when each run started. That text is not stored, so it has no items here.',
   'dashboard.browser.dna': 'Items of this request in order',
   'dashboard.browser.dnaTip':
     'Each stored item this request carried, in order (recorded estimates).',

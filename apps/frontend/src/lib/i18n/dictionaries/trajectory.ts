@@ -307,7 +307,9 @@ export const trajectoryEn = {
   'runDetails.cost': 'Cost',
   'runDetails.reported': 'Reported by the runtime',
   'runDetails.inputTokens': 'Input tokens',
+  'runDetails.inputRaw': 'Input, as the agent counted it',
   'runDetails.cacheRead': 'Cache read',
+  'runDetails.cacheWrite': 'Cache write',
   'runDetails.usageNote':
     'The runtime counters are the harness’ own report and can differ from your provider’s bill.',
   'runDetails.events.one': '{count} stored event for Run {number}, grouped by attempt.',

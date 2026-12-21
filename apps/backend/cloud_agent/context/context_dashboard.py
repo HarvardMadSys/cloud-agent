@@ -58,17 +58,32 @@ def _profile(attempt: Mapping[str, Any]) -> Mapping[str, Any] | None:
     return profile if isinstance(profile, Mapping) and profile_is_current(profile) else None
 
 
+def platform_key(event: Any) -> Literal["inject", "skill"] | None:
+    """The category a profile event of the platform's prompt wrapping counts in, or None.
+
+    Skills apart, the rest injected. The view's request vectors and a request's
+    composition (``context_request``) both count the wrapping by this.
+    """
+    if not isinstance(event, Mapping) or event.get("kind") != "injection":
+        return None
+    source = str(event.get("source") or "")
+    if not source.startswith("platform_"):
+        return None
+    return "skill" if source == "platform_skills" else "inject"
+
+
+def platform_tokens(event: Mapping[str, Any]) -> int:
+    """One platform wrapping's estimated size."""
+    return _int(event.get("tokens"))
+
+
 def platform_vector(profile: Mapping[str, Any] | None) -> list[int]:
     """What the platform wrapped this attempt's prompt in: skills apart, the rest injected."""
     vector = [0] * len(POINT_CATEGORIES)
     for event in (profile or {}).get("events") or []:
-        if not isinstance(event, Mapping) or event.get("kind") != "injection":
-            continue
-        source = str(event.get("source") or "")
-        if not source.startswith("platform_"):
-            continue
-        key = "skill" if source == "platform_skills" else "inject"
-        vector[_INDEX[key]] += _int(event.get("tokens"))
+        key = platform_key(event)
+        if key is not None:
+            vector[_INDEX[key]] += platform_tokens(event)
     return vector
 
 
@@ -85,9 +100,15 @@ class CategoryCarry:
         self._job_base = list(self.carried)
 
     def start_job(self, job: Mapping[str, Any]) -> None:
-        """A turn begins: its own prompt joins what is carried."""
+        """A turn begins: its own prompt joins what is carried.
+
+        A Fork's copy of its source's turn adds nothing: its content is stored
+        with the source conversation, and a request's composition counts no
+        copied turn (``context_request``), so neither does its vector.
+        """
         prompt = [0] * len(POINT_CATEGORIES)
-        prompt[_INDEX["user"]] = _int(job.get("prompt_tokens"))
+        if not job.get("copied"):
+            prompt[_INDEX["user"]] = _int(job.get("prompt_tokens"))
         self._job_base = _add(self.carried, prompt)
 
     def attempt_base(self, profile: Mapping[str, Any] | None) -> list[int]:

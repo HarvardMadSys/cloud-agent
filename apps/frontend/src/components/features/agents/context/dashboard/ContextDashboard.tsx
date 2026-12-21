@@ -2,7 +2,9 @@
 
 // The Context dashboard: Token Stats and Timing Stats on top, the selected
 // request's window card and the trend (with the selected request's strip) on
-// the left, the browser on the right.
+// the left, the browser on the right. The window card and the browser show the
+// selected request from one read of its composition, and one ledger of it
+// (`requestLedger`).
 // The arrangement follows bowenliang123/dsh-context's Context tab (Apache-2.0,
 // commit 32982aa6aa2c70fbda6b81281de98a72ea625001). It measures its own width,
 // not the window's (the main area narrows when the workspace is open): two
@@ -23,6 +25,7 @@ import { ContextTrend } from './ContextTrend';
 import { SelectedRequest } from './SelectedRequest';
 import { TimingStats } from './TimingStats';
 import { TokenStats } from './TokenStats';
+import { useComposition, useCompositionCache } from './useComposition';
 import { WindowCard } from './WindowCard';
 
 export const TWO_COLUMNS_PX = 760;
@@ -97,13 +100,17 @@ export function ContextDashboard({
   const { timing, loading } = useThreadTiming(jobId, conversationKey, settled);
   const keys = view.category_keys;
   const point = view.requests.find((p) => p.index === selected) ?? view.requests.at(-1) ?? null;
+  const compositions = useCompositionCache(conversationKey);
+  const composition = useComposition(jobId, compositions, point?.event_id ?? null);
   const top = (
     <div className={layout === 'narrow' ? 'grid gap-3' : 'grid grid-cols-2 gap-3'}>
       <TokenStats tokens={view.tokens} stats={stats} status={statsStatus} />
       <TimingStats timing={timing} loading={loading} />
     </div>
   );
-  const windowCard = <WindowCard point={point} latest={view.latest} keys={keys} nowMs={nowMs} />;
+  const windowCard = (
+    <WindowCard point={point} latest={view.latest} composition={composition} nowMs={nowMs} />
+  );
   const trend = (
     <div ref={trendRef} className="min-w-0 scroll-mt-3">
       <ContextTrend
@@ -120,7 +127,8 @@ export function ContextDashboard({
   const browser = (
     <ContextBrowser
       jobId={jobId}
-      conversationKey={conversationKey}
+      compositions={compositions}
+      current={composition}
       points={view.requests}
       selected={point?.index ?? null}
       onSelect={onSelect}

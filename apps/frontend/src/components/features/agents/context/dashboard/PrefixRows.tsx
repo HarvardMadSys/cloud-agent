@@ -3,13 +3,15 @@
 // The Context Browser's system prompt and tool schemas rows: what the request
 // sent ahead of the conversation, as the member's request meter measured it
 // (`composition.prefix`). Sizes only, estimated from characters; the platform
-// stores neither text. Without a measurement (as for a CLI on its vendor's own
-// host) each row says it was not recorded.
+// stores neither text. Both count in the request's ledger (`requestLedger`), so
+// each row shows its share of it. Without a measurement (as for a CLI on its
+// vendor's own host) each row says it was not recorded.
 
 import { useState } from 'react';
 import { useLocale } from '@/components/providers';
 import type { MeasuredPrefixApi } from '@/lib/api/agents';
 import { formatTokenEstimate } from '@/lib/metricFormat';
+import { shareText } from './DashCard';
 import { labelOf, swatchOf } from './palette';
 
 function NotRecordedRow({ category }: { category: string }) {
@@ -45,7 +47,17 @@ function Label({ category, count }: { category: string; count?: string }) {
   );
 }
 
-function ToolSchemasRow({ prefix }: { prefix: MeasuredPrefixApi }) {
+/** A measured row's size, with its share of the ledger when one is given. */
+function Size({ tokens, total }: { tokens: number; total?: number }) {
+  return (
+    <span className="shrink-0 tabular-nums text-foreground">
+      {formatTokenEstimate(tokens)}
+      {total ? <span className="ml-1.5 text-muted">{shareText(tokens, total)}</span> : null}
+    </span>
+  );
+}
+
+function ToolSchemasRow({ prefix, total }: { prefix: MeasuredPrefixApi; total?: number }) {
   const { t, locale } = useLocale();
   const [open, setOpen] = useState(false);
   const count = t('dashboard.browser.prefix.tools', {
@@ -66,9 +78,7 @@ function ToolSchemasRow({ prefix }: { prefix: MeasuredPrefixApi }) {
           </span>
           <Label category="tool_schemas" count={count} />
         </span>
-        <span className="shrink-0 tabular-nums text-foreground">
-          {formatTokenEstimate(prefix.tool_tokens)}
-        </span>
+        <Size tokens={prefix.tool_tokens} total={total} />
       </button>
       {open ? (
         <div className="border-t border-border px-2 pb-2">
@@ -97,7 +107,14 @@ function ToolSchemasRow({ prefix }: { prefix: MeasuredPrefixApi }) {
 }
 
 /** The two rows every request carries beside its conversation. */
-export function PrefixRows({ prefix }: { prefix: MeasuredPrefixApi | null | undefined }) {
+export function PrefixRows({
+  prefix,
+  total,
+}: {
+  prefix: MeasuredPrefixApi | null | undefined;
+  /** The request's ledger estimate, which the rows' shares are of. */
+  total?: number;
+}) {
   const { t } = useLocale();
   if (!prefix) {
     return (
@@ -119,11 +136,9 @@ export function PrefixRows({ prefix }: { prefix: MeasuredPrefixApi | null | unde
           </span>
           <Label category="system_prompt" />
         </span>
-        <span className="shrink-0 tabular-nums text-foreground">
-          {formatTokenEstimate(prefix.system_tokens)}
-        </span>
+        <Size tokens={prefix.system_tokens} total={total} />
       </li>
-      <ToolSchemasRow prefix={prefix} />
+      <ToolSchemasRow prefix={prefix} total={total} />
       {prefix.other_prefixes > 0 ? (
         <li className="px-2 py-1 text-[12px] text-muted">
           {t('dashboard.browser.prefix.others', { count: prefix.other_prefixes })}

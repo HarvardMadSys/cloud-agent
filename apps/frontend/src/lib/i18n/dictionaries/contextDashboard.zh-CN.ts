@@ -60,8 +60,6 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.timing.text': '回答',
   'dashboard.timing.toolarg': '工具参数',
   'dashboard.timing.tools': '工具运行',
-  'dashboard.timing.toolsTip':
-    '从工具调用到结果，以平台收到的时间为准，扣除与模型请求重叠的部分；并行调用只算一次。',
   'dashboard.timing.unsplit': '模型与运行框架',
   'dashboard.timing.unsplitTip':
     '工具运行以外的时间：模型请求和运行框架合在一起，没有请求日志能再把它们分开。',
@@ -78,7 +76,8 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.window.latest': '最近观测到的请求',
   'dashboard.window.selected': '选中的请求',
   'dashboard.window.tokens': 'token',
-  'dashboard.window.observedNote': '那次请求报告的输入，不是此刻的窗口。',
+  'dashboard.window.observedNote':
+    '服务商为那次请求报告的输入，包含缓存读取和写入；不是此刻的窗口。',
   'dashboard.window.observedTrack': '观测值（报告）',
   'dashboard.window.observedAria': '窗口 {window} 中用了 {used}',
   'dashboard.window.free': '报告的窗口还剩 {free}',
@@ -87,6 +86,8 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.window.uncoveredShort': '记录未覆盖（不给大小）',
   'dashboard.window.uncovered':
     '记录内容没有覆盖的部分：系统提示词、工具定义、被截短的文字。不给出大小。',
+  'dashboard.window.uncoveredMeasured':
+    '记录内容和测量到的系统提示词、工具定义都没有覆盖的部分：被截短的文字、分叉时复制过来的运行、估算的误差。不给出大小。',
   'dashboard.window.estimate': '观测 {observed} 中，记录约 {estimate}。',
   'dashboard.window.exceeds':
     '估算（约 {estimate}）超过了观测的 {observed}：估算只是粗略值，或者 CLI 实际发送的比存下的少。',
@@ -134,8 +135,9 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.browser.previous': '上一次请求',
   'dashboard.browser.next': '下一次请求',
   'dashboard.browser.request': '第 {index} 次请求 · 第 {turn} 次运行',
-  'dashboard.browser.totals': '观测 {observed}（报告）· 重建约 {estimate}（估算）',
-  'dashboard.browser.bar': '重建的构成',
+  'dashboard.browser.bar': '构成（估算）',
+  'dashboard.browser.platform':
+    '其中约 {tokens} 是平台在运行的提示词外加上的文字（附件、记忆、技能、SSH 服务器、沙箱提示、目标），在每次运行开始时测量。这些文字本身不保存，所以这里没有对应条目。',
   'dashboard.browser.dna': '这次请求的条目（按顺序）',
   'dashboard.browser.dnaTip': '这次请求带上的每一项存储内容，按顺序排列（记录估算）。',
   'dashboard.browser.added': '与比较的请求相比新增 {count} 项',

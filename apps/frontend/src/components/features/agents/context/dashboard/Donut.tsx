@@ -58,12 +58,15 @@ export function Donut({
   segments,
   centerTop,
   centerSub,
+  centerTip,
   hoverKey,
   onHoverKey,
 }: {
   segments: DonutSegment[];
   centerTop: ReactNode;
   centerSub?: ReactNode;
+  /** What the centre's number counts, on hover. */
+  centerTip?: string;
   hoverKey?: string | null;
   onHoverKey?: (key: string | null) => void;
 }) {
@@ -73,6 +76,7 @@ export function Donut({
     <div
       className="relative shrink-0"
       style={{ width: SIZE, height: SIZE }}
+      title={centerTip}
       onMouseLeave={() => onHoverKey?.(null)}
     >
       <svg viewBox="0 0 42 42" width={SIZE} height={SIZE} aria-hidden="true">

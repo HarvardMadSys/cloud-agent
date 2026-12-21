@@ -92,7 +92,10 @@ describe('LedgerUsage', () => {
     expect(screen.getByLabelText('Run usage')).toHaveTextContent(
       '1.2k input tokens · 80 output tokens',
     );
-    expect(screen.getByTitle('1,200 input tokens')).toHaveTextContent('1.2k input tokens');
+    // The exact count on hover, with what it counts: the cache is in it.
+    expect(
+      screen.getByTitle('1,200 input tokens, cache reads and cache writes included.'),
+    ).toHaveTextContent('1.2k input tokens');
     expect(screen.getByText('Reported by agent.')).toBeInTheDocument();
     expect(screen.queryByText(/this deployment provides/)).not.toBeInTheDocument();
     expect(screen.getByLabelText('Usage')).not.toHaveTextContent('$');
@@ -343,7 +346,9 @@ it('reads the turn’s usage line in the reader’s language, counts where Chine
     expect(screen.getByLabelText('本次运行用量')).toHaveTextContent(
       '输入 1.2k Token · 输出 80 Token',
     );
-    expect(screen.getByTitle('输入 1,200 Token')).toHaveTextContent('输入 1.2k Token');
+    expect(screen.getByTitle('输入 1,200 Token，包含缓存读取和缓存写入。')).toHaveTextContent(
+      '输入 1.2k Token',
+    );
     expect(screen.getByText('由 Agent 上报。')).toHaveAttribute(
       'title',
       expect.stringContaining('Codex 子智能体'),

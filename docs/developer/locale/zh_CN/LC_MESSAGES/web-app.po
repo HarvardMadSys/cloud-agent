@@ -1291,7 +1291,7 @@ msgstr "源码：[`TaskContinuity.tsx`](../../apps/frontend/src/components/featu
 msgid "Conversation numbers"
 msgstr "对话中的数字"
 
-#: ../developer/web-app.md:469
+#: ../developer/web-app.md:573
 msgid ""
 "The line under the composer shows two numbers for the whole task, such as"
 " `Task 3m 44s · 12 tool calls`, and opens the Context tab, which has the "
@@ -1303,8 +1303,18 @@ msgid ""
 "Trajectory tab shows the elapsed time on every screen as **Recorded "
 "execution**, and lists each tool call. A number shown in more than one "
 "place comes from one function, and two numbers that measure different "
-"things say which they are:"
-msgstr "输入框下方的一行显示整个任务的两个数字，例如 `Task 3m 44s · 12 tool calls`，点击会打开 Context 标签页，其余数字都在那里。它以 **Task** 开头，因为最新一轮自己的那一行（以 **This run** 开头）与它同时出现在屏幕上。这一行始终只占一行：聊天旁边打开工作区时，它会被截短，不会换行。在宽度小于 640 px 的屏幕上（例如手机），这一行不显示，因为输入框的控件在那里已经占了更多行。Trajectory 标签页在任何屏幕上都把耗时显示为 **Recorded execution**，并列出每一次工具调用。同一个数字出现在多处时都出自同一个函数；含义不同的两个数字会注明各自量的是什么："
+"things have different names. Each number's hover text, from "
+"[`metrics.ts`](../../apps/frontend/src/lib/i18n/dictionaries/metrics.ts),"
+" says what it counts and names the other view's number where the two "
+"differ:"
+msgstr ""
+"输入框下方的一行显示整个任务的两个数字，例如 `Task 3m 44s · 12 tool calls`，点击会打开 Context "
+"标签页，其余数字都在那里。它以 **Task** 开头，因为最新一轮自己的那一行（以 **This run** "
+"开头）与它同时出现在屏幕上。这一行始终只占一行：聊天旁边打开工作区时，它会被截短，不会换行。在宽度小于 640 px "
+"的屏幕上（例如手机），这一行不显示，因为输入框的控件在那里已经占了更多行。Trajectory 标签页在任何屏幕上都把耗时显示为 "
+"**Recorded "
+"execution**，并列出每一次工具调用。同一个数字出现在多处时都出自同一个函数；含义不同的两个数字名称也不同。每个数字的悬停提示来自 "
+"[`metrics.ts`](../../apps/frontend/src/lib/i18n/dictionaries/metrics.ts)，说明它计算的是什么；两个视图的数字不同时，还会说出另一个视图的那个数字："
 
 #: ../developer/web-app.md
 msgid "Number"
@@ -1355,6 +1365,36 @@ msgid ""
 "Each execution's first recorded event to its last, so it is shorter than "
 "the elapsed time. The card says so."
 msgstr "每次执行从第一个记录的事件到最后一个事件的时间，因此比耗时短，卡片上也会注明。"
+
+#: ../developer/web-app.md
+msgid "Using tools, other work"
+msgstr "工具用时、其他工作"
+
+#: ../developer/web-app.md
+msgid ""
+"**Using tools** and **Other work** in the Trajectory, and a turn's time "
+"split"
+msgstr "Trajectory 中的 **Using tools** 和 **Other work**，以及一轮的时间拆分"
+
+#: ../developer/web-app.md
+msgid ""
+"The tool windows the sandbox measured (`tool_time_ms`), overlapping calls"
+" once. Other work is the elapsed time minus it."
+msgstr "沙箱测得的工具运行时段（`tool_time_ms`），重叠的调用只算一次。其他工作是耗时减去它。"
+
+#: ../developer/web-app.md
+msgid "Tool runs"
+msgstr "工具运行"
+
+#: ../developer/web-app.md
+msgid ""
+"Each call to its result as the platform received them, outside model "
+"requests, overlapping calls once. It times the same calls as **Using "
+"tools** from the stored events, so the two can differ by a few seconds of"
+" delivery."
+msgstr ""
+"从每次调用到其结果，以平台收到的时间为准，扣除与模型请求重叠的部分，重叠的调用只算一次。它根据存储的事件为 **Using tools** "
+"计量的同一批调用计时，所以两者可能因传递延迟相差几秒。"
 
 #: ../developer/web-app.md:643
 msgid "Tool calls"
@@ -1412,9 +1452,35 @@ msgstr "Context 中的 Token stats，**Reported**（默认）"
 
 #: ../developer/web-app.md
 msgid ""
-"`GET …/thread/stats`, the per-attempt rollups that the latest run's **Run "
-"N usage** line in Context also reads (see [Usage](operations.md#usage))."
-msgstr "`GET …/thread/stats`，即 Context 中最新一次运行的 **Run N usage** 一行也读取的按尝试汇总的数据（见[用量](operations.md#usage)）。"
+"`GET …/thread/stats`, the per-attempt rollups that the latest run's **Run"
+" N usage** line in Context also reads (see [Usage](operations.md#usage))."
+" Token stats splits the input into uncached input, cache reads and cache "
+"writes."
+msgstr ""
+"`GET …/thread/stats`，即 Context 中最新一次运行的 **Run N usage** "
+"一行也读取的按尝试汇总的数据（见[用量](operations.md#usage)）。Token stats "
+"把输入拆成未缓存的输入、缓存读取和缓存写入。"
+
+#: ../developer/web-app.md
+msgid "Input tokens"
+msgstr "输入 token"
+
+#: ../developer/web-app.md
+msgid ""
+"**Run N usage** in Context, the Usage tab of a run's details, and "
+"**Settings → Usage**"
+msgstr "Context 中的 **Run N usage**、运行详情的 Usage 标签页，以及 **Settings → Usage**"
+
+#: ../developer/web-app.md
+msgid ""
+"Cache reads and cache writes included: `normalized_input_tokens`, read by"
+" `reportedInput`. An agent whose counters do not say whether its input "
+"includes the cache has no input tokens; the Usage tab shows its own count"
+" as **Input, as the agent counted it**."
+msgstr ""
+"包含缓存读取和缓存写入：`normalized_input_tokens`，由 `reportedInput` 读取。如果 agent "
+"的计数没有说明输入是否包含缓存，它就没有输入 token；Usage 标签页把它自己的计数显示为 **Input, as the agent "
+"counted it**。"
 
 #: ../developer/web-app.md
 msgid "Estimated tokens"
@@ -1427,6 +1493,28 @@ msgstr "Context 中的 Token stats（**Estimated**）和 Context browser"
 #: ../developer/web-app.md
 msgid "Stored text priced from its characters, always written with `≈`."
 msgstr "按存储文本的字符数估算，总是带 `≈`。"
+
+#: ../developer/web-app.md
+msgid "A request's composition"
+msgstr "一次请求的构成"
+
+#: ../developer/web-app.md
+msgid "The window card's **Recorded before it** track and the Context browser"
+msgstr "窗口卡片的 **Recorded before it** 轨道和 Context browser"
+
+#: ../developer/web-app.md
+#, python-brace-format
+msgid ""
+"One read of `GET …/thread/context/requests/{event_id}` and one ledger of "
+"it, `requestLedger`: the system prompt and tool schemas the request meter"
+" measured, the text the platform added around the runs' prompts "
+"(`platform`), and the stored items by category. Both cards show the same "
+"total, and each category has the size the trend's hover gives it for that"
+" request. A part nothing measured is named as not recorded."
+msgstr ""
+"对 `GET …/thread/context/requests/{event_id}` 的一次读取，以及据此得出的一份账目 "
+"`requestLedger`：请求计量器测得的系统提示词和工具 "
+"schema、平台在运行的提示词外加上的文字（`platform`），以及按类别列出的存储条目。两张卡片显示同一个总数，每个类别的大小与趋势图悬停提示中这次请求的数字相同。没有测量过的部分标为未记录。"
 
 #: ../developer/web-app.md:490
 msgid ""
@@ -1442,22 +1530,26 @@ msgid ""
 "own does."
 msgstr "token 数由 [`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts) 中的 `formatTokens` 格式化：k 小写，M 和 B 大写，最多一位小数（`523.3k`、`5.8M`），估算值前面加 `≈`（`formatTokenEstimate`）。时长由同一文件中的 `formatDuration` 格式化。工具调用次数取自轨迹的投影。轮次运行期间，每 15 秒最多统计一次；但在 Trajectory 标签页上，或在检查器中打开了某个步骤时，页面已经构建好投影，计数随每个事件更新，与 Trajectory 自己的计数一致。"
 
-#: ../developer/web-app.md:467
+#: ../developer/web-app.md:610
 msgid ""
 "Sources: "
 "[`ThreadStatsBar.tsx`](../../apps/frontend/src/components/features/agents/conversation/ThreadStatsBar.tsx),"
 " "
 "[`conversationMetrics.tsx`](../../apps/frontend/src/components/features/agents"
 "/job-detail/conversationMetrics.tsx), "
-"[`attemptTimings.ts`](../../apps/frontend/src/components/features/agents/trajectory/attemptTimings.ts)"
+"[`attemptTimings.ts`](../../apps/frontend/src/components/features/agents/trajectory/attemptTimings.ts),"
+" "
+"[`TokenStats.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TokenStats.tsx),"
+" "
+"[`reportedInput.ts`](../../apps/frontend/src/components/features/agents/conversation/reportedInput.ts)"
 " and "
-"[`TokenStats.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TokenStats.tsx)."
+"[`requestLedger.ts`](../../apps/frontend/src/components/features/agents/context/dashboard/requestLedger.ts)."
 msgstr ""
 "源码：[`ThreadStatsBar.tsx`](../../apps/frontend/src/components/features/agents/conversation/ThreadStatsBar.tsx)、[`conversationMetrics.tsx`](../../apps/frontend/src/components/features/agents"
 "/job-"
-"detail/conversationMetrics.tsx)、[`attemptTimings.ts`](../../apps/frontend/src/components/features/agents/trajectory/attemptTimings.ts)"
+"detail/conversationMetrics.tsx)、[`attemptTimings.ts`](../../apps/frontend/src/components/features/agents/trajectory/attemptTimings.ts)、[`TokenStats.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TokenStats.tsx)、[`reportedInput.ts`](../../apps/frontend/src/components/features/agents/conversation/reportedInput.ts)"
 " 和 "
-"[`TokenStats.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TokenStats.tsx)。"
+"[`requestLedger.ts`](../../apps/frontend/src/components/features/agents/context/dashboard/requestLedger.ts)。"
 
 #: ../developer/web-app.md:609
 msgid "The Trajectory overview"

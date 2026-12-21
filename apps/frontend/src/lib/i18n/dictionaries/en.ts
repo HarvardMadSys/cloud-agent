@@ -13,6 +13,7 @@ import { environmentEn } from './environment';
 import { environmentActionsEn } from './environmentActions';
 import { conversationPageEn } from './conversationPage';
 import { conversationActivityEn } from './conversationActivity';
+import { metricsEn } from './metrics';
 import { trajectoryEn } from './trajectory';
 import { backgroundCommandsEn } from './backgroundCommands';
 import { taskPageEn } from './taskPage';
@@ -86,6 +87,7 @@ export const en = {
   ...environmentActionsEn,
   ...conversationPageEn,
   ...conversationActivityEn,
+  ...metricsEn,
   ...trajectoryEn,
   ...backgroundCommandsEn,
   ...taskPageEn,

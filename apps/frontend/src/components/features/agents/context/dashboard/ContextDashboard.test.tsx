@@ -11,6 +11,7 @@ import {
   getThreadContextTiming,
   type AgentThreadStatsApi,
   type ContextPointApi,
+  type MeasuredPrefixApi,
   type RequestCompositionApi,
   type ThreadContextApi,
   type ThreadTimingApi,
@@ -292,6 +293,13 @@ describe('ContextDashboard', () => {
       ),
     ).toBeInTheDocument();
     expect(getThreadContextTiming).toHaveBeenCalledTimes(1);
+    // What active time and tool runs count, and the Trajectory numbers they differ from.
+    expect(within(timing).getByText('Tool runs').closest('li')!.title).toMatch(
+      /The Trajectory’s Using tools times the same calls in the sandbox/,
+    );
+    expect(within(timing).getByText('active').closest('[title]')!.getAttribute('title')).toMatch(
+      /^From each execution’s first recorded event to its last/,
+    );
   });
 
   it('compares active time with the Trajectory’s Recorded execution, which every screen shows', async () => {
@@ -374,9 +382,63 @@ describe('ContextDashboard', () => {
     await vi.waitFor(() => expect(pending.has(102)).toBe(true));
     await act(async () => pending.get(103)?.(composition(103)));
     // Request 4's reply arrives after request 3 was chosen: not shown.
-    expect(within(browser).queryByText(/Observed 4k/)).not.toBeInTheDocument();
+    expect(within(browser).queryByText(/of 4k observed/)).not.toBeInTheDocument();
     await act(async () => pending.get(102)?.(composition(102)));
-    expect(within(browser).queryByText(/Observed 3k/)).toBeInTheDocument();
+    expect(within(browser).queryByText(/of 3k observed/)).toBeInTheDocument();
+  });
+
+  it('draws the window card and the browser from one read and one ledger of the request', async () => {
+    const prefix: MeasuredPrefixApi = {
+      source: 'member_request_meter',
+      token_basis: 'chars_cjk_v1',
+      event_id: 7,
+      protocol: 'anthropic_messages',
+      mode: 'passthrough',
+      system_chars: 4000,
+      system_tokens: 1000,
+      system_parts: 1,
+      tool_count: 3,
+      tool_chars: 8000,
+      tool_tokens: 2000,
+      tools: [],
+      tools_omitted: 0,
+      other_prefixes: 0,
+    };
+    vi.mocked(getRequestComposition).mockImplementation(async (_job, eventId) => ({
+      ...composition(eventId),
+      prefix,
+      platform: [{ key: 'skill', tokens: 50 }],
+    }));
+    show();
+    const latest = card('Latest observed request');
+    const browser = card('Context browser');
+    // Request 4: the measured prefix (3k), the platform's skills (50) and the
+    // stored items (406), one total in both cards.
+    const sentence = '≈3.5k recorded of 4k observed.';
+    expect(await within(latest).findByText(sentence)).toBeInTheDocument();
+    expect(within(browser).getByText(sentence)).toBeInTheDocument();
+    expect(vi.mocked(getRequestComposition).mock.calls.filter(([, id]) => id === 103)).toHaveLength(
+      1,
+    );
+    // The window card's bar lists the parts the browser lists.
+    for (const label of ['System prompt', 'Tool schemas', 'Skills', 'Tool results']) {
+      expect(within(latest).getByText(label)).toBeInTheDocument();
+      expect(within(browser).getAllByText(label).length).toBeGreaterThan(0);
+    }
+    expect(within(latest).queryByText('not recorded')).not.toBeInTheDocument();
+    // What the platform added has a size and no items to search.
+    fireEvent.click(within(browser).getByRole('button', { name: /Skills/ }));
+    expect(within(browser).getByText(/of this is text the platform added/)).toBeInTheDocument();
+    expect(within(browser).queryByRole('searchbox')).not.toBeInTheDocument();
+  });
+
+  it('names the system prompt and tool schemas in the window card when nothing measured them', async () => {
+    show();
+    const latest = card('Latest observed request');
+    expect(await within(latest).findByText('≈406 recorded of 4k observed.')).toBeInTheDocument();
+    expect(within(latest).getByText('System prompt')).toBeInTheDocument();
+    expect(within(latest).getByText('Tool schemas')).toBeInTheDocument();
+    expect(within(latest).getAllByText('not recorded')).toHaveLength(2);
   });
 
   it('shows the window share only for a reported window', async () => {
