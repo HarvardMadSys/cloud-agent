@@ -47,7 +47,7 @@ export function useRowOpening(row: SidebarConversation, current: boolean) {
     open(event: MouseEvent<HTMLElement>) {
       window.clearTimeout(timer.current);
       if (!opensHere(event) || window.location.pathname === `/${job.id}`) return;
-      reads.prefetch(job.id);
+      reads.prefetch(job.id, { opening: true });
       openTask({ jobId: job.id, title: job.title, repo: job.repo });
     },
   };

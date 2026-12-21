@@ -208,6 +208,14 @@ describe('opening another task', () => {
     ).toBeInTheDocument();
     expect(screen.getAllByText('Fix the flaky test')).toHaveLength(2);
 
+    // The address named an earlier turn, and the page moves on to the newest
+    // without remounting (`showTurn`): the task keeps its name meanwhile.
+    fixture.id = 'job-b';
+    view.rerender(<AgentJobPage />);
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Fix the flaky test' }),
+    ).toBeInTheDocument();
+
     fixture.job = completed;
     fixture.loading = false;
     view.rerender(<AgentJobPage />);

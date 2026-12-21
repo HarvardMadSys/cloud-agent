@@ -88,15 +88,29 @@ test('a task opened from the sidebar replaces the one on screen at the click', a
   }
 });
 
-test('a mouse resting on a row reads its task ahead, once, and the open reads it no more', async ({
-  page,
-}) => {
+/** Open the source conversation, and point at the other one's sidebar row. */
+async function pointAtOther(page: Page) {
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
   const api = recordApi(page);
   const sidebar = page.locator('#agents-sidebar');
   const row = sidebar.getByRole('link', { name: 'Other conversation', exact: true });
   const reads = () => api.filter((line) => /\/jobs\/other(\?|\/thread\?anchor)/.test(line)).sort();
+  return { api, sidebar, row, reads };
+}
+
+test('a mouse resting on a row reads its task ahead, once, and the open reads it no more', async ({
+  page,
+  request,
+}) => {
+  // Changes are pushed: one made after the read ahead would drop it.
+  expect((await request.post('/__fixture/config', { data: { changesLive: true } })).ok()).toBe(
+    true,
+  );
+  const { api, sidebar, row, reads } = await pointAtOther(page);
+  // The stream's hello has the page read its task again, and drops reads
+  // made before it; the read ahead comes after.
+  await expect.poll(() => api).toContain('GET /api/v1/agent/jobs/source?include_resources=false');
 
   await row.hover();
   await expect
@@ -116,6 +130,28 @@ test('a mouse resting on a row reads its task ahead, once, and the open reads it
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeEnabled();
   await expect.poll(() => api.some((line) => line.includes('/jobs/other/git/metadata'))).toBe(true);
   expect(reads()).toHaveLength(2);
+});
+
+test('without pushed changes, an open reads its task again once the read ahead has answered', async ({
+  page,
+}) => {
+  const { api, row, reads } = await pointAtOther(page);
+
+  await row.hover();
+  await expect.poll(reads).toHaveLength(2);
+  await page.waitForTimeout(400);
+
+  // Nothing would have dropped that read had the task changed since.
+  await row.click();
+  await page.waitForURL('**/other');
+  await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeEnabled();
+  await expect.poll(() => api.some((line) => line.includes('/jobs/other/git/metadata'))).toBe(true);
+  expect(reads()).toEqual([
+    'GET /api/v1/agent/jobs/other/thread?anchor=true',
+    'GET /api/v1/agent/jobs/other/thread?anchor=true',
+    'GET /api/v1/agent/jobs/other?include_resources=false',
+    'GET /api/v1/agent/jobs/other?include_resources=false',
+  ]);
 });
 
 test('Run keeps the message in view as the new task’s first bubble while it loads', async ({

@@ -19,12 +19,28 @@ export interface AgentReadScope {
   setUsage: (jobId: string, usage: AgentJobUsageApi | null) => void;
   /**
    * Read a conversation's turn and its anchored page ahead of opening it. The
-   * answers serve the open that follows, for `PREFETCH_FRESH_MS`, and a read
-   * still fresh is not asked again.
+   * answers serve the open that follows, once, within `PREFETCH_FRESH_MS`, and
+   * a read that can still serve it is not asked again.
+   *
+   * `opening`: the page is moving to the conversation now, after a click or a
+   * created task, so these reads are the open's own and serve it even once
+   * they have answered. A read made earlier, while a mouse rested on a row,
+   * serves it once answered only while the owner's change stream is live
+   * (`AgentReadScopeOptions.live`).
    */
-  prefetch: (jobId: string) => void;
+  prefetch: (jobId: string, options?: { opening?: boolean }) => void;
   /** Drop pending and prefetched reads before a mutation, forced reload, or stream resync. */
   invalidate: (jobId?: string) => void;
+}
+
+export interface AgentReadScopeOptions {
+  /**
+   * Whether the owner's change stream is live in this tab. Only then does a
+   * change reach `invalidate` before an open could take a read made ahead of
+   * it, so only then does an answered read made before the open serve it.
+   * Without it, the default, such a read serves the open only while pending.
+   */
+  live?: () => boolean;
 }
 
 /**
@@ -50,23 +66,79 @@ function belongsTo(key: string, jobId: string): boolean {
 interface Prefetched<T> {
   at: number;
   read: Promise<T>;
+  /** Made or joined as the page moved to the conversation. */
+  opening: boolean;
+  /** The read has answered. */
+  settled: boolean;
+  /** An open has taken it. */
+  taken: boolean;
 }
 
-/** A prefetched read still fresh enough to answer, forgetting one that is not. */
-function freshRead<T>(held: Map<string, Prefetched<T>>, key: string): Promise<T> | undefined {
+/** Whether a prefetched read may still answer an open. */
+function usable<T>(entry: Prefetched<T> | undefined, live: () => boolean): entry is Prefetched<T> {
+  return (
+    entry !== undefined &&
+    Date.now() - entry.at < PREFETCH_FRESH_MS &&
+    (!entry.settled || entry.opening || live())
+  );
+}
+
+/**
+ * The prefetched read an open takes, if one may answer it. The first read that
+ * takes it drops it on a zero-delay timer, so the sidebar and the page, which
+ * read an opening conversation in the effects of one commit, share it, and a
+ * later read, such as coming back to the conversation, goes to the API.
+ */
+function takeRead<T>(
+  held: Map<string, Prefetched<T>>,
+  key: string,
+  live: () => boolean,
+): Promise<T> | undefined {
   const entry = held.get(key);
-  if (entry && Date.now() - entry.at < PREFETCH_FRESH_MS) return entry.read;
-  held.delete(key);
-  return undefined;
+  if (!usable(entry, live)) {
+    held.delete(key);
+    return undefined;
+  }
+  if (!entry.taken) {
+    entry.taken = true;
+    setTimeout(() => {
+      if (held.get(key) === entry) held.delete(key);
+    }, 0);
+  }
+  return entry.read;
 }
 
-/** Keep a prefetched read; a failed one is forgotten, so the open asks again. */
-function keepRead<T>(held: Map<string, Prefetched<T>>, key: string, read: Promise<T>): void {
-  const entry = { at: Date.now(), read };
+/**
+ * Keep `read` for the open that follows, unless a read kept already can serve
+ * it. A failed read is forgotten, so the open asks again.
+ */
+function readAhead<T>(
+  held: Map<string, Prefetched<T>>,
+  key: string,
+  read: () => Promise<T>,
+  { live, opening }: { live: () => boolean; opening: boolean },
+): void {
+  const kept = held.get(key);
+  if (usable(kept, live)) {
+    kept.opening ||= opening;
+    return;
+  }
+  const entry: Prefetched<T> = {
+    at: Date.now(),
+    read: read(),
+    opening,
+    settled: false,
+    taken: false,
+  };
   held.set(key, entry);
-  read.catch(() => {
-    if (held.get(key) === entry) held.delete(key);
-  });
+  entry.read.then(
+    () => {
+      entry.settled = true;
+    },
+    () => {
+      if (held.get(key) === entry) held.delete(key);
+    },
+  );
 }
 
 /** Share concurrent readers only; every read after settlement goes to the API. */
@@ -91,17 +163,19 @@ function pendingRead<T>(
  * Each signed-in provider creates its own scope; nothing is held globally.
  * Only a prefetched read outlives its settlement, and only for its opening.
  */
-export function createAgentReadScope(): AgentReadScope {
+export function createAgentReadScope({
+  live = () => false,
+}: AgentReadScopeOptions = {}): AgentReadScope {
   const jobs = new Map<string, Promise<AgentJobApi>>();
   const threads = new Map<string, Promise<AgentThreadApi | null>>();
   const prefetchedJobs = new Map<string, Prefetched<AgentJobApi>>();
   const prefetchedThreads = new Map<string, Prefetched<AgentThreadApi | null>>();
   const readJob = (jobId: string) =>
-    freshRead(prefetchedJobs, jobId) ?? pendingRead(jobs, jobId, getAgentJob);
+    takeRead(prefetchedJobs, jobId, live) ?? pendingRead(jobs, jobId, getAgentJob);
   const readThread = (jobId: string, options?: ThreadHistoryOptions) => {
     const key = threadKey(jobId, options);
     return (
-      freshRead(prefetchedThreads, key) ??
+      takeRead(prefetchedThreads, key, live) ??
       pendingRead(threads, key, () =>
         options ? getAgentJobThread(jobId, options) : getAgentJobThread(jobId),
       )
@@ -117,11 +191,18 @@ export function createAgentReadScope(): AgentReadScope {
     setUsage: (jobId, snapshot) => {
       usage.set(jobId, snapshot);
     },
-    prefetch: (jobId) => {
+    prefetch: (jobId, { opening = false } = {}) => {
       const anchored = threadKey(jobId, ANCHORED);
-      if (!freshRead(prefetchedJobs, jobId)) keepRead(prefetchedJobs, jobId, readJob(jobId));
-      if (!freshRead(prefetchedThreads, anchored))
-        keepRead(prefetchedThreads, anchored, readThread(jobId, ANCHORED));
+      readAhead(prefetchedJobs, jobId, () => pendingRead(jobs, jobId, getAgentJob), {
+        live,
+        opening,
+      });
+      readAhead(
+        prefetchedThreads,
+        anchored,
+        () => pendingRead(threads, anchored, () => getAgentJobThread(jobId, ANCHORED)),
+        { live, opening },
+      );
     },
     invalidate: (jobId) => {
       // Kept usage snapshots are deliberately not dropped here: their versions

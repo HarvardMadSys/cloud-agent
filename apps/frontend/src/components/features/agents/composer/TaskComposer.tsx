@@ -442,7 +442,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
    */
   function openCreated(job: AgentJobApi, sent: string, firstMessage = false) {
     if (!mounted.current) return;
-    reads.prefetch(job.id);
+    reads.prefetch(job.id, { opening: true });
     openCreatedTask(job, sent, { firstMessage });
     router.push(`/${job.id}`);
   }

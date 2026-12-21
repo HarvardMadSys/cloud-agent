@@ -63,7 +63,7 @@ describe('a sidebar row before it opens', () => {
     const page = renderHook(() => useShownTaskOpening('job-a', true));
     const { result } = renderHook(() => useRowOpening(row, false));
     act(() => result.current.open(click()));
-    expect(prefetch).toHaveBeenCalledWith('job-b');
+    expect(prefetch).toHaveBeenCalledWith('job-b', { opening: true });
     expect(page.result.current).toMatchObject({
       jobId: 'job-b',
       title: 'Other task',

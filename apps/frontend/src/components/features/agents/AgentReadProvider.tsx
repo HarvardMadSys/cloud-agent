@@ -74,7 +74,10 @@ function staleQuestionThreads(change: AgentRecordsChange): string[] | null {
 
 /** The sidebar and page join reads within this owner's mounted shell. */
 export function AgentReadProvider({ userId, children }: { userId?: string; children: ReactNode }) {
-  const reads = useMemo(() => ({ userId, scope: createAgentReadScope() }), [userId]).scope;
+  const reads = useMemo(
+    () => ({ userId, scope: createAgentReadScope({ live: isAgentPushLive }) }),
+    [userId],
+  ).scope;
   const questions = useMemo(
     () => ({ userId, scope: createQuestionReadScope(QUESTION_PUSHES) }),
     [userId],

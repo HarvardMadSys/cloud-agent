@@ -257,8 +257,11 @@ read is under way, without a title when the address was opened directly
 The click starts the task's reads, its turn and the conversation page it opens
 on, beside the route's request rather than after it. A mouse resting on a row
 for 150 ms reads them ahead; a touch reads on the tap. A read made ahead
-answers the opening for 10 seconds, and a change the owner's change stream
-reports drops it sooner (`AgentReadScope.prefetch`, `useRowOpening.ts`).
+answers one opening within 10 seconds, and a change the owner's change stream
+reports drops it sooner. While that stream is not live, as on a deployment
+without it or while it reconnects, nothing would drop it, so a read made ahead
+that has already answered is not used and the click reads again
+(`AgentReadScope.prefetch`, `useRowOpening.ts`).
 
 ### The header's controls
 

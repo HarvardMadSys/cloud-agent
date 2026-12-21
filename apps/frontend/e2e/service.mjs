@@ -132,6 +132,9 @@ export function createFixture() {
       changes: {},
       usage: {},
       usageSource: {},
+      // Whether the owner's change stream says it is live, as a deployment
+      // that pushes changes does; a spec sets it.
+      changesLive: false,
       unknown: [],
     };
   }
@@ -545,7 +548,13 @@ export function createFixture() {
       stream(req, res);
     } else if (/^\/v1\/agent\/jobs\/[^/]+\/stream$/.test(api))
       stream(req, res, undefined, jobStream(api.split('/')[4]));
-    else if (api === '/v1/agent/changes') stream(req, res, undefined, changeStreams);
+    else if (api === '/v1/agent/changes')
+      stream(
+        req,
+        res,
+        state.changesLive ? frame('hello', { live: true }) : undefined,
+        changeStreams,
+      );
     // A running conversation is asked for the questions its agent is waiting on.
     else if (/^\/v1\/agent\/threads\/[^/]+\/questions$/.test(api) && req.method === 'GET')
       json(res, { questions: [] });
