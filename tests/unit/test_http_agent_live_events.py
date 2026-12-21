@@ -1566,9 +1566,12 @@ def test_a_failed_turns_abort_is_bounded_by_its_timeout(monkeypatch):
     stopped = []
     never = threading.Event()
     bridge.request = lambda *_args, **_kwargs: never.wait()
-    bridge._stop_processes = lambda processes: stopped.append(time.monotonic()) or time.sleep(
-        0.4
-    )
+
+    def stop_processes(_processes):
+        stopped.append(time.monotonic())
+        time.sleep(0.4)
+
+    bridge._stop_processes = stop_processes
     bridge._turn_processes = set
     started = time.monotonic()
     try:
