@@ -25,7 +25,6 @@ import type { RunState } from '../runState';
 import { NativeQuestionPrompt } from '../conversation/NativeQuestionPrompt';
 import { PendingMessageQueue } from '../composer/PendingMessageQueue';
 import { Picker } from '../composer/Picker';
-import { ThreadStatsBar } from '../conversation/ThreadStatsBar';
 import { ownerFailureMessage } from '../adapt/jobState';
 import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import { droppedFiles } from '../attachments/droppedFiles';
@@ -54,7 +53,7 @@ import {
 } from '../composer/useComposerDraft';
 import type { usePendingMessages } from '../composer/usePendingMessages';
 import { ComposerOptionsButton, ComposerOptionsPanel, useComposerOptions } from './ComposerOptions';
-import { ComposerTodos, type ComposerTodosProps } from './ComposerTodos';
+import { ComposerStatusLine, type ComposerTodosControl } from './ComposerStatusLine';
 import { composerBox, useComposerRest } from './composerRest';
 import { SkillSelectionDialog } from './LazyPanels';
 import { ContinueInNewTask, SandboxAsleepNote } from './TaskContinuity';
@@ -172,8 +171,8 @@ export function JobComposer({
   steerNow: (command: GoalCommandControls['submit']) => void;
   insertGoalCommand: () => void;
   onReload?: () => void;
-  /** The To-dos strip: the shown turn's recorded task list, summarized above the composer. */
-  todo?: ComposerTodosProps;
+  /** The shown turn's to-dos, whose progress the status line on top of the box gives. */
+  todo?: ComposerTodosControl;
   /**
    * What the page shows above it. A subagent's conversation hides it, kept
    * mounted with its draft. Chat's transcript ends by saying what the agent is
@@ -182,7 +181,10 @@ export function JobComposer({
   view: 'chat' | 'trajectory' | 'context' | 'subagent';
   /** The commands that act on the task (`useJobCommandActions`); this box adds `/model`. */
   commands?: ComposerActions;
-  /** Where the run stands (`runState`), which the status line above the box says outside Chat. */
+  /**
+   * Where the run stands (`runState`): said above the box outside Chat, and,
+   * while it is live, the status line's time counts up.
+   */
   run: RunState;
   /** Back to bottom on the top edge, where the turn rail does not show (`ComposerBackToBottom`). */
   backToBottom?: ReactNode;
@@ -295,8 +297,8 @@ export function JobComposer({
           // stays clear of the search above them.
           compact={view === 'trajectory'}
         />
-        {todo ? <ComposerTodos {...todo} /> : null}
-        <SandboxAsleepNote job={job} id={`${noteId}-asleep`} />
+        <SandboxAsleepNote job={job} id={`${noteId}-asleep`} writing={followUp.length > 0} />
+        <ComposerStatusLine todo={todo} run={run} attached={!closed} />
         <div
           ref={composerFrame}
           className={
@@ -581,7 +583,6 @@ export function JobComposer({
             />
           </Suspense>
         ) : null}
-        <ThreadStatsBar />
         {/* A goal write's refusal is drawn inside the editor that made
                     it, beside the words it refused; this line is the composer's
                     own failures, including a command's. */}

@@ -7,7 +7,7 @@
 
 export const metricsEn = {
   'metric.recordedExecution':
-    'From each run’s start to its end, summed over the runs. The Trajectory, Context and the line under the composer all show this number.',
+    'From each run’s start to its end, summed over the runs. The Trajectory, Context and the status line on the composer all show this number.',
   'metric.usingTools':
     'Time the sandbox measured tool calls running; overlapping calls count once. Context’s Tool runs times the same calls from when the platform received each call and its result, so the two can differ by a few seconds.',
   'metric.otherWork':

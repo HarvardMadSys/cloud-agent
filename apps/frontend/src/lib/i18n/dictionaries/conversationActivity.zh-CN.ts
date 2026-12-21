@@ -5,7 +5,7 @@ import type { conversationActivityEn } from './conversationActivity';
 
 export const conversationActivityZhCN: Record<keyof typeof conversationActivityEn, string> = {
   'threadStats.region': '任务总计',
-  'threadStats.line': '任务 {figures}',
+  'threadStats.elapsed': '耗时 {duration}',
   'threadStats.title':
     '本任务的全部运行：各次运行从开始到结束的耗时之和，以及轨迹列出的工具调用数。token、缓存命中和耗时分布在“上下文”中。',
 
@@ -41,7 +41,6 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'turnFooter.partial': '用量不完整',
   'turnFooter.partialDetail': '只有本次运行 {percent}% 的时间有用量数据，实际用量可能更高。',
   'turnFooter.hide': '收起',
-  'turnFooter.thisRun': '本次运行',
   'turnFooter.toolCalls.one': '{count} 次工具调用',
   'turnFooter.toolCalls.other': '{count} 次工具调用',
   'turnFooter.processDetails': '进程详情',

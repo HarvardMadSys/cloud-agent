@@ -60,15 +60,26 @@ export function ContinueInNewTask({ job }: { job: AgentJob }) {
 }
 
 /**
- * Above the message box while the chat's sandbox is stopped for inactivity:
- * says that sending starts it again, with its files and the agent's session.
- * Gone once a turn is queued or running.
+ * While the chat's sandbox is stopped for inactivity: says that sending starts
+ * it again, with its files and the agent's session. Gone once a turn is queued
+ * or running. It shows above the message box once the reader starts writing,
+ * when it bears on what they are about to send; until then it takes no room
+ * and is only the box's description, read out with it.
  */
-export function SandboxAsleepNote({ job, id }: { job: AgentJob; id: string }) {
+export function SandboxAsleepNote({
+  job,
+  id,
+  writing,
+}: {
+  job: AgentJob;
+  id: string;
+  /** Whether the message box holds a draft. */
+  writing: boolean;
+}) {
   const t = useT();
   if (job.archivedAt || !sandboxAsleep(job)) return null;
   return (
-    <p id={id} className="mb-2 px-1 text-[12px] leading-4 text-muted">
+    <p id={id} className={writing ? 'mb-2 px-1 text-[12px] leading-4 text-muted' : 'sr-only'}>
       {t('composer.sandboxAsleep')}
     </p>
   );

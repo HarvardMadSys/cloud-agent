@@ -310,3 +310,64 @@ test.describe('the to-dos and subagents pane', () => {
     await expect(sheet).toHaveCount(0);
   });
 });
+
+/** The run's measured time, which the status line gives as the task's. */
+const MEASURED = {
+  jobs: {
+    source: {
+      attempt_telemetry: [
+        {
+          attempt_id: 1,
+          attempt_no: 1,
+          continuity_mode: null,
+          context_status: null,
+          duration_ms: 168_000,
+        },
+      ],
+    },
+  },
+};
+
+test.describe('the status line on the composer', () => {
+  test('gives the to-dos, the time and the tool calls once, on top of the box', async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width: 1084, height: 685 });
+    await configure(request, { ...MEASURED, threadEvents: { source: plannedRun() } });
+    await page.goto('/source');
+    const todos = page.getByRole('button', { name: 'To-dos: 6 of 6 done' });
+    await expect(todos).toHaveText('To-dos6 of 6');
+    const totals = page.getByRole('group', { name: 'Task totals' });
+    await expect(totals).toHaveText('Elapsed 2m 48s · 1 tool call');
+
+    // One 28px line whose bottom edge is the box's top edge.
+    const line = await box(todos.locator('xpath=..'));
+    const card = await box(page.locator('.ui-composer'));
+    expect(line.height).toBeCloseTo(28, 0);
+    expect(Math.abs(line.y + line.height - card.y)).toBeLessThanOrEqual(1);
+    // The figures are said once: no task line under the box, no run line in
+    // the transcript, and the list's progress only on the line.
+    const column = page.getByRole('region', { name: 'Task progress', exact: true });
+    await expect(page.getByText(/^Task \d/)).toHaveCount(0);
+    await expect(column.getByText('This run', { exact: true })).toHaveCount(0);
+    await expect(column.getByText('2m 48s', { exact: true })).toHaveCount(0);
+
+    await todos.click();
+    await expect(todos).toHaveAttribute('aria-expanded', 'true');
+    const pane = page.locator('#job-activity-window');
+    await expect(pane).toBeVisible();
+  });
+
+  test('on a phone keeps the to-dos alone', async ({ page, request }) => {
+    await page.setViewportSize({ width: 404, height: 685 });
+    await configure(request, { ...MEASURED, threadEvents: { source: plannedRun() } });
+    await page.goto('/source');
+    const todos = page.getByRole('button', { name: 'To-dos: 6 of 6 done' });
+    await expect(todos).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Task totals' })).toBeHidden();
+    const line = await box(todos.locator('xpath=..'));
+    expect(line.height).toBeCloseTo(28, 0);
+    expect(line.x + line.width).toBeLessThanOrEqual(404);
+  });
+});

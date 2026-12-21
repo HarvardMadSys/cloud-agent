@@ -9,9 +9,9 @@
 
 export const conversationActivityEn = {
   'threadStats.region': 'Task totals',
-  // The whole task's figures, such as "Task 1m 0s · 4 tool calls"; each run's
-  // own line starts with `turnFooter.thisRun`.
-  'threadStats.line': 'Task {figures}',
+  // The whole task's time in the status line on top of the composer, before
+  // its tool calls: "Elapsed 1m 0s · 4 tool calls".
+  'threadStats.elapsed': 'Elapsed {duration}',
   'threadStats.title':
     'Every run of this task: time from each run’s start to its end, summed, and the tool calls the Trajectory lists. Context has the tokens, cache hits and where the time went.',
 
@@ -49,8 +49,7 @@ export const conversationActivityEn = {
   'turnFooter.partialDetail':
     'Usage is available for {percent}% of this run. Actual usage may be higher.',
   'turnFooter.hide': 'Hide',
-  // Before the shown run's own figures, such as "This run 33s · 1 tool call".
-  'turnFooter.thisRun': 'This run',
+  // The task's tool calls on the composer's status line, after its time.
   'turnFooter.toolCalls.one': '{count} tool call',
   'turnFooter.toolCalls.other': '{count} tool calls',
   'turnFooter.processDetails': 'Process details',

@@ -139,7 +139,7 @@ describe('the execution overview strip', () => {
     expect(tip).toBe(
       'Elapsed: 1m 46s\nUsing tools 16s · Other work 1m 30s\n' +
         'From each run’s start to its end, summed over the runs. ' +
-        'The Trajectory, Context and the line under the composer all show this number.',
+        'The Trajectory, Context and the status line on the composer all show this number.',
     );
   });
 

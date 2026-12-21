@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { toDisplayJob } from '../adapt/jobAdapter';
 import { toTurnResources } from '../adapt/resources';
 import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
-import { TurnFooter, toolCallCount, toolTimings } from './TurnFooter';
+import { TurnFooter, toolTimings } from './TurnFooter';
 import type { AgentEvent, AgentJob, TurnResources } from '../types';
 import { jobRow } from '@/test/agentJobs';
 import { soleTurnConversationState } from '@/test/conversationState';
@@ -116,7 +116,7 @@ describe('toolTimings', () => {
     expect(timings[1].ms).toBeNull();
   });
 
-  it('counts a call id recorded twice in one attempt once, as the Trajectory does', () => {
+  it('keeps every record of a call id recorded twice in one attempt', () => {
     const twice: AgentEvent[] = [
       { kind: 'tool_use', tool: 'Bash', detail: 'ls', id: 'd1', attemptNo: 1 },
       { kind: 'tool_use', tool: 'Bash', detail: 'ls', id: 'd1', attemptNo: 1 },
@@ -124,10 +124,8 @@ describe('toolTimings', () => {
       { kind: 'tool_use', tool: 'Bash', detail: 'pwd', attemptNo: 1 },
       { kind: 'tool_use', tool: 'Bash', detail: 'pwd', attemptNo: 1 },
     ];
-    expect(toolCallCount(twice, 1)).toBe(3);
-    expect(toolCallCount(twice)).toBe(4);
-    // The rows keep every record.
     expect(toolTimings(twice, 1)).toHaveLength(4);
+    expect(toolTimings(twice)).toHaveLength(5);
   });
 
   it('marks a failed call from either the result or the tool row', () => {
@@ -191,11 +189,11 @@ describe('TurnFooter', () => {
       { kind: 'tool_use', tool: 'Bash', detail: 'npm test', id: 't1', at: '2026-08-19T10:00:00Z' },
     ];
     const { rerender } = render(<TurnFooter job={job({ events, durationMs: 32_500 })} />);
-    // Settled, the run's figures are one line that says they are this run's,
-    // not a box: the line under the composer gives the task's.
-    const settled = screen.getByRole('button', { name: '1 tool call' });
+    // Settled, the run's line is not a box. Its time and tool calls are the
+    // task's status line's on top of the composer, so it leaves them out.
+    const settled = screen.getByRole('button', { name: 'Tool call measurements' });
     expect(settled.closest('section')).not.toHaveClass('border');
-    expect(settled.closest('section')).toHaveTextContent(/^This run32\.5s·1 tool call$/);
+    expect(settled.closest('section')).toHaveTextContent(/^Tool call measurements$/);
     expect(screen.queryByText('In progress')).not.toBeInTheDocument();
     fireEvent.click(settled);
     expect(
@@ -206,8 +204,8 @@ describe('TurnFooter', () => {
     // The header's status pill and the transcript's status line say the run's
     // state (`runState`); the footer only counts.
     rerender(<TurnFooter job={job({ state: 'running', events })} variant="live" />);
-    const count = screen.getByRole('button', { name: '1 tool call' });
-    expect(count.closest('section')).toHaveTextContent(/^This run1 tool call$/);
+    const count = screen.getByRole('button', { name: 'Tool call measurements' });
+    expect(count.closest('section')).toHaveTextContent(/^Tool call measurements$/);
     expect(count.closest('section')).not.toHaveClass('border');
     expect(count).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(count);
@@ -260,9 +258,7 @@ describe('TurnFooter', () => {
     );
 
     expect(screen.queryByRole('button', { name: 'context lost' })).toBeNull();
-    expect(screen.getByText('3s')).toBeInTheDocument();
     expect(screen.getByText('1s')).toBeInTheDocument();
-    expect(screen.queryByText('9s')).toBeNull();
     expect(screen.queryByText('7s')).toBeNull();
   });
 
@@ -270,12 +266,13 @@ describe('TurnFooter', () => {
     { contextStatus: 'restored', continuityMode: 'warm_native' },
     { contextStatus: 'lost' },
     { continuityMode: 'hot' },
-  ])('keeps duration and resources without internal session badges: %j', (telemetry) => {
+  ])('keeps resources without internal session badges: %j', (telemetry) => {
     const { container, rerender } = render(
       <TurnFooter job={job({ ...telemetry, durationMs: 42_000, resources: RESOURCES })} />,
     );
 
-    expect(screen.getByText('42s')).toBeInTheDocument();
+    // The run's time is the task status line's on top of the composer.
+    expect(screen.queryByText('42s')).toBeNull();
     expect(screen.getByText('18.2s')).toBeInTheDocument();
     expect(screen.getByText('1.2GB')).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
@@ -319,10 +316,9 @@ describe('TurnFooter', () => {
     const { container, rerender } = render(<TurnFooter job={job({ resources: unmeasured })} />);
     expect(container).toBeEmptyDOMElement();
 
+    // A time alone is the task status line's, so the footer still says nothing.
     rerender(<TurnFooter job={job({ resources: unmeasured, durationMs: 12_000 })} />);
-    expect(screen.getByText('12s')).toBeInTheDocument();
-    expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.queryByText(/^0/)).toBeNull();
+    expect(container).toBeEmptyDOMElement();
   });
 
   it('renders nothing at all when there is nothing honest to say', () => {
@@ -365,7 +361,7 @@ describe('TurnFooter', () => {
       ],
     });
     render(<TurnFooter job={withTools} />);
-    fireEvent.click(screen.getByRole('button', { name: '1 tool call' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tool call measurements' }));
     const detail = screen.getByTitle(fullDetail);
     fireEvent.click(detail);
     expect(detail.parentElement).toHaveAttribute('open');
@@ -429,7 +425,7 @@ describe('the per-tool table on real data', () => {
     expect(timing.ms).toBe(15_000);
 
     render(<TurnFooter job={adapted} />);
-    fireEvent.click(screen.getByRole('button', { name: '1 tool call' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tool call measurements' }));
 
     expect(screen.getByText('15s')).toBeInTheDocument();
     expect(screen.queryByText('unfinished')).toBeNull();
@@ -588,7 +584,7 @@ describe('per-call resources, through both real adapters', () => {
 
   function openTable(job: AgentJob) {
     render(<TurnFooter job={job} />);
-    fireEvent.click(screen.getByRole('button', { name: '2 tool calls' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tool call measurements' }));
   }
 
   it('shows measured and unavailable resources, ranks calls and marks approximate timing', () => {
@@ -662,7 +658,7 @@ describe('per-call resources, through both real adapters', () => {
         }}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: '2 tool calls' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tool call measurements' }));
 
     // The most explanatory number on the footer: on the production turns this
     // was built against, the sandbox was busy for about 1% of the wall clock.
@@ -673,7 +669,7 @@ describe('per-call resources, through both real adapters', () => {
   it('does not invent a split when the tool time was never measured', () => {
     const withSplit = withCalls([measuredLongCall]);
     render(<TurnFooter job={{ ...withSplit, durationMs: 3_559_000 }} />);
-    fireEvent.click(screen.getByRole('button', { name: '2 tool calls' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tool call measurements' }));
 
     expect(screen.queryByText(/on other work/)).toBeNull();
   });
@@ -722,7 +718,7 @@ describe('per-call resources, through both real adapters', () => {
       />,
     );
     // One call, recorded twice: the line counts it once, the table lists both records.
-    fireEvent.click(screen.getByRole('button', { name: '1 tool call' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tool call measurements' }));
 
     expect(
       within(screen.getByText('first duplicate').closest('tr')!).getByText('10ms'),
@@ -1040,7 +1036,7 @@ describe('attempt scoping', () => {
     expect(screen.queryByText('context live')).not.toBeInTheDocument();
     expect(screen.queryByText('42s')).not.toBeInTheDocument();
     expect(screen.queryByText('18.2s')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '1 tool call' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tool call measurements' }));
     expect(screen.getByText('1s')).toBeInTheDocument();
     expect(screen.queryByText('9s')).not.toBeInTheDocument();
   });
