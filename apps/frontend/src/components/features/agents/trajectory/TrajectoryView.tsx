@@ -345,7 +345,9 @@ export function TrajectoryView({
       </div>
       <TrajectoryKeysDialog open={keysOpen} onClose={() => setKeysOpen(false)} />
 
-      <div className="overflow-hidden rounded-lg border border-gray-200 dark:border-white/10">
+      {/* A container, so a list narrowed by the inspector gives its durations'
+          room to the summaries rather than cutting both short. */}
+      <div className="overflow-hidden rounded-lg border border-gray-200 [container-type:inline-size] dark:border-white/10">
         {list.rows.map((row) => {
           const { step } = row;
           const open = selectedKey === step.key;
@@ -437,7 +439,10 @@ export function TrajectoryView({
                   ) : null}
                   {stateNote(step, t)}
                   {step.timing.durationMs !== null ? (
-                    <span className="shrink-0 tabular-nums text-muted">
+                    <span
+                      data-step-duration
+                      className="hidden shrink-0 tabular-nums text-muted [@container(min-width:36rem)]:inline"
+                    >
                       {formatDuration(step.timing.durationMs)}
                     </span>
                   ) : null}

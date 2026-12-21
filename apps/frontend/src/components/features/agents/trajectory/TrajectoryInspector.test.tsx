@@ -207,7 +207,7 @@ describe('TrajectoryInspector', () => {
     expect(screen.getByText('msg_1')).toBeInTheDocument();
   });
 
-  it('gives a tool call exactly Summary, Payload, Result, Schema and Timing, and jumps from each summary section to its tab', () => {
+  it('gives a tool call exactly Summary, Payload, Result and Timing, and jumps from each summary section to its tab', () => {
     const key = toolKeyOf(ASSISTANT_WITH_TOOL);
     render(
       <Harness
@@ -217,20 +217,43 @@ describe('TrajectoryInspector', () => {
     );
 
     const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent);
-    expect(tabs).toEqual(['Summary', 'Payload', 'Result', 'Schema', 'Timing']);
+    expect(tabs).toEqual(['Summary', 'Payload', 'Result', 'Timing']);
     expect(screen.getByText(/Tool · Run 7/)).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Preview' })).toBeNull();
     expect(screen.queryByRole('tab', { name: 'Raw' })).toBeNull();
     expect(screen.getByText('Hierarchy')).toBeInTheDocument();
     expect(screen.getByText('Completed')).toBeInTheDocument();
+    // The command is read above, so its arguments as JSON are left to the Payload tab.
+    expect(screen.getByText(/pytest -q/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 4, name: 'Payload' })).toBeNull();
+    const resultSection = screen
+      .getByRole('heading', { level: 4, name: 'Result' })
+      .closest('section') as HTMLElement;
+
+    fireEvent.click(within(resultSection).getByRole('button', { name: 'Open tab' }));
+
+    expect(screen.getByRole('tab', { name: 'Result' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('previews the arguments of a call it does not read', () => {
+    const events = [
+      event({ id: 1, payload: { text: 'Searching.', usage_id: 'm1' } }),
+      event({
+        id: 2,
+        event_type: 'tool_use',
+        payload: { id: 't1', name: 'Grep', input: { pattern: 'TODO' }, usage_id: 'm1' },
+      }),
+    ];
+    render(
+      <Harness
+        events={events}
+        initial={{ kind: 'step', stepKey: toolKeyOf(events), tab: 'summary' }}
+      />,
+    );
     const payloadSection = screen
       .getByRole('heading', { level: 4, name: 'Payload' })
       .closest('section') as HTMLElement;
-    expect(within(payloadSection).getByText(/pytest -q/)).toBeInTheDocument();
-
-    fireEvent.click(within(payloadSection).getByRole('button', { name: 'Open tab' }));
-
-    expect(screen.getByRole('tab', { name: 'Payload' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(payloadSection).getByText(/TODO/)).toBeInTheDocument();
   });
 
   it('jumps from Hierarchy to the assistant message that issued the call', () => {
@@ -268,17 +291,17 @@ describe('TrajectoryInspector', () => {
     expect(screen.queryByRole('button', { name: 'Assistant message ›' })).toBeNull();
   });
 
-  it('keeps the Schema tab and says the definition was not recorded', () => {
+  it('has no Schema tab, since no call records the definition it was given', () => {
     const key = toolKeyOf(ASSISTANT_WITH_TOOL);
     render(
       <Harness
         events={ASSISTANT_WITH_TOOL}
-        initial={{ kind: 'step', stepKey: key, tab: 'schema' }}
+        initial={{ kind: 'step', stepKey: key, tab: 'summary' }}
       />,
     );
 
-    expect(screen.getByText('Tool schema was not recorded for this call.')).toBeInTheDocument();
-    expect(screen.getAllByText('Bash').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('tab', { name: 'Schema' })).toBeNull();
+    expect(screen.queryByText(/schema was not recorded/i)).toBeNull();
   });
 
   it('prefers the sandbox hooks when the attempt recorded exact timing', async () => {
@@ -606,7 +629,7 @@ describe('TrajectoryInspector in Chinese', () => {
       within(tabs)
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
-    ).toEqual(['摘要', '载荷', '结果', 'Schema', '计时']);
+    ).toEqual(['摘要', '载荷', '结果', '计时']);
     expect(screen.getByText(/^工具 · 第 7 次运行 · 第 \d+ 步$/)).toBeInTheDocument();
     expect(screen.getByText('状态')).toBeInTheDocument();
     expect(screen.getByText('已完成')).toBeInTheDocument();
@@ -665,19 +688,17 @@ describe('TrajectoryInspector in Chinese', () => {
     const [unnamed, unpaired] = buildTrajectorySteps(events);
     const { unmount } = render(
       <LocaleProvider>
-        <Harness events={events} initial={{ kind: 'step', stepKey: unnamed.key, tab: 'schema' }} />
+        <Harness events={events} initial={{ kind: 'step', stepKey: unnamed.key, tab: 'timing' }} />
       </LocaleProvider>,
     );
     expect(await screen.findByRole('heading', { name: '工具' })).toBeInTheDocument();
-    expect(screen.getByRole('tabpanel')).toHaveTextContent(/^工具工具/);
     unmount();
 
     render(
       <LocaleProvider>
-        <Harness events={events} initial={{ kind: 'step', stepKey: unpaired.key, tab: 'schema' }} />
+        <Harness events={events} initial={{ kind: 'step', stepKey: unpaired.key, tab: 'timing' }} />
       </LocaleProvider>,
     );
     expect(await screen.findByRole('heading', { name: '工具结果' })).toBeInTheDocument();
-    expect(screen.getByRole('tabpanel')).toHaveTextContent(/^工具工具结果/);
   });
 });

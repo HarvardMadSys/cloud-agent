@@ -30,6 +30,11 @@ import { stepReading } from './toolStepReading';
 
 type PreviewProps = {
   step: TrajectoryStep;
+  /**
+   * The summary already reads the call above (a command, a file, a task):
+   * its arguments as JSON again would only repeat it. The Payload tab keeps them.
+   */
+  described?: boolean;
   /** The step's stored `tool_result` events. */
   resultEvents: StoredEvent[];
   telemetry?: ToolCallTelemetry | null;
@@ -37,8 +42,15 @@ type PreviewProps = {
   onSelectTab: (tab: ToolTab) => void;
 };
 
-/** The Payload, Result, Schema and Timing tabs in short, each under a heading that opens it. */
-function TabPreviews({ step, resultEvents, telemetry, exactTiming, onSelectTab }: PreviewProps) {
+/** The Payload, Result and Timing tabs in short, each under a heading that opens it. */
+function TabPreviews({
+  step,
+  described,
+  resultEvents,
+  telemetry,
+  exactTiming,
+  onSelectTab,
+}: PreviewProps) {
   const t = useT();
   const resultText = step.result ? stripAnsi(resultEmptyText(step, t)).text : '';
   // A command's result is read from its end, where it says how the command went,
@@ -47,23 +59,25 @@ function TabPreviews({ step, resultEvents, telemetry, exactTiming, onSelectTab }
   const tail = command ? withoutExitLine(resultText, step.result?.isError) : '';
   return (
     <>
-      <DetailSection title={t('stepDetails.payload')} onOpen={() => onSelectTab('payload')}>
-        {step.payloadValue !== undefined ? (
-          <ValueBlock
-            value={step.payloadValue}
-            what={t('stepDetails.arguments')}
-            maxHeight="max-h-40"
-          />
-        ) : step.payloadPreview ? (
-          <TextBlock
-            text={step.payloadPreview}
-            what={t('stepDetails.preview')}
-            maxHeight="max-h-40"
-          />
-        ) : (
-          <EmptyNote>{t('stepDetails.noPayload')}</EmptyNote>
-        )}
-      </DetailSection>
+      {described ? null : (
+        <DetailSection title={t('stepDetails.payload')} onOpen={() => onSelectTab('payload')}>
+          {step.payloadValue !== undefined ? (
+            <ValueBlock
+              value={step.payloadValue}
+              what={t('stepDetails.arguments')}
+              maxHeight="max-h-40"
+            />
+          ) : step.payloadPreview ? (
+            <TextBlock
+              text={step.payloadPreview}
+              what={t('stepDetails.preview')}
+              maxHeight="max-h-40"
+            />
+          ) : (
+            <EmptyNote>{t('stepDetails.noPayload')}</EmptyNote>
+          )}
+        </DetailSection>
+      )}
 
       <DetailSection title={t('stepDetails.result')} onOpen={() => onSelectTab('result')}>
         {step.result ? (
@@ -85,17 +99,6 @@ function TabPreviews({ step, resultEvents, telemetry, exactTiming, onSelectTab }
         ) : (
           <ResultState step={step} />
         )}
-      </DetailSection>
-
-      <DetailSection title={t('stepDetails.schema')} onOpen={() => onSelectTab('schema')}>
-        <p className="text-[12px] text-gray-800 dark:text-gray-200">
-          <span className="font-mono">{step.toolName ?? stepLabel(t, step)}</span>
-          <span className="text-muted">
-            {' · '}
-            {t('stepDetails.noDescription')}
-          </span>
-        </p>
-        <EmptyNote>{t('stepDetails.noSchema')}</EmptyNote>
       </DetailSection>
 
       <DetailSection title={t('stepDetails.timing')} onOpen={() => onSelectTab('timing')}>
@@ -218,6 +221,7 @@ export function ToolSummaryTab({
 
       <TabPreviews
         step={step}
+        described={Boolean(reading || activity)}
         resultEvents={resultEvents}
         telemetry={telemetry}
         exactTiming={exactTiming}

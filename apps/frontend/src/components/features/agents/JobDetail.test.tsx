@@ -4069,10 +4069,10 @@ describe('the trajectory tab', () => {
     // The turn's User input is step 1; its joined tool call/result is step 2.
     expect(await screen.findByText('user')).toBeInTheDocument();
     expect(within(panel).getByText(/Tool · Run 1 · Step 2/)).toBeInTheDocument();
-    expect(within(panel).getByRole('tab', { name: 'Schema' })).toBeInTheDocument();
+    expect(within(panel).queryByRole('tab', { name: 'Schema' })).toBeNull();
     // The result joined its call rather than becoming a second row.
     expect(within(panel).getByText(/2 passed/)).toBeInTheDocument();
-    expect(screen.getAllByRole('tab')).toHaveLength(5);
+    expect(screen.getAllByRole('tab')).toHaveLength(4);
 
     fireEvent.keyDown(document.body, { key: 'Escape' });
 
