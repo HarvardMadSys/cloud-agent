@@ -1,7 +1,9 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { BrandMark } from '@/components/BrandMark';
 import { useT } from '@/components/providers/LocaleProvider';
+import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { AgentMark } from './AgentMarks';
 import {
@@ -16,6 +18,21 @@ import {
   type DemoStep,
   type TermTone,
 } from './demoScript';
+import {
+  ArchiveIcon,
+  CheckIcon,
+  CheckMark,
+  ChevronIcon,
+  DotsIcon,
+  FolderIcon,
+  PanelIcon,
+  PencilIcon,
+  PlusIcon,
+  PullRequestIcon,
+  SendIcon,
+  SlidersIcon,
+  StepIcon,
+} from './ProductWindowIcons';
 import { NewTaskScreen, PromptText, RewriteRow, useFollowLatest } from './ProductWindowParts';
 import styles from './ProductDemo.module.css';
 
@@ -104,20 +121,6 @@ function Crossfade({ value, instant }: { value: string; instant: boolean }) {
   );
 }
 
-/** Counts up to `seconds` instead of jumping, unless the window is jumping. */
-function Clock({ seconds, instant }: { seconds: number; instant: boolean }) {
-  const [shown, setShown] = useState(seconds);
-  useEffect(() => {
-    if (instant || seconds <= shown) {
-      if (seconds !== shown) setShown(seconds);
-      return;
-    }
-    const timer = window.setTimeout(() => setShown((value) => value + 1), 45);
-    return () => window.clearTimeout(timer);
-  }, [seconds, shown, instant]);
-  return <span>{`${Math.floor(shown / 60)}:${String(shown % 60).padStart(2, '0')}`}</span>;
-}
-
 function workedFor(seconds: number): string {
   return seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`;
 }
@@ -143,51 +146,121 @@ const TERM_TONE: Record<TermTone, string> = {
   dim: styles.termDim,
 };
 
+/** How a task in the list stands: at work, or finished. */
+function TaskGlyph({ running }: { running: boolean }) {
+  return running ? <i className={styles.taskSpin} /> : <CheckMark className={styles.taskDone} />;
+}
+
+type ListedTask = { title: TranslationKey; dot?: 'review' | 'ask' };
+
+// The other tasks in the list, under each project.
+const WEB_TASKS: ListedTask[] = [
+  { title: 'landing.demo.sidebarTask1', dot: 'review' },
+  { title: 'landing.demo.sidebarTask2' },
+];
+const SIMULATOR_TASKS: ListedTask[] = [
+  { title: 'landing.demo.sidebarTask3', dot: 'ask' },
+  { title: 'landing.demo.sidebarTask4' },
+];
+
+function ListedTasks({ tasks }: { tasks: ListedTask[] }) {
+  const t = useT();
+  return (
+    <>
+      {tasks.map((task) => (
+        <span key={task.title} className={styles.task}>
+          <TaskGlyph running={false} />
+          <span>{t(task.title)}</span>
+          {task.dot ? <span className={styles.dot} data-state={task.dot} /> : null}
+        </span>
+      ))}
+    </>
+  );
+}
+
+function Project({ name }: { name: string }) {
+  return (
+    <span className={styles.project}>
+      <ChevronIcon />
+      <FolderIcon />
+      {name}
+    </span>
+  );
+}
+
+/**
+ * The app's task list: New task, the projects and their tasks, and under them
+ * the archive and the account.
+ */
 function Sidebar({ frame, example, instant }: WindowProps) {
   const t = useT();
   const title = frame.sent ? example.title : t('landing.demo.newTask');
   return (
     <aside aria-hidden="true" className={styles.sidebar}>
       <span className={styles.newTask}>
-        <PlusIcon />
+        <i className={styles.newTaskTile}>
+          <PencilIcon />
+        </i>
         {t('landing.demo.newTask')}
       </span>
-      <span className={styles.search}>{t('landing.demo.searchTasks')}</span>
       <span className={styles.label}>{t('landing.demo.projects')}</span>
-      <span className={styles.project}>your-org/web</span>
-      <span className={`${styles.task} ${styles.taskHere}`}>
-        <Crossfade value={title} instant={instant} />
-        <span className={styles.dot} data-state={frame.dot} />
+      <Project name="your-org/web" />
+      <span className={styles.tasks}>
+        <span className={`${styles.task} ${styles.taskHere}`}>
+          {frame.sent ? <TaskGlyph running={frame.dot === 'running'} /> : null}
+          <Crossfade value={title} instant={instant} />
+          <span className={styles.dot} data-state={frame.dot === 'review' ? 'review' : 'none'} />
+        </span>
+        <ListedTasks tasks={WEB_TASKS} />
       </span>
-      <span className={styles.task}>
-        <span>{t('landing.demo.sidebarTask1')}</span>
-        <span className={styles.dot} data-state="review" />
+      <Project name="lab/simulator" />
+      <span className={styles.tasks}>
+        <ListedTasks tasks={SIMULATOR_TASKS} />
       </span>
-      <span className={styles.task}>
-        <span>{t('landing.demo.sidebarTask2')}</span>
-      </span>
-      <span className={styles.project}>lab/simulator</span>
-      <span className={styles.task}>
-        <span>{t('landing.demo.sidebarTask3')}</span>
-        <span className={styles.dot} data-state="ask" />
-      </span>
-      <span className={styles.task}>
-        <span>{t('landing.demo.sidebarTask4')}</span>
+      <span className={styles.sideFoot}>
+        <span>
+          <ArchiveIcon />
+          {t('landing.demo.archived')}
+        </span>
+        <span>
+          <span className={styles.avatar}>Y</span>
+          <DotsIcon />
+        </span>
       </span>
     </aside>
   );
 }
 
+/** The tool a step calls, as the app's chips name it; a tool call is named by its path. */
+const STEP_TOOLS: Record<DemoStep['kind'], string> = {
+  read: 'Read',
+  edit: 'Edit',
+  run: 'Bash',
+  tool: '',
+};
+
+/** One tool call, as the chip the app draws for it, with what the call was given under it. */
 function StepRow({ step, started, done }: { step: DemoStep; started: boolean; done: boolean }) {
   const tone = step.tone === 'ok' ? styles.ok : step.tone === 'bad' ? styles.bad : '';
   return (
-    <li className={styles.step} data-started={started} data-done={done} data-shown={started}>
-      <span className={styles.stepKind}>{step.kind}</span>
-      <span className={styles.stepPath}>{step.path}</span>
-      <span className={styles.stepResult}>
-        <i className={styles.stepSpin} />
-        <span className={`${styles.stepValue} ${tone}`}>
-          {step.diff ? <Diffstat {...step.diff} /> : step.result}
+    <li
+      className={styles.step}
+      data-started={started}
+      data-done={done}
+      data-shown={started}
+      data-failed={step.tone === 'bad'}
+    >
+      <span className={styles.stepChip}>
+        <StepIcon kind={step.kind} />
+        {STEP_TOOLS[step.kind] ? <b>{STEP_TOOLS[step.kind]}</b> : null}
+        <span className={step.kind === 'tool' ? styles.stepTool : styles.stepPath}>
+          {step.path}
+        </span>
+        <span className={styles.stepResult}>
+          <i className={styles.stepSpin} />
+          <span className={`${styles.stepValue} ${tone}`}>
+            {step.diff ? <Diffstat {...step.diff} /> : step.result}
+          </span>
         </span>
       </span>
       {step.note ? <span className={styles.stepNote}>{step.note}</span> : null}
@@ -195,7 +268,78 @@ function StepRow({ step, started, done }: { step: DemoStep; started: boolean; do
   );
 }
 
-function Thread({ frame, example }: WindowProps) {
+/** What a run left: how long it took, and the way to its changes. */
+function RunFooter({ frame, example }: WindowProps) {
+  const t = useT();
+  return (
+    <div
+      className={styles.row}
+      data-state={frame.row}
+      data-shown={frame.row !== 'hidden'}
+      data-demo="pr-row"
+    >
+      <span className={styles.runSummary}>
+        {t('landing.demo.runSummary', {
+          time: workedFor(example.seconds),
+          count: example.steps.length,
+        })}
+      </span>
+      <span className={styles.rowActions}>
+        <span className={styles.button}>{t('landing.demo.viewChanges')}</span>
+        <span className={styles.rowLink}>{t('landing.demo.viewExecution')}</span>
+      </span>
+    </div>
+  );
+}
+
+/**
+ * The pull request, opened the way the app opens one: its owner asks for it,
+ * and the agent does it. Then the turn's own actions, as the app orders them.
+ */
+function PullRequestTurn({ frame, example }: WindowProps) {
+  const t = useT();
+  const asked = frame.row === 'busy' || frame.row === 'opened';
+  return (
+    <>
+      <p className={styles.message} data-in={asked} data-shown={asked} data-demo="ask">
+        {t('landing.demo.askPr')}
+      </p>
+      <div className={styles.opened} data-state={frame.row} data-shown={asked} data-demo="pr">
+        <span className={styles.openedBusy}>
+          <span className={styles.spin} />
+          {t('landing.demo.working')}
+        </span>
+        <span className={styles.openedDone}>
+          <span className={styles.prLine}>
+            <PullRequestIcon />
+            {t('landing.demo.prOpened', { number: example.pr.number })}
+            <span className={styles.checks} data-passed={frame.checksPassed}>
+              <span className={styles.checksRunning}>
+                <i className={styles.checksSpin} />
+                {t('landing.demo.checksRunning')}
+              </span>
+              <span className={styles.checksPassed}>
+                <CheckIcon />
+                {t('landing.demo.checksPassed')}
+              </span>
+            </span>
+          </span>
+          <span className={styles.rowActions}>
+            <span className={`${styles.button} ${styles.buttonDark}`}>
+              {t('landing.demo.openPr')}
+            </span>
+            <span className={styles.button}>{t('landing.demo.review')}</span>
+            <span className={styles.button}>{t('landing.demo.watchMerge')}</span>
+          </span>
+        </span>
+      </div>
+    </>
+  );
+}
+
+/** The chat: the request, the agent's tool calls and its answer, then what the run left. */
+function Thread(props: WindowProps) {
+  const { frame, example } = props;
   const t = useT();
   const shown = [frame.sent, frame.worked, frame.stepsStarted, frame.answer, frame.row];
   const [thread, shift] = useFollowLatest([example.prompt, ...shown].join('|'));
@@ -219,21 +363,7 @@ function Thread({ frame, example }: WindowProps) {
       >
         <PromptText text={example.prompt} sections={example.draft !== undefined} />
       </p>
-      <span
-        className={styles.worked}
-        data-state={frame.worked}
-        data-shown={frame.worked !== 'hidden'}
-      >
-        <span className={styles.workedRunning}>
-          <span className={styles.spin} />
-          {t('landing.demo.working')}
-        </span>
-        <span className={styles.workedDone}>
-          <ChevronIcon />
-          {t('landing.demo.workedFor', { time: workedFor(example.seconds) })}
-        </span>
-      </span>
-      <ol className={styles.steps} data-on={frame.worked !== 'hidden'}>
+      <ol className={styles.steps}>
         {example.steps.map((step, index) => (
           <StepRow
             key={index}
@@ -243,36 +373,19 @@ function Thread({ frame, example }: WindowProps) {
           />
         ))}
       </ol>
+      <span
+        className={styles.worked}
+        data-state={frame.worked}
+        data-shown={frame.worked === 'running'}
+      >
+        <span className={styles.spin} />
+        {t('landing.demo.working')}
+      </span>
       <p className={styles.answer} data-in={frame.answer} data-shown={frame.answer}>
         {withCode(example.answer)}
       </p>
-      <div
-        className={styles.row}
-        data-state={frame.row}
-        data-shown={frame.row !== 'hidden'}
-        data-demo="pr-row"
-      >
-        <span className={styles.rowAsk}>
-          <span>{t('landing.demo.notInPr')}</span>
-          <span
-            className={`${styles.button} ${styles.buttonDark}`}
-            data-pressed={frame.row === 'pressed'}
-          >
-            {frame.row === 'busy' ? (
-              <>
-                <i className={styles.busy} />
-                {t('landing.demo.opening')}
-              </>
-            ) : (
-              t('landing.demo.createPr')
-            )}
-          </span>
-        </span>
-        <span className={styles.rowOpened}>
-          <CheckIcon />
-          {t('landing.demo.prOpened', { number: example.pr.number })}
-        </span>
-      </div>
+      <RunFooter {...props} />
+      <PullRequestTurn {...props} />
     </div>
   );
 }
@@ -296,14 +409,22 @@ function Composer({ frame, instant }: WindowProps) {
       </p>
       <RewriteRow state={frame.rewrite} ready={frame.typed.length > 0} />
       <div className={styles.composerBar}>
-        <span className={`${styles.pill} ${styles.pillIcon}`}>
+        <span className={styles.barIcon}>
           <PlusIcon />
+        </span>
+        <span className={`${styles.barIcon} ${styles.barExtra}`}>
+          <SlidersIcon />
         </span>
         <span className={styles.pill}>
           <AgentPill agent={frame.agent} instant={instant} />
+          <ChevronIcon />
         </span>
         <span className={`${styles.pill} ${styles.pillModel}`}>
           <Crossfade value={t('landing.demo.myKey', { model: modelName })} instant={instant} />
+        </span>
+        <span className={`${styles.pill} ${styles.barExtra}`}>
+          {t('landing.demo.effortAuto')}
+          <ChevronIcon />
         </span>
         <span
           className={styles.send}
@@ -329,10 +450,11 @@ function AgentPill({ agent, instant }: { agent: AgentId; instant: boolean }) {
 
 type Pane = DemoFrame['pane'];
 
+// The app's own order. Its Git view shows the task's changes.
 const PANES: { pane: Pane; label: TranslationKey }[] = [
-  { pane: 'changes', label: 'landing.demo.changes' },
-  { pane: 'files', label: 'landing.demo.files' },
+  { pane: 'changes', label: 'landing.demo.git' },
   { pane: 'terminal', label: 'landing.demo.terminal' },
+  { pane: 'files', label: 'landing.demo.files' },
 ];
 
 const KEY_STEP: Record<string, (index: number) => number> = {
@@ -343,14 +465,25 @@ const KEY_STEP: Record<string, (index: number) => number> = {
 };
 
 /** The workspace's views: real tabs a visitor can pick, by pointer or keyboard. */
-function Tabs({ id, pane, onSelect }: { id: string; pane: Pane; onSelect: (pane: Pane) => void }) {
+function Tabs({
+  id,
+  pane,
+  changed,
+  onSelect,
+}: {
+  id: string;
+  pane: Pane;
+  /** How many files the task has changed so far, counted on the Git tab. */
+  changed: number;
+  onSelect: (pane: Pane) => void;
+}) {
   const t = useT();
   const [line, setLine] = useState({ left: 0, width: 0 });
   const first = t(PANES[0].label);
   useEffect(() => {
     const tab = document.getElementById(`${id}-tab-${pane}`);
     if (tab?.offsetWidth) setLine({ left: tab.offsetLeft, width: tab.offsetWidth });
-  }, [id, pane, first]);
+  }, [id, pane, first, changed]);
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const step = KEY_STEP[event.key];
     if (!step) return;
@@ -376,12 +509,17 @@ function Tabs({ id, pane, onSelect }: { id: string; pane: Pane; onSelect: (pane:
             onKeyDown={(event) => onKeyDown(event, index)}
           >
             {t(entry.label)}
+            {entry.pane === 'changes' ? (
+              <i aria-hidden="true" className={styles.tabCount} data-on={changed > 0}>
+                {changed || ''}
+              </i>
+            ) : null}
           </button>
         ))}
       </div>
       {/* The app's fourth view, drawn for the likeness; the demo has nothing to show in it. */}
       <span aria-hidden="true" className={styles.tab}>
-        {t('landing.demo.review')}
+        {t('landing.demo.environment')}
       </span>
       <i
         className={styles.tabLine}
@@ -424,41 +562,39 @@ function ViewPanel({
   );
 }
 
-function Workspace({ frame, example }: WindowProps) {
-  const [manualPane, setManualPane] = useState<Pane | null>(null);
-  useEffect(() => {
-    setManualPane(null);
-  }, [frame.pane, example.agent]);
-  const activePane = manualPane ?? frame.pane;
-  const id = useId();
+/** The Git view: the repository and branch, then each changed file's diff. */
+function GitView({ example }: { example: DemoExample }) {
+  const t = useT();
   let index = 0;
   return (
-    <div className={styles.workspace}>
-      <Tabs id={id} pane={activePane} onSelect={setManualPane} />
-      <div className={styles.panes}>
-        <ViewPanel id={id} pane="files" active={activePane}>
-          <div className={`${styles.tree} ${styles.mono}`}>
-            {example.tree.map((entry) => (
-              <div
-                key={entry.name}
-                className={entry.folder ? styles.folder : undefined}
-                style={{ paddingLeft: entry.depth * 14 }}
-              >
-                {entry.name}
-              </div>
-            ))}
-          </div>
-        </ViewPanel>
-        <ViewPanel id={id} pane="terminal" active={activePane}>
-          <div className={`${styles.terminal} ${styles.mono}`}>
-            {visibleTerminal(example, frame).map((line, key) => (
-              <div key={key} className={TERM_TONE[line.tone]}>
-                {line.text}
-              </div>
-            ))}
-          </div>
-        </ViewPanel>
-        <ViewPanel id={id} pane="changes" active={activePane} className={styles.mono}>
+    <>
+      <div className={styles.gitHead}>
+        <span className={styles.gitRepo}>
+          <b>your-org/web</b>
+          <span className={styles.mono}>{example.branch}</span>
+        </span>
+        {/* Drawn controls, like the ones below: the panel reads as its branch and its diff. */}
+        <span className={styles.button} aria-hidden="true">
+          {t('landing.demo.refresh')}
+        </span>
+      </div>
+      <div className={styles.gitViews} aria-hidden="true">
+        <span data-on="true">{t('landing.demo.diff')}</span>
+        <span>{t('landing.demo.review')}</span>
+        <span>{t('landing.demo.commits')}</span>
+        <span className={`${styles.gitStat} ${styles.mono}`}>
+          <Diffstat added={example.pr.added} removed={example.pr.removed} />
+        </span>
+      </div>
+      <div className={styles.gitCard}>
+        <div className={styles.gitCardHead}>
+          <span>{t('landing.demo.changedFiles', { count: example.pr.files })}</span>
+          <span className={styles.gitJump} aria-hidden="true">
+            {t('landing.demo.jumpToFile')}
+            <ChevronIcon />
+          </span>
+        </div>
+        <div className={styles.mono}>
           {example.files.map((file) => (
             <div key={file.path}>
               <div className={styles.file} style={{ '--i': index++ } as React.CSSProperties}>
@@ -485,6 +621,49 @@ function Workspace({ frame, example }: WindowProps) {
               </div>
             </div>
           ))}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Workspace({ frame, example }: WindowProps) {
+  const [manualPane, setManualPane] = useState<Pane | null>(null);
+  useEffect(() => {
+    setManualPane(null);
+  }, [frame.pane, example.agent]);
+  const activePane = manualPane ?? frame.pane;
+  const id = useId();
+  // The Git tab counts the task's changed files once the work is done.
+  const changed = frame.worked === 'done' ? example.pr.files : 0;
+  return (
+    <div className={styles.workspace}>
+      <Tabs id={id} pane={activePane} changed={changed} onSelect={setManualPane} />
+      <div className={styles.panes}>
+        <ViewPanel id={id} pane="files" active={activePane}>
+          <div className={`${styles.tree} ${styles.mono}`}>
+            {example.tree.map((entry) => (
+              <div
+                key={entry.name}
+                className={entry.folder ? styles.folder : undefined}
+                style={{ paddingLeft: entry.depth * 14 }}
+              >
+                {entry.name}
+              </div>
+            ))}
+          </div>
+        </ViewPanel>
+        <ViewPanel id={id} pane="terminal" active={activePane}>
+          <div className={`${styles.terminal} ${styles.mono}`}>
+            {visibleTerminal(example, frame).map((line, key) => (
+              <div key={key} className={TERM_TONE[line.tone]}>
+                {line.text}
+              </div>
+            ))}
+          </div>
+        </ViewPanel>
+        <ViewPanel id={id} pane="changes" active={activePane}>
+          <GitView example={example} />
         </ViewPanel>
       </div>
     </div>
@@ -503,83 +682,9 @@ function Picker({ frame }: { frame: DemoFrame }) {
           <span key={agent} className={styles.pickerItem} aria-pressed={agent === frame.agent}>
             <AgentMark agent={agent} className="h-3.5 w-3.5" />
             {AGENT_NAMES[agent]}
-            <CheckMark />
+            <CheckMark className={styles.check} />
           </span>
         ))}
-      </div>
-    </div>
-  );
-}
-
-function StatusCard({ frame, example, instant }: WindowProps) {
-  const t = useT();
-  const card = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState<number | undefined>(undefined);
-  const state = frame.status === 'none' ? 'running' : frame.status;
-  useEffect(() => {
-    const shown = card.current?.querySelector<HTMLElement>(`[data-card="${state}"]`);
-    setHeight(shown?.offsetHeight ? shown.offsetHeight + 30 : undefined);
-  }, [state, t]);
-  const files = t('landing.demo.fileCount', { count: example.pr.files });
-  const diff = <Diffstat added={example.pr.added} removed={example.pr.removed} />;
-  return (
-    <div
-      ref={card}
-      aria-hidden="true"
-      className={`${styles.float} ${styles.status}`}
-      data-show={frame.status !== 'none'}
-      style={{ height }}
-    >
-      <div className={styles.statusCard} data-card="running" data-on={state === 'running'}>
-        <span className={`${styles.statusHead} ${styles.statusHeadRunning}`}>
-          <span className={styles.dot} data-state="running" />
-          {t('landing.demo.running')}
-        </span>
-        <b className={styles.statusTitle}>{example.title}</b>
-        <span className={`${styles.statusMeta} ${styles.mono}`}>
-          <span>{AGENT_NAMES[frame.agent]}</span>
-          <Clock seconds={frame.clock} instant={instant} />
-        </span>
-        <span className={styles.track}>
-          <i />
-        </span>
-        <span className={styles.statusHint}>{t('landing.demo.closeTab')}</span>
-      </div>
-      <div className={styles.statusCard} data-card="ready" data-on={state === 'ready'}>
-        <span className={styles.statusHead}>
-          <CheckIcon />
-          {t('landing.demo.ready')}
-        </span>
-        <b className={styles.statusTitle}>{example.title}</b>
-        <span className={`${styles.statusMeta} ${styles.mono}`}>
-          {diff}
-          <span>{files}</span>
-          <span>{workedFor(example.seconds)}</span>
-        </span>
-      </div>
-      <div className={styles.statusCard} data-card="pr" data-on={state === 'pr'}>
-        <span className={styles.statusHead}>
-          <PullRequestIcon />
-          {t('landing.demo.draftPr', { number: example.pr.number })}
-        </span>
-        <b className={styles.statusTitle}>{example.title}</b>
-        <span className={`${styles.statusMeta} ${styles.mono}`}>
-          {diff}
-          <span>{files}</span>
-          <span className={styles.checks} data-passed={frame.checksPassed}>
-            <span className={styles.checksRunning}>
-              <i className={styles.checksSpin} />
-              {t('landing.demo.checksRunning')}
-            </span>
-            <span className={styles.checksPassed}>✓ {t('landing.demo.checksPassed')}</span>
-          </span>
-        </span>
-        <span className={styles.actions}>
-          <span className={styles.button}>{t('landing.demo.review')}</span>
-          <span className={`${styles.button} ${styles.buttonDark}`}>
-            {t('landing.demo.watchMerge')}
-          </span>
-        </span>
       </div>
     </div>
   );
@@ -591,140 +696,86 @@ interface WindowProps {
   instant: boolean;
 }
 
+/** The bar over the chat and the workspace: the task, its views, and its changes. */
+function TaskHeader({ frame, example, instant }: WindowProps) {
+  const t = useT();
+  const title = frame.sent ? example.title : t('landing.demo.newTask');
+  return (
+    <div aria-hidden="true" className={styles.head} data-task={frame.sent}>
+      <b className={styles.headTitle}>
+        <Crossfade value={title} instant={instant} />
+      </b>
+      <span className={styles.headRepo}>your-org/web</span>
+      <span className={styles.headTools}>
+        <DotsIcon />
+        <span className={styles.segmented}>
+          <span data-on="true">{t('landing.demo.chat')}</span>
+          <span>{t('landing.demo.trajectory')}</span>
+          <span>{t('landing.demo.context')}</span>
+        </span>
+      </span>
+      <span className={styles.headEnd}>
+        <span className={styles.headChanges} data-on={frame.worked === 'done'}>
+          {t('landing.demo.changes')}
+          <i>{example.pr.files}</i>
+        </span>
+        <span className={styles.panelButton}>
+          <PanelIcon />
+        </span>
+      </span>
+    </div>
+  );
+}
+
 /**
  * The app, drawn at one frame of the demo. Decorative, as the page around it
  * says the same, except for the workspace's views, which a visitor can switch.
  */
 export function ProductWindow({ example, frame, instant }: WindowProps) {
   const t = useT();
+  const { branding } = useSiteConfig();
   const localized = localizeExample(example, t);
-  const localizedFrame: DemoFrame = { ...frame, typed: composerText(example, localized, frame) };
+  // Once the run has ended, its owner asks for the pull request in the same box.
+  const asking = frame.row === 'shown' || frame.row === 'pressed';
+  const localizedFrame: DemoFrame = {
+    ...frame,
+    typed: asking ? t('landing.demo.askPr') : composerText(example, localized, frame),
+    focus: frame.focus || asking,
+    sendPressed: frame.sendPressed || frame.row === 'pressed',
+  };
   const props = { example: localized, frame: localizedFrame, instant };
-  const title = localizedFrame.sent ? localized.title : t('landing.demo.newTask');
   return (
     <>
       <div className={styles.shadow} />
       <div className={styles.app} data-demo="window">
         <div aria-hidden="true" className={styles.top}>
-          <div className={styles.crumb}>
-            <span className={styles.crumbRepo}>your-org/web</span>
-            <span className={styles.crumbSep}>/</span>
-            <b className={styles.crumbTitle}>
-              <Crossfade value={title} instant={instant} />
-            </b>
-          </div>
-          <div className={styles.actions}>
-            <span className={`${styles.button} ${styles.reviewButton}`}>
-              {t('landing.demo.review')}
-            </span>
-            <span className={`${styles.button} ${styles.buttonDark}`}>
-              <Crossfade
-                value={
-                  frame.row === 'opened' ? t('landing.demo.viewPr') : t('landing.demo.createPr')
-                }
-                instant={instant}
-              />
-            </span>
-            <span className={styles.avatar}>Y</span>
-          </div>
+          <span className={styles.brand}>
+            <BrandMark className="h-5 w-5" />
+            {branding.appName}
+          </span>
+          <span className={styles.segmented}>
+            <span data-on="true">{t('landing.demo.tasks')}</span>
+            <span>{t('landing.demo.settings')}</span>
+          </span>
         </div>
         <div className={styles.grid}>
           <Sidebar {...props} />
-          <section aria-hidden="true" className={styles.conversation}>
-            <div className={styles.body}>
-              <NewTaskScreen frame={frame} />
-              <Thread {...props} />
+          <div className={styles.main}>
+            <TaskHeader {...props} />
+            <div className={styles.cols}>
+              <section aria-hidden="true" className={styles.conversation}>
+                <div className={styles.body}>
+                  <NewTaskScreen frame={frame} />
+                  <Thread {...props} />
+                </div>
+                <Composer {...props} />
+              </section>
+              <Workspace {...props} />
             </div>
-            <Composer {...props} />
-          </section>
-          <Workspace {...props} />
+          </div>
         </div>
       </div>
       <Picker frame={frame} />
-      <StatusCard {...props} />
     </>
-  );
-}
-
-function PlusIcon() {
-  return (
-    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 14 14" fill="none">
-      <path d="M7 2v10M2 7h10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function SendIcon() {
-  return (
-    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
-      <path
-        d="M6 10V2M2.5 5.5 6 2l3.5 3.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function ChevronIcon() {
-  return (
-    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
-      <path
-        d="m3 4.5 3 3 3-3"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function CheckMark() {
-  return (
-    <svg aria-hidden="true" className={styles.check} width="12" height="12" viewBox="0 0 12 12">
-      <path
-        d="m2.5 6.2 2.2 2.2 4.8-4.8"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        fill="none"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function CheckIcon({ className = '' }: { className?: string }) {
-  return (
-    <svg aria-hidden="true" className={className} width="15" height="15" viewBox="0 0 16 16">
-      <circle cx="8" cy="8" r="7" fill="currentColor" opacity="0.12" />
-      <path
-        d="m5 8.2 2 2 4-4.4"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        fill="none"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function PullRequestIcon() {
-  return (
-    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none">
-      <circle cx="4.5" cy="3.5" r="1.8" stroke="currentColor" strokeWidth="1.3" />
-      <circle cx="4.5" cy="12.5" r="1.8" stroke="currentColor" strokeWidth="1.3" />
-      <circle cx="11.5" cy="12.5" r="1.8" stroke="currentColor" strokeWidth="1.3" />
-      <path
-        d="M4.5 5.3v5.4M11.5 10.7V7.5a2 2 0 0 0-2-2H7"
-        stroke="currentColor"
-        strokeWidth="1.3"
-        strokeLinecap="round"
-      />
-    </svg>
   );
 }

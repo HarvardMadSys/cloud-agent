@@ -13,45 +13,32 @@ import { BrandMark } from '@/components/BrandMark';
 import { DeploymentFooter } from '@/components/DeploymentFooter';
 import { HeaderCredit } from '@/components/ProjectCredit';
 import { LandingHero } from './LandingHero';
-import {
-  AcknowledgementsSection,
-  AgentabilitySection,
-  AgentStrip,
-  ClosingSection,
-  ContinuitySection,
-  FreeSection,
-  MemorySection,
-} from './LandingSections';
+import { AcknowledgementsSection, Claims, ClosingSection, COLUMN } from './LandingSections';
 
-const PRIMARY =
-  'ui-focus-ring inline-flex h-[46px] items-center justify-center rounded-lg bg-accent px-[22px] text-[15px] font-medium text-accent-foreground shadow-subtle transition-colors hover:bg-accent-hover';
-const SECONDARY =
-  'ui-focus-ring inline-flex h-[46px] items-center justify-center rounded-lg border px-[22px] text-[15px] font-medium transition-colors';
+const BUTTON =
+  'ui-focus-ring inline-flex h-11 items-center justify-center rounded-lg px-5 text-[15px] font-medium transition-colors';
+const PRIMARY = `${BUTTON} bg-accent text-accent-foreground shadow-subtle hover:bg-accent-hover`;
+const SECONDARY = `${BUTTON} border border-border-control bg-surface text-foreground hover:bg-surface-hover`;
 
-/** The way in: sign up when this deployment takes sign-ups, sign in always. */
+/**
+ * The way in: sign up when this deployment takes sign-ups, sign in always.
+ * The hero offers one; the close of the page, with `both`, offers each.
+ */
 function AccountActions({
   signupOpen,
   loading = false,
-  onDark = false,
+  both = false,
   describedBy,
 }: {
   signupOpen: boolean;
   loading?: boolean;
-  onDark?: boolean;
+  both?: boolean;
   describedBy?: string;
 }) {
   const t = useT();
-  const secondary = onDark
-    ? `${SECONDARY} border-white/25 text-white hover:bg-white/10 dark:hover:bg-surface-hover`
-    : `${SECONDARY} border-border-strong/60 bg-surface text-foreground hover:bg-surface-hover`;
   if (loading) {
     return (
-      <span
-        aria-hidden="true"
-        className={`inline-flex h-[46px] w-[108px] rounded-lg ${
-          onDark ? 'bg-white/10' : 'bg-surface-hover'
-        }`}
-      />
+      <span aria-hidden="true" className="inline-flex h-11 w-[104px] rounded-lg bg-surface-hover" />
     );
   }
   if (!signupOpen)
@@ -65,8 +52,8 @@ function AccountActions({
       <Link href="/signup" className={PRIMARY} aria-describedby={describedBy}>
         {t('landing.signUp')}
       </Link>
-      {onDark && (
-        <Link href="/login" className={secondary}>
+      {both && (
+        <Link href="/login" className={SECONDARY}>
           {t('landing.signIn')}
         </Link>
       )}
@@ -82,7 +69,7 @@ export function LandingPage() {
   const signupHintId = signupOpen && !loading ? 'landing-signup-hint' : undefined;
   return (
     <div className="flex min-h-screen flex-col overflow-x-clip bg-surface text-foreground">
-      <header className="relative z-[3] mx-auto flex h-16 w-full max-w-[1200px] items-center justify-between gap-4 px-[18px] sm:px-7">
+      <header className={`${COLUMN} relative z-[3] flex h-16 items-center justify-between gap-4`}>
         <div className="flex min-w-0 items-center gap-3">
           <Link
             href="/"
@@ -117,25 +104,15 @@ export function LandingPage() {
           }
           actionHint={
             signupHintId && (
-              <p id={signupHintId} className="mt-2.5 max-w-[36ch] text-xs leading-5 text-muted">
+              <p id={signupHintId} className="mt-4 text-[13px] leading-5 text-muted">
                 {t('landing.signupHint')}
               </p>
             )
           }
         />
-        <AgentStrip />
-        {/*
-          The two features the hero names come first, a section each, as the
-          README leads with them: what agents learn, then how their owner does.
-          What is free comes last.
-        */}
-        <MemorySection />
-        <AgentabilitySection />
-        <ContinuitySection />
-        <FreeSection />
+        <Claims />
         <ClosingSection
-          signupOpen={signupOpen}
-          actions={<AccountActions signupOpen={signupOpen} loading={loading} onDark />}
+          actions={<AccountActions signupOpen={signupOpen} loading={loading} both />}
         />
         <AcknowledgementsSection />
       </main>

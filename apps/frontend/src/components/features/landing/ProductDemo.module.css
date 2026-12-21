@@ -8,45 +8,13 @@
   position: relative;
 }
 
-/* Only the floor is drawn in perspective; its box covers the scene, whose
-   origin it uses. The window's tilt is drawn without one, as designed. That
-   used to come from a plain box between the window and a perspective set on
-   the scene: Chromium painted the window flat but hit-tested it as if in
-   perspective, so a click on its tabs landed on the conversation. With no
-   perspective above the window, paint and hit testing agree. */
-.floor {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  perspective: 1900px;
-  perspective-origin: 15% 35%;
-  transition: opacity 1.4s ease;
-}
-
-.floor::before {
-  content: '';
-  position: absolute;
-  left: -30%;
-  top: 52%;
-  width: 2400px;
-  height: 640px;
-  transform: rotateX(78deg);
-  transform-origin: 50% 0;
-  background-image:
-    linear-gradient(rgb(var(--ui-foreground) / 0.07) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(var(--ui-foreground) / 0.07) 1px, transparent 1px);
-  background-size: 56px 56px;
-  mask-image: radial-gradient(closest-side, #000 18%, transparent 100%);
-}
-
-.scene[data-entering='true'] .floor {
-  opacity: 0;
-}
-
+/* The window faces the visitor. It is drawn with no perspective above it:
+   Chromium once painted a window flat but hit-tested it as if in perspective,
+   so a click on its tabs landed on the conversation. */
 .rig {
-  --rx: 6deg;
-  --ry: -9deg;
-  --rz: 1deg;
+  --rx: 0deg;
+  --ry: 0deg;
+  --rz: 0deg;
   --mx: 0deg;
   --my: 0deg;
   --ex: 0deg;
@@ -60,10 +28,10 @@
 
 .shadow {
   position: absolute;
-  inset: 12% 6% -8% 3%;
+  inset: 20% 6% -2% 6%;
   border-radius: 40px;
-  background: rgb(0 0 0 / 0.16);
-  filter: blur(32px);
+  background: rgb(0 0 0 / 0.12);
+  filter: blur(28px);
   transform: translateZ(-150px);
   transition: opacity 1.2s ease;
 }
@@ -91,59 +59,69 @@
 
 /* ---------- chrome ---------- */
 
+/* The app's own bar: its name, and the two places it has. */
 .top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  height: 44px;
-  padding: 0 12px 0 14px;
+  height: 40px;
+  padding: 0 10px 0 12px;
   border-bottom: 1px solid rgb(var(--ui-border));
 }
 
-.crumb {
+.brand {
   display: flex;
   min-width: 0;
   align-items: center;
   gap: 8px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   white-space: nowrap;
 }
 
-.crumbRepo {
+/* A segmented control, drawn: the chosen segment is raised. */
+.segmented {
+  display: inline-flex;
+  flex: none;
+  gap: 1px;
+  padding: 2px;
+  border: 1px solid rgb(var(--ui-border));
+  border-radius: 8px;
   color: rgb(var(--ui-muted));
+  font-size: 12px;
+  white-space: nowrap;
 }
 
-.crumbSep {
-  color: rgb(var(--ui-border-strong));
+.segmented > span {
+  padding: 2px 9px;
+  border-radius: 6px;
 }
 
-.crumbTitle {
-  overflow: hidden;
-  text-overflow: ellipsis;
+.segmented > span[data-on='true'] {
+  background: rgb(var(--ui-surface-raised));
+  box-shadow:
+    var(--ui-shadow-xs),
+    0 0 0 1px rgb(var(--ui-border));
+  color: rgb(var(--ui-foreground));
   font-weight: 500;
-}
-
-.actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .button {
   display: inline-flex;
-  height: 28px;
+  height: 26px;
+  flex: none;
   align-items: center;
   gap: 6px;
-  padding: 0 11px;
-  border: 1px solid rgb(var(--ui-border-strong) / 0.6);
+  padding: 0 10px;
+  border: 1px solid rgb(var(--ui-border-control));
   border-radius: 7px;
   background: rgb(var(--ui-surface));
-  font-size: 12.5px;
+  color: rgb(var(--ui-foreground));
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
-  transition:
-    transform 0.12s ease,
-    background-color 0.15s ease;
+  box-shadow: var(--ui-shadow-xs);
 }
 
 .buttonDark {
@@ -152,29 +130,128 @@
   color: rgb(var(--ui-surface));
 }
 
-.button[data-pressed='true'] {
-  transform: scale(0.93);
-  opacity: 0.85;
-}
-
 .avatar {
   display: inline-flex;
-  width: 26px;
-  height: 26px;
+  width: 22px;
+  height: 22px;
+  flex: none;
   align-items: center;
   justify-content: center;
+  border: 1px solid rgb(var(--ui-border));
   border-radius: 999px;
-  background: rgb(var(--ui-accent-subtle));
-  color: rgb(var(--ui-accent));
-  font-size: 11px;
+  background: rgb(var(--ui-surface));
+  color: rgb(var(--ui-muted));
+  font-size: 10.5px;
   font-weight: 600;
 }
 
 .grid {
   display: grid;
-  height: 480px;
-  grid-template-columns: minmax(0, 20%) minmax(0, 1fr) minmax(236px, 36%);
+  height: 484px;
+  grid-template-columns: minmax(0, 21%) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
+}
+
+.main {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+/* The task's own bar, over the chat and the workspace. */
+.head {
+  display: flex;
+  height: 44px;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px 0 16px;
+  border-bottom: 1px solid rgb(var(--ui-border));
+  white-space: nowrap;
+}
+
+.headTitle {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+}
+
+.headRepo {
+  color: rgb(var(--ui-muted));
+  font-size: 12px;
+}
+
+.headTools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  color: rgb(var(--ui-muted));
+}
+
+/* A task not yet sent has no views or changes to show. */
+.headTools,
+.headEnd {
+  transition: opacity 0.3s ease;
+}
+
+.head[data-task='false'] .headTools,
+.head[data-task='false'] .headEnd,
+.head[data-task='false'] .headRepo {
+  opacity: 0;
+}
+
+.headEnd {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.headChanges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.headChanges[data-on='true'] {
+  opacity: 1;
+}
+
+.headChanges i,
+.tabCount {
+  display: inline-flex;
+  min-width: 17px;
+  height: 17px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: rgb(var(--ui-surface-hover));
+  color: rgb(var(--ui-muted));
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 500;
+}
+
+.panelButton {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: rgb(var(--ui-foreground));
+  color: rgb(var(--ui-surface));
 }
 
 /* ---------- task list ---------- */
@@ -185,7 +262,7 @@
   flex-direction: column;
   gap: 2px;
   overflow: hidden;
-  padding: 10px 8px;
+  padding: 10px 8px 8px;
   border-right: 1px solid rgb(var(--ui-border));
   background: rgb(var(--ui-surface-muted));
 }
@@ -193,80 +270,128 @@
 .newTask {
   display: flex;
   height: 32px;
+  flex: none;
   align-items: center;
   gap: 8px;
-  padding: 0 10px;
-  border: 1px solid rgb(var(--ui-border-strong) / 0.6);
-  border-radius: 8px;
+  padding: 0 8px;
+  border: 1px solid rgb(var(--ui-border));
+  border-radius: 9px;
   background: rgb(var(--ui-surface));
   font-weight: 500;
+  white-space: nowrap;
+  box-shadow: var(--ui-shadow-xs);
 }
 
-.search {
-  display: flex;
-  height: 30px;
+.newTaskTile {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  flex: none;
   align-items: center;
-  gap: 8px;
-  margin: 6px 0 10px;
-  padding: 0 10px;
-  border-radius: 8px;
-  background: rgb(var(--ui-surface-hover));
-  color: rgb(var(--ui-muted));
-  font-size: 12.5px;
+  justify-content: center;
+  border-radius: 6px;
+  background: rgb(var(--ui-accent));
+  color: rgb(var(--ui-accent-foreground));
 }
 
 .label {
-  padding: 6px 10px 4px;
+  padding: 14px 8px 4px;
   color: rgb(var(--ui-muted));
-  font-size: 11px;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .project {
   display: flex;
   height: 28px;
+  flex: none;
   align-items: center;
   gap: 6px;
-  padding: 0 8px;
+  overflow: hidden;
+  padding: 0 6px;
   font-size: 12.5px;
   font-weight: 500;
+  white-space: nowrap;
+}
+
+.project svg {
+  flex: none;
+  color: rgb(var(--ui-muted));
+}
+
+.project svg + svg {
+  color: rgb(var(--ui-accent));
+}
+
+/* A project's tasks hang from a rule under its name. */
+.tasks {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 4px 12px;
+  padding-left: 6px;
+  border-left: 1px solid rgb(var(--ui-border));
 }
 
 .task {
   display: flex;
-  height: 30px;
+  height: 28px;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 0 10px 0 24px;
+  gap: 7px;
+  padding: 0 8px 0 7px;
   border-radius: 7px;
   color: rgb(var(--ui-muted));
+  font-size: 12.5px;
 }
 
-.task > span:first-child {
+.task > span:not(.dot) {
+  min-width: 0;
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* A title that changes still ends in an ellipsis where it is cut. */
+.task .swap {
+  display: block;
+}
+
 .taskHere {
   background: rgb(var(--ui-surface));
   color: rgb(var(--ui-foreground));
-  box-shadow: 0 0 0 1px rgb(var(--ui-border));
+  font-weight: 500;
+  box-shadow:
+    var(--ui-shadow-xs),
+    0 0 0 1px rgb(var(--ui-border));
+}
+
+.taskDone {
+  flex: none;
+  color: rgb(var(--ui-muted));
+}
+
+.taskSpin {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  margin: 0 1px;
+  border: 1.5px solid rgb(var(--ui-border-strong) / 0.6);
+  border-top-color: rgb(var(--ui-accent));
+  border-radius: 999px;
+  animation: spin 0.8s linear infinite;
 }
 
 .dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   flex: none;
   border-radius: 999px;
   background: transparent;
   transition: background-color 0.3s ease;
-}
-
-.dot[data-state='running'] {
-  background: rgb(var(--ui-accent));
-  box-shadow: 0 0 0 3px rgb(var(--ui-accent-subtle));
-  animation: pulse 1.6s ease-in-out infinite;
 }
 
 .dot[data-state='review'] {
@@ -275,6 +400,27 @@
 
 .dot[data-state='ask'] {
   background: rgb(var(--ui-status-warning));
+}
+
+.sideFoot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+  padding: 8px 6px 0;
+  border-top: 1px solid rgb(var(--ui-border));
+  color: rgb(var(--ui-muted));
+  font-size: 12.5px;
+}
+
+.sideFoot > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.sideFoot .avatar + svg {
+  margin-left: auto;
 }
 
 /* ---------- conversation ---------- */
@@ -503,34 +649,30 @@
   transform: none;
 }
 
+/* Under the tool calls while the agent is at work; gone, with its room, once it is done. */
 .worked {
-  position: relative;
-  height: 20px;
-  color: rgb(var(--ui-muted));
-  font-size: 12.5px;
-  opacity: 0;
-  transition: opacity 0.3s ease;
-}
-
-.worked[data-state='running'],
-.worked[data-state='done'] {
-  opacity: 1;
-}
-
-.worked > span {
-  position: absolute;
-  inset: 0 auto auto 0;
   display: inline-flex;
   height: 20px;
   align-items: center;
   gap: 8px;
+  overflow: hidden;
+  color: rgb(var(--ui-muted));
+  font-size: 12.5px;
   white-space: nowrap;
-  transition: opacity 0.3s ease;
+  opacity: 0;
+  transition:
+    opacity 0.3s ease,
+    height 0.35s var(--ease-out),
+    margin 0.35s var(--ease-out);
 }
 
-.worked[data-state='done'] .workedRunning,
-.worked:not([data-state='done']) .workedDone {
-  opacity: 0;
+.worked[data-state='running'] {
+  opacity: 1;
+}
+
+.worked[data-state='done'] {
+  height: 0;
+  margin-top: -10px;
 }
 
 .spin {
@@ -546,19 +688,12 @@
 .steps {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin: 0 0 0 6px;
-  padding: 0 0 0 14px;
-  /* Drawn once the work starts: before that the list is laid out but empty. */
-  border-left: 1px solid transparent;
+  align-items: flex-start;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
   list-style: none;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11.5px;
-  transition: border-color 0.3s ease;
-}
-
-.steps[data-on='true'] {
-  border-left-color: rgb(var(--ui-border));
+  font-size: 12px;
 }
 
 /* A rewritten prompt's section labels. */
@@ -567,37 +702,67 @@
   font-weight: 600;
 }
 
+/* A call takes its place in the list when it starts, so what the agent is
+   doing now is always the last line. */
 .step {
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto;
-  gap: 3px 10px;
-  opacity: 0;
-  transform: translateY(4px);
-  transition:
-    opacity 0.3s ease,
-    transform 0.35s var(--ease-out);
+  display: none;
+  max-width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }
 
 .step[data-started='true'] {
-  opacity: 1;
-  transform: none;
+  display: flex;
+  animation: rise 0.35s var(--ease-out) both;
 }
 
-.stepKind {
+/* One tool call: its icon, the tool, what it was called on, and what came back. */
+.stepChip {
+  display: inline-flex;
+  max-width: 100%;
+  height: 24px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: rgb(var(--ui-surface-hover));
+  white-space: nowrap;
+  transition:
+    border-color 0.3s ease,
+    background-color 0.3s ease;
+}
+
+.stepChip > svg {
+  flex: none;
   color: rgb(var(--ui-muted));
 }
 
+.stepChip b,
+.stepTool {
+  font-weight: 600;
+}
+
 .stepPath {
+  min-width: 0;
   overflow: hidden;
+  color: rgb(var(--ui-muted));
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.step[data-failed='true'][data-done='true'] .stepChip {
+  border-color: rgb(var(--ui-status-error) / 0.35);
+  background: rgb(var(--ui-status-error) / 0.06);
 }
 
 .stepResult {
   display: inline-flex;
+  flex: none;
   align-items: center;
-  justify-content: flex-end;
   color: rgb(var(--ui-muted));
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
 }
 
 .stepSpin {
@@ -614,18 +779,18 @@
 }
 
 .stepValue {
-  opacity: 0;
-  transition: opacity 0.25s ease;
+  display: none;
 }
 
 .step[data-done='true'] .stepValue {
-  opacity: 1;
+  display: inline;
+  animation: rise 0.25s ease both;
 }
 
 /* What a tool call was given: the rule a memory_save keeps. */
 .stepNote {
-  grid-column: 2 / -1;
-  padding: 3px 8px;
+  margin-left: 8px;
+  padding: 3px 9px;
   border-left: 2px solid rgb(var(--ui-status-success) / 0.6);
   border-radius: 0 6px 6px 0;
   background: rgb(var(--ui-status-success) / 0.08);
@@ -638,11 +803,11 @@
 }
 
 .bad {
-  color: rgb(var(--ui-status-warning));
+  color: rgb(var(--ui-status-error));
 }
 
 .removedText {
-  color: rgb(var(--ui-accent));
+  color: rgb(var(--ui-status-error));
 }
 
 .answer {
@@ -668,62 +833,126 @@
   font-size: 12px;
 }
 
-.row {
-  display: grid;
-  padding: 9px 10px 9px 12px;
-  border: 1px solid rgb(var(--ui-border));
-  border-radius: 9px;
-  color: rgb(var(--ui-muted));
-  font-size: 12.5px;
+/* What the run left: its figures, then the way to its changes. */
+.row,
+.opened {
   opacity: 0;
   transform: translateY(6px);
   transition:
     opacity 0.35s ease,
-    transform 0.45s var(--ease-out),
-    background-color 0.4s ease,
-    border-color 0.4s ease;
+    transform 0.45s var(--ease-out);
 }
 
-.row:not([data-state='hidden']) {
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: rgb(var(--ui-muted));
+  font-size: 12px;
+}
+
+.row:not([data-state='hidden']),
+.opened[data-state='busy'],
+.opened[data-state='opened'] {
   opacity: 1;
   transform: none;
 }
 
-.row > span {
+.runSummary {
+  font-variant-numeric: tabular-nums;
+}
+
+.rowActions {
   display: flex;
-  min-height: 28px;
-  grid-area: 1 / 1;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 6px;
+}
+
+.rowLink {
+  margin-left: auto;
+}
+
+/* The agent's turn after it is asked for a pull request: at work, then done. */
+.opened {
+  display: grid;
+  font-size: 12.5px;
+}
+
+.opened > span {
+  grid-area: 1 / 1;
   transition: opacity 0.3s ease;
 }
 
-.rowOpened {
-  justify-content: flex-start !important;
-  color: rgb(var(--ui-status-success));
-  font-weight: 500;
+.openedBusy {
+  display: inline-flex;
+  height: 20px;
+  align-items: center;
+  gap: 8px;
+  color: rgb(var(--ui-muted));
+}
+
+.openedDone {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
   opacity: 0;
 }
 
-.row[data-state='opened'] {
-  border-color: rgb(var(--ui-status-success) / 0.35);
-  background: rgb(var(--ui-status-success) / 0.07);
-}
-
-.row[data-state='opened'] .rowAsk {
+.opened[data-state='opened'] .openedBusy {
   opacity: 0;
 }
 
-.row[data-state='opened'] .rowOpened {
+.opened[data-state='opened'] .openedDone {
   opacity: 1;
 }
 
-.busy {
+.prLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 7px;
+  font-weight: 500;
+}
+
+.prLine > svg {
+  color: rgb(var(--ui-status-success));
+}
+
+.checks {
+  display: inline-grid;
+  margin-left: 4px;
+  color: rgb(var(--ui-muted));
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.checks > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  grid-area: 1 / 1;
+  transition: opacity 0.3s ease;
+}
+
+.checksPassed {
+  color: rgb(var(--ui-status-success));
+  opacity: 0;
+}
+
+.checks[data-passed='true'] .checksRunning {
+  opacity: 0;
+}
+
+.checks[data-passed='true'] .checksPassed {
+  opacity: 1;
+}
+
+.checksSpin {
   width: 9px;
   height: 9px;
-  border: 1.5px solid rgb(var(--ui-surface) / 0.35);
-  border-top-color: rgb(var(--ui-surface));
+  border: 1.5px solid rgb(var(--ui-border-strong) / 0.6);
+  border-top-color: rgb(var(--ui-status-warning));
   border-radius: 999px;
   animation: spin 0.8s linear infinite;
 }
@@ -863,37 +1092,43 @@
 .composerBar {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 6px 8px 8px;
+  gap: 2px;
+  padding: 4px 8px 8px;
 }
 
+.barIcon {
+  display: inline-flex;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: rgb(var(--ui-muted));
+}
+
+/* A choice in the bar: what is chosen, and the mark that it opens a list. */
 .pill {
   display: inline-flex;
   height: 26px;
+  flex: none;
   align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  border: 1px solid rgb(var(--ui-border));
-  border-radius: 999px;
-  background: rgb(var(--ui-surface-muted));
-  color: rgb(var(--ui-muted));
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: 7px;
+  color: rgb(var(--ui-foreground));
   font-size: 12px;
   white-space: nowrap;
 }
 
-.pill svg {
-  color: rgb(var(--ui-foreground));
+.pill > svg {
+  flex: none;
+  color: rgb(var(--ui-muted));
 }
 
-/* A narrow composer drops the + first, the control that says least here, then
-   shortens the model pill; the agent and send keep their size. */
-.pill,
-.send {
-  flex-shrink: 0;
-}
-
-@container (max-width: 330px) {
-  .pillIcon {
+/* A narrow composer drops what says least here first, then shortens the
+   model; the agent and send keep their size. */
+@container (max-width: 380px) {
+  .barExtra {
     display: none;
   }
 }
@@ -901,6 +1136,7 @@
 .pillModel {
   min-width: 0;
   flex-shrink: 1;
+  color: rgb(var(--ui-muted));
 }
 
 .pillModel .swap {
@@ -910,14 +1146,9 @@
   text-overflow: ellipsis;
 }
 
-.pillIcon {
-  width: 26px;
-  justify-content: center;
-  padding: 0;
-}
-
 .send {
   display: inline-flex;
+  flex: none;
   width: 28px;
   height: 28px;
   align-items: center;
@@ -952,6 +1183,21 @@
 
 /* ---------- workspace ---------- */
 
+/* The chat, and beside it the workspace. */
+.cols {
+  display: grid;
+  min-height: 0;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) minmax(250px, 45%);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+@media (max-width: 900px) {
+  .cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .workspace {
   display: flex;
   min-width: 0;
@@ -963,25 +1209,30 @@
 .tabs {
   position: relative;
   display: flex;
-  height: 40px;
+  height: 38px;
   flex: none;
   align-items: flex-end;
-  gap: 14px;
+  gap: 16px;
   padding: 0 14px;
   border-bottom: 1px solid rgb(var(--ui-border));
+  background: rgb(var(--ui-surface-muted));
   color: rgb(var(--ui-muted));
   font-size: 12.5px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .tabList {
   display: flex;
   align-self: stretch;
   align-items: flex-end;
-  gap: 14px;
+  gap: 16px;
 }
 
 .tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding-bottom: 10px;
   transition: color 0.3s ease;
 }
@@ -991,9 +1242,17 @@ button.tab {
   user-select: none;
 }
 
-button.tab:hover,
-.tab[aria-selected='true'] {
+button.tab:hover {
   color: rgb(var(--ui-foreground));
+}
+
+.tab[aria-selected='true'] {
+  color: rgb(var(--ui-accent));
+}
+
+/* No files yet, no count: the tab is its name alone. */
+.tabCount[data-on='false'] {
+  display: none;
 }
 
 .tabLine {
@@ -1001,7 +1260,7 @@ button.tab:hover,
   left: 0;
   bottom: -1px;
   height: 2px;
-  background: rgb(var(--ui-foreground));
+  background: rgb(var(--ui-accent));
   transition:
     transform 0.45s var(--ease-out),
     width 0.45s var(--ease-out);
@@ -1083,11 +1342,105 @@ button.tab:hover,
   color: #8a8a8a;
 }
 
+/* The Git view: the repository and its branch, the view's own tabs, then the files. */
+.gitHead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px 10px;
+}
+
+.gitRepo {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.gitRepo b {
+  font-weight: 600;
+}
+
+.gitRepo span {
+  overflow: hidden;
+  color: rgb(var(--ui-muted));
+  font-size: 11px;
+  text-overflow: ellipsis;
+}
+
+.gitViews {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 16px;
+  margin: 0 14px;
+  border-bottom: 1px solid rgb(var(--ui-border));
+  color: rgb(var(--ui-muted));
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.gitViews > span {
+  padding-bottom: 7px;
+}
+
+.gitViews > span[data-on='true'] {
+  margin-bottom: -1px;
+  border-bottom: 2px solid rgb(var(--ui-accent));
+  color: rgb(var(--ui-foreground));
+}
+
+.gitStat {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.gitCard {
+  min-height: 0;
+  margin: 12px 14px 0;
+  overflow: hidden;
+  border: 1px solid rgb(var(--ui-border));
+  border-bottom: 0;
+  border-radius: 9px 9px 0 0;
+}
+
+.gitCardHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px 7px 11px;
+  background: rgb(var(--ui-surface-muted));
+  color: rgb(var(--ui-muted));
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.gitJump {
+  display: flex;
+  min-width: 0;
+  height: 24px;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px;
+  border: 1px solid rgb(var(--ui-border-control));
+  border-radius: 6px;
+  background: rgb(var(--ui-surface));
+}
+
 .file {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 14px 8px;
+  padding: 7px 11px;
+  border-top: 1px solid rgb(var(--ui-border));
+  border-bottom: 1px solid rgb(var(--ui-border));
   font-size: 11.5px;
 }
 
@@ -1097,11 +1450,8 @@ button.tab:hover,
   white-space: nowrap;
 }
 
-.diff + .file {
-  margin-top: 6px;
-}
-
 .diff {
+  padding: 3px 0;
   font-size: 11px;
   line-height: 1.75;
 }
@@ -1110,7 +1460,7 @@ button.tab:hover,
   display: grid;
   grid-template-columns: 26px minmax(0, 1fr);
   overflow: hidden;
-  padding: 0 12px 0 6px;
+  padding: 0 10px 0 4px;
   color: rgb(var(--ui-muted));
   text-overflow: ellipsis;
   overflow-wrap: anywhere;
@@ -1174,8 +1524,8 @@ button.tab:hover,
 
 .picker {
   --z: 44px;
-  left: calc(20% + 14px);
-  bottom: 74px;
+  left: calc(21% + 44px);
+  bottom: 62px;
   width: 210px;
   padding: 6px;
 }
@@ -1229,125 +1579,6 @@ button.tab:hover,
   opacity: 1;
 }
 
-.status {
-  --z: 38px;
-  right: 14px;
-  bottom: 16px;
-  display: grid;
-  width: 248px;
-  overflow: hidden;
-  padding: 14px 16px;
-}
-
-.statusCard {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  align-self: start;
-  grid-area: 1 / 1;
-  opacity: 0;
-  transform: translateY(8px);
-  transition:
-    opacity 0.22s ease,
-    transform 0.35s var(--ease-out);
-}
-
-.statusCard[data-on='true'] {
-  opacity: 1;
-  transform: none;
-  transition-delay: 0.12s;
-}
-
-.statusHead {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: rgb(var(--ui-status-success));
-  font-size: 11.5px;
-  font-weight: 500;
-}
-
-.statusHeadRunning {
-  color: rgb(var(--ui-accent));
-}
-
-.statusTitle {
-  font-size: 14.5px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-.statusMeta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 9px;
-  color: rgb(var(--ui-muted));
-  font-size: 11.5px;
-}
-
-.status .actions {
-  gap: 6px;
-}
-
-.status .button {
-  padding-inline: 8px;
-}
-
-.statusHint {
-  color: rgb(var(--ui-muted));
-  font-size: 11.5px;
-}
-
-.track {
-  height: 3px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: rgb(var(--ui-surface-hover));
-}
-
-.track > i {
-  display: block;
-  width: 38%;
-  height: 100%;
-  border-radius: 3px;
-  background: rgb(var(--ui-accent));
-  animation: slide 1.4s ease-in-out infinite;
-}
-
-.checks {
-  display: inline-grid;
-}
-
-.checks > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  grid-area: 1 / 1;
-  transition: opacity 0.3s ease;
-}
-
-.checksPassed {
-  color: rgb(var(--ui-status-success));
-  opacity: 0;
-}
-
-.checks[data-passed='true'] .checksRunning {
-  opacity: 0;
-}
-
-.checks[data-passed='true'] .checksPassed {
-  opacity: 1;
-}
-
-.checksSpin {
-  width: 9px;
-  height: 9px;
-  border: 1.5px solid rgb(var(--ui-border-strong) / 0.6);
-  border-top-color: rgb(var(--ui-status-warning));
-  border-radius: 999px;
-  animation: spin 0.8s linear infinite;
-}
-
 /* ---------- jumps, example changes ---------- */
 
 .scene[data-instant='true'] *,
@@ -1356,6 +1587,7 @@ button.tab:hover,
   transition: none !important;
 }
 
+.scene[data-instant='true'] .step,
 .scene[data-instant='true'] .terminal > div {
   animation: none;
 }
@@ -1372,24 +1604,9 @@ button.tab:hover,
   }
 }
 
-@keyframes pulse {
-  50% {
-    box-shadow: 0 0 0 5px rgb(var(--ui-accent) / 0.1);
-  }
-}
-
 @keyframes blink {
   50% {
     opacity: 0;
-  }
-}
-
-@keyframes slide {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(270%);
   }
 }
 
@@ -1407,9 +1624,7 @@ button.tab:hover,
     transform: none !important;
   }
 
-  .floor,
-  .shadow,
-  .status {
+  .shadow {
     display: none;
   }
 
@@ -1422,7 +1637,7 @@ button.tab:hover,
   }
 
   .picker {
-    left: 214px;
+    left: 250px;
     bottom: 58px;
   }
 
@@ -1434,7 +1649,18 @@ button.tab:hover,
     grid-template-columns: 200px minmax(0, 1fr);
   }
 
-  .workspace {
+  .workspace,
+  .headChanges,
+  .panelButton {
+    display: none;
+  }
+}
+
+/* Beside the sidebar the header has no room for the title, the repository and
+   the three views together. */
+@media (max-width: 760px) {
+  .headRepo,
+  .headTools {
     display: none;
   }
 }
@@ -1446,124 +1672,103 @@ button.tab:hover,
   }
 
   .picker {
-    left: 16px;
+    left: 52px;
     bottom: 58px;
   }
 
-  .sidebar,
-  .crumbRepo,
-  .crumbSep,
-  .reviewButton {
+  .sidebar {
     display: none;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dot[data-state='running'],
   .spin,
+  .taskSpin,
   .stepSpin,
-  .track > i,
   .caret,
   .checksSpin,
-  .busy,
   .rewriteSpin,
   .rewrite[data-state='done'] .rewriteApplied,
+  .step[data-started='true'],
+  .step[data-done='true'] .stepValue,
   .terminal > div {
     animation: none;
   }
 }
 
-/* ---------- the hero around the window ---------- */
+/* ---------- the controls under the window ---------- */
 
-.heroScene {
-  padding: 0 12px 14px;
+/* The features the examples show, as one segmented control: choosing one plays
+   its example. */
+.features {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgb(var(--ui-surface-hover));
 }
 
-/* The features the hero leads with: choosing one plays its example. */
 .feature {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px 11px;
-  border: 1px solid rgb(var(--ui-border));
-  border-radius: 10px;
-  background: rgb(var(--ui-surface));
-  text-align: left;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 7px;
+  color: rgb(var(--ui-muted));
+  font-size: 13.5px;
+  line-height: 30px;
+  white-space: nowrap;
   transition:
     background-color 0.2s ease,
-    border-color 0.2s ease,
+    color 0.2s ease,
     box-shadow 0.2s ease;
 }
 
 .feature:hover {
-  background: rgb(var(--ui-surface-muted));
+  color: rgb(var(--ui-foreground));
 }
 
 .feature[aria-pressed='true'] {
-  border-color: rgb(var(--ui-accent) / 0.5);
-  background: rgb(var(--ui-accent) / 0.05);
-  box-shadow: 0 0 0 3px rgb(var(--ui-accent) / 0.08);
+  background: rgb(var(--ui-surface-raised));
+  box-shadow: var(--ui-shadow-xs);
+  color: rgb(var(--ui-foreground));
+  font-weight: 500;
 }
 
-.featureTitle {
+/* A step is a line and its name. The line is the step's share of the task. */
+.flowStep {
   display: flex;
   min-width: 0;
-  align-items: center;
-  gap: 7px;
-  color: rgb(var(--ui-foreground));
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-
-.featureTitle svg {
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
-  color: rgb(var(--ui-muted));
-  transition: color 0.2s ease;
-}
-
-.feature[aria-pressed='true'] .featureTitle svg {
-  color: rgb(var(--ui-accent));
-}
-
-.featureDetail {
-  color: rgb(var(--ui-muted));
-  font-size: 12.5px;
-  line-height: 1.45;
-  text-wrap: pretty;
-}
-
-.flowStep {
-  position: relative;
-  display: flex;
-  width: 100%;
-  min-height: 3.25rem;
   flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  overflow: hidden;
-  padding: 6px 8px 8px;
-  border: 1px solid rgb(var(--ui-border));
-  border-radius: 8px;
-  background: rgb(var(--ui-surface));
+  gap: 10px;
+  padding: 6px 0 4px;
+  border-radius: 4px;
   text-align: left;
 }
 
-.flowStep:hover,
-.flowStep[data-state='current'] {
-  background: rgb(var(--ui-surface-muted));
+.flowTrack {
+  position: relative;
+  display: block;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 1px;
+  background: rgb(var(--ui-border));
+  transition: background-color 0.3s ease;
+}
+
+.flowStep[data-state='past'] .flowTrack {
+  background: rgb(var(--ui-foreground));
+}
+
+.flowStep[data-state='next']:hover .flowTrack {
+  background: rgb(var(--ui-border-strong));
 }
 
 .flowBar {
   position: absolute;
-  bottom: 0;
-  left: 0;
+  inset: 0 auto 0 0;
   width: 0;
-  height: 2px;
-  background: rgb(var(--ui-accent));
+  background: rgb(var(--ui-foreground));
 }
 
 .flowStep[data-state='current'] .flowBar {
@@ -1574,18 +1779,14 @@ button.tab:hover,
   animation: grow var(--dur) linear both;
 }
 
-.flowNumber {
-  color: rgb(var(--ui-muted));
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
-  line-height: 1;
-  transition: color 0.3s ease;
-}
-
 .flowTitle {
+  overflow: hidden;
   color: rgb(var(--ui-muted));
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   transition: color 0.3s ease;
 }
 
@@ -1598,22 +1799,12 @@ button.tab:hover,
   color: rgb(var(--ui-foreground));
 }
 
-.flowStep[data-state='current'] .flowNumber {
-  color: rgb(var(--ui-accent));
-}
-
 @keyframes grow {
   from {
     width: 0;
   }
   to {
     width: 100%;
-  }
-}
-
-@media (max-width: 900px) {
-  .heroScene {
-    padding: 0;
   }
 }
 

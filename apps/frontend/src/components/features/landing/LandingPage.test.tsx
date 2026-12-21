@@ -8,7 +8,14 @@ import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import { getAuthOptions, type AuthOptions } from '@/lib/api/accounts';
 import { loadDictionary, translate } from '@/lib/i18n/translate';
 import { LandingPage } from './LandingPage';
-import { EXAMPLES, STAGES, stageBeats, stageDuration, type DemoFrame } from './demoScript';
+import {
+  EXAMPLES,
+  STAGES,
+  stageBeats,
+  stageDuration,
+  type DemoFrame,
+  type DemoStage,
+} from './demoScript';
 import { HOLD_MS } from './useDemoPlayer';
 
 // Chinese loads on demand, and these tests read it synchronously.
@@ -43,8 +50,20 @@ const message = () => demo().querySelector('[data-demo="message"]');
 const composer = () => demo().querySelector('[data-demo="composer"]');
 const suggestion = () => demo().querySelector('[data-demo="suggestion"]');
 const rewrite = () => demo().querySelector('[data-demo="rewrite"]');
+const ask = () => demo().querySelector('[data-demo="ask"]');
+const pullRequest = () => demo().querySelector<HTMLElement>('[data-demo="pr"]');
 /** A chosen example starts asking once the old one has faded out and the new one settled. */
 const CHOSEN_STARTS = 700;
+
+/** How long after `stage` starts the first example lands the first matching beat. */
+function beatTimeIn(stage: DemoStage, matches: (patch: Partial<DemoFrame>) => boolean): number {
+  let time = 0;
+  for (const beat of stageBeats(EXAMPLES[0], stage)) {
+    time += beat.wait;
+    if (matches(beat.patch)) return time;
+  }
+  throw new Error('no such beat');
+}
 
 /** How long after its first stage starts the example at `index` lands the first matching beat. */
 function beatTime(index: number, matches: (patch: Partial<DemoFrame>) => boolean): number {
@@ -77,11 +96,26 @@ describe('the signed-out home page', () => {
     render(<LandingPage />);
     await advance(0);
 
-    const hero = screen.getByRole('region', { name: /Agents learn/ });
-    // With no organization configured, the line above the headline says what the product is.
-    expect(within(hero).getByText('A cloud workspace for coding agents')).toBeInTheDocument();
-    // The lede credits the course the portrait's lessons come from, in a new tab.
-    const course = within(hero).getByRole('link', { name: 'Harvard CS2680' });
+    const hero = screen.getByRole('region', { name: /Coding agents/ });
+    // With no organization configured, nothing stands above the headline, and
+    // the sentence under it says what the product is.
+    expect(hero.querySelector('h1')?.previousElementSibling).toBeNull();
+    expect(hero).toHaveTextContent('No setup, and no machine to keep running.');
+    // Every claim is one heading and what backs it.
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      'Eight agents.One workspace.',
+      'Close the tab.Keep the sandbox.',
+      'Say it once.It remembers.',
+      'Get better atdirecting agents.',
+      'Free sandboxes.Free LLM inference.',
+      'What’s next on your list?',
+      'With thanks for the support of',
+    ]);
+    // Agentability credits the course the portrait's lessons come from, in a new tab.
+    const course = within(screen.getByRole('region', { name: /directing agents/ })).getByRole(
+      'link',
+      { name: 'Harvard CS2680' },
+    );
     expect(course).toHaveAttribute('href', 'https://cs2680.com');
     expect(course).toHaveAttribute('target', '_blank');
     expect(within(hero).getByRole('link', { name: 'Sign up' })).toHaveAccessibleDescription(
@@ -90,12 +124,21 @@ describe('the signed-out home page', () => {
     const nav = screen.getByRole('navigation', { name: 'Account' });
     expect(within(nav).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
     expect(within(nav).getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', '/signup');
-    const agents = screen.getByRole('region', { name: 'Supported agents' });
-    for (const name of ['Claude Code', 'Codex', 'pi', 'OpenCode', 'Kilo Code'])
+    const agents = screen.getByRole('list', { name: 'Supported agents' });
+    for (const name of [
+      'Claude Code',
+      'Codex',
+      'pi',
+      'OpenCode',
+      'Kilo Code',
+      'Grok Build',
+      'Muse Code',
+      'Antigravity',
+    ])
       expect(within(agents).getByText(name)).toBeInTheDocument();
     // The page is the same on every deployment, so free inference says where it holds.
     expect(screen.getByRole('region', { name: /Free sandboxes/ })).toHaveTextContent(
-      'Where the deployment provides models',
+      'where it provides models',
     );
   });
 
@@ -211,7 +254,7 @@ describe('the signed-out home page', () => {
     await advance(0);
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'Agent 会学习，你也会进步。',
+      '编程 Agent，点一下就开工。',
     );
     expect(screen.getByRole('button', { name: '自动记忆' })).toHaveAttribute(
       'aria-pressed',
@@ -222,10 +265,10 @@ describe('the signed-out home page', () => {
       '给 CSV 导出补上测试，包括空文件的情况。以后每次提交前都先跑 make check。',
     );
     expect(within(demo()).getByText('下一次请求的改进建议')).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: /说一次/ })).toHaveTextContent('自己管理的记忆');
+    expect(screen.getByRole('region', { name: /说一次/ })).toHaveTextContent('存成记忆');
     expect(screen.getByRole('region', { name: /驾驭 Agent/ })).toHaveTextContent('哈佛 CS2680');
-    expect(screen.getByRole('region', { name: '支持的 Agent' })).toHaveTextContent(
-      '五个 Agent，共用一份记忆。',
+    expect(screen.getByRole('region', { name: /八个 Agent/ })).toContainElement(
+      screen.getByRole('list', { name: '支持的 Agent' }),
     );
     expect(screen.getByRole('region', { name: /沙箱免费/ })).toHaveTextContent('部署提供模型时');
     expect(screen.getByRole('region', { name: '感谢以下机构的支持' })).toHaveTextContent('NVIDIA');
@@ -308,8 +351,25 @@ describe('the signed-out home page', () => {
     expect(ran.find(Boolean)).toHaveAttribute('data-done', 'true');
     expect(within(demo()).getByText(/I saved your rule as a memory/)).toBeInTheDocument();
 
-    await advance(stageDuration(first, 2));
+    // The run's footer offers its changes. Then its owner asks for the pull
+    // request in the same box, as in the app, which has no button for it.
+    const reviewed = stageDuration(first, 2);
+    const asking = beatTimeIn(2, (patch) => patch.row === 'shown');
+    await advance(asking + 100);
+    expect(row()).toHaveTextContent('This run 31s · 5 tool calls');
+    expect(row()).toHaveTextContent('View changes');
+    expect(composer()).toHaveTextContent('Open a draft pull request.');
+    expect(ask()).toHaveAttribute('data-in', 'false');
+
+    await advance(reviewed - asking - 100);
     expect(row()).toHaveAttribute('data-state', 'opened');
+    expect(ask()).toHaveAttribute('data-in', 'true');
+    expect(ask()).toHaveTextContent('Open a draft pull request.');
+    expect(composer()?.textContent).toBe(translate('en', 'composer.followUpPlaceholder'));
+    expect(pullRequest()).toHaveTextContent('Draft PR #128 opened');
+    expect(pullRequest()).toHaveTextContent('checks passed');
+    for (const action of ['Open PR', 'Review', 'Watch PR and merge'])
+      expect(within(pullRequest()!).getByText(action)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Review the result/ })).toHaveAttribute(
       'aria-current',
       'step',
@@ -396,7 +456,9 @@ describe('the signed-out home page', () => {
       within(views)
         .getAllByRole('tab')
         .map((element) => element.textContent),
-    ).toEqual(['Changes', 'Files', 'Terminal']);
+    ).toEqual(['Git2', 'Terminal', 'Files']);
+    // The count of changed files is drawn on the tab, not read out with its name.
+    expect(tab('Git')).toHaveAccessibleName('Git');
     const selected = () => within(views).getByRole('tab', { selected: true });
     const panel = () => within(demo()).getByRole('tabpanel');
 
@@ -406,23 +468,26 @@ describe('the signed-out home page', () => {
     expect(panel()).toHaveTextContent('csv.test.ts');
     // One tab stop for the list: the selected tab.
     expect(tab('Files')).toHaveAttribute('tabindex', '0');
-    expect(tab('Changes')).toHaveAttribute('tabindex', '-1');
+    expect(tab('Git')).toHaveAttribute('tabindex', '-1');
 
     act(() => tab('Files').focus());
     fireEvent.keyDown(tab('Files'), { key: 'ArrowRight' });
-    expect(selected()).toHaveTextContent('Terminal');
+    expect(selected()).toHaveTextContent('Git');
+    expect(tab('Git')).toHaveFocus();
+    expect(panel()).toHaveAccessibleName('Git');
+    expect(panel()).toHaveTextContent('agent/csv-export-tests');
+    expect(panel()).toHaveTextContent('2 changed files');
+    fireEvent.keyDown(tab('Git'), { key: 'ArrowRight' });
     expect(tab('Terminal')).toHaveFocus();
+    expect(selected()).toHaveTextContent('Terminal');
     expect(panel()).toHaveAccessibleName('Terminal');
-    fireEvent.keyDown(tab('Terminal'), { key: 'ArrowRight' });
-    expect(tab('Changes')).toHaveFocus();
-    expect(selected()).toHaveTextContent('Changes');
-    fireEvent.keyDown(tab('Changes'), { key: 'ArrowLeft' });
-    expect(tab('Terminal')).toHaveFocus();
-    fireEvent.keyDown(tab('Terminal'), { key: 'Home' });
-    expect(selected()).toHaveTextContent('Changes');
-    fireEvent.keyDown(tab('Changes'), { key: 'End' });
-    expect(selected()).toHaveTextContent('Terminal');
-    expect(tab('Terminal')).toHaveFocus();
+    fireEvent.keyDown(tab('Terminal'), { key: 'ArrowLeft' });
+    expect(tab('Git')).toHaveFocus();
+    fireEvent.keyDown(tab('Git'), { key: 'End' });
+    expect(selected()).toHaveTextContent('Files');
+    expect(tab('Files')).toHaveFocus();
+    fireEvent.keyDown(tab('Files'), { key: 'Home' });
+    expect(selected()).toHaveTextContent('Git');
   });
 
   it('holds the finished task while keyboard focus is in it', async () => {
@@ -475,7 +540,7 @@ describe('the signed-out home page', () => {
     );
     // The memory Claude Code saved in the first example, followed on another agent.
     expect(screen.getByRole('button', { name: /Follow the work/ })).toHaveAccessibleName(
-      /OpenCode runs make check unasked: the rule Claude Code saved applies to every agent\./,
+      /OpenCode runs make check unasked: it follows the rule Claude Code saved/,
     );
     await advance(stageDuration(EXAMPLES[1], 0) + 500);
     expect(message()).toHaveTextContent(EXAMPLES[1].prompt, { normalizeWhitespace: false });
@@ -511,13 +576,11 @@ describe('the signed-out home page', () => {
     );
     await advance(0);
 
-    const hero = screen.getByRole('region', { name: /Agents learn/ });
+    const hero = screen.getByRole('region', { name: /Coding agents/ });
     const link = within(hero).getByRole('link', { name: 'Example Lab' });
     expect(link).toHaveAttribute('href', 'https://lab.example/');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    // The organization takes the place of the generic line.
-    expect(within(hero).queryByText('A cloud workspace for coding agents')).not.toBeInTheDocument();
     unmount();
 
     // Named without an address, it is plain text.
@@ -527,7 +590,7 @@ describe('the signed-out home page', () => {
       </SiteConfigProvider>,
     );
     await advance(0);
-    const named = screen.getByRole('region', { name: /Agents learn/ });
+    const named = screen.getByRole('region', { name: /Coding agents/ });
     expect(within(named).getByText('Example Lab')).toBeInTheDocument();
     expect(within(named).queryByRole('link', { name: 'Example Lab' })).not.toBeInTheDocument();
   });

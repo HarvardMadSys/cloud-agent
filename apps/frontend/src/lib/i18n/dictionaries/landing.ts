@@ -8,15 +8,12 @@ export const landingEn = {
   'landing.signIn': 'Sign in',
   'landing.signUp': 'Sign up',
   'landing.signupHint': 'An admin reviews access after sign-up.',
-  'landing.kicker': 'A cloud workspace for coding agents',
-  'landing.titleLead': 'Agents learn.',
-  'landing.titleAccent': 'So do you.',
-  // One sentence around a link to the course: before it, the link, after it.
-  // Each part carries its own spacing, since Chinese puts none around the link.
-  'landing.ledeBefore':
-    'Give coding agents tasks in a cloud sandbox. They save what they learn as memories, and your portrait teaches you to direct them better, with lessons from ',
-  'landing.ledeLink': 'Harvard CS2680',
-  'landing.ledeAfter': '.',
+  // The headline's two halves. The first carries the space between them,
+  // since Chinese puts none there.
+  'landing.titleLead': 'Coding agents, ',
+  'landing.titleTail': 'a click away.',
+  'landing.lede':
+    'No setup, and no machine to keep running. Give an agent a task from any browser, and it works in its own cloud sandbox.',
   'landing.seeItWork': 'See it work',
   'landing.flowLabel': 'One task, from idea to review',
   'landing.flow1': 'Give it a task',
@@ -30,110 +27,66 @@ export const landingEn = {
   'landing.demoLabel':
     'The {app_name} workspace: a task list, the chat with the agent, and the changes it made',
   'landing.agentsLabel': 'Supported agents',
-  'landing.agentsTitle': 'Five agents. One memory.',
-  'landing.agentsDetail':
-    'Real CLIs, with their own tools and sessions. A rule one saves, all five follow.',
-  'landing.continueEyebrow': 'Start from anywhere',
+  'landing.agentsTitleLead': 'Eight agents.',
+  'landing.agentsTitleTail': 'One workspace.',
+  'landing.agentsDetail': 'Real CLIs, with their own tools and sessions. Pick one for each task.',
   'landing.continueTitleLead': 'Close the tab.',
   'landing.continueTitleTail': 'Keep the sandbox.',
   'landing.continueLede':
     'Each task keeps its own sandbox: the workspace, what you installed and the agent’s own session. No timeout deletes it, so you can come back days later, from any device, and carry on.',
-  'landing.continueModes': 'Follow up or fork',
-  'landing.followUp': 'Follow up',
-  'landing.fork': 'Explore in parallel',
-  'landing.followNote':
-    'Files, installed dependencies and the native agent session stay with the task. No need to explain it all again.',
-  'landing.forkNote':
-    'Fork opens a second task in the same workspace. Each has its own agent; the files and Git repo are shared, not copied.',
-  'landing.workspaceKept': 'sandbox kept',
-  'landing.firstTask': 'The first task',
-  'landing.firstTaskText': 'Add regression tests for CSV exports.',
-  'landing.nextMessage': 'Your next message',
-  'landing.nextMessageText': 'Great. Now cover the XLSX export too.',
-  'landing.secondConversation': 'A second task',
-  'landing.secondConversationText': 'Review the CSV changes for edge cases.',
-  'landing.sameFiles': 'Same files',
-  'landing.sameEnvironment': 'Same environment',
-  'landing.sameSession': 'Same agent session',
-  'landing.sharedFiles': 'Shared files',
-  'landing.sharedRepo': 'Shared Git repo',
-  'landing.ownAgent': 'Its own agent',
   'landing.learnTitleLead': 'Say it once.',
   'landing.learnTitleTail': 'It remembers.',
   'landing.learnLede':
-    'Agents save your rules as memories and keep them current. Every later task starts with them, whichever of the five agents runs it.',
-  'landing.learnMemory': 'Memory it manages itself',
-  'landing.learnMemoryDetail':
-    'As you work, agents save lasting rules, update them instead of adding near-duplicates, and retire the least recently used when space runs out. You can edit, delete or restore any of them.',
-  'landing.learnMemoryRule1': 'Run make check before every commit',
-  'landing.learnMemoryRule2': 'Reply in Chinese',
-  'landing.learnMemoryRule3': 'Use pnpm, not npm',
-  'landing.learnMemorySaved': 'saved',
-  'landing.learnMemoryArchived': 'archived',
-  'landing.learnContext': 'Your memories, in every request',
-  'landing.learnContextDetail':
-    'When a task starts on an agent with memory, the repository’s memories and yours go ahead of your request, so a short request arrives complete. Your request always wins over a memory.',
-  'landing.learnContextMemory': 'memory',
-  'landing.learnContextRequest': 'request',
-  'landing.learnRewrite': 'A draft becomes a full prompt',
-  'landing.learnRewriteDetail':
-    'Improve prompt turns a short draft into a prompt with the objective, requirements and success criteria, without inventing facts. You review it before it runs.',
-  'landing.learnPromptDraft': 'add csv export tests',
-  'landing.learnPromptRewrite': 'Improve prompt',
-  'landing.learnPromptObjective': 'Objective',
-  'landing.learnPromptCriteria': 'Success criteria',
+    'Agents save your rules as memories and keep them current. Every later task starts with them, on any of the five agents that share memory.',
   'landing.agentabilityTitleLead': 'Get better at',
   'landing.agentabilityTitleTail': 'directing agents.',
-  'landing.agentabilityLede':
-    'Agents do their best work on complete requests. Drawing on lessons from Harvard CS2680, your portrait shows what yours leave out.',
-  'landing.learnPortrait': 'A portrait to improve your agentability',
-  'landing.learnPortraitDetail':
-    'Your homepage portrait shows the areas you work in. Feedback on your recent requests says what to add next time, such as a success check or steps to reproduce a failure.',
-  'landing.learnPortraitArea1': 'Testing',
-  'landing.learnPortraitArea2': 'Backend and APIs',
-  'landing.learnPortraitTip': 'Make success explicit',
-  'landing.learnPortraitTipReason': '4 recent change requests had no clear success checks.',
-  'landing.freeEyebrow': 'Free to start',
+  // One sentence around a link to the course: before it, the link, after it.
+  // Each part carries its own spacing, since Chinese puts none around the link.
+  'landing.agentabilityLedeBefore':
+    'Agents do their best work on complete requests. Drawing on lessons from ',
+  'landing.courseLink': 'Harvard CS2680',
+  'landing.agentabilityLedeAfter': ', your portrait shows what yours leave out.',
   'landing.freeTitleLead': 'Free sandboxes.',
   'landing.freeTitleTail': 'Free LLM inference.',
   'landing.freeLede':
     'Bring a browser and a repository. The deployment brings the sandbox and, where it provides models, the inference too.',
-  'landing.freeSandbox': 'No machine to set up',
-  'landing.freeSandboxDetail':
-    'Tasks run in a sandbox on the deployment’s servers, with your repository checked out. There is nothing to install, rent or keep running.',
-  'landing.freeSandboxReady': 'sandbox ready',
-  'landing.freeSandboxHost': 'Runs on',
-  'landing.freeSandboxHostValue': 'the deployment’s servers',
-  'landing.freeSandboxCost': 'Cost',
-  'landing.freeSandboxCostValue': 'free',
-  'landing.freeModel': 'No API key needed',
-  'landing.freeModelDetail':
-    'Where the deployment provides models, your tasks run on them at no cost. Add your own key whenever you want another model.',
-  'landing.freeModelPick': 'Pick a model',
-  'landing.freeModelProvided': 'Provided by the deployment',
-  'landing.freeModelFree': 'free',
-  'landing.freeModelOwnKey': 'Your own API key',
-  'landing.freeModelOptional': 'optional',
   'landing.closingTitle': 'What’s next on your list?',
-  // Non-breaking spaces keep each step whole on a phone: the line breaks only after an arrow.
-  'landing.closingSteps':
-    'Create\u00a0an\u00a0account\u00a0→ get\u00a0approved\u00a0→ give\u00a0an\u00a0agent\u00a0a\u00a0task',
-  'landing.closingStepsSignIn':
-    'Sign\u00a0in\u00a0→ pick\u00a0an\u00a0agent\u00a0→ give\u00a0it\u00a0a\u00a0task',
   'landing.acknowledgementsTitle': 'With thanks for the support of',
 
+  // Words the demo's window shares with the app it draws.
+  'landing.learnMemorySaved': 'saved',
+  'landing.learnMemoryRule1': 'Run make check before every commit',
+  'landing.learnPortraitTip': 'Make success explicit',
+  'landing.learnPortraitTipReason': '4 recent change requests had no clear success checks.',
+  'landing.learnPromptRewrite': 'Improve prompt',
   'landing.demo.newTask': 'New task',
-  'landing.demo.searchTasks': 'Search tasks',
   'landing.demo.projects': 'Projects',
   'landing.demo.emptyTitle': 'What should the agent do?',
   'landing.demo.suggestions': 'Suggestions for your next request',
   'landing.demo.working': 'Working…',
-  'landing.demo.workedFor': 'Worked for {time}',
-  'landing.demo.notInPr': 'Changes not in the PR yet.',
-  'landing.demo.createPr': 'Create PR',
-  'landing.demo.viewPr': 'View PR',
-  'landing.demo.opening': 'Opening…',
   'landing.demo.prOpened': 'Draft PR #{number} opened',
+  // The app's own words for its bars, its Git view and a finished run
+  // (`appShell.ts`, `composer.ts`, `taskPage.ts`, `conversationActivity.ts`).
+  'landing.demo.tasks': 'Tasks',
+  'landing.demo.settings': 'My settings',
+  'landing.demo.archived': 'Archived',
+  'landing.demo.chat': 'Chat',
+  'landing.demo.trajectory': 'Trajectory',
+  'landing.demo.context': 'Context',
+  'landing.demo.git': 'Git',
+  'landing.demo.environment': 'Environment',
+  'landing.demo.refresh': 'Refresh',
+  'landing.demo.diff': 'Diff',
+  'landing.demo.commits': 'Commits',
+  'landing.demo.changedFiles': '{count} changed files',
+  'landing.demo.jumpToFile': 'Jump to a file',
+  'landing.demo.runSummary': 'This run {time} · {count} tool calls',
+  'landing.demo.viewChanges': 'View changes',
+  'landing.demo.viewExecution': 'View execution',
+  'landing.demo.openPr': 'Open PR',
+  'landing.demo.effortAuto': 'Auto',
+  // What the task's owner asks for once the run has ended.
+  'landing.demo.askPr': 'Open a draft pull request.',
   'landing.demo.placeholder': 'Add a message for the agent, / for commands',
   // The app's own words for Improve prompt at work
   // (`rewrite.generating`, `rewrite.applied`).
@@ -145,11 +98,6 @@ export const landingEn = {
   'landing.demo.terminal': 'Terminal',
   'landing.demo.views': 'Workspace views',
   'landing.demo.agent': 'Agent',
-  'landing.demo.running': 'Running in its own sandbox',
-  'landing.demo.closeTab': 'You can close this tab.',
-  'landing.demo.ready': 'Ready for review',
-  'landing.demo.draftPr': 'Draft pull request #{number}',
-  'landing.demo.fileCount': '{count} files',
   'landing.demo.checksRunning': 'checks running',
   'landing.demo.checksPassed': 'checks passed',
   'landing.demo.watchMerge': 'Watch PR and merge',
@@ -180,7 +128,7 @@ export const landingEn = {
     'Your portrait’s tip asks for a success check. Improve prompt adds it to the draft.',
   // Names the agents the two examples run on (`demoScript.ts`).
   'landing.demo.agentability.caption2':
-    'OpenCode runs make check unasked: the rule Claude Code saved applies to every agent.',
+    'OpenCode runs make check unasked: it follows the rule Claude Code saved.',
   'landing.demo.agentability.caption3':
     'The tests prove the success check the improved prompt asked for.',
 } as const;

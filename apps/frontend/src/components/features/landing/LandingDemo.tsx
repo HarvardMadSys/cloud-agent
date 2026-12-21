@@ -1,13 +1,13 @@
 'use client';
 
-// The product doing one task, beside the home page's headline: a 3D window that
-// plays each example, the features it shows and the steps of its task. It is
+// The product doing one task, under the home page's headline: a window that
+// plays each example, with the steps of its task and the features it shows. It is
 // drawn in the browser only (`LandingHero`): it moves on animation frames,
 // follows the pointer and the visitor's motion setting, none of which a server
 // render can know, so the server sends its frame empty and the window enters
 // once the page runs, as it always has.
 
-import { useEffect, useId, type CSSProperties, type MutableRefObject } from 'react';
+import { useEffect, useId, type CSSProperties, type MutableRefObject, type ReactNode } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import type { TranslationKey } from '@/lib/i18n/translate';
@@ -21,23 +21,11 @@ const FLOW: TranslationKey[] = ['landing.flow1', 'landing.flow2', 'landing.flow3
 
 // What the hero leads with. Each example shows one feature, and its captions
 // say what that feature does at each step of the task.
-const FEATURES: Record<
-  DemoExample['id'],
-  { title: TranslationKey; detail: TranslationKey; icon: string }
-> = {
-  memory: {
-    title: 'landing.featureMemory',
-    detail: 'landing.featureMemoryDetail',
-    // A store that keeps what it is given.
-    icon:
-      'M4 5.5C4 4.1 6.7 3 10 3s6 1.1 6 2.5S13.3 8 10 8 4 6.9 4 5.5Zm0 0v9c0 1.4 2.7 2.5 6 2.5' +
-      's6-1.1 6-2.5v-9M4 10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5',
-  },
+const FEATURES: Record<DemoExample['id'], { title: TranslationKey; detail: TranslationKey }> = {
+  memory: { title: 'landing.featureMemory', detail: 'landing.featureMemoryDetail' },
   agentability: {
     title: 'landing.featureAgentability',
     detail: 'landing.featureAgentabilityDetail',
-    // The spark the new-task screen puts on its suggestions.
-    icon: 'm10 2.5 1.9 5.6 5.6 1.9-5.6 1.9-1.9 5.6-1.9-5.6-5.6-1.9 5.6-1.9Z',
   },
 };
 
@@ -62,11 +50,7 @@ function FeatureSwitch({
   const t = useT();
   const id = useId();
   return (
-    <div
-      role="group"
-      aria-label={t('landing.examplesLabel')}
-      className="grid grid-cols-1 gap-2 min-[350px]:grid-cols-2"
-    >
+    <div role="group" aria-label={t('landing.examplesLabel')} className={styles.features}>
       {EXAMPLES.map((example, index) => {
         const feature = FEATURES[example.id];
         return (
@@ -79,21 +63,8 @@ function FeatureSwitch({
             onClick={() => onChoose(index)}
             className={`ui-focus-ring ${styles.feature}`}
           >
-            <span id={`${id}-${example.id}`} className={styles.featureTitle}>
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 20 20"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={1.6}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d={feature.icon} />
-              </svg>
-              {t(feature.title)}
-            </span>
-            <span id={`${id}-${example.id}-detail`} className={styles.featureDetail}>
+            <span id={`${id}-${example.id}`}>{t(feature.title)}</span>
+            <span id={`${id}-${example.id}-detail`} className="sr-only">
               {t(feature.detail)}
             </span>
           </button>
@@ -103,20 +74,30 @@ function FeatureSwitch({
   );
 }
 
-/** Each step can be replayed, and the current one fills while it plays. */
+/**
+ * The steps of the task, under the window as a player's timeline is: each can
+ * be replayed, and the current one's line fills while it plays. `aside` sits
+ * at the end of the line that says what the step shows.
+ */
 function FlowSteps({
   example,
   flow,
   onPlay,
+  aside,
 }: {
   example: DemoExample;
   flow: DemoView['flow'];
   onPlay: (stage: DemoStage) => void;
+  aside: ReactNode;
 }) {
   const t = useT();
   return (
-    <div role="group" aria-label={t('landing.flowLabel')} className="mt-2.5">
-      <div className="grid grid-cols-3 gap-2">
+    <>
+      <div
+        role="group"
+        aria-label={t('landing.flowLabel')}
+        className="grid grid-cols-3 gap-1.5 sm:gap-2"
+      >
         {STAGES.map((stage) => {
           const state = flowState(stage, flow.stage);
           return (
@@ -128,25 +109,35 @@ function FlowSteps({
               aria-current={state === 'current' ? 'step' : undefined}
               onClick={() => onPlay(stage)}
             >
-              <span className={styles.flowNumber}>0{stage + 1}</span>
+              <span className={styles.flowTrack}>
+                <span
+                  key={state === 'current' ? flow.run : 'idle'}
+                  className={styles.flowBar}
+                  data-running={state === 'current' && flow.duration > 0}
+                  style={{ '--dur': `${flow.duration}ms` } as CSSProperties}
+                />
+              </span>
               <span className={styles.flowTitle}>{t(FLOW[stage])}</span>
               <span className="sr-only"> {t(caption(example, stage))}</span>
-              <span
-                key={state === 'current' ? flow.run : 'idle'}
-                className={styles.flowBar}
-                data-running={state === 'current' && flow.duration > 0}
-                style={{ '--dur': `${flow.duration}ms` } as CSSProperties}
-              />
             </button>
           );
         })}
       </div>
-      <p aria-hidden="true" className="mt-2 text-[13px] leading-5 text-muted">
-        {t(caption(example, flow.stage))}
-      </p>
-    </div>
+      <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
+        <p
+          aria-hidden="true"
+          className="min-h-[2.75rem] text-pretty text-sm leading-[1.375rem] text-muted sm:min-h-0"
+        >
+          {t(caption(example, flow.stage))}
+        </p>
+        {aside}
+      </div>
+    </>
   );
 }
+
+// The timeline and the feature switch, under the window and inside its edges.
+const CONTROLS = 'relative mt-6 min-w-0 sm:mt-9 sm:px-1';
 
 // How the steps stand before the demo starts: on the first, not yet playing.
 const NOT_STARTED: DemoView['flow'] = { stage: 0, duration: 0, run: 0 };
@@ -155,16 +146,16 @@ const ignore = () => undefined;
 /**
  * The window frame without its contents, where the demo will stand, and its
  * features and steps as they first show, laid out but not drawn: the same
- * boxes, so nothing beside or under them moves when the demo enters. Under
- * 1101px the controls sit under the window and above the rest of the page,
- * which an empty cell would push down once they came in. Like the window
+ * boxes, so nothing under them moves when the demo enters: the controls sit
+ * above the rest of the page, which an empty cell would push down once they
+ * came in. Like the window
  * before its entrance, none of it is drawn, and none of it can be reached.
  */
 export function LandingDemoPlaceholder() {
   return (
     <>
-      <div className="min-w-0 min-[1101px]:col-start-2 min-[1101px]:row-start-1">
-        <div aria-hidden="true" className={`${styles.scene} ${styles.heroScene}`} data-entering>
+      <div className="min-w-0">
+        <div aria-hidden="true" className={styles.scene} data-entering>
           <div className={styles.rig} data-entering>
             <div className={styles.app}>
               <div className={styles.top} />
@@ -173,13 +164,13 @@ export function LandingDemoPlaceholder() {
           </div>
         </div>
       </div>
-      <div
-        aria-hidden="true"
-        data-demo="controls-placeholder"
-        className="invisible relative min-w-0 sm:mx-3 min-[1101px]:col-start-2 min-[1101px]:row-start-2"
-      >
-        <FeatureSwitch current={0} onChoose={ignore} />
-        <FlowSteps example={EXAMPLES[0]} flow={NOT_STARTED} onPlay={ignore} />
+      <div aria-hidden="true" data-demo="controls-placeholder" className={`invisible ${CONTROLS}`}>
+        <FlowSteps
+          example={EXAMPLES[0]}
+          flow={NOT_STARTED}
+          onPlay={ignore}
+          aside={<FeatureSwitch current={0} onChoose={ignore} />}
+        />
       </div>
     </>
   );
@@ -202,10 +193,10 @@ export function askReplay(replay: DemoReplay): void {
 }
 
 /**
- * The demo, as the two cells of the hero's grid it fills: the window, and the
- * features and steps under it. `replay.run` is set to what the hero's "See it
- * work" button does: play the current example again, bringing it into view. A
- * press that came before the demo was there (`replay.asked`) is played now.
+ * The demo: the window, and the steps and features under it. `replay.run` is
+ * set to what the hero's "See it work" button does: play the current example
+ * again, bringing it into view. A press that came before the demo was there
+ * (`replay.asked`) is played now.
  */
 export function LandingDemo({ replay }: { replay: MutableRefObject<DemoReplay> }) {
   const t = useT();
@@ -249,12 +240,12 @@ export function LandingDemo({ replay }: { replay: MutableRefObject<DemoReplay> }
 
   return (
     <>
-      <div className="min-w-0 min-[1101px]:col-start-2 min-[1101px]:row-start-1">
+      <div className="min-w-0">
         <div
           ref={scene}
           role="group"
           aria-label={t('landing.demoLabel', { app_name: branding.appName })}
-          className={`${styles.scene} ${styles.heroScene}`}
+          className={styles.scene}
           data-entering={entering}
           data-instant={view.instant}
           data-fading={view.fading}
@@ -272,7 +263,6 @@ export function LandingDemo({ replay }: { replay: MutableRefObject<DemoReplay> }
             if (!event.currentTarget.contains(event.relatedTarget)) pause.current.focus = false;
           }}
         >
-          <div className={styles.floor} />
           <div ref={rig} className={styles.rig} data-entering={entering} style={startPose}>
             <ProductWindow
               example={EXAMPLES[view.example]}
@@ -282,12 +272,14 @@ export function LandingDemo({ replay }: { replay: MutableRefObject<DemoReplay> }
           </div>
         </div>
       </div>
-      <div className="relative min-w-0 sm:mx-3 min-[1101px]:col-start-2 min-[1101px]:row-start-2">
-        <FeatureSwitch current={view.example} onChoose={(index) => void player.choose(index)} />
+      <div data-demo="controls" className={CONTROLS}>
         <FlowSteps
           example={EXAMPLES[view.example]}
           flow={view.flow}
           onPlay={(stage) => void player.play(stage)}
+          aside={
+            <FeatureSwitch current={view.example} onChoose={(index) => void player.choose(index)} />
+          }
         />
       </div>
     </>
