@@ -41,6 +41,7 @@ import {
 import type { usePendingMessages } from '../composer/usePendingMessages';
 import { ComposerOptionsButton, ComposerOptionsPanel, useComposerOptions } from './ComposerOptions';
 import { ComposerTodos, type ComposerTodosProps } from './ComposerTodos';
+import { composerBox, useComposerRest } from './composerRest';
 import { SkillSelectionDialog } from './LazyPanels';
 import { ContinueInNewTask, SandboxAsleepNote } from './TaskContinuity';
 import type { useJobComposerSettings } from './useJobComposerSettings';
@@ -210,6 +211,13 @@ export function JobComposer({
   const permissions = useMcpPermissionsDialog(job);
   const [dropping, setDropping] = useState(false);
   const options = useComposerOptions(rewriting);
+  const rest = useComposerRest({
+    view,
+    draft: followUp,
+    attachments: attachments.entries.length,
+    optionsOpen: options.open,
+  });
+  const box = composerBox(rest.resting);
   const noteId = useId();
   const queued = queuedNote(queue.canSendNow, otherModel, t);
   return (
@@ -241,7 +249,14 @@ export function JobComposer({
         {/* Its own card above the composer rather than inside it: the
                     queue is what the conversation will send next, not part of
                     the message being written. */}
-        <PendingMessageQueue queue={queue} disabled={closed} liveTurn={inherited} />
+        <PendingMessageQueue
+          queue={queue}
+          disabled={closed}
+          liveTurn={inherited}
+          // Over the Trajectory's steps it is one line until opened, so it
+          // stays clear of the search above them.
+          compact={view === 'trajectory'}
+        />
         {todo ? <ComposerTodos {...todo} /> : null}
         <SandboxAsleepNote job={job} id={`${noteId}-asleep`} />
         <div
@@ -250,6 +265,8 @@ export function JobComposer({
               ? undefined
               : `ui-composer rounded-2xl ${dropping ? 'border-accent/40 ring-4 ring-accent/[0.08]' : ''}`
           }
+          onFocus={rest.onFocus}
+          onBlur={rest.onBlur}
         >
           {job.goal ? (
             <GoalBar
@@ -348,7 +365,7 @@ export function JobComposer({
                 textareaRef={followUpBoxRef}
                 // While empty, Escape here stops the running turn (escapeStopsRun.ts).
                 {...escapeStopsRunMark(attachments.entries.length)}
-                rows={2}
+                rows={box.rows}
                 onPaste={(event) => {
                   if (submitting) return;
                   attachments.onPaste(event);
@@ -380,7 +397,7 @@ export function JobComposer({
                 placeholder={t('composer.followUpPlaceholder')}
                 aria-label={t('composer.followUp')}
                 aria-describedby={`${noteId}-asleep ${noteId}-note ${noteId}-queued`}
-                className="block max-h-[30vh] min-h-14 w-full resize-y rounded-t-2xl border-0 bg-transparent px-4 pb-1 pt-3 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0"
+                className={`block max-h-[30vh] w-full border-0 bg-transparent px-4 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0 ${box.className}`}
               />
               <ComposerOptionsPanel options={options}>
                 <PromptRewrite
@@ -400,8 +417,14 @@ export function JobComposer({
                   {steerNote(queue.canSendNow, otherModel, apple, t)}
                 </p>
               </ComposerOptionsPanel>
-              {/* One surface with the box: no rule between them. */}
-              <div className="flex flex-wrap items-end gap-1 px-2.5 pb-2 pt-1 sm:items-center">
+              {/* One surface with the box: no rule between them. One row from
+                  the `sm` width up, however narrow the column beside the
+                  workspace or the inspector: words that repeat a control's
+                  name or tooltip give way first (`ui-composer-controls`). */}
+              <div
+                hidden={rest.resting}
+                className={`ui-composer-controls ${box.controls} flex-wrap items-end gap-1 px-2.5 pb-2 pt-1 sm:flex-nowrap sm:items-center`}
+              >
                 <ComposerPlusMenu
                   onFiles={attachments.add}
                   onOpenSkills={() => setSkillsOpen(true)}
@@ -419,22 +442,27 @@ export function JobComposer({
                   disabled={submitting}
                 />
                 <ComposerOptionsButton options={options} />
-                <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1 sm:flex-nowrap">
                   {modelPicker ? (
                     <>
                       {/* The harness stays the thread's; the model is offered
                           again. A model change restarts this member's CLI and
                           native-resumes it in the same retained workspace; it
-                          does not replace or clone the sandbox. */}
-                      <Picker compact label={t('composer.modelForTurn')} {...modelPicker} />
-                      <EffortPicker
-                        label={t('composer.reasoningForTurn')}
-                        value={effort}
-                        offer={effortOffer}
-                        connectionId={choice.connectionId}
-                        dropped={effortDropped}
-                        onChange={setChosenEffort}
-                      />
+                          does not replace or clone the sandbox. The model's
+                          name is cut short before anything wraps. */}
+                      <span className="flex min-w-0">
+                        <Picker compact label={t('composer.modelForTurn')} {...modelPicker} />
+                      </span>
+                      <span className="flex shrink-0">
+                        <EffortPicker
+                          label={t('composer.reasoningForTurn')}
+                          value={effort}
+                          offer={effortOffer}
+                          connectionId={choice.connectionId}
+                          dropped={effortDropped}
+                          onChange={setChosenEffort}
+                        />
+                      </span>
                     </>
                   ) : null}
                   <ComposerMessageActions

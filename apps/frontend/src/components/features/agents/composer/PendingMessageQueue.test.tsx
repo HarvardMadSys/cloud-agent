@@ -87,8 +87,10 @@ function Harness({
   onSent,
   onQueue,
   liveTurn,
+  compact,
 }: {
   onSent?: (jobId: string) => void;
+  compact?: boolean;
   liveTurn?: { model: string; modelConnectionId?: string | null };
   /** Hands the test the live queue, to read the server when it chooses. */
   onQueue?: (queue: ReturnType<typeof usePendingMessages>) => void;
@@ -99,7 +101,7 @@ function Harness({
     onSent: onSent ? (jobId) => onSent(jobId) : undefined,
   });
   onQueue?.(queue);
-  return <PendingMessageQueue queue={queue} liveTurn={liveTurn} />;
+  return <PendingMessageQueue queue={queue} liveTurn={liveTurn} compact={compact} />;
 }
 
 /** An edit the way the server takes it: at the row's revision, or refused. */
@@ -171,6 +173,25 @@ describe('PendingMessageQueue', () => {
     expect(screen.queryAllByRole('listitem')).toHaveLength(0);
     fireEvent.click(toggle);
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('is one line over the Trajectory’s steps until the reader opens it', async () => {
+    const { rerender } = render(<Harness compact />);
+    const toggle = await screen.findByRole('button', { name: '2 pending' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    // Four rows at a time, where Chat's card shows about seven.
+    expect(screen.getByRole('list')).toHaveClass('max-h-32');
+
+    // The reader's choice holds when the card is drawn full width again.
+    rerender(<Harness />);
+    expect(screen.getByRole('list')).toHaveClass('max-h-60');
+    fireEvent.click(toggle);
+    rerender(<Harness compact />);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('holds a message while it is edited and saves it back into line', async () => {

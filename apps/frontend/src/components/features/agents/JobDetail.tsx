@@ -234,7 +234,13 @@ export function JobDetail({
         onStop={() => void stop()}
       />
 
-      <div ref={layoutContainerRef} className="flex min-h-0 flex-1 overflow-hidden">
+      {/* Clipped, never scrolled. Visually hidden text in the transcript is
+          positioned by the column below, outside the transcript's scroller,
+          so this row overflows by up to the transcript's height. As
+          `overflow: hidden` it could be scrolled, and a scroll into view
+          moved the chat column up and left a blank band under the composer
+          until the page was reloaded. */}
+      <div ref={layoutContainerRef} className="flex min-h-0 flex-1 overflow-clip">
         {/* The rail's positioning layer: a sibling of the scroller, so it never
             adds to the transcript's scrollHeight, and inside the Chat column,
             so it stays beside the conversation when the workspace opens. */}
