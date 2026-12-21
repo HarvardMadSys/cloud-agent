@@ -321,6 +321,14 @@ msgstr ""
 " `NULL` 读作关闭，所以在替换它的控制平面开始服务之前，它可以在这个修订版上照常服务，只在所有者打开了导入的仓库中导入。降级会把每个 "
 "`NULL` 改回 `FALSE`，并恢复默认值和 `NOT NULL`：此后只有所有者打开了导入的仓库才会导入。"
 
+#: ../developer/upgrade-notes.md
+msgid "Imported notes wait for their owner's approval"
+msgstr "导入的笔记等待所有者批准"
+
+#: ../developer/upgrade-notes.md
+msgid "`0161_pending_native_memories` lets a memory's status be `pending`: a memory imported from a sandbox note now waits there, given to no task, until the repository's owner approves it under **My settings → Memory**. The revision makes every active imported memory (origin `native`) pending, so none reaches a task again until its owner approves it. Replacing the `CHECK` on `agent_memories.status` reads `agent_memories` once while holding its lock; the revision waits at most five seconds for that lock, which memory writes and turn claims contend for, and fails without a change when it cannot get it; apply it again. The control plane being replaced reads only active memories, so it serves on this revision without the pending ones, and imports new notes as active until its replacement does. The downgrade archives every pending memory: none reaches a task unapproved, and the owner can restore it."
+msgstr "`0161_pending_native_memories` 允许记忆的状态为 `pending`：从沙箱笔记导入的记忆现在先在这个状态下等待，不交给任何任务，直到仓库所有者在 **My settings → Memory** 中批准它。这个修订会把每条活跃的导入记忆（origin 为 `native`）改为待批准，所以在所有者批准之前，它们都不会再交给任务。替换 `agent_memories.status` 上的 `CHECK` 时，会在持有 `agent_memories` 锁的情况下读一遍该表；这个修订最多等待该锁五秒，记忆写入和轮次认领都会争用这把锁，拿不到就不做任何改动并失败；重新应用即可。被替换的控制平面只读取活跃记忆，因此在被替换之前，它在这个修订上照常提供服务，只是看不到待批准的记忆，并且仍把新笔记导入为活跃记忆。降级会归档每条待批准的记忆：未经批准的记忆不会交给任务，所有者仍可以恢复它。"
+
 #: ../developer/upgrade-notes.md:165
 msgid "Conversations keep their activity time"
 msgstr "对话在自身行上保存活动时间"

@@ -43,6 +43,12 @@ class AgentMemoryRepository(Protocol):
         """Make an archived memory active again."""
         ...
 
+    async def approve_memory(
+        self, user_id: str, memory_id: str, *, expected_version: int
+    ) -> dict[str, Any]:
+        """Make an imported memory that waits for approval active."""
+        ...
+
     async def set_memory_enabled(
         self, user_id: str, repo: str | None, enabled: bool
     ) -> dict[str, Any]:

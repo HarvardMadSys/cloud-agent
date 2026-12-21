@@ -58,6 +58,9 @@ def app(monkeypatch):
         id=memory_id, repo=kw["repo"], content=kw["content"], version=1
     )
     repository.restore_memory.side_effect = lambda user_id, memory_id, **kw: memory(id=memory_id)
+    repository.approve_memory.side_effect = lambda user_id, memory_id, **kw: memory(
+        id=memory_id, origin="native", version=kw["expected_version"] + 1
+    )
     gateway = AsyncMock()
     gateway.agent_access.side_effect = lambda owner: {
         "user_id": owner,
@@ -126,6 +129,20 @@ async def test_owner_writes_reach_the_repository_with_normalized_content(app):
     repository.delete_memory.assert_awaited_once_with("owner-1", "m1", expected_version=1)
     repository.restore_memory.assert_awaited_once_with("owner-1", "m1", expected_version=2)
     repository.clear_memories.assert_awaited_once_with("owner-1", "owner/api")
+
+
+async def test_only_its_owner_approves_an_imported_memory(app):
+    repository = app.state.repository
+    async with client(app) as http:
+        approved = await http.post(
+            PATH + "/m1/approve", json={"expected_version": 3}, headers=headers()
+        )
+        anonymous = await http.post(PATH + "/m1/approve", json={"expected_version": 3})
+        unversioned = await http.post(PATH + "/m1/approve", json={}, headers=headers())
+    assert approved.status_code == 200
+    assert (approved.json()["status"], approved.json()["version"]) == ("active", 4)
+    assert anonymous.status_code == 401 and unversioned.status_code == 422
+    repository.approve_memory.assert_awaited_once_with("owner-1", "m1", expected_version=3)
 
 
 async def test_archive_cursor_is_forwarded_with_authenticated_scope(app):

@@ -2816,37 +2816,8 @@ msgstr ""
 "保存的记忆中最久未使用的一条；所有者写入或编辑过的记忆从不会这样被归档，所以全是这类记忆的范围会拒绝新记忆。已归档的记忆在 90 天内可以恢复。"
 
 #: ../developer/web-app.md:677
-#, python-brace-format
-msgid ""
-"Claude Code also keeps notes of its own in a chat's sandbox, its auto "
-"memory. A repository takes them until its owner turns off its **Import "
-"Claude Code notes** switch, which is on by default. Anything that runs in"
-" a chat's sandbox can write a note, so the owner turns it off for a "
-"repository whose sandboxes they do not trust. At the end of each settled "
-"turn of a Claude Code chat with a repository that takes them, the claim "
-"having told the host to, the host reads those notes as the chat's member "
-"and sends them to `POST /v1/agent/worker/jobs/{job_id}/native-memories`, "
-"which imports each one into that repository's memory as an imported "
-"memory (origin `native`): the note's first paragraph, or else its first "
-"sentence or its description, when that is a valid memory. A note with a "
-"credential in it is skipped whole. Each text is imported once, so a "
-"memory the owner edited or removed does not come back while the sandbox "
-"still holds its note, and a note's new version replaces only its own "
-"earlier import, while that is unchanged and no other note still holds the"
-" earlier text. An imported memory takes only free room, or that of an "
-"imported memory whose note is no longer sent; otherwise it waits for a "
-"later turn. Nothing is imported into user memory, from a chat without a "
-"repository, or while the repository's memory or its import is off, and "
-"turning the import off keeps the memories already imported "
-"([design](../agents/specs/2026-12-12-sandbox-memory-import.md))."
-msgstr ""
-"Claude Code 还会在对话的沙箱里保存自己的笔记，也就是它的自动记忆（auto memory）。在所有者关闭某个仓库的 **Import "
-"Claude Code notes** "
-"开关之前，该仓库都会接收这些笔记；这个开关默认开启。对话沙箱中运行的任何程序都能写笔记，所以所有者会为不信任其沙箱的仓库关闭它。在接收笔记的仓库中，Claude"
-" Code 对话每个已结算的轮次结束时，主机按认领结果的指示，以该对话成员的身份读取这些笔记，并发送到 `POST "
-"/v1/agent/worker/jobs/{job_id}/native-memories`，后者把每条笔记作为导入的记忆（origin 为 "
-"`native`）导入该仓库的记忆：取笔记的第一段，否则取它的第一句或描述，只要它是一条有效的记忆。含有凭据的笔记会被整条跳过。每段文本只导入一次，所以只要沙箱里还留着对应的笔记，所有者编辑或删除过的记忆就不会回来；笔记的新版本只替换它自己先前导入、仍未改动、且没有其他笔记仍保留那段先前文本的那条记忆。导入的记忆只占用空闲的位置，或者占用笔记已不再发送的导入记忆的位置；否则就等以后的轮次再导入。不会导入到用户记忆，不会从没有仓库的对话导入，仓库的记忆或导入关闭时也不会导入；关闭导入后，已经导入的记忆会保留（[设计](../agents/specs/2026-12-12"
-"-sandbox-memory-import.md)）。"
+msgid "Claude Code also keeps notes of its own in a chat's sandbox, its auto memory. A repository takes them until its owner turns off its **Import Claude Code notes** switch, which is on by default. Anything that runs in a chat's sandbox can write a note, so each imported memory waits, `pending`, under **Waiting for your approval** until the owner approves or discards it, and no task receives it before then. At the end of each settled turn of a Claude Code chat with a repository that takes them, the claim having told the host to, the host reads those notes as the chat's member and sends them to `POST /v1/agent/worker/jobs/{job_id}/native-memories`, which imports each one into that repository's memory as a pending imported memory (origin `native`): the note's first paragraph, or else its first sentence or its description, when that is a valid memory. A note with a credential in it is skipped whole. Each text is imported once, so a memory the owner edited or removed does not come back while the sandbox still holds its note. A note's new version replaces its own earlier import while that still waits and no other note still holds the earlier text; an approved earlier version is archived when the owner approves the new one. At most 30 imported memories wait per repository, outside the 30 active ones; past that a note waits for a later turn. Approving one takes free room, or that of the least recently used imported or agent-saved memory. Nothing is imported into user memory, from a chat without a repository, or while the repository's memory or its import is off, and turning the import off keeps the memories already imported ([design](../agents/specs/2026-12-12-sandbox-memory-import.md))."
+msgstr "Claude Code 还会在对话的沙箱里保存自己的笔记，也就是它的自动记忆（auto memory）。在所有者关闭某个仓库的 **Import Claude Code notes** 开关之前，该仓库都会接收这些笔记；这个开关默认开启。对话沙箱中运行的任何程序都能写笔记，所以每条导入的记忆都处于 `pending` 状态，显示在 **Waiting for your approval** 下，直到所有者批准或丢弃它；在此之前任何任务都收不到它。在接收笔记的仓库中，Claude Code 对话每个已结算的轮次结束时，主机按认领结果的指示，以该对话成员的身份读取这些笔记，并发送到 `POST /v1/agent/worker/jobs/{job_id}/native-memories`，后者把每条笔记作为待批准的导入记忆（origin 为 `native`）导入该仓库的记忆：取笔记的第一段，否则取它的第一句或描述，只要它是一条有效的记忆。含有凭据的笔记会被整条跳过。每段文本只导入一次，所以只要沙箱里还留着对应的笔记，所有者编辑或删除过的记忆就不会回来。笔记的新版本会替换它自己先前导入、仍在等待批准、且没有其他笔记仍保留那段先前文本的那条记忆；已批准的先前版本会在所有者批准新版本时归档。每个仓库最多有 30 条导入的记忆等待批准，不计入 30 条活跃记忆；超出时笔记等以后的轮次再导入。批准一条记忆会占用空闲的位置，或者占用最久未用的已批准导入记忆或 agent 保存的记忆的位置。不会导入到用户记忆，不会从没有仓库的对话导入，仓库的记忆或导入关闭时也不会导入；关闭导入后，已经导入的记忆会保留（[设计](../agents/specs/2026-12-12-sandbox-memory-import.md)）。"
 
 #: ../developer/web-app.md
 msgid "Request"
@@ -2861,13 +2832,8 @@ msgid "`GET /v1/agent/memories`"
 msgstr ""
 
 #: ../developer/web-app.md
-#, python-brace-format
-msgid ""
-"The user memories, as `{repo, enabled, native_import, memories, "
-"archived}`; `?repo=owner/repository` for one repository's"
-msgstr ""
-"用户记忆，格式为 `{repo, enabled, native_import, memories, archived}`；加 "
-"`?repo=owner/repository` 则返回某个仓库的记忆"
+msgid "The user memories, as `{repo, enabled, native_import, memories, pending, archived}`; `?repo=owner/repository` for one repository's"
+msgstr "用户记忆，格式为 `{repo, enabled, native_import, memories, pending, archived}`；加 `?repo=owner/repository` 则返回某个仓库的记忆"
 
 #: ../developer/web-app.md
 #, python-brace-format
@@ -2904,6 +2870,14 @@ msgstr "`POST /v1/agent/memories/{id}/restore`，请求体 `{expected_version}`"
 #: ../developer/web-app.md
 msgid "Restores an archived memory"
 msgstr "恢复一条已归档的记忆"
+
+#: ../developer/web-app.md
+msgid "`POST /v1/agent/memories/{id}/approve` with `{expected_version}`"
+msgstr "`POST /v1/agent/memories/{id}/approve`，请求体 `{expected_version}`"
+
+#: ../developer/web-app.md
+msgid "Approves a pending imported memory, which tasks receive from then on"
+msgstr "批准一条待批准的导入记忆，此后任务都会收到它"
 
 #: ../developer/web-app.md
 msgid "`DELETE /v1/agent/memories`"

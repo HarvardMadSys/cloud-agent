@@ -28,6 +28,8 @@ MEMORY_CONTENT_LIMIT = 240
 #: Active memories kept per scope (the user, or one repository).
 ACTIVE_LIMIT = 30
 DESCRIPTION_LIMIT = 80
+#: Imported memories that wait for their owner's approval, per repository.
+PENDING_LIMIT = 30
 #: Archived memories are deleted after this many days.
 ARCHIVE_RETENTION_DAYS = 90
 #: Characters of durable memory added to one task's prompt: a full project scope
@@ -46,7 +48,9 @@ class AgentMemoryView(BaseModel):
     repo: str | None
     content: str
     description: str
-    status: Literal["active", "archived"]
+    #: ``pending``: imported from a sandbox note and waiting for its owner's
+    #: approval; no task sees it until then.
+    status: Literal["active", "archived", "pending"]
     origin: Origin
     source_job_ids: list[str] = Field(default_factory=list)
     version: int
@@ -65,6 +69,8 @@ class AgentMemoryScopeView(BaseModel):
     #: the sandbox: on until the owner turns it off, and always off for the user.
     native_import: bool = False
     memories: list[AgentMemoryView] = Field(default_factory=list)
+    #: Imported memories that wait for the owner's approval, newest first.
+    pending: list[AgentMemoryView] = Field(default_factory=list)
     archived: list[AgentMemoryView] = Field(default_factory=list)
     archived_next_cursor: str | None = None
 

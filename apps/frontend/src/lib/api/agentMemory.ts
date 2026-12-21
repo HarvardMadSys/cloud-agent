@@ -10,7 +10,8 @@ export interface AgentMemory {
   repo: string | null;
   content: string;
   description: string;
-  status: 'active' | 'archived';
+  /** `pending`: imported from a sandbox note, waiting for the owner's approval. */
+  status: 'active' | 'archived' | 'pending';
   /**
    * `agent`: an agent saved it during a task. `manual`: the owner wrote or
    * edited it. `native`: imported from the notes an agent's own CLI kept in a
@@ -36,6 +37,11 @@ export interface AgentMemoryScope {
    */
   native_import?: boolean;
   memories: AgentMemory[];
+  /**
+   * Imported memories that wait for the owner's approval; no task sees them
+   * until then. Absent from an older API.
+   */
+  pending?: AgentMemory[];
   archived: AgentMemory[];
   archived_next_cursor?: string | null;
 }
@@ -106,6 +112,19 @@ export async function restoreMemory(
   const response = await fetchWithAuth(
     config.apiBase,
     `${MEMORIES}/${encodeURIComponent(memory.id)}/restore`,
+    jsonRequest('POST', { expected_version: memory.version }, signal),
+  );
+  return jsonOrThrow<AgentMemory>(response);
+}
+
+/** Approve an imported memory: tasks receive it from then on. */
+export async function approveMemory(
+  memory: AgentMemory,
+  signal?: AbortSignal,
+): Promise<AgentMemory> {
+  const response = await fetchWithAuth(
+    config.apiBase,
+    `${MEMORIES}/${encodeURIComponent(memory.id)}/approve`,
     jsonRequest('POST', { expected_version: memory.version }, signal),
   );
   return jsonOrThrow<AgentMemory>(response);

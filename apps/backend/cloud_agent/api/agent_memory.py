@@ -76,7 +76,7 @@ class UpdateMemory(AddMemory):
 
 
 class MemoryVersion(BaseModel):
-    """The version the owner examined before removing or restoring a memory."""
+    """The version the owner examined before removing, restoring or approving a memory."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
     expected_version: int = Field(ge=0)
@@ -177,7 +177,8 @@ async def set_native_import(
 ) -> AgentMemoryScopeView:
     """Import the notes Claude Code keeps in this repository's chats, or stop.
 
-    On until the owner turns it off. Turning it off stops the imports; the
+    On until the owner turns it off. Each imported note waits for the owner's
+    approval before any task sees it. Turning it off stops the imports; the
     memories already imported stay until the owner removes them.
     """
     values = await require_store(store).agent_memory.set_native_import(
@@ -250,6 +251,23 @@ async def restore_memory(
     """Make an archived memory active again."""
     try:
         values = await require_store(store).agent_memory.restore_memory(
+            user["user_id"], memory_id, expected_version=body.expected_version
+        )
+    except ValueError as exc:
+        raise _failure(exc) from None
+    return AgentMemoryView.model_validate(values)
+
+
+@router.post("/{memory_id}/approve", response_model=AgentMemoryView)
+async def approve_memory(
+    memory_id: str,
+    body: MemoryVersion,
+    user: dict[str, Any] = Depends(require_agent_owner),
+    store: _MemoryStorage | None = Depends(get_storage),
+) -> AgentMemoryView:
+    """Approve a memory imported from a sandbox note; tasks receive it from then on."""
+    try:
+        values = await require_store(store).agent_memory.approve_memory(
             user["user_id"], memory_id, expected_version=body.expected_version
         )
     except ValueError as exc:

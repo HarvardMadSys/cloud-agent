@@ -162,6 +162,21 @@ owner turned the import on, until its replacement does. The downgrade turns
 every `NULL` back into `FALSE` and restores the default and `NOT NULL`: a
 repository then imports only where its owner turned the import on.
 
+### Imported notes wait for their owner's approval
+
+`0161_pending_native_memories` lets a memory's status be `pending`: a memory
+imported from a sandbox note now waits there, given to no task, until the
+repository's owner approves it under **My settings → Memory**. The revision
+makes every active imported memory (origin `native`) pending, so none reaches
+a task again until its owner approves it. Replacing the `CHECK` on
+`agent_memories.status` reads `agent_memories` once while holding its lock;
+the revision waits at most five seconds for that lock, which memory writes and
+turn claims contend for, and fails without a change when it cannot get it;
+apply it again. The control plane being replaced reads only active memories,
+so it serves on this revision without the pending ones, and imports new notes
+as active until its replacement does. The downgrade archives every pending
+memory: none reaches a task unapproved, and the owner can restore it.
+
 ### Conversations keep their activity time
 
 `0154_conversation_activity` adds `agent_threads.last_activity_at`, the time

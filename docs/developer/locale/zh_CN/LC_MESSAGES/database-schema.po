@@ -2066,17 +2066,8 @@ msgid "`agent_memories`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid ""
-"One memory of up to 240 characters that an agent or the owner saved, or "
-"that was imported from the notes an agent's CLI keeps in a chat's "
-"sandbox, for one repository or for all the owner's projects. A scope "
-"keeps 30 active: past that, the least recently used imported memory is "
-"archived, or else the least recently used one an agent saved, and "
-"archived memories are deleted after 90 days."
-msgstr ""
-"agent 或所有者保存的一条记忆，或从 agent 的 CLI 在对话沙箱中保存的笔记导入的一条记忆，最多 240 "
-"个字符，作用于某个仓库，或所有者的全部项目。每个作用范围最多保留 30 条活跃记忆：超出时，归档导入的记忆中最久未用的一条，没有导入的记忆时则归档"
-" agent 保存的记忆中最久未用的一条，归档的记忆 90 天后删除。"
+msgid "One memory of up to 240 characters that an agent or the owner saved, or that was imported from the notes an agent's CLI keeps in a chat's sandbox, for one repository or for all the owner's projects. An imported memory is `pending`, given to no task, until the owner approves it (since `0161_pending_native_memories.py`); at most 30 wait per repository. A scope keeps 30 active: past that, the least recently used imported memory is archived, or else the least recently used one an agent saved, and archived memories are deleted after 90 days."
+msgstr "agent 或所有者保存的一条记忆，或从 agent 的 CLI 在对话沙箱中保存的笔记导入的一条记忆，最多 240 个字符，作用于某个仓库，或所有者的全部项目。导入的记忆处于 `pending` 状态，在所有者批准之前不会交给任何任务（自 `0161_pending_native_memories.py` 起）；每个仓库最多 30 条等待批准。每个作用范围最多保留 30 条活跃记忆：超出时，归档导入的记忆中最久未用的一条，没有导入的记忆时则归档 agent 保存的记忆中最久未用的一条，归档的记忆 90 天后删除。"
 
 #: ../developer/database-schema.md
 msgid "`agent_memory_settings`"
