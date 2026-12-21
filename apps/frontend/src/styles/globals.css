@@ -237,7 +237,7 @@
   }
 
   .ui-button-ghost {
-    @apply text-muted;
+    @apply text-secondary;
   }
 
   .ui-button-danger {
@@ -306,7 +306,7 @@
 
   /* A small heading over a group of rows: a sidebar section, a menu group. */
   .ui-section-label {
-    @apply text-[12px] font-semibold uppercase tracking-[0.06em] text-muted;
+    @apply text-[12px] font-semibold uppercase tracking-[0.06em] text-secondary;
   }
 
   .ui-card {
@@ -314,7 +314,7 @@
   }
 
   .ui-tab {
-    @apply min-h-8 border-b-2 border-transparent text-muted transition-colors;
+    @apply min-h-8 border-b-2 border-transparent text-secondary transition-colors;
   }
 
   .ui-tab:hover {
@@ -399,7 +399,7 @@
   }
 
   .auth-method-tab {
-    @apply min-h-9 border border-transparent text-muted hover:text-foreground;
+    @apply min-h-9 border border-transparent text-secondary hover:text-foreground;
   }
 
   .auth-method-tab[aria-selected='true'] {
