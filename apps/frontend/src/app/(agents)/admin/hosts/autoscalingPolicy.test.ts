@@ -554,18 +554,28 @@ describe('autoscalingView: blockers', () => {
     ]);
   });
 
-  it('puts the renewal blockers first and reports the timing error on its own', () => {
+  it('orders renewal, then configuration, then enable-only blockers, and reports the timing error on its own', () => {
     const renewal = renewalPolicy({ rotation_enabled: true, extend_to_horizon_seconds: 0 });
+    const unavailable = 'Remove unavailable deployment profiles: gone.';
     const result = view({
-      draft: asDraft({ ...READY_POLICY, max_hosts: 0, renewal_policy: renewal }, DEFAULTS),
+      draft: asDraft(
+        {
+          ...READY_POLICY,
+          max_hosts: 0,
+          deployment_profiles: ['profile-a', 'profile-b', 'gone'],
+          renewal_policy: renewal,
+        },
+        DEFAULTS,
+      ),
       activeHost: 'host-a',
     });
 
     expect(result.renewalError).toBe(ORDERING);
-    expect(result.saveBlockers).toEqual([ROTATION, ORDERING]);
+    expect(result.saveBlockers).toEqual([ROTATION, ORDERING, unavailable]);
     expect(result.enableBlockers).toEqual([
       ROTATION,
       ORDERING,
+      unavailable,
       'Set Maximum hosts to at least 1.',
       'Placement is pinned to one Host. Select Automatic placement before enabling auto-scaling.',
     ]);
@@ -721,7 +731,7 @@ describe('autoscalingView: form values', () => {
 
 describe('saveError', () => {
   const blockers = ['First save blocker', 'Second save blocker'];
-  const enable = ['First enable blocker'];
+  const enable = ['First enable blocker', 'Second enable blocker'];
 
   it('checks the host range first', () => {
     expect(saveError(policy({ min_hosts: 2, max_hosts: 1 }), blockers, enable)).toBe(
