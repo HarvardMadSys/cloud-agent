@@ -152,7 +152,7 @@ export function ExecutionOverview({
   /** Steps the active search matches, or null without a query. */
   searchMatchKeys: ReadonlySet<string> | null;
   onSelect: (key: string) => void;
-  /** The list's chip, which the Tools and Model lane names apply. */
+  /** The list's chip, which each lane's name applies. */
   laneFilter?: StepFilter | null;
   onLaneFilter?: (filter: StepFilter | null) => void;
 }) {

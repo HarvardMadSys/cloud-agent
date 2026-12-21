@@ -718,11 +718,12 @@ describe('TrajectoryView in Chinese', () => {
     expect(within(trajectory).getByRole('heading', { name: '执行概览' })).toBeInTheDocument();
     expect(within(trajectory).getByText(/^\d+ 步$/)).toBeInTheDocument();
     expect(screen.getByRole('group', { name: '概览排列方式' })).toHaveTextContent('步骤时间');
-    // The lanes, and who each step came from. Model is also a chip's name.
-    expect(screen.getAllByText('模型')).toHaveLength(2);
+    // The lanes and their chips share one name, as the rows' badges do.
     expect(screen.getByRole('group', { name: '只显示' })).toHaveTextContent(
-      '错误 0工具 1模型 1用户/引导 0',
+      '错误 0用户 0助手 1工具 1其他 0',
     );
+    const answer = screen.getByText('the build passes').closest('button')!;
+    expect(within(answer).getByText('助手')).toBeInTheDocument();
     const toolRow = screen.getByText('Compiling hybridinference').closest('button')!;
     expect(within(toolRow).getByText('工具')).toBeInTheDocument();
     expect(screen.getByRole('searchbox', { name: '搜索步骤' })).toHaveAttribute(

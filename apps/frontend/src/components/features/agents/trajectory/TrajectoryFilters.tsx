@@ -1,14 +1,15 @@
 'use client';
 
-// The chips that narrow the step list to failed steps, a lane or the user's
-// own messages, and the overview's lane names, which apply the chip of their
-// lane. A chip is a status filter, beside the search and not part of it: a
-// failed step matches Errors whatever its text says.
+// The chips that narrow the step list to failed steps or to one lane, and the
+// overview's lane names, which apply the chip of their lane. A lane and its
+// chip have one name, so the overview, the chips and the list's badges use the
+// same words. A chip is a status filter, beside the search and not part of it:
+// a failed step matches Errors whatever its text says.
 
 import { useT } from '@/components/providers';
 import { Tooltip } from '@/components/ui/Tooltip';
 import type { TrajectoryLane } from './trajectory';
-import { STEP_FILTERS, laneFilter, type StepFilter } from './trajectoryNavigation';
+import { STEP_FILTERS, filterName, type StepFilter } from './trajectoryNavigation';
 
 const CHIP =
   'ui-focus-ring inline-flex h-6 items-center gap-1.5 rounded-md border px-2 text-[12px] transition-colors';
@@ -58,8 +59,7 @@ export function StepFilterChips({
               onClick={() => onChange(pressed ? null : item)}
               className={`${CHIP} ${chipTone(item, pressed, counts[item])}`}
             >
-              {t(`trajectory.filter.${item}`)}{' '}
-              <span className="tabular-nums opacity-80">{counts[item]}</span>
+              {filterName(t, item)} <span className="tabular-nums opacity-80">{counts[item]}</span>
             </button>
           );
         })}
@@ -81,8 +81,8 @@ export function StepFilterChips({
 }
 
 /**
- * One lane's name and count beside the overview. Tools and Model have a chip
- * of their own, so their names are buttons that apply it, and say when it is on.
+ * One lane's name and count beside the overview. Each lane has a chip of its
+ * own, so its name is a button that applies it, and says when it is on.
  */
 export function LaneLabel({
   lane,
@@ -100,7 +100,6 @@ export function LaneLabel({
   onFilter?: (filter: StepFilter | null) => void;
 }) {
   const t = useT();
-  const own = laneFilter(lane);
   const content = (
     <>
       <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${tone}`} />
@@ -110,20 +109,20 @@ export function LaneLabel({
       <span className="ml-auto text-[12px] tabular-nums text-muted">{count}</span>
     </>
   );
-  if (own === null || !onFilter) {
+  if (!onFilter) {
     return (
       <div className="flex h-5 items-center gap-2" title={tip}>
         {content}
       </div>
     );
   }
-  const pressed = filter === own;
+  const pressed = filter === lane;
   return (
     <button
       type="button"
       aria-pressed={pressed}
       title={tip}
-      onClick={() => onFilter(pressed ? null : own)}
+      onClick={() => onFilter(pressed ? null : lane)}
       className={`ui-focus-ring -mx-1 flex h-5 w-[calc(100%+0.5rem)] items-center gap-2 rounded px-1 text-left transition-colors hover:bg-gray-100 dark:hover:bg-white/10 ${
         pressed ? 'bg-gray-100 ring-1 ring-gray-300 dark:bg-white/10 dark:ring-white/20' : ''
       }`}

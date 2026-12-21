@@ -320,11 +320,11 @@ def _stream_shared_agent_turn(  # noqa: C901, PLR0912, PLR0915 complexity baseli
                 event_type = str(frame.get("event_type") or "")
                 payload = _relayed_payload(control, frame.get("payload"))
                 # A call stopped on purpose, such as by the owner's Stop, did
-                # not fail.
+                # not fail, nor did an edit that had nothing to change.
                 if (
                     event_type == "tool_result"
                     and payload.get("is_error")
-                    and payload.get("native_tool_status") != "cancelled"
+                    and payload.get("native_tool_status") not in ("cancelled", "skipped")
                 ):
                     content = str(payload.get("content") or "")
                     tool_errors.append(control.redactor.head(content, 200))

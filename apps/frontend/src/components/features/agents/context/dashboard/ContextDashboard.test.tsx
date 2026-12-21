@@ -6,9 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import {
+  getAgentTrajectoryTimings,
   getRequestComposition,
   getThreadContextDna,
   getThreadContextTiming,
+  type AgentJobApi,
   type AgentThreadStatsApi,
   type ContextPointApi,
   type MeasuredPrefixApi,
@@ -17,6 +19,9 @@ import {
   type ThreadTimingApi,
 } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { jobRow } from '@/test/agentJobs';
+import { APIError } from '@/lib/utils/errors';
+import { ConversationMetricsProvider } from '../../job-detail/conversationMetrics';
 import { ContextDashboard } from './ContextDashboard';
 import { advancedInUse, type TrendState } from './TrendControls';
 
@@ -25,6 +30,7 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   getRequestComposition: vi.fn(),
   getThreadContextTiming: vi.fn(),
   getThreadContextDna: vi.fn(),
+  getAgentTrajectoryTimings: vi.fn(),
 }));
 
 const KEYS = ['user', 'tool_results'];
@@ -227,20 +233,46 @@ const PREFIX: MeasuredPrefixApi = {
   other_prefixes: 0,
 };
 
+/** Two finished turns of 6s each, as their rows record them: 12s elapsed. */
+const JOBS: AgentJobApi[] = [1, 2].map((turn) =>
+  jobRow({
+    id: `job-${turn}`,
+    turn_no: turn,
+    state: 'succeeded',
+    revision: 1,
+    current_attempt_id: turn,
+    telemetry_attempt_id: turn,
+    duration_ms: 6_000,
+    attempt_telemetry: [
+      {
+        attempt_id: turn,
+        attempt_no: 1,
+        duration_ms: 6_000,
+        continuity_mode: null,
+        context_status: null,
+      },
+    ],
+    resources: { tool_time_ms: 2_000, tool_calls: [] } as unknown as AgentJobApi['resources'],
+  }),
+);
+
 function Harness({
   jobId = 'j',
   conversationKey = 'k',
   data = view(),
   stats = STATS,
+  jobs,
 }: {
   jobId?: string;
   conversationKey?: string;
   data?: ThreadContextApi;
   stats?: AgentThreadStatsApi | null;
+  /** The conversation's turn rows, which the page's metrics read the runs' Elapsed from. */
+  jobs?: AgentJobApi[];
 }) {
   // The selection is held as ContextView holds it.
   const [selected, setSelected] = useState<number | null>(null);
-  return (
+  const dashboard = (
     <ContextDashboard
       jobId={jobId}
       conversationKey={conversationKey}
@@ -252,6 +284,16 @@ function Harness({
       onOpenPoint={vi.fn()}
       onOpenTurn={vi.fn()}
     />
+  );
+  if (!jobs) return dashboard;
+  return (
+    <ConversationMetricsProvider
+      job={{ state: 'done', conversationState: 'idle' }}
+      jobs={jobs}
+      getSteps={() => []}
+    >
+      {dashboard}
+    </ConversationMetricsProvider>
   );
 }
 
@@ -274,6 +316,10 @@ function openAdvanced(trend: HTMLElement) {
 
 beforeEach(() => {
   vi.mocked(getThreadContextTiming).mockResolvedValue(TIMING);
+  // The turn rows carry their own timing; the compact read is not served.
+  vi.mocked(getAgentTrajectoryTimings).mockRejectedValue(
+    new APIError('UNKNOWN_ERROR', 'Not found', 405),
+  );
   vi.mocked(getThreadContextDna).mockImplementation(async (_job, from, to) => ({
     basis: 'chars_cjk_v1',
     requests: Array.from({ length: to - from + 1 }, (_, i) => ({
@@ -308,32 +354,46 @@ describe('ContextDashboard', () => {
     const timing = card('Timing stats');
     expect(await within(timing).findByText('Tool runs')).toBeInTheDocument();
     // Each count in its own number: one unpaired call is "1 call", not "1 calls".
-    // The note on what active time measures follows in the same line.
+    // No note explains a second total, since the card shows one.
     expect(
-      within(timing).getByText(
-        '2 executions · 3 tool calls. 1 call had no result and no time. ' +
-          'Active time runs from each execution’s first recorded event to its last, so it is ' +
-          'shorter than the Trajectory’s Recorded execution, which counts from the start of each run to its end.',
-      ),
+      within(timing).getByText('2 executions · 3 tool calls. 1 call had no result and no time.'),
     ).toBeInTheDocument();
     expect(getThreadContextTiming).toHaveBeenCalledTimes(1);
-    // What active time and tool runs count, and the Trajectory numbers they differ from.
+    // What tool runs count, and the Trajectory number it differs from.
     expect(within(timing).getByText('Tool runs').closest('li')!.title).toMatch(
       /The Trajectory’s Using tools times the same calls in the sandbox/,
     );
-    expect(within(timing).getByText('active').closest('[title]')!.getAttribute('title')).toMatch(
-      /^From each execution’s first recorded event to its last/,
-    );
   });
 
-  it('compares active time with the Trajectory’s Recorded execution, which every screen shows', async () => {
+  it('shows the Trajectory’s Elapsed in the centre, and the start-up and wrap-up as its own slice', async () => {
+    show({ jobs: JOBS });
+    const timing = card('Timing stats');
+    expect(await within(timing).findByText('Start-up and wrap-up')).toBeInTheDocument();
+
+    // Two 6s runs: 12s, of which the recorded spans divide 10s.
+    const centre = within(timing).getByText('elapsed').closest('[title]')!;
+    expect(centre).toHaveTextContent('12s');
+    expect(centre.getAttribute('title')).toMatch(
+      /^From each run’s start to its end, summed over the runs. The Trajectory, Context/,
+    );
+    const overhead = within(timing).getByText('Start-up and wrap-up').closest('li')!;
+    expect(overhead).toHaveTextContent('2s');
+    expect(overhead).toHaveTextContent('17%');
+    expect(overhead.title).toMatch(/^Each run’s time before its first recorded event/);
+    // The shares are of the ring, which adds up to the centre.
+    expect(within(timing).getByText('Tool runs').closest('li')).toHaveTextContent('33%');
+    // The strip's axis names no second total.
+    expect(within(timing).queryByText('10s')).not.toBeInTheDocument();
+    expect(within(timing).queryByText(/active/i)).not.toBeInTheDocument();
+  });
+
+  it('leaves the centre unknown outside a conversation page, with no slice of start-up and wrap-up', async () => {
     show();
     const timing = card('Timing stats');
-    expect(
-      await within(timing).findByText(/shorter than the Trajectory’s Recorded execution/),
-    ).toBeInTheDocument();
-    // A phone does not show the line under the composer.
-    expect(within(timing).queryByText(/under the composer/)).not.toBeInTheDocument();
+    expect(await within(timing).findByText('Tool runs')).toBeInTheDocument();
+    expect(within(timing).getByText('elapsed').closest('[title]')).toHaveTextContent('—');
+    expect(within(timing).queryByText('Start-up and wrap-up')).not.toBeInTheDocument();
+    expect(within(timing).getByText('Tool runs').closest('li')).toHaveTextContent('40%');
   });
 
   it('drops a timing reply for the conversation it no longer shows', async () => {

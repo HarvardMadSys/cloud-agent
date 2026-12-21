@@ -18,6 +18,7 @@ import type { StepStatus } from './trajectorySteps';
 export const STATUS_LABEL: Record<StepStatus, TranslationKey> = {
   completed: 'stepDetails.state.completed',
   failed: 'stepDetails.state.failed',
+  skipped: 'stepDetails.state.skipped',
   waiting: 'stepDetails.state.waiting',
   cancelled: 'stepDetails.state.cancelled',
   recorded: 'stepDetails.state.recorded',

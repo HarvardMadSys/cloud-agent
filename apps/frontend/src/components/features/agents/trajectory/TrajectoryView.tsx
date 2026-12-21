@@ -67,8 +67,9 @@ const STATUS_TONE: Partial<Record<TrajectoryStep['status'], string>> = {
 };
 
 /**
- * The state a row ends with: failed, or still waiting. A run's outcome names
- * the state itself, so its row does not say it twice.
+ * The state a row ends with: failed, skipped, or still waiting. A run's outcome
+ * names the state itself, so its row does not say it twice. A skipped call, such
+ * as an edit that had nothing to change, did no harm, so it says so in grey.
  */
 function stateNote(step: TrajectoryStep, t: Translator) {
   if (step.runOutcome) return null;
@@ -78,6 +79,9 @@ function stateNote(step: TrajectoryStep, t: Translator) {
         {t('trajectory.failed')}
       </span>
     );
+  }
+  if (step.status === 'skipped') {
+    return <span className="shrink-0 text-[12px] text-muted">{t('trajectory.skipped')}</span>;
   }
   if (step.status !== 'waiting') return null;
   return (

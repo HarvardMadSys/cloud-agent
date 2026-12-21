@@ -1093,7 +1093,7 @@ msgstr ""
 "叠放在显示数量的那个标签上（`ToolChipList.tsx`）。子 agent 自己的调用也按同样的方式折叠，"
 "在它的对话和它的方框里都是如此。"
 
-#: ../developer/web-app.md:353
+#: ../developer/web-app.md:502
 msgid ""
 "A chip starts with an icon for the kind of call: a read, a search, a "
 "command, an edit, the web, a subagent, a task list, an MCP tool or "
@@ -1108,18 +1108,12 @@ msgid ""
 "(`cancel_requested`), the call belongs to the turn's last attempt, and "
 "the call was cancelled or had no result when that attempt ended. A call "
 "stopped any other way, such as when a turn runs out of time, reads "
-"**Cancelled**, also grey. A call still waiting shows a spinner, and one "
-"with no recorded result a dashed circle. A call that starts a subagent is"
-" violet (`ToolCallChip.tsx`, `TranscriptFold`)."
-msgstr ""
-"每个标签以一个表示调用类别的图标开头：读取、搜索、命令、编辑、网络、子 agent、任务列表、MCP "
-"工具或其他。标签先用粗体写出工具名，再用浅色写出这次调用针对的内容：命令、文件、查询或网址，或者正在进行的任务；MCP 工具显示为 `server"
-" · "
-"tool`。耗时一秒或以上的调用会显示耗时。收到结果时不画任何标记，因为收到结果并不代表调用成功。失败的调用，以及结果无法与之配对的调用，会在带底色的标签上用文字说明；只有失败的调用是红色的。被所有者的"
-" Stop 结束的调用在普通灰色标签上显示 **Stopped by "
-"you**：所有者要求停止这一轮（`cancel_requested`），调用属于这一轮的最后一次尝试，并且这次调用被取消，或者在这次尝试结束时还没有结果。以其他方式停止的调用（例如一轮超时）显示"
-" **Cancelled**，同样是灰色。仍在等待的调用显示一个转动的圆弧，没有记录结果的调用显示一个虚线圆圈。启动子 agent "
-"的调用显示为紫色（`ToolCallChip.tsx`、`TranscriptFold`）。"
+"**Cancelled**, also grey. A call whose runtime answered that it had "
+"nothing to do reads **Skipped**, also grey (see below). A call still "
+"waiting shows a spinner, and one with no recorded result a dashed circle."
+" A call that starts a subagent is violet (`ToolCallChip.tsx`, "
+"`TranscriptFold`)."
+msgstr "每个标签以一个表示调用类别的图标开头：读取、搜索、命令、编辑、网络、子 agent、任务列表、MCP 工具或其他。标签先用粗体写出工具名，再用浅色写出这次调用针对的内容：命令、文件、查询或网址，或者正在进行的任务；MCP 工具显示为 `server · tool`。耗时一秒或以上的调用会显示耗时。收到结果时不画任何标记，因为收到结果并不代表调用成功。失败的调用，以及结果无法与之配对的调用，会在带底色的标签上用文字说明；只有失败的调用是红色的。被所有者的 Stop 结束的调用在普通灰色标签上显示 **Stopped by you**：所有者要求停止这一轮（`cancel_requested`），调用属于这一轮的最后一次尝试，并且这次调用被取消，或者在这次尝试结束时还没有结果。以其他方式停止的调用（例如一轮超时）显示 **Cancelled**，同样是灰色。运行时回答说无事可做的调用显示 **Skipped**，同样是灰色（见下文）。仍在等待的调用显示一个转动的圆弧，没有记录结果的调用显示一个虚线圆圈。启动子 agent 的调用显示为紫色（`ToolCallChip.tsx`、`TranscriptFold`）。"
 
 #: ../developer/web-app.md:423
 msgid ""
@@ -1186,6 +1180,23 @@ msgstr ""
 "的回复也不包含它，Trajectory 的时间线也不把已取消的调用画成错误。不是错误的已取消结果（Codex "
 "记录被中断的调用时就是这样）是调用自己的输出，按输出显示（`stopNotice.ts`、`CallLogEntry.tsx`、`ToolRun.tsx`）。在 host "
 "把它们记为已取消之前存储的结果仍显示为失败。"
+
+#: ../developer/web-app.md:553
+msgid ""
+"Claude Code also answers an edit that would change nothing, such as an "
+"**Edit** whose old and new text are the same, with an error result: "
+"`<tool_use_error>No changes to make: …`. The file is already as the agent"
+" wanted it, so the call did not fail. The host's Claude adapter records "
+"an error result whose text, leading whitespace aside, starts with "
+"`<tool_use_error>No changes to make:` with `native_tool_status: skipped`,"
+" and the host does not count it among a turn's failed tool calls. The web"
+" app reads that recorded status, never the result's words: the call's "
+"chip reads **Skipped** in grey, the Trajectory's row says **Skipped** in "
+"grey with no red edge, and the **Errors** chip, the `e` key and the "
+"overview's red marks pass over it (`trajectoryStepRecords.ts`, "
+"`transcriptFold.ts`). Results stored before the host recorded them as "
+"skipped still read as failed."
+msgstr "Claude Code 对不会做任何改动的编辑（例如新旧文本相同的 **Edit**）也返回一个错误结果：`<tool_use_error>No changes to make: …`。文件已经是 agent 想要的样子，所以这次调用并没有失败。host 的 Claude 适配器把文本（忽略开头的空白）以 `<tool_use_error>No changes to make:` 开头的错误结果记上 `native_tool_status: skipped`，host 也不把它计入一轮中失败的工具调用。Web 应用读取这个记录下来的状态，从不读取结果的文字：调用的标签以灰色显示 **Skipped**，Trajectory 中它的行以灰色写着 **Skipped**，没有红色边线；**Errors** 筛选按钮、`e` 键和概览中的红色标记都会跳过它（`trajectoryStepRecords.ts`、`transcriptFold.ts`）。在 host 把它们记为 skipped 之前存储的结果仍显示为失败。"
 
 #: ../developer/web-app.md:351
 msgid ""
@@ -1680,24 +1691,26 @@ msgstr "源码：[`TaskContinuity.tsx`](../../apps/frontend/src/components/featu
 msgid "Conversation numbers"
 msgstr "对话中的数字"
 
-#: ../developer/web-app.md:573
+#: ../developer/web-app.md:785
 msgid ""
-"The line under the composer shows two numbers for the whole task, such "
-"as `Task 3m 44s · 12 tool calls`, and opens the Context tab, which has "
-"the rest. It starts with **Task** because the newest turn's own line, "
-"which starts with **This run**, is on screen with it. It stays on one "
-"line: with the workspace open beside the chat it is cut short, not "
-"wrapped. It keeps that line's height while it has nothing to show. A "
-"screen narrower than 640 px, such as a phone, does not show the line, "
-"because the composer's controls already take more rows there. The "
-"Trajectory tab shows the elapsed time on every screen as **Recorded "
-"execution**, and lists each tool call. A number shown in more than one "
-"place comes from one function, and two numbers that measure different "
-"things have different names. Each number's hover text, from "
+"The line under the composer shows two numbers for the whole task, such as"
+" `Task 3m 44s · 12 tool calls`, and opens the Context tab, which has the "
+"rest. It starts with **Task** because the newest turn's own line, which "
+"starts with **This run**, is on screen with it. It stays on one line: "
+"with the workspace open beside the chat it is cut short, not wrapped. It "
+"keeps that line's height while it has nothing to show. A screen narrower "
+"than 640 px, such as a phone, does not show the line, because the "
+"composer's controls already take more rows there. The Trajectory tab "
+"shows the elapsed time on every screen as **Elapsed**, and lists each "
+"tool call; Context's Timing stats shows it in the centre of its ring. A "
+"run's length has this one number wherever these tabs show it. A number "
+"shown in more than one place comes from one function, and two numbers "
+"that measure different things have different names. Each number's hover "
+"text, from "
 "[`metrics.ts`](../../apps/frontend/src/lib/i18n/dictionaries/metrics.ts),"
 " says what it counts and names the other view's number where the two "
 "differ:"
-msgstr "输入框下方的一行显示整个任务的两个数字，例如 `Task 3m 44s · 12 tool calls`，点击会打开 Context 标签页，其余数字都在那里。它以 **Task** 开头，因为最新一轮自己的那一行（以 **This run** 开头）与它同时出现在屏幕上。这一行始终只占一行：聊天旁边打开工作区时，它会被截短，不会换行。没有内容可显示时，它也保留这一行的高度。在宽度小于 640 px 的屏幕上（例如手机），这一行不显示，因为输入框的控件在那里已经占了更多行。Trajectory 标签页在任何屏幕上都把耗时显示为 **Recorded execution**，并列出每一次工具调用。同一个数字出现在多处时都出自同一个函数；含义不同的两个数字名称也不同。每个数字的悬停提示来自 [`metrics.ts`](../../apps/frontend/src/lib/i18n/dictionaries/metrics.ts)，说明它计算的是什么；两个视图的数字不同时，还会说出另一个视图的那个数字："
+msgstr "输入框下方的一行显示整个任务的两个数字，例如 `Task 3m 44s · 12 tool calls`，点击会打开 Context 标签页，其余数字都在那里。它以 **Task** 开头，因为最新一轮自己的那一行（以 **This run** 开头）与它同时出现在屏幕上。这一行始终只占一行：聊天旁边打开工作区时，它会被截短，不会换行。没有内容可显示时，它也保留这一行的高度。在宽度小于 640 px 的屏幕上（例如手机），这一行不显示，因为输入框的控件在那里已经占了更多行。Trajectory 标签页在任何屏幕上都把耗时显示为 **Elapsed**，并列出每一次工具调用；Context 的 Timing stats 把它显示在圆环中央。在这些标签页中，一次运行的时长只有这一个数字。同一个数字出现在多处时都出自同一个函数；含义不同的两个数字名称也不同。每个数字的悬停提示来自 [`metrics.ts`](../../apps/frontend/src/lib/i18n/dictionaries/metrics.ts)，说明它计算的是什么；两个视图的数字不同时，还会说出另一个视图的那个数字："
 
 #: ../developer/web-app.md
 msgid "Number"
@@ -1716,8 +1729,10 @@ msgid "Elapsed time"
 msgstr "耗时"
 
 #: ../developer/web-app.md
-msgid "The line under the composer, and **Recorded execution** in the Trajectory"
-msgstr "输入框下方的一行，以及 Trajectory 中的 **Recorded execution**"
+msgid ""
+"The line under the composer, **Elapsed** in the Trajectory, and the "
+"centre of Timing stats in Context"
+msgstr "输入框下方的一行、Trajectory 中的 **Elapsed**，以及 Context 中 Timing stats 的中央"
 
 #: ../developer/web-app.md
 msgid ""
@@ -1732,38 +1747,48 @@ msgid ""
 msgstr "每次尝试从开始到结束的时间，由 `attemptTotal` 根据 `POST /v1/agent/jobs/trajectory-telemetry` 求和。只包括页面已加载的轮次。正在运行的尝试从该轮记录的开始时间算到现在，每秒更新一次，两处显示的是同一个值（`liveAttempts.ts`），Trajectory 中还带一个闪动的圆点。有尝试尚未结束而它所在的轮次没有记录开始时间时，或步骤中包含页面尚未加载的轮次时，数字前面带 `≥`。每轮的 **This run** 一行显示它自己那次尝试的部分。"
 
 #: ../developer/web-app.md
-msgid "Active time"
-msgstr "活跃时间"
-
-#: ../developer/web-app.md
-msgid "Timing stats in Context"
-msgstr "Context 中的 Timing stats"
-
-#: ../developer/web-app.md
-msgid ""
-"Each execution's first recorded event to its last, so it is shorter than "
-"the elapsed time. The card says so."
-msgstr "每次执行从第一个记录的事件到最后一个事件的时间，因此比耗时短，卡片上也会注明。"
-
-#: ../developer/web-app.md
 msgid "Using tools, other work"
 msgstr "工具用时、其他工作"
 
 #: ../developer/web-app.md
-msgid ""
-"**Using tools** and **Other work** in the Trajectory, and a turn's time "
-"split"
-msgstr "Trajectory 中的 **Using tools** 和 **Other work**，以及一轮的时间拆分"
+msgid "The parts of **Elapsed** in the Trajectory, and a turn's time split"
+msgstr "Trajectory 中 **Elapsed** 的组成部分，以及一轮的时间拆分"
 
 #: ../developer/web-app.md
 msgid ""
 "The tool windows the sandbox measured (`tool_time_ms`), overlapping calls"
-" once. Other work is the elapsed time minus it."
-msgstr "沙箱测得的工具运行时段（`tool_time_ms`），重叠的调用只算一次。其他工作是耗时减去它。"
+" once. Other work is the elapsed time minus it. The Trajectory's card "
+"draws the two as shares of one bar under **Elapsed**; its folded strip "
+"names them in the tooltip of **Elapsed**. What `≈`, `≥` and `—` mean is "
+"in each number's tooltip."
+msgstr "沙箱测得的工具运行时段（`tool_time_ms`），重叠的调用只算一次。其他工作是耗时减去它。Trajectory 的卡片把两者画成 **Elapsed** 下方同一根条上的份额；收起的窄条在 **Elapsed** 的悬停提示中写出它们。`≈`、`≥` 和 `—` 的含义写在每个数字的悬停提示中。"
+
+#: ../developer/web-app.md
+msgid "Timing stats slices"
+msgstr "Timing stats 的各个部分"
+
+#: ../developer/web-app.md
+msgid "The ring and the strip of Timing stats in Context"
+msgstr "Context 中 Timing stats 的圆环和时间条"
+
+#: ../developer/web-app.md
+msgid ""
+"Each execution's first recorded event to its last, divided by `GET "
+"…/thread/context/timing` into tool runs, thinking, answers, tool "
+"arguments and model + harness. **Start-up and wrap-up** is the rest of "
+"the elapsed time, drawn only when every loaded attempt has ended and has "
+"its length, so the ring adds up to its centre. The strip draws the "
+"recorded spans in order; its axis marks no end, since its length is not "
+"the elapsed time."
+msgstr "每次执行从第一个记录的事件到最后一个事件的时间，由 `GET …/thread/context/timing` 分为工具运行、思考、回答、工具参数以及模型与运行框架。**Start-up and wrap-up** 是耗时中余下的部分，只有在每个已加载的 attempt 都已结束且有时长时才画出，这样圆环加起来等于中央的数字。时间条按顺序画出记录的时段；它的坐标轴不标终点，因为时间条的长度不是耗时。"
 
 #: ../developer/web-app.md
 msgid "Tool runs"
 msgstr "工具运行"
+
+#: ../developer/web-app.md
+msgid "Timing stats in Context"
+msgstr "Context 中的 Timing stats"
 
 #: ../developer/web-app.md
 msgid ""
@@ -1804,10 +1829,13 @@ msgid ""
 "`executionSteps` of the trajectory's projection: every step but the "
 "runtime records. A runtime that records a message's identity makes one "
 "step per message, and one that does not makes one per record, so the same"
-" work can give different counts on different runtimes. The Trajectory "
-"overview's lanes count steps per lane, from every agent; they are not "
-"model requests."
-msgstr "轨迹投影经 `executionSteps` 得到的步骤，即除运行时记录以外的所有步骤。记录了消息标识的运行时每条消息算一步，没有记录的每条记录算一步，所以同样的工作在不同运行时上可能得到不同的步骤数。Trajectory 概览中每一行的数字是这一行的步骤数，包括所有 agent，并不是模型请求数。"
+" work can give different counts on different runtimes. Each step is on "
+"one of the overview's lanes, **User**, **Assistant**, **Tools** or "
+"**Other**, and the lane chips above the list count the same steps, so "
+"they add up to the step count. They are not model requests. The tool-call"
+" count is lower than **Tools** when the Tools lane holds diff records or "
+"results whose call was not stored."
+msgstr "轨迹投影经 `executionSteps` 得到的步骤，即除运行时记录以外的所有步骤。记录了消息标识的运行时每条消息算一步，没有记录的每条记录算一步，所以同样的工作在不同运行时上可能得到不同的步骤数。每个步骤都在概览的某一行上：**User**、**Assistant**、**Tools** 或 **Other**；列表上方按行筛选的按钮统计的是同样的步骤，所以它们加起来等于步骤数。它们不是模型请求数。如果 Tools 这一行包含 diff 记录或没有存储调用的结果，工具调用数会比 **Tools** 少。"
 
 #: ../developer/web-app.md
 msgid "Model requests"
@@ -1940,21 +1968,17 @@ msgstr ""
 msgid "The Trajectory overview"
 msgstr "Trajectory 概览"
 
-#: ../developer/web-app.md:611
+#: ../developer/web-app.md:834
 msgid ""
 "The overview above the Trajectory's step list opens folded to a strip one"
-" line high: the lanes drawn small, **Recorded execution**, tool time and "
-"other work as the time breakdown writes them, and the step count. In a "
-"narrow column the strip drops the tool and other-work numbers first. Its "
-"heading button, or a click on the small lanes, opens the full card, and "
-"its heading button folds it again. The choice is kept in the browser for "
-"every task (`agents.trajectory.overview.expanded`, "
-"`overviewPreference.ts`)."
-msgstr ""
-"Trajectory 步骤列表上方的概览默认收成一行高的窄条：缩小绘制的各条泳道，按时间分布的写法给出的 **Recor"
-"ded execution**、工具用时和其他工作，以及步骤数。栏位较窄时，窄条先省去工具用时和其他工作这两个数字。点击"
-"标题按钮或缩小的泳道会展开完整卡片，再点标题按钮又会收起。这个选择保存在浏览器中，对所有任务生效（`agents.tra"
-"jectory.overview.expanded`，`overviewPreference.ts`）。"
+" line high: the lanes drawn small, **Elapsed** as the time breakdown "
+"writes it, and the step count. The tooltip of **Elapsed** names its "
+"parts, tool time and other work. In a narrow column the strip keeps only "
+"the chevron of its heading. Its heading button, or a click on the small "
+"lanes, opens the full card, and its heading button folds it again. The "
+"choice is kept in the browser for every task "
+"(`agents.trajectory.overview.expanded`, `overviewPreference.ts`)."
+msgstr "Trajectory 步骤列表上方的概览默认收成一行高的窄条：缩小绘制的各条泳道，按时间分布的写法给出的 **Elapsed**，以及步骤数。**Elapsed** 的悬停提示写出它的组成部分：工具用时和其他工作。栏位较窄时，窄条的标题只保留箭头。点击标题按钮或缩小的泳道会展开完整卡片，再点标题按钮又会收起。这个选择保存在浏览器中，对所有任务生效（`agents.trajectory.overview.expanded`，`overviewPreference.ts`）。"
 
 #: ../developer/web-app.md:619
 msgid ""
@@ -1981,16 +2005,15 @@ msgstr ""
 "** 会略去超过一秒的空闲时间，即没有绘制任何步骤的时间，并在每处画一个断开标记，其提示给出略去的时长；断开处之后的坐标"
 "轴标签仍按真实时钟继续（`trajectoryTimeline.ts`、`trajectoryAxis.ts`）。"
 
-#: ../developer/web-app.md:633
+#: ../developer/web-app.md:856
 msgid ""
 "[`trajectory-overview.spec.ts`](../../apps/frontend/e2e/trajectory-"
 "overview.spec.ts) checks in a browser that the folded strip leaves "
 "several step rows in sight at 1046x685, with or without a side panel, and"
-" that model requests are bars in **Time**."
-msgstr ""
-"[`trajectory-overview.spec.ts`](../../apps/frontend/e2e/trajectory-"
-"overview.spec.ts) 在浏览器中检查：在 1046x685 下，无论是否打开侧边面板，收起的窄条都能让多行步骤保持可见；"
-"并检查 **Time** 下模型请求画成了条。"
+" that model requests are bars in **Time**. [`context-"
+"details.spec.ts`](../../apps/frontend/e2e/context-details.spec.ts) checks"
+" that Context's Timing stats and the strip show the same **Elapsed**."
+msgstr "[`trajectory-overview.spec.ts`](../../apps/frontend/e2e/trajectory-overview.spec.ts) 在浏览器中检查：在 1046x685 下，无论是否打开侧边面板，收起的窄条都能让多行步骤保持可见；并检查 **Time** 下模型请求画成了条。[`context-details.spec.ts`](../../apps/frontend/e2e/context-details.spec.ts) 检查 Context 的 Timing stats 和窄条显示同一个 **Elapsed**。"
 
 #: ../developer/web-app.md:630
 msgid "Reading the Context tab"
@@ -2117,27 +2140,25 @@ msgstr ""
 msgid "Finding steps in the Trajectory"
 msgstr "在 Trajectory 中查找步骤"
 
-#: ../developer/web-app.md
+#: ../developer/web-app.md:931
 msgid ""
-"Chips above the step list keep only the **Errors**, **Tools**, **Model** "
-"or **User/Steer** steps, and each shows its count. **Errors** is red "
-"while any step failed. A chip goes by what the records say about a step, "
-"together with the search: **Errors** keeps every step whose status is "
-"failed, whatever its text says. **Tools** and **Model** keep the "
-"overview's lanes of the same name, and the overview's **Tools** and "
-"**Model** lane names apply the same chips. **User/Steer** keeps each "
-"run's prompt and the messages steered into a running turn. A failed "
-"step's row has a red left edge and a light red tint. When a chip hides "
-"the step open in the inspector, the inspector says so and offers **Show "
-"all steps**, as it does for the search."
-msgstr ""
-"步骤列表上方的筛选按钮可以只保留 **Errors**、**Tools**、**Model** 或 **User/Steer** "
-"步骤，每个按钮都显示数量。只要有步骤失败，**Errors** "
-"就显示为红色。筛选按钮依据记录中关于步骤的信息，并与搜索同时生效：**Errors** "
-"保留状态为失败的每个步骤，不论它的文字写的是什么。**Tools** 和 **Model** 保留概览中同名那一行的步骤，点击概览中 **Tools** 和 "
-"**Model** 这两行的名称也会应用同样的筛选。**User/Steer** "
-"保留每次运行的提示词，以及引导进正在运行的轮次的消息。失败步骤所在的行左侧有红色边线，并带浅红色底色。如果筛选按钮隐藏了检查器中打开的步骤，检查器会说明这一点，并提供 "
-"**Show all steps**，与搜索的处理方式相同。"
+"Chips above the step list keep only the **Errors** steps or the steps of "
+"one lane, **User**, **Assistant**, **Tools** or **Other**, and each shows"
+" its count. **Errors** is red while any step failed. A chip goes by what "
+"the records say about a step, together with the search: **Errors** keeps "
+"every step whose status is failed, whatever its text says, and a skipped "
+"call is not one of them. Each lane chip keeps the overview's lane of the "
+"same name, and the overview's lane names apply the same chips. **User** "
+"keeps each run's prompt and the messages steered into a running turn; "
+"**Other** keeps the run's outcome and the platform's records. The list's "
+"badges use the same names for the user's, the assistant's and the tools' "
+"steps; a step on **Other** keeps the badge of what recorded it, such as "
+"**runtime** or **workspace**. The lane chips count every step once, so "
+"they add up to the step count. A failed step's row has a red left edge "
+"and a light red tint. When a chip hides the step open in the inspector, "
+"the inspector says so and offers **Show all steps**, as it does for the "
+"search."
+msgstr "步骤列表上方的筛选按钮可以只保留 **Errors** 步骤，或某一行的步骤：**User**、**Assistant**、**Tools** 或 **Other**，每个按钮都显示数量。只要有步骤失败，**Errors** 就显示为红色。筛选按钮依据记录中关于步骤的信息，并与搜索同时生效：**Errors** 保留状态为失败的每个步骤，不论它的文字写的是什么，已跳过的调用不在其中。每个按行筛选的按钮保留概览中同名那一行的步骤，点击概览中各行的名称也会应用同样的筛选。**User** 保留每次运行的提示词，以及引导进正在运行的轮次的消息；**Other** 保留运行的结果和平台的记录。列表中的标记对用户、助手和工具的步骤使用同样的名称；**Other** 上的步骤保留记录它的一方的标记，例如 **runtime** 或 **workspace**。按行筛选的按钮把每个步骤只算一次，所以它们加起来等于步骤数。失败步骤所在的行左侧有红色边线，并带浅红色底色。如果筛选按钮隐藏了检查器中打开的步骤，检查器会说明这一点，并提供 **Show all steps**，与搜索的处理方式相同。"
 
 #: ../developer/web-app.md
 msgid ""

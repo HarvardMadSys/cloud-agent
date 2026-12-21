@@ -93,7 +93,7 @@ const rows = () =>
   [...list().querySelectorAll<HTMLElement>('[data-step-key]')].map((row) => row.textContent);
 const selected = () => screen.getByTestId('selected').textContent;
 const chips = () => within(screen.getByRole('group', { name: 'Show only' }));
-/** An overview lane's name, which has the same name as its chip. */
+/** An overview lane's name, which is also its chip's name. */
 const laneButton = (name: string) =>
   screen
     .getAllByRole('button', { name })
@@ -109,9 +109,12 @@ describe('the step list’s filters', () => {
       'aria-pressed',
       'false',
     );
-    expect(chips().getByRole('button', { name: 'Tools 3' })).toBeInTheDocument();
-    expect(chips().getByRole('button', { name: 'Model 2' })).toBeInTheDocument();
-    expect(chips().getByRole('button', { name: 'User/Steer 3' })).toBeInTheDocument();
+    // The lane chips, in the overview's order, count every step once.
+    expect(
+      chips()
+        .getAllByRole('button')
+        .map((chip) => chip.textContent),
+    ).toEqual(['Errors 2', 'User 3', 'Assistant 2', 'Tools 3', 'Other 0']);
 
     // Neither failed row says "failed", so the search finds neither.
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search steps' }), {
@@ -141,7 +144,7 @@ describe('the step list’s filters', () => {
   it('keep the steer with the user’s messages, and say when nothing matches', () => {
     render(<Harness />);
 
-    fireEvent.click(chips().getByRole('button', { name: 'User/Steer 3' }));
+    fireEvent.click(chips().getByRole('button', { name: 'User 3' }));
     expect(rows()).toEqual([
       expect.stringContaining('Build the project'),
       expect.stringContaining('Use the release profile.'),
@@ -155,12 +158,12 @@ describe('the step list’s filters', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search steps' }), {
       target: { value: '' },
     });
-    fireEvent.click(chips().getByRole('button', { name: 'User/Steer 3' }));
+    fireEvent.click(chips().getByRole('button', { name: 'User 3' }));
     fireEvent.click(chips().getByRole('button', { name: 'Errors 2' }));
     expect(screen.queryByText(/No step matches/)).not.toBeInTheDocument();
   });
 
-  it('are applied by the overview’s Tools and Model lane names, which show the chip is on', () => {
+  it('are applied by the overview’s lane names, which show the chip is on', () => {
     // The lane names are in the open overview; it starts folded to a strip.
     localStorage.setItem(OVERVIEW_EXPANDED_STORAGE_KEY, '1');
     render(<Harness />);
@@ -180,11 +183,12 @@ describe('the step list’s filters', () => {
     );
 
     // The chip and the lane are one filter.
-    fireEvent.click(chips().getByRole('button', { name: 'Model 2' }));
+    fireEvent.click(chips().getByRole('button', { name: 'Assistant 2' }));
     expect(lane).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getAllByRole('button', { name: 'Model 2', pressed: true })).toHaveLength(2);
-    // Input has no chip of its own, so its name is no button.
-    expect(screen.queryByRole('button', { name: /^Input/ })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Assistant 2', pressed: true })).toHaveLength(2);
+    // The user's lane has its chip too.
+    fireEvent.click(laneButton('User 3'));
+    expect(chips().getByRole('button', { name: 'User 3' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('mark a failed row with a red edge and tint, selected or not', () => {
@@ -199,6 +203,42 @@ describe('the step list’s filters', () => {
     fireEvent.click(failed);
     expect(failed.className).toContain('shadow-[inset_3px_0_0_0_theme(colors.rose.500)]');
     expect(failed.className).toContain('bg-rose-100');
+  });
+});
+
+describe('an edit that had nothing to change', () => {
+  /** The first run again, with an edit the runtime answered had nothing to change. */
+  const SKIPPED = [
+    ...EVENTS.slice(0, 3),
+    stored(10, 'tool_use', {
+      id: 't3',
+      name: 'Edit',
+      input: { file_path: 'Makefile', old_string: 'a', new_string: 'a' },
+    }),
+    stored(11, 'tool_result', {
+      tool_use_id: 't3',
+      content:
+        '<tool_use_error>No changes to make: old_string and new_string are exactly the same.</tool_use_error>',
+      is_error: true,
+      native_tool_status: 'skipped',
+    }),
+  ];
+
+  it('reads Skipped in grey and is no error, while a failed call stays red', () => {
+    render(<Harness events={SKIPPED} />);
+    const skipped = list().querySelector<HTMLElement>('[data-step-key="tool:job-1:1:t3"]')!;
+    const failed = list().querySelector<HTMLElement>('[data-step-key="tool:job-1:1:t1"]')!;
+
+    expect(within(skipped).getByText('Skipped')).toHaveClass('text-muted');
+    expect(within(skipped).queryByText('Failed')).not.toBeInTheDocument();
+    expect(skipped.className).not.toMatch(/rose/);
+    expect(within(failed).getByText('Failed')).toBeInTheDocument();
+    expect(chips().getByRole('button', { name: 'Errors 1' })).toBeInTheDocument();
+
+    // e passes over it to the call that failed.
+    press('e');
+    press('e');
+    expect(selected()).toBe('tool:job-1:1:t1');
   });
 });
 

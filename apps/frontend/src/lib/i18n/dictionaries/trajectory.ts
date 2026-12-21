@@ -61,8 +61,10 @@ export const trajectoryEn = {
   'trajectory.outcome.recovered.other': '{count} recovered tool errors',
   'trajectory.outcome.failedCalls.one': '{count} tool call failed',
   'trajectory.outcome.failedCalls.other': '{count} tool calls failed',
-  'trajectory.lane.input': 'Input',
-  'trajectory.lane.model': 'Model',
+  // A step's type: the overview's lane, the chip that keeps it, and the badge
+  // of its rows (user, assistant, tool) share these names.
+  'trajectory.lane.input': 'User',
+  'trajectory.lane.model': 'Assistant',
   'trajectory.lane.tools': 'Tools',
   'trajectory.lane.other': 'Other',
   'trajectory.laneSteps': 'Steps on this lane: {count}',
@@ -111,23 +113,22 @@ export const trajectoryEn = {
   'trajectory.callsOnly.other': 'Called {count} tools',
   'trajectory.noOutput': '(no output)',
   'trajectory.failed': 'Failed',
+  // A call whose runtime answered that it had nothing to do, such as an edit
+  // that would change nothing: no failure, so it is said in grey.
+  'trajectory.skipped': 'Skipped',
   'trajectory.generating': 'Generating',
   'trajectory.waiting': 'Waiting',
   'trajectory.noSubagentSteps': 'No steps were recorded for this subagent.',
   'trajectory.noSteps':
     'No execution steps recorded yet. Runtime records for a run are in Run details.',
   'trajectory.noMatch': 'No step matches “{query}”.',
-  // The chips above the list, which keep failed steps, a lane, or the user's
-  // own messages and steers, beside the search.
+  // The chips above the list, which keep failed steps or one lane, beside the
+  // search. A lane's chip has the lane's name.
   'trajectory.filter.label': 'Show only',
   'trajectory.filter.errors': 'Errors',
-  'trajectory.filter.tools': 'Tools',
-  'trajectory.filter.model': 'Model',
-  'trajectory.filter.user': 'User/Steer',
-  'trajectory.filter.other': 'Other',
-  // The Other chip's tooltip, which says what it holds.
+  // The Other chip's and lane's tooltip, which says what it holds.
   'trajectory.filter.otherTitle':
-    'Run outcomes and runtime events: every step that is not a tool call, a model step or a message from you',
+    'Run outcomes, runtime events and recorded context: every step that is not a message from you, an assistant step or a tool call',
   'trajectory.noFilterMatch': 'No step matches this filter.',
   // What `c` copies, in the `stepDetails.copied` frame.
   'trajectory.stepRecords': 'Step records',
@@ -148,17 +149,19 @@ export const trajectoryEn = {
   'trajectory.linkMissing': 'The linked step is not in this task.',
   'trajectory.time.title': 'Time breakdown',
   'trajectory.time.none': 'Timing not recorded yet.',
-  'trajectory.time.execution': 'Recorded execution',
+  // The one length of a conversation's runs, which Context and the line under
+  // the composer show too, under Run details' name for a run's length. Tool
+  // time and other work are its parts.
+  'trajectory.time.execution': 'Elapsed',
   'trajectory.time.tools': 'Using tools',
   'trajectory.time.other': 'Other work',
-  'trajectory.time.note':
-    'Tool time counts overlapping calls once. Other work includes model work and overhead.',
+  // The parts of Elapsed, in the folded overview's tooltip.
+  'trajectory.time.split': 'Using tools {tools} · Other work {other}',
   'trajectory.time.approximate': '≈ uses message timing, including event-processing delay.',
   'trajectory.time.partial': '≥ marks a partial total; — means unavailable.',
-  'trajectory.time.live': 'Recorded execution counts up while a run is going.',
+  'trajectory.time.live': 'Elapsed counts up while a run is going.',
   'trajectory.time.byAttempt': 'By run and attempt ({count})',
   'trajectory.time.turnAttempt': 'Run / attempt',
-  'trajectory.time.executionColumn': 'Execution',
 
   'stepDetails.title': 'Step details',
   'stepDetails.gone': 'This step is no longer in the stored trajectory.',
@@ -208,6 +211,7 @@ export const trajectoryEn = {
   'stepDetails.notRecorded': 'Not recorded',
   'stepDetails.state.completed': 'Completed',
   'stepDetails.state.failed': 'Failed',
+  'stepDetails.state.skipped': 'Skipped',
   'stepDetails.state.waiting': 'Waiting for result',
   'stepDetails.state.cancelled': 'Cancelled',
   'stepDetails.state.recorded': 'Recorded',

@@ -12,6 +12,7 @@ import {
   stepCopyText,
   stepFromAnchor,
 } from './trajectoryNavigation';
+import { executionSteps } from './trajectoryStepText';
 import { buildTrajectorySteps, type TrajectoryStep } from './trajectorySteps';
 
 function stored(
@@ -86,18 +87,55 @@ describe('step filters', () => {
     expect(errors.every((step) => !/failed/i.test(`${step.label} ${step.detail}`))).toBe(true);
   });
 
-  it('keep the Tools and Model lanes, and the user’s prompts with their steers', () => {
+  it('keep one lane each: the user’s prompts with their steers, the assistant, the tools', () => {
     const steps = twoRuns();
 
     expect(keys(applyStepFilter(steps, 'tools'))).toEqual(['Bash', 'Read', 'Bash']);
     expect(applyStepFilter(steps, 'model').every((step) => step.lane === 'model')).toBe(true);
-    expect(applyStepFilter(steps, 'user').map((step) => step.detail)).toEqual([
+    expect(applyStepFilter(steps, 'input').map((step) => step.detail)).toEqual([
       'Build the project',
       expect.stringContaining('release profile'),
       'Now add the dependency',
     ]);
-    expect(filterCounts(steps)).toEqual({ errors: 2, tools: 3, model: 2, user: 3, other: 0 });
+    expect(filterCounts(steps)).toEqual({ errors: 2, input: 3, model: 2, tools: 3, other: 0 });
     expect(applyStepFilter(steps, null)).toBe(steps);
+  });
+
+  it('count every step on one lane, so the lane chips add up to the step count', () => {
+    // A completed run that went on past a failed call, whose outcome is on Other,
+    // and an edit that had nothing to change, which is no error.
+    const steps = executionSteps(
+      buildTrajectorySteps(
+        [
+          stored(1, 'message', { text: 'Fixing it.', usage_id: 'm1' }),
+          stored(2, 'tool_use', { id: 't1', name: 'Bash', input: { command: 'make' } }),
+          stored(3, 'tool_result', { tool_use_id: 't1', content: 'Error 2', is_error: true }),
+          stored(4, 'tool_use', {
+            id: 't2',
+            name: 'Edit',
+            input: { file_path: 'a.ts', old_string: 'x', new_string: 'x' },
+          }),
+          stored(5, 'tool_result', {
+            tool_use_id: 't2',
+            content: '<tool_use_error>No changes to make: old_string and new_string are the same.',
+            is_error: true,
+            native_tool_status: 'skipped',
+          }),
+          stored(6, 'error', { detail: '1 tool call failed', first: 'Error 2' }),
+        ],
+        {
+          isAttemptActive: () => false,
+          inputs: [{ jobId: 'job-1', turnNo: 1, text: 'Fix the build', at: null }],
+          attemptOutcome: () => 'completed',
+        },
+      ),
+    );
+    const counts = filterCounts(steps);
+
+    expect(counts).toEqual({ errors: 1, input: 1, model: 1, tools: 2, other: 1 });
+    expect(counts.input + counts.model + counts.tools + counts.other).toBe(steps.length);
+    expect(keys(applyStepFilter(steps, 'errors'))).toEqual(['Bash']);
+    expect(steps.find((step) => step.label === 'Edit')?.status).toBe('skipped');
   });
 });
 

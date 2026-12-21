@@ -211,10 +211,10 @@ describe('ConversationMetricsProvider', () => {
     );
 
     expect(await screen.findByText('3m 44s | 3')).toBeInTheDocument();
-    // The same number as the Trajectory tab's "Recorded execution".
+    // The same number as the Trajectory tab's "Elapsed".
     await waitFor(() =>
       expect(
-        screen.getByText('Recorded execution').parentElement!.querySelector('dd'),
+        screen.getByText('Elapsed', { selector: 'dt' }).parentElement!.querySelector('dd'),
       ).toHaveTextContent('3m 44s'),
     );
   });
@@ -259,7 +259,7 @@ describe('ConversationMetricsProvider', () => {
 
     expect(await screen.findByText('3m 44s | 3')).toBeInTheDocument();
     expect(
-      screen.getByText('Recorded execution').parentElement!.querySelector('dd'),
+      screen.getByText('Elapsed', { selector: 'dt' }).parentElement!.querySelector('dd'),
     ).toHaveTextContent('3m 44s');
     expect(getAgentTrajectoryTimings).toHaveBeenCalledTimes(1);
   });
@@ -282,9 +282,10 @@ describe('ConversationMetricsProvider', () => {
 
     expect(await screen.findByText('≥ 2m 4s | 3')).toBeInTheDocument();
     const recorded = () =>
-      screen.getByText('Recorded execution').parentElement!.querySelector('dd');
+      screen.getByText('Elapsed', { selector: 'dt' }).parentElement!.querySelector('dd');
     expect(recorded()).toHaveTextContent('≥ 2m 4s');
-    expect(screen.getByText(/≥ marks a partial total/)).toBeInTheDocument();
+    // What ≥ means is in the number's tooltip.
+    expect(recorded()!.parentElement!.getAttribute('title')).toMatch(/≥ marks a partial total/);
 
     // Loading the older turn makes the sum whole.
     rerender(view([older, newest]));
@@ -311,7 +312,7 @@ describe('ConversationMetricsProvider', () => {
     expect(await screen.findByText(/^≥ 3m \| /)).toBeInTheDocument();
   });
 
-  it('counts a running turn up each second from its recorded start, as Recorded execution does', async () => {
+  it('counts a running turn up each second from its recorded start, as Elapsed does', async () => {
     vi.useFakeTimers({ now: Date.parse('2026-10-17T00:01:30.400Z'), shouldAdvanceTime: false });
     const running = {
       ...turn('job-2', 2, 0),
@@ -335,7 +336,7 @@ describe('ConversationMetricsProvider', () => {
       </ConversationMetricsProvider>,
     );
     const recorded = () =>
-      screen.getByText('Recorded execution').parentElement!.querySelector('dd');
+      screen.getByText('Elapsed', { selector: 'dt' }).parentElement!.querySelector('dd');
 
     // 1m 40s for the first turn and 1m 30s so far for the second, no floor mark.
     await act(() => vi.advanceTimersByTimeAsync(0));
@@ -380,7 +381,7 @@ describe('ConversationMetricsProvider', () => {
     // Before the first tick: 1m 40s and 10s, not 1m 40s and a clamped 0s.
     expect(screen.getByText(/^1m 50s \| /)).toBeInTheDocument();
     expect(
-      screen.getByText('Recorded execution').parentElement!.querySelector('dd'),
+      screen.getByText('Elapsed', { selector: 'dt' }).parentElement!.querySelector('dd'),
     ).toHaveTextContent(/^1m 50s/);
   });
 });

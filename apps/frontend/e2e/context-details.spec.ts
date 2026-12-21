@@ -6,7 +6,8 @@ import { expect, test } from './network-change';
 // group is `hidden`, and a display class on it once overrode that and left
 // them on screen. A sent prompt names the files it carried over its bubble,
 // from the job the API returns, and the chips fit a laptop's and a phone's
-// Chat column.
+// Chat column. The Timing stats ring and the Trajectory's strip show the same
+// Elapsed, read from the same attempts once.
 
 async function state(request: APIRequestContext) {
   return (await request.get('/__fixture/state')).json();
@@ -99,6 +100,67 @@ async function routeContext(page: Page) {
   );
 }
 
+/** Where one 1m 40s run's recorded span of 10s went, as `…/thread/context/timing` reports it. */
+const TIMING = {
+  active_ms: 10_000,
+  totals: { reasoning: 0, text: 0, toolarg: 0, tools: 4000, unsplit: 6000 },
+  executions: 1,
+  tool_calls: 1,
+  tool_calls_unpaired: 0,
+  blocks: {},
+  segments: [
+    { kind: 'unsplit', start_ms: 0, end_ms: 6000 },
+    { kind: 'tools', start_ms: 6000, end_ms: 10_000 },
+  ],
+  segments_merged: false,
+};
+
+/** The run's own length and tool time, which the fixture service does not serve. */
+async function routeRunTiming(page: Page) {
+  await page.route('**/api/v1/agent/jobs/source/thread/context/timing**', (route) =>
+    route.fulfill({ json: TIMING }),
+  );
+  await page.route('**/api/v1/agent/jobs/trajectory-telemetry', (route) =>
+    route.fulfill({
+      json: {
+        jobs: [
+          {
+            job_id: 'source',
+            attempts: [
+              {
+                attempt_id: 1,
+                attempt_no: 1,
+                continuity_mode: null,
+                context_status: null,
+                duration_ms: 100_000,
+                tool_time_ms: 4000,
+                tool_calls_truncated: false,
+                tool_timing_exact: true,
+              },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+}
+
+/** One call and its answer, so the Trajectory has steps to list. */
+const EVENTS = [
+  ['tool_use', { id: 'call-1', name: 'Bash', input: { command: 'make' } }],
+  ['tool_result', { tool_use_id: 'call-1', content: 'built' }],
+  ['message', { text: 'The build passes.', usage_id: 'm1' }],
+].map(([event_type, payload], index) => ({
+  id: index + 1,
+  seq: index + 1,
+  attempt_id: 1,
+  job_id: 'source',
+  turn_no: 1,
+  event_type,
+  payload,
+  created_at: '2026-10-17T00:00:10.000Z',
+}));
+
 const ATTACHMENTS = [
   { id: 'a1', path: 'design-notes.md', size_bytes: 2048, content_type: 'text/markdown' },
   { id: 'a2', path: 'screens/home.png', size_bytes: 180_000, content_type: 'image/png' },
@@ -159,6 +221,39 @@ for (const { screen, width } of [
       }
       // The latest request is 75% of its window: the card warns of a compaction.
       await expect(page.getByText(/^75% of the reported window is in use\./)).toBeVisible();
+    });
+
+    test('the Timing stats ring shows the Trajectory’s Elapsed, and what the spans leave out', async ({
+      page,
+      request,
+    }) => {
+      const config = { threadEvents: { source: EVENTS } };
+      expect((await request.post('/__fixture/config', { data: config })).ok()).toBe(true);
+      await routeContext(page);
+      await routeRunTiming(page);
+      await page.goto('/source?view=context');
+      const timing = page
+        .getByRole('heading', { name: 'Timing stats' })
+        .locator('xpath=ancestor::section[1]');
+      const centre = timing.locator('[title^="From each run’s start"]');
+      await expect(centre).toContainText('1m 40s');
+      await expect(centre).toContainText('elapsed');
+      // 1m 30s of the run is outside its recorded span of 10s.
+      const overhead = timing.getByRole('listitem').filter({ hasText: 'Start-up and wrap-up' });
+      await expect(overhead).toContainText('1m 30s');
+      await expect(overhead).toContainText('90%');
+      await expect(timing.getByText(/active/i)).toHaveCount(0);
+
+      await page
+        .getByRole('navigation', { name: 'Run views' })
+        .getByRole('button', { name: 'trajectory' })
+        .click();
+      const strip = page.getByTestId('trajectory-overview-strip');
+      await expect(strip.getByRole('definition')).toHaveText('1m 40s');
+      await expect(strip.locator('[title^="Elapsed: 1m 40s"]')).toHaveAttribute(
+        'title',
+        /Using tools 4s · Other work 1m 36s/,
+      );
     });
   });
 }

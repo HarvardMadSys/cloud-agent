@@ -274,7 +274,10 @@ function toolResultRow({ event, payload, owner, sourceEventId }: RowSource): Age
     ...(typeof payload.exit_code === 'number' ? { exitCode: payload.exit_code } : {}),
     ...(owner ? { parentToolUseId: owner } : {}),
     ...(payload.native_tool_status === 'cancelled' ? { cancelled: true } : {}),
-    isError: payload.is_error === true,
+    // A skipped result, such as an edit that had nothing to change, is an
+    // error on the wire, but the call did not fail.
+    ...(payload.native_tool_status === 'skipped' ? { skipped: true } : {}),
+    isError: payload.is_error === true && payload.native_tool_status !== 'skipped',
     ...(isTruncatedPayload(payload) ? { truncated: true } : {}),
     ...(event.created_at ? { at: event.created_at } : {}),
     sourceEventId,

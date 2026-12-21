@@ -232,10 +232,7 @@ test.describe('in a 1046x685 window', () => {
     ).toBe('0');
   });
 
-  test('a running attempt’s recorded execution counts up each second', async ({
-    page,
-    request,
-  }) => {
+  test('a running attempt’s elapsed time counts up each second', async ({ page, request }) => {
     const { events } = run();
     await configure(request, {
       threadEvents: { source: events },
@@ -292,8 +289,7 @@ test.describe('in a phone-width window', () => {
     await openTrajectory(page);
     await expect(page.locator('[data-live-dot]')).toBeVisible();
 
-    // Each side of the widths where the title and the tool and other-work
-    // numbers are left out.
+    // Each side of the width where the title is left out.
     for (const width of [360, 372, 380, 400, 420, 520, 560]) {
       await page.setViewportSize({ width, height: 685 });
       expect(await stripOverflow(page), `at ${width}px`).toBeLessThanOrEqual(0.5);

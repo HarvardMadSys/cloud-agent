@@ -264,13 +264,16 @@ describe('a filter chip that hides the open step', () => {
     expect(within(inspector()).queryByRole('note')).not.toBeInTheDocument();
 
     const chips = within(screen.getByRole('group', { name: 'Show only' }));
-    fireEvent.click(chips.getByRole('button', { name: /^Model/ }));
+    fireEvent.click(chips.getByRole('button', { name: /^Assistant/ }));
     expect(within(inspector()).getByRole('note')).toHaveTextContent(
-      'The Model filter hides this step in the list.',
+      'The Assistant filter hides this step in the list.',
     );
 
     fireEvent.click(within(inspector()).getByRole('button', { name: 'Show all steps' }));
-    expect(chips.getByRole('button', { name: /^Model/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(chips.getByRole('button', { name: /^Assistant/ })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
     expect(within(inspector()).queryByRole('note')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /pytest -q/ })).toBeInTheDocument();
   });

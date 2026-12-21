@@ -48,8 +48,13 @@ function job(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
   } as AgentJobApi;
 }
 
+/** A number's term, which the per-attempt table's column headers repeat. */
+function term(label: string): HTMLElement {
+  return screen.getByText(label, { selector: 'dt' });
+}
+
 function value(label: string): string | null {
-  return screen.getByText(label).parentElement!.querySelector('dd')!.textContent;
+  return term(label).parentElement!.querySelector('dd')!.textContent;
 }
 
 describe('TrajectoryTimeBreakdown', () => {
@@ -85,7 +90,7 @@ describe('TrajectoryTimeBreakdown', () => {
 
     render(<TrajectoryTimeBreakdown jobs={jobs} />);
 
-    await waitFor(() => expect(value('Recorded execution')).toBe('5m'));
+    await waitFor(() => expect(value('Elapsed')).toBe('5m'));
     expect(value('Using tools')).toBe('30s');
     expect(value('Other work')).toBe('4m 30s');
     expect(getAgentTrajectoryTimings).toHaveBeenCalledOnce();
@@ -128,13 +133,13 @@ describe('TrajectoryTimeBreakdown', () => {
     render(<TrajectoryTimeBreakdown jobs={[first, second]} />);
 
     await waitFor(() => expect(value('Using tools')).toBe('≥ ≈ 15s'));
-    expect(value('Recorded execution')).toBe('2m');
+    expect(value('Elapsed')).toBe('2m');
     expect(value('Other work')).toBe('—');
   });
 
   it('uses the recorded union of overlapping calls and excludes gaps between turns', () => {
     render(<TrajectoryTimeBreakdown jobs={[job(), job({ id: 'job-2', turn_no: 2 })]} />);
-    expect(value('Recorded execution')).toBe('2m');
+    expect(value('Elapsed')).toBe('2m');
     expect(value('Using tools')).toBe('30s');
     expect(value('Other work')).toBe('1m 30s');
     expect(screen.getByText('By run and attempt (2)')).toBeInTheDocument();
@@ -151,28 +156,49 @@ describe('TrajectoryTimeBreakdown', () => {
       context_status: null,
     });
     render(<TrajectoryTimeBreakdown jobs={[retry]} />);
-    expect(value('Recorded execution')).toBe('1m 30s');
+    expect(value('Elapsed')).toBe('1m 30s');
     expect(value('Using tools')).toBe('≥ 15s');
     expect(value('Other work')).toBe('—');
     const row = screen.getByRole('rowheader', { name: '1 / 0' }).parentElement!;
     expect(within(row).getAllByText('—')).toHaveLength(2);
   });
 
-  it('says on hover what each total counts, naming the Context numbers that differ', () => {
+  it('says on hover what each number counts, and that Context shows the same Elapsed', () => {
     render(<TrajectoryTimeBreakdown jobs={[job()]} />);
-    const tip = (label: string) => screen.getByText(label).parentElement!.getAttribute('title');
-    expect(tip('Recorded execution')).toMatch(/^From each run’s start to its end/);
-    expect(tip('Recorded execution')).toMatch(/Context’s active time is shorter/);
+    const tip = (label: string) => term(label).parentElement!.getAttribute('title');
+    expect(tip('Elapsed')).toMatch(/^From each run’s start to its end/);
+    expect(tip('Elapsed')).toMatch(/The Trajectory, Context and the line under the composer/);
     expect(tip('Using tools')).toMatch(/Context’s Tool runs times the same calls/);
-    expect(tip('Other work')).toMatch(/^Recorded execution minus the time using tools/);
+    expect(tip('Other work')).toMatch(/^Elapsed minus the time using tools/);
+    // No paragraph under the numbers explains them.
+    expect(screen.queryByText(/overlapping calls once/)).not.toBeInTheDocument();
   });
 
-  it('marks timing derived from messages as approximate', () => {
+  it('draws the two parts as shares of one bar under Elapsed', () => {
+    render(<TrajectoryTimeBreakdown jobs={[job()]} />);
+    const bar = document.querySelector<HTMLElement>('[data-time-bar]')!;
+    const [tools, other] = [...bar.children] as HTMLElement[];
+    // 15s of tools and 45s of other work in a minute.
+    expect(tools.style.width).toBe('25%');
+    expect(other.style.width).toBe('75%');
+    expect(bar).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('draws no bar while a part is unknown', () => {
+    render(<TrajectoryTimeBreakdown jobs={[job({ resources: null })]} />);
+    expect(value('Other work')).toBe('—');
+    expect(document.querySelector('[data-time-bar]')).toBeNull();
+  });
+
+  it('marks timing derived from messages as approximate, and says so on hover', () => {
     const approximate = job();
     approximate.resources!.tool_calls![0].timing_source = 'message';
     render(<TrajectoryTimeBreakdown jobs={[approximate]} />);
     expect(value('Using tools')).toBe('≈ 15s');
     expect(value('Other work')).toBe('≈ 45s');
+    expect(term('Using tools').parentElement!.getAttribute('title')).toMatch(
+      /≈ uses message timing/,
+    );
   });
 
   it('does not treat absent or truncated tool measurements as zero', () => {
@@ -220,7 +246,7 @@ describe('TrajectoryTimeBreakdown', () => {
         expect.any(AbortSignal),
       ),
     );
-    expect(value('Recorded execution')).toBe('≥ 1m');
+    expect(value('Elapsed')).toBe('≥ 1m');
     expect(value('Using tools')).toBe('≥ 15s');
     expect(value('Other work')).toBe('—');
   });
@@ -230,7 +256,7 @@ describe('TrajectoryTimeBreakdown', () => {
     zero.resources!.tool_time_ms = 0;
     render(<TrajectoryTimeBreakdown jobs={[zero, job({ id: 'missing', resources: null })]} />);
 
-    const tools = screen.getByText('Using tools').parentElement!;
+    const tools = term('Using tools').parentElement!;
     // A floor of no tool time is not a warning.
     expect(within(tools).getByText('≥ 0ms')).not.toHaveClass('text-amber-600');
     expect(within(tools).getByText('≥ 0ms').className).not.toMatch(/amber|violet/);
@@ -264,13 +290,15 @@ describe('TrajectoryTimeBreakdown', () => {
     render(<TrajectoryTimeBreakdown jobs={[finished, running]} />);
 
     // One minute finished, and the running attempt's whole seconds so far.
-    expect(value('Recorded execution')).toBe('2m 46s');
+    expect(value('Elapsed')).toBe('2m 46s');
     expect(document.querySelector('[data-live-dot]')).not.toBeNull();
-    expect(screen.getByText(/counts up while a run is going/)).toBeInTheDocument();
+    expect(term('Elapsed').parentElement!.getAttribute('title')).toMatch(
+      /Elapsed counts up while a run is going/,
+    );
     act(() => {
       vi.advanceTimersByTime(2_000);
     });
-    expect(value('Recorded execution')).toBe('2m 48s');
+    expect(value('Elapsed')).toBe('2m 48s');
     // The running attempt has no remainder yet.
     expect(value('Other work')).toBe('—');
   });
@@ -280,7 +308,7 @@ describe('TrajectoryTimeBreakdown', () => {
     vi.setSystemTime(Date.parse('2026-08-19T10:00:00.000Z'));
     const finished = job();
     const { rerender } = render(<TrajectoryTimeBreakdown jobs={[finished]} />);
-    expect(value('Recorded execution')).toBe('1m');
+    expect(value('Elapsed')).toBe('1m');
 
     // Five minutes later, with nothing running in between to tick the clock,
     // a new turn has been going for ten seconds.
@@ -307,7 +335,7 @@ describe('TrajectoryTimeBreakdown', () => {
     });
     rerender(<TrajectoryTimeBreakdown jobs={[finished, running]} />);
 
-    expect(value('Recorded execution')).toBe('1m 10s');
+    expect(value('Elapsed')).toBe('1m 10s');
   });
 
   it('leaves a running attempt out when its row does not say when it started', () => {
@@ -332,7 +360,7 @@ describe('TrajectoryTimeBreakdown', () => {
     });
     render(<TrajectoryTimeBreakdown jobs={[job(), running]} />);
 
-    expect(value('Recorded execution')).toBe('≥ 1m');
+    expect(value('Elapsed')).toBe('≥ 1m');
     expect(document.querySelector('[data-live-dot]')).toBeNull();
   });
 });

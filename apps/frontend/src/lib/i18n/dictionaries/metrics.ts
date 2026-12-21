@@ -7,13 +7,11 @@
 
 export const metricsEn = {
   'metric.recordedExecution':
-    'From each run’s start to its end, summed over the runs. The line under the composer counts the same. Context’s active time is shorter: it starts at each run’s first recorded event and stops at its last.',
+    'From each run’s start to its end, summed over the runs. The Trajectory, Context and the line under the composer all show this number.',
   'metric.usingTools':
     'Time the sandbox measured tool calls running; overlapping calls count once. Context’s Tool runs times the same calls from when the platform received each call and its result, so the two can differ by a few seconds.',
   'metric.otherWork':
-    'Recorded execution minus the time using tools: model requests, thinking and the harness’s own work.',
-  'metric.activeTime':
-    'From each execution’s first recorded event to its last, summed. The Trajectory’s Recorded execution also counts each run’s start-up and wrap-up, so it is longer.',
+    'Elapsed minus the time using tools: model requests, thinking and the harness’s own work.',
   'metric.toolRuns':
     'From a call to its result as the platform received them, outside model requests; parallel calls count once. The Trajectory’s Using tools times the same calls in the sandbox, so the two can differ by a few seconds.',
   'metric.inputTokens':

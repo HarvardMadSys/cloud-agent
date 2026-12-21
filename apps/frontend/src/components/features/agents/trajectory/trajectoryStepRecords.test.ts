@@ -103,8 +103,10 @@ describe('statusOfTool', () => {
   const answered = (payload: Record<string, unknown>) =>
     statusOfTool(call, stored(2, 'tool_result', payload), idle);
 
-  it('reads a result as cancelled, failed or completed', () => {
+  it('reads a result as cancelled, skipped, failed or completed', () => {
     expect(answered({ native_tool_status: 'cancelled', is_error: true })).toBe('cancelled');
+    // An edit with nothing to change: an error on the wire, recorded as skipped.
+    expect(answered({ native_tool_status: 'skipped', is_error: true })).toBe('skipped');
     expect(answered({ is_error: true })).toBe('failed');
     expect(answered({ exit_code: 2 })).toBe('failed');
     expect(answered({ exit_code: 0 })).toBe('completed');

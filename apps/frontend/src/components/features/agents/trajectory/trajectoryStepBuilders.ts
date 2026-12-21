@@ -15,7 +15,14 @@ import type {
   TurnContext,
 } from './trajectorySteps';
 import type { CallIndex } from './trajectoryStepPasses';
-import { blockOf, resultTextOf, resultView, statusOfTool, timingOf } from './trajectoryStepRecords';
+import {
+  blockOf,
+  resultFailed,
+  resultTextOf,
+  resultView,
+  statusOfTool,
+  timingOf,
+} from './trajectoryStepRecords';
 import { assistantKeyOf, jobIdOf, scopeOf, toolStepKey, turnNoOf } from './trajectoryStepIdentity';
 import { stepName, type StepLabel } from './trajectoryStepText';
 import { OUTCOME_LABEL, OUTCOME_STATUS, outcomeDetail, type StepOutcome } from './runOutcome';
@@ -152,7 +159,7 @@ export function toolStep(
     at: event.created_at ?? null,
     isError:
       payload.is_error === true ||
-      resultEvents.some((item) => asRecord(item.payload).is_error === true),
+      resultEvents.some((item) => resultFailed(asRecord(item.payload))),
     status: ambiguous ? 'unknown' : statusOfTool(event, resultEvents[0], context),
     truncated:
       isTruncatedPayload(payload) ||
@@ -259,8 +266,8 @@ export function orphanResultStep(
     ...stepName('toolResult'),
     detail: preview(resultTextOf(payload)),
     at: event.created_at ?? null,
-    isError: payload.is_error === true,
-    status: 'recorded',
+    isError: resultFailed(payload),
+    status: payload.native_tool_status === 'skipped' ? 'skipped' : 'recorded',
     truncated: isTruncatedPayload(payload),
     timing: timingOf(undefined, event),
     ...(callId ? { callId } : {}),

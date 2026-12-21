@@ -55,6 +55,7 @@ export function ToolIcon({ kind, className = '' }: { kind: ToolKind; className?:
 export type CallOutcome =
   | 'received'
   | 'failed'
+  | 'skipped'
   | 'waiting'
   | 'stopped'
   | 'cancelled'
@@ -63,11 +64,12 @@ export type CallOutcome =
 
 // Each ink reads at AA on a chip's ground in both themes, its tint included:
 // `text-muted` is 4.8:1 or more on gray-100, violet-50, rose-50 and amber-50,
-// rose-700 5.7:1 and amber-700 4.6:1. A stopped or cancelled call is grey:
-// stopping one is not a fault.
+// rose-700 5.7:1 and amber-700 4.6:1. A stopped, cancelled or skipped call is
+// grey: stopping one is not a fault, and neither is an edit with nothing to change.
 const OUTCOME_TONES: Record<CallOutcome, string> = {
   received: 'text-muted',
   failed: 'text-rose-700 dark:text-rose-400',
+  skipped: 'text-muted',
   waiting: 'text-amber-700 dark:text-amber-400',
   stopped: 'text-muted',
   cancelled: 'text-muted',
@@ -81,6 +83,13 @@ const OUTCOME_GLYPHS: Record<Exclude<CallOutcome, 'received'>, ReactNode> = {
     <>
       <circle cx="12" cy="12" r="8.5" />
       <path d="m9.25 9.25 5.5 5.5m0-5.5-5.5 5.5" />
+    </>
+  ),
+  // Skip forward: the call had nothing to do.
+  skipped: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="m9.5 9 3 3-3 3M14.5 9v6" />
     </>
   ),
   // A ring with a turning arc; it holds still for a reader who asked for less motion.

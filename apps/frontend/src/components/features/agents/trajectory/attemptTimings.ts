@@ -6,8 +6,8 @@
 // under the composer and the trajectory's time breakdown both write it with
 // `attemptTotal` from one read (see `conversationMetrics`), so the two never
 // disagree; a turn's footer shows its own attempt's part of it. Context's
-// Timing Stats counts something else, the active time from each attempt's
-// first recorded event to its last, and says so.
+// Timing Stats shows the same sum in the centre of its ring, and divides each
+// attempt's span from its first recorded event to its last.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -171,6 +171,24 @@ export function attemptTotal(
     attempts.some((attempt) => attempt[field] !== null && attempt.approximate);
   const floor = partial || values.length !== attempts.length;
   return `${floor ? '≥ ' : ''}${approximate ? '≈ ' : ''}${duration}`;
+}
+
+/**
+ * One column of the attempts' timing summed in milliseconds, for a picture of
+ * its share: null unless every attempt has a value, so a part is never drawn
+ * against a whole it does not belong to.
+ */
+export function attemptSum(
+  attempts: AttemptTiming[],
+  field: 'durationMs' | 'toolsMs' | 'otherMs',
+): number | null {
+  let sum = 0;
+  for (const attempt of attempts) {
+    const value = attempt[field];
+    if (value === null) return null;
+    sum += value;
+  }
+  return attempts.length > 0 ? sum : null;
 }
 
 /**

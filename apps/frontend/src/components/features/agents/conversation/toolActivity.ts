@@ -61,7 +61,14 @@ interface DelegationCall {
   input: unknown;
   /** The MCP server a Codex call went to; Claude names it in `tool` instead. */
   mcpServer?: string;
-  resultState?: 'received' | 'failed' | 'waiting' | 'not_recorded' | 'cancelled' | 'unknown';
+  resultState?:
+    | 'received'
+    | 'failed'
+    | 'skipped'
+    | 'waiting'
+    | 'not_recorded'
+    | 'cancelled'
+    | 'unknown';
   output?: string;
   isError?: boolean;
   structuredOutput?: unknown;

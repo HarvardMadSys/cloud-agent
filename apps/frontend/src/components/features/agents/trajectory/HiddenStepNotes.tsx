@@ -8,7 +8,7 @@
 import type { RefObject } from 'react';
 
 import { useT } from '@/components/providers';
-import { matchesFilter, type StepFilter } from './trajectoryNavigation';
+import { filterName, matchesFilter, type StepFilter } from './trajectoryNavigation';
 import type { TrajectoryStep } from './trajectorySteps';
 import { stepSearchText } from './trajectoryStepText';
 
@@ -76,7 +76,7 @@ export function HiddenStepNotes({
       ) : null}
       {hiddenByFilter ? (
         <Note
-          text={t('stepDetails.hiddenByFilter', { filter: t(`trajectory.filter.${filter}`) })}
+          text={t('stepDetails.hiddenByFilter', { filter: filterName(t, filter) })}
           action={t('stepDetails.clearFilter')}
           onAction={onClearFilter}
           focusAfter={focusAfter}

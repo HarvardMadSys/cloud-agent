@@ -1,7 +1,7 @@
 'use client';
 
 // A running attempt's elapsed time, counted up each second. The line under the
-// composer and the trajectory's Recorded execution both sum the attempts with
+// composer and the trajectory's Elapsed both sum the attempts with
 // `attemptTotal`. A running attempt has no duration of its own yet, so both
 // give it the whole seconds since the start its turn's row records
 // (`started_at` of its newest attempt).

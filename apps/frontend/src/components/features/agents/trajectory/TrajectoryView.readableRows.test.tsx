@@ -188,7 +188,7 @@ describe('a readable trajectory row', () => {
 });
 
 describe('the filter chips', () => {
-  it('split every step between Tools, Model, User/Steer and Other', () => {
+  it('split every step between the User, Assistant, Tools and Other lanes', () => {
     const steps = executionSteps(
       buildTrajectorySteps([
         event({ id: 1, event_type: 'user_message', payload: { text: 'Go' } }),
@@ -199,7 +199,7 @@ describe('the filter chips', () => {
       ]),
     );
     const counts = filterCounts(steps);
-    expect(counts.tools + counts.model + counts.user + counts.other).toBe(steps.length);
+    expect(counts.input + counts.model + counts.tools + counts.other).toBe(steps.length);
   });
 
   it('show an Other chip that says what it holds', () => {
