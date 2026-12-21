@@ -11,8 +11,9 @@ The patterns are written in the part of regular-expression syntax that Python
 and PostgreSQL read alike, so a unit test checks them with Python's ``re``
 against the messages the platform writes. Order matters: a message that
 quotes something (the agent's error, its last output, a setup script's
-output) starts with a fixed prefix, and those prefixes are matched first, so
-words inside the quoted part never decide the reason.
+output, the sandbox's error, an unexpected exception) starts with a fixed
+prefix. Every pattern anchored at the start is tried before any that is not,
+so words inside the quoted part never decide the reason.
 """
 
 from __future__ import annotations
@@ -45,20 +46,23 @@ FAILURE_PATTERNS: tuple[tuple[TurnFailureReason, str], ...] = (
     ("agent_error", r"^agent reported an error: "),
     ("agent_exited", r"^agent exited -?[0-9]+"),
     ("setup_failed", r"^setup failed \(-?[0-9]+\)"),
-    ("timed_out", r"^shared Agent CLI turn exceeded its execution timeout"),
-    # The runner's refusals, which name what an administrator can change.
-    ("repository_too_large", r"exceeds this host's .+ retained import size limit"),
-    ("site_misconfigured", r"^Site misconfigured: "),
-    ("sign_in_required", r"\(subscription_sign_in_required\)$"),
     ("sandbox_failed", r"^sandbox failed: "),
+    ("host_error", r"^shared live chat failed unexpectedly"),
+    # The platform's own messages that start with fixed text.
+    ("timed_out", r"^shared Agent CLI turn exceeded its execution timeout"),
+    ("site_misconfigured", r"^Site misconfigured: "),
     ("agent_missing", r"^runtime binary .+ is not installed$"),
     ("dispatch_failed", r"^attempt dispatch failed"),
-    ("host_error", r"^shared live chat failed unexpectedly"),
     (
         "sandbox_not_restored",
         r"^(not run because the sandbox could not be restored"
         r"|the sandbox could not be restored after)",
     ),
+    # Matched by text after the start, so tried after every pattern above. The
+    # first two are the runner's refusals, which name what an administrator
+    # can change.
+    ("repository_too_large", r"exceeds this host's .+ retained import size limit"),
+    ("sign_in_required", r"\(subscription_sign_in_required\)$"),
     ("finalization_expired", r"job finalization expired"),
     (
         "server_lost",

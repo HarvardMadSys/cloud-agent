@@ -174,6 +174,12 @@ async def _failed(ledger_db, ledger_store, detail, *, state="failed"):
         ("agent reported an error: PRIVATE-PROVIDER message", "failed", "agent_error", None),
         ("agent exited 12345678901: PRIVATE-OVERFLOW", "failed", "agent_exited", None),
         ("exhausted 3 attempts (lease expired)", "failed", "server_lost", None),
+        (
+            "sandbox failed: PRIVATE-SANDBOX output (subscription_sign_in_required)",
+            "failed",
+            "sandbox_failed",
+            None,
+        ),
         ("PRIVATE-ERROR", "failed", "unrecognized", None),
         ("  ", "failed", "not_recorded", None),
         (None, "failed", "not_recorded", None),

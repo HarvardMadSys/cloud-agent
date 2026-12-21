@@ -28,45 +28,46 @@ def exit_code(detail: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
-@pytest.mark.parametrize(
-    ("detail", "expected"),
-    [
-        ("agent reported an error: 429 rate limited", "agent_error"),
-        ("agent exited 137: Killed", "agent_exited"),
-        ("setup failed (2): npm ERR! missing script", "setup_failed"),
-        ("shared Agent CLI turn exceeded its execution timeout", "timed_out"),
-        (
-            "source checkout (3.1 GiB including its Git objects) exceeds this host's "
-            "2.0 GiB retained import size limit",
-            "repository_too_large",
-        ),
-        (
-            "source archive exceeds this host's 2.0 GiB retained import size limit",
-            "repository_too_large",
-        ),
-        (SITE_MISCONFIGURED_MCP, "site_misconfigured"),
-        (
-            "Codex is not signed in to ChatGPT in this chat. Open this chat's Terminal tab, "
-            f"and send your message again. ({SIGN_IN_REQUIRED})",
-            "sign_in_required",
-        ),
-        ("sandbox failed: container exited unexpectedly", "sandbox_failed"),
-        ("runtime binary 'codex' is not installed", "agent_missing"),
-        ("attempt dispatch failed (OSError)", "dispatch_failed"),
-        ("shared live chat failed unexpectedly: RuntimeError", "host_error"),
-        ("not run because the sandbox could not be restored", "sandbox_not_restored"),
-        ("the sandbox could not be restored after 3 attempts", "sandbox_not_restored"),
-        (
-            "Agent CLI context settled, but job finalization expired; the prompt was not replayed",
-            "finalization_expired",
-        ),
-        ("exhausted 3 attempts (lease expired)", "server_lost"),
-        ("attempt lease lost during shared live execution", "server_lost"),
-        ("retained sandbox activation lease expired; context marked lost", "server_lost"),
-        ("retained Agent CLI turn became indeterminate after prompt admission", "server_lost"),
-        ("PRIVATE-ERROR", "unrecognized"),
-    ],
-)
+#: Each message the platform writes, and the reason it names.
+PLATFORM_MESSAGES = [
+    ("agent reported an error: 429 rate limited", "agent_error"),
+    ("agent exited 137: Killed", "agent_exited"),
+    ("setup failed (2): npm ERR! missing script", "setup_failed"),
+    ("shared Agent CLI turn exceeded its execution timeout", "timed_out"),
+    (
+        "source checkout (3.1 GiB including its Git objects) exceeds this host's "
+        "2.0 GiB retained import size limit",
+        "repository_too_large",
+    ),
+    (
+        "source archive exceeds this host's 2.0 GiB retained import size limit",
+        "repository_too_large",
+    ),
+    (SITE_MISCONFIGURED_MCP, "site_misconfigured"),
+    (
+        "Codex is not signed in to ChatGPT in this chat. Open this chat's Terminal tab, "
+        f"and send your message again. ({SIGN_IN_REQUIRED})",
+        "sign_in_required",
+    ),
+    ("sandbox failed: container exited unexpectedly", "sandbox_failed"),
+    ("runtime binary 'codex' is not installed", "agent_missing"),
+    ("attempt dispatch failed (OSError)", "dispatch_failed"),
+    ("shared live chat failed unexpectedly: RuntimeError", "host_error"),
+    ("not run because the sandbox could not be restored", "sandbox_not_restored"),
+    ("the sandbox could not be restored after 3 attempts", "sandbox_not_restored"),
+    (
+        "Agent CLI context settled, but job finalization expired; the prompt was not replayed",
+        "finalization_expired",
+    ),
+    ("exhausted 3 attempts (lease expired)", "server_lost"),
+    ("attempt lease lost during shared live execution", "server_lost"),
+    ("retained sandbox activation lease expired; context marked lost", "server_lost"),
+    ("retained Agent CLI turn became indeterminate after prompt admission", "server_lost"),
+    ("PRIVATE-ERROR", "unrecognized"),
+]
+
+
+@pytest.mark.parametrize(("detail", "expected"), PLATFORM_MESSAGES)
 def test_each_platform_message_names_its_reason(detail: str, expected: str) -> None:
     assert reason(detail) == expected
 
@@ -79,10 +80,32 @@ def test_each_platform_message_names_its_reason(detail: str, expected: str) -> N
         "agent reported an error: lease expired while Site misconfigured: ",
         "agent exited 1: sandbox failed: (subscription_sign_in_required)",
         "setup failed (1): exhausted 3 attempts (lease expired)",
+        # The sandbox's error and an unexpected exception are quoted too.
+        "sandbox failed: build.log: Grok is not signed in. (subscription_sign_in_required)",
+        "sandbox failed: exceeds this host's 1 GiB retained import size limit",
+        "shared live chat failed unexpectedly: x (subscription_sign_in_required)",
     ],
 )
 def test_quoted_text_cannot_change_the_reason(detail: str) -> None:
     assert reason(detail) == reason(detail.split(":", 1)[0] + ": ")
+
+
+#: Each prefix in front of quoted text, and the reason it names.
+QUOTING_PREFIXES = {
+    "agent reported an error: ": "agent_error",
+    "agent exited 1: ": "agent_exited",
+    "setup failed (1): ": "setup_failed",
+    "sandbox failed: ": "sandbox_failed",
+    "shared live chat failed unexpectedly: ": "host_error",
+}
+
+
+@pytest.mark.parametrize("prefix", QUOTING_PREFIXES)
+@pytest.mark.parametrize(("quoted", "_reason"), PLATFORM_MESSAGES)
+def test_no_platform_message_quoted_after_a_prefix_changes_its_reason(
+    prefix: str, quoted: str, _reason: str
+) -> None:
+    assert reason(prefix + quoted) == QUOTING_PREFIXES[prefix]
 
 
 @pytest.mark.parametrize(
@@ -103,3 +126,6 @@ def test_reasons_are_unique_and_tried_in_a_fixed_order() -> None:
     names = [name for name, _ in FAILURE_PATTERNS]
     assert len(names) == len(set(names))
     assert names[:3] == ["agent_error", "agent_exited", "setup_failed"]
+    # Every pattern anchored at the start is tried before any that is not.
+    anchored = [pattern.startswith("^") for _, pattern in FAILURE_PATTERNS]
+    assert anchored == sorted(anchored, reverse=True)
