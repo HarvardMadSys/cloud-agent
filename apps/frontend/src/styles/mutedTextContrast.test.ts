@@ -49,6 +49,12 @@ import config from '../../tailwind.config';
  * glyphs `SMALL` names may go, each sized to the box it sits in, and the home
  * page's pictures of the product, which draw the app at a reduced scale and
  * are hidden from assistive technology.
+ *
+ * The muted ink is the tertiary of three. Between it and the foreground is the
+ * secondary ink, `text-secondary`, for descriptions, labels, table cells and
+ * menu items; it reads at AA on every ground the muted ink does, darker than
+ * the muted ink and lighter than the foreground in both themes, and each
+ * theme's sits the same step from its foreground.
  */
 
 const SRC = resolve(__dirname, '..');
@@ -328,7 +334,7 @@ const FADED_MUTED = /^(?:placeholder-|text-)muted\/(?:\d+|\[[^\]]+\])$/;
 /** Whether `classes` fade the muted ink. */
 const fadesMuted = (classes: string[]) => classes.some((name) => FADED_MUTED.test(utilityOf(name)));
 
-/** The grounds the muted ink is set on in `theme`, by name. */
+/** The grounds the muted and secondary inks are set on in `theme`, by name. */
 function mutedGrounds(theme: Theme): Record<string, Rgb> {
   const grounds: Record<string, Rgb> = {};
   for (const name of ['surface', 'surface-raised', 'surface-muted', 'surface-hover']) {
@@ -610,6 +616,33 @@ describe('muted text contrast', () => {
         expect(contrast(muted, ground), `${theme}, on ${name}`).toBeGreaterThanOrEqual(AA);
       }
     }
+  });
+
+  it('reads the secondary ink at AA on every surface, between the foreground and the muted ink', () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const [foreground, secondary, muted] = ['foreground', 'ink-secondary', 'muted'].map((name) =>
+        themeColor(theme, name),
+      );
+      for (const [name, ground] of Object.entries(mutedGrounds(theme))) {
+        const on = `${theme}, on ${name}`;
+        expect(contrast(secondary, ground), on).toBeGreaterThanOrEqual(AA);
+        expect(contrast(secondary, ground), on).toBeLessThan(contrast(foreground, ground));
+        expect(contrast(secondary, ground), on).toBeGreaterThan(contrast(muted, ground));
+      }
+    }
+  });
+
+  it("sets each theme's secondary ink the same step from its foreground", () => {
+    // How far the secondary ink is from the foreground towards the muted ink,
+    // in contrast on the surface, on a log scale: 0.44 in the light theme.
+    const step = (theme: Theme) => {
+      const [foreground, secondary, muted] = ['foreground', 'ink-secondary', 'muted'].map((name) =>
+        contrast(themeColor(theme, name), SURFACE[theme]),
+      );
+      return Math.log(foreground / secondary) / Math.log(foreground / muted);
+    };
+    expect(step('light')).toBeCloseTo(0.44, 1);
+    expect(step('dark')).toBeCloseTo(step('light'), 1);
   });
 
   it('sets the muted ink at full strength, since any opacity takes it under AA', () => {
