@@ -166,16 +166,16 @@
       }
     },
     {
-      "files": ["src/components/features/agents/conversation/TurnFooter.tsx"],
+      "files": [
+        "src/components/features/agents/conversation/TurnFooter.tsx",
+        "src/components/features/agents/trajectory/TrajectoryView.tsx"
+      ],
       "rules": {
         "complexity": ["error", 28]
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/page.tsx",
-        "src/components/features/agents/trajectory/TrajectoryView.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/hosts/page.tsx"],
       "rules": {
         "complexity": ["error", 29]
       }

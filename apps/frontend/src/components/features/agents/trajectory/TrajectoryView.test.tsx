@@ -777,10 +777,14 @@ describe('TrajectoryView: how a run ended', () => {
     expect(within(row).queryByText('Failed')).toBeNull();
     expect(mark).not.toHaveClass('bg-rose-400');
     expect(mark).toHaveClass('bg-gray-300');
+    // The row has no red edge or tint, and Errors does not count it.
+    expect(row.className).not.toMatch(/rose/);
+    expect(screen.getByRole('button', { name: 'Errors 1' })).toBeInTheDocument();
     // The call that failed still says so, in red.
     const call = rowAndMark('Exit code 1');
     expect(within(call.row).getByText('Failed')).toHaveClass('text-rose-600');
     expect(call.mark).toHaveClass('bg-rose-400');
+    expect(call.row).toHaveClass('bg-rose-50/70');
   });
 
   it('keeps a failed run red, and names the failure once', () => {
@@ -789,6 +793,7 @@ describe('TrajectoryView: how a run ended', () => {
     expect(within(row).getAllByText('Failed')).toHaveLength(1);
     expect(within(row).getByText('Failed')).toHaveClass('text-rose-600');
     expect(mark).toHaveClass('bg-rose-400');
+    expect(row).toHaveClass('bg-rose-50/70');
   });
 
   it('ends a stopped run in grey', () => {
@@ -797,6 +802,7 @@ describe('TrajectoryView: how a run ended', () => {
     expect(within(row).getByText('Stopped by you')).toHaveClass('text-gray-800');
     expect(within(row).queryByText('Failed')).toBeNull();
     expect(mark).not.toHaveClass('bg-rose-400');
+    expect(row.className).not.toMatch(/rose/);
   });
 
   it('says the outcome in Chinese, and finds it by those words', async () => {
