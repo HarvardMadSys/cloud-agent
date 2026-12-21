@@ -115,6 +115,7 @@ function tallySteps(steps: TrajectoryStep[]): StepTally {
     tools: listed.filter(isToolCall).length,
     turns: new Set(steps.map((step) => step.jobId)),
     steers: {
+      // Keyed by record id alone: record ids are unique across every job and turn.
       byEvent: new Map(
         listed.flatMap((step) =>
           step.steer ? [[step.anchorEventId, step.steer.duringStep] as const] : [],
