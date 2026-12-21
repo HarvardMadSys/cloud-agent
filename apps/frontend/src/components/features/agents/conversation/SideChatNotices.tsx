@@ -11,6 +11,7 @@ import type { AgentJob } from '../types';
  */
 export function SideChatNotices({
   status,
+  sendWhenReady,
   unavailable,
   current,
   draft,
@@ -26,6 +27,8 @@ export function SideChatNotices({
   reload,
 }: {
   status: string;
+  /** A message waits for the side chat to be ready, and is sent then. */
+  sendWhenReady: boolean;
   unavailable: boolean;
   current: Pick<AgentJob, 'archivedAt'> | null;
   draft: string;
@@ -47,11 +50,7 @@ export function SideChatNotices({
   const failure = error ?? loadError ?? actionError;
   return (
     <>
-      {status === 'waiting' ? (
-        <p role="status" className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-          {t('sideChat.waiting')}
-        </p>
-      ) : null}
+      <SideChatProgress status={status} sendWhenReady={sendWhenReady} />
       {unavailable ? (
         <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
           {current?.archivedAt ? t('sideChat.archived') : t('sideChat.lost')}
@@ -83,6 +82,25 @@ export function SideChatNotices({
             </button>
           ) : null}
         </div>
+      ) : null}
+    </>
+  );
+}
+
+/** What the side chat waits for: the main task, and itself for a message held until then. */
+function SideChatProgress({ status, sendWhenReady }: { status: string; sendWhenReady: boolean }) {
+  const t = useT();
+  return (
+    <>
+      {status === 'waiting' ? (
+        <p role="status" className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+          {t('sideChat.waiting')}
+        </p>
+      ) : null}
+      {sendWhenReady ? (
+        <p role="status" className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+          {t('sideChat.sendsWhenReady')}
+        </p>
       ) : null}
     </>
   );

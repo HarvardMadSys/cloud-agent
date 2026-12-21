@@ -164,6 +164,7 @@ export const taskPageEn = {
   'sideChat.stop': 'Stop side chat',
   'sideChat.waiting': 'Waiting for the main task to finish…',
   'sideChat.preparing': 'Preparing side chat…',
+  'sideChat.sendsWhenReady': 'Preparing side chat… Your message sends once it is ready.',
   'sideChat.queued': 'Queued after this run',
   'sideChat.created': 'Side chat created',
   'sideChat.archived': 'This side chat is archived.',

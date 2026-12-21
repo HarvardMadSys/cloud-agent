@@ -89,6 +89,7 @@ function SideChatContent({
   // a change of language says it again and no effect or callback that sets it
   // needs `t`.
   const [actionError, setActionError] = useState<string | null>(null);
+  const [sendWhenReady, setSendWhenReady] = useState(false);
   const pickedModel = useRef(false);
   const pickedEffort = useRef(false);
   const modelInitialized = useRef(false);
@@ -227,6 +228,7 @@ function SideChatContent({
 
   const { send, fixReview, stop } = useSideChatSend({
     ready,
+    status,
     current,
     session,
     unavailable,
@@ -248,6 +250,8 @@ function SideChatContent({
     setSubmitting,
     setStopping,
     setActionError,
+    sendWhenReady,
+    setSendWhenReady,
   });
 
   useEffect(() => {
@@ -357,6 +361,7 @@ function SideChatContent({
           />
           <SideChatNotices
             status={status}
+            sendWhenReady={sendWhenReady}
             unavailable={unavailable}
             current={current}
             draft={draft}
