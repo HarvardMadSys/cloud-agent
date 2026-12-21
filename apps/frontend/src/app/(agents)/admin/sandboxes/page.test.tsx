@@ -49,6 +49,7 @@ vi.mock('@/lib/api/adminSandboxes', () => ({
 }));
 
 import AdminSandboxesPage from './page';
+import { getServerNames } from '@/lib/api/serverNames';
 import { chooseOption } from '@/components/ui/__tests__/select';
 
 type InventoryPage = Awaited<ReturnType<typeof getAdminSandboxes>>;
@@ -153,6 +154,16 @@ afterEach(() => {
 });
 
 describe('running sandbox inventory', () => {
+  it('names each host by its server and links to that server (#1719 follow-up)', async () => {
+    vi.mocked(getServerNames).mockResolvedValue(
+      new Map([['host-one', { name: 'pot', allocationId: 'alloc-pot' }]]),
+    );
+    render(<AdminSandboxesPage />);
+    const link = await screen.findByRole('link', { name: 'pot' });
+    expect(link).toHaveAttribute('href', '/admin/hosts?server=alloc-pot');
+    expect(link).toHaveAttribute('title', 'pot · host-one');
+  });
+
   it('selects and changes only visible rows after filtering out a previously selected sandbox', async () => {
     const rows = ['target-one', 'target-two', 'hidden'].map((id) =>
       sandbox({

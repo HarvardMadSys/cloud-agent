@@ -23,6 +23,10 @@ import { resetAccountNames } from './src/app/(agents)/admin/accountNames';
 vi.mock('@/lib/api/accountLookup', () => ({
   lookupAccounts: vi.fn(async () => ({ accounts: [] })),
 }));
+// Sandboxes name each host by its server; tests see host ids unless they say otherwise.
+vi.mock('@/lib/api/serverNames', () => ({
+  getServerNames: vi.fn(async () => new Map()),
+}));
 
 // `findBy*` and `waitFor` give up after 1 s by default. That is a wait for a
 // render, not a requirement on it, and on a busy CI host a render that is
