@@ -10,7 +10,7 @@
 // (`started_at` of its newest attempt); a running turn whose row does not
 // carry it is left out of the total, which then starts with "≥" as before.
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 
 import type { AgentJobApi } from '@/lib/api/agents';
 import { useNow } from '@/lib/useNow';
@@ -63,6 +63,19 @@ function withRunning(
   });
 }
 
+/**
+ * The current time while an attempt runs. `useNow` keeps the time of its last
+ * tick, which is long past when an attempt starts running after the card was
+ * drawn, so the clock is read again on the render where `live` turns on.
+ */
+function useLiveNow(live: boolean): number {
+  const ticked = useNow(live);
+  const [since, setSince] = useState<number | null>(() => (live ? Date.now() : null));
+  if (live && since === null) setSince(Date.now());
+  if (!live && since !== null) setSince(null);
+  return Math.max(ticked, since ?? 0);
+}
+
 export function useTimeBreakdown(jobs: AgentJobApi[]): TimeBreakdown {
   // On a conversation page the line under the composer has read these turns'
   // timing already; reading it here too would send every request twice.
@@ -73,7 +86,7 @@ export function useTimeBreakdown(jobs: AgentJobApi[]): TimeBreakdown {
   const partial = shared?.partial ?? false;
   const starts = useMemo(() => runningStarts(jobs), [jobs]);
   const live = recorded.some((attempt) => attempt.durationMs === null && starts.has(attempt.key));
-  const now = useNow(live);
+  const now = useLiveNow(live);
   const attempts = live ? withRunning(recorded, starts, now) : recorded;
   return {
     attempts,
