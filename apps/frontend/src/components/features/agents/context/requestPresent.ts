@@ -10,6 +10,7 @@
 
 import type {
   CompositionEntryApi,
+  EventContentApi,
   NativeSnapshotApi,
   NativeSnapshotCategoryApi,
   RequestCompositionApi,
@@ -145,3 +146,14 @@ export const EXCLUDED_REASONS = [
   'subagent',
   'this_request_output',
 ] as const;
+
+/**
+ * The stored text read so far, with one more window of it. The first window
+ * starts the text over, and a later one joins only where the text ends, so an
+ * item read again never shows its text twice.
+ */
+export function withPage(pages: EventContentApi[], page: EventContentApi): EventContentApi[] {
+  if (page.offset === 0) return [page];
+  const last = pages[pages.length - 1];
+  return last !== undefined && last.next_offset === page.offset ? [...pages, page] : pages;
+}

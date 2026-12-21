@@ -5,7 +5,7 @@
 // called the live window. Each stored item opens its trajectory step, or its
 // turn, and expands into the text the platform stored.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import {
   getEventContent,
@@ -27,6 +27,7 @@ import {
   type EntryOrder,
   nativeCategories,
   nativeState,
+  withPage,
   type BarSegment,
 } from './requestPresent';
 
@@ -376,16 +377,23 @@ function EntryContent({ jobId, eventId }: { jobId: string; eventId: number }) {
   const [pages, setPages] = useState<EventContentApi[]>([]);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Only the newest read answers: the item is read again when the page
+  // refreshes with another of the task's runs as its job.
+  const reads = useRef(0);
   const next = pages.length === 0 ? 0 : pages[pages.length - 1].next_offset;
   const load = (offset: number) => {
+    const read = ++reads.current;
     setLoading(true);
+    setFailed(false);
     getEventContent(jobId, eventId, offset).then(
       (page) => {
+        if (read !== reads.current) return;
         setLoading(false);
-        if (page) setPages((current) => [...current, page]);
+        if (page) setPages((current) => withPage(current, page));
         else setFailed(true);
       },
       () => {
+        if (read !== reads.current) return;
         setLoading(false);
         setFailed(true);
       },
