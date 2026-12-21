@@ -770,3 +770,54 @@ describe('secondary text size', () => {
     }
   });
 });
+
+/**
+ * A live run's state pulses in its status colour: the sidebar row's icon and
+ * the header pill's dot (`ui-pulse` in globals.css). At its faintest the blue
+ * still has to read as a graphic, 3:1, on every ground it sits on. Tailwind's
+ * `animate-pulse` faded it to half, 2.3:1 on the light sidebar.
+ */
+describe('a live state’s pulse', () => {
+  /** WCAG's least contrast for a graphic that carries meaning (1.4.11). */
+  const GRAPHIC = 3;
+  /** The sidebar, a hovered row, the open row and the page. */
+  const GROUNDS = ['surface-muted', 'surface-hover', 'surface-raised', 'surface'];
+
+  function pulseDim(): number {
+    const values: string[] = [];
+    STYLESHEET.walkRules(':root', (rule) => {
+      rule.walkDecls('--ui-pulse-dim', (declaration) => {
+        values.push(declaration.value);
+      });
+    });
+    return Number(values.at(-1));
+  }
+
+  it('fades only as far as --ui-pulse-dim', () => {
+    const steps: string[] = [];
+    STYLESHEET.walkAtRules('keyframes', (rule) => {
+      if (rule.params === 'ui-pulse')
+        rule.walkDecls('opacity', (step) => void steps.push(step.value));
+    });
+    expect(steps).toEqual(['var(--ui-pulse-dim)']);
+  });
+
+  it.each(['light', 'dark'] as const)(
+    'keeps the %s theme’s blue at 3:1 at its faintest',
+    (theme) => {
+      const blue = themeColor(theme, 'status-info');
+      for (const name of GROUNDS) {
+        const ground = themeColor(theme, name);
+        expect(contrast(over(blue, pulseDim(), ground), ground), name).toBeGreaterThanOrEqual(
+          GRAPHIC,
+        );
+      }
+    },
+  );
+
+  it('would not at half, as animate-pulse had it', () => {
+    const sidebar = themeColor('light', 'surface-muted');
+    const blue = themeColor('light', 'status-info');
+    expect(contrast(over(blue, 0.5, sidebar), sidebar)).toBeLessThan(GRAPHIC);
+  });
+});

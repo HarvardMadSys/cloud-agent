@@ -11,28 +11,16 @@ import {
   type RunState,
   type RunTimeJob,
 } from '../runState';
-
-/** The dot's colour for each state; the live ones pulse. */
-const DOTS: Record<RunState, string> = {
-  queued: 'bg-muted',
-  settingUp: 'bg-status-info',
-  starting: 'bg-status-info',
-  awaitingFirst: 'bg-status-info',
-  thinking: 'bg-status-info',
-  runningTool: 'bg-status-info',
-  finishing: 'bg-status-info',
-  stopping: 'bg-muted',
-  done: 'bg-status-success',
-  stopped: 'bg-muted',
-  failed: 'bg-status-error',
-};
+import { RUN_STATE_TONES, TONE_FILL } from '../stateTones';
 
 /**
  * The run's state in the task header, and how long it has taken: one pill,
  * the same state the transcript's status line and the sidebar read
- * (`runState`). While the run is live its time counts up each second and its
- * dot pulses, except where the reader asked for reduced motion. It is not a
- * live region: the transcript's status line announces what the agent does.
+ * (`runState`). Its dot has the colour the sidebar row's icon has for the
+ * state (`stateTones`). While the run is live its time counts up each second
+ * and its dot pulses, except where the reader asked for reduced motion. It is
+ * not a live region: the transcript's status line announces what the agent
+ * does.
  *
  * Below 900px, where the title can wrap, the pill keeps one width whatever it
  * says, so the title does not move as the run goes from Thinking to Running
@@ -59,8 +47,8 @@ export function RunStatusPill({ job, run }: { job: RunTimeJob & { id: string }; 
     >
       <span
         aria-hidden="true"
-        className={`h-2 w-2 shrink-0 rounded-full ${DOTS[run]} ${
-          live ? 'animate-pulse motion-reduce:animate-none' : ''
+        className={`h-2 w-2 shrink-0 rounded-full ${TONE_FILL[RUN_STATE_TONES[run]]} ${
+          live ? 'ui-pulse motion-reduce:animate-none' : ''
         }`}
       />
       <span className={live && clock ? 'agent-conversation-label' : undefined}>{label}</span>

@@ -4,6 +4,7 @@ import { useT } from '@/components/providers';
 
 import { isSuccessfulState } from '../conversationJob';
 import { useRowRun, type ShownRun } from '../shownRun';
+import { TONE_TEXT } from '../stateTones';
 import { activityLabel } from './relativeTime';
 
 type RowStatus = 'queued' | 'running' | 'failed' | 'signIn' | 'stopped' | 'done' | 'idle';
@@ -53,7 +54,7 @@ function stroke(path: string, className: string) {
 }
 
 /** A ring with something inside it, drawn thinner so the inside stays legible. */
-function ring(inside: React.ReactNode, className = 'text-muted') {
+function ring(inside: React.ReactNode, className = TONE_TEXT.quiet) {
   return (
     <svg className={`h-3 w-3 ${className}`} viewBox="0 0 12 12" fill="none" aria-hidden="true">
       <circle cx="6" cy="6" r="4.75" stroke="currentColor" strokeWidth={1.3} />
@@ -65,25 +66,26 @@ function ring(inside: React.ReactNode, className = 'text-muted') {
 /**
  * The shape and colour of each state: green for done, amber for stopped, red
  * for failed and blue for running, whose glyph pulses (`PULSE`); queued and
- * idle stay grey. None is a plain dot or square: the row's unread mark is a
- * dot, and a grey square for a stopped run read as one. Done and stopped were
- * both grey, and told apart only by a small check or ring.
+ * idle stay grey. The colours are the header pill's (`stateTones`). None is a
+ * plain dot or square: the row's unread mark is a dot, and a grey square for
+ * a stopped run read as one. Done and stopped were both grey, and told apart
+ * only by a small check or ring.
  */
 const GLYPHS: Record<RowStatus, React.ReactNode> = {
-  done: stroke('M2.5 6.5 5 9l4.5-5.5', 'text-status-success'),
-  failed: stroke('m3.5 3.5 5 5m0-5-5 5', 'text-status-error'),
+  done: stroke('M2.5 6.5 5 9l4.5-5.5', TONE_TEXT.success),
+  failed: stroke('m3.5 3.5 5 5m0-5-5 5', TONE_TEXT.error),
   // A dot in a ring, like the header's pulsing dot for a live run.
-  running: ring(<circle cx="6" cy="6" r="2.1" fill="currentColor" />, 'text-status-info'),
+  running: ring(<circle cx="6" cy="6" r="2.1" fill="currentColor" />, TONE_TEXT.live),
   // An exclamation mark in an amber ring: the agent waits for its owner to
   // sign in to their plan, which is the next step, not a failure.
   signIn: ring(
     <path d="M6 3.5v3M6 8.4v.1" stroke="currentColor" strokeWidth={1.3} strokeLinecap="round" />,
-    'text-status-warning',
+    TONE_TEXT.warning,
   ),
   // A stop button: a square inside a ring.
   stopped: ring(
     <rect x="4.1" y="4.1" width="3.8" height="3.8" rx="0.6" fill="currentColor" />,
-    'text-status-warning',
+    TONE_TEXT.warning,
   ),
   // A clock: waiting for a host to start the turn.
   queued: ring(
@@ -95,11 +97,14 @@ const GLYPHS: Record<RowStatus, React.ReactNode> = {
       strokeLinejoin="round"
     />,
   ),
-  idle: stroke('M3.5 6h5', 'text-muted'),
+  idle: stroke('M3.5 6h5', TONE_TEXT.quiet),
 };
 
-/** A running conversation's glyph pulses, except where the reader asked for reduced motion. */
-const PULSE = 'animate-pulse motion-reduce:animate-none';
+/**
+ * A running conversation's glyph pulses, no fainter than 70% so its blue keeps
+ * 3:1 on the sidebar, except where the reader asked for reduced motion.
+ */
+const PULSE = 'ui-pulse motion-reduce:animate-none';
 
 /**
  * The state icon at the start of a sidebar row: a pulsing blue dot in a ring

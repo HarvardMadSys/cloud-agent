@@ -102,8 +102,8 @@ describe('conversation status in sidebar rows', () => {
         />,
       );
       expect(screen.getByLabelText(label)).toHaveAttribute('title', label);
-      if (label === 'Running') expect(screen.getByLabelText(label)).toHaveClass('animate-pulse');
-      else expect(screen.getByLabelText(label)).not.toHaveClass('animate-pulse');
+      if (label === 'Running') expect(screen.getByLabelText(label)).toHaveClass('ui-pulse');
+      else expect(screen.getByLabelText(label)).not.toHaveClass('ui-pulse');
       if (inProgress) expect(screen.queryByLabelText('Unread result')).not.toBeInTheDocument();
       else expect(screen.getByLabelText('Unread result')).toBeInTheDocument();
     },
@@ -322,7 +322,7 @@ describe('sessions waiting for human review', () => {
       mocks.review.mockReturnValue(null);
       rerender(<TaskRow {...props} isUnread={() => false} />);
       expect(screen.queryByRole('status', { name: reason })).not.toBeInTheDocument();
-      expect(screen.getByLabelText('Running')).toHaveClass('animate-pulse');
+      expect(screen.getByLabelText('Running')).toHaveClass('ui-pulse');
     },
   );
 });

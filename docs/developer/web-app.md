@@ -327,10 +327,12 @@ The title row ends with one status pill for the shown turn's run
 **Awaiting reply**, **Thinking**, **Running tool**, **Finishing**, **Stopping**, **Done**, **Stopped** or
 **Failed**, followed by the run's time: from the message being sent while it
 is queued, from its start while it runs, and from its start to its end once
-it has ended. Its dot pulses while the run is live, except under reduced
-motion. Below 900px, where the title can wrap, the pill keeps one width
-whatever it says, so the title does not move as the run goes from one state
-to the next. Below 42rem it shows the time while the run is live and the state
+it has ended. Its dot has the colour of the sidebar row's icon (blue while
+the run is under way, green when done, amber when stopped, red when failed,
+grey while queued or stopping; `stateTones.ts`) and pulses while the run is
+live, except under reduced motion. Below 900px, where the title can wrap,
+the pill keeps one width whatever it says, so the title does not move as the
+run goes from one state to the next. Below 42rem it shows the time while the run is live and the state
 once it has ended, and the rest is its tooltip and accessible text. The pill,
 the status line in the transcript and the message box, and the sidebar row's
 icon all read one state, derived from the turn's row and its records
