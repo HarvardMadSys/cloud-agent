@@ -281,6 +281,43 @@ Sources: [`useConversationQueue.ts`](../../apps/frontend/src/components/features
 [`useComposerDraft.ts`](../../apps/frontend/src/components/features/agents/composer/useComposerDraft.ts)
 and [`useTurnGitMetadata.ts`](../../apps/frontend/src/components/features/agents/workspace/useTurnGitMetadata.ts).
 
+### The composer's layout
+
+Under the message box, one row holds the **+** menu, **Prompt options**, the
+model and reasoning pickers, and **Steer now** or Send. The row is a size
+container (`composer-controls` in `globals.css`). From 640px, in a composer
+narrower than 36rem, as beside the workspace or the inspector, it hides the
+words that repeat a control's name, such as **Reasoning** and **Auto only**,
+and cuts the model's name short, so the row does not wrap. A phone keeps two
+rows.
+
+On the Trajectory tab the composer is one line high, with no controls, until
+it is used. Focus, a draft, an attachment or open prompt options keep it
+whole. It folds again once focus has left it and the press that moved focus
+has ended, so a click on a step row selects the row under the pointer
+(`composerRest.ts`). Skills and tool permissions, opened from the **+** menu,
+give focus back to the message box when they close, on either tab: the menu
+item that opened them is gone by then. The queue of messages waiting to be sent is one line
+there too until the reader opens it, and lists at most 8rem when open. While
+it is folded, that line says **Not sent** when the server refused a message,
+whose reason is in the list. Chat keeps the whole composer, and its queue
+stays open unless the reader folded it.
+
+The line under the composer keeps its height while it is empty, so the
+composer stays where it is when the first number arrives. **Back to bottom**
+is centered over the transcript, away from each row's **Show tool call** and
+**View execution** at the right edge.
+
+The row that holds the chat column and its side panels clips what overflows
+it and cannot scroll (`overflow: clip` in `JobDetail.tsx`). The transcript's
+visually hidden status text is positioned against the column, outside the
+transcript's scroller, so the row had content below its end. When something
+brought that text into view, the row scrolled: the chat column moved up and
+a blank band stayed under the composer until a reload.
+
+[`steady-layout.spec.ts`](../../apps/frontend/e2e/steady-layout.spec.ts)
+checks these in a browser at 1046x685, with a run streaming.
+
 ### The turn rail
 
 The rail sits in the Chat column's right gutter when the conversation has at
@@ -623,7 +660,8 @@ The line under the composer shows two numbers for the whole task, such as
 `Task 3m 44s · 12 tool calls`, and opens the Context tab, which has the rest.
 It starts with **Task** because the newest turn's own line, which starts with
 **This run**, is on screen with it. It stays on one line: with the workspace
-open beside the chat it is cut short, not wrapped. A screen narrower than
+open beside the chat it is cut short, not wrapped. It keeps that line's height
+while it has nothing to show. A screen narrower than
 640 px, such as a phone, does not show the line, because the composer's
 controls already take more rows there. The Trajectory tab shows the elapsed
 time on every screen as **Recorded execution**, and lists each tool call. A
@@ -634,7 +672,7 @@ says what it counts and names the other view's number where the two differ:
 
 | Number | Shown in | Source |
 |---|---|---|
-| Elapsed time | The line under the composer, and **Recorded execution** in the Trajectory | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded, and starts with `≥` while an attempt has not ended or while the steps include a turn the page has not loaded. In the Trajectory a running attempt counts instead, from the start its turn's row records to now, once a second, marked with a pulsing dot (`useTimeBreakdown.ts`). A turn's **This run** line shows its own attempt's part. |
+| Elapsed time | The line under the composer, and **Recorded execution** in the Trajectory | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded. A running attempt counts from the start its turn's row records to now, once a second, in both places from one value (`liveAttempts.ts`), and the Trajectory marks it with a pulsing dot. The number starts with `≥` while an attempt whose row records no start has not ended, or while the steps include a turn the page has not loaded. A turn's **This run** line shows its own attempt's part. |
 | Active time | Timing stats in Context | Each execution's first recorded event to its last, so it is shorter than the elapsed time. The card says so. |
 | Using tools, other work | **Using tools** and **Other work** in the Trajectory, and a turn's time split | The tool windows the sandbox measured (`tool_time_ms`), overlapping calls once. Other work is the elapsed time minus it. |
 | Tool runs | Timing stats in Context | Each call to its result as the platform received them, outside model requests, overlapping calls once. It times the same calls as **Using tools** from the stored events, so the two can differ by a few seconds of delivery. |

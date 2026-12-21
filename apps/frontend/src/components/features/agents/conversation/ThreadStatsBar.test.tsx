@@ -92,13 +92,26 @@ describe('ThreadStatsBar', () => {
     expect(screen.getByText('Task 3m 44s · 12 tool calls')).toBeInTheDocument();
   });
 
-  it('stays absent until there is something to say, rather than showing an empty line', () => {
+  it('keeps its line’s height while it has nothing to say, so the composer does not move', () => {
+    // It used to be absent until the first figure arrived, and the composer
+    // above it moved up by a line when it did.
     vi.mocked(useConversationMetrics).mockReturnValue({ elapsed: null, toolCalls: null });
     const { container, rerender } = render(<ThreadStatsBar />);
-    expect(container).toBeEmptyDOMElement();
+    const empty = container.firstElementChild;
+    expect(empty).toBeEmptyDOMElement();
+    expect(empty).toHaveClass('h-[18px]', 'mt-1.5');
+    expect(screen.queryByLabelText('Task totals')).not.toBeInTheDocument();
 
-    vi.mocked(useConversationMetrics).mockReturnValue(null);
+    vi.mocked(useConversationMetrics).mockReturnValue({ elapsed: '8s', toolCalls: null });
     rerender(<ThreadStatsBar />);
+    expect(container.firstElementChild).toBe(empty);
+    expect(empty).toHaveClass('h-[18px]', 'mt-1.5');
+    expect(screen.getByLabelText('Task totals')).toHaveTextContent('Task 8s');
+  });
+
+  it('is absent outside a conversation page', () => {
+    vi.mocked(useConversationMetrics).mockReturnValue(null);
+    const { container } = render(<ThreadStatsBar />);
     expect(container).toBeEmptyDOMElement();
   });
 });

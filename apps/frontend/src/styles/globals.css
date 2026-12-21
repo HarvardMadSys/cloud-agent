@@ -374,6 +374,21 @@
       var(--ui-shadow-md);
   }
 
+  /* The follow-up composer's controls keep one row from the `sm` width up.
+     In a narrow composer, beside the workspace or the inspector, the words
+     that repeat a control's name or tooltip give way. */
+  .ui-composer-controls {
+    container: composer-controls / inline-size;
+  }
+
+  @media (min-width: 640px) {
+    @container composer-controls (max-width: 36rem) {
+      .ui-composer-controls [data-composer-optional] {
+        display: none;
+      }
+    }
+  }
+
   /* The new-task page's prompt box is the page's subject: it sits higher. */
   .ui-composer-hero {
     box-shadow: var(--ui-shadow-md);

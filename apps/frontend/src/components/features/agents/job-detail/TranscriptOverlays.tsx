@@ -78,7 +78,12 @@ export function TurnRailOverlay({
   );
 }
 
-/** Where the reader's last jump landed, and Back to bottom, just above the composer. */
+/**
+ * Where the reader's last jump landed, and Back to bottom, just above the
+ * composer and centered on the column. A row's own controls (Show tool call,
+ * View execution) sit at its right edge, where Back to bottom used to cover
+ * the one scrolled under it.
+ */
 export function BackToBottomOverlay({
   scroll,
   composerHeight,
@@ -105,7 +110,7 @@ export function BackToBottomOverlay({
       }}
     >
       <div
-        className={`mx-auto flex w-full max-w-4xl flex-col items-end gap-2 ${showRail ? 'pl-4 pr-10' : 'px-4'}`}
+        className={`mx-auto flex w-full max-w-4xl flex-col items-center gap-2 ${showRail ? 'pl-4 pr-10' : 'px-4'}`}
       >
         {/* One live region for both answers: where a jump landed, and
           when it could not land at all. It is always in the DOM, since
