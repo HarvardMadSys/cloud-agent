@@ -262,11 +262,11 @@ class AgentJobCreate(BaseModel):
         return value
 
 
-#: Why a turn is not a Fork anchor now, the first that applies
-#: (``api._job_views.native_fork_blocker``): a run is still going in the
-#: conversation, a Fork of it is being made, the turn did not succeed, its
-#: agent has no native fork, it ran on the owner's own subscription, its
-#: host cannot fork, its native session is not ready, or it has no workspace.
+#: Why a turn is not a Fork anchor now. ``api._job_views.native_fork_blocker``
+#: returns the first that applies, checked in this order: the conversation has
+#: no workspace, a run is still going in it, a Fork of it is being made, the
+#: turn did not succeed, its agent has no native fork, it ran on the owner's own
+#: subscription, its host cannot fork, or its native session is not ready.
 NativeForkBlocker = Literal[
     "running",
     "forking",
