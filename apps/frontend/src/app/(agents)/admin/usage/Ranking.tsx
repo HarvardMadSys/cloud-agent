@@ -119,6 +119,17 @@ function unfilterable(row: RankingRow, noun: RankedNoun, ranked: number): string
     : 'Too long to filter by exactly. It is still counted.';
 }
 
+/** A row's numbers in its tooltip: `3 turns · 30,413 tokens reported · 75% of the selection`. */
+function rowDetail(usage: AdminUsageAggregate, tokens: number | null, part: number): string {
+  return [
+    `${number(usage.run_count)} turn${usage.run_count === 1 ? '' : 's'}`,
+    tokens === null
+      ? 'no usage reported yet'
+      : `${number(tokens)} token${tokens === 1 ? '' : 's'} reported`,
+    `${Math.round(part * 100)}% of the selection`,
+  ].join(' · ');
+}
+
 function RankRow({
   row,
   name,
@@ -143,13 +154,6 @@ function RankRow({
   const account = row.key === null ? undefined : ranking.accounts?.[row.key];
   const status = accountStatus(account);
   const cost = row.key === null || row.rest ? undefined : ranking.costs?.byKey[row.key];
-  const detail = [
-    `${number(usage.run_count)} turn${usage.run_count === 1 ? '' : 's'}`,
-    tokens === null
-      ? 'no usage reported yet'
-      : `${number(tokens)} token${tokens === 1 ? '' : 's'} reported`,
-    `${Math.round(part * 100)}% of the selection`,
-  ].join(' · ');
   const reason =
     identity === null ? unfilterable(row, ranking.noun, ranking.breakdown.groups.length) : null;
   return (
@@ -159,7 +163,7 @@ function RankRow({
         name,
         identity !== name ? identity : null,
         status?.label,
-        detail,
+        rowDetail(usage, tokens, part),
         cost === undefined ? null : `${formatUsd(cost, { precise: true })} estimated cost`,
         reason,
       ]
