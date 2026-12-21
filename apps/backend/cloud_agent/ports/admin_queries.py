@@ -116,6 +116,22 @@ class AdminDatabaseQueries(Protocol):
         ...
 
 
+class AdminOverviewQueries(Protocol):
+    """The counts the admin Overview shows that no other admin read gives."""
+
+    async def pending_applications(self) -> tuple[int, datetime | None]:
+        """How many applications wait for review, and when the oldest was submitted."""
+        ...
+
+    async def failed_turns(self, *, since: datetime, until: datetime) -> int:
+        """How many turns created in ``[since, until)`` ended failed.
+
+        The same turns the admin runs list shows for ``state=failed`` and that
+        window.
+        """
+        ...
+
+
 class AdminRunQueries(Protocol):
     """Content-free run metadata, attempts, usage inputs and resource rows."""
 
@@ -232,13 +248,13 @@ class AdminUsageQueries(Protocol):
         *,
         since: datetime,
         until: datetime,
-        user_id: str,
+        user_id: str | None,
         thread_ids: list[str] | None,
         max_runs: int,
         max_attempts: int,
         deadline: float,
     ) -> AsyncIterator[tuple[list[dict[str, Any]], list[dict[str, Any]]]]:
-        """Yield one owner's selection as consecutive bounded batches.
+        """Yield one owner's selection, or every owner's, as consecutive bounded batches.
 
         Raises:
             UsageQueryTooLarge: If even the smallest batch exceeds a budget.

@@ -949,7 +949,8 @@ describe('AgentsLayout product navigation', () => {
     ['/', 'Tasks', 'page'],
     ['/job-1', 'Tasks', 'true'],
     ['/archived', 'Tasks', 'true'],
-    ['/admin/users', 'Admin', 'page'],
+    ['/admin', 'Admin', 'page'],
+    ['/admin/users', 'Admin', 'true'],
     ['/admin/runs/job-1', 'Admin', 'true'],
     ['/settings/my-settings', 'My settings', 'page'],
     ['/settings/plugins', 'My settings', 'true'],
@@ -963,7 +964,7 @@ describe('AgentsLayout product navigation', () => {
     );
     expect(items.map((item) => item.getAttribute('href'))).toEqual([
       '/',
-      '/admin/users',
+      '/admin',
       '/settings/my-settings',
     ]);
     for (const item of items) {

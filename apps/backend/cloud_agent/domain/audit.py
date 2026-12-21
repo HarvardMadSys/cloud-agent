@@ -267,6 +267,59 @@ ACTIONS: dict[str, AuditAction] = {action.name: action for action in _DECLARED}
 if len(ACTIONS) != len(_DECLARED):  # pragma: no cover - a declaration typo
     raise RuntimeError("an audit action is declared twice")
 
+#: The actions the admin Overview lists as recent sensitive events. They take
+#: access away or give it back, delete, change a role, change who may sign up
+#: or how the deployment runs, remove a server, or change a server's lease
+#: policy. Routine work stays on the Audit log only: approving or rejecting an
+#: application (the Overview counts pending ones), notes, broadcasts, sandbox
+#: and measurement controls, and reads of stored data (its "Data access"
+#: filter).
+SENSITIVE_ACTIONS: tuple[str, ...] = (
+    # Suspensions and withdrawn access, and their reversal.
+    "agent.local_account.suspend",
+    "agent.local_account.restore",
+    "agent.local_account.revoke",
+    "agent.local_account.resume",
+    # Deletions.
+    "agent.local_account.delete",
+    "agent.local_account.erase",
+    "agent.local_login_events.purge",
+    # Roles.
+    "agent.local_account.grant_admin",
+    "agent.local_account.revoke_admin",
+    "agent.local_account.setup_admin",
+    "agent.local_account.transfer_team",
+    # Who may sign up.
+    "agent.local_signup_domain.add",
+    "agent.local_signup_domain.remove",
+    # Settings: every action the Audit log files under Settings.
+    "agent.settings.update",
+    "agent.host_settings.set",
+    "agent.runner_host.set_settings",
+    "agent.sandbox_archive_settings.set",
+    "agent.compute.cloudlab_defaults.set",
+    "agent.compute.chameleon_defaults.set",
+    "agent.compute.cloudlab_autoscaling.set",
+    "agent.compute.ssh_key.set",
+    "agent.database.pgadmin.setup",
+    "agent.source_control.github_app_created",
+    "agent.runtime_version.set",
+    "agent.runtime_version.upgrade",
+    "agent.operator_model_connection.create",
+    "agent.operator_model_connection.update",
+    "agent.operator_model_connection.rotate_key",
+    "agent.operator_model_connection.enable",
+    "agent.operator_model_connection.disable",
+    "agent.operator_model_connection.delete",
+    # Servers removed, and the lease policy.
+    "agent.runner_host.remove",
+    "agent.runner_host.forget",
+    "agent.compute.server.remove",
+    "agent.compute.server.force_remove",
+    "agent.compute.allocation.retire",
+    "agent.compute.allocation.policy",
+)
+
 
 def audit_action(name: str) -> AuditAction | None:
     """The declaration of ``name``, or ``None`` for an action nobody declared."""
@@ -358,6 +411,7 @@ __all__ = [
     "ACTIONS",
     "ALL",
     "PEOPLE",
+    "SENSITIVE_ACTIONS",
     "ActorType",
     "Attribution",
     "AuditAction",

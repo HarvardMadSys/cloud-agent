@@ -75,6 +75,14 @@ msgid "[Provisioning Kata](#provisioning-kata-on-a-runner-host)"
 msgstr "[配置 Kata](#provisioning-kata-on-a-runner-host)"
 
 #: ../developer/operations.md
+msgid "See what is waiting for an administrator"
+msgstr "查看等待管理员处理的事项"
+
+#: ../developer/operations.md
+msgid "[The admin Overview](#the-admin-overview)"
+msgstr "[管理后台 Overview](#the-admin-overview)"
+
+#: ../developer/operations.md
 msgid "Change application behavior, integrations, or appearance"
 msgstr "修改应用行为、集成或外观"
 
@@ -263,6 +271,81 @@ msgstr ""
 "配置项都写在 [ENVIRONMENT.md](../../ENVIRONMENT.md) 里；管理员管理的 SSH 主机和 CloudLab "
 "主机，见[计算资源手册](operations-compute.md)。排空前的检查、迁移回归测试、对端失败和队列告警，见[部署可靠性"
 "](deployment-reliability.md)。运行命令之前，先把所有 `<...>` 占位符替换掉。"
+
+#: ../developer/operations.md:47
+msgid "The admin Overview"
+msgstr "管理后台 Overview"
+
+#: ../developer/operations.md:49
+msgid ""
+"**Admin** opens on the **Overview** (`/admin`), the first admin section. "
+"Each card links to the page where an administrator acts on it:"
+msgstr "**Admin** 打开时显示 **Overview**（`/admin`），即第一个管理分区。每张卡片都链接到管理员处理相应事项的页面："
+
+#: ../developer/operations.md:52
+msgid ""
+"**Waiting for approval**: how many sign-up applications wait and how long"
+" the oldest has waited. **Review** opens Users filtered to waiting "
+"applications."
+msgstr ""
+"**Waiting for approval**：有多少注册申请在等待审批，以及最早的一份已等待多久。**Review** 打开 "
+"Users，并筛选出待审批的申请。"
+
+#: ../developer/operations.md:55
+msgid ""
+"**Failed turns**: turns created in the last 24 hours that ended failed, "
+"linked to Activity filtered the same way. A turn that is still running is"
+" counted once it fails."
+msgstr "**Failed turns**：过去 24 小时内创建、最终失败的轮次，链接到按同样条件筛选的 Activity。仍在运行的轮次在失败后才计入。"
+
+#: ../developer/operations.md:58
+msgid ""
+"**Servers**: how many are online, the ones that are not, and the five "
+"leases that end first, linked to Servers."
+msgstr "**Servers**：有多少台服务器在线、哪些不在线，以及最先到期的五个租约，链接到 Servers。"
+
+#: ../developer/operations.md:60
+msgid ""
+"**Top token users**: the accounts with the most reported tokens over the "
+"last 7 days, with the Usage page's \"Not final\" note while counts can "
+"still change, linked to Usage for the same week. Each account is named as "
+"Users names it and opens Users at that account."
+msgstr ""
+"**Top token users**：过去 7 天内上报 token 数最多的账号；数字仍可能变化时，附上与 Usage 页相同的 \"Not "
+"final\" 说明，链接到同一周的 Usage。每个账号按 Users 中的名称显示，点击后在 Users 中打开该账号。"
+
+#: ../developer/operations.md:63
+msgid ""
+"**Sensitive actions**: the six latest taken by an administrator or with "
+"break-glass access, each linked to the Audit log filtered to its account "
+"or target. The actions are listed once, as `SENSITIVE_ACTIONS` in "
+"`cloud_agent/domain/audit.py`: suspensions and withdrawn access, "
+"deletions, role and team-owner changes, signup domains, settings, server "
+"removal and lease policy. Approvals, notes, sandbox controls and reads of"
+" stored data stay on the Audit log only."
+msgstr ""
+"**Sensitive actions**：由管理员或通过 break-glass 访问执行的最近六项操作，每项都链接到按其账号或操作对象筛选的 "
+"Audit log。这些操作只在 `cloud_agent/domain/audit.py` 的 `SENSITIVE_ACTIONS` "
+"中列出一次：停用和撤销访问、删除、角色和团队所有者变更、注册域名、设置、移除服务器以及租约策略。审批、备注、沙箱控制和对已存数据的读取只出现在 "
+"Audit log 中。"
+
+#: ../developer/operations.md:72
+msgid ""
+"`GET /admin/agent/overview` returns the waiting count, the oldest "
+"submission, the failed-turn count and the sensitive actions in one read. "
+"The servers come from the Servers routes. `GET /admin/agent/overview/top-"
+"users` returns the top token users with the week it counted, which ends "
+"when it is read. It gives the Usage page's numbers for that week, but "
+"sums them in bounded batches, as an owner's own usage is summed, so a "
+"week with more turns than one Usage read takes is counted rather than "
+"refused. Each card loads on its own, so a card whose read fails shows the"
+" error and **Retry** while the others still show their numbers."
+msgstr ""
+"`GET /admin/agent/overview` 一次返回待审批数量、最早的提交时间、失败轮次数量和敏感操作。服务器数据来自 Servers 的路由。"
+"`GET /admin/agent/overview/top-users` 返回 token 用量最多的用户，以及它统计的那一周，该周截至读取时刻。"
+"它给出与 Usage 页同一周相同的数字，但像统计账号所有者自己的用量那样分成有上限的批次求和，"
+"因此轮次多于一次 Usage 读取所能容纳的一周也会被统计，而不会被拒绝。每张卡片各自加载，因此读取失败的卡片显示错误和 "
+"**Retry**，其他卡片照常显示数字。"
 
 #: ../developer/operations.md:46
 msgid "Admin Settings"

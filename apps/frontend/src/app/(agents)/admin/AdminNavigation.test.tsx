@@ -19,10 +19,11 @@ const labels = (element: HTMLElement) =>
 afterEach(cleanup);
 
 describe('AdminNavigation', () => {
-  it('lists what an administrator governs first, then named groups, and Settings last', () => {
+  it('lists the Overview, then what an administrator governs, named groups, and Settings last', () => {
     render(<AdminNavigation current="settings" />);
     const nav = screen.getByRole('navigation', { name: 'Admin sections' });
     expect(labels(nav)).toEqual([
+      'Overview',
       'Users',
       'Usage',
       'Audit log',
@@ -49,6 +50,14 @@ describe('AdminNavigation', () => {
     );
   });
 
+  it('opens the Overview at /admin and marks it there', async () => {
+    render(<AdminNavigation current="overview" />);
+    const overview = screen.getByRole('link', { name: 'Overview' });
+    expect(overview).toHaveAttribute('href', '/admin');
+    expect(overview).toHaveAttribute('aria-current', 'page');
+    await waitFor(() => expect(document.title).toMatch(/^Overview · Admin/));
+  });
+
   it('keeps the Servers section at its address and marks it on a server page', () => {
     render(<AdminNavigation current="servers" />);
     const servers = screen.getByRole('link', { name: 'Servers' });
@@ -61,7 +70,7 @@ describe('AdminNavigation', () => {
     const links = within(screen.getByRole('navigation', { name: 'Admin sections' })).getAllByRole(
       'link',
     );
-    expect(links).toHaveLength(9);
+    expect(links).toHaveLength(10);
     for (const link of links) expect(link).not.toHaveAttribute('aria-current');
     await waitFor(() => expect(document.title).toMatch(/^Page not found · Admin/));
   });
@@ -86,6 +95,7 @@ describe('AdminNavigation', () => {
 
 describe('adminSectionAt', () => {
   it.each([
+    ['/admin', 'overview', 'Overview'],
     ['/admin/users/teams/team_1', 'users', 'Users'],
     ['/admin/hosts', 'servers', 'Servers'],
     ['/admin/servers', 'servers', 'Servers'],
@@ -96,7 +106,7 @@ describe('adminSectionAt', () => {
     expect(adminSectionAt(pathname)).toEqual({ key, label });
   });
 
-  it.each(['/admin', '/admin/no-such-page'])('finds none at %s', (pathname) => {
+  it.each(['/admin/overview', '/admin/', '/admin/no-such-page'])('finds none at %s', (pathname) => {
     expect(adminSectionAt(pathname)).toBeNull();
   });
 });

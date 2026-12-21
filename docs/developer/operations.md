@@ -16,6 +16,7 @@ Start with the task you need:
 | Prepare a host and its credentials | [Prerequisites](#before-a-job-can-run-for-real), [credentials](#2-credentials) |
 | Start or inspect the host service | [Running self-hosted](#running-self-hosted) |
 | Enable isolation for untrusted repositories | [Provisioning Kata](#provisioning-kata-on-a-runner-host) |
+| See what is waiting for an administrator | [The admin Overview](#the-admin-overview) |
 | Change application behavior, integrations, or appearance | [Admin Settings](#admin-settings) |
 | Open PostgreSQL administration | [pgAdmin](#pgadmin) |
 | Browse and filter database rows | [Database browser](#database-browser) |
@@ -42,6 +43,41 @@ Start with the task you need:
 SSH and CloudLab hosts. For pre-drain checks, migration regression, failed peers,
 and queue alerts, use [deployment reliability](deployment-reliability.md).
 Replace every `<...>` placeholder before running a command.
+
+## The admin Overview
+
+**Admin** opens on the **Overview** (`/admin`), the first admin section. Each
+card links to the page where an administrator acts on it:
+
+- **Waiting for approval**: how many sign-up applications wait and how long
+  the oldest has waited. **Review** opens Users filtered to waiting
+  applications.
+- **Failed turns**: turns created in the last 24 hours that ended failed,
+  linked to Activity filtered the same way. A turn that is still running is
+  counted once it fails.
+- **Servers**: how many are online, the ones that are not, and the five leases
+  that end first, linked to Servers.
+- **Top token users**: the accounts with the most reported tokens over the
+  last 7 days, with the Usage page's "Not final" note while counts can still
+  change, linked to Usage for the same week. Each account is named as Users
+  names it and opens Users at that account.
+- **Sensitive actions**: the six latest taken by an administrator or with
+  break-glass access, each linked to the Audit log filtered to its account or
+  target. The actions are listed once, as `SENSITIVE_ACTIONS` in
+  `cloud_agent/domain/audit.py`: suspensions and withdrawn access, deletions,
+  role and team-owner changes, signup domains, settings, server removal and
+  lease policy. Approvals, notes, sandbox controls and reads of stored data
+  stay on the Audit log only.
+
+`GET /admin/agent/overview` returns the waiting count, the oldest submission,
+the failed-turn count and the sensitive actions in one read. The servers come
+from the Servers routes. `GET /admin/agent/overview/top-users` returns the top
+token users with the week it counted, which ends when it is read. It gives the
+Usage page's numbers for that week, but sums them in bounded batches, as an
+owner's own usage is summed, so a week with more turns than one Usage read
+takes is counted rather than refused. Each card loads on its own, so a card
+whose read fails shows the error and **Retry** while the others still show
+their numbers.
 
 ## Admin Settings
 

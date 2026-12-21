@@ -242,6 +242,7 @@ def create_app() -> FastAPI:
         admin_hosts,
         admin_measurements,
         admin_operator_models,
+        admin_overview,
         admin_profiling_control,
         admin_runs,
         admin_runtime_upgrades,
@@ -365,10 +366,11 @@ def create_app() -> FastAPI:
     # transaction and audit imports do not load on the read-only page's route
     # table. Same guard, same prefix, same no-store: it is one surface.
     app.include_router(admin_profiling_control.router)
-    # Read-only, and its own module: the audit trail is written by every admin
-    # handler and read by this one page.
-    app.include_router(admin_audit.router)
-    app.include_router(admin_teams.router)
+    # Read-only, each in its own module: the audit trail, written by every admin
+    # handler and read by this one page; the Overview's counts, top token users
+    # and latest sensitive actions; and the teams across every owner.
+    for read_only_router in (admin_audit.router, admin_overview.router, admin_teams.router):
+        app.include_router(read_only_router)
     install_admin_no_store(
         app,
         prefixes=(

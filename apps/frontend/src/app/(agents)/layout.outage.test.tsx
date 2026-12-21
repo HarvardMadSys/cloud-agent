@@ -4,7 +4,7 @@ import '@testing-library/jest-dom/vitest';
 // The real layout and session gate when the session cannot be read: an admin
 // page keeps the admin sections, and the rest of the app keeps its notice.
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { AuthProvider } from '@/components/providers/AuthProvider';
@@ -46,6 +46,15 @@ it('keeps the admin sections on an admin page', async () => {
   ).toBeVisible();
   expect(screen.getByRole('link', { name: 'Audit log' })).toHaveAttribute('aria-current', 'page');
   expect(screen.queryByText(/cannot confirm your access/)).not.toBeInTheDocument();
+});
+
+it('marks the Overview at /admin, which the Admin link in the header opens', async () => {
+  renderAt('/admin');
+  expect(
+    await screen.findByRole('heading', { name: 'Cannot reach the Agent service' }),
+  ).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+  await waitFor(() => expect(document.title).toMatch(/^Overview · Admin/));
 });
 
 it('keeps its own notice everywhere else', async () => {

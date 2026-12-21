@@ -14,14 +14,16 @@ interface AdminSection {
 }
 
 /**
- * The admin sections in the order the strip lists them, in groups: what an
- * administrator governs (accounts, usage and the audit log), the servers the
- * work runs on, the diagnostics, then Settings. A named group shows its name
- * above its sections; the others show their sections alone.
+ * The admin sections in the order the strip lists them, in groups: the
+ * Overview, then what an administrator governs (accounts, usage and the audit
+ * log), the servers the work runs on, the diagnostics, then Settings. A named
+ * group shows its name above its sections; the others show their sections
+ * alone.
  */
 const GROUPS: { name?: string; sections: AdminSection[] }[] = [
   {
     sections: [
+      { key: 'overview', label: 'Overview', href: '/admin' },
       { key: 'users', label: 'Users', href: '/admin/users' },
       { key: 'usage', label: 'Usage', href: '/admin/usage' },
       { key: 'audit', label: 'Audit log', href: '/admin/audit' },
@@ -60,6 +62,7 @@ export function AdminNavigation({
   queueNotice = true,
 }: {
   current:
+    | 'overview'
     | 'users'
     | 'servers'
     | 'sandboxes'
@@ -127,9 +130,11 @@ export function AdminNavigation({
           const nameId = `${groupId}-${index}`;
           return (
             <Fragment key={group.sections[0].key}>
-              {/* A rule between groups, beside the sections rather than their names. */}
+              {/* A rule between groups, beside the sections rather than their names.
+                  The spacing is tight so that every section fits beside the task
+                  list at 1,100px. */}
               {index > 0 && (
-                <span aria-hidden className="mx-1.5 mb-2 h-4 w-px shrink-0 bg-border" />
+                <span aria-hidden className="mx-0.5 mb-2 h-4 w-px shrink-0 bg-border" />
               )}
               <div
                 role={group.name ? 'group' : undefined}
@@ -139,12 +144,12 @@ export function AdminNavigation({
                 {group.name && (
                   <span
                     id={nameId}
-                    className="px-2.5 text-[12px] font-medium uppercase tracking-wide text-muted"
+                    className="px-2 text-[12px] font-medium uppercase tracking-wide text-muted"
                   >
                     {group.name}
                   </span>
                 )}
-                <div className="flex gap-1">
+                <div className="flex">
                   {group.sections.map((item) => {
                     const active = section === item.key;
                     return (
@@ -153,7 +158,7 @@ export function AdminNavigation({
                         href={item.href}
                         ref={active ? selected : undefined}
                         aria-current={active ? 'page' : undefined}
-                        className={`ui-focus-ring -mb-px inline-flex min-h-8 shrink-0 items-center border-b-2 px-2.5 py-1.5 text-[13px] font-medium transition-colors focus-visible:-outline-offset-2 [@media(pointer:coarse)]:min-h-11 ${
+                        className={`ui-focus-ring -mb-px inline-flex min-h-8 shrink-0 items-center border-b-2 px-2 py-1.5 text-[13px] font-medium transition-colors focus-visible:-outline-offset-2 [@media(pointer:coarse)]:min-h-11 ${
                           active
                             ? 'border-accent text-foreground'
                             : 'border-transparent text-muted hover:text-foreground'
@@ -190,8 +195,12 @@ type SectionKey = ComponentProps<typeof AdminNavigation>['current'];
 export function adminSectionAt(pathname: string): { key: SectionKey; label: string } | null {
   const segment = pathname.split('/')[2] ?? '';
   const key = PAGE_SECTIONS[segment] ?? segment;
-  const section = GROUPS.flatMap((group) => group.sections).find(
-    (item) => item.key === key || item.href === `/admin/${segment}`,
+  // The Overview is /admin itself and marks no page below it, so it is found
+  // only there: `/admin/overview` and an unknown address find none.
+  const section = GROUPS.flatMap((group) => group.sections).find((item) =>
+    item.href === '/admin'
+      ? pathname === '/admin'
+      : item.key === key || item.href === `/admin/${segment}`,
   );
   // Every section's key is one `current` accepts.
   return section ? { key: section.key as SectionKey, label: section.label } : null;

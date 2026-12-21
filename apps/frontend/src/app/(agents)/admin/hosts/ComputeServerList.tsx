@@ -6,43 +6,20 @@ import { Select } from '@/components/ui/Select';
 import type { ComputeAllocation, ComputeCatalog, ComputeServerSnapshot } from '@/lib/api/compute';
 
 import { timeTitle } from '../shared';
-import { elapsedSince, inputClass, neverCreated, remainingTime } from './compute-ui';
-import { hostStatusLabel } from './format';
+import { inputClass, remainingTime } from './compute-ui';
+import {
+  allocationHosts,
+  existingServers as listExistingServers,
+  existingServerStatus,
+  isTerminalAllocation,
+  serverStatus,
+  type ComputeServerGroup,
+} from './serverStatus';
 
-type InventoryHost = ComputeServerSnapshot['hosts'][number];
+export type { ComputeServerGroup } from './serverStatus';
 
-function isTerminalAllocation(allocation: ComputeAllocation): boolean {
-  return allocation.state === 'terminated' || allocation.state === 'absent';
-}
-
-export interface ComputeServerGroup {
-  name: string;
-  host?: { host: string };
-  members: { host: string; status?: string }[];
-}
-
-function serverStatus(allocation: ComputeAllocation, hosts: InventoryHost[]): string {
-  if (allocation.state === 'absent')
-    return neverCreated(allocation) ? 'Not created' : 'Disconnected';
-  if (allocation.state === 'terminated') return 'Released';
-  // Still being created: the provider has not reported it ready yet.
-  if (allocation.state === 'pending' || (allocation.state === 'unknown' && !allocation.observed_at))
-    return allocation.created_at
-      ? `Creating · started ${elapsedSince(allocation.created_at)} ago`
-      : 'Creating';
-  if (allocation.state !== 'ready') return allocation.state.replaceAll('_', ' ');
-  if (hosts.length === 0) return 'Awaiting agent';
-  if (hosts.every((host) => host.status === 'online' && host.allows_new_groups !== false)) {
-    return 'Online';
-  }
-  if (hosts.some((host) => host.status === 'online' && host.allows_new_groups !== false)) {
-    return 'Partly online';
-  }
-  if (hosts.some((host) => host.status === 'online')) return 'Not accepting new sandboxes';
-  return hostStatusLabel(hosts[0]).replaceAll('_', ' ');
-}
-
-function State({ label }: { label: string }) {
+/** A server's status with its colour: green online, grey gone, amber anything between. */
+export function State({ label }: { label: string }) {
   const ready = label === 'Online' || label === 'online';
   const inactive = ['Disconnected', 'Not created', 'Released', 'disabled'].includes(label);
   return (
@@ -198,45 +175,7 @@ export default function ComputeServerList({
   const [showReleased, setShowReleased] = useState(false);
   const currentAllocations = allocations.filter((allocation) => !isTerminalAllocation(allocation));
   const releasedCount = allocations.length - currentAllocations.length;
-  const linkedHosts = new Set(
-    currentAllocations.flatMap((allocation) => allocation.nodes.flatMap((node) => node.hosts)),
-  );
-  const existingHosts: InventoryHost[] =
-    inventory?.hosts.filter((host) => !host.allocation_id && !linkedHosts.has(host.host)) ??
-    (serverGroups ?? []).flatMap((server) =>
-      server.members.map((member) => ({
-        host: member.host,
-        status: member.status ?? 'unknown',
-        retained_groups: 0,
-        allocation_id: null,
-        compute_node_id: null,
-      })),
-    );
-  // Preserve the existing physical-server grouping for manually enrolled hosts.
-  // Retained groups belong to every member, while actions target the representative.
-  const groupedIds = new Set<string>();
-  const existingServers = (serverGroups ?? []).flatMap((server) => {
-    const members = existingHosts.filter((host) =>
-      server.members.some((member) => member.host === host.host),
-    );
-    if (!members.length) return [];
-    members.forEach((host) => groupedIds.add(host.host));
-    const representative = members.find((host) => host.host === server.host?.host) ?? members[0];
-    return [
-      {
-        ...representative,
-        name: server.name,
-        members,
-        status: server.host ? representative.status : 'No compatible agent',
-        retained_groups: members.reduce((total, host) => total + host.retained_groups, 0),
-      },
-    ];
-  });
-  existingServers.push(
-    ...existingHosts
-      .filter((host) => !groupedIds.has(host.host))
-      .map((host) => ({ ...host, name: host.host, members: [host] })),
-  );
+  const existingServers = listExistingServers(currentAllocations, inventory, serverGroups);
   const matches = (text: string) => text.toLowerCase().includes(search.toLowerCase());
   const shownAllocations = (showReleased ? allocations : currentAllocations).filter(
     (allocation) =>
@@ -304,9 +243,7 @@ export default function ComputeServerList({
           {shownAllocations.map((allocation) => {
             const terminal = isTerminalAllocation(allocation);
             const hostIds = allocation.nodes.flatMap((node) => node.hosts);
-            const hosts = (inventory?.hosts ?? []).filter(
-              (host) => host.allocation_id === allocation.id || hostIds.includes(host.host),
-            );
+            const hosts = allocationHosts(allocation, inventory);
             const providerName =
               catalog?.providers.find((provider) => provider.id === allocation.provider_id)
                 ?.label ?? allocation.provider_id;
@@ -339,11 +276,7 @@ export default function ComputeServerList({
                 key={host.host}
                 name={host.name}
                 source="Existing server"
-                status={
-                  host.status === 'online' && host.allows_new_groups === false
-                    ? 'Not accepting new sandboxes'
-                    : hostStatusLabel(host)
-                }
+                status={existingServerStatus(host)}
                 selected={host.members.some((member) => member.host === activeHost)}
                 sandboxes={inventory ? host.retained_groups : null}
                 onManage={manage}

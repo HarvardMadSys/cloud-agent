@@ -1,8 +1,9 @@
-"""Sum one owner's model usage over any range, in bounded batches.
+"""Sum model usage over any range in bounded batches: one owner's, or every owner's.
 
 The admin Usage aggregation refuses a selection over its run and attempt
 budgets, which protected the database by making long ranges impossible. An
-owner's ``all`` range must cover everything they have, so it is read in
+owner's ``all`` range must cover everything they have, and the admin
+Overview's top token users must cover a busy week, so both are read in
 batches instead (:meth:`AdminUsageQueries.batched_selection`): each batch is
 held to the same budgets, all of them come from one snapshot, and each is
 reduced and merged before the next is read, so memory stays bounded by one
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -39,17 +41,26 @@ from cloud_agent.usage.admin_usage import (
 from cloud_agent.usage.usage_range import BucketSize, bucket_key, buckets
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Callable
     from datetime import datetime
 
     from cloud_agent.ports.admin_queries import AdminUsageQueries
 
-#: The longest one owner's usage read may take, all batches included.
+#: The longest one batched usage read may take, all batches included.
 OWNER_USAGE_DEADLINE_S = 60.0
 #: Multi-batch reads running at once in this process. A read that fits one
 #: batch never waits for a slot.
 MULTI_BATCH_SLOTS = 2
 _SLOTS = asyncio.Semaphore(MULTI_BATCH_SLOTS)
+
+
+@dataclass
+class TopUsers:
+    """Every owner's runs in a window, summed, and the owners ranked by reported tokens."""
+
+    summary: AdminUsageAggregate
+    by_user: AdminUsageBreakdown
+    batches: int = 0
 
 
 @dataclass
@@ -75,6 +86,15 @@ class _Merger:
             self.values[key] = part if known is None else merge_aggregates([known, part])
 
 
+def _prepared(cohort: list[dict[str, Any]], rows: list[dict[str, Any]]) -> list[Any]:
+    """One batch's runs, each with its attempts' usage resolved (CPU-bound)."""
+    usage_by_job: dict[str, list[dict[str, Any]]] = {row["id"]: [] for row in cohort}
+    for row in rows:
+        usage_by_job[row["job_id"]].append(row)
+    jobs = [{**row, "usage": usage_by_job[row["id"]]} for row in cohort]
+    return prepare_jobs(jobs, terminal_states=TERMINAL_STATES)
+
+
 def _reduce(
     cohort: list[dict[str, Any]],
     rows: list[dict[str, Any]],
@@ -83,16 +103,24 @@ def _reduce(
     by_thread: bool,
 ) -> tuple[dict[Any, AdminUsageAggregate], ...]:
     """One batch's summary, bucket, model and thread aggregates (CPU-bound)."""
-    usage_by_job: dict[str, list[dict[str, Any]]] = {row["id"]: [] for row in cohort}
-    for row in rows:
-        usage_by_job[row["job_id"]].append(row)
-    jobs = [{**row, "usage": usage_by_job[row["id"]]} for row in cohort]
-    prepared = prepare_jobs(jobs, terminal_states=TERMINAL_STATES)
+    prepared = _prepared(cohort, rows)
     summary = grouped_aggregates(prepared, lambda _row: None)
     per_bucket = grouped_aggregates(prepared, lambda row: bucket_key(row["created_at"], size))
     per_model = grouped_aggregates(prepared, lambda row: row.get("model") or UNKNOWN_MODEL_GROUP)
     per_thread = grouped_aggregates(prepared, lambda row: row["thread_id"]) if by_thread else {}
     return summary, per_bucket, per_model, per_thread
+
+
+def _reduce_by_user(
+    cohort: list[dict[str, Any]], rows: list[dict[str, Any]]
+) -> tuple[dict[Any, AdminUsageAggregate], ...]:
+    """One batch's summary and per-owner aggregates (CPU-bound)."""
+    prepared = _prepared(cohort, rows)
+    # Keyed as the Usage page's ``by_user`` breakdown keys its groups.
+    return (
+        grouped_aggregates(prepared, lambda _row: None),
+        grouped_aggregates(prepared, lambda row: row.get("user_id") or UNKNOWN_MODEL_GROUP),
+    )
 
 
 def _empty() -> AdminUsageAggregate:
@@ -110,6 +138,41 @@ async def _slot(deadline: float) -> AsyncIterator[None]:
         yield
     finally:
         _SLOTS.release()
+
+
+async def _reduced_batches(
+    queries: AdminUsageQueries,
+    reduce: Callable[[list[dict[str, Any]], list[dict[str, Any]]], tuple[Any, ...]],
+    *,
+    since: datetime,
+    until: datetime,
+    user_id: str | None,
+    thread_ids: list[str] | None,
+    max_runs: int,
+    deadline_s: float,
+) -> AsyncIterator[tuple[Any, ...]]:
+    """Each bounded batch of a selection, reduced on a worker thread.
+
+    A read that needs a second batch waits for a slot first, and the whole
+    read stops at the deadline.
+    """
+    deadline = time.monotonic() + deadline_s
+    batches = 0
+    async with contextlib.AsyncExitStack() as slot:
+        async for cohort, rows in queries.batched_selection(
+            since=since,
+            until=until,
+            user_id=user_id,
+            thread_ids=thread_ids,
+            max_runs=max_runs,
+            max_attempts=MAX_USAGE_ATTEMPTS,
+            deadline=deadline,
+        ):
+            if batches == 1:
+                # A second batch makes this a long read: it now shares a slot.
+                await slot.enter_async_context(_slot(deadline))
+            batches += 1
+            yield await asyncio.to_thread(reduce, cohort, rows)
 
 
 async def owner_usage(
@@ -132,31 +195,21 @@ async def owner_usage(
         UsageQueryTooLarge: If one minimal batch exceeds a budget.
         UsageQueryUnavailable: If a statement fails or the deadline passes.
     """
-    deadline = time.monotonic() + deadline_s
     summary, per_bucket, per_model, per_thread = _Merger(), _Merger(), _Merger(), _Merger()
     batches = 0
-    slot: contextlib.AsyncExitStack = contextlib.AsyncExitStack()
-    async with slot:
-        async for cohort, rows in queries.batched_selection(
-            since=since,
-            until=until,
-            user_id=user_id,
-            thread_ids=thread_ids,
-            max_runs=max_runs,
-            max_attempts=MAX_USAGE_ATTEMPTS,
-            deadline=deadline,
-        ):
-            if batches == 1:
-                # A second batch makes this a long read: it now shares a slot.
-                await slot.enter_async_context(_slot(deadline))
-            batches += 1
-            parts = await asyncio.to_thread(
-                _reduce, cohort, rows, size=size, by_thread=thread_ids is not None
-            )
-            for merger, part in zip(
-                (summary, per_bucket, per_model, per_thread), parts, strict=True
-            ):
-                merger.add(part)
+    async for parts in _reduced_batches(
+        queries,
+        functools.partial(_reduce, size=size, by_thread=thread_ids is not None),
+        since=since,
+        until=until,
+        user_id=user_id,
+        thread_ids=thread_ids,
+        max_runs=max_runs,
+        deadline_s=deadline_s,
+    ):
+        batches += 1
+        for merger, part in zip((summary, per_bucket, per_model, per_thread), parts, strict=True):
+            merger.add(part)
     return BatchedUsage(
         summary=summary.values.get(None) or _empty(),
         buckets=[
@@ -170,5 +223,47 @@ async def owner_usage(
         ],
         by_model=ranked_breakdown(per_model.values),
         by_thread=per_thread.values,
+        batches=batches,
+    )
+
+
+async def top_users(
+    queries: AdminUsageQueries,
+    *,
+    since: datetime,
+    until: datetime,
+    top: int,
+    max_runs: int = MAX_USAGE_RUNS,
+    deadline_s: float = OWNER_USAGE_DEADLINE_S,
+) -> TopUsers:
+    """Every owner's runs created in ``[since, until)``, and the ``top`` owners by tokens.
+
+    The numbers are the Usage page's for the same window: the summary its
+    ``summary``, and the groups the first ``top`` of its ``by_user``. A window
+    with more runs than one Usage read takes is summed batch by batch, never
+    refused for its size.
+
+    Raises:
+        UsageQueryTooLarge: If one minimal batch exceeds a budget.
+        UsageQueryUnavailable: If a statement fails or the deadline passes.
+    """
+    summary, per_user = _Merger(), _Merger()
+    batches = 0
+    async for parts in _reduced_batches(
+        queries,
+        _reduce_by_user,
+        since=since,
+        until=until,
+        user_id=None,
+        thread_ids=None,
+        max_runs=max_runs,
+        deadline_s=deadline_s,
+    ):
+        batches += 1
+        for merger, part in zip((summary, per_user), parts, strict=True):
+            merger.add(part)
+    return TopUsers(
+        summary=summary.values.get(None) or _empty(),
+        by_user=ranked_breakdown(per_user.values, top=top),
         batches=batches,
     )

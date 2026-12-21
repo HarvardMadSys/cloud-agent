@@ -1,4 +1,4 @@
-"""Batched owner usage equals the single unbounded aggregate, exactly."""
+"""Batched usage, one owner's or every owner's, equals the single unbounded aggregate, exactly."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from cloud_agent.usage.admin_usage import (
     merge_aggregates,
     prepare_jobs,
 )
-from cloud_agent.usage.usage_batches import owner_usage
+from cloud_agent.usage.usage_batches import owner_usage, top_users
 from cloud_agent.usage.usage_range import (
     bucket_key,
     bucket_size,
@@ -71,12 +71,17 @@ class _Queries:
     def __init__(self, jobs: list[dict]) -> None:
         self.jobs = jobs
         self.batch_sizes: list[int] = []
+        self.owners: list[str | None] = []
 
-    async def batched_selection(self, *, since, until, thread_ids, max_runs, deadline, **_):
+    async def batched_selection(
+        self, *, since, until, user_id, thread_ids, max_runs, deadline, **_
+    ):
+        self.owners.append(user_id)
         selected = [
             job
             for job in self.jobs
             if since <= job["created_at"] < until
+            and (user_id is None or job["user_id"] == user_id)
             and (thread_ids is None or job["thread_id"] in thread_ids)
         ]
         for offset in range(0, len(selected), max_runs):
@@ -127,6 +132,26 @@ async def test_thread_selection_sums_each_conversation():
             prepare_jobs([j for j in jobs if j["thread_id"] == thread], terminal_states=TERMINAL)
         )
         assert aggregate.model_dump() == expected.model_dump()
+
+
+async def test_top_users_rank_every_owner_as_the_single_read_does():
+    jobs = _jobs(230)
+    # Eight owners, each with a different share of the turns.
+    for index, job in enumerate(jobs):
+        job["user_id"] = f"owner-{index % 8}" if index % 3 else f"owner-{index % 2}"
+    queries = _Queries(jobs)
+    until = START + timedelta(days=200)
+
+    ranked = await top_users(queries, since=START, until=until, top=5, max_runs=17)
+
+    # Every owner's runs, not one owner's, read in many batches.
+    assert queries.owners == [None]
+    assert ranked.batches == len(queries.batch_sizes) > 10
+    prepared = prepare_jobs(jobs, terminal_states=TERMINAL)
+    assert ranked.summary.model_dump() == aggregate_prepared(prepared).model_dump()
+    reference = breakdown(prepared, dimension="user_id", top=5)
+    assert ranked.by_user.model_dump() == reference.model_dump()
+    assert ranked.by_user.group_count == 8 and ranked.by_user.other is not None
 
 
 async def test_the_deadline_refuses_rather_than_returning_part():

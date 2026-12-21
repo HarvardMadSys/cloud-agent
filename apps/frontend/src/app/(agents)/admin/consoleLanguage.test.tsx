@@ -27,6 +27,7 @@ import DatabasePage from './database/page';
 import ServersPage from './hosts/page';
 import AdminLayout from './layout';
 import MeasurementsPage from './measurements/page';
+import OverviewPage from './page';
 import TurnPage from './runs/[jobId]/page';
 import SandboxPage from './sandboxes/[sandboxId]/page';
 import SandboxesPage from './sandboxes/page';
@@ -120,6 +121,7 @@ describe("the admin console's language", () => {
 
   // Each English-only page, while it reads the server (which never answers here).
   it.each<[string, ComponentType, string | RegExp]>([
+    ['Overview', OverviewPage, /^Applications waiting, failed turns/],
     ['Servers', ServersPage, 'Manage compute resources, server capacity, and sandbox placement.'],
     ['Sandboxes', SandboxesPage, /^Inspect retained environments/],
     ['a sandbox', SandboxPage, 'Refresh trajectory'],
