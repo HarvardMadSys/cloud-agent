@@ -55,18 +55,18 @@ for (const unavailable of [false, true]) {
       });
     });
     await page.goto('/?repo=fixture%2Frepository');
-    // The model picker is in the run settings panel; the chip names the model it holds.
+    // The models are listed in the run settings panel; the chip names the model it holds.
     const chip = page.getByRole('button', { name: 'Agent, model and reasoning' });
-    const picker = page.getByRole('button', { name: 'Model', exact: true });
+    const picker = page.getByRole('listbox', { name: 'Model', exact: true });
     await chip.click();
-    await picker.click();
-    await expect(page.getByRole('option', { name: otherLabel, exact: true })).toBeVisible();
-    await expect(page.getByRole('option', { name: personalLabel, exact: true })).toBeVisible();
+    await expect(picker.getByRole('option', { name: otherLabel, exact: true })).toBeVisible();
+    await expect(picker.getByRole('option', { name: personalLabel, exact: true })).toBeVisible();
     await page.screenshot({
       path: testInfo.outputPath('distinct-model-sources.png'),
       animations: 'disabled',
     });
-    await page.getByRole('option', { name: personalLabel, exact: true }).click();
+    await picker.getByRole('option', { name: personalLabel, exact: true }).click();
+    await page.keyboard.press('Escape');
     await page.locator('#new-task-prompt').fill('Use the chosen provider');
     enabled = !unavailable;
     await page.reload();
@@ -80,7 +80,9 @@ for (const unavailable of [false, true]) {
       await expect(picker).toBeFocused();
       expect(submitted).toEqual([]);
       // Never swapped for the other connection's same model, now its only label.
-      await expect(picker).not.toHaveText('fixture-model');
+      const kept = picker.getByRole('option', { selected: true });
+      await expect(kept).toContainText('unavailable');
+      await expect(kept).not.toHaveText('fixture-model');
       return;
     }
 
@@ -93,8 +95,8 @@ for (const unavailable of [false, true]) {
     });
     await expect(page.locator('#new-task-prompt')).toBeEnabled();
     await chip.click();
-    await picker.click();
-    await page.getByRole('option', { name: otherLabel, exact: true }).click();
+    await picker.getByRole('option', { name: otherLabel, exact: true }).click();
+    await page.keyboard.press('Escape');
     await page.locator('#new-task-prompt').press('Enter');
     await expect.poll(() => submitted.length).toBe(2);
     expect(submitted[1]).toMatchObject({ model: 'fixture-model', model_connection_id: otherId });

@@ -2,11 +2,11 @@ import { expect, test } from './network-change';
 import { agentConfig, offers } from './modelConnectionFixtures';
 
 // The shared menu surfaces, exercised through the real specialty controls:
-// the composer's model and agent pickers, the repository menu with its search
+// the composer's run settings panel, the repository menu with its search
 // and footer, and the shell's account, view and task action menus. The fixture
 // serves every API response, so no provider is called.
 /** Let the page's own entrance animation finish before a review snapshot. */
-/** The new task's agent, model and reasoning pickers sit in the chip's panel. */
+/** The new task's agent, model and reasoning level sit in the chip's panel. */
 async function openRunSettings(page: import('@playwright/test').Page) {
   const chip = page.getByRole('button', { name: 'Agent, model and reasoning' });
   if ((await chip.getAttribute('aria-expanded')) !== 'true') await chip.click();
@@ -45,7 +45,7 @@ test.afterEach(async ({ request }) => {
 });
 
 for (const variant of variants) {
-  test(`composer pickers and repository menu share one surface (${variant.name})`, async ({
+  test(`composer run settings and repository menu share one surface (${variant.name})`, async ({
     page,
   }, testInfo) => {
     await page.setViewportSize({ width: variant.width, height: variant.height });
@@ -57,35 +57,24 @@ for (const variant of variants) {
     await expect(repository).toBeVisible();
 
     await openRunSettings(page);
-    const model = page.getByRole('button', { name: 'Model', exact: true });
-    await model.click();
-    const modelPanel = page.getByRole('dialog', { name: 'Model', exact: true });
-    await expect(modelPanel).toBeVisible();
-    await expect(modelPanel.getByRole('option', { name: 'fixture-model' })).toBeVisible();
-    const modelBox = await modelPanel.boundingBox();
-    expect(modelBox).not.toBeNull();
-    expect(modelBox!.x).toBeGreaterThanOrEqual(0);
-    expect(modelBox!.x + modelBox!.width).toBeLessThanOrEqual(variant.width);
+    // One panel: the models are listed in it, and nothing in it opens a menu of its own.
+    const panel = page.getByRole('dialog', { name: 'Agent, model and reasoning' });
+    const models = panel.getByRole('listbox', { name: 'Model', exact: true });
+    await expect(models).toBeFocused();
+    await expect(models.getByRole('option', { name: 'fixture-model' })).toBeVisible();
+    await expect(panel.getByRole('radio', { name: 'Codex', exact: true })).toBeChecked();
+    await expect(panel.locator('[aria-haspopup]')).toHaveCount(0);
+    const panelBox = await panel.boundingBox();
+    expect(panelBox).not.toBeNull();
+    expect(panelBox!.x).toBeGreaterThanOrEqual(0);
+    expect(panelBox!.x + panelBox!.width).toBeLessThanOrEqual(variant.width);
     await page.screenshot({
-      path: testInfo.outputPath(`composer-model-picker-${variant.name.replace(' ', '-')}.png`),
+      path: testInfo.outputPath(`composer-run-settings-${variant.name.replace(' ', '-')}.png`),
       animations: 'disabled',
     });
     await page.keyboard.press('Escape');
-    await expect(modelPanel).toHaveCount(0);
-    await expect(model).toBeFocused();
-
-    const agent = page.getByRole('button', { name: 'Agent', exact: true });
-    await agent.click();
-    const agentPanel = page.getByRole('dialog', { name: 'Agent', exact: true });
-    await expect(agentPanel).toBeVisible();
-    await page.screenshot({
-      path: testInfo.outputPath(`composer-agent-picker-${variant.name.replace(' ', '-')}.png`),
-      animations: 'disabled',
-    });
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('Enter');
-    await expect(agentPanel).toHaveCount(0);
-    await expect(agent).toBeFocused();
+    await expect(panel).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Agent, model and reasoning' })).toBeFocused();
 
     await repository.click();
     const repositoryPanel = page.getByRole('dialog', { name: 'Project', exact: true });
@@ -410,16 +399,14 @@ test('scrolling keeps a fixed picker beside its trigger without overshoot', asyn
   await page.goto('/');
   await settled(page);
   await openRunSettings(page);
-  await page.getByRole('button', { name: 'Model', exact: true }).click();
-  const panel = page.getByRole('dialog', { name: 'Model', exact: true });
-  await expect(panel).toBeVisible();
 
   // Sample every animation frame while the wheel scrolls the page underneath.
   const samples = await page.evaluate(async () => {
+    const name = 'Agent, model and reasoning';
     const model = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
-      (button) => button.getAttribute('aria-label') === 'Model',
+      (button) => button.getAttribute('aria-label') === name,
     );
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Model"]');
+    const dialog = document.querySelector<HTMLElement>(`[role="dialog"][aria-label="${name}"]`);
     const main = document.querySelector('main');
     if (!model || !dialog || !main) throw new Error('Menu or trigger missing');
     const gaps: number[] = [];
@@ -486,8 +473,7 @@ test('hovering one model and arrowing to another highlights only the active row'
   await page.goto('/');
   await settled(page);
   await openRunSettings(page);
-  await page.getByRole('button', { name: 'Model', exact: true }).click();
-  const panel = page.getByRole('dialog', { name: 'Model', exact: true });
+  const panel = page.getByRole('listbox', { name: 'Model', exact: true });
   const option = (name: string) => panel.getByRole('option', { name, exact: true });
   await option('model-b').hover();
   // Pointer movement makes b active; two ArrowDowns move the active row to d.

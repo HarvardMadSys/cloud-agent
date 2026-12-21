@@ -311,7 +311,7 @@ describe('around the task box', () => {
     expect(await taskBox()).toHaveValue('Fix the flaky test');
   });
 
-  it('counts new models in one line under the task box that opens a list of them', async () => {
+  it('marks the run settings chip for new models, and puts nothing about them under the task box', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config({ kept_models: true }));
     vi.mocked(listKeptModels).mockResolvedValue([
       {
@@ -322,18 +322,19 @@ describe('around the task box', () => {
       },
     ]);
     render(<TaskComposer />);
-    const box = await taskBox();
+    await taskBox();
+    const chip = screen.getByRole('button', { name: 'Agent, model and reasoning' });
 
-    const line = await screen.findByRole('button', { name: /^2 new models available/ });
-    expect(line).toHaveAttribute('aria-haspopup', 'dialog');
-    expect(line).toHaveAttribute('aria-expanded', 'false');
-    expect(line).toHaveTextContent('2 new models available · Review');
-    // Below the box and its controls, and no panel above it.
-    const run = screen.getByRole('button', { name: /^Run/ });
-    expect(run.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(box.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'New models are available' })).toBeNull();
+    await waitFor(() => expect(chip).toHaveAccessibleDescription(/ New models available$/));
+    // No line, no list and no Add compete with the box and its suggestions.
+    expect(screen.queryByRole('button', { name: /new models? available/ })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'New models' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Add kept/ })).toBeNull();
+    // The panel lists them above its models, marked New.
+    fireEvent.click(chip);
+    const section = await screen.findByRole('region', { name: 'New models' });
+    expect(within(section).getAllByText('New')).toHaveLength(2);
+    expect(chip).not.toHaveAccessibleDescription(/New models available/);
   });
 });
 
@@ -363,26 +364,22 @@ describe('the run settings chip', () => {
     ).toBeNull();
   });
 
-  it('opens the three controls in a panel that keeps their menus, and Escape closes one layer at a time', async () => {
+  it('opens one panel that holds every choice, where a model takes one more click, and Escape closes it', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(config(offering(['model-a', 'model-b'])));
     render(<TaskComposer />);
     await taskBox();
     fireEvent.click(chip());
     const panel = await screen.findByRole('dialog', { name: 'Agent, model and reasoning' });
     expect(chip()).toHaveAttribute('aria-expanded', 'true');
-    await waitFor(() => expect(within(panel).getByRole('button', { name: 'Agent' })).toHaveFocus());
-    expect(within(panel).getByRole('button', { name: 'Model' })).toBeVisible();
+    const models = within(panel).getByRole('listbox', { name: 'Model' });
+    await waitFor(() => expect(models).toHaveFocus());
+    expect(within(panel).getByRole('radio', { name: 'Claude Code' })).toBeChecked();
+    // Nothing in the panel opens a menu of its own.
+    expect(panel.querySelector('[aria-haspopup]')).toBeNull();
 
-    // The model menu opens inside the panel, so choosing in it is not a press outside.
-    fireEvent.click(within(panel).getByRole('button', { name: 'Model' }));
-    const menu = within(panel).getByRole('listbox', { name: 'Model' });
-    fireEvent.click(within(menu).getByRole('option', { name: /^model-a/ }));
-    expect(screen.queryByRole('listbox', { name: 'Model' })).toBeNull();
+    fireEvent.click(within(models).getByRole('option', { name: /^model-b/ }));
+    expect(chip()).toHaveAccessibleDescription(expect.stringMatching(/^Claude Code · model-b/));
     expect(panel).toBeInTheDocument();
-
-    fireEvent.click(within(panel).getByRole('button', { name: 'Model' }));
-    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    expect(screen.queryByRole('listbox', { name: 'Model' })).toBeNull();
-    expect(screen.getByRole('dialog', { name: 'Agent, model and reasoning' })).toBeVisible();
 
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Agent, model and reasoning' })).toBeNull();
@@ -400,7 +397,7 @@ describe('the run settings chip', () => {
     expect(box).toHaveFocus();
   });
 
-  it('opens on the Model control when Run is asked for with no model chosen', async () => {
+  it('opens on the model list when Run is asked for with no model chosen', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({ default_model: null, default_model_connection_id: null }),
     );
@@ -417,6 +414,8 @@ describe('the run settings chip', () => {
 
     fireEvent.keyDown(box, { key: 'Enter' });
     const panel = await screen.findByRole('dialog', { name: 'Agent, model and reasoning' });
-    await waitFor(() => expect(within(panel).getByRole('button', { name: 'Model' })).toHaveFocus());
+    await waitFor(() =>
+      expect(within(panel).getByRole('listbox', { name: 'Model' })).toHaveFocus(),
+    );
   });
 });

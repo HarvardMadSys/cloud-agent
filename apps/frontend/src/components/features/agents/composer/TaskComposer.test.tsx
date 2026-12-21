@@ -114,7 +114,7 @@ vi.mock('@/lib/api/agents', () => ({
 
 // Leaving for GitHub is a real navigation; the test stands in for the browser.
 import { githubAccessUrl, leaveFor } from '../githubAccess';
-import { composerControl } from '@/test/runSettings';
+import { chooseIn, chosen } from '@/test/runSettings';
 vi.mock('../githubAccess', () => ({ githubAccessUrl: vi.fn(), leaveFor: vi.fn() }));
 
 function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
@@ -846,8 +846,8 @@ describe('TaskComposer source-control onboarding', () => {
 
     expect(await screen.findByRole('button', { name: 'Project: owner/new' })).toBeInTheDocument();
     expect(screen.getByRole('textbox')).toHaveValue('Fix the flaky test');
-    expect(composerControl('Agent')).toHaveValue('codex');
-    expect(composerControl('Model')).toHaveValue('model-b');
+    expect(chosen('Agent')).toHaveAccessibleName('Codex');
+    expect(chosen('Model')).toHaveAccessibleName('model-b');
     expect(sessionStorage.getItem('agents.composer.draft')).toBeNull();
   });
 
@@ -1007,8 +1007,8 @@ describe('TaskComposer source-control onboarding', () => {
     await chooseRepository();
     expect(await repositoryButton()).toHaveAccessibleName('Project: owner/repository');
     expect(screen.getByLabelText('Branch')).toHaveValue('dev');
-    expect(composerControl('Agent')).toHaveValue('claude-code');
-    expect(composerControl('Model')).toHaveValue('model-a');
+    expect(chosen('Agent')).toHaveAccessibleName('Claude Code');
+    expect(chosen('Model')).toHaveAccessibleName('model-a');
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.getByRole('textbox')).not.toBeDisabled();
 
@@ -1034,11 +1034,8 @@ describe('TaskComposer source-control onboarding', () => {
     expect(navigation.push).toHaveBeenCalledWith('/ajob_1');
   });
 
-  /** Choose a model through the composer's themed picker, not a native select. */
-  function chooseModel(value: string) {
-    fireEvent.click(composerControl('Model'));
-    fireEvent.click(screen.getByRole('option', { name: value }));
-  }
+  /** Choose a model in the run settings' list, not a native select. */
+  const chooseModel = (value: string) => chooseIn('Model', value);
 
   it('starts on the model the owner last used, and lets them change it', async () => {
     // The server answers with the owner's own choice — here the model their
@@ -1052,7 +1049,7 @@ describe('TaskComposer source-control onboarding', () => {
 
     await chooseRepository();
     // Not the deployment's starting point, and not the first model in the list.
-    expect(composerControl('Model')).toHaveValue('model-b');
+    expect(chosen('Model')).toHaveAccessibleName('model-b');
 
     chooseModel('model-a');
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Fix the flaky test' } });
@@ -1075,8 +1072,8 @@ describe('TaskComposer source-control onboarding', () => {
 
     await chooseRepository();
     // Not a guess: the resolved model stays named, marked unavailable, and Run waits.
-    expect(composerControl('Model')).toHaveTextContent('retired-model (unavailable)');
-    expect(composerControl('Model')).not.toHaveTextContent('model-a');
+    expect(chosen('Model')).toHaveTextContent('retired-model (unavailable)');
+    expect(chosen('Model')).not.toHaveTextContent('model-a');
     expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled();
   });
 
@@ -1930,12 +1927,11 @@ describe('durable new-task drafts', () => {
     );
     const first = render(<TaskComposer />);
     await chooseRepository();
-    fireEvent.click(composerControl('Model'));
-    fireEvent.click(screen.getByRole('option', { name: 'model-b' }));
+    chooseIn('Model', 'model-b');
     first.unmount();
     render(<TaskComposer />);
     await waitFor(() => expect(getAgentConfig).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(composerControl('Model')).toHaveValue('model-b'));
+    await waitFor(() => expect(chosen('Model')).toHaveAccessibleName('model-b'));
   });
 
   it('never saves the resolved model as a pick of its own', async () => {
@@ -1944,7 +1940,7 @@ describe('durable new-task drafts', () => {
     );
     const first = render(<TaskComposer />);
     await chooseRepository();
-    expect(composerControl('Model')).toHaveValue('model-a');
+    expect(chosen('Model')).toHaveAccessibleName('model-a');
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Keep this text' } });
     first.unmount();
     // The owner then pins model-c in Settings: the draft kept no model of its own.
@@ -1953,7 +1949,7 @@ describe('durable new-task drafts', () => {
     );
     render(<TaskComposer />);
     expect(await screen.findByRole('textbox')).toHaveValue('Keep this text');
-    await waitFor(() => expect(composerControl('Model')).toHaveValue('model-c'));
+    await waitFor(() => expect(chosen('Model')).toHaveAccessibleName('model-c'));
   });
 
   it('does not navigate another account after an earlier account submission resolves', async () => {
@@ -2108,14 +2104,12 @@ describe('TaskComposer plugins', () => {
     const box = await screen.findByRole('textbox');
     await selectPlugin();
     fireEvent.change(box, { target: { value: 'Review' } });
-    fireEvent.click(composerControl('Agent'));
-    fireEvent.click(screen.getByRole('option', { name: 'pi' }));
+    chooseIn('Agent', 'pi');
     expect(screen.getByRole('alert')).toHaveTextContent('Selected plugins do not match pi');
     expect(screen.getByRole('button', { name: /Run/ })).toBeDisabled();
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(createAgentJob).not.toHaveBeenCalled();
-    fireEvent.click(composerControl('Agent'));
-    fireEvent.click(screen.getByRole('option', { name: 'Claude Code' }));
+    chooseIn('Agent', 'Claude Code');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await runWhenReady();
     await waitFor(() => expect(createAgentJob).toHaveBeenCalledTimes(1));
@@ -2144,8 +2138,7 @@ describe('TaskComposer plugins', () => {
     const box = await screen.findByRole('textbox');
     await selectPlugin();
     fireEvent.change(box, { target: { value: '/goal Review the change' } });
-    fireEvent.click(composerControl('Agent'));
-    fireEvent.click(screen.getByRole('option', { name: 'pi' }));
+    chooseIn('Agent', 'pi');
     expect(screen.getByRole('alert')).toHaveTextContent('pi does not support plugins');
     expect(screen.getByRole('button', { name: /Run/ })).toBeDisabled();
     fireEvent.keyDown(box, { key: 'Enter' });

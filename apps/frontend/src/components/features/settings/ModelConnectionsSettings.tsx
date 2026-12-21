@@ -158,8 +158,8 @@ function Connections() {
   const [refreshed, setRefreshed] = useState<Record<string, Refreshed | null>>({});
   // So is whether a card's Details is open: a refresh is made from there.
   const [details, setDetails] = useState<Record<string, boolean>>({});
-  // New is what the composer's line counts: offered, and not set aside in
-  // this browser with its Not now.
+  // New is what the composer's run settings mark New: offered, and not yet
+  // seen there in this browser.
   const [setAside] = useState(setAsideModels);
   const isNew = (model: string) => !setAside.includes(model);
   useNewModelsLanding(cards);

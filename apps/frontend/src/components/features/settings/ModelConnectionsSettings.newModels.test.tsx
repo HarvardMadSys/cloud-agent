@@ -2,7 +2,8 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { KeptModelsNotice } from '@/components/features/agents/composer/KeptModelsNotice';
+import { RunSettings } from '@/components/features/agents/composer/RunSettings';
+import { useNewModels } from '@/components/features/agents/composer/useNewModels';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import * as api from '@/lib/api/modelConnections';
 import { agentConfig } from '@/test/connectionConfig';
@@ -10,9 +11,9 @@ import { connectionList } from '@/test/modelConnections';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 import { DISMISSED_KEPT_MODELS } from './newModels';
 
-// The new models in Settings → Models: marked New where the composer's line
-// counts them, and the place its link lands. The calls are mocked; the rest
-// is real.
+// The new models in Settings → Models: marked New where the composer's run
+// settings chip shows its dot for them, and the place the panel's link lands.
+// The calls are mocked; the rest is real.
 
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
@@ -41,6 +42,17 @@ const second = connection('b', 'Second Inference');
 
 function offer(on: api.ModelConnection, models: string[]): api.KeptModelOffer {
   return { connection_id: on.id, connection_name: on.name, models, room: 10 };
+}
+
+/** The new task's run settings chip, closed, as the composer draws it. */
+function ComposerChip() {
+  const config = agentConfig({ model_connections_enabled: true, kept_models: true });
+  const { unseen } = useNewModels(config, false);
+  return (
+    <RunSettings open={false} onOpenChange={() => undefined} unseen={unseen} summary={['Codex']}>
+      {null}
+    </RunSettings>
+  );
 }
 
 function renderSettings({ folded = false } = {}) {
@@ -81,13 +93,11 @@ beforeEach(async () => {
 afterEach(cleanup);
 
 describe('new models in Settings → Models', () => {
-  it('are marked New, unless set aside in this browser, as the composer’s line counts them', async () => {
+  it('are marked New, unless seen in the composer in this browser, as its chip’s dot counts them', async () => {
     localStorage.setItem(DISMISSED_KEPT_MODELS, JSON.stringify(['kept-c']));
     render(
       <LocaleProvider>
-        <KeptModelsNotice
-          config={agentConfig({ model_connections_enabled: true, kept_models: true })}
-        />
+        <ComposerChip />
         <ModelConnectionsSettings />
       </LocaleProvider>,
     );
@@ -100,13 +110,15 @@ describe('new models in Settings → Models', () => {
     expect(within(group).getByRole('button', { name: 'Add kept-b' })).toBeEnabled();
     expect(within(group).getByRole('button', { name: 'Add kept-c' })).toBeEnabled();
     expect(group).toHaveTextContent('your provider may bill those few requests');
-    // The line counts the one model marked New.
-    expect(
-      await screen.findByRole('button', { name: /^1 new model available/ }),
-    ).toBeInTheDocument();
+    // The chip's dot is for the one model marked New.
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Agent, model and reasoning' }),
+      ).toHaveAccessibleDescription('Codex New models available'),
+    );
   });
 
-  it('are where the line’s link lands: the section opens, then the first new ones come into view', async () => {
+  it('are where the composer’s link lands: the section opens, then the first new ones come into view', async () => {
     let answer!: (offers: api.KeptModelOffer[]) => void;
     vi.mocked(api.listKeptModels).mockReturnValue(
       new Promise((resolve) => {

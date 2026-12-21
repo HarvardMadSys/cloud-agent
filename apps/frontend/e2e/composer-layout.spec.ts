@@ -116,13 +116,10 @@ for (const width of [1280, 768, 390, 320]) {
     await chip.click();
     const settings = page.getByRole('dialog', { name: chipName });
     await expect(settings).toBeInViewport({ ratio: 1 });
-    const agent = settings.getByRole('button', { name: 'Agent', exact: true });
-    await expect(agent).toHaveText('Claude Code');
-    await expect(agent).toHaveAttribute('value', 'claude-code');
-    await expect(settings.getByRole('button', { name: 'Model', exact: true })).toHaveAttribute(
-      'value',
-      model,
-    );
+    await expect(settings.getByRole('radio', { name: 'Claude Code', exact: true })).toBeChecked();
+    const models = settings.getByRole('listbox', { name: 'Model', exact: true });
+    await expect(models).toBeFocused();
+    await expect(models.getByRole('option', { selected: true })).toHaveText(model);
     await page.keyboard.press('Escape');
     await expect(settings).toHaveCount(0);
     await expect(chip).toBeFocused();
@@ -143,21 +140,20 @@ test('a composer narrower than the viewport wraps by its own width', async ({ pa
   });
   await expectLaidOut(page);
 
-  // The chip and the pickers in its panel open from the keyboard and hand focus back.
+  // The chip opens its panel from the keyboard, the arrow keys and Space
+  // change the agent in place, and Escape hands focus back.
   const chip = page.getByRole('button', { name: chipName });
   await chip.focus();
   await page.keyboard.press('ArrowDown');
   const settings = page.getByRole('dialog', { name: chipName });
-  const agent = settings.getByRole('button', { name: 'Agent', exact: true });
-  await expect(agent).toBeFocused();
-  await page.keyboard.press('ArrowDown');
-  const panel = page.getByRole('dialog', { name: 'Agent', exact: true });
-  await expect(panel.getByRole('option', { name: 'Codex', exact: true })).toBeVisible();
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Enter');
-  await expect(panel).toHaveCount(0);
-  await expect(agent).toBeFocused();
-  await expect(agent).toHaveAttribute('value', 'codex');
+  await expect(settings.getByRole('listbox', { name: 'Model', exact: true })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(settings.getByRole('radio', { name: 'Claude Code', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  const codex = settings.getByRole('radio', { name: 'Codex', exact: true });
+  await expect(codex).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(codex).toBeChecked();
   await expect(chip).toHaveAccessibleDescription(/^Codex · /);
   await page.keyboard.press('Escape');
   await expect(settings).toHaveCount(0);

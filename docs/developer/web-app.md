@@ -203,8 +203,8 @@ starts in the top third, with its controls and **Run** above the fold, and a
 414px phone shows the whole box on its first screen. Above the box are only
 the heading, with the avatar beside it, and what must be dealt with before a
 task can run: the model set-up notice and GitHub's unavailable or
-no-repository steps. The keys hint, the new-models line, the Getting started
-checklist and the suggestions are below it.
+no-repository steps. The keys hint, the Getting started checklist and the
+suggestions are below it.
 
 The box carries its own `aria-label`, in the heading's words, and a placeholder
 with an example task. Where the main pointer is fine (`(pointer: fine)`), the
@@ -221,17 +221,29 @@ in the repository menu and nowhere else on the page; for a newcomer, the
 Under the box, one row holds the **+** menu, **Prompt options**, one chip for
 the run settings and **Run**. The chip names the agent, the model and, where
 the model offers it, the reasoning effort (*Claude Code · glm-5.4 · Auto*).
-It opens a panel with the **Agent**, **Model** and **Reasoning** pickers, whose
-menus open inside the panel, so Escape closes one layer at a time. **Run**
-with no model opens the panel on **Model**. **Improve prompt** and its
-clarifying questions are behind **Prompt options**, as in a conversation.
+It opens one panel: the agent as segments at the top, the models as one list
+to search below them, and the reasoning effort as segments at the bottom.
+Nothing in the panel opens a layer of its own, so a model takes two clicks,
+and a choice leaves the panel open. The panel opens with focus on the model
+list, or on its search field once it lists eight models or more, and the arrow
+keys move in the list. Among the agents, the arrow keys move without choosing
+and Space or Enter chooses, since choosing an agent can move the composer onto
+a plan or drop a reasoning level. Escape closes the panel and gives focus back
+to the chip. **Run** with no model opens the panel on the model list. A dot on
+the chip says that new models are on offer, which the panel lists above the
+models (see [Models and the composer picker](#models-and-the-composer-picker)).
+**Improve prompt** and its clarifying questions are behind **Prompt options**,
+as in a conversation.
 
 [`new-task-first-screen.spec.ts`](../../apps/frontend/e2e/new-task-first-screen.spec.ts)
 measures the first screen in Chromium, with a first visit, no GitHub and new
-models on offer. Sources: [`TaskComposer.tsx`](../../apps/frontend/src/components/features/agents/composer/TaskComposer.tsx),
+models on offer, and
+[`run-settings.spec.ts`](../../apps/frontend/e2e/run-settings.spec.ts) checks
+the panel's layout and keyboard use at 1084 x 685 and 404 x 685. Sources: [`TaskComposer.tsx`](../../apps/frontend/src/components/features/agents/composer/TaskComposer.tsx),
 [`useFocusOnArrival.ts`](../../apps/frontend/src/components/features/agents/composer/useFocusOnArrival.ts),
-[`RunSettings.tsx`](../../apps/frontend/src/components/features/agents/composer/RunSettings.tsx)
-and [`KeptModelsNotice.tsx`](../../apps/frontend/src/components/features/agents/composer/KeptModelsNotice.tsx).
+[`RunSettings.tsx`](../../apps/frontend/src/components/features/agents/composer/RunSettings.tsx),
+[`RunSettingsChoices.tsx`](../../apps/frontend/src/components/features/agents/composer/RunSettingsChoices.tsx)
+and [`PickerList.tsx`](../../apps/frontend/src/components/features/agents/composer/PickerList.tsx).
 
 ## Conversation view
 
@@ -1158,8 +1170,8 @@ and [`useConversationScroll.ts`](../../apps/frontend/src/components/features/age
 **Settings → Models** (`/settings/models`) manages the models an owner's tasks
 run on. Deployment-provided models come first, by name; the owner's personal
 connections fold beneath them and open for a link with
-`#settings-connections`. In the composer's Model menu, provided models and
-then the owner's enabled connections are listed under a heading per source:
+`#settings-connections`. In the composer's model list, provided models and
+then the owner's enabled connections are listed under a label per source:
 **Included · *name*** for a provided connection and **Your connection ·
 *name*** for the owner's own. An owner's own connection overrides a provided
 model of the same name. A provided model shows the description its
@@ -1168,17 +1180,18 @@ administrator wrote under it and, where the administrator recommends it, a
 ([operations](operations.md#provided-models)); a model without one shows its
 ID alone, since the composer knows nothing else about a model. Where the
 deployment lets the agent run on its owner's own subscription, New task's
-Model menu lists that plan's models after them, under **Your *account*
+model list has that plan's models after them, under **Your *account*
 plan**; choosing one runs the agent on the plan, and a badge beside the run
 settings chip then names the plan with the way back
 ([Bring your own subscription](operations.md#bring-your-own-subscription)).
-The plan's heading says whether the owner is signed in before the task
-starts: **Signed in** where the deployment keeps the sign-in to that agent from
-an earlier task (`GET /v1/agent/subscription-logins`, read once per config),
-and otherwise **Sign in to use**, with the note that the owner signs in before
-the agent starts, in the task's **Terminal** tab. The Agent menu gives the same
-short state beside an agent only a plan runs, and the line under the controls
-says it again while the agent runs on a plan. The sign-in itself cannot run
+Beside the plan's label, a short state says whether the owner is signed in
+before the task starts: **Signed in** where the deployment keeps the sign-in to
+that agent from an earlier task (`GET /v1/agent/subscription-logins`, read once
+per config), and otherwise **Sign in to use**. The note that the owner signs in
+before the agent starts, in the task's **Terminal** tab, shows on hover over
+the label and the plan's models, and screen readers read it with them. An
+agent only a plan runs gives the same short state on hover over its segment,
+and the line under the controls says it again while the agent runs on a plan. The sign-in itself cannot run
 before the task does: it is the agent's own login, run as the task's agent in
 the task's sandbox, which the task's first turn creates. A follow-up keeps its
 parent's model and connection together, and marks the selection unavailable
@@ -1204,17 +1217,18 @@ When the sign-in provider keeps models for this deployment
 ([operations](operations.md#models-the-provider-keeps-for-this-deployment)),
 the owner's connection cards offer each one none of the owner's connections
 lists, each on a row with an **Add** button and, above them, what adding one
-costs. The new-task composer counts the new ones in one line under the task
-box, *3 new models available · Review*. A model is new when it is offered and
-the browser has not set it aside with the line's **Not now**; the line counts
-these, and the cards mark them **New**. The line opens a list of them, a
-dialog that is not modal: each model with an **Add** that does what the card's
-does, what adding costs, and **Open Settings → Models**, which links to
-`/settings/models#settings-new-models`. The list takes focus on its first
-**Add**; Escape closes it and gives focus back to the line, and a press or
-focus outside closes it. Once a model is added, the next **Add** takes focus,
-and once the last is added the line goes and the task box takes focus. The
-Models page opens the connections section for that address, and once the
+costs. A model is new when it is offered and the browser has not yet shown it
+in the new-task composer's run settings panel; the cards mark these **New**,
+and the run settings chip shows a dot while there are any. The panel lists them
+above its models, each marked **New**, with an **Add** that does what the
+card's does, what adding costs, and **Open Settings → Models**, which links to
+`/settings/models#settings-new-models`; past a few models the list scrolls on
+its own. A model is seen once its row has been in view, its **Add** has had
+focus, or it was added. A seen model is remembered in this browser, so the
+cards no longer mark it **New**, and the dot goes once every model is seen;
+the panel keeps listing them until the page is left. Once a model is added,
+the next **Add** takes focus, and once the last is added the list goes and
+focus returns to the models. The Models page opens the connections section for that address, and once the
 offers are read scrolls to the first card's offered models with a new one,
 unless the owner has scrolled, pressed a key or clicked since. The Models page
 asks `GET /v1/agent/model-connections/kept-models` only while one of the
@@ -1226,8 +1240,9 @@ the owner runs on their own subscription. **Add** sends `{model}` to
 the saved key and adds it as an edit would.
 
 [`new-models.spec.ts`](../../apps/frontend/e2e/new-models.spec.ts) checks the
-list's layout and keyboard use at 884 x 685 and 404 x 685, the landing in
-Settings, and a card's More menu and Details in Chromium.
+chip's dot, the new models' layout and keyboard use in the panel at 884 x 685
+and 404 x 685, the landing in Settings, and a card's More menu and Details in
+Chromium.
 
 Sources: [`ModelsSettingsView.tsx`](../../apps/frontend/src/components/features/settings/ModelsSettingsView.tsx),
 [`ProvidedModelsCard.tsx`](../../apps/frontend/src/components/features/settings/ProvidedModelsCard.tsx),
@@ -1240,8 +1255,8 @@ Sources: [`ModelsSettingsView.tsx`](../../apps/frontend/src/components/features/
 [`SubscriptionMode.tsx`](../../apps/frontend/src/components/features/agents/composer/SubscriptionMode.tsx),
 [`OfferedModels.tsx`](../../apps/frontend/src/components/features/settings/OfferedModels.tsx),
 [`newModels.ts`](../../apps/frontend/src/components/features/settings/newModels.ts),
-[`KeptModelsNotice.tsx`](../../apps/frontend/src/components/features/agents/composer/KeptModelsNotice.tsx)
-and [`NewModelsPopover.tsx`](../../apps/frontend/src/components/features/agents/composer/NewModelsPopover.tsx).
+[`useNewModels.ts`](../../apps/frontend/src/components/features/agents/composer/useNewModels.ts)
+and [`NewModelsSection.tsx`](../../apps/frontend/src/components/features/agents/composer/NewModelsSection.tsx).
 
 ### Improve prompt
 

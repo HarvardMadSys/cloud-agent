@@ -1,13 +1,19 @@
 'use client';
 
 import { Fragment } from 'react';
-import { MENU_HEADING, menuOptionClass } from '@/components/ui/menuStyles';
+import { menuOptionClass } from '@/components/ui/menuStyles';
 
-// The rows of a `Picker`'s list. An option may carry a note, a second and
+// The rows of a `PickerList`. An option may carry a note, a second and
 // quieter line that describes it without being part of its name, and a tag,
 // a word or two set apart at the row's end ("Recommended"). It may belong to
-// a group: consecutive options of one group sit under its heading, and a
-// group may carry a note of its own under that heading.
+// a group: consecutive options of one group sit under its label, in sentence
+// case like the rows. A group may carry a short state beside its label
+// ("Sign in to use") and a longer note, which its label and rows show on
+// hover and give assistive technology, so the list itself stays one line a row.
+
+/** A group's label: quieter than its rows, and in their case. */
+const GROUP_LABEL =
+  'flex min-w-0 items-baseline gap-1.5 px-2.5 pb-1 pt-2 text-[12px] font-medium leading-4 text-muted';
 
 interface Run {
   /** The group's heading; `undefined` for options outside any group. */
@@ -40,6 +46,7 @@ interface OptionsProps {
   optionNotes: Record<string, string>;
   optionTags: Record<string, string>;
   optionGroups: Record<string, string>;
+  groupTags: Record<string, string>;
   groupNotes: Record<string, string>;
   onHover: (option: string) => void;
   onChoose: (option: string) => void;
@@ -62,10 +69,13 @@ function Checkmark() {
 
 function PickerOption({
   rowId,
+  groupTagId,
   option,
   props,
 }: {
   rowId: string;
+  /** The id of its group's short state, such as "Sign in to use", if it has one. */
+  groupTagId?: string;
   option: string;
   props: OptionsProps;
 }) {
@@ -73,11 +83,18 @@ function PickerOption({
   const selected = option === props.value;
   const note = props.optionNotes[option];
   const tag = props.optionTags[option];
-  const described = [tag ? `${rowId}-tag` : '', note ? `${rowId}-note` : ''].filter(Boolean);
+  const group = props.optionGroups[option];
+  // The group's state first, so each of a plan's models says whether the owner is signed in.
+  const described = [groupTagId, tag ? `${rowId}-tag` : '', note ? `${rowId}-note` : ''].filter(
+    Boolean,
+  );
   return (
     <div
       id={rowId}
       role="option"
+      // The group's note, such as how a plan's sign-in goes, on hover; the
+      // group gives it to assistive technology.
+      title={group ? props.groupNotes[group] : undefined}
       aria-selected={selected}
       aria-disabled={unavailable || undefined}
       // Named by its label alone: the tag and the note describe it.
@@ -115,13 +132,14 @@ function PickerOption({
   );
 }
 
-/** The list's rows: each group under its heading, in the order the options came. */
+/** The list's rows: each group under its label, in the order the options came. */
 export function PickerOptions(props: OptionsProps) {
-  const rows = (run: Run) =>
+  const rows = (run: Run, groupTagId?: string) =>
     run.entries.map(({ option, index }) => (
       <PickerOption
         key={option}
         rowId={`${props.id}-option-${index}`}
+        groupTagId={groupTagId}
         option={option}
         props={props}
       />
@@ -133,6 +151,7 @@ export function PickerOptions(props: OptionsProps) {
           return <Fragment key={`run-${position}`}>{rows(run)}</Fragment>;
         const headingId = `${props.id}-group-${position}`;
         const note = props.groupNotes[run.group];
+        const tag = props.groupTags[run.group];
         return (
           <div
             key={`run-${position}`}
@@ -141,19 +160,23 @@ export function PickerOptions(props: OptionsProps) {
             aria-describedby={note ? `${headingId}-note` : undefined}
             className={position > 0 ? 'mt-1 border-t border-border pt-1' : undefined}
           >
-            <div id={headingId} role="presentation" className={MENU_HEADING}>
-              {run.group}
+            <div role="presentation" title={note} className={GROUP_LABEL}>
+              <span id={headingId} className="min-w-0 truncate">
+                {run.group}
+              </span>
+              {tag ? (
+                <span className="shrink-0 font-normal">
+                  <span aria-hidden>· </span>
+                  <span id={`${headingId}-tag`}>{tag}</span>
+                </span>
+              ) : null}
             </div>
             {note ? (
-              <p
-                id={`${headingId}-note`}
-                role="presentation"
-                className="px-2.5 pb-1 text-[12px] leading-4 text-muted"
-              >
+              <span id={`${headingId}-note`} hidden>
                 {note}
-              </p>
+              </span>
             ) : null}
-            {rows(run)}
+            {rows(run, tag ? `${headingId}-tag` : undefined)}
           </div>
         );
       })}

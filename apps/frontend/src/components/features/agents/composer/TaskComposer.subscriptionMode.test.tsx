@@ -17,12 +17,12 @@ import { getUserProfile } from '@/lib/api/userProfile';
 import { TaskComposer } from './TaskComposer';
 import { composerDraftStorageKey } from './useComposerDraft';
 import { agentConfig, undeclaredEfforts } from '@/test/connectionConfig';
-import { composerControl } from '@/test/runSettings';
+import { chooseIn, chosen, composerChoices, composerControl } from '@/test/runSettings';
 
 // An agent may run on its owner's own plan with its vendor instead of a model
 // connection. The composer keeps that an explicit choice: the plan's models
-// are a section of the Model menu, an agent only a plan runs says so in the
-// Agent menu, and while the agent runs on a plan a badge beside the Model
+// are a section of the Model list, an agent only a plan runs says so on its
+// segment, and while the agent runs on a plan a badge beside the Model
 // control names it, with the way back, and a line under the controls says
 // whether the owner is signed in and, if not, how the task signs in. Nothing
 // about it is drawn above the composer.
@@ -106,14 +106,22 @@ function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
   });
 }
 
-function options(label: string): string[] {
-  fireEvent.click(composerControl(label));
-  const listed = screen.getAllByRole('option').map((option) => option.textContent ?? '');
+/** Puts the run settings panel away, as Escape does. */
+function close() {
   fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+}
+
+/** Each segment's label, and what it says on hover. */
+function options(label: 'Agent' | 'Reasoning'): string[] {
+  const listed = composerChoices(label).map((radio) => {
+    const segment = radio.closest('label')!;
+    return [segment.querySelector('span')!.textContent, segment.title].filter(Boolean).join(' ');
+  });
+  close();
   return listed;
 }
 
-/** The Model menu's options by the section they are in; `''` for none. */
+/** The Model list's options by the section they are in; `''` for none. */
 function modelSections(): [string, string][] {
   fireEvent.click(composerControl('Model'));
   const listed = screen.getAllByRole('option').map((option): [string, string] => {
@@ -121,13 +129,14 @@ function modelSections(): [string, string][] {
     const heading = group?.getAttribute('aria-labelledby');
     return [heading ? document.getElementById(heading)!.textContent! : '', option.textContent!];
   });
-  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  close();
   return listed;
 }
 
-function choose(label: string, option: string) {
-  fireEvent.click(composerControl(label));
-  fireEvent.click(screen.getByRole('option', { name: option }));
+/** Chooses in the run settings panel, then puts it away, as an owner done choosing does. */
+function choose(label: 'Agent' | 'Model', option: string) {
+  chooseIn(label, option);
+  close();
 }
 
 async function chooseRepository() {
@@ -177,11 +186,11 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('TaskComposer own-subscription mode', () => {
-  it('offers an owner’s own plan as a section of the Model menu, runs an agent on it once chosen there, and keeps the choice in the draft', async () => {
+  it('offers an owner’s own plan as a section of the Model list, runs an agent on it once chosen there, and keeps the choice in the draft', async () => {
     render(<TaskComposer />);
     await chooseRepository();
-    // Every agent is in one menu, with who makes it; one only a plan runs
-    // says so, and that it is not signed in yet.
+    // Every agent is a segment, with who makes it on hover; one only a plan
+    // runs says so, and that it is not signed in yet.
     expect(options('Agent')).toEqual([
       'Claude Code Anthropic’s coding agent',
       'Codex OpenAI’s coding agent',
@@ -192,21 +201,26 @@ describe('TaskComposer own-subscription mode', () => {
       ['Your Claude plan', 'opus'],
     ]);
     // On a connection until the owner chooses otherwise: no badge, no line.
-    expect(composerControl('Model')).toHaveAccessibleDescription('sonnet-5');
+    expect(chosen('Model')).toHaveAccessibleName('sonnet-5');
+    close();
     expect(screen.queryByRole('button', { name: LEAVE })).toBeNull();
     expect(screen.queryByText(new RegExp(HINT))).toBeNull();
     expect(screen.queryByRole('button', { name: 'Run on your own subscription' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Your own subscription' })).toBeNull();
 
-    // The section says the owner is not signed in, and where the sign-in
-    // happens, beside the choice. Claude Code's sign-in is never kept.
+    // The section says beside its label that the owner is not signed in, and
+    // where the sign-in happens on hover over it and its models. Claude
+    // Code's sign-in is never kept.
     fireEvent.click(composerControl('Model'));
-    expect(screen.getByRole('group', { name: 'Your Claude plan' })).toHaveAccessibleDescription(
-      EACH,
-    );
+    const plan = screen.getByRole('group', { name: 'Your Claude plan' });
+    expect(plan).toHaveAccessibleDescription(EACH);
+    expect(within(plan).getByText('Sign in to use')).toBeVisible();
+    expect(within(plan).getByText(EACH)).not.toBeVisible();
+    expect(within(plan).getByRole('option', { name: 'opus' })).toHaveAttribute('title', EACH);
     fireEvent.click(screen.getByRole('option', { name: 'opus' }));
-    expect(composerControl('Model')).toHaveAccessibleDescription('opus');
+    expect(chosen('Model')).toHaveAccessibleName('opus');
     expect(composerControl('Model')).toHaveFocus();
+    close();
     expect(screen.getByText('Your Claude plan')).toBeVisible();
     expect(screen.getByRole('button', { name: LEAVE })).toBeVisible();
     expect(screen.getByText(new RegExp(HINT))).toBeVisible();
@@ -223,7 +237,7 @@ describe('TaskComposer own-subscription mode', () => {
     // marked, and holds Run; nothing is picked for the owner instead. It is
     // not under a heading, which would offer the Claude plan here.
     const kept = 'opus · your Claude plan (unavailable)';
-    expect(composerControl('Model')).toHaveAccessibleDescription(kept);
+    expect(chosen('Model')).toHaveAccessibleName(kept);
     expect(modelSections()).toEqual([
       ['', kept],
       ['Your Grok plan', 'grok-4.7'],
@@ -265,15 +279,14 @@ describe('TaskComposer own-subscription mode', () => {
     render(<TaskComposer />);
     await chooseRepository();
     choose('Model', 'opus');
-    const reasoning = composerControl('Reasoning');
-    expect(reasoning).toHaveAccessibleDescription('Auto');
-    expect(options('Reasoning')).toEqual(['Auto']);
+    expect(chosen('Reasoning')).toHaveAccessibleName('Auto');
     expect(screen.getByText('Auto only')).toBeVisible();
     expect(
       screen.getByText(
         'On your own plan, this model runs at Auto: the agent chooses its own reasoning level.',
       ),
     ).toBeInTheDocument();
+    expect(options('Reasoning')).toEqual(['Auto']);
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'On my own plan' } });
     await waitFor(() => expect(screen.getByRole('button', { name: /^Run/ })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: /^Run/ }));
@@ -291,13 +304,14 @@ describe('TaskComposer own-subscription mode', () => {
     fireEvent.click(screen.getByRole('button', { name: LEAVE }));
     expect(screen.queryByRole('button', { name: LEAVE })).toBeNull();
     expect(screen.queryByText(new RegExp(HINT))).toBeNull();
-    expect(composerControl('Agent')).toHaveAccessibleDescription('Codex');
-    expect(composerControl('Model')).toHaveAccessibleDescription('gpt-6');
+    expect(chosen('Agent')).toHaveAccessibleName('Codex');
+    expect(chosen('Model')).toHaveAccessibleName('gpt-6');
     // The badge went with the click, so focus goes to what it changed.
     expect(composerControl('Model')).toHaveFocus();
     await waitFor(() => expect(savedDraft()).toMatchObject({ mode: 'models', runtime: 'codex' }));
     choose('Agent', 'Grok Build');
-    expect(composerControl('Model')).toHaveAccessibleDescription('grok-4.7');
+    expect(chosen('Model')).toHaveAccessibleName('grok-4.7');
+    close();
 
     // Choosing a connection's model is the other way back.
     choose('Agent', 'Claude Code');
@@ -333,8 +347,8 @@ describe('TaskComposer own-subscription mode', () => {
     expect(await screen.findByText('Your Grok plan')).toBeVisible();
     expect(screen.getByRole('button', { name: LEAVE })).toBeVisible();
     expect(screen.getByText(new RegExp(HINT))).toBeVisible();
-    await waitFor(() => expect(composerControl('Agent')).toHaveAccessibleDescription('Grok Build'));
-    expect(composerControl('Model')).toHaveAccessibleDescription('grok-4.7');
+    await waitFor(() => expect(chosen('Agent')).toHaveAccessibleName('Grok Build'));
+    expect(chosen('Model')).toHaveAccessibleName('grok-4.7');
   });
 
   it('asks for a connection while only a plan could run, until a plan’s model is chosen', async () => {
@@ -363,7 +377,7 @@ describe('TaskComposer own-subscription mode', () => {
     expect(screen.getByText(new RegExp(HINT))).toHaveTextContent('not on My provider.');
     expect(screen.getByRole('button', { name: LEAVE })).toBeVisible();
     await chooseRepository();
-    expect(composerControl('Model')).toHaveAccessibleDescription('opus');
+    expect(chosen('Model')).toHaveAccessibleName('opus');
     unmount();
 
     const [mine] = config().model_connections;
@@ -376,6 +390,9 @@ describe('TaskComposer own-subscription mode', () => {
       'not on a model connection.',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Use a model connection instead' }));
+    // The way back opens the run settings on the connection's models.
+    expect(composerControl('Model')).toHaveFocus();
+    close();
     expect(screen.queryByText('Your Claude plan')).toBeNull();
     expect(screen.queryByText(new RegExp(HINT))).toBeNull();
   });
@@ -391,7 +408,7 @@ describe('TaskComposer own-subscription mode', () => {
     await waitFor(() => expect(savedDraft()).toMatchObject({ mode: 'models', runtime: 'codex' }));
     choose('Agent', 'Claude Code');
     expect(screen.queryByRole('button', { name: LEAVE })).toBeNull();
-    expect(composerControl('Model')).toHaveAccessibleDescription('sonnet-5');
+    expect(chosen('Model')).toHaveAccessibleName('sonnet-5');
     // Only a plan runs Grok Build: choosing it enters the plans, as choosing a
     // plan's model does, and Claude Code stays on its plan afterwards.
     choose('Agent', 'Grok Build');
@@ -400,14 +417,15 @@ describe('TaskComposer own-subscription mode', () => {
     );
     choose('Agent', 'Claude Code');
     expect(screen.getByText('Your Claude plan')).toBeVisible();
-    expect(composerControl('Model')).toHaveAccessibleDescription('opus');
+    expect(chosen('Model')).toHaveAccessibleName('opus');
   });
 
   it('shows the agent where only a plan runs any, with no way back to offer', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config({ runtimes: ['grok'] }));
     render(<TaskComposer />);
     await chooseRepository();
-    expect(composerControl('Agent')).toHaveAccessibleDescription('Grok Build');
+    expect(chosen('Agent')).toHaveAccessibleName('Grok Build');
+    close();
     expect(screen.getByText('Your Grok plan')).toBeVisible();
     // No agent runs on a connection, so the badge has no button that would do nothing.
     expect(screen.queryByRole('button', { name: LEAVE })).toBeNull();
@@ -458,7 +476,7 @@ describe('TaskComposer own-subscription mode', () => {
     const once =
       'Sign in to use: you sign in before Grok Build starts, in the task’s Terminal tab. Your later tasks then start signed in.';
     expect(screen.getByRole('group', { name: 'Your Grok plan' })).toHaveAccessibleDescription(once);
-    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    close();
     expect(screen.getByRole('textbox')).toHaveAccessibleDescription(
       new RegExp(
         'You sign in to Grok before Grok Build starts: .* Your later tasks then start signed in.',
@@ -482,7 +500,7 @@ describe('TaskComposer own-subscription mode', () => {
     const kept = 'Signed in: your tasks start with the sign-in kept from an earlier task.';
     fireEvent.click(composerControl('Model'));
     expect(screen.getByRole('group', { name: 'Your Grok plan' })).toHaveAccessibleDescription(kept);
-    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    close();
     expect(screen.getByRole('textbox')).toHaveAccessibleDescription(
       new RegExp('Your Grok sign-in for Grok Build is kept for your tasks'),
     );

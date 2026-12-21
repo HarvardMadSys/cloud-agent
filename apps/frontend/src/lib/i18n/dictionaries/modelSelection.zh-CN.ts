@@ -11,6 +11,8 @@ export const modelSelectionZhCN: Record<keyof typeof modelSelectionEn, string> =
   'composer.model': '模型',
   'composer.reasoning': '推理强度',
   'composer.runSettings': 'Agent、模型和推理强度',
+  'composer.newModels': '有新模型可用',
+  'composer.noModels': '还没有能运行这个 Agent 的模型。',
   'composer.reasoningForTurn': '本次运行的推理强度',
   'composer.modelForTurn': '本次运行的模型',
   'effort.auto': '自动',

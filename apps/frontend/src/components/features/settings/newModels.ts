@@ -4,12 +4,16 @@ import { useEffect, useRef, type RefObject } from 'react';
 import type { KeptModelOffer } from '@/lib/api/modelConnections';
 import { NEW_MODELS_ANCHOR } from './navigation';
 
-/** Where this browser remembers the offered models its owner set aside. */
+/** Where this browser remembers the offered models its owner has seen in the composer. */
 export const DISMISSED_KEPT_MODELS = 'agents.kept-models.dismissed';
 /** At most this many are remembered; the oldest go first. */
 const REMEMBERED = 200;
 
-/** The offered models the owner set aside in this browser with Not now. */
+/**
+ * The offered models the owner has seen in this browser, in the new task's
+ * run settings (`useNewModels`), or set aside before with the line that
+ * panel replaced.
+ */
 export function setAsideModels(): string[] {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(DISMISSED_KEPT_MODELS) ?? '[]');
@@ -30,9 +34,9 @@ export function rememberSetAside(models: string[]) {
 /**
  * The new models: each model the provider keeps for this service that one of
  * the owner's connections could add (the server leaves out any a connection
- * already lists), and that this browser has not set aside. One model offered
- * for two connections is one new model. The composer's line counts these,
- * and Settings → Models marks them New.
+ * already lists), and that this browser has not seen (`setAsideModels`). One
+ * model offered for two connections is one new model. The composer's run
+ * settings chip shows a dot for these, and Settings → Models marks them New.
  */
 export function newModels(
   offers: readonly KeptModelOffer[],
@@ -43,17 +47,18 @@ export function newModels(
   );
 }
 
-/** A model added from the composer's list, to the connection that offered it. */
+/** A model added from the composer's run settings, to the connection that offered it. */
 export interface AddedModel {
   connection: string;
   model: string;
 }
 
 /**
- * What the composer's list offers: each connection's new models, less those
- * added from the list whose offer has not been read again since. A model
- * added there takes room on its connection, which the offer counts once it
- * is read again; it stays offered for the other connections that list it.
+ * What the composer's run settings offer: each connection's models, less
+ * those set aside and those added there whose offer has not been read again
+ * since. A model added there takes room on its connection, which the offer
+ * counts once it is read again; it stays offered for the other connections
+ * that list it.
  */
 export function offersShown(
   offers: readonly KeptModelOffer[],
@@ -87,7 +92,7 @@ const INPUT = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const;
  * are. The offers are read after the connections, so they come later than
  * the section does. The wait ends at the first scroll, key or press of the
  * owner's, so a slow answer never moves the page under them. The composer's
- * line is the one link here, and it is on another page.
+ * run settings panel holds the one link here, and it is on another page.
  */
 export function useNewModelsLanding(container: RefObject<HTMLElement>) {
   const waiting = useRef(false);

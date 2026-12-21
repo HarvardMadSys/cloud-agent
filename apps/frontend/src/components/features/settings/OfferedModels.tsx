@@ -50,6 +50,7 @@ export function nearby(models: readonly string[], model: string): string[] {
 function OfferedRow({
   model,
   fresh,
+  compact,
   adding,
   disabled,
   focus,
@@ -57,6 +58,7 @@ function OfferedRow({
 }: {
   model: string;
   fresh: boolean;
+  compact: boolean;
   /** The model being added, if any. */
   adding: string | null;
   disabled: boolean;
@@ -66,7 +68,7 @@ function OfferedRow({
   const t = useT();
   const busy = adding === model;
   return (
-    <li className="flex min-w-0 items-center gap-2 py-1.5">
+    <li className={`flex min-w-0 items-center gap-2 ${compact ? 'py-0.5' : 'py-1.5'}`}>
       <span className="min-w-0 break-all font-mono text-[13px]">{model}</span>
       {fresh ? (
         <span className="shrink-0 rounded-full bg-accent-subtle px-2 py-0.5 text-[12px] font-medium text-accent">
@@ -78,7 +80,9 @@ function OfferedRow({
         data-focus={focus}
         // The row shows the model; the button's name says which it adds.
         aria-label={t(busy ? 'connections.kept.adding' : 'connections.kept.add', { model })}
-        className="ui-button ui-button-secondary ml-auto min-h-11 shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        className={`ui-button ui-button-secondary ml-auto shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${
+          compact ? 'min-h-6 py-0 [@media(pointer:coarse)]:min-h-11' : 'min-h-11'
+        }`}
         disabled={disabled}
         // Waiting, not disabled, while one is added: a browser takes focus
         // from a disabled button, and one of these was just pressed. A press
@@ -110,6 +114,7 @@ export function OfferedModels({
   isNew,
   className = 'mt-3',
   focusName,
+  compact = false,
 }: {
   offer: KeptModelOffer;
   add: (model: string) => Promise<ModelConnection | undefined>;
@@ -127,6 +132,11 @@ export function OfferedModels({
   className?: string;
   /** Names each model's Add (`data-focus`), for focus to go to once it is drawn anew. */
   focusName?: (model: string) => string;
+  /**
+   * Tighter rows, with what adding costs after them, for a list that shares
+   * a small panel with other choices, as in the composer's run settings.
+   */
+  compact?: boolean;
 }) {
   const t = useT();
   const [adding, setAdding] = useState<string | null>(null);
@@ -159,6 +169,11 @@ export function OfferedModels({
 
   const title =
     heading === undefined ? t('connections.kept.title', { name: offer.connection_name }) : heading;
+  const hint = (
+    <p className="text-xs leading-5 text-muted">
+      {t(full ? 'connections.kept.full' : 'connections.kept.hint')}
+    </p>
+  );
   return (
     <div
       role="group"
@@ -167,15 +182,14 @@ export function OfferedModels({
       className={`${className} min-w-0 space-y-2`}
     >
       {title ? <p className="text-sm font-medium">{title}</p> : null}
-      <p className="text-xs leading-5 text-muted">
-        {t(full ? 'connections.kept.full' : 'connections.kept.hint')}
-      </p>
+      {compact ? null : hint}
       <ul className="divide-y divide-border">
         {models.map((model) => (
           <OfferedRow
             key={model}
             model={model}
             fresh={Boolean(isNew?.(model))}
+            compact={compact}
             adding={adding}
             disabled={disabled || full}
             focus={focusName?.(model)}
@@ -183,6 +197,7 @@ export function OfferedModels({
           />
         ))}
       </ul>
+      {compact ? hint : null}
       {adding ? (
         <p role="status" className="text-xs text-muted">
           {t('connections.kept.verifying', { model: adding })}

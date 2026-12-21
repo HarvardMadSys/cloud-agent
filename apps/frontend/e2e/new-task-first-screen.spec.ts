@@ -76,8 +76,10 @@ async function arrive(page: Page) {
   const box = page.getByRole('textbox', { name: 'What should the agent do?' });
   await expect(box).toBeVisible();
   await expect(box).toHaveAttribute('placeholder', /^Describe a task, e\.g\. /);
-  // Drawn once the offer is read: the last thing that could push the box down.
-  await expect(page.getByRole('button', { name: /^3 new models available/ })).toBeVisible();
+  // Marked once the offer is read: the last thing that could change the first screen.
+  await expect(
+    page.getByRole('button', { name: 'Agent, model and reasoning' }),
+  ).toHaveAccessibleDescription(/ New models available$/);
   return box;
 }
 
@@ -99,10 +101,13 @@ test('the task box starts in the top third of a laptop window, Run above the fol
   }
   const composer = (await page.locator('.ui-composer').boundingBox())!;
   expect(composer.y + composer.height).toBeLessThanOrEqual(FIRST_SCREEN.height);
-  // The new models are one line below the box, and the keys hint stays beside it.
-  const line = (await page.getByRole('button', { name: /^3 new models available/ }).boundingBox())!;
-  expect(line.y).toBeGreaterThan(composer.y + composer.height);
-  expect(line.height).toBeLessThan(48);
+  // The new models are a dot on the run settings chip, with nothing below the
+  // box for them, and the keys hint stays beside it.
+  const dot = page
+    .getByRole('button', { name: 'Agent, model and reasoning' })
+    .locator('[data-new-models]');
+  await expect(dot).toBeVisible();
+  await expect(page.getByRole('button', { name: /new models? available/ })).toHaveCount(0);
   await expect(page.getByText('Enter to run · Shift + Enter for a new line')).toBeInViewport();
   // With a mouse, the caret is already in the box.
   await expect(box).toBeFocused();
@@ -164,8 +169,7 @@ test.describe('on a phone', () => {
     await chip.tap();
     const panel = page.getByRole('dialog', { name: 'Agent, model and reasoning' });
     await expect(panel).toBeInViewport({ ratio: 1 });
-    for (const name of ['Agent', 'Model']) {
-      await expect(panel.getByRole('button', { name, exact: true })).toBeVisible();
-    }
+    await expect(panel.getByRole('radiogroup', { name: 'Agent', exact: true })).toBeVisible();
+    await expect(panel.getByRole('listbox', { name: 'Model', exact: true })).toBeVisible();
   });
 });

@@ -265,24 +265,22 @@ for (const locale of ['en', 'zh-CN'] as const) {
         return route.fulfill({ status: 422, json: { detail: 'Fixture captured the choice.' } });
       });
       await page.goto('/?repo=fixture%2Frepository');
-      // The agent and model pickers are in the run settings chip's panel.
+      // The agent and the models are in the run settings chip's panel.
       const settings = page.getByRole('button', { name: text.settings, exact: true });
-      const agent = page.getByRole('button', { name: 'Agent', exact: true });
-      const model = page.getByRole('button', { name: text.model, exact: true });
+      const panel = page.getByRole('dialog', { name: text.settings, exact: true });
+      // A segment is chosen by its visible label, as a pointer does.
+      const agent = (name: string) =>
+        panel.getByRole('radiogroup', { name: 'Agent' }).getByText(name, { exact: true });
+      const models = panel.getByRole('listbox', { name: text.model, exact: true });
       await settings.click();
-      await agent.click();
-      await page.getByRole('option', { name: 'Codex', exact: true }).click();
-      await model.click();
+      await agent('Codex').click();
       // The connection's own models, named alone: no other connection lists them.
-      await expect(page.getByRole('option', { name: 'chat-model', exact: true })).toBeVisible();
-      await expect(page.getByRole('option', { name: /claude-model/ })).toHaveCount(0);
-      await expect(page.getByRole('listbox')).not.toContainText(PROTOCOL_NAMES);
-      await page.keyboard.press('Escape');
+      await expect(models.getByRole('option', { name: 'chat-model', exact: true })).toBeVisible();
+      await expect(models.getByRole('option', { name: /claude-model/ })).toHaveCount(0);
+      await expect(models).not.toContainText(PROTOCOL_NAMES);
 
-      await agent.click();
-      await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
-      await model.click();
-      await page.getByRole('option', { name: 'claude-model', exact: true }).click();
+      await agent('Claude Code').click();
+      await models.getByRole('option', { name: 'claude-model', exact: true }).click();
       await page.locator('#new-task-prompt').fill('Run Claude Code on my provider');
       await page.locator('#new-task-prompt').press('Enter');
       await expect.poll(() => jobs.length).toBe(1);
@@ -294,9 +292,8 @@ for (const locale of ['en', 'zh-CN'] as const) {
 
       // Codex cannot run the Messages-only model: the pick is kept, marked, and holds Run.
       await settings.click();
-      await agent.click();
-      await page.getByRole('option', { name: 'Codex', exact: true }).click();
-      await expect(model).toContainText(text.unavailable);
+      await agent('Codex').click();
+      await expect(models.getByRole('option', { selected: true })).toContainText(text.unavailable);
       await expect(page.getByRole('button', { name: text.run, exact: true })).toBeDisabled();
     });
   }
