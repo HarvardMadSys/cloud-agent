@@ -19,6 +19,7 @@ import {
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { formatTokenEstimate, formatTokens } from '@/lib/metricFormat';
 import type { OpenPoint, OpenTurn } from './ContextSections';
+import { ForkParentLink } from '../fork/ForkParent';
 import {
   CATEGORY_COLOR,
   EXCLUDED_REASONS,
@@ -458,8 +459,9 @@ export function Excluded({ rebuilt }: { rebuilt: ReconstructedCompositionApi }) 
       );
     }
   }
-  if (rebuilt.copied_turns > 0)
-    lines.push(t('contextRequest.copied', { count: rebuilt.copied_turns }));
+  // The runs a fork copied are stored with the task it came from, which the line links to.
+  const copied = t('contextRequest.copied', { count: rebuilt.copied_turns });
+  if (rebuilt.copied_turns > 0) lines.push(copied);
   if (rebuilt.events_capped) lines.push(t('contextRequest.capped'));
   if (lines.length === 0) return null;
   return (
@@ -467,7 +469,15 @@ export function Excluded({ rebuilt }: { rebuilt: ReconstructedCompositionApi }) 
       <p className="font-medium text-foreground">{t('contextRequest.excluded')}</p>
       <ul className="mt-0.5 space-y-0.5">
         {lines.map((line) => (
-          <li key={line}>{line}</li>
+          <li key={line}>
+            {line}
+            {line === copied ? (
+              <>
+                {' '}
+                <ForkParentLink />
+              </>
+            ) : null}
+          </li>
         ))}
       </ul>
     </div>

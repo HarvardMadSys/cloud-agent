@@ -7,8 +7,9 @@ import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
 import { getAgentThreadMessage } from '@/lib/api/agents/threads';
 import { failure, say } from '@/lib/i18n/translate';
 import { GoalIcon } from '../goal/GoalIcon';
-import { AssistantMessage, MessageActionButton, UserMessage } from './MessageBubbles';
+import { AssistantMessage, UserMessage } from './MessageBubbles';
 import { ForkIcon } from './messageIcons';
+import { ForkActionButton } from '../fork/ForkActionButton';
 import type { AgentThreadMessage, AttachedFile, GoalTurn } from '../types';
 import type { TranscriptPresentation } from './transcriptPresentation';
 import { SteerBadge } from '../trajectory/SteerBadge';
@@ -109,10 +110,12 @@ function ThreadTurnBody({
         presentation={presentation}
         extraActions={
           onFork ? (
-            <MessageActionButton label={t('transcript.forkHere')} onClick={onFork} disabled={busy}>
-              <ForkIcon />
-              {t('transcript.forkHere')}
-            </MessageActionButton>
+            <ForkActionButton
+              label={t('transcript.forkHere')}
+              icon={<ForkIcon />}
+              busy={busy}
+              onClick={onFork}
+            />
           ) : undefined
         }
       />

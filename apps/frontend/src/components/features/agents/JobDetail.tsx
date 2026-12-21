@@ -40,6 +40,8 @@ import { createRecordedOutputsSelector } from './conversation/recordedTurnOutput
 import { changesMode, useTranscriptPresentation } from './conversation/transcriptPresentation';
 import type { AgentJob } from './types';
 import { useComposerDraftStore } from './composer/useComposerDraft';
+import { ForkProviders } from './fork/ForkProviders';
+import { useForkLineage } from './fork/useForkLineage';
 
 const EMPTY_STORED_EVENTS: (AgentJobEventApi | AgentThreadEventApi)[] = [];
 const EMPTY_THREAD_JOBS: AgentJobApi[] = [];
@@ -112,6 +114,7 @@ export function JobDetail({
   const runActions = useJobRunActions({ job, userId, onReload, onError: setActionError });
   const { stopping, forking, stop, forkFrom, canForkWorkspace, canForkCurrent, canReview } =
     runActions;
+  const lineage = useForkLineage({ job, threadJobs, load: panels.trajectoryBuilt });
   // The first turn of the owner's first conversation explains itself as it
   // goes, and says where its pull request is when it has one.
   const { onlyThreadId } = useFirstRun();
@@ -216,7 +219,7 @@ export function JobDetail({
         panels={panels}
         job={job}
         title={title}
-        canForkCurrent={canForkCurrent}
+        forkBlocked={runActions.forkBlocked}
         forking={forking}
         onFork={() => void forkFrom(job.id)}
         onRename={setTitle}
@@ -272,6 +275,7 @@ export function JobDetail({
                 threadJobs={threadJobs}
                 presentation={presentation}
                 subagentView={subagentView}
+                lineage={lineage}
                 transcript={
                   <JobTranscript
                     panels={panels}
@@ -380,6 +384,7 @@ export function JobDetail({
           config={config}
           events={events}
           threadJobs={threadJobs}
+          lineage={lineage}
           terminalWorkspaceReady={terminalWorkspaceReady}
           onReview={canReview ? openReview : undefined}
           onWatchPr={canWatchPr ? () => void watchPr() : undefined}
@@ -388,5 +393,11 @@ export function JobDetail({
       </div>
     </section>
   );
-  return <JobDetailProviders panels={panels}>{content}</JobDetailProviders>;
+  return (
+    <JobDetailProviders panels={panels}>
+      <ForkProviders lineage={lineage} phase={runActions.forkPhase} dialog={runActions.forkDialog}>
+        {content}
+      </ForkProviders>
+    </JobDetailProviders>
+  );
 }

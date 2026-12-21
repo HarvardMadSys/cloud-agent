@@ -381,7 +381,16 @@ export function createFixture() {
         } else json(res, value, 201);
       }
     } else if (/^\/v1\/agent\/jobs\/[^/]+\/fork$/.test(api) && req.method === 'POST') {
-      const value = job(`fork-${state.forks.length + 1}`, 'Forked conversation');
+      // As the control plane answers: the new conversation's copy of the
+      // turn, named after its source, sharing the source's workspace.
+      const source = state.jobs.get(api.split('/')[4]);
+      const value = {
+        ...job(`fork-${state.forks.length + 1}`, source.task_prompt),
+        title: `${source.title} (fork)`,
+        turn_no: source.turn_no,
+        forked_from_job_id: source.id,
+        fork_anchor_job_id: source.id,
+      };
       state.jobs.set(value.id, value);
       state.forks.push(value.id);
       if (state.delayFork) held.set('fork', { res, value });

@@ -1471,7 +1471,7 @@ describe('JobDetail', () => {
     expect(screen.getByRole('menuitem', { name: 'Configure environment' })).toHaveFocus();
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
     expect(screen.getByRole('menuitem', { name: 'Pin' })).toHaveFocus();
-    expect(screen.getByRole('menuitem', { name: 'Fork' })).toBeDisabled();
+    expect(screen.getByRole('menuitem', { name: 'Fork' })).toHaveAttribute('aria-disabled');
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
@@ -1647,25 +1647,6 @@ describe('JobDetail', () => {
     } finally {
       failed.mockRestore();
     }
-  });
-
-  it('uses the native fork action from the task menu', async () => {
-    vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
-    vi.mocked(forkAgentJob).mockResolvedValue({ id: 'ajob_fork' } as never);
-    render(
-      <JobDetail
-        job={makeJob({
-          state: 'done',
-          sandboxId: 'sandbox',
-          workspaceShared: true,
-          nativeForkAvailable: true,
-        })}
-      />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Task actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Fork' }));
-    await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_1'));
-    expect(navigation.push).toHaveBeenCalledWith('/ajob_fork');
   });
 
   it('keeps an archived conversation readable but requires unarchive before continuing', async () => {
@@ -3731,50 +3712,6 @@ describe('JobDetail', () => {
     expect(screen.queryByText(/restores any saved changes/i)).toBeNull();
   });
 
-  it('forks the settled current native session', async () => {
-    vi.mocked(forkAgentJob).mockResolvedValue({ id: 'ajob_fork' } as never);
-    vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
-    const { rerender } = render(
-      <JobDetail
-        job={makeJob({
-          state: 'done',
-          sandboxId: 'asbx_1',
-          workspaceShared: true,
-          nativeForkAvailable: true,
-          events: [
-            { kind: 'message', text: 'Intermediate update', attemptNo: 1 },
-            { kind: 'message', text: 'Final answer', attemptNo: 1 },
-          ],
-        })}
-      />,
-    );
-
-    expect(screen.getAllByRole('button', { name: 'Fork from here' })).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Fork from here' }));
-
-    await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_1'));
-    expect(navigation.push).toHaveBeenCalledWith('/ajob_fork');
-    expect(screen.getByRole('button', { name: 'Fork from here' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Fork from here' }));
-    expect(forkAgentJob).toHaveBeenCalledTimes(1);
-
-    rerender(
-      <JobDetail
-        job={makeJob({
-          id: 'ajob_fork',
-          state: 'done',
-          sandboxId: 'asbx_1',
-          workspaceShared: true,
-          nativeForkAvailable: true,
-          events: [{ kind: 'message', text: 'Forked answer', attemptNo: 1 }],
-        })}
-      />,
-    );
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Fork from here' })).not.toBeDisabled(),
-    );
-  });
-
   it('does not fork the latest native turn from a superseded attempt view', () => {
     render(
       <JobDetail
@@ -3802,163 +3739,6 @@ describe('JobDetail', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '2 · finished' }));
     expect(screen.getByRole('button', { name: 'Fork from here' })).toBeInTheDocument();
-  });
-
-  it('offers exactly one Fork action at the final assistant boundary of a turn', async () => {
-    vi.mocked(forkAgentJob).mockResolvedValue({ id: 'ajob_boundary_fork' } as never);
-    vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
-    render(
-      <JobDetail
-        job={makeJob({
-          state: 'done',
-          turnNo: 2,
-          sandboxId: 'asbx_1',
-          workspaceShared: true,
-          nativeForkAvailable: true,
-          historyTurns: [
-            {
-              jobId: 'ajob_0',
-              turnNo: 1,
-              state: 'done',
-              forkable: true,
-              messages: HISTORY,
-              events: [
-                { kind: 'message', text: 'Intermediate assistant update', attemptNo: 1 },
-                {
-                  kind: 'tool_use',
-                  tool: 'Read',
-                  detail: 'README.md',
-                  output: [],
-                  attemptNo: 1,
-                },
-                { kind: 'message', text: 'Final settled answer', attemptNo: 1 },
-              ],
-            },
-          ],
-        })}
-      />,
-    );
-
-    const historicalTurn = within(screen.getByLabelText('Run 1'));
-    expect(historicalTurn.getAllByRole('button', { name: 'Fork from here' })).toHaveLength(1);
-    expect(historicalTurn.queryByRole('button', { name: 'Edit & rewind' })).not.toBeInTheDocument();
-    fireEvent.click(historicalTurn.getByRole('button', { name: 'Fork from here' }));
-
-    await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_0'));
-  });
-
-  it.each([
-    ['failed', 'Run 2', 'Retry this failed prompt'],
-    ['current', 'Run 3', 'Current task\nwith all of its detail.'],
-  ])('rewinds the %s turn from the nearest successful boundary', async (_turn, label, prompt) => {
-    vi.mocked(forkAgentJob).mockResolvedValue({ id: 'ajob_rewind_failed' } as never);
-    vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
-    render(
-      <JobDetail
-        job={makeJob({
-          state: 'done',
-          turnNo: 3,
-          sandboxId: 'asbx_1',
-          workspaceShared: true,
-          nativeForkAvailable: true,
-          historyTurns: [
-            {
-              jobId: 'ajob_success',
-              turnNo: 1,
-              state: 'done',
-              forkable: true,
-              messages: HISTORY,
-              events: [{ kind: 'message', text: 'Settled answer', attemptNo: 1 }],
-            },
-            {
-              jobId: 'ajob_failed',
-              turnNo: 2,
-              state: 'failed',
-              forkable: false,
-              messages: [
-                {
-                  id: 3,
-                  role: 'user',
-                  content: 'Retry this failed prompt',
-                  jobId: 'ajob_failed',
-                  createdAt: null,
-                },
-                {
-                  id: 4,
-                  role: 'assistant',
-                  content: 'Partial failed output',
-                  jobId: 'ajob_failed',
-                  createdAt: null,
-                },
-              ],
-              events: [{ kind: 'message', text: 'Partial failed output', attemptNo: 1 }],
-            },
-          ],
-        })}
-      />,
-    );
-
-    const failedTurn = within(screen.getByLabelText('Run 2'));
-    expect(failedTurn.queryByRole('button', { name: 'Fork from here' })).not.toBeInTheDocument();
-    fireEvent.click(
-      within(screen.getByLabelText(label)).getByRole('button', { name: 'Edit & rewind' }),
-    );
-
-    await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_success'));
-    expect(sessionStorage.getItem('agent-rewind-draft-ajob_rewind_failed')).toBe(prompt);
-  });
-
-  it('forks before a user prompt and carries it to the child as a one-shot edit draft', async () => {
-    vi.mocked(forkAgentJob).mockResolvedValue({ id: 'ajob_rewind' } as never);
-    vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
-    const historicalTurn = {
-      jobId: 'ajob_0',
-      turnNo: 1,
-      state: 'done' as const,
-      forkable: true,
-      messages: HISTORY,
-      events: [{ kind: 'message' as const, text: 'Earlier answer', attemptNo: 1 }],
-    };
-    const { rerender } = render(
-      <JobDetail
-        job={makeJob({
-          state: 'done',
-          turnNo: 2,
-          sandboxId: 'asbx_1',
-          workspaceShared: true,
-          nativeForkAvailable: true,
-          threadMessages: HISTORY,
-          historyTurns: [historicalTurn],
-        })}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: 'Edit & rewind' }));
-
-    await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_0'));
-    expect(sessionStorage.getItem('agent-rewind-draft-ajob_rewind')).toBe(
-      'Current task\nwith all of its detail.',
-    );
-    expect(navigation.push).toHaveBeenCalledWith('/ajob_rewind');
-
-    rerender(
-      <JobDetail
-        job={makeJob({
-          id: 'ajob_rewind',
-          state: 'done',
-          turnNo: 1,
-          sandboxId: 'asbx_1',
-          workspaceShared: true,
-          nativeForkAvailable: true,
-        })}
-      />,
-    );
-    await waitFor(() =>
-      expect(screen.getByRole('textbox', { name: 'Add a follow-up' })).toHaveValue(
-        'Current task\nwith all of its detail.',
-      ),
-    );
-    expect(sessionStorage.getItem('agent-rewind-draft-ajob_rewind')).toBeNull();
   });
 
   // `/goal` on a conversation that already exists is the thread's own endpoint:

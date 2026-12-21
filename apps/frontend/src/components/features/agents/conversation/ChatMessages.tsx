@@ -17,8 +17,9 @@ import { subagentLaunches, subagentStatus, type SubagentLaunch } from './activit
 import { SubagentCall } from './SubagentCall';
 import type { InspectTranscriptEvent, ToolUseEvent } from './ToolCallChip';
 import { RichToolActivity, ToolActivity, type ToolActivityItem } from './ToolRun';
-import { AssistantMessage, MessageActionButton, UserMessage } from './MessageBubbles';
+import { AssistantMessage, UserMessage } from './MessageBubbles';
 import { ForkIcon } from './messageIcons';
+import { ForkActionButton } from '../fork/ForkActionButton';
 import { parseToolActivity, recordedAgentStates, recordedTasks } from './toolActivity';
 import { toolNeedsAttention } from './toolSummary';
 import type { TranscriptPresentation } from './transcriptPresentation';
@@ -445,10 +446,12 @@ function EventRowView({
         presentation={presentation}
         extraActions={
           onFork ? (
-            <MessageActionButton label={t('transcript.forkHere')} onClick={onFork} disabled={busy}>
-              <ForkIcon />
-              {t('transcript.forkHere')}
-            </MessageActionButton>
+            <ForkActionButton
+              label={t('transcript.forkHere')}
+              icon={<ForkIcon />}
+              busy={busy}
+              onClick={onFork}
+            />
           ) : undefined
         }
       />

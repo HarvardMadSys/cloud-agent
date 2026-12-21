@@ -42,6 +42,7 @@ export type {
   McpBindingInputApi,
   AgentPluginInputApi,
   CreateAgentJobRequest,
+  NativeForkBlockerApi,
 } from './agents/jobs';
 
 export { getAgentJob, createAgentJob, cancelAgentJob, forkAgentJob } from './agents/jobs';
