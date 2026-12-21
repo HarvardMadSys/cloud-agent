@@ -9440,8 +9440,18 @@
         "type": "object"
       },
       "AuthConfigResponse": {
-        "description": "Whether this deployment offers sign-up. Public; carries no secret.",
+        "description": "Whether this deployment offers sign-up, and its sign-in provider. Public; no secret.",
         "properties": {
+          "sign_in_provider": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInProviderOffer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "signup_enabled": {
             "title": "Signup Enabled",
             "type": "boolean"
