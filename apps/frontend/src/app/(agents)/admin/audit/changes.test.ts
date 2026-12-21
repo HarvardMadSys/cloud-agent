@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest';
+
+import type { HostSettingDefinition } from '@/lib/api/admin';
+
+import { auditChanges, changeField, changeValue } from './changes';
+
+const TIMEOUT: HostSettingDefinition = {
+  key: 'agent_timeout_s',
+  env: 'AGENT_TIMEOUT_S',
+  label: 'Turn time limit',
+  description: '',
+  unit: 'seconds',
+  default: 3600,
+  minimum: 60,
+  maximum: 86400,
+  scope: 'runner',
+};
+
+describe('what a recorded change changed', () => {
+  it('reads application settings, each key with its previous value', () => {
+    expect(
+      auditChanges({
+        revision: 4,
+        changes: {
+          signup_mode: { previous: 'open', value: 'invite' },
+          smtp_password: { previous: null, value: '[redacted]' },
+          unchanged: { previous: 1, value: 1 },
+        },
+      }),
+    ).toEqual([
+      { field: 'signup_mode', before: 'open', after: 'invite' },
+      { field: 'smtp_password', before: null, after: '[redacted]' },
+    ]);
+  });
+
+  it('reads sandbox settings beside their old values', () => {
+    expect(
+      auditChanges({
+        host: 'rtx6000b',
+        changes: { agent_timeout_s: 7200, terminal_limit: null },
+        old_values: { agent_timeout_s: 3600, terminal_limit: 4 },
+      }),
+    ).toEqual([
+      { field: 'agent_timeout_s', before: 3600, after: 7200 },
+      { field: 'terminal_limit', before: 4, after: null },
+    ]);
+  });
+
+  it("reads an account's states, field by field", () => {
+    expect(
+      auditChanges({
+        from: { status: 'active', admission: 'pending', is_admin: false },
+        to: { status: 'active', admission: 'approved', is_admin: false },
+        version: 3,
+      }),
+    ).toEqual([{ field: 'admission', before: 'pending', after: 'approved' }]);
+    // The first administrator has no state before.
+    expect(auditChanges({ to: { status: 'active' } })).toEqual([
+      { field: 'status', before: undefined, after: 'active' },
+    ]);
+  });
+
+  it('reads old and new values, single or whole snapshots', () => {
+    expect(
+      auditChanges({
+        runtime: 'codex',
+        old_version: '0.40.0',
+        new_version: null,
+        old_revision: 2,
+        new_revision: 3,
+        old_settings: { enabled: false, region: 'us-east-1' },
+        new_settings: { enabled: true, region: 'us-east-1' },
+      }),
+    ).toEqual([
+      { field: 'version', before: '0.40.0', after: null },
+      { field: 'revision', before: 2, after: 3 },
+      { field: 'enabled', before: false, after: true },
+    ]);
+  });
+
+  it('finds nothing in details that record no change', () => {
+    expect(auditChanges(null)).toEqual([]);
+    expect(auditChanges({ host: 'rtx6000b', old_slots: 4 })).toEqual([]);
+    expect(auditChanges({ sandbox_id: 'asbx_1', request_id: 'r' })).toEqual([]);
+  });
+});
+
+describe('a change as the page shows it', () => {
+  it('names a sandbox setting as Settings does, and anything else by its key', () => {
+    expect(changeField('agent_timeout_s', [TIMEOUT])).toBe('Turn time limit');
+    expect(changeField('admission', [TIMEOUT])).toBe('admission');
+  });
+
+  it('shows each kind of value in words', () => {
+    expect(changeValue(7200, 'agent_timeout_s', [TIMEOUT])).toBe('2 h');
+    expect(changeValue(7200, 'other', [TIMEOUT])).toBe('7200');
+    expect(changeValue(undefined, 'x', [])).toBe('Not recorded');
+    expect(changeValue(null, 'x', [])).toBe('Not set');
+    expect(changeValue('', 'x', [])).toBe('Empty');
+    expect(changeValue(false, 'x', [])).toBe('false');
+    expect(changeValue(['a', 'b'], 'x', [])).toBe('["a","b"]');
+  });
+});

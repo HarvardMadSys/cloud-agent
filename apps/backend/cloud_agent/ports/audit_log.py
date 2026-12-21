@@ -24,6 +24,12 @@ class AuditLogQueries(Protocol):
         actor_types: Sequence[str] = (),
         subject_user_id: str | None = None,
         target: tuple[str, str] | None = None,
+        action: str | None = None,
+        actor: str | None = None,
+        target_text: str | None = None,
+        text: str | None = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
         before_id: int | None = None,
         limit: int,
     ) -> list[dict[str, Any]]:
@@ -31,7 +37,11 @@ class AuditLogQueries(Protocol):
 
         Newest first by ``id``, which only grows, so ``before_id`` pages
         through rows written while the page was open without repeating or
-        skipping one.
+        skipping one. Every filter is a condition on the row itself, so the
+        same filters with the next ``before_id`` continue the same list.
+
+        The text filters match case-insensitively anywhere in the columns they
+        name, joined by spaces, with ``%`` and ``_`` taken literally.
 
         Args:
             actions: Keep only these exact actions. Empty keeps every action.
@@ -40,6 +50,14 @@ class AuditLogQueries(Protocol):
             subject_user_id: Keep only rows about this user: the account
                 itself, or something it owns.
             target: Keep only rows that acted on this ``(type, id)``.
+            action: Keep only this exact action.
+            actor: Keep only rows whose actor id or recorded name contains this.
+            target_text: Keep only rows whose target type, id or name, or the
+                affected user's id or name, contains this.
+            text: Keep only rows that contain this in any of the above, the
+                action, the caller's address, the reason or the details.
+            since: Keep only rows recorded at or after this instant.
+            until: Keep only rows recorded before this instant.
             before_id: Keep only rows older than this one, for the next page.
             limit: The most rows to return.
 
@@ -48,9 +66,11 @@ class AuditLogQueries(Protocol):
             ``actor_label``, ``admin_ip``, ``target_user_id``,
             ``subject_label``, ``target_type``, ``target_id``,
             ``target_label``, ``details`` (decoded, or ``None``), ``success``,
-            ``outcome``, ``reason``, ``correlation_id``, ``created_at``, and the
+            ``outcome``, ``reason``, ``correlation_id``, ``created_at``, the
             final result of a ``requested`` row as ``result`` and
-            ``result_at`` (``None`` while it is still running).
+            ``result_at`` (``None`` while it is still running), and
+            ``progress_at``: when a server operation still running last
+            changed (``None`` for any other row).
         """
         ...
 

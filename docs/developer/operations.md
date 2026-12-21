@@ -826,15 +826,34 @@ its target (`target_type`, `target_id`) and the user it affected
 - **Who acted** (`actor_type`, derived from `actor_id`): `admin`, `break_glass`
   (`ADMIN_TOKEN`, first-run setup, the bootstrap command), `service`, `system`,
   `user` or `anonymous`. The page shows `admin` and `break_glass` unless asked
-  for everything (`actors=all`); break-glass access is always shown, in red.
+  for everything (`actors=all`), one account's history included; break-glass
+  access is always shown, in red.
 - **Names** are kept as they were when the row was written, with a short id
   beside them. Erasing an account deletes no audit row.
 - **Outcome** is `applied`, `refused`, `failed`, `replayed`, or `requested` for
   work that runs later. A requested sandbox deletion or compute operation
   carries its final result; the worker's steps are in the sandbox's trajectory.
+  While a compute operation runs, `progress_at` is when it last changed. A
+  request with no result and no change for 6 hours reads as stale, with how
+  long since that change; one with no operation to read (a sandbox deletion,
+  or an operation removed with its server) counts from the request.
 - **Filters.** `user=<account id>` shows everything about an account, and
   `target_type=` with `target_id=` everything about one host, sandbox or server
-  operation.
+  operation. `action=` keeps one exact action; `actor=` matches text in the
+  actor's id or recorded name, `target=` in the target's type, id or name or
+  the affected account's id or name, and `q=` in any of them, the action, the
+  caller's address, the reason or the details; each case-insensitively, with
+  `%` and `_` taken literally. `since=` and `until=` bound `created_at` (from,
+  inclusive; until, exclusive). Every filter is a condition on the row, so
+  `before` pages the same filtered list. The page keeps its filters in the
+  address bar and asks for whole days in the viewer's time zone.
+- **Changes.** An opened row shows a change field by field, before and after,
+  with the raw `details` one click away.
+- **Export.** The page's export reads the same route a page of 100 at a time
+  and writes the rows the filters match, newest first, as CSV or JSON, each
+  with the sentence the page shows. It stops at 5,000 rows and says whether
+  more matched. A CSV cell that starts with `=`, `+`, `-`, `@` or a tab gets a
+  leading `'`, so a spreadsheet does not run it.
 - **Recording never blocks an action.** A row that cannot be written is logged
   as `agent_admin_audit_write_failed`, counted in
   `agent_admin_audit_write_failures`, and reported at the top of the page for

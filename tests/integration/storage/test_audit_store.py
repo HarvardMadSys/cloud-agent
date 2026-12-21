@@ -13,14 +13,16 @@ the rows it is handed. Three things only Postgres can settle:
 - **The actor and the target are different columns.** An audit row that blurs
   who acted with whom they acted on cannot answer the question it exists for.
 - **The Audit log reads it back newest first, filtered in SQL**, by action,
-  by kind of actor, by affected user and by target, and paging by ``id`` must
-  neither repeat nor skip a row.
+  by kind of actor, by affected user and by target, by text in who acted, what
+  was acted on or anywhere in the row, and by time, and paging by ``id`` must
+  neither repeat nor skip a row, filtered or not.
 - **The kind of actor is derived by the database**, so a row a previous
   release writes is classified like one this release writes.
 - **Recording never fails the action**: a row that cannot be written is
   counted instead, and the caller's transaction carries on.
 - **A ``requested`` row reads with its final result**, reported by a worker
-  or read from the compute operation it names.
+  or read from the compute operation it names, and while that operation runs,
+  with the time it last changed.
 - **The first row of an action on each target** answers who added a compute
   account or SSH key, whose own row does not record it.
 """
@@ -425,3 +427,141 @@ async def test_a_compute_request_reads_with_its_operations_state(
     assert (done["outcome"], done["result"]) == ("requested", "applied")
     assert done["result_at"] is not None
     assert (running["result"], running["result_at"]) == (None, None)
+
+
+async def test_a_running_operation_reads_with_its_last_change(
+    store: PostgresAuditRepository, log: PostgresAuditLogRepository, pool
+) -> None:
+    """How long a request has gone without news is the operation's, not the row's."""
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO agent_compute_operations "
+            "(id, request_id, fingerprint, kind, state, updated_at, completed_at) VALUES "
+            "('op-audit-3', 'r3', 'f', 'add', 'blocked', NOW() - INTERVAL '21 hours', NULL), "
+            "('op-audit-4', 'r4', 'f', 'add', 'failed', NOW() - INTERVAL '2 hours', NOW())"
+        )
+    await _record(store, action="agent.compute.server.add", details={"operation_id": "op-audit-3"})
+    await _record(store, action="agent.compute.server.add", details={"operation_id": "op-audit-4"})
+    # An operation whose record is gone, and a row that ran at once.
+    await _record(store, action="agent.compute.server.add", details={"operation_id": "op-audit-x"})
+    await _record(store, action="agent.runner_host.drain")
+
+    drained, gone, failed, blocked = await log.list_admin_actions(limit=10)
+
+    assert blocked["result"] is None
+    async with pool.acquire() as conn:
+        assert blocked["progress_at"] == await conn.fetchval(
+            "SELECT updated_at FROM agent_compute_operations WHERE id = 'op-audit-3'"
+        )
+    assert failed["result"] == "failed" and failed["progress_at"] is None
+    assert gone["progress_at"] is None
+    assert drained["progress_at"] is None
+
+
+async def test_text_filters_match_who_what_and_anything(
+    store: PostgresAuditRepository, log: PostgresAuditLogRepository, pool
+) -> None:
+    """Each text filter looks in its own columns, case-insensitively, wildcards literal."""
+    await _record(
+        store, action="agent.runner_host.drain", actor_id="admin:u-1", target_user_id=None
+    )
+    await _record(
+        store,
+        action="agent.local_account.approve",
+        actor_id="admin-token",
+        target_user_id="acct-7",
+        reason="Lab member, 100%",
+        details={},
+    )
+    await _record(
+        store,
+        action="agent.sandbox.archive",
+        actor_id="sandbox-deletion-worker",
+        target_user_id="acct-7",
+        details={"sandbox_id": "asbx_9", "note": "moved_to cold storage"},
+    )
+    async with pool.acquire() as conn:
+        # Names are read when the row is written; set them as a writer would have.
+        await conn.execute(
+            "UPDATE agent_admin_audit_log SET actor_label = 'Juncheng' WHERE actor_id = 'admin:u-1'"
+        )
+        await conn.execute(
+            "UPDATE agent_admin_audit_log SET subject_label = 'alice@example.com' "
+            "WHERE target_user_id = 'acct-7'"
+        )
+
+    archive, approve, drain = (
+        "agent.sandbox.archive",
+        "agent.local_account.approve",
+        "agent.runner_host.drain",
+    )
+    assert await _actions(log, actor="JUNCH") == [drain]
+    assert await _actions(log, actor="admin") == [approve, drain]
+    # What was acted on, as the page shows it, or whose it is.
+    assert await _actions(log, target_text="host runner-a") == [drain]
+    assert await _actions(log, target_text="ALICE") == [archive, approve]
+    assert await _actions(log, target_text="asbx_9") == [archive]
+    # Anywhere: the reason, the details, the action.
+    assert await _actions(log, text="lab MEMBER") == [approve]
+    assert await _actions(log, text="cold storage") == [archive]
+    assert await _actions(log, text="runner_host") == [drain]
+    # ``%`` and ``_`` are the characters themselves, not wildcards.
+    assert await _actions(log, text="100%") == [approve]
+    assert await _actions(log, text="moved_to") == [archive]
+    # As wildcards they would match "Lab member, 100%".
+    assert await _actions(log, text="lab_member") == []
+    assert await _actions(log, text="lab%100") == []
+    # Filters narrow together.
+    assert await _actions(log, text="alice", actor="token") == [approve]
+    assert await _actions(log, action=archive, target_text="alice") == [archive]
+
+
+async def test_a_stretch_of_time_narrows_the_read(
+    store: PostgresAuditRepository, log: PostgresAuditLogRepository, pool
+) -> None:
+    from datetime import UTC, datetime
+
+    for day in (1, 2, 3):
+        row_id = await _record(store, details={"day": day})
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_admin_audit_log SET created_at = $2 WHERE id = $1",
+                row_id,
+                datetime(2026, 12, day, 12, 0, tzinfo=UTC),
+            )
+
+    async def days(**query) -> list[int]:
+        rows = await log.list_admin_actions(limit=10, **query)
+        return [row["details"]["day"] for row in rows]
+
+    second = datetime(2026, 12, 2, tzinfo=UTC)
+    third = datetime(2026, 12, 3, tzinfo=UTC)
+    assert await days(since=second) == [3, 2]
+    assert await days(until=second) == [1]
+    assert await days(since=second, until=third) == [2]
+    # ``since`` keeps a row at its instant; ``until`` does not.
+    noon = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
+    assert await days(since=noon, until=third) == [2]
+    assert await days(since=second, until=noon) == []
+
+
+async def test_filtered_pages_follow_one_another_without_repeating_a_row(
+    store: PostgresAuditRepository, log: PostgresAuditLogRepository
+) -> None:
+    """The next page of a filtered list is the same filters below the last id shown."""
+    wanted = []
+    for n in range(7):
+        row_id = await _record(store, details={"host": f"runner-{'a' if n % 2 else 'b'}", "n": n})
+        if n % 2:
+            wanted.append(row_id)
+
+    seen: list[int] = []
+    before = None
+    while True:
+        page = await log.list_admin_actions(limit=2, target_text="runner-a", before_id=before)
+        seen += [row["id"] for row in page]
+        if len(page) < 2:
+            break
+        before = page[-1]["id"]
+
+    assert seen == sorted(wanted, reverse=True)

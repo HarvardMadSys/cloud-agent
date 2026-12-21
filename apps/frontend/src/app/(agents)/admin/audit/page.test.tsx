@@ -37,13 +37,16 @@ vi.mock('@/lib/api/admin', () => ({
   listAdminAuditLog: vi.fn(),
   getAgentRunnerHosts: vi.fn(),
 }));
+vi.mock('@/lib/saveFile', () => ({ saveFile: vi.fn() }));
 
 import { getAgentRunnerHosts, listAdminAuditLog } from '@/lib/api/admin';
+import { saveFile } from '@/lib/saveFile';
 
 import AdminAuditLogPage from './page';
 
 const list = vi.mocked(listAdminAuditLog);
 const pool = vi.mocked(getAgentRunnerHosts);
+const save = vi.mocked(saveFile);
 
 function entry(id: number, over: Partial<AdminAuditLogEntry> = {}): AdminAuditLogEntry {
   return {
@@ -68,6 +71,7 @@ function entry(id: number, over: Partial<AdminAuditLogEntry> = {}): AdminAuditLo
     outcome: 'applied',
     result: null,
     result_at: null,
+    progress_at: null,
     reason: null,
     created_at: new Date(Date.now() - 120_000).toISOString(),
     ...over,
@@ -82,10 +86,24 @@ function page(
   return { entries, next_before: next, write_failures: { count: failures, latest_at: null } };
 }
 
-const FIRST = { category: null, actors: 'people', user: null, target: null, before: null };
+const FIRST = {
+  category: null,
+  actors: 'people',
+  user: null,
+  target: null,
+  action: null,
+  actor: null,
+  targetText: null,
+  q: null,
+  since: null,
+  until: null,
+  before: null,
+};
 
 beforeEach(() => {
   address.query = '';
+  window.history.replaceState(null, '', '/admin/audit');
+  save.mockReset();
   auth.access = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
   list.mockReset().mockResolvedValue(page([]));
   pool.mockReset().mockResolvedValue({
@@ -275,7 +293,7 @@ describe('admin Audit log', () => {
     );
   });
 
-  it("narrows to one account's whole history from the address", async () => {
+  it("narrows to one account's history from the address, people first as everywhere", async () => {
     address.query = 'user=acct-7';
     list.mockResolvedValue(
       page([
@@ -298,10 +316,19 @@ describe('admin Audit log', () => {
       'href',
       '/admin/audit',
     );
-    // An account's history includes what it did itself.
-    expect(list).toHaveBeenCalledWith(
-      { ...FIRST, actors: 'all', user: 'acct-7' },
-      expect.anything(),
+    // Include automation starts off here as on the whole log; what the
+    // account did itself is one switch away.
+    const automation = screen.getByRole('checkbox', { name: /Include automation/ });
+    expect(automation).not.toBeChecked();
+    expect(list).toHaveBeenCalledWith({ ...FIRST, user: 'acct-7' }, expect.anything());
+
+    fireEvent.click(automation);
+
+    await waitFor(() =>
+      expect(list).toHaveBeenLastCalledWith(
+        { ...FIRST, actors: 'all', user: 'acct-7' },
+        expect.anything(),
+      ),
     );
   });
 
@@ -343,5 +370,316 @@ describe('admin Audit log', () => {
     expect(
       await screen.findByText(/2 actions in the last 7 days could not be recorded/),
     ).toBeInTheDocument();
+  });
+
+  describe('filters', () => {
+    inTimeZone('America/New_York');
+
+    it('applies who, what, an action, text and days together, in the address bar', async () => {
+      render(<AdminAuditLogPage />);
+      await screen.findByText('Nothing recorded here yet.');
+
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), {
+        target: { value: ' lab member ' },
+      });
+      fireEvent.change(screen.getByRole('textbox', { name: 'By' }), {
+        target: { value: 'juncheng' },
+      });
+      fireEvent.change(screen.getByRole('textbox', { name: 'Acted on' }), {
+        target: { value: 'rtx6000b' },
+      });
+      fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } });
+      fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-02' } });
+      // Nothing is read again until the form is applied.
+      expect(list).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+
+      // Whole local days: from the start of the first to the start of the day after the last.
+      await waitFor(() =>
+        expect(list).toHaveBeenLastCalledWith(
+          {
+            ...FIRST,
+            q: 'lab member',
+            actor: 'juncheng',
+            targetText: 'rtx6000b',
+            since: '2026-12-01T05:00:00.000Z',
+            until: '2026-12-03T05:00:00.000Z',
+          },
+          expect.anything(),
+        ),
+      );
+      expect(new URLSearchParams(window.location.search).toString()).toBe(
+        'q=lab+member&actor=juncheng&target=rtx6000b&from=2026-12-01&to=2026-12-02',
+      );
+      expect(await screen.findByText('Nothing recorded matches these filters.')).toBeVisible();
+    });
+
+    it('reads its filters from the address, and pages with the same ones', async () => {
+      address.query =
+        'category=servers&action=agent.runner_host.drain&actor=admin%3Au-me&actors=all&from=2026-12-01';
+      list.mockResolvedValueOnce(page([entry(5)], 5));
+      list.mockResolvedValueOnce(page([entry(4)]));
+      render(<AdminAuditLogPage />);
+      await screen.findByText('Paused new work on rtx6000b');
+
+      expect(screen.getByRole('textbox', { name: 'By' })).toHaveValue('admin:u-me');
+      expect(screen.getByLabelText('From')).toHaveValue('2026-12-01');
+      expect(screen.getByRole('checkbox', { name: /Include automation/ })).toBeChecked();
+      expect(screen.getByRole('button', { name: 'Servers' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      const filtered = {
+        ...FIRST,
+        category: 'servers',
+        actors: 'all',
+        action: 'agent.runner_host.drain',
+        actor: 'admin:u-me',
+        since: '2026-12-01T05:00:00.000Z',
+      };
+      expect(list).toHaveBeenCalledWith(filtered, expect.anything());
+
+      fireEvent.click(screen.getByRole('button', { name: 'Show older' }));
+
+      await waitFor(() =>
+        expect(list).toHaveBeenLastCalledWith({ ...filtered, before: 5 }, expect.anything()),
+      );
+    });
+
+    it('drops an action that is not in the kind of change chosen, and clears', async () => {
+      address.query = 'action=agent.runner_host.drain&q=rtx';
+      render(<AdminAuditLogPage />);
+      await screen.findByText('Nothing recorded matches these filters.');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Accounts' }));
+
+      await waitFor(() =>
+        expect(list).toHaveBeenLastCalledWith(
+          { ...FIRST, category: 'accounts', q: 'rtx' },
+          expect.anything(),
+        ),
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+      await waitFor(() => expect(list).toHaveBeenLastCalledWith(FIRST, expect.anything()));
+      expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveValue('');
+      expect(window.location.search).toBe('');
+    });
+
+    it('reads a day range given backwards forwards, and still applies the form', async () => {
+      address.query = 'from=2026-12-20&to=2026-12-01';
+      render(<AdminAuditLogPage />);
+      await screen.findByText('Nothing recorded matches these filters.');
+      const range = { since: '2026-12-01T05:00:00.000Z', until: '2026-12-21T05:00:00.000Z' };
+      expect(list).toHaveBeenLastCalledWith({ ...FIRST, ...range }, expect.anything());
+
+      // The browser's own form checks must not refuse the backwards range.
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), {
+        target: { value: 'rtx' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+
+      await waitFor(() =>
+        expect(list).toHaveBeenLastCalledWith({ ...FIRST, ...range, q: 'rtx' }, expect.anything()),
+      );
+      expect(new URLSearchParams(window.location.search).toString()).toBe(
+        'q=rtx&from=2026-12-20&to=2026-12-01',
+      );
+    });
+
+    it("clears the form and keeps one account's history", async () => {
+      address.query = 'user=acct-7';
+      render(<AdminAuditLogPage />);
+      await screen.findByText('Nothing recorded matches these filters.');
+      // Nothing in the form to clear; Show everything leaves the account.
+      expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), {
+        target: { value: 'rtx' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+      await waitFor(() =>
+        expect(list).toHaveBeenLastCalledWith(
+          { ...FIRST, user: 'acct-7', q: 'rtx' },
+          expect.anything(),
+        ),
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+      await waitFor(() =>
+        expect(list).toHaveBeenLastCalledWith({ ...FIRST, user: 'acct-7' }, expect.anything()),
+      );
+      expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveValue('');
+      expect(window.location.search).toBe('?user=acct-7');
+      expect(screen.getByRole('link', { name: 'Show everything' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+    });
+
+    it('clears the form and keeps one object', async () => {
+      address.query = 'target_type=sandbox&target_id=asbx_1&category=sandboxes';
+      render(<AdminAuditLogPage />);
+      await screen.findByText('Nothing recorded matches these filters.');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+      const object = { ...FIRST, target: { type: 'sandbox', id: 'asbx_1' } };
+      await waitFor(() => expect(list).toHaveBeenLastCalledWith(object, expect.anything()));
+      expect(new URLSearchParams(window.location.search).toString()).toBe(
+        'target_type=sandbox&target_id=asbx_1',
+      );
+    });
+  });
+
+  it('marks a request with no news for six hours as stale', async () => {
+    const hours = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
+    list.mockResolvedValue(
+      page([
+        entry(3, {
+          action: 'agent.compute.server.add',
+          outcome: 'requested',
+          details: {},
+          created_at: hours(22),
+          progress_at: hours(21),
+        }),
+        entry(2, {
+          action: 'agent.compute.server.add',
+          outcome: 'requested',
+          details: {},
+          created_at: hours(22),
+          progress_at: hours(1),
+        }),
+        // Nothing to read but the request itself.
+        entry(1, {
+          action: 'agent.sandbox.delete.requested',
+          outcome: 'requested',
+          details: { sandbox_id: 'asbx_1' },
+          created_at: hours(8),
+        }),
+      ]),
+    );
+    render(<AdminAuditLogPage />);
+    const rows = await screen.findAllByRole('listitem');
+
+    expect(rows[0]).toHaveTextContent('Stale: still in progress, no update for 21 h');
+    expect(within(rows[0]).getByText('Stale')).toHaveAttribute(
+      'title',
+      'No update in more than 6 hours',
+    );
+    expect(within(rows[0]).getByText('21 h').tagName).toBe('TIME');
+    expect(rows[1]).toHaveTextContent('Still in progress');
+    expect(rows[1]).not.toHaveTextContent('Stale');
+    expect(rows[2]).toHaveTextContent('Stale: still in progress, no update for 8 h');
+  });
+
+  it('shows a change as its fields before and after, with the raw JSON a click away', async () => {
+    list.mockResolvedValue(
+      page([
+        entry(1, {
+          action: 'agent.host_settings.set',
+          category: 'settings',
+          details: {
+            changes: { agent_timeout_s: 7200, terminal_limit: 4 },
+            old_values: { agent_timeout_s: 3600, terminal_limit: 4 },
+          },
+        }),
+      ]),
+    );
+    render(<AdminAuditLogPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /Set Turn time limit/ }));
+
+    const table = screen.getByRole('table');
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((cell) => cell.textContent),
+    ).toEqual(['Field', 'Before', 'After']);
+    // The field that did not change is left out.
+    expect(within(table).getAllByRole('row')).toHaveLength(2);
+    const changed = within(table).getByRole('row', { name: /Turn time limit/ });
+    expect(within(changed).getByText('1 h')).toBeVisible();
+    expect(within(changed).getByText('2 h')).toBeVisible();
+    const raw = screen.getByText(/"agent_timeout_s": 7200/);
+    expect(raw).not.toBeVisible();
+
+    fireEvent.click(screen.getByText('Raw JSON'));
+
+    expect(raw).toBeVisible();
+  });
+
+  it('links to everything one actor did, automation included when it is automation', async () => {
+    list.mockResolvedValue(
+      page([
+        entry(2),
+        entry(1, {
+          action: 'agent.sandbox.delete.requested',
+          actor_id: 'sandbox-deletion-worker',
+          actor_type: 'system',
+          actor_account_id: null,
+          details: { sandbox_id: 'asbx_1' },
+        }),
+      ]),
+    );
+    render(<AdminAuditLogPage />);
+    const rows = await screen.findAllByRole('listitem');
+
+    fireEvent.click(within(rows[0]).getByRole('button'));
+    expect(within(rows[0]).getByRole('link', { name: 'Show only this actor' })).toHaveAttribute(
+      'href',
+      '/admin/audit?actor=admin%3Au-me',
+    );
+
+    fireEvent.click(within(rows[1]).getByRole('button'));
+    expect(within(rows[1]).getByRole('link', { name: 'Show only this actor' })).toHaveAttribute(
+      'href',
+      '/admin/audit?actors=all&actor=sandbox-deletion-worker',
+    );
+  });
+
+  describe('export', () => {
+    it('writes every row the filters match and says how many', async () => {
+      address.query = 'category=servers';
+      list.mockResolvedValueOnce(page([entry(3)], 3));
+      list.mockResolvedValueOnce(page([entry(3), entry(2)], 2));
+      list.mockResolvedValueOnce(page([entry(1, { reason: '=HYPERLINK("x")' })]));
+      render(<AdminAuditLogPage />);
+      await screen.findByText('Paused new work on rtx6000b');
+      expect(screen.getByText(/newest first, up to 5,000\./)).toBeVisible();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+
+      expect(await screen.findByText(/Exported 3 rows to audit-log-.*\.csv\./)).toBeVisible();
+      const query = { ...FIRST, category: 'servers', before: null, limit: 100 };
+      expect(list).toHaveBeenNthCalledWith(2, query, expect.anything());
+      expect(list).toHaveBeenNthCalledWith(3, { ...query, before: 2 }, expect.anything());
+      const [blob, filename] = save.mock.calls[0];
+      expect(filename).toMatch(/^audit-log-\d{4}-\d{2}-\d{2}T\d{4}Z\.csv$/);
+      const text = await blob.text();
+      expect(text.split('\r\n')[1]).toMatch(/^3,.*,agent\.runner_host\.drain,Paused new work/);
+      // A spreadsheet must not run a reason as a formula.
+      expect(text).toContain('"\'=HYPERLINK(""x"")"');
+    });
+
+    it('says when the limit cut the export short', async () => {
+      let id = 10_000;
+      list.mockImplementation(async (query) => {
+        if (!query?.limit) return page([entry(1)]);
+        const rows = Array.from({ length: 100 }, () => entry((id -= 1)));
+        return page(rows, id);
+      });
+      render(<AdminAuditLogPage />);
+      await screen.findByText('Paused new work on rtx6000b');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Export JSON' }));
+
+      expect(
+        await screen.findByText(/Exported the newest 5,000 rows to audit-log-.*\.json\. More rows/),
+      ).toBeVisible();
+      const body = JSON.parse(await save.mock.calls[0][0].text());
+      expect(body).toMatchObject({ limit: 5000, truncated: true, count: 5000 });
+      expect(body.entries[0].description).toBe('Paused new work on rtx6000b');
+    });
   });
 });

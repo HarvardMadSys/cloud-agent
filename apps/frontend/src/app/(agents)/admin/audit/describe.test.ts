@@ -6,10 +6,12 @@ import { inTimeZone } from '@/test/timeZone';
 import actions from './actions.json';
 import {
   accountName,
+  actionWords,
   auditOutcome,
   describeActor,
   describeAuditEntry,
   describeResult,
+  describeStale,
   describeWhen,
   hasSentence,
 } from './describe';
@@ -53,6 +55,7 @@ function entry(
     outcome: 'applied',
     result: null,
     result_at: null,
+    progress_at: null,
     reason: null,
     created_at: '2026-10-09T12:00:00Z',
     ...over,
@@ -397,6 +400,44 @@ describe('describeResult', () => {
     ).toBe('Failed 3 h later');
     expect(describeResult({ ...requested, result: 'cancelled' })).toBe('Cancelled');
     expect(describeResult(entry('agent.runner_host.drain'))).toBeNull();
+  });
+});
+
+describe('describeStale', () => {
+  const requested = entry('agent.compute.server.add', {}, { outcome: 'requested' });
+  const at = (iso: string) => Date.parse(iso);
+
+  it("counts from the operation's last change, once six hours have passed", () => {
+    const running = { ...requested, progress_at: '2026-10-09T13:00:00Z' };
+    expect(describeStale(running, at('2026-10-09T18:59:00Z'))).toBeNull();
+    expect(describeStale(running, at('2026-10-09T19:00:00Z'))).toEqual({
+      since: '2026-10-09T13:00:00Z',
+      age: '6 h',
+    });
+    expect(describeStale(running, at('2026-10-10T10:00:00Z'))?.age).toBe('21 h');
+    expect(describeStale(running, at('2026-10-12T13:00:00Z'))?.age).toBe('3 d');
+  });
+
+  it('counts from the request when there is no operation to read', () => {
+    expect(describeStale(requested, at('2026-10-09T20:00:00Z'))).toEqual({
+      since: '2026-10-09T12:00:00Z',
+      age: '8 h',
+    });
+  });
+
+  it('never marks a finished request or an action that ran at once', () => {
+    const later = at('2026-10-12T00:00:00Z');
+    expect(describeStale({ ...requested, result: 'failed' }, later)).toBeNull();
+    expect(describeStale(entry('agent.runner_host.drain'), later)).toBeNull();
+  });
+});
+
+describe('actionWords', () => {
+  it('reads a dotted action as words', () => {
+    expect(actionWords('agent.runner_host.drain')).toBe('Runner host drain');
+    expect(actionWords('agent.compute.operation.confirm_absent')).toBe(
+      'Compute operation confirm absent',
+    );
   });
 });
 

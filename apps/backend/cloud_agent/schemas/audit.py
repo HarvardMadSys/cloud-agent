@@ -77,6 +77,13 @@ class AdminAuditLogEntry(BaseModel):
         None, description="A ``requested`` row's final result; null while it still runs."
     )
     result_at: datetime | None = None
+    progress_at: datetime | None = Field(
+        None,
+        description=(
+            "For a requested server operation that has no result yet, when the operation last "
+            "changed; null for any other row."
+        ),
+    )
     reason: str | None = Field(None, description="Why, in the administrator's words.")
     created_at: datetime
 

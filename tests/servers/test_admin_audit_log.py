@@ -3,8 +3,9 @@
 The SQL is pinned against Postgres in
 ``tests/integration/storage/test_audit_store.py``. This file pins the route's
 side: the admin gate, how a filter becomes the actions it covers, that only
-people are shown unless everything is asked for, how a row reads, and how one
-more row than asked for becomes a cursor.
+people are shown unless everything is asked for, how the text and time filters
+reach the trail, how a row reads, and how one more row than asked for becomes a
+cursor.
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ def _row(row_id: int, action: str = "agent.runner_host.drain", **over: Any) -> d
         "correlation_id": None,
         "result": None,
         "result_at": None,
+        "progress_at": None,
         "created_at": datetime(2026, 10, 9, 12, 0, tzinfo=UTC),
         **over,
     }
@@ -194,6 +196,11 @@ async def test_a_bad_filter_or_page_size_is_refused(audit_api) -> None:
         "limit=101",
         "before=0",
         "target_type=host",
+        f"q={'x' * 201}",
+        "since=yesterday",
+        # An empty stretch of time is a mistake, not a request for nothing.
+        "since=2026-12-02T00:00:00Z&until=2026-12-01T00:00:00Z",
+        "since=2026-12-01T00:00:00Z&until=2026-12-01T00:00:00Z",
     ):
         response = await client.get(f"/admin/agent/audit-log?{query}", headers=ADMIN)
         assert response.status_code == 422, query
@@ -223,3 +230,59 @@ async def test_without_a_database_the_route_says_so(audit_api) -> None:
     app.state.storage = None
     response = await client.get("/admin/agent/audit-log", headers=ADMIN)
     assert response.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_text_action_and_time_filters_reach_the_trail(audit_api) -> None:
+    client, trail, _ = audit_api
+
+    await client.get(
+        "/admin/agent/audit-log",
+        params={
+            "action": "agent.runner_host.drain",
+            "actor": " juncheng ",
+            "target": "rtx6000",
+            "q": "lab member",
+            "since": "2026-12-01T05:00:00Z",
+            "until": "2026-12-02T05:00:00-05:00",
+            "before": "40",
+        },
+        headers=ADMIN,
+    )
+    await client.get("/admin/agent/audit-log?q=%20&actor=&since=2026-12-01T00:00:00", headers=ADMIN)
+
+    narrowed, blank = trail.calls
+    assert narrowed["action"] == "agent.runner_host.drain"
+    # Text is matched as typed, without the spaces around it.
+    assert narrowed["actor"] == "juncheng"
+    assert narrowed["target_text"] == "rtx6000"
+    assert narrowed["text"] == "lab member"
+    assert narrowed["since"] == datetime(2026, 12, 1, 5, 0, tzinfo=UTC)
+    assert narrowed["until"] == datetime(2026, 12, 2, 10, 0, tzinfo=UTC)
+    # The next page is the same filters with the cursor.
+    assert narrowed["before_id"] == 40
+    # A blank filter is no filter, and an instant without a zone is UTC.
+    assert (blank["text"], blank["actor"], blank["action"]) == (None, None, None)
+    assert blank["since"] == datetime(2026, 12, 1, tzinfo=UTC)
+    assert blank["until"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_running_operation_says_when_it_last_changed(audit_api) -> None:
+    client, trail, _ = audit_api
+    trail.rows = [
+        _row(
+            2,
+            "agent.compute.server.add",
+            outcome="requested",
+            target_type="compute_operation",
+            target_id="op-1",
+            progress_at=datetime(2026, 10, 9, 13, 0, tzinfo=UTC),
+        ),
+        _row(1),
+    ]
+
+    entries = (await client.get("/admin/agent/audit-log", headers=ADMIN)).json()["entries"]
+
+    assert entries[0]["progress_at"] == "2026-10-09T13:00:00Z"
+    assert entries[1]["progress_at"] is None

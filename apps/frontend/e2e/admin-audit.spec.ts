@@ -1,0 +1,194 @@
+import { type Page } from '@playwright/test';
+import { expect, test } from './network-change';
+
+// Admin → Audit log in the production build: its filters write the address bar
+// and reach the server, Export hands the browser a real file of the rows they
+// match, and on a phone the filters and an open row fit the screen.
+
+function entry(id: number, over: Record<string, unknown> = {}) {
+  return {
+    id,
+    action: 'agent.runner_host.drain',
+    category: 'servers',
+    kind: 'change',
+    actor_id: 'admin:01LEAD',
+    actor_type: 'admin',
+    actor_account_id: '01LEAD',
+    actor_label: 'lead@example.test',
+    actor_deleted: false,
+    admin_ip: '203.0.113.9',
+    target_user_id: null,
+    subject_label: null,
+    subject_deleted: false,
+    target_type: 'host',
+    target_id: 'runner-a',
+    target_label: null,
+    details: { host: 'runner-a' },
+    success: true,
+    outcome: 'applied',
+    result: null,
+    result_at: null,
+    progress_at: null,
+    reason: null,
+    created_at: '2026-11-02T15:00:00Z',
+    ...over,
+  };
+}
+
+const ENTRIES = [
+  entry(3, {
+    action: 'agent.host_settings.set',
+    category: 'settings',
+    target_type: 'setting',
+    target_id: 'host_defaults',
+    details: {
+      changes: { agent_timeout_s: 7200, terminal_limit: 4 },
+      old_values: { agent_timeout_s: 3600, terminal_limit: 4 },
+    },
+  }),
+  entry(2, {
+    action: 'agent.compute.server.add',
+    outcome: 'requested',
+    target_type: 'compute_operation',
+    target_id: 'op-1',
+    details: { operation_id: 'op-1' },
+    created_at: '2026-11-01T09:00:00Z',
+    progress_at: '2026-11-01T09:05:00Z',
+  }),
+  entry(1),
+];
+
+async function asAdministrator(page: Page, asked: URL[]) {
+  await page.route('**/api/v1/session/me', (route) =>
+    route.fulfill({
+      json: {
+        id: '01LEAD',
+        agent_access: { allowed: true, permissions: ['agent.use', 'agent.admin'] },
+      },
+    }),
+  );
+  await page.route('**/api/admin/agent/settings', (route) =>
+    route.fulfill({
+      json: {
+        revision: 1,
+        definitions: [],
+        values: {},
+        secret_configured: {},
+        setup: { required: false, groups: [], bootstrap_missing: [] },
+      },
+    }),
+  );
+  await page.route('**/api/admin/agent/runner-hosts', (route) =>
+    route.fulfill({
+      json: {
+        hosts: [],
+        active_host: null,
+        runtime_versions: {},
+        observed_at: null,
+        execution_profile: 'untrusted-kata-v1',
+        host_settings: {},
+        host_setting_definitions: [
+          {
+            key: 'agent_timeout_s',
+            env: 'AGENT_TIMEOUT_S',
+            label: 'Turn time limit',
+            description: '',
+            unit: 'seconds',
+            default: 3600,
+            minimum: 60,
+            maximum: 86400,
+            scope: 'runner',
+          },
+        ],
+      },
+    }),
+  );
+  await page.route('**/api/admin/agent/audit-log?*', (route) => {
+    asked.push(new URL(route.request().url()));
+    route.fulfill({
+      json: { entries: ENTRIES, next_before: null, write_failures: { count: 0, latest_at: null } },
+    });
+  });
+  await page.route('**/api/admin/agent/audit-log', (route) => {
+    asked.push(new URL(route.request().url()));
+    route.fulfill({
+      json: { entries: ENTRIES, next_before: null, write_failures: { count: 0, latest_at: null } },
+    });
+  });
+}
+
+test.beforeEach(async ({ request }) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+});
+
+test.describe('at the width an administrator reads it', () => {
+  test.use({ viewport: { width: 1100, height: 760 } });
+
+  test('filters reach the server and the address bar, and Export saves what they match', async ({
+    page,
+  }) => {
+    const asked: URL[] = [];
+    await asAdministrator(page, asked);
+    await page.goto('/admin/audit');
+    await expect(page.getByText('Paused new work on runner-a')).toBeVisible();
+    // A request with no news for days is stale.
+    await expect(page.getByText(/Stale: still in progress, no update for \d+ d/)).toBeVisible();
+
+    await page.getByRole('textbox', { name: 'By' }).fill('lead');
+    await page.getByLabel('From').fill('2026-11-01');
+    await page.getByRole('searchbox', { name: 'Search' }).fill('runner');
+    await page.getByRole('searchbox', { name: 'Search' }).press('Enter');
+
+    await expect(page).toHaveURL(/\/admin\/audit\?q=runner&actor=lead&from=2026-11-01$/);
+    await expect.poll(() => asked.at(-1)?.searchParams.get('actor')).toBe('lead');
+    const last = asked.at(-1)!.searchParams;
+    expect(last.get('q')).toBe('runner');
+    expect(Date.parse(last.get('since') ?? '')).not.toBeNaN();
+
+    // The change opens as its fields, the raw JSON one click further.
+    await page.getByRole('button', { name: /Set Turn time limit/ }).click();
+    const changed = page.getByRole('row', { name: /Turn time limit/ });
+    await expect(changed).toContainText('1 h');
+    await expect(changed).toContainText('2 h');
+    await expect(page.getByText('"agent_timeout_s": 7200')).toBeHidden();
+    await page.getByText('Raw JSON').click();
+    await expect(page.getByText('"agent_timeout_s": 7200')).toBeVisible();
+
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export CSV' }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toMatch(/^audit-log-.*Z\.csv$/);
+    await expect(page.getByRole('status').filter({ hasText: 'Exported 3 rows' })).toBeVisible();
+    // The export asked for the same rows, a full page at a time.
+    const exported = asked.at(-1)!.searchParams;
+    expect(exported.get('actor')).toBe('lead');
+    expect(exported.get('limit')).toBe('100');
+  });
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 404, height: 760 }, isMobile: true, hasTouch: true });
+
+  test('the filters and an open change fit the screen', async ({ page }) => {
+    await asAdministrator(page, []);
+    await page.goto('/admin/audit');
+    await page.getByRole('button', { name: /Set Turn time limit/ }).click();
+    await expect(page.getByRole('table')).toBeVisible();
+
+    const overflow = await page.evaluate(() => {
+      const workspace = document.getElementById('agents-workspace')!;
+      const form = document.querySelector('form[role="search"]')!.getBoundingClientRect();
+      const table = document.querySelector('table')!.getBoundingClientRect();
+      return {
+        page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        workspace: workspace.scrollWidth - workspace.clientWidth,
+        formRight: form.right - window.innerWidth,
+        tableRight: table.right - window.innerWidth,
+      };
+    });
+    expect(overflow.page).toBeLessThanOrEqual(0);
+    expect(overflow.workspace).toBeLessThanOrEqual(0);
+    expect(overflow.formRight).toBeLessThanOrEqual(0);
+    expect(overflow.tableRight).toBeLessThanOrEqual(0);
+  });
+});
