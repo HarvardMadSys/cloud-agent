@@ -5,6 +5,7 @@ import { useT } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { useNow } from '@/lib/useNow';
 import type { AgentJob } from '../types';
+import type { RunState } from '../runState';
 import type { LiveNote, LiveTool } from '../trajectory/agentLiveStatus';
 import { toolKind, toolSummary } from './toolSummary';
 
@@ -16,6 +17,18 @@ const NOTES: Record<LiveNote, TranslationKey> = {
   'Running tool call': 'liveStatus.runningTool',
   'Waiting for LLM response': 'liveStatus.waiting',
   'Receiving LLM response': 'liveStatus.receiving',
+};
+
+/**
+ * The words for a state of the run that the live attempt's note does not name:
+ * its sandbox being set up, the agent at work between notes, and the run
+ * finishing or stopping (`runState`).
+ */
+const STATE_WORDS: Partial<Record<RunState, TranslationKey>> = {
+  settingUp: 'runStatus.settingUp',
+  thinking: 'liveStatus.waiting',
+  finishing: 'liveStatus.finishing',
+  stopping: 'jobPage.stopping',
 };
 
 /** How many of a running call's latest output lines show under the status. */
@@ -73,13 +86,14 @@ function runningCall(tool: LiveTool): { command?: string; summary: string } | un
     : { summary };
 }
 
-/** The status's words: the call that runs, or the note. One polite live region. */
-function StatusWords({ note, tool }: { note: LiveNote; tool?: LiveTool }) {
+/**
+ * The status's words: the call that runs, the note, or the run's state. One
+ * polite live region.
+ */
+function StatusWords({ said, tool }: { said: TranslationKey; tool?: LiveTool }) {
   const t = useT();
   const call = useMemo(() => (tool ? runningCall(tool) : undefined), [tool]);
-  const words = call
-    ? `${t('liveStatus.running')} ${call.command ?? call.summary}`
-    : t(NOTES[note]);
+  const words = call ? `${t('liveStatus.running')} ${call.command ?? call.summary}` : t(said);
   return (
     <span
       role="status"
@@ -127,29 +141,54 @@ function LatestOutput({ output }: { output: string }) {
   );
 }
 
+/** What the line says, and from when its timer counts; null when it says nothing. */
+function statusOf(
+  job: AgentJob,
+  run: RunState | undefined,
+): { said: TranslationKey; tool?: LiveTool; startedAt?: string; activity: unknown[] } | null {
+  // The note names what the agent does while it works; the run's state names the rest.
+  if (job.liveNote && (run === undefined || run === 'runningTool' || run === 'thinking')) {
+    const tool = job.liveNote === 'Running tool call' ? job.liveTool : undefined;
+    // A call is timed from its own recorded start, the rest from their note's.
+    const startedAt = tool?.call.at ?? job.liveNoteStartedAt;
+    const activity = [job.liveNote, tool?.call.id, startedAt];
+    return { said: NOTES[job.liveNote], tool, startedAt, activity };
+  }
+  const said = run === undefined ? undefined : STATE_WORDS[run];
+  if (!said) return null;
+  // Setup counts from the run's start; finishing and stopping from when the page saw them.
+  const startedAt = run === 'settingUp' ? (job.startedAt ?? undefined) : undefined;
+  return { said, startedAt, activity: [run, startedAt] };
+}
+
 /**
  * What the running agent is doing now and for how long, in one line. A call
  * that runs is named by its command or what it works on, and timed from when
  * it was recorded as started; a runtime that reports a call's output as it
- * runs has its latest lines shown below. Chat shows it at the end of the
- * transcript, where the agent's next output will appear (`inline`); the other
- * views show it above the composer.
+ * runs has its latest lines shown below. Given the run's state (`run`), it
+ * also says while the sandbox is set up, the agent is between notes, and the
+ * run finishes or stops. Chat shows it at the end of the transcript, where the
+ * agent's next output will appear (`inline`); the other views show it above
+ * the composer.
  */
 export function LiveAgentStatus({
   job,
+  run,
   inline = false,
   hidden = false,
 }: {
   job: AgentJob;
+  /** The run's state (`runState`). Without it, the line says only what the note names. */
+  run?: RunState;
   inline?: boolean;
   /** Said elsewhere: at the end of Chat's transcript, or by the row of a request being retried. */
   hidden?: boolean;
 }) {
-  if (hidden || job.state !== 'running' || !job.liveNote) return null;
-  const tool = job.liveNote === 'Running tool call' ? job.liveTool : undefined;
-  // A call is timed from its own recorded start, the rest from their note's.
-  const startedAt = tool?.call.at ?? job.liveNoteStartedAt;
-  const activity = [job.id, job.currentAttemptId, job.liveNote, tool?.call.id, startedAt];
+  if (hidden || job.state !== 'running') return null;
+  const status = statusOf(job, run);
+  if (!status) return null;
+  const { said, tool, startedAt } = status;
+  const activity = [job.id, job.currentAttemptId, ...status.activity];
 
   return (
     <div
@@ -163,7 +202,7 @@ export function LiveAgentStatus({
           className="mt-1.5 h-2 w-2 shrink-0 animate-pulse rounded-full bg-blue-500 motion-reduce:animate-none"
         />
         <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
-          <StatusWords note={job.liveNote} tool={tool} />
+          <StatusWords said={said} tool={tool} />
           <span aria-hidden="true" className="shrink-0">
             ·
           </span>

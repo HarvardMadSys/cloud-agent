@@ -186,7 +186,7 @@ describe('toolTimings', () => {
 });
 
 describe('TurnFooter', () => {
-  it('says a running attempt is in progress before its count, and boxes only what it opens', () => {
+  it('gives a running attempt’s figures without a state of its own, and boxes only what it opens', () => {
     const events: AgentEvent[] = [
       { kind: 'tool_use', tool: 'Bash', detail: 'npm test', id: 't1', at: '2026-08-19T10:00:00Z' },
     ];
@@ -203,10 +203,11 @@ describe('TurnFooter', () => {
     ).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
 
-    rerender(<TurnFooter job={job({ state: 'running', events })} variant="inProgress" />);
+    // The header's status pill and the transcript's status line say the run's
+    // state (`runState`); the footer only counts.
+    rerender(<TurnFooter job={job({ state: 'running', events })} variant="live" />);
     const count = screen.getByRole('button', { name: '1 tool call' });
-    expect(screen.getByText('In progress')).toBeInTheDocument();
-    expect(count.closest('section')).toHaveTextContent(/^In progressThis run1 tool call$/);
+    expect(count.closest('section')).toHaveTextContent(/^This run1 tool call$/);
     expect(count.closest('section')).not.toHaveClass('border');
     expect(count).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(count);
@@ -215,13 +216,12 @@ describe('TurnFooter', () => {
     expect(details.closest('.border')).not.toBeNull();
   });
 
-  it('says a running attempt is in progress before it has anything to count', () => {
+  it('draws nothing for a running attempt before it has anything to count', () => {
     const { container, rerender } = render(<TurnFooter job={job({ state: 'running' })} />);
     expect(container).toBeEmptyDOMElement();
 
-    rerender(<TurnFooter job={job({ state: 'running' })} variant="inProgress" />);
-    expect(screen.getByText('In progress')).toBeInTheDocument();
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    rerender(<TurnFooter job={job({ state: 'running' })} variant="live" />);
+    expect(container).toBeEmptyDOMElement();
   });
 
   it('uses the selected attempt telemetry instead of the newest retry', () => {

@@ -20,7 +20,7 @@ export function AttemptTurnFooter({
 }: {
   job: AgentJob;
   attemptNo: number;
-  /** Whether the shown attempt is still running, and who says so (see `TurnFooter`). */
+  /** Whether the shown attempt is still running (see `TurnFooter`). */
   variant?: TurnFooterVariant;
   /** What the reader opened in it, kept by a parent it moves under. */
   disclosure?: FooterDisclosure;

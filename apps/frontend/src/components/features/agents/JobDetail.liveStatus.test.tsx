@@ -8,8 +8,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { getAgentJobUsage, type AgentJobEventApi } from '@/lib/api/agents';
 import { RUNNING_JOB } from '@/test/agentJobs';
+import { toDisplayJob } from './adapt/jobAdapter';
 import { displayEvents } from './adapt/transcriptFold';
 import { JobDetail } from './JobDetail';
+import { ConversationStatusIcon } from './sidebar/ConversationStatusIcon';
 import type { AgentJob } from './types';
 
 // While the agent works, Chat says what it is doing at the end of the
@@ -162,6 +164,78 @@ describe("the agent's live status", () => {
 
     expect(screen.getAllByRole('status', { name: 'Agent status' })).toHaveLength(1);
     expect(screen.queryByLabelText('Agent activity')).not.toBeInTheDocument();
+  });
+});
+
+describe('the end of a run', () => {
+  // The agent's closing record arrives while the platform still saves the
+  // workspace; only the turn's row says the run has ended.
+  const ENDED = [
+    ...ANSWERING,
+    event(5, 'message', { text: 'The workspace has two files.' }),
+    event(6, 'lifecycle', { phase: 'result' }),
+  ];
+  const row = {
+    ...RUNNING_JOB,
+    thread_id: 'ajob_1',
+    repo: 'owner/repository',
+    task_prompt: 'List the files in the workspace',
+    model: 'qwen-test',
+    model_connection_id: TEST_CONNECTION,
+  };
+  const page = (state: 'running' | 'succeeded') => (
+    <>
+      <ConversationStatusIcon
+        job={{ ...toDisplayJob(row), conversationState: 'running', state: 'running' }}
+      />
+      <JobDetail
+        job={toDisplayJob(
+          { ...row, state, conversation_state: state === 'running' ? 'running' : 'idle' },
+          { events: ENDED },
+        )}
+      />
+    </>
+  );
+
+  it('says the run is finishing everywhere until its row says it ended, then done everywhere', () => {
+    const { rerender } = render(page('running'));
+    const pill = () => screen.getByRole('group', { name: 'Run status' });
+    expect(pill()).toHaveTextContent(/^Finishing/);
+    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent('Finishing…');
+    expect(screen.queryByText('Agent finished')).not.toBeInTheDocument();
+    expect(screen.queryByText('In progress')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Stop/ })).toBeInTheDocument();
+    // The open conversation's sidebar row reads the page's turn.
+    const sidebarIcon = screen.getByRole('img', { name: 'Running' });
+
+    rerender(page('succeeded'));
+    expect(pill()).toHaveTextContent(/^Done/);
+    expect(screen.getByText('Agent finished')).toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: 'Agent status' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Stop/ })).not.toBeInTheDocument();
+    // Its list still says the run is going; the page has read its end.
+    expect(sidebarIcon).toHaveAccessibleName('Done');
+  });
+
+  // Moved from `JobDetail.test.tsx`, where the header's pill was not yet the
+  // one place that says a run is done.
+  it('keeps a successful reply free of completion metadata, which only the pill gives', () => {
+    const stateNote = 'agent completed (shared workspace; publication snapshot pending)';
+    const job = {
+      ...running(ANSWERING),
+      liveNote: undefined,
+      stateNote,
+      sandbox: 'io.containerd.kata.v2',
+    };
+    render(<JobDetail job={{ ...job, state: 'needs_review', conversationState: 'idle' }} />);
+    expect(screen.queryByText(stateNote)).not.toBeInTheDocument();
+    const transcript = screen.getByRole('region', { name: 'Task progress' });
+    expect(
+      within(transcript).queryByText(/^(Done|Completed|Outcome|Needs review)$/),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Run status' })).toHaveTextContent(/^Done/);
+    expect(screen.queryByRole('dialog', { name: 'Run details' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Sandbox')).not.toBeInTheDocument();
   });
 });
 

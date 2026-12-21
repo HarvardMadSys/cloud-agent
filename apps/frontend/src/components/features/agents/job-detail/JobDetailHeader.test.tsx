@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import type { RunState } from '../runState';
 import type { AgentJob } from '../types';
 import { JobDetailHeader } from './JobDetailHeader';
 import type { JobDetailPanels } from './useJobDetailPanels';
@@ -47,7 +48,7 @@ const job: AgentJob = {
   gates: [],
 };
 
-function header(title = 'Fix the issue', shown: AgentJob = job) {
+function header(title = 'Fix the issue', shown: AgentJob = job, run: RunState = 'queued') {
   return (
     <LocaleProvider>
       <JobDetailHeader
@@ -65,6 +66,7 @@ function header(title = 'Fix the issue', shown: AgentJob = job) {
         activityToggleRef={createRef()}
         toggleActivity={vi.fn()}
         subagentPane={{ count: 2, visible: false, toggle: vi.fn() }}
+        run={run}
         stopping={false}
         onStop={vi.fn()}
       />
@@ -93,6 +95,33 @@ it('names the views, Stop, the workspace toggle and Changes in Chinese', async (
     'false',
   );
   expect(screen.getByRole('button', { name: /更改/ })).toBeInTheDocument();
+  expect(screen.getByRole('group', { name: '运行状态' })).toHaveTextContent('排队中');
+});
+
+it('says the run’s state and time in one pill, and offers Stop until the run has ended', () => {
+  const startedAt = new Date(Date.now() - 75_000).toISOString();
+  const { rerender } = render(
+    header(undefined, { ...job, state: 'running', startedAt }, 'finishing'),
+  );
+
+  const pill = screen.getByRole('group', { name: 'Run status' });
+  expect(pill).toHaveTextContent(/^Finishing·1m 1[56]s$/);
+  // A pulse while live, which reduced motion turns off.
+  expect(pill.firstElementChild).toHaveClass('animate-pulse', 'motion-reduce:animate-none');
+  // Stop is a secondary button with a square for its icon, and keeps its Esc hint.
+  const stop = screen.getByRole('button', { name: 'Stop' });
+  expect(stop).toHaveClass('ui-button-secondary');
+  expect(stop).not.toHaveClass('bg-gray-900');
+  expect(stop).toHaveAttribute('title', 'Stop run (Esc)');
+  expect(within(stop).getByText('Esc')).toBeInTheDocument();
+
+  const finishedAt = new Date(Date.parse(startedAt) + 123_000).toISOString();
+  rerender(header(undefined, { ...job, state: 'needs_review', startedAt, finishedAt }, 'done'));
+  expect(screen.getByRole('group', { name: 'Run status' })).toHaveTextContent(/^Done·2m 3s$/);
+  expect(screen.getByRole('group', { name: 'Run status' }).firstElementChild).not.toHaveClass(
+    'animate-pulse',
+  );
+  expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
 });
 
 it('shows the whole title on one line, cut by the width it has, with the title as its tooltip', () => {

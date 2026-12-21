@@ -546,10 +546,22 @@
   }
 }
 
+/* Below this width the title can wrap its repository name onto a second line,
+   so the run's status pill keeps one width, that of its longest state and time
+   (`RunStatusPill.tsx`). A pill that grew as the run went from Thinking to
+   Running tool would move the title and change the header's height. */
+@container conversation-header (width < 900px) {
+  .agent-conversation-status {
+    min-width: 10.75rem;
+  }
+}
+
 /* Below this width the controls' row cannot hold the Activity control's label
    beside Changes and Stop, and it wrapped onto a second row. The control keeps
    its icon, with its label as its accessible name and tooltip, and Stop drops
-   its Esc hint, which its tooltip still gives. */
+   its Esc hint, which its tooltip still gives. The status pill shows the time
+   while the run is live and the state once it has ended, at the width of the
+   longer of the two. */
 @container conversation-header (width < 42rem) {
   .agent-conversation-label {
     @apply sr-only;
@@ -557,6 +569,10 @@
 
   .agent-conversation-shortcut {
     display: none;
+  }
+
+  .agent-conversation-status {
+    min-width: 5.25rem;
   }
 }
 

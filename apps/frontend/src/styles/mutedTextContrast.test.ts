@@ -387,7 +387,7 @@ const SMALL = [
   },
   {
     path: 'components/features/agents/job-detail/JobDetailHeader.tsx',
-    classes: 'rounded bg-white/15 px-1 text-[10px] dark:bg-gray-900/15',
+    classes: 'rounded bg-surface-muted px-1 text-[10px] text-muted',
     mark: "the Stop button's Esc key, hidden from assistive technology",
   },
   {

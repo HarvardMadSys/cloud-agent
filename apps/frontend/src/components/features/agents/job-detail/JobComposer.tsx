@@ -12,6 +12,7 @@ import { ComposerDialogLoading } from '../composer/ComposerDialogLoading';
 import { ComposerPlusMenu } from '../composer/ComposerPlusMenu';
 import { ComposerMessageActions, ComposerTextarea } from '../composer/ConversationComposer';
 import { LiveAgentStatus } from '../conversation/LiveAgentStatus';
+import type { RunState } from '../runState';
 import { NativeQuestionPrompt } from '../conversation/NativeQuestionPrompt';
 import { PendingMessageQueue } from '../composer/PendingMessageQueue';
 import { Picker } from '../composer/Picker';
@@ -126,6 +127,7 @@ export function JobComposer({
   todo,
   view,
   commands,
+  run,
 }: {
   job: AgentJob;
   settings: ReturnType<typeof useJobComposerSettings>;
@@ -169,6 +171,8 @@ export function JobComposer({
   view: 'chat' | 'trajectory' | 'context' | 'subagent';
   /** The commands that act on the task (`useJobCommandActions`); this box adds `/model`. */
   commands?: ComposerActions;
+  /** Where the run stands (`runState`), which the status line above the box says outside Chat. */
+  run: RunState;
 }) {
   const t = useT();
   const apple = useApplePlatform();
@@ -248,7 +252,7 @@ export function JobComposer({
         hidden={view === 'subagent'}
         className="sticky bottom-0 z-10 -mx-1 mt-3 bg-surface px-1 pb-2 pt-2"
       >
-        <LiveAgentStatus job={job} hidden={view === 'chat'} />
+        <LiveAgentStatus job={job} run={run} hidden={view === 'chat'} />
         {/* `/goal` on its own is not an objective. It is consumed
                     rather than sent to the model, and this is where the owner
                     is told what is missing — beside the box the token is still

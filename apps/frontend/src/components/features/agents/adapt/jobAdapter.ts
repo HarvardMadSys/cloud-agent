@@ -257,14 +257,16 @@ function messageFields(
   };
 }
 
-/** What the live attempt is doing, as the job's fields. */
-function liveFields(
-  status: TurnLog['liveStatus'],
-): Pick<AgentJob, 'liveNote' | 'liveNoteStartedAt' | 'liveTool'> {
+/** What the live attempt is doing, and how far it has got, as the job's fields. */
+function liveFields({
+  liveStatus: status,
+  liveStage,
+}: TurnLog): Pick<AgentJob, 'liveNote' | 'liveNoteStartedAt' | 'liveTool' | 'liveStage'> {
   return {
     liveNote: status?.note,
     liveNoteStartedAt: status?.startedAt,
     ...(status?.tool ? { liveTool: status.tool } : {}),
+    ...(liveStage ? { liveStage } : {}),
   };
 }
 
@@ -358,7 +360,7 @@ function adaptJob(
     currentAttemptNo: currentAttemptIndex >= 0 ? currentAttemptIndex + 1 : undefined,
     telemetryAttemptNo: telemetryAttemptIndex >= 0 ? telemetryAttemptIndex + 1 : undefined,
     events: renderedEvents,
-    ...liveFields(log.liveStatus),
+    ...liveFields(log),
     ...workspaceGitProjection(parsed.files, options),
     workspaceDiffAvailable: typeof options.patch === 'string',
     diffFileDetails: parsed.details,
