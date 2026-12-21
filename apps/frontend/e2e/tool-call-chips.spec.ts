@@ -201,9 +201,19 @@ test('on a phone the toggle for the calls’ details sits below the chips', asyn
   const list = await calls.boundingBox();
   const button = await toggle.boundingBox();
   if (!list || !button) throw new Error('Not laid out: the run of calls');
-  // Beside the chips it left them 240px; below them they have the column.
+  // Beside the chips it left them 240px; below them they have the column's
+  // whole text width.
+  const text = await page
+    .getByRole('region', { name: 'Task progress', exact: true })
+    .locator(':scope > div')
+    .first()
+    .evaluate((column) => {
+      const style = getComputedStyle(column);
+      return column.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    });
   expect(button.y).toBeGreaterThanOrEqual(list.y + list.height);
-  expect(list.width).toBeGreaterThan(340);
+  expect(text).toBeGreaterThan(300);
+  expect(list.width).toBeCloseTo(text, 0);
 });
 
 test('in a wide column the toggle for the calls’ details follows the last chip', async ({

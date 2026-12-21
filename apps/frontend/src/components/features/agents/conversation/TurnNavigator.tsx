@@ -32,8 +32,10 @@ const PREVIEW_GAP_PX = 8;
  * Grace period for the pointer to travel from a mark to the card. The card is
  * not a child of the mark, so any movement between them is a leave followed by
  * an enter, and closing on the leave alone makes the card impossible to reach.
+ * Short enough that a pointer leaving for the transcript sees the card gone
+ * within 100ms; the card is flush with the rail, so reaching it takes less.
  */
-const PREVIEW_CLOSE_DELAY_MS = 150;
+const PREVIEW_CLOSE_DELAY_MS = 80;
 const MARK_HIT_WIDTH_PX = 32;
 const PREVIEW_WIDTH_PX = 280;
 
@@ -270,7 +272,9 @@ function TurnRailRail({
     <nav
       ref={frameRef}
       aria-label={t('turnNavigation.rail')}
-      className="pointer-events-auto relative w-8 shrink-0"
+      // `group/rail`: while the pointer is on the rail, its resting marks
+      // darken, so the marks it can reach are easy to see.
+      className="group/rail pointer-events-auto relative w-8 shrink-0"
       style={{ height: Math.min(naturalHeight, maxHeightPx) }}
       onPointerEnter={() => {
         cancelPreviewClose();
@@ -360,8 +364,8 @@ function TurnRailRail({
                       active
                         ? 'bg-gray-900 dark:bg-gray-100'
                         : previewing
-                          ? 'bg-gray-500 dark:bg-gray-400'
-                          : 'bg-gray-300 dark:bg-white/25'
+                          ? 'bg-gray-700 dark:bg-gray-300'
+                          : 'bg-gray-300 group-hover/rail:bg-gray-500 dark:bg-white/25 dark:group-hover/rail:bg-white/50'
                     } group-focus-visible:bg-crimson dark:group-focus-visible:bg-crimson-light`}
                     style={{ width }}
                   />
@@ -410,6 +414,10 @@ export const TurnRail = memo(TurnRailRail);
  * Deliberately two controls' worth of meaning in one: returning to the end is
  * how following resumes, so the count of what was missed never has to be
  * maintained as a number the reader would only ever mis-read.
+ *
+ * 32px, to fit the Chat column's 2.5rem gutter (`chatColumnPadding`), solid
+ * and with a shadow, so it reads as a control over the page. A touch screen
+ * gets a 40x44 target around it.
  */
 export function BackToBottom({
   hasNewContent,
@@ -428,7 +436,7 @@ export function BackToBottom({
       onClick={onReturn}
       aria-label={label}
       title={label}
-      className="pointer-events-auto relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-zinc-200/80 bg-white/95 text-zinc-700 shadow-sm transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson/50 focus-visible:ring-offset-2 dark:border-white/10 dark:bg-zinc-800/95 dark:text-zinc-100 dark:hover:bg-zinc-700"
+      className="pointer-events-auto relative inline-flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-700 shadow-md transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson/50 focus-visible:ring-offset-2 dark:border-white/10 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:-inset-x-1 [@media(pointer:coarse)]:before:-inset-y-1.5 [@media(pointer:coarse)]:before:content-['']"
     >
       {hasNewContent ? (
         // The button's name already says it; the tooltip names the dot alone.
@@ -440,7 +448,7 @@ export function BackToBottom({
       ) : null}
       <svg
         aria-hidden="true"
-        className="h-5 w-5"
+        className="h-[18px] w-[18px]"
         fill="none"
         viewBox="0 0 24 24"
         stroke="currentColor"

@@ -242,14 +242,20 @@ test.describe('in a 1046x685 window', () => {
     await page.mouse.wheel(0, -40);
     const back = page.getByRole('button', { name: /^Back to bottom/ });
     await expect(back).toBeVisible();
-    const column = await box(transcript);
+    // The right edge of the column's text, where a row's controls end.
+    const text = await transcript
+      .locator(':scope > div')
+      .first()
+      .evaluate((column) => {
+        const rect = column.getBoundingClientRect();
+        return rect.right - parseFloat(getComputedStyle(column).paddingRight);
+      });
     let checked = 0;
     // Every place a row's controls can pass under it, 12px at a time.
     for (let step = 0; step < 30; step += 1) {
       const button = await box(back);
-      expect(Math.abs(button.x + button.width / 2 - (column.x + column.width / 2))).toBeLessThan(
-        24,
-      );
+      // In the gutter beside the text, where no row reaches.
+      expect(button.x).toBeGreaterThan(text);
       for (const control of await controls.all()) {
         const found = await control.boundingBox();
         if (!found) continue;

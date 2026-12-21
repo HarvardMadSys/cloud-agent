@@ -140,7 +140,7 @@ test.afterEach(async ({ request }) => {
 test.describe('at 1880 px', () => {
   test.use({ viewport: { width: 1880, height: 1140 } });
 
-  test('the column grows to 74rem, centred, and Back to bottom stays centred on it', async ({
+  test('the column grows to 74rem, centred, and Back to bottom sits in the margin beside it', async ({
     page,
   }) => {
     const { region, column, paragraph, code } = await chat(page);
@@ -159,12 +159,14 @@ test.describe('at 1880 px', () => {
     expect(text.x).toBeCloseTo(drawn.x + 16, 0);
     expect(text.width).toBe(54 * 16);
 
-    // Back to bottom is centred on the column, as it is on a narrower one.
+    // Back to bottom is in the margin beside the column, at Chat's right
+    // edge, where the rail is; on a narrower screen, in the column's gutter.
     await region.evaluate((element) => element.scrollTo({ top: 0 }));
     const back = page.getByRole('button', { name: 'Back to bottom' });
     await expect(back).toBeVisible();
     const button = await box(back);
-    expect(button.x + button.width / 2).toBeCloseTo(drawn.x + drawn.width / 2, 0);
+    expect(button.x).toBeGreaterThan(drawn.x + drawn.width);
+    expect(button.x + button.width).toBeCloseTo(scroller.x + room - 4, 0);
   });
 
   test('Chat’s code has the same edges as Context’s cards', async ({ page }) => {
@@ -241,14 +243,18 @@ for (const [width, height] of [
   test.describe(`at ${width} px`, () => {
     test.use({ viewport: { width, height } });
 
-    test('the column takes all the room Chat has, as before', async ({ page }) => {
+    test('the column takes all the room Chat has, and keeps its gutter without the rail', async ({
+      page,
+    }) => {
       const { region, column, paragraph, code } = await chat(page);
       const room = await roomIn(region);
       expect(room).toBeLessThan(56 * 16);
       expect((await box(column)).width).toBe(room);
-      // Prose and code both take the column inside its padding.
-      expect((await box(paragraph)).width).toBe(room - 32);
-      expect((await box(code)).width).toBe(room - 32);
+      // Prose and code both take the column inside its padding: 1rem on the
+      // left, and on the right the 2.5rem gutter that Back to bottom and the
+      // rail share, kept with one turn so a second does not reflow the text.
+      expect((await box(paragraph)).width).toBe(room - 16 - 40);
+      expect((await box(code)).width).toBe(room - 16 - 40);
     });
   });
 }

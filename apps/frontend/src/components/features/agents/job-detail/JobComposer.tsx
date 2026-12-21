@@ -249,11 +249,13 @@ export function JobComposer({
     <>
       {/* The transcript scrolls under these sticky controls, so they occlude
           it with the page's own surface: the same color as the page, never a
-          tint, gradient or blur, so it reads as page rather than a band. */}
+          tint, gradient or blur, so it reads as page rather than a band. They
+          reach across the gutter Chat's column keeps for the rail and Back to
+          bottom (`chatColumnPadding`). */}
       <div
         ref={composerRef}
         hidden={view === 'subagent'}
-        className="sticky bottom-0 z-10 -mx-1 mt-3 bg-surface px-1 pb-2 pt-2"
+        className="sticky bottom-0 z-10 -ml-1 mr-[calc(-0.25rem_-_var(--chat-gutter,0rem))] mt-3 bg-surface px-1 pb-2 pt-2"
       >
         <LiveAgentStatus job={job} run={run} hidden={view === 'chat'} />
         {/* `/goal` on its own is not an objective. It is consumed

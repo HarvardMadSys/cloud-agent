@@ -36,6 +36,13 @@ import {
   type BlockBox,
   type TurnBox,
 } from './transcriptGeometry';
+import type {
+  ConversationScroll,
+  ConversationScrollMode,
+  ConversationScrollOptions,
+  ViewportMetrics,
+} from './conversationScrollTypes';
+import { heldScrollTop, holdDisclosure, type HeldDisclosure } from './heldDisclosure';
 
 /** Slack for sub-pixel layout rounding when asking whether the end is reached. */
 const BOTTOM_EPSILON_PX = 2;
@@ -45,55 +52,6 @@ const BOTTOM_EPSILON_PX = 2;
  * layout-driven scroll is never mistaken for a reader arriving at the end.
  */
 const GESTURE_WINDOW_MS = 500;
-
-type ConversationScrollMode = 'following' | 'reading' | 'jumping';
-
-interface ViewportMetrics {
-  /** Reading width of the Chat column in CSS pixels. */
-  width: number;
-  /** Full height of the scroll viewport. */
-  height: number;
-  /** Height above the sticky composer: what a reader can actually see. */
-  readingHeight: number;
-  /** Height the sticky composer covers at the foot of the viewport. */
-  composerHeight: number;
-}
-
-interface ConversationScrollViewport extends ViewportMetrics {
-  /** Whether the pointer is precise enough for the rail's thin marks. */
-  finePointer: boolean;
-}
-
-interface ConversationScrollOptions {
-  /** Turn anchors in transcript order. Their keys are the rail's entries. */
-  turnKeys: readonly string[];
-  /** Identity of the conversation on screen; a change resets the position. */
-  conversationKey: string;
-  /** False while another view occupies the transcript region. */
-  active?: boolean;
-}
-
-interface ConversationScroll {
-  containerRef: (element: HTMLElement | null) => void;
-  /** The sticky composer, whose height is not part of the reading area. */
-  composerRef: (element: HTMLElement | null) => void;
-  viewport: ConversationScrollViewport;
-  /** Turn the reader is on, or null before the first measurement. */
-  activeKey: string | null;
-  mode: ConversationScrollMode;
-  /** True while the transcript's end is off screen. */
-  awayFromBottom: boolean;
-  /** New content arrived while the reader was away from the end. */
-  hasNewContent: boolean;
-  /** Turn whose jump found nothing to land on; cleared by the next jump. */
-  unavailableKey: string | null;
-  jumpToTurn: (key: string) => void;
-  returnToBottom: () => void;
-  /** Follow the newest content again, after the reader's own turn lands. */
-  followLatest: () => void;
-  /** Hold the current position as a reading position, whatever it was before. */
-  holdReading: () => void;
-}
 
 /**
  * Move to an offset without animating.
@@ -206,6 +164,8 @@ export function useConversationScroll({
   const lastWidthRef = useRef(0);
   const lastComposerHeightRef = useRef(0);
   const landAtEndRef = useRef(false);
+  /** A disclosure toggle the reader just pressed, which holds still (`heldDisclosure.ts`). */
+  const heldRef = useRef<HeldDisclosure | null>(null);
   const viewportRef = useRef<ViewportMetrics>(EMPTY_VIEWPORT);
   const [finePointer, setFinePointer] = useState(true);
 
@@ -393,7 +353,14 @@ export function useConversationScroll({
       // are measured when a position is needed, not on every frame of output.
       geometryStaleRef.current = true;
 
-      if (modeRef.current === 'following' && wasAtEnd) {
+      const held = heldScrollTop(heldRef.current, target, generationRef.current, maxScroll);
+      if (held !== null) {
+        // The disclosure the reader just toggled stays under their hand, where
+        // following would carry it up with what it opened, and what it opened
+        // is not news. Opened, it leaves the end, so the transcript then holds.
+        writeScrollTop(target, held);
+        if (held < maxScroll - BOTTOM_EPSILON_PX) enterMode('reading');
+      } else if (modeRef.current === 'following' && wasAtEnd) {
         writeScrollTop(target, maxScroll);
       } else if (modeRef.current === 'following') {
         // Something other than the reader moved the transcript away from the
@@ -724,6 +691,11 @@ export function useConversationScroll({
       // is content, and pressing content is not scrolling it.
       if (event.target === container) noteGesture();
     };
+    // Captured before the toggle's own handler changes the page: where it is
+    // now is where it stays. A click comes from a pointer and from Enter or Space.
+    const onClick = (event: MouseEvent) => {
+      heldRef.current = holdDisclosure(event.target, container, generationRef.current);
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       // The composer lives inside this region. Its arrow keys, Home/End and
       // input-method behaviour belong to the field, not to the reader's
@@ -737,6 +709,7 @@ export function useConversationScroll({
     container.addEventListener('touchstart', noteGesture, { passive: true });
     container.addEventListener('touchmove', noteGesture, { passive: true });
     container.addEventListener('pointerdown', onPointerDown);
+    container.addEventListener('click', onClick, { capture: true });
     container.addEventListener('keydown', onKeyDown);
     return () => {
       container.removeEventListener('scroll', onScroll);
@@ -744,6 +717,7 @@ export function useConversationScroll({
       container.removeEventListener('touchstart', noteGesture);
       container.removeEventListener('touchmove', noteGesture);
       container.removeEventListener('pointerdown', onPointerDown);
+      container.removeEventListener('click', onClick, { capture: true });
       container.removeEventListener('keydown', onKeyDown);
     };
   }, [active, container, enterMode, sync]);
