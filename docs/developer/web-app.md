@@ -976,7 +976,7 @@ says what it counts and names the other view's number where the two differ:
 | Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, the per-attempt rollups that the latest run's **Run N usage** line in Context also reads (see [Usage](operations.md#usage)). Token stats splits the input into uncached input, cache reads and cache writes. |
 | Input tokens | **Run N usage** in Context, the Usage tab of a run's details, and **Settings → Usage** | Cache reads and cache writes included: `normalized_input_tokens`, read by `reportedInput`. An agent whose counters do not say whether its input includes the cache has no input tokens; the Usage tab shows its own count as **Input, as the agent counted it**. |
 | Estimated tokens | Token stats in Context, **Estimated**, and the Context browser | Stored text priced from its characters. A turn a Fork copied counts in neither the totals nor a request's composition: its text belongs to the conversation it was copied from. |
-| A request's composition | The window card's **Recorded before it** track and the Context browser | One read of `GET …/thread/context/requests/{event_id}` and one ledger of it, `requestLedger`: the system prompt and tool schemas the request meter measured, the text the platform added around the runs' prompts (`platform`), and the stored items by category. Both cards show the same total, and each category has the size the trend's hover gives it for that request. A part nothing measured is named as not recorded. A request of the newest turn is read again with each read of the view, because its measured prefix can arrive after it is listed; one with nothing to read yet is read again when it is shown again. |
+| A request's composition | The parts under **What the agent sees now** and the Context browser | One read of `GET …/thread/context/requests/{event_id}` and one ledger of it, `requestLedger`: the system prompt and tool schemas the request meter measured, the text the platform added around the runs' prompts (`platform`), and the stored items by category. Both cards show the same total, and each category has the size the trend's hover gives it for that request. A part nothing measured is named as not recorded. A request of the newest turn is read again with each read of the view, because its measured prefix can arrive after it is listed; one with nothing to read yet is read again when it is shown again. |
 
 Token counts are written by `formatTokens` in
 [`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): lowercase k,
@@ -1028,12 +1028,19 @@ checks that Context's Timing stats and the strip show the same **Elapsed**.
 
 ### Reading the Context tab
 
-A term the Context tab uses in its own sense, such as **Areas**, **DNA**,
-**Delta**, **Adaptive**, **Model + harness**, **Rest of the input, not
-itemized** and **not recorded**, has a dotted underline and explains itself in
-its hover text. A run's details in the Trajectory explain **Continuity** the
-same way. Like the tab's numbers, the explanations are `title` text, so only a
-mouse reaches them; keyboard and touch do not.
+The tab reads top to bottom: **What the agent sees now**, the trend and the
+browser of the selected request, the latest run's usage, the token and timing
+stats, and **Diagnostics**, which folds the context events, the file activity
+and the commands. Diagnostics starts closed and reads nothing until it is
+opened; the browser stores the choice (`agents.context.diagnostics.open`).
+
+Each card shows at most one short caption. The (i) beside a card's title opens
+its notes: how each number is made and what it does not cover. A click, a tap
+or Enter opens them, and Escape closes them. A term used in its own sense, such
+as **Areas**, **DNA**, **Delta**, **Adaptive**, **Model + harness**, **Rest of
+the input, not itemized** and **not recorded**, also has a dotted underline and
+the same explanation as hover text, which only a mouse reaches. A run's details
+in the Trajectory explain **Continuity** in hover text alone.
 
 The Context trend always offers per request or per run, and **Overview**. Its
 views for a closer look are behind **Advanced**: **Total** or **Delta**,
@@ -1042,14 +1049,33 @@ While it is closed, the button counts the ones set away from their default that
 apply to the plot, as **Advanced (1 on)**; DNA kept on while the trend shows
 runs is not counted.
 
-The window card of the latest request says what the next request will carry
-if the conversation continues: the same parts again, with this request's reply
-and what came after it, unless the agent compacts the conversation first.
-Nothing records the next request, so the card gives it no size. From 70% of a
-reported window (`COMPACTION_WARNING_SHARE`), the card warns that the agent
-may then compact the conversation and what that removes. A finished run can
-still get a follow-up, so both stay after it ends. With an earlier request
-selected, the card offers **Show the latest request** instead.
+The trend's axis is in tokens. A dashed line marks the context window over the
+requests whose agent reported one, and the legend gives each window's size. A
+window over ten times the largest request is left above the scale, as the legend
+then says. The hatched area up
+to the reported line is input that no area itemizes. It includes the system
+prompt and tool schemas, which the areas never show.
+
+**What the agent sees now** is the latest request reported, never a live
+reading, because no agent CLI streams how full its window is. It shows the
+reported size, the share of the window where the agent reported one, and the
+request's parts as one bar and a list. The card's notes say how the parts'
+estimated total relates to the reported size. Until a new request's parts are
+read, the ones read before stay under their own request's number. Once the agent
+has compacted the conversation after that request, the card is titled **Last
+request before the compaction**. **Tool permissions**, on the tool schemas' row,
+opens the task's per-tool Allow and Deny; an archived task and one whose session
+is lost do not offer it. While a run is live, the line over the cards repeats
+the latest request's size.
+
+The card's notes say what the next request will carry if the conversation
+continues: the same parts again, with this request's reply and what came after
+it, unless the agent compacts the conversation first. Nothing records the next
+request, so the notes give it no size. From 70% of a reported window
+(`COMPACTION_WARNING_SHARE`), the card warns that the agent may then compact
+the conversation, and the notes say what that removes. A finished run can still
+get a follow-up, so both stay after it ends. With an earlier request selected,
+the card is titled **Selected request** and offers **Show the latest request**.
 
 In the Context browser, the **System prompt** row opens to say what is known
 about the prompt: its size and number of parts where the request meter
@@ -1058,7 +1084,9 @@ text, so the row cannot show the text.
 
 Sources: [`TrendControls.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TrendControls.tsx),
 [`WindowCard.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/WindowCard.tsx),
-[`PrefixRows.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/PrefixRows.tsx)
+[`PrefixRows.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/PrefixRows.tsx),
+[`Diagnostics.tsx`](../../apps/frontend/src/components/features/agents/context/Diagnostics.tsx),
+[`InfoPopover.tsx`](../../apps/frontend/src/components/ui/InfoPopover.tsx)
 and [`Term.tsx`](../../apps/frontend/src/components/ui/Term.tsx).
 
 ### Commands left in the background

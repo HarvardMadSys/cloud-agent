@@ -52,7 +52,7 @@ export function SliceList({
           </span>
           <span className="shrink-0 tabular-nums text-foreground">
             {row.count}
-            {row.pct !== null ? <span className="ml-1.5 text-muted">{row.pct}</span> : null}
+            {row.pct !== null ? <span className="ml-1.5">{row.pct}</span> : null}
           </span>
         </li>
       ))}

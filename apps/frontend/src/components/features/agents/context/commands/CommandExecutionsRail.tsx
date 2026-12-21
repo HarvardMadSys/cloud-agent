@@ -160,10 +160,10 @@ export function Programs({
               <span className="min-w-0 flex-1 truncate font-mono text-foreground">
                 {program.name}
               </span>
-              <span className="shrink-0 tabular-nums text-muted">
+              <span className="shrink-0 tabular-nums text-foreground">
                 ×{program.count.toLocaleString(locale)}
               </span>
-              <span className="w-10 shrink-0 text-right text-[12px] tabular-nums text-muted">
+              <span className="w-10 shrink-0 text-right text-[12px] tabular-nums text-foreground">
                 {formatShare(program.share)}
               </span>
               {/* A thin track inside the row: the share is visible without
@@ -252,7 +252,7 @@ export function Attention({
             >
               <span className="w-20 shrink-0 text-[12px] text-muted">{row.label}</span>
               <span className="min-w-0 flex-1 truncate font-mono text-foreground">{row.value}</span>
-              <span className="shrink-0 tabular-nums text-muted">{row.count}</span>
+              <span className="shrink-0 tabular-nums text-foreground">{row.count}</span>
             </button>
           </li>
         ))}
@@ -291,7 +291,7 @@ export function Coverage({ page, shown }: { page: ThreadCommandsApi; shown: numb
           <ForkParentLink />
         </p>
       ) : null}
-      {coverage.results_partial ? <p>{t('executions.coveragePartial')}</p> : null}
+      {coverage.results_partial ? <p>{t('context.commands.partial')}</p> : null}
       {coverage.unsupported_runtimes.length > 0 ? (
         <p>{t('executions.unsupported', { runtimes: coverage.unsupported_runtimes.join(', ') })}</p>
       ) : null}

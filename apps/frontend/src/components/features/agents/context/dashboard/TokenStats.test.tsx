@@ -108,9 +108,7 @@ describe('TokenStats, reported', () => {
     expect(row(card, 'Cache read')).toContain('0');
     expect(within(card).getByText('Cache hit 0%')).toBeInTheDocument();
     expect(within(card).getByText('135 tok/s')).toBeInTheDocument();
-    expect(
-      within(card).getByText('Exact, as the agents reported them over 3 runs.'),
-    ).toBeInTheDocument();
+    expect(within(card).getByText('As reported over 3 runs')).toBeInTheDocument();
   });
 
   it('splits the input by cache, the same numbers each turn’s usage line adds up', () => {
@@ -173,9 +171,7 @@ describe('TokenStats, reported', () => {
 
   it('singularizes a one-turn conversation', () => {
     const card = show(makeStats({ turns: 1 }));
-    expect(
-      within(card).getByText('Exact, as the agents reported them over 1 run.'),
-    ).toBeInTheDocument();
+    expect(within(card).getByText('As reported over 1 run')).toBeInTheDocument();
   });
 
   it('says the totals are loading before they are read, not that nothing was recorded', () => {

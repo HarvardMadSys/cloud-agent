@@ -23,6 +23,8 @@ import {
   type FileActivitySort,
 } from '@/lib/api/agents';
 import { compactCount } from '@/components/features/settings/usagePresent';
+import type { Translator } from '@/lib/i18n/translate';
+import { CardInfo } from './CardInfo';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import { FileRow } from './FileActivityRows';
 import { FILTER_LABEL, SORT_LABEL, filterCount } from './fileActivityPresent';
@@ -244,10 +246,23 @@ export function FileActivity({
     <section className="mt-6" aria-labelledby="file-activity-title">
       <div className="overflow-hidden rounded-xl border border-border bg-surface-raised">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 pt-2.5">
-          <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
             <h3 id="file-activity-title" className="text-sm font-semibold text-foreground">
               {t('files.title')}
             </h3>
+            <CardInfo
+              card={t('files.title')}
+              notes={[
+                { text: t('files.churnTip') },
+                { text: t('files.churnUnknownTip') },
+                { text: t('files.unattributedTip') },
+                {
+                  text: view
+                    ? `${coverageDetail(view, t)} ${t('files.coverage.notGit')}`
+                    : t('files.coverage.notGit'),
+                },
+              ]}
+            />
             {view ? <Headline view={view} /> : null}
           </div>
           <div
@@ -457,7 +472,7 @@ function Headline({ view }: { view: FileActivityApi }) {
   const unattributed = totals.unknown_path_operations + totals.search_unknown_scope;
   return (
     <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[12px] text-muted">
-      <span className="tabular-nums">
+      <span className="tabular-nums text-foreground">
         {t(totals.files === 1 ? 'files.filesCountOne' : 'files.filesCount', {
           count: totals.files,
         })}
@@ -510,15 +525,20 @@ function Chip({
   );
 }
 
-/** What the totals describe: one short line, the detail in its tooltip. */
+function coverageDetail(view: FileActivityApi, t: Translator): string {
+  const { events_scanned: events, turns, attempts } = view.coverage;
+  return t('files.coverage.detail', {
+    events: compactCount(events),
+    turns: compactCount(turns),
+    attempts: compactCount(attempts),
+  });
+}
+
+/** What the totals describe: one short line, the detail in the card's notes. */
 function Coverage({ view }: { view: FileActivityApi }) {
   const { t } = useLocale();
   const coverage = view.coverage;
-  const detail = t('files.coverage.detail', {
-    events: compactCount(coverage.events_scanned),
-    turns: compactCount(coverage.turns),
-    attempts: compactCount(coverage.attempts),
-  });
+  const detail = coverageDetail(view, t);
   return (
     <p className="flex flex-wrap items-center gap-x-2 border-t border-border px-3 py-1 text-[12px] text-muted">
       {coverage.events_capped ? (
