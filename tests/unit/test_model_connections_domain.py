@@ -9,6 +9,7 @@ back in the result.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from typing import Any
@@ -40,13 +41,19 @@ _BASE = "https://models.example/v1"
 
 @pytest.fixture(autouse=True)
 def pauses(monkeypatch) -> list[float]:
-    """The waits a check makes before asking a rate-limiting provider again, not waited."""
+    """The waits a check makes before asking a rate-limiting provider again, not waited.
+
+    Each wait moves the checks' clock on by itself, as a real wait would.
+    """
     waited: list[float] = []
+    clock = [1000.0]
 
     async def pause(seconds: float) -> None:
         waited.append(seconds)
+        clock[0] += seconds
 
     monkeypatch.setattr(model_connection_check, "_pause", pause)
+    monkeypatch.setattr(model_connection_check, "_now", lambda: clock[0])
     return waited
 
 
@@ -505,6 +512,83 @@ async def test_a_wait_with_its_random_part_stays_within_the_longest_wait(pauses)
 
     assert result["status"] == "supported", result
     assert pauses == [model_connection_check._MAX_RATE_LIMIT_WAIT_S]
+
+
+async def test_a_rate_limit_holds_the_other_requests_of_the_save(pauses):
+    # One check's 429 is the provider's limit for the whole save: the other
+    # checks wait it out too instead of each running into it (#1685).
+    pace = model_connection_check._Pace()
+    assert pace.rate_limited(3.0)
+    upstream = _Upstream(_chat_tool_call, _chat_answer)
+    result = await check_connection(
+        base_url=_BASE,
+        api_key=_KEY,
+        protocol="chat_completions",
+        model="gpt-4.1",
+        resolve=_resolver("93.184.216.34"),
+        transport=upstream.transport(),
+        pace=pace,
+    )
+
+    assert result.status == "supported" and len(upstream.requests) == 2
+    jitter = model_connection_check._RATE_LIMIT_JITTER_S
+    assert len(pauses) == 1 and 3.0 <= pauses[0] <= 3.0 + jitter
+
+
+async def test_a_save_holds_its_requests_only_within_its_own_budget(pauses):
+    pace = model_connection_check._Pace()
+    budget = model_connection_check._SAVE_RATE_LIMIT_WAIT_S
+    held = 0.0
+    while held + 10.0 <= budget:
+        assert pace.rate_limited(10.0)
+        # Holds that overlap cost the save only the time they add.
+        assert pace.rate_limited(4.0)
+        await pace.ready()
+        held += 10.0
+    assert not pace.rate_limited(10.0)
+
+    # A check whose repeat the save cannot hold for keeps its rate limit.
+    upstream = _Upstream(
+        httpx.Response(429, headers={"retry-after": "10"}, text="slow down"),
+        _chat_tool_call,
+        _chat_answer,
+    )
+    result = await check_connection(
+        base_url=_BASE,
+        api_key=_KEY,
+        protocol="chat_completions",
+        model="gpt-4.1",
+        resolve=_resolver("93.184.216.34"),
+        transport=upstream.transport(),
+        pace=pace,
+    )
+    assert (result.status, result.category) == ("failed", "rate_limited")
+    assert len(upstream.requests) == 1
+
+
+async def test_a_rate_limited_save_verifies_fewer_models_at_a_time(monkeypatch):
+    running = 0
+    peak = 0
+
+    async def verify(*, model: str, pace: Any, **kwargs: Any) -> dict[str, Any]:
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        if model == "m0":
+            # The provider rate limits the save's first model, past repeating.
+            pace.rate_limited(None)
+        await asyncio.sleep(0.01)
+        running -= 1
+        return {"checked_at": "", "protocols": {}}
+
+    monkeypatch.setattr(model_connection_check, "verify_model", verify)
+    models = [f"m{i}" for i in range(8)]
+    results = await model_connection_check.verify_models(
+        base_url=_BASE, api_key=_KEY, models=models
+    )
+
+    assert list(results) == models
+    assert peak == model_connection_check._FEWEST_MODELS_AT_ONCE == 2
 
 
 @pytest.mark.parametrize(
