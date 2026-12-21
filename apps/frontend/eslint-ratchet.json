@@ -305,12 +305,6 @@
       }
     },
     {
-      "files": ["src/components/features/agents/trajectory/ToolStepDetails.tsx"],
-      "rules": {
-        "complexity": ["error", 60]
-      }
-    },
-    {
       "files": ["src/components/features/agents/adapt/events.ts"],
       "rules": {
         "complexity": ["error", 61]

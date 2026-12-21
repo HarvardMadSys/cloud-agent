@@ -26,7 +26,8 @@ import {
   recordedAt,
 } from './StepDetailParts';
 import { RunDetails, turnAttemptNumbers } from './RunDetails';
-import { ToolStepDetails, type ToolCallTelemetry } from './ToolStepDetails';
+import { ToolStepDetails } from './ToolStepDetails';
+import type { ToolCallTelemetry } from './ToolTimingTab';
 import {
   RUN_TABS,
   normalizeStepTab,
