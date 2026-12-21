@@ -410,8 +410,8 @@ class PostgresConversationQueries:
                     ORDER BY {_PIN_KEY} DESC, t.last_activity_at DESC, t.id DESC
                     LIMIT $5
                 )
-                SELECT {QUALIFIED_JOB_SUMMARY_COLUMNS}, page.title, page.pinned_at,
-                       page.archived, page.last_activity_at
+                SELECT {QUALIFIED_JOB_SUMMARY_COLUMNS}, page.title, t.title_source,
+                       page.pinned_at, page.archived, page.last_activity_at
                 FROM page
                 JOIN agent_threads t ON t.id = page.thread_id
                 JOIN LATERAL (

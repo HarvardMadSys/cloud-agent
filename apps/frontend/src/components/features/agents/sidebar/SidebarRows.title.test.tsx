@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { TaskRow, type RowActions } from './SidebarRows';
 import type { AgentJob } from '../types';
+import type { AgentJobApi } from '@/lib/api/agents';
+import { jobRow } from '@/test/agentJobs';
+import { conversationRow } from './useConversationList';
 
 vi.mock('./useSessionReview', () => ({ useSessionReview: () => null }));
 vi.mock('next/link', () => ({
@@ -67,4 +70,55 @@ it('keeps the whole title and lets the row width cut it, with the title in the t
   // row ends, and no character count.
   expect(text.closest('.truncate')).not.toBeNull();
   expect(text.closest('.truncate')).toHaveClass('min-w-0', 'flex-1');
+});
+
+it('marks a copied conversation before its title, where the row cannot cut the mark off', () => {
+  const fork = { ...JOB, id: 'job-2', threadId: 'job-2', title: `${TITLE} (fork)` };
+  render(
+    <>
+      <TaskRow
+        {...ACTIONS}
+        row={{
+          key: JOB.threadId,
+          job: JOB,
+          jobIds: [JOB.id],
+          lastActivityAt: null,
+          archived: false,
+        }}
+      />
+      <TaskRow
+        {...ACTIONS}
+        row={{
+          key: fork.threadId,
+          job: fork,
+          jobIds: [fork.id],
+          lastActivityAt: null,
+          archived: false,
+          forked: true,
+        }}
+      />
+    </>,
+  );
+
+  const original = screen.getByRole('link', { name: TITLE });
+  const copy = screen.getByRole('link', { name: `${TITLE} (fork)` });
+  expect(original).not.toHaveTextContent(/^Fork/);
+  const box = within(copy).getByText(`${TITLE} (fork)`, { exact: false }).closest('.truncate');
+  expect(box?.firstElementChild).toHaveTextContent('Fork');
+  expect(box?.firstElementChild).toHaveAttribute('aria-hidden', 'true');
+});
+
+it('takes the mark from a conversation whose title a Fork copied, and only from one', () => {
+  const api = { ...jobRow({ id: 'job-3', thread_id: 'thread-3' }), title: TITLE };
+  const row = (title_source: AgentJobApi['title_source']) =>
+    conversationRow({
+      job: { ...api, title_source },
+      title: TITLE,
+      archived: false,
+      last_activity_at: null,
+    }).forked;
+
+  expect(row('inherited')).toBe(true);
+  for (const source of ['fallback', 'generated', 'manual', null, undefined] as const)
+    expect(row(source)).toBe(false);
 });

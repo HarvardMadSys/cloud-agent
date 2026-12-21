@@ -10,6 +10,12 @@ import type { ConversationReader } from './sidebarReadQueue';
 export interface SidebarConversation extends ConversationRow {
   archived: boolean;
   lastActivityAt: string | null;
+  /**
+   * Its title is still the one a Fork, an Edit & rewind or a side chat copied
+   * from another conversation. Only a suffix sets that title apart, and a
+   * narrow row cuts the suffix off, so the row marks the copy itself.
+   */
+  forked?: boolean;
 }
 export function conversationRow(row: AgentConversationApi): SidebarConversation {
   return {
@@ -18,6 +24,7 @@ export function conversationRow(row: AgentConversationApi): SidebarConversation 
     jobIds: [row.job.id],
     archived: row.archived,
     lastActivityAt: row.last_activity_at,
+    forked: row.job.title_source === 'inherited',
   };
 }
 const EMPTY_ROWS: SidebarConversation[] = [];
@@ -195,6 +202,10 @@ export function useConversationList({
             if (!thread || thread.deleted) return row;
             return {
               ...row,
+              forked:
+                thread.title_source !== undefined
+                  ? thread.title_source === 'inherited'
+                  : row.forked,
               job: {
                 ...row.job,
                 title: thread.title ?? row.job.title,

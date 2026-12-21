@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentConversationApi } from '@/lib/api/agents';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { jobRow } from '@/test/agentJobs';
+import { receiveThreadChange, resetAgentPush } from '../agentPush';
 const api = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock('@/lib/api/agents', () => ({ listAgentConversations: api.list }));
 import {
@@ -30,6 +31,7 @@ function row(id: string, title = id): AgentConversationApi {
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+  resetAgentPush();
 });
 describe('conversation navigation queries', () => {
   it('shows progress for initial loads and pagination while refreshing loaded lists quietly', async () => {
@@ -218,6 +220,36 @@ describe('conversation navigation queries', () => {
       expect.objectContaining({ cursor: 'page-2' }),
       expect.any(AbortSignal),
     );
+  });
+  it('drops the Fork mark once a pushed rename gives the copy a title of its own', async () => {
+    const fork = row('fork', 'Main task (fork)');
+    fork.job.title_source = 'inherited';
+    api.list.mockResolvedValue({ conversations: [fork], next_cursor: null });
+    const { result } = renderHook(() => useConversationList({ refresh: 0 }));
+    await waitFor(() => expect(result.current.rows).toHaveLength(1));
+    expect(result.current.rows[0].forked).toBe(true);
+    vi.useFakeTimers();
+    try {
+      act(() => {
+        receiveThreadChange({ id: 'fork', revision: 2, title: 'Try it the other way' });
+        vi.runAllTimers();
+      });
+      // A push that does not say where the title came from keeps the mark.
+      expect(result.current.rows[0].forked).toBe(true);
+      act(() => {
+        receiveThreadChange({
+          id: 'fork',
+          revision: 3,
+          title: 'Try it the other way',
+          title_source: 'manual',
+        });
+        vi.runAllTimers();
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(result.current.rows[0].job.title).toBe('Try it the other way');
+    expect(result.current.rows[0].forked).toBe(false);
   });
   it('ignores late responses after changing query, archive scope, and account', async () => {
     let resolveOld!: (value: unknown) => void;

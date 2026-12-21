@@ -68,6 +68,23 @@ function rowEndPadding(pinned: boolean): string {
   return pinned ? 'pr-24' : `pr-24 ${DESKTOP_REST_PADDING}`;
 }
 
+/**
+ * A copied conversation's mark, before its title, where truncation cannot hide
+ * it. The title, which ends in "(fork)", is what the row's name already says.
+ */
+function ForkMark({ forked }: { forked?: boolean }) {
+  const t = useT();
+  if (!forked) return null;
+  return (
+    <span
+      aria-hidden="true"
+      className="mr-1 rounded border border-border px-1 text-xs font-normal text-muted"
+    >
+      {t('sidebar.fork')}
+    </span>
+  );
+}
+
 export interface RowActions {
   activeKey: string | null;
   isUnread: (row: SidebarConversation) => boolean;
@@ -167,6 +184,7 @@ export function TaskRow({
           )}
         </span>
         <span className="min-w-0 flex-1 truncate">
+          <ForkMark forked={row.forked} />
           <Highlight text={job.title} query={query} />
           <SessionReviewBadge review={review} className="block truncate text-[12px]" />
           {flat && (
