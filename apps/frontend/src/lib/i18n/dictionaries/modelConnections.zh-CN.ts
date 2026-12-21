@@ -85,6 +85,8 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.confirm': '确认',
   'connections.agents': '可用于 {agents}',
   'connections.notUsable': '没有 Agent 能使用此模型，请编辑连接修正。',
+  'connections.notWith': '不可用于 {agents}：{checks}',
+  'connections.checkFailed': '{api} 检查：{reason}',
   'connections.effortLevels': '推理强度：{levels}',
   'connections.effortAgents': '{agents} 的推理强度：{levels}',
   'connections.effortNone': '服务商声明不支持推理强度；任务按自动运行。',

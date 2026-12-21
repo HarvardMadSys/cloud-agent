@@ -5,7 +5,7 @@ import { useT } from '@/components/providers';
 import type { ModelEffortOfferApi } from '@/lib/api/agents/config';
 import type { ModelStatus } from '@/lib/api/modelConnections';
 import type { Translator } from '@/lib/i18n/translate';
-import { connectionAgentNames } from './modelConnectionDisplay';
+import { connectionAgentNames, unavailableLines } from './modelConnectionDisplay';
 
 /** Agents offered the same: the same levels, or Auto alone for the same kind of reason. */
 interface OfferGroup {
@@ -70,11 +70,12 @@ function effortLines(status: ModelStatus, t: Translator): string[] {
 }
 
 /**
- * Each saved model, the agents it works with and the reasoning levels each is
- * offered, the same the composer offers. Every saved model was verified before
- * it was saved; which APIs the provider offers, and how each agent reaches it,
- * are the platform's concern and are not shown here. Without `efforts` the
- * levels are left out, for a page that shows them on request
+ * Each saved model, the agents it works with, why the others cannot use it,
+ * and the reasoning levels each is offered, the same the composer offers.
+ * Every saved model was verified before it was saved; how each agent reaches
+ * it is the platform's concern and is not shown here, but an agent left out
+ * names the API checks it needed that did not pass (#1684). Without `efforts`
+ * the levels are left out, for a page that shows them on request
  * (`ModelEffortList`).
  */
 export function ModelStatusList({
@@ -101,6 +102,11 @@ export function ModelStatusList({
               ? t('connections.agents', { agents: connectionAgentNames(status.runtimes) })
               : (notUsable ?? t('connections.notUsable'))}
           </p>
+          {unavailableLines(status, t).map((line) => (
+            <p key={line} className="text-xs text-muted">
+              {line}
+            </p>
+          ))}
           {efforts ? <EffortLines status={status} /> : null}
           {detail?.(status.model) ? (
             <p className="text-xs text-muted">{detail(status.model)}</p>

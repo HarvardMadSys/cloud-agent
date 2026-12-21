@@ -5,7 +5,7 @@ import type { ModelEffortOfferApi } from './agents/config';
 import { fetchWithAuth, jsonOrThrow } from './client';
 import { expectOk, jsonOrThrowKeeping, jsonRequest } from './request';
 
-type ModelProtocol = 'chat_completions' | 'responses' | 'anthropic_messages';
+export type ModelProtocol = 'chat_completions' | 'responses' | 'anthropic_messages';
 
 /**
  * One model's state. `ready`: verified, with the agents in `runtimes`;
@@ -16,7 +16,10 @@ type ModelProtocol = 'chat_completions' | 'responses' | 'anthropic_messages';
  */
 type ModelStatusKind = 'ready' | 'unverified' | 'failed' | 'unsupported';
 
-/** What one native API's check found for a model. Never shown on the settings page. */
+/**
+ * What one native API's check found for a model. The settings page shows its
+ * category's own sentence for the APIs an agent that cannot use the model needed.
+ */
 interface ProtocolResult {
   status: string;
   category: string;
@@ -54,6 +57,11 @@ export interface ModelStatus {
   runtimes: string[];
   paths: AgentPath[];
   protocols: Partial<Record<ModelProtocol, ProtocolResult>>;
+  /**
+   * Each agent with no path to a verified model, and the APIs whose checks it
+   * needed: its own, then the one the helper translates it onto. Optional in the API.
+   */
+  unavailable?: Record<string, ModelProtocol[]>;
   checked_at: string | null;
   /** Per API. */
   efforts: Partial<Record<ModelProtocol, EffortFact>>;

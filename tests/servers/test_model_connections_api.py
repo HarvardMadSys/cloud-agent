@@ -405,6 +405,27 @@ async def test_mixed_native_and_translated_paths_are_derived_per_model(provider)
     assert "paths" not in stored["gpt-4.1"] and "runtimes" not in stored["gpt-4.1"]
 
 
+async def test_each_agent_a_model_cannot_serve_names_the_checks_it_needed(provider):
+    # #1684: a model that works with Claude Code alone says why the others cannot use it.
+    store = _Store()
+    provider.answers["gpt-4.1"] = _facts("supported", "failed", "unsupported")
+    provider.answers["openai/gpt-4.1"] = _facts("unsupported", "failed", "supported")
+    view = await _create(store)
+
+    by_model = {m["model"]: m for m in view["model_status"]}
+    assert by_model["gpt-4.1"]["unavailable"] == {}
+    limited = by_model["openai/gpt-4.1"]
+    assert limited["unavailable"] == {
+        "codex": ["responses", "chat_completions"],
+        "kilo": ["chat_completions"],
+        "opencode": ["chat_completions"],
+        "pi": ["chat_completions"],
+    }
+    assert set(limited["unavailable"]).isdisjoint(limited["runtimes"])
+    assert limited["protocols"]["chat_completions"]["category"] == "endpoint_missing"
+    assert limited["protocols"]["responses"]["category"] == "rate_limited"
+
+
 async def test_a_taken_name_or_too_many_models_is_refused_before_any_check(provider):
     store = _Store()
     await _create(store)

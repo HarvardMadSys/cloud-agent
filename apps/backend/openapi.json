@@ -19028,6 +19028,16 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "unavailable": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Unavailable",
+            "type": "object"
           }
         },
         "required": [

@@ -13,6 +13,8 @@ or from one verification that has not been saved. A model is
 
 The agents a model is ``ready`` for are exactly what ``require_usable``
 accepts, so the settings page, the composer and every execution gate agree.
+Each agent that cannot use a verified model is listed with the native APIs
+whose checks it needed, so the owner can be shown why (#1684).
 """
 
 from __future__ import annotations
@@ -27,7 +29,12 @@ from cloud_agent.domain.model_connections import (
     model_paths,
 )
 from cloud_agent.domain.model_efforts import effort_offer, facts_view
-from cloud_agent_shared.model_connections import PROTOCOLS
+from cloud_agent_shared.model_connections import (
+    COMPAT_UPSTREAMS,
+    PROTOCOLS,
+    RUNTIME_PROTOCOLS,
+    ProtocolPlan,
+)
 
 #: When several APIs could not be checked, the reason an owner can act on first.
 _FAILURE_ORDER = (
@@ -79,6 +86,19 @@ def _unusable_reason(results: dict[str, dict[str, Any]]) -> tuple[str, str]:
     return UNSUPPORTED_STATUS, category
 
 
+def _unavailable(paths: dict[str, ProtocolPlan]) -> dict[str, list[str]]:
+    """Each agent with no path to the model, and the APIs it could have run on.
+
+    Its own API first, then the upstream the helper translates it onto, if
+    any: none of their checks found a streaming tool round trip.
+    """
+    return {
+        runtime: [protocol, *([COMPAT_UPSTREAMS[protocol]] if protocol in COMPAT_UPSTREAMS else [])]
+        for runtime, protocol in sorted(RUNTIME_PROTOCOLS.items())
+        if runtime not in paths
+    }
+
+
 def model_status(row: dict[str, Any], model: str) -> dict[str, Any]:
     """One listed model's state, the agents it serves and how, and its diagnostics."""
     paths = model_paths(row, model)
@@ -110,6 +130,8 @@ def model_status(row: dict[str, Any], model: str) -> dict[str, Any]:
             for runtime, plan in sorted(paths.items())
         ],
         "protocols": results,
+        # Only a verification says why an agent cannot use the model.
+        "unavailable": _unavailable(paths) if entry is not None else {},
         "checked_at": entry.get("checked_at") if entry is not None else None,
         # What the provider's listings declared about reasoning levels, per
         # API; ``not_read`` for a model whose facts predate them.
