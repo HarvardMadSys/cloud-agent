@@ -308,12 +308,15 @@
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/CloudLabAutoscaling.tsx",
-        "src/components/features/agents/adapt/events.ts"
-      ],
+      "files": ["src/components/features/agents/adapt/events.ts"],
       "rules": {
         "complexity": ["error", 61]
+      }
+    },
+    {
+      "files": ["src/app/(agents)/admin/hosts/CloudLabAutoscaling.tsx"],
+      "rules": {
+        "complexity": ["error", 30]
       }
     },
     {
@@ -350,17 +353,6 @@
       "files": ["src/components/features/agents/trajectory/trajectorySteps.ts"],
       "rules": {
         "complexity": ["error", 114]
-      }
-    },
-    {
-      "files": ["src/app/(agents)/admin/hosts/CloudLabAutoscaling.tsx"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 895
-          }
-        ]
       }
     },
     {
