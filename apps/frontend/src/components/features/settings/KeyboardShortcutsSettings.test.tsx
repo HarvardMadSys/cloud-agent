@@ -158,6 +158,12 @@ describe('keyboard shortcut settings', () => {
     expect(screen.getByRole('button', { name: '修改“搜索任务”的快捷键' })).toBeInTheDocument();
     expect(screen.getByText('Shift + Enter')).toBeInTheDocument();
     expect(screen.getByText('内置快捷键')).toBeInTheDocument();
+    // The Trajectory's single keys, as its own list names them.
+    expect(screen.getByText('在“轨迹”标签页中，焦点不在文本框时')).toBeInTheDocument();
+    expect(screen.getByText('下一个失败的步骤').closest('div')).toHaveTextContent(
+      '下一个失败的步骤e',
+    );
+    expect(screen.getByText('显示这些快捷键').closest('div')).toHaveTextContent('显示这些快捷键?');
   });
 
   it('disables editing without an account', () => {

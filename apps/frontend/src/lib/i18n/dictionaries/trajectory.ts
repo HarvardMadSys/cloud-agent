@@ -84,6 +84,31 @@ export const trajectoryEn = {
   'trajectory.noSteps':
     'No execution steps recorded yet. Runtime records for a run are in Run details.',
   'trajectory.noMatch': 'No step matches “{query}”.',
+  // The chips above the list, which keep failed steps, a lane, or the user's
+  // own messages and steers, beside the search.
+  'trajectory.filter.label': 'Show only',
+  'trajectory.filter.errors': 'Errors',
+  'trajectory.filter.tools': 'Tools',
+  'trajectory.filter.model': 'Model',
+  'trajectory.filter.user': 'User/Steer',
+  'trajectory.noFilterMatch': 'No step matches this filter.',
+  // What `c` copies, in the `stepDetails.copied` frame.
+  'trajectory.stepRecords': 'Step records',
+  // The Trajectory tab's single keys, listed by `?` and in Settings.
+  'trajectory.keys.title': 'Keyboard shortcuts',
+  'trajectory.keys.note':
+    'These keys work in the Trajectory tab while focus is outside a text field.',
+  'trajectory.keys.nextStep': 'Next step',
+  'trajectory.keys.previousStep': 'Previous step',
+  'trajectory.keys.nextRun': 'First step of the next run',
+  'trajectory.keys.previousRun': 'First step of the previous run',
+  'trajectory.keys.nextError': 'Next failed step',
+  'trajectory.keys.copyStep': 'Copy the selected step’s records',
+  'trajectory.keys.help': 'Show these shortcuts',
+  'trajectory.keys.close': 'Close',
+  'trajectory.keys.escape': 'Close this list, then the step details',
+  // Said once the page has read every step and none matches the address's step link.
+  'trajectory.linkMissing': 'The linked step is not in this task.',
   'trajectory.time.title': 'Time breakdown',
   'trajectory.time.none': 'Timing not recorded yet.',
   'trajectory.time.execution': 'Recorded execution',
@@ -106,10 +131,15 @@ export const trajectoryEn = {
   'stepDetails.kind.event': 'Event',
   'stepDetails.hiddenBySearch': 'The current search hides this step in the list.',
   'stepDetails.clearSearch': 'Clear search',
+  'stepDetails.hiddenByFilter': 'The {filter} filter hides this step in the list.',
+  'stepDetails.clearFilter': 'Show all steps',
   'stepDetails.delegatedBy': 'Delegated by',
   'stepDetails.toolStep': '{tool} · Step {step}',
   'stepDetails.close': 'Close details',
   'stepDetails.closeTitle': 'Close details (Esc)',
+  'stepDetails.copyLink': 'Copy link to step',
+  // What Copy link copies, in the `stepDetails.copied` frame.
+  'stepDetails.stepLink': 'Step link',
   'stepDetails.runTurn': 'Run {turn}',
   'stepDetails.runDetails': 'Run details',
   'stepDetails.resize': 'Resize step details',

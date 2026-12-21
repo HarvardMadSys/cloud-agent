@@ -17,6 +17,8 @@ import {
 
 import { useT } from '@/components/providers';
 import { stepKind, stepLabel } from './trajectoryStepText';
+import { LaneLabel } from './TrajectoryFilters';
+import type { StepFilter } from './trajectoryNavigation';
 import type { TrajectoryLane } from './trajectory';
 import { formatDuration } from '@/lib/metricFormat';
 import {
@@ -101,6 +103,8 @@ export function ExecutionOverview({
   selectedKey,
   searchMatchKeys,
   onSelect,
+  laneFilter,
+  onLaneFilter,
 }: {
   model: TimelineModel;
   mode: TimelineMode;
@@ -113,6 +117,9 @@ export function ExecutionOverview({
   /** Steps the active search matches, or null without a query. */
   searchMatchKeys: ReadonlySet<string> | null;
   onSelect: (key: string) => void;
+  /** The list's chip, which the Tools and Model lane names apply. */
+  laneFilter?: StepFilter | null;
+  onLaneFilter?: (filter: StepFilter | null) => void;
 }) {
   const t = useT();
   const lanes = LANES.map((lane) => {
@@ -469,13 +476,15 @@ export function ExecutionOverview({
       <div className="flex gap-4">
         <div className="w-24 shrink-0 space-y-1.5">
           {lanes.map((lane) => (
-            <div key={lane.key} className="flex h-5 items-center gap-2" title={lane.tip}>
-              <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${lane.tone}`} />
-              <span className="text-[12px] font-medium text-gray-600 dark:text-gray-300">
-                {t(`trajectory.lane.${lane.key}`)}
-              </span>
-              <span className="ml-auto text-[12px] tabular-nums text-muted">{lane.count}</span>
-            </div>
+            <LaneLabel
+              key={lane.key}
+              lane={lane.key}
+              tone={lane.tone}
+              count={lane.count}
+              tip={lane.tip}
+              filter={laneFilter}
+              onFilter={onLaneFilter}
+            />
           ))}
         </div>
         <div

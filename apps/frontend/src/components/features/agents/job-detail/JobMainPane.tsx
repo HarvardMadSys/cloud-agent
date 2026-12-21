@@ -33,7 +33,7 @@ export function JobMainPane({
   transcript: ReactNode;
 }) {
   const { tab, subagent, setSubagent, inspector, focusJobId, selectStep, openRun } = panels;
-  const { trajectoryQuery, setTrajectoryQuery } = panels;
+  const { trajectoryQuery, setTrajectoryQuery, stepFilter, setStepFilter } = panels;
   const { openSubagent, openSubagentJobId, subagentEvents, subagentOfCall } = subagentView;
   const { trajectorySubagents, shownTrajectorySteps } = subagentView;
   return tab === 'context' ? (
@@ -46,6 +46,8 @@ export function JobMainPane({
         steps={shownTrajectorySteps}
         query={trajectoryQuery}
         onQueryChange={setTrajectoryQuery}
+        filter={stepFilter}
+        onFilterChange={setStepFilter}
         subagents={trajectorySubagents}
         subagentFilter={
           openSubagent && subagent ? JSON.stringify([subagent.jobId, subagent.key]) : ''

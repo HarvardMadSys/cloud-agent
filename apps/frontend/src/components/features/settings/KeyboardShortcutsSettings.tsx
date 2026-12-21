@@ -6,6 +6,8 @@ import {
   DEFAULT_KEYBOARD_SHORTCUTS,
   SHORTCUT_ACTIONS,
   SHORTCUT_LABELS,
+  TRAJECTORY_KEYS,
+  TRAJECTORY_KEY_LABELS,
   chordLabel,
   hasPrimaryModifier,
   isReservedShortcut,
@@ -200,6 +202,19 @@ export function KeyboardShortcutsSettings() {
               <dt className="leading-5 text-muted">{t(`settings.shortcuts.${action}`)}</dt>
               <dd className="shrink-0 rounded border border-border bg-surface-muted px-1.5 py-0.5 text-foreground">
                 <kbd className="font-mono">{keys}</kbd>
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <h2 className="mt-4 text-xs font-semibold text-foreground">
+          {t('settings.shortcuts.trajectory')}
+        </h2>
+        <dl className="mt-2 grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
+          {TRAJECTORY_KEYS.map(({ action, key }) => (
+            <div key={action} className="flex items-start justify-between gap-3">
+              <dt className="leading-5 text-muted">{t(TRAJECTORY_KEY_LABELS[action])}</dt>
+              <dd className="shrink-0 rounded border border-border bg-surface-muted px-1.5 py-0.5 text-foreground">
+                <kbd className="font-mono">{key}</kbd>
               </dd>
             </div>
           ))}
