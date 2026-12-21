@@ -335,3 +335,109 @@ describe('addEvent: other records', () => {
     expect(build.byKey.get('event:job-1:1:5')).toBe(build.steps[4]);
   });
 });
+
+describe("addEvent: the host's count of failed calls", () => {
+  const count = (id: number, detail = '2 tool calls failed', attempt_id = 1) =>
+    stored(id, 'error', { detail, first: 'exit 1' }, { attempt_id });
+  /** A context whose rows say every attempt of job-1 ended as `outcome`. */
+  const ended = (outcome: ReturnType<NonNullable<TurnContext['attemptOutcome']>>) => ({
+    isAttemptActive: () => false,
+    attemptOutcome: (jobId: string) => (jobId === 'job-1' ? outcome : null),
+  });
+
+  it('ends a completed run with its outcome and the errors it recovered from', () => {
+    const [step] = built([count(7)], ended('completed')).steps;
+    expect(step).toMatchObject({
+      key: 'event:job-1:1:7',
+      kind: 'event',
+      lane: 'other',
+      actor: 'runtime',
+      label: 'Completed',
+      labelKey: 'runCompleted',
+      detail: '2 recovered tool errors',
+      status: 'completed',
+      isError: false,
+      runOutcome: { outcome: 'completed', toolErrors: 2 },
+    });
+    // A step the list shows and counts, as the record was before.
+    expect(step.diagnostic).toBeUndefined();
+    expect(step.sourceEvents.map((event) => event.id)).toEqual([7]);
+  });
+
+  it('keeps a failed run a failure, and a stop a cancellation', () => {
+    expect(built([count(7, '1 tool call failed')], ended('failed')).steps[0]).toMatchObject({
+      label: 'Failed',
+      labelKey: 'runFailed',
+      detail: '1 tool call failed',
+      status: 'failed',
+      isError: true,
+    });
+    expect(built([count(7)], ended('stopped')).steps[0]).toMatchObject({
+      label: 'Stopped by you',
+      labelKey: 'runStopped',
+      detail: '2 tool calls failed',
+      status: 'cancelled',
+      isError: false,
+    });
+    expect(built([count(7)], ended('cancelled')).steps[0]).toMatchObject({
+      label: 'Cancelled',
+      labelKey: 'runCancelled',
+      status: 'cancelled',
+      isError: false,
+    });
+  });
+
+  it('counts the failed calls without a failure while no row says how the run ended', () => {
+    for (const context of [idle, ended(null)]) {
+      expect(built([count(7, '3 tool call(s) failed')], context).steps[0]).toMatchObject({
+        label: 'Tool errors',
+        labelKey: 'toolErrors',
+        detail: '3 tool calls failed',
+        status: 'recorded',
+        isError: false,
+        runOutcome: { outcome: null, toolErrors: 3 },
+      });
+    }
+  });
+
+  it("reads each attempt's outcome, and a count stored as text", () => {
+    const asked: Array<[string, number]> = [];
+    const context: TurnContext = {
+      isAttemptActive: () => false,
+      attemptOutcome: (jobId, attemptId) => {
+        asked.push([jobId, attemptId]);
+        return attemptId === 2 ? 'completed' : null;
+      },
+    };
+    const build = built(
+      [
+        count(3, '1 tool call failed', 1),
+        stored(9, 'error', { text: '2 tool calls failed' }, { attempt_id: 2 }),
+      ],
+      context,
+    );
+    expect(build.steps.map((step) => [step.label, step.detail])).toEqual([
+      ['Tool errors', '1 tool call failed'],
+      ['Completed', '2 recovered tool errors'],
+    ]);
+    expect(asked).toEqual([
+      ['job-1', 1],
+      ['job-1', 2],
+    ]);
+  });
+
+  it('leaves any other error a failed step of its own, whatever the run ended as', () => {
+    const build = built(
+      [
+        stored(1, 'error', { detail: 'agent reported an error: overloaded' }),
+        stored(2, 'error', { text: 'Host failed' }),
+      ],
+      ended('completed'),
+    );
+    expect(build.steps.map((step) => [step.label, step.status, step.isError])).toEqual([
+      ['error', 'failed', true],
+      ['error', 'failed', true],
+    ]);
+    expect(build.steps.every((step) => step.runOutcome === undefined)).toBe(true);
+  });
+});

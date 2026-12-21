@@ -7,6 +7,7 @@
 // lifecycle phase) has no key and reads as recorded in every language.
 
 import { translate, type Translator } from '@/lib/i18n/translate';
+import { outcomeDetail } from './runOutcome';
 import type { StepKind, TrajectoryStep } from './trajectorySteps';
 
 /** A name the projection gives a step, rather than one its records carry. */
@@ -19,7 +20,12 @@ export type StepLabel =
   | 'toolResult'
   | 'runtimeRecords'
   | 'shell'
-  | 'unnamedTool';
+  | 'unnamedTool'
+  | 'runCompleted'
+  | 'runFailed'
+  | 'runStopped'
+  | 'runCancelled'
+  | 'toolErrors';
 
 /**
  * A step's fields for a name the projection gives it. The English comes from
@@ -32,6 +38,14 @@ export function stepName(name: StepLabel): { label: string; labelKey: StepLabel 
 /** A step's name in the reader's language; a name the records carry stays as recorded. */
 export function stepLabel(t: Translator, step: { label: string; labelKey?: StepLabel }): string {
   return step.labelKey === undefined ? step.label : t(`trajectory.label.${step.labelKey}`);
+}
+
+/**
+ * A step's line in the reader's language. The count beside a run's outcome is
+ * the projection's own words; any other line reads as recorded.
+ */
+export function stepDetail(t: Translator, step: TrajectoryStep): string {
+  return step.runOutcome ? outcomeDetail(t, step.runOutcome) : step.detail;
 }
 
 /** The kind of a step, in the reader's language. */
@@ -67,5 +81,5 @@ export function filterSteps(
 }
 
 export function stepSearchText(step: TrajectoryStep, t: Translator): string {
-  return `${stepLabel(t, step)} ${step.detail} ${stepKind(t, step.kind)} ${step.result?.text ?? step.outputPreview ?? ''}`.toLowerCase();
+  return `${stepLabel(t, step)} ${stepDetail(t, step)} ${stepKind(t, step.kind)} ${step.result?.text ?? step.outputPreview ?? ''}`.toLowerCase();
 }

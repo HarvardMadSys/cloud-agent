@@ -212,7 +212,10 @@ export function eventStream(seed: number, { plain = false } = {}) {
       2,
       () => {
         const type = pick(['usage', 'diff', 'user_message', 'error', 'attempt_superseded']);
-        return make(type, type === 'error' ? { detail: 'boom' } : { text: `said ${id}` });
+        // An error the agent reported, or the host's count of failed calls,
+        // which ends an attempt as its run's outcome.
+        const error = { detail: id % 2 ? 'boom' : '2 tool calls failed' };
+        return make(type, type === 'error' ? error : { text: `said ${id}` });
       },
     ],
     [

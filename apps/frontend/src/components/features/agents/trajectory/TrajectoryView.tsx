@@ -15,7 +15,7 @@ import { useT } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import type { TrajectoryStep } from './trajectorySteps';
-import { executionSteps, filterSteps, stepLabel } from './trajectoryStepText';
+import { executionSteps, filterSteps, stepDetail, stepLabel } from './trajectoryStepText';
 import { preview, toSessionLog } from './trajectory';
 import { formatDuration } from '@/lib/metricFormat';
 import { ExecutionOverview } from './ExecutionOverview';
@@ -28,6 +28,7 @@ import {
   type TimelineMode,
 } from './trajectoryTimeline';
 import { saveFile } from '@/lib/saveFile';
+import type { Translator } from '@/lib/i18n/translate';
 
 const EMPTY_TIMING_JOBS: AgentJobApi[] = [];
 const EMPTY_SUBAGENT_OPTIONS: readonly { value: string; label: string }[] = [];
@@ -46,6 +47,27 @@ const STATUS_TONE: Partial<Record<TrajectoryStep['status'], string>> = {
   waiting: 'text-amber-600 dark:text-amber-400',
   not_recorded: 'text-muted',
 };
+
+/**
+ * The state a row ends with: failed, or still waiting. A run's outcome names
+ * the state itself, so its row does not say it twice.
+ */
+function stateNote(step: TrajectoryStep, t: Translator) {
+  if (step.runOutcome) return null;
+  if (step.status === 'failed') {
+    return (
+      <span className="shrink-0 text-[12px] text-rose-600 dark:text-rose-400">
+        {t('trajectory.failed')}
+      </span>
+    );
+  }
+  if (step.status !== 'waiting') return null;
+  return (
+    <span className="shrink-0 text-[12px] text-amber-600 dark:text-amber-400">
+      {t(step.kind === 'assistant' ? 'trajectory.generating' : 'trajectory.waiting')}
+    </span>
+  );
+}
 
 /** A step key as a selector, with or without the CSS API the browser may lack. */
 function escapeKey(key: string): string {
@@ -331,7 +353,7 @@ export function TrajectoryView({
                 <span
                   className={`min-w-0 flex-1 truncate ${step.kind === 'tool' || step.kind === 'event' ? 'font-mono text-gray-500 dark:text-gray-400' : 'text-gray-700 dark:text-gray-300'}`}
                 >
-                  {step.detail ||
+                  {stepDetail(t, step) ||
                     (step.kind === 'assistant'
                       ? step.toolKeys?.length
                         ? ''
@@ -350,15 +372,7 @@ export function TrajectoryView({
                     </span>
                   </>
                 ) : null}
-                {step.status === 'failed' ? (
-                  <span className="shrink-0 text-[12px] text-rose-600 dark:text-rose-400">
-                    {t('trajectory.failed')}
-                  </span>
-                ) : step.status === 'waiting' ? (
-                  <span className="shrink-0 text-[12px] text-amber-600 dark:text-amber-400">
-                    {t(step.kind === 'assistant' ? 'trajectory.generating' : 'trajectory.waiting')}
-                  </span>
-                ) : null}
+                {stateNote(step, t)}
                 {step.timing.durationMs !== null ? (
                   <span className="shrink-0 tabular-nums text-muted">
                     {formatDuration(step.timing.durationMs)}

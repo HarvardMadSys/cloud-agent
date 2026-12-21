@@ -10,7 +10,7 @@ import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { TrajectoryView } from './TrajectoryView';
-import { buildTrajectorySteps, type StoredEvent } from './trajectorySteps';
+import { buildTrajectorySteps, type StoredEvent, type TurnContext } from './trajectorySteps';
 
 afterEach(() => {
   cleanup();
@@ -58,11 +58,14 @@ const EVENTS = [
 /** Query and selection live in the page, so the test drives them the same way. */
 function Harness({
   events,
+  context,
   initialQuery = '',
   onOpenRun = vi.fn(),
   onSelectStep,
 }: {
   events: StoredEvent[];
+  /** What the turns' rows say, as the page reads them; none by default. */
+  context?: TurnContext;
   initialQuery?: string;
   onOpenRun?: (jobId: string, turnNo: number) => void;
   onSelectStep?: (key: string) => void;
@@ -72,7 +75,7 @@ function Harness({
   // Memoized the way the page memoizes them: a query change must not rebuild
   // the steps, or an effect that depends on them would hide the difference
   // between "the list changed" and "the filter changed".
-  const steps = useMemo(() => buildTrajectorySteps(events), [events]);
+  const steps = useMemo(() => buildTrajectorySteps(events, context), [events, context]);
   return (
     <TrajectoryView
       events={events}
@@ -721,5 +724,88 @@ describe('TrajectoryView in Chinese', () => {
     // English the page does not show matches nothing.
     fireEvent.change(search, { target: { value: 'Assistant message' } });
     expect(screen.getByText('没有与“Assistant message”匹配的步骤。')).toBeInTheDocument();
+  });
+});
+
+describe('TrajectoryView: how a run ended', () => {
+  /** A run that recovered from a failed call, and the host's count of failed calls after it. */
+  const RUN = [
+    event({
+      id: 1,
+      event_type: 'tool_use',
+      payload: { id: 't1', name: 'Bash', input: { command: 'npm test' } },
+    }),
+    event({
+      id: 2,
+      event_type: 'tool_result',
+      payload: { tool_use_id: 't1', content: 'Exit code 1', is_error: true },
+    }),
+    event({ id: 3, payload: { text: 'all tests pass' } }),
+    event({
+      id: 4,
+      event_type: 'error',
+      payload: { detail: '2 tool calls failed', first: 'Exit code 1' },
+    }),
+  ];
+  const endedAs = (outcome: 'completed' | 'failed' | 'stopped'): TurnContext => ({
+    isAttemptActive: () => false,
+    attemptOutcome: () => outcome,
+  });
+  /** A step's row, and its mark in the overview. */
+  const rowAndMark = (text: string) => {
+    const row = screen.getByText(text).closest('button')!;
+    const mark = document.querySelector(`[data-span-key="${row.dataset.stepKey}"]`);
+    return { row, mark };
+  };
+
+  afterEach(() => localStorage.clear());
+
+  it('ends a completed run with its outcome and the errors it recovered from, without red', () => {
+    render(<Harness events={RUN} context={endedAs('completed')} />);
+    const { row, mark } = rowAndMark('2 recovered tool errors');
+    expect(within(row).getByText('runtime')).toBeInTheDocument();
+    expect(within(row).getByText('Completed')).toHaveClass('text-gray-800');
+    expect(within(row).queryByText('Failed')).toBeNull();
+    expect(mark).not.toHaveClass('bg-rose-400');
+    expect(mark).toHaveClass('bg-gray-300');
+    // The call that failed still says so, in red.
+    const call = rowAndMark('Exit code 1');
+    expect(within(call.row).getByText('Failed')).toHaveClass('text-rose-600');
+    expect(call.mark).toHaveClass('bg-rose-400');
+  });
+
+  it('keeps a failed run red, and names the failure once', () => {
+    render(<Harness events={RUN} context={endedAs('failed')} />);
+    const { row, mark } = rowAndMark('2 tool calls failed');
+    expect(within(row).getAllByText('Failed')).toHaveLength(1);
+    expect(within(row).getByText('Failed')).toHaveClass('text-rose-600');
+    expect(mark).toHaveClass('bg-rose-400');
+  });
+
+  it('ends a stopped run in grey', () => {
+    render(<Harness events={RUN} context={endedAs('stopped')} />);
+    const { row, mark } = rowAndMark('2 tool calls failed');
+    expect(within(row).getByText('Stopped by you')).toHaveClass('text-gray-800');
+    expect(within(row).queryByText('Failed')).toBeNull();
+    expect(mark).not.toHaveClass('bg-rose-400');
+  });
+
+  it('says the outcome in Chinese, and finds it by those words', async () => {
+    await loadDictionary('zh-CN');
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        <Harness events={RUN} context={endedAs('completed')} />
+      </LocaleProvider>,
+    );
+    const row = (await screen.findByText('2 次工具错误，已恢复')).closest('button')!;
+    expect(within(row).getByText('已完成')).toBeInTheDocument();
+
+    const search = screen.getByRole('searchbox', { name: '搜索步骤' });
+    fireEvent.change(search, { target: { value: '已恢复' } });
+    expect(screen.getByText('1/3')).toBeInTheDocument();
+    // English the page does not show matches nothing.
+    fireEvent.change(search, { target: { value: 'recovered' } });
+    expect(screen.getByText('没有与“recovered”匹配的步骤。')).toBeInTheDocument();
   });
 });

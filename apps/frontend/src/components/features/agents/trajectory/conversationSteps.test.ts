@@ -232,3 +232,77 @@ describe('buildTrajectorySteps', () => {
     expect(buildTrajectorySteps(events)[0]).not.toBe(buildTrajectorySteps(events)[0]);
   });
 });
+
+describe('turnContextFromJobs: how an attempt ended', () => {
+  const outcomeOf = (job: AgentJobApi, attemptId: number) =>
+    turnContextFromJobs([job]).attemptOutcome?.(job.id, attemptId);
+
+  it("reads the row's state for the attempt it names, and nothing for an earlier one", () => {
+    expect(outcomeOf(row(1, 'succeeded', 2), 2)).toBe('completed');
+    expect(outcomeOf(row(1, 'succeeded', 2), 1)).toBeNull();
+    expect(outcomeOf(row(1, 'failed', 1), 1)).toBe('failed');
+    expect(outcomeOf({ ...row(1, 'cancelled', 1), cancel_requested: true }, 1)).toBe('stopped');
+    expect(outcomeOf({ ...row(1, 'cancelled', 1), cancel_requested: false }, 1)).toBe('cancelled');
+  });
+
+  it('reads nothing while the turn runs, for a row naming no attempt, or without a row', () => {
+    expect(outcomeOf(row(1, 'running', 1), 1)).toBeNull();
+    expect(outcomeOf(row(1, 'succeeded', null), 1)).toBeNull();
+    expect(turnContextFromJobs([]).attemptOutcome?.('job-1', 1)).toBeNull();
+  });
+});
+
+describe('the step that ends a run with failed calls', () => {
+  const turn: AgentThreadEventApi[] = [
+    {
+      id: 1,
+      job_id: 'job-1',
+      turn_no: 1,
+      attempt_id: 1,
+      seq: 1,
+      event_type: 'message',
+      payload: { text: 'done' },
+      created_at: null,
+    },
+    {
+      id: 2,
+      job_id: 'job-1',
+      turn_no: 1,
+      attempt_id: 1,
+      seq: 2,
+      event_type: 'error',
+      payload: { detail: '2 tool calls failed' },
+      created_at: null,
+    },
+  ];
+  const last = (steps: ReturnType<typeof buildTrajectorySteps>) => {
+    const step = steps.at(-1)!;
+    return [step.label, step.detail, step.status, step.isError];
+  };
+
+  it("says how the turn's row says the run ended", () => {
+    expect(last(buildTrajectorySteps(turn, contextOf([row(1, 'succeeded', 1)])))).toEqual([
+      'Completed',
+      '2 recovered tool errors',
+      'completed',
+      false,
+    ]);
+    expect(last(buildTrajectorySteps(turn, contextOf([row(1, 'failed', 1)])))).toEqual([
+      'Failed',
+      '2 tool calls failed',
+      'failed',
+      true,
+    ]);
+  });
+
+  it("is built again when only the row's outcome changes", () => {
+    const { read } = countingReader();
+    const settling = read(turn, contextOf([row(1, 'running', null)]));
+    expect(last(settling)).toEqual(['Tool errors', '2 tool calls failed', 'recorded', false]);
+    const failed = read(turn, contextOf([row(1, 'failed', 1)]));
+    expect(last(failed)).toEqual(['Failed', '2 tool calls failed', 'failed', true]);
+    // The same attempt, ended otherwise: whether it runs has not changed.
+    const completed = read(turn, contextOf([row(1, 'succeeded', 1)]));
+    expect(last(completed)).toEqual(['Completed', '2 recovered tool errors', 'completed', false]);
+  });
+});

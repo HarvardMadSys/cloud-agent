@@ -15,6 +15,7 @@ import type { AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import type { TrajectoryLane, TrajectoryRow } from './trajectory';
 import { createConversationStepsReader, type ConversationStepsReader } from './conversationSteps';
 import type { StepLabel } from './trajectoryStepText';
+import type { RunOutcome, StepOutcome } from './runOutcome';
 import { projectProtocolEvents } from './trajectoryProtocol';
 import { asRecord } from './payload';
 import { addEvent, createStepBuild, pushUser } from './trajectoryStepHandlers';
@@ -180,12 +181,22 @@ export interface TrajectoryStep {
    * step list. The stored records stay in Run details and in Session log.
    */
   diagnostic?: boolean;
+  /**
+   * Event steps: the host's count of an attempt's failed calls, shown as how
+   * the run ended (`runOutcome.ts`). A view says its line from this.
+   */
+  runOutcome?: StepOutcome;
 }
 
 /** What the projection needs to know about a turn that the events cannot say. */
 export interface TurnContext {
   /** Whether this attempt is the one still running, from the job row. */
   isAttemptActive: (jobId: string, attemptId: number) => boolean;
+  /**
+   * How this attempt's run ended, from the job row: null while it runs, for
+   * an attempt before the row's last, and when no row says.
+   */
+  attemptOutcome?: (jobId: string, attemptId: number) => RunOutcome | null;
   inputs?: Array<{ jobId: string; turnNo: number; text: string; at: string | null }>;
 }
 

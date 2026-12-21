@@ -180,7 +180,8 @@
     {
       "files": [
         "src/lib/codeHighlight.ts",
-        "src/components/features/agents/sidebar/AccountMenu.tsx"
+        "src/components/features/agents/sidebar/AccountMenu.tsx",
+        "src/components/features/agents/trajectory/TrajectoryView.tsx"
       ],
       "rules": {
         "complexity": ["error", 30]
@@ -193,10 +194,7 @@
       }
     },
     {
-      "files": [
-        "src/components/features/agents/sidebar/ArchivedTasksView.tsx",
-        "src/components/features/agents/trajectory/TrajectoryView.tsx"
-      ],
+      "files": ["src/components/features/agents/sidebar/ArchivedTasksView.tsx"],
       "rules": {
         "complexity": ["error", 33]
       }
