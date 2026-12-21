@@ -708,9 +708,7 @@ def _read_bounded(process: Any, *, what: str, deadline_s: float, max_bytes: int)
     exit_code = process.wait()
     if exit_code != 0:
         stderr = process.stderr_text().strip()
-        raise WorktreeError(
-            f"{what} failed (exit {exit_code}): {stderr[-500:]}"
-        )
+        raise WorktreeError(f"{what} failed (exit {exit_code}): {stderr[-500:]}")
     return "".join(chunks)
 
 
