@@ -122,6 +122,7 @@ async def _with_added_by(request: Request, connections: list[dict[str, Any]]) ->
                 "actor_account_id": actor_account_id(row["actor_id"]),
                 "actor_label": row["actor_label"],
                 "actor_deleted": bool(row["actor_deleted"]),
+                "actor_erased": bool(row["actor_erased"]),
             }
         )
 

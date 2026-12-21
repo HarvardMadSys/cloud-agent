@@ -966,6 +966,12 @@
             "title": "Actor Deleted",
             "type": "boolean"
           },
+          "actor_erased": {
+            "default": false,
+            "description": "The acting account has since been erased; ``actor_deleted`` is then true too.",
+            "title": "Actor Erased",
+            "type": "boolean"
+          },
           "actor_id": {
             "anyOf": [
               {
@@ -1137,6 +1143,12 @@
             "default": false,
             "description": "The affected user has since been deleted.",
             "title": "Subject Deleted",
+            "type": "boolean"
+          },
+          "subject_erased": {
+            "default": false,
+            "description": "The affected user has since been erased; ``subject_deleted`` is then true too.",
+            "title": "Subject Erased",
             "type": "boolean"
           },
           "subject_label": {
