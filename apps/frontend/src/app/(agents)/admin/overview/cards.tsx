@@ -6,8 +6,7 @@
 import Link from 'next/link';
 
 import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
-import type { AdminOverview } from '@/lib/api/adminOverview';
-import type { AdminUsage, AdminUsageFilters } from '@/lib/api/adminUsage';
+import type { AdminOverview, AdminOverviewTopUsers } from '@/lib/api/adminOverview';
 
 import { describeActor, describeAuditEntry, describeWhen, auditOutcome } from '../audit/describe';
 import { State } from '../hosts/ComputeServerList';
@@ -26,6 +25,7 @@ import {
   SERVERS_HREF,
   soonestLeases,
   USAGE_DAYS,
+  USAGE_HREF,
   usageHref,
   waitedFor,
 } from './present';
@@ -184,17 +184,20 @@ function Servers({ servers }: { servers: ServerSummary[] }) {
   );
 }
 
-export function TopUsersCard({
-  read,
-  onRetry,
-  window,
-}: CardProps<AdminUsage> & { window: AdminUsageFilters }) {
+export function TopUsersCard({ read, onRetry }: CardProps<AdminOverviewTopUsers>) {
+  // The window the server counted, so a later read (Retry included) and the
+  // Usage link follow the week up to that read.
+  const window = read.data;
   return (
     <OverviewCard
       title="Top token users"
       scope={`Last ${USAGE_DAYS} days`}
-      scopeTitle={`Turns created from ${dateTime(window.since)} to ${dateTime(window.until)}, with the tokens their agents reported`}
-      href={usageHref(window)}
+      scopeTitle={
+        window
+          ? `Turns created from ${dateTime(window.since)} to ${dateTime(window.until)}, with the tokens their agents reported`
+          : undefined
+      }
+      href={window ? usageHref(window) : USAGE_HREF}
       action="Open Usage"
       read={read}
       onRetry={onRetry}
@@ -210,7 +213,7 @@ export function TopUsersCard({
   );
 }
 
-function TopUsers({ usage }: { usage: AdminUsage }) {
+function TopUsers({ usage }: { usage: AdminOverviewTopUsers }) {
   const groups = usage.by_user.groups.slice(0, LIST_ROWS);
   const unfinished = notFinal(usage.summary);
   return (

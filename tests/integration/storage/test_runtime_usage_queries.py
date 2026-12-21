@@ -27,6 +27,7 @@ from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.ports import admin_queries
 from cloud_agent.usage.admin_usage import MAX_USAGE_ATTEMPTS, MAX_USAGE_RUNS
+from cloud_agent.usage.usage_batches import top_users
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -521,3 +522,45 @@ async def test_batches_partition_exactly_the_runs_the_cohort_selects(ledger_db, 
         await batches(max_attempts=0)
     with pytest.raises(admin_queries.UsageQueryUnavailable):
         await batches(deadline=time.monotonic() - 1)
+
+
+async def test_every_owners_batches_rank_the_users_as_the_usage_page_does(
+    ledger_db, ledger_store, admin_token
+):
+    """Without an owner, batches hold every owner's runs, and the ranking is the Usage page's."""
+    await _turn(ledger_db, ledger_store, user_id="owner-one")
+    for hour in (1, 2):
+        await _turn(
+            ledger_db, ledger_store, user_id="owner-two", created_at=START + timedelta(hours=hour)
+        )
+    # A turn whose agent reported nothing still counts as a run of its owner.
+    await _run_at(ledger_db, ledger_store, START + timedelta(hours=3), user_id="owner-three")
+    since, until = datetime(2026, 9, 9, tzinfo=UTC), datetime(2026, 9, 11, tzinfo=UTC)
+
+    read = [
+        batch
+        async for batch in ledger_store.admin_usage.batched_selection(
+            since=since,
+            until=until,
+            user_id=None,
+            thread_ids=None,
+            max_runs=2,
+            max_attempts=MAX_USAGE_ATTEMPTS,
+            deadline=time.monotonic() + 30,
+        )
+    ]
+    single, _ = await _selection(ledger_store)
+    assert [row["id"] for cohort, _ in read for row in cohort] == [row["id"] for row in single]
+    assert {row["user_id"] for row in single} == {"owner-one", "owner-two", "owner-three"}
+
+    ranked = await top_users(ledger_store.admin_usage, since=since, until=until, top=5, max_runs=2)
+    async with _client(ledger_store) as client:
+        page = (await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)).json()
+    assert ranked.batches == 2
+    assert ranked.summary.model_dump(mode="json") == page["summary"]
+    assert ranked.by_user.model_dump(mode="json") == page["by_user"]
+    assert [group.key for group in ranked.by_user.groups] == [
+        "owner-two",
+        "owner-one",
+        "owner-three",
+    ]

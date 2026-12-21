@@ -6,7 +6,6 @@
 // tested directly rather than only through the rendered page.
 
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
-import type { AdminUsageFilters } from '@/lib/api/adminUsage';
 
 import { remainingTime } from '../hosts/compute-ui';
 import type { ServerSummary } from '../hosts/serverStatus';
@@ -21,6 +20,9 @@ export const PENDING_HREF = '/admin/users?status=pending';
 export const SERVERS_HREF = '/admin/hosts';
 
 export const AUDIT_HREF = '/admin/audit';
+
+/** The Usage page, which opens on the last 7 days. */
+export const USAGE_HREF = '/admin/usage';
 
 /** How many days back the top token users are counted. */
 export const USAGE_DAYS = 7;
@@ -52,8 +54,8 @@ export function failedTurnsHref(window: { since: string; until: string }): strin
 }
 
 /** Usage for exactly the window the card ranked. */
-export function usageHref(filters: AdminUsageFilters): string {
-  return urlFor('/admin/usage', filters);
+export function usageHref(window: { since: string; until: string }): string {
+  return urlFor(USAGE_HREF, { since: window.since, until: window.until });
 }
 
 /** A lease's end as the server list says it: "147h 12m left", or "Deadline passed". */

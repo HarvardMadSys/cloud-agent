@@ -128,6 +128,7 @@ from cloud_agent.schemas.admin_overview import (
     AdminOverview,
     OverviewFailedTurns,
     OverviewPendingApplications,
+    OverviewTopUsers,
 )
 from cloud_agent.schemas.admin_sandbox_inventory import (
     AdminSandboxHostObservation,
@@ -718,6 +719,7 @@ __all__ = [
     "OperatorModelUsageRow",
     "OverviewFailedTurns",
     "OverviewPendingApplications",
+    "OverviewTopUsers",
     "OwnJoinRequestListResponse",
     "OwnJoinRequestResponse",
     "OwnedTeamEntry",

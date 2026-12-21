@@ -7,6 +7,10 @@ from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations a
 from pydantic import BaseModel, Field
 
 from cloud_agent.schemas.audit import AdminAuditLogEntry  # noqa: TC001 — resolved at runtime.
+from cloud_agent.usage.admin_usage import (  # noqa: TC001 — resolved at runtime.
+    AdminUsageAggregate,
+    AdminUsageBreakdown,
+)
 
 
 class OverviewPendingApplications(BaseModel):
@@ -37,4 +41,18 @@ class AdminOverview(BaseModel):
             "The latest actions in ``cloud_agent.domain.audit.SENSITIVE_ACTIONS`` taken by "
             "people (administrators and break-glass access), newest first."
         )
+    )
+
+
+class OverviewTopUsers(BaseModel):
+    """The accounts with the most reported tokens over the window, as the Usage page ranks them."""
+
+    since: datetime
+    until: datetime
+    generated_at: datetime
+    summary: AdminUsageAggregate = Field(
+        description="Every turn created in the window, as the Usage page's ``summary`` counts it."
+    )
+    by_user: AdminUsageBreakdown = Field(
+        description="The first accounts of the Usage page's ``by_user`` breakdown for the window."
     )

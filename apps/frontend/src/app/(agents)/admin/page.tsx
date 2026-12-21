@@ -6,16 +6,17 @@
 // Each card reads on its own, so one that fails says so and offers Retry
 // while the rest still show. The waiting applications, the failed turns and
 // the sensitive actions come from one route (`GET /admin/agent/overview`),
-// which counts what no other read counts; the servers and the top token users
-// come from the routes their own pages read.
+// which counts what no other read counts. The top token users come from
+// `GET /admin/agent/overview/top-users`, which sums a week too large for one
+// Usage read in batches and says which window it counted. The servers come
+// from the routes the Servers page reads.
 
 import { useCallback, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { getAgentRunnerHosts } from '@/lib/api/admin';
-import { getAdminOverview } from '@/lib/api/adminOverview';
-import { getAdminUsage, type AdminUsageFilters } from '@/lib/api/adminUsage';
+import { getAdminOverview, getAdminOverviewTopUsers } from '@/lib/api/adminOverview';
 import { getComputeServers } from '@/lib/api/compute';
 
 import { AdminNavigation } from './AdminNavigation';
@@ -30,9 +31,7 @@ import {
   ServersCard,
   TopUsersCard,
 } from './overview/cards';
-import { USAGE_DAYS } from './overview/present';
 import { AdminRequired } from './shared';
-import { windowFor } from './usage/present';
 
 const ADMINS_ONLY = 'The overview is visible to admins only.';
 
@@ -67,16 +66,9 @@ export default function AdminOverviewPage() {
 function OverviewView({ userId }: { userId: string | null }) {
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
-  // Fixed when the page opens, so the card and the Usage page it links to
-  // count the same turns.
-  const [usageWindow] = useState<AdminUsageFilters>(() => windowFor(USAGE_DAYS));
-  const readUsage = useCallback(
-    (signal: AbortSignal) => getAdminUsage(usageWindow, signal),
-    [usageWindow],
-  );
   const [overview, retryOverview] = useCardRead(getAdminOverview, onDenied);
   const [servers, retryServers] = useCardRead(readServers, onDenied);
-  const [usage, retryUsage] = useCardRead(readUsage, onDenied);
+  const [topUsers, retryTopUsers] = useCardRead(getAdminOverviewTopUsers, onDenied);
 
   if (denied) return <AdminRequired message={ADMINS_ONLY} />;
 
@@ -96,7 +88,7 @@ function OverviewView({ userId }: { userId: string | null }) {
             read={{ ...servers, data: servers.data?.servers ?? null }}
             onRetry={retryServers}
           />
-          <TopUsersCard read={usage} onRetry={retryUsage} window={usageWindow} />
+          <TopUsersCard read={topUsers} onRetry={retryTopUsers} />
           <SensitiveActionsCard
             read={overview}
             onRetry={retryOverview}

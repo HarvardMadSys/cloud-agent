@@ -59,7 +59,8 @@ card links to the page where an administrator acts on it:
   that end first, linked to Servers.
 - **Top token users**: the accounts with the most reported tokens over the
   last 7 days, with the Usage page's "Not final" note while counts can still
-  change, linked to Usage.
+  change, linked to Usage for the same week. Each account links to its page
+  under Users.
 - **Sensitive actions**: the six latest taken by an administrator or with
   break-glass access, each linked to the Audit log filtered to its account or
   target. The actions are listed once, as `SENSITIVE_ACTIONS` in
@@ -69,10 +70,14 @@ card links to the page where an administrator acts on it:
   stay on the Audit log only.
 
 `GET /admin/agent/overview` returns the waiting count, the oldest submission,
-the failed-turn count and the sensitive actions in one read. The servers and
-token users come from the Servers and Usage routes. Each card loads on its own,
-so a card whose read fails shows the error and **Retry** while the others still
-show their numbers.
+the failed-turn count and the sensitive actions in one read. The servers come
+from the Servers routes. `GET /admin/agent/overview/top-users` returns the top
+token users with the week it counted, which ends when it is read. It gives the
+Usage page's numbers for that week, but sums them in bounded batches, as an
+owner's own usage is summed, so a week with more turns than one Usage read
+takes is counted rather than refused. Each card loads on its own, so a card
+whose read fails shows the error and **Retry** while the others still show
+their numbers.
 
 ## Admin Settings
 

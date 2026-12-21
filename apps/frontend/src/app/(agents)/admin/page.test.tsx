@@ -16,8 +16,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AdminAuditLogEntry, AgentRunnerHostPool } from '@/lib/api/admin';
-import type { AdminOverview } from '@/lib/api/adminOverview';
-import type { AdminUsage, AdminUsageAggregate } from '@/lib/api/adminUsage';
+import type { AdminOverview, AdminOverviewTopUsers } from '@/lib/api/adminOverview';
+import type { AdminUsageAggregate } from '@/lib/api/adminUsage';
 import type { ComputeAllocation, ComputeServerSnapshot } from '@/lib/api/compute';
 import type { AgentAccessApi } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
@@ -29,14 +29,15 @@ const auth = vi.hoisted(() => ({
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: auth.id, role: 'free', agent_access: auth.access } } }),
 }));
-vi.mock('@/lib/api/adminOverview', () => ({ getAdminOverview: vi.fn() }));
-vi.mock('@/lib/api/adminUsage', () => ({ getAdminUsage: vi.fn() }));
+vi.mock('@/lib/api/adminOverview', () => ({
+  getAdminOverview: vi.fn(),
+  getAdminOverviewTopUsers: vi.fn(),
+}));
 vi.mock('@/lib/api/compute', () => ({ getComputeServers: vi.fn() }));
 vi.mock('@/lib/api/admin', () => ({ getAgentRunnerHosts: vi.fn() }));
 
 import { getAgentRunnerHosts } from '@/lib/api/admin';
-import { getAdminOverview } from '@/lib/api/adminOverview';
-import { getAdminUsage } from '@/lib/api/adminUsage';
+import { getAdminOverview, getAdminOverviewTopUsers } from '@/lib/api/adminOverview';
 import { getComputeServers } from '@/lib/api/compute';
 
 import AdminOverviewPage from './page';
@@ -195,18 +196,21 @@ function aggregate(runs: number, tokens: number | null, over: Partial<AdminUsage
   } as AdminUsageAggregate;
 }
 
-function usage(over: Partial<AdminUsage> = {}): AdminUsage {
+const DAY = 24 * HOUR;
+
+/** The top token users as the server counted them, over the week ending at `until`. */
+function topUsers(
+  over: Partial<AdminOverviewTopUsers> = {},
+  until: number = NOW,
+): AdminOverviewTopUsers {
   return {
-    schema_version: 2,
-    source: 'runtime_reported',
-    finalized: false,
-    selection: {} as AdminUsage['selection'],
-    generated_at: iso(NOW),
+    since: iso(until - 7 * DAY),
+    until: iso(until),
+    generated_at: iso(until),
     summary: aggregate(12, 1_200_000, {
       active_runs: 2,
       status_counts: { available: 10, partial: 0, pending: 2, unavailable: 0 },
     }),
-    days: [],
     by_user: {
       group_count: 2,
       groups: [
@@ -215,10 +219,13 @@ function usage(over: Partial<AdminUsage> = {}): AdminUsage {
       ],
       other: null,
     },
-    by_model: { group_count: 0, groups: [], other: null },
     ...over,
   };
 }
+
+/** Usage for exactly this window. */
+const usageLink = (since: number, until: number) =>
+  `/admin/usage?since=${encodeURIComponent(iso(since))}&until=${encodeURIComponent(iso(until))}`;
 
 const card = (name: string) => screen.getByRole('region', { name });
 
@@ -229,7 +236,7 @@ beforeEach(() => {
   vi.mocked(getAdminOverview).mockResolvedValue(overview());
   vi.mocked(getComputeServers).mockResolvedValue(inventory());
   vi.mocked(getAgentRunnerHosts).mockResolvedValue(pool());
-  vi.mocked(getAdminUsage).mockResolvedValue(usage());
+  vi.mocked(getAdminOverviewTopUsers).mockResolvedValue(topUsers());
 });
 afterEach(() => {
   cleanup();
@@ -313,14 +320,41 @@ describe('the admin Overview', () => {
     expect(users).toHaveTextContent(
       'Not final: 2 turns queued or running · 2 turns not fully counted.',
     );
-    const [window] = vi.mocked(getAdminUsage).mock.calls[0];
-    expect(Date.parse(window.until ?? '') - Date.parse(window.since ?? '')).toBe(7 * 24 * HOUR);
+    // The window the server counted, which the card names and links to.
     expect(
       within(users).getByRole('link', { name: 'Open Usage: Top token users' }),
-    ).toHaveAttribute(
-      'href',
-      `/admin/usage?since=${encodeURIComponent(window.since ?? '')}&until=${encodeURIComponent(window.until ?? '')}`,
+    ).toHaveAttribute('href', usageLink(NOW - 7 * DAY, NOW));
+    expect(within(users).getByText('Last 7 days')).toHaveAttribute(
+      'title',
+      expect.stringContaining('Turns created from '),
     );
+  });
+
+  it('counts the week up to each read, so Retry after hours open shows and links to the new week', async () => {
+    vi.mocked(getAdminOverviewTopUsers).mockRejectedValueOnce(
+      new Error('Usage could not be read right now. Please try again.'),
+    );
+    render(<AdminOverviewPage />);
+    const users = card('Top token users');
+    expect(await within(users).findByRole('alert')).toHaveTextContent(
+      'Could not load: Usage could not be read right now. Please try again.',
+    );
+    // Until a read answers, the link opens Usage on its own last 7 days.
+    expect(
+      within(users).getByRole('link', { name: 'Open Usage: Top token users' }),
+    ).toHaveAttribute('href', '/admin/usage');
+
+    // The tab stays open for five hours; the server counts the week up to the retry.
+    const later = NOW + 5 * HOUR;
+    vi.setSystemTime(later);
+    vi.mocked(getAdminOverviewTopUsers).mockResolvedValueOnce(topUsers({}, later));
+    fireEvent.click(within(users).getByRole('button', { name: 'Retry' }));
+
+    expect(await within(users).findByRole('link', { name: 'acct-heavy' })).toBeInTheDocument();
+    expect(getAdminOverviewTopUsers).toHaveBeenCalledTimes(2);
+    expect(
+      within(users).getByRole('link', { name: 'Open Usage: Top token users' }),
+    ).toHaveAttribute('href', usageLink(later - 7 * DAY, later));
   });
 
   it('lists recent sensitive actions, each opening its history in the audit log', async () => {
@@ -356,7 +390,12 @@ describe('the admin Overview', () => {
       active_host: null,
       observed_at: iso(NOW),
     });
-    vi.mocked(getAdminUsage).mockResolvedValue(usage({ summary: aggregate(0, null) }));
+    vi.mocked(getAdminOverviewTopUsers).mockResolvedValue(
+      topUsers({
+        summary: aggregate(0, null),
+        by_user: { group_count: 0, groups: [], other: null },
+      }),
+    );
     render(<AdminOverviewPage />);
     expect(await screen.findByText('No applications are waiting.')).toBeInTheDocument();
     expect(
@@ -370,7 +409,7 @@ describe('the admin Overview', () => {
   });
 
   it('shows each card loading on its own', async () => {
-    vi.mocked(getAdminUsage).mockReturnValue(new Promise(() => {}));
+    vi.mocked(getAdminOverviewTopUsers).mockReturnValue(new Promise(() => {}));
     render(<AdminOverviewPage />);
     expect(await within(card('Failed turns')).findByText('4')).toBeInTheDocument();
     expect(within(card('Top token users')).getByRole('status')).toHaveTextContent('Loading…');
@@ -412,7 +451,9 @@ describe('the admin Overview', () => {
   });
 
   it('withholds everything once the session loses admin access', async () => {
-    vi.mocked(getAdminUsage).mockRejectedValue(new APIError('forbidden', 'Forbidden', 403));
+    vi.mocked(getAdminOverviewTopUsers).mockRejectedValue(
+      new APIError('forbidden', 'Forbidden', 403),
+    );
     render(<AdminOverviewPage />);
     expect(
       await screen.findByRole('heading', { name: 'Admin access required' }),

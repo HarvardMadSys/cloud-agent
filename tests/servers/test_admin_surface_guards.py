@@ -92,6 +92,7 @@ def test_every_admin_route_authenticates_the_admin_gate(served_app):
         "/admin/agent/runner-hosts",
         "/admin/agent/audit-log",
         "/admin/agent/overview",
+        "/admin/agent/overview/top-users",
         "/admin/agent/usage",
         "/admin/agent/conversations",
     ):

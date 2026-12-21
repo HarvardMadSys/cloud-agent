@@ -117,6 +117,16 @@ function aggregate(runs: number) {
   };
 }
 
+const byUser = {
+  group_count: 2,
+  groups: [
+    { key: 'a-very-long-account-identifier-for-a-visiting-researcher', usage: aggregate(9) },
+    { key: TOP_USER_ID, usage: aggregate(6) },
+  ],
+  other: null,
+};
+
+/** What the Usage page reads, for the test that starts there. */
 const usage = {
   schema_version: 2,
   source: 'runtime_reported',
@@ -125,15 +135,17 @@ const usage = {
   generated_at: iso(now),
   summary: aggregate(15),
   days: [],
-  by_user: {
-    group_count: 2,
-    groups: [
-      { key: 'a-very-long-account-identifier-for-a-visiting-researcher', usage: aggregate(9) },
-      { key: TOP_USER_ID, usage: aggregate(6) },
-    ],
-    other: null,
-  },
+  by_user: byUser,
   by_model: { group_count: 0, groups: [], other: null },
+};
+
+/** What the Overview's top token users card reads. */
+const topUsers = {
+  since: iso(now - 7 * 24 * 3_600_000),
+  until: iso(now),
+  generated_at: iso(now),
+  summary: aggregate(15),
+  by_user: byUser,
 };
 
 async function asAdministrator(page: Page) {
@@ -164,6 +176,9 @@ async function asAdministrator(page: Page) {
     }),
   );
   await page.route('**/api/admin/agent/overview', (route) => route.fulfill({ json: overview }));
+  await page.route('**/api/admin/agent/overview/top-users', (route) =>
+    route.fulfill({ json: topUsers }),
+  );
   await page.route('**/api/admin/agent/servers', (route) => route.fulfill({ json: servers }));
   await page.route('**/api/admin/agent/runner-hosts', (route) =>
     route.fulfill({

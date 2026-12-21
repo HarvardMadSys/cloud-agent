@@ -248,13 +248,13 @@ class AdminUsageQueries(Protocol):
         *,
         since: datetime,
         until: datetime,
-        user_id: str,
+        user_id: str | None,
         thread_ids: list[str] | None,
         max_runs: int,
         max_attempts: int,
         deadline: float,
     ) -> AsyncIterator[tuple[list[dict[str, Any]], list[dict[str, Any]]]]:
-        """Yield one owner's selection as consecutive bounded batches.
+        """Yield one owner's selection, or every owner's, as consecutive bounded batches.
 
         Raises:
             UsageQueryTooLarge: If even the smallest batch exceeds a budget.

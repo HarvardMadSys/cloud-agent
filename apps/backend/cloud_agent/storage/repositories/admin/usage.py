@@ -302,13 +302,16 @@ class PostgresAdminUsageQueries:
         *,
         since: datetime,
         until: datetime,
-        user_id: str,
+        user_id: str | None,
         thread_ids: list[str] | None,
         max_runs: int,
         max_attempts: int,
         deadline: float,
     ) -> AsyncIterator[tuple[list[dict[str, Any]], list[dict[str, Any]]]]:
-        """Yield one owner's selection as consecutive bounded batches.
+        """Yield one owner's selection, or every owner's, as consecutive bounded batches.
+
+        ``user_id`` ``None`` selects every owner's runs, as :meth:`selection`
+        does without a user filter.
 
         Every batch is read in the same read-only repeatable-read transaction,
         so the batches together describe one instant exactly as a single

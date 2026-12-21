@@ -20162,6 +20162,43 @@
         "title": "OverviewPendingApplications",
         "type": "object"
       },
+      "OverviewTopUsers": {
+        "description": "The accounts with the most reported tokens over the window, as the Usage page ranks them.",
+        "properties": {
+          "by_user": {
+            "$ref": "#/components/schemas/AdminUsageBreakdown",
+            "description": "The first accounts of the Usage page's ``by_user`` breakdown for the window."
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/AdminUsageAggregate",
+            "description": "Every turn created in the window, as the Usage page's ``summary`` counts it."
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "until",
+          "generated_at",
+          "summary",
+          "by_user"
+        ],
+        "title": "OverviewTopUsers",
+        "type": "object"
+      },
       "OwnJoinRequestListResponse": {
         "description": "The caller's recent join requests.",
         "properties": {
@@ -34489,6 +34526,53 @@
           }
         },
         "summary": "Get Admin Overview"
+      }
+    },
+    "/admin/agent/overview/top-users": {
+      "get": {
+        "description": "The accounts with the most reported tokens over the last 7 days.\n\nThe Usage page's numbers for the same window, summed in bounded batches\n(:func:`cloud_agent.usage.usage_batches.top_users`): a week with more turns\nthan one Usage read takes is read in full, never refused for its size. The\nwindow ends when the request is read and comes back with the answer, so\neach read, a retry included, counts the week up to now. Seven aggregates\nstay far below the Usage routes' response byte bound, so none is checked.\n\nRaises:\n    HTTPException: 503 when the week cannot be read in time, and 422 when\n        even a minimal batch exceeds the aggregation's bounds. Neither\n        returns a partial sum.",
+        "operationId": "get_overview_top_users_admin_agent_overview_top_users_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverviewTopUsers"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Overview Top Users"
       }
     },
     "/admin/agent/profiling-control": {
