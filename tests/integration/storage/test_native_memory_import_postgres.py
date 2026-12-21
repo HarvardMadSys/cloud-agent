@@ -17,8 +17,13 @@ from tests.support.migrations import apply_migrations, downgrade_to
 
 import cloud_agent.storage.repositories.agent_memory as memory_store
 from cloud_agent.domain.agent_memory import NativeMemory
-from cloud_agent.memory.agent_memory import ACTIVE_LIMIT, PENDING_LIMIT, AgentMemoryConflict
-from cloud_agent.memory.agent_memory import AgentMemoryFull, AgentMemoryNotFound
+from cloud_agent.memory.agent_memory import (
+    ACTIVE_LIMIT,
+    PENDING_LIMIT,
+    AgentMemoryConflict,
+    AgentMemoryFull,
+    AgentMemoryNotFound,
+)
 from cloud_agent.memory.native_memory import native_memory_digest
 
 if TYPE_CHECKING:
@@ -233,6 +238,10 @@ async def test_a_notes_new_version_replaces_its_own_earlier_import(job_store, jo
     scope = await memories.list_memories("alice", _REPO)
     [second] = scope["pending"]
     assert (second["content"], second["origin"]) == ("Use pnpm 9.", "native")
+    async with job_pool.acquire() as conn:
+        assert (
+            await conn.fetchval("SELECT 1 FROM agent_memories WHERE id = $1", first["id"]) is None
+        )
     assert (scope["memories"], scope["archived"]) == ([], [])
     assert [r["memory_id"] for r in await _records(job_pool)] == [None, second["id"]]
     assert await memories.import_native_memories(
@@ -363,9 +372,7 @@ async def _fill(pool, origin: str, count: int = ACTIVE_LIMIT, *, status: str = "
             )
 
 
-async def test_an_import_waits_outside_the_limit_and_approving_it_makes_room(
-    job_store, job_pool
-):
+async def test_an_import_waits_outside_the_limit_and_approving_it_makes_room(job_store, job_pool):
     memories = job_store.agent_memory
     _, fence = await _job(job_store)
     notes = [_note("pnpm.md", "Use pnpm.")]
