@@ -76,6 +76,7 @@ from cloud_agent.storage.repositories.admin.conversations import (
 )
 from cloud_agent.storage.repositories.admin.credentials import PostgresAdminCredentialQueries
 from cloud_agent.storage.repositories.admin.database import PostgresAdminDatabaseQueries
+from cloud_agent.storage.repositories.admin.overview import PostgresAdminOverviewQueries
 from cloud_agent.storage.repositories.admin.runs import PostgresAdminRunQueries
 from cloud_agent.storage.repositories.admin.sandboxes import PostgresAdminSandboxQueries
 from cloud_agent.storage.repositories.admin.usage import PostgresAdminUsageQueries
@@ -135,6 +136,7 @@ if TYPE_CHECKING:
         AdminConversationQueries,
         AdminCredentialQueries,
         AdminDatabaseQueries,
+        AdminOverviewQueries,
         AdminRunQueries,
         AdminSandboxQueries,
         AdminUsageQueries,
@@ -236,6 +238,7 @@ class Storage:
         self.admin_conversations: AdminConversationQueries = PostgresAdminConversationQueries(pool)
         self.admin_credentials: AdminCredentialQueries = PostgresAdminCredentialQueries(pool)
         self.admin_database: AdminDatabaseQueries = PostgresAdminDatabaseQueries(pool)
+        self.admin_overview: AdminOverviewQueries = PostgresAdminOverviewQueries(pool)
         self.admin_runs: AdminRunQueries = PostgresAdminRunQueries(pool)
         self.admin_sandboxes: AdminSandboxQueries = PostgresAdminSandboxQueries(pool)
         self.admin_usage: AdminUsageQueries = PostgresAdminUsageQueries(pool)

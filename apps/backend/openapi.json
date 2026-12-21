@@ -1583,6 +1583,38 @@
         "title": "AdminConversationTurn",
         "type": "object"
       },
+      "AdminOverview": {
+        "description": "The admin Overview's counts and its latest sensitive actions.",
+        "properties": {
+          "failed_turns": {
+            "$ref": "#/components/schemas/OverviewFailedTurns"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "pending_applications": {
+            "$ref": "#/components/schemas/OverviewPendingApplications"
+          },
+          "sensitive_events": {
+            "description": "The latest actions in ``cloud_agent.domain.audit.SENSITIVE_ACTIONS`` taken by people (administrators and break-glass access), newest first.",
+            "items": {
+              "$ref": "#/components/schemas/AdminAuditLogEntry"
+            },
+            "title": "Sensitive Events",
+            "type": "array"
+          }
+        },
+        "required": [
+          "generated_at",
+          "pending_applications",
+          "failed_turns",
+          "sensitive_events"
+        ],
+        "title": "AdminOverview",
+        "type": "object"
+      },
       "AdminQueueStatus": {
         "additionalProperties": false,
         "description": "The queue monitor's decision, with the counts it was made from.",
@@ -20077,6 +20109,59 @@
         "title": "OperatorModelUsageRow",
         "type": "object"
       },
+      "OverviewFailedTurns": {
+        "description": "Turns created in the window that ended failed.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "since",
+          "until"
+        ],
+        "title": "OverviewFailedTurns",
+        "type": "object"
+      },
+      "OverviewPendingApplications": {
+        "description": "Applications waiting for review, as the Users page's Waiting view counts them.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "oldest_submitted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the application that has waited longest was submitted.",
+            "title": "Oldest Submitted At"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "title": "OverviewPendingApplications",
+        "type": "object"
+      },
       "OwnJoinRequestListResponse": {
         "description": "The caller's recent join requests.",
         "properties": {
@@ -34357,6 +34442,53 @@
         "tags": [
           "operator-model-connections"
         ]
+      }
+    },
+    "/admin/agent/overview": {
+      "get": {
+        "description": "Applications waiting, turns failed in the last 24 hours, and recent sensitive actions.",
+        "operationId": "get_admin_overview_admin_agent_overview_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Admin Overview"
       }
     },
     "/admin/agent/profiling-control": {

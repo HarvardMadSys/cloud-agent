@@ -242,6 +242,7 @@ def create_app() -> FastAPI:
         admin_hosts,
         admin_measurements,
         admin_operator_models,
+        admin_overview,
         admin_profiling_control,
         admin_runs,
         admin_runtime_upgrades,
@@ -368,6 +369,8 @@ def create_app() -> FastAPI:
     # Read-only, and its own module: the audit trail is written by every admin
     # handler and read by this one page.
     app.include_router(admin_audit.router)
+    # The Overview's counts and its latest sensitive actions, read-only.
+    app.include_router(admin_overview.router)
     app.include_router(admin_teams.router)
     install_admin_no_store(
         app,

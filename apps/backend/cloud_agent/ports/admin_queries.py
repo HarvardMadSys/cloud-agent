@@ -116,6 +116,22 @@ class AdminDatabaseQueries(Protocol):
         ...
 
 
+class AdminOverviewQueries(Protocol):
+    """The counts the admin Overview shows that no other admin read gives."""
+
+    async def pending_applications(self) -> tuple[int, datetime | None]:
+        """How many applications wait for review, and when the oldest was submitted."""
+        ...
+
+    async def failed_turns(self, *, since: datetime, until: datetime) -> int:
+        """How many turns created in ``[since, until)`` ended failed.
+
+        The same turns the admin runs list shows for ``state=failed`` and that
+        window.
+        """
+        ...
+
+
 class AdminRunQueries(Protocol):
     """Content-free run metadata, attempts, usage inputs and resource rows."""
 
