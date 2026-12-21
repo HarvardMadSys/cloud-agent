@@ -242,13 +242,14 @@ describe('a step’s address', () => {
   it('is copied from the details', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    at('/job-a#run-1/step-tool:1:t1');
+    // The query is part of the page the reader is on, so the link keeps it.
+    at('/job-a?ref=mail#run-1/step-tool:1:t1');
     render(<JobDetail job={JOB} events={EVENTS} threadJobs={[]} />);
 
     fireEvent.click(await within(inspector()).findByRole('button', { name: 'Copy link to step' }));
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(
-        `${window.location.origin}/job-a#run-1/step-tool:1:t1`,
+        `${window.location.origin}/job-a?ref=mail#run-1/step-tool:1:t1`,
       ),
     );
   });

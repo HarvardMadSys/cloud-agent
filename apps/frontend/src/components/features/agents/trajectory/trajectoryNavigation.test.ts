@@ -125,21 +125,37 @@ describe('moving between steps', () => {
     const steps = twoRuns();
     const [build, pip] = applyStepFilter(steps, 'errors');
 
-    expect(nextError(steps, null)).toBe(build);
-    expect(nextError(steps, build.key)).toBe(pip);
-    expect(nextError(steps, pip.key)).toBe(build);
-    expect(nextError(applyStepFilter(steps, 'model'), null)).toBeUndefined();
+    expect(nextError(steps, steps, null)).toBe(build);
+    expect(nextError(steps, steps, build.key)).toBe(pip);
+    expect(nextError(steps, steps, pip.key)).toBe(build);
+    expect(nextError(steps, applyStepFilter(steps, 'model'), null)).toBeUndefined();
   });
 
   it('goes to the first step of the next and previous run', () => {
     const steps = twoRuns();
     const firstOfSecond = steps.find((step) => step.turnNo === 2)!;
 
-    expect(adjacentRun(steps, null, 1)).toBe(steps[0]);
-    expect(adjacentRun(steps, null, -1)).toBe(firstOfSecond);
-    expect(adjacentRun(steps, steps[2].key, 1)).toBe(firstOfSecond);
-    expect(adjacentRun(steps, steps.at(-1)!.key, -1)).toBe(steps[0]);
-    expect(adjacentRun(steps, steps.at(-1)!.key, 1)).toBeUndefined();
+    expect(adjacentRun(steps, steps, null, 1)).toBe(steps[0]);
+    expect(adjacentRun(steps, steps, null, -1)).toBe(firstOfSecond);
+    expect(adjacentRun(steps, steps, steps[2].key, 1)).toBe(firstOfSecond);
+    expect(adjacentRun(steps, steps, steps.at(-1)!.key, -1)).toBe(steps[0]);
+    expect(adjacentRun(steps, steps, steps.at(-1)!.key, 1)).toBeUndefined();
+  });
+
+  it('goes from a step the filter hides to the next failure and to the runs around it', () => {
+    const steps = twoRuns();
+    const tools = applyStepFilter(steps, 'tools');
+    const [build, pip] = applyStepFilter(steps, 'errors');
+    const steer = steps.find((step) => step.sourceEvents[0]?.event_type === 'user_message')!;
+    const reading = steps.find((step) => step.turnNo === 2 && step.kind === 'assistant')!;
+
+    // e: the failure after the hidden steer, not the first one in the list.
+    expect(nextError(steps, tools, steer.key)).toBe(pip);
+    // ] and [: the runs on either side of the hidden step's own run.
+    expect(adjacentRun(steps, tools, reading.key, -1)).toBe(build);
+    expect(adjacentRun(steps, tools, reading.key, 1)).toBeUndefined();
+    expect(adjacentRun(steps, tools, steer.key, 1)?.label).toBe('Read');
+    expect(adjacentRun(steps, tools, steer.key, -1)).toBeUndefined();
   });
 });
 

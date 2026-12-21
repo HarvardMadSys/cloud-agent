@@ -83,21 +83,37 @@ export function adjacentStep(
   return undefined;
 }
 
-/** The next listed failed step after the selection, wrapping past the end. */
+/**
+ * Where the selection is among every step, so a step the filter hides still
+ * has a place to move on from: -1 without one.
+ */
+function selectedIndex(all: TrajectoryStep[], selectedKey: string | null): number {
+  return selectedKey === null ? -1 : all.findIndex((step) => step.key === selectedKey);
+}
+
+/**
+ * The next listed failed step after the selection, wrapping past the end. A
+ * selection the filter hides counts from its own place.
+ */
 export function nextError(
+  all: TrajectoryStep[],
   listed: TrajectoryStep[],
   selectedKey: string | null,
 ): TrajectoryStep | undefined {
-  const at = listed.findIndex((step) => step.key === selectedKey);
-  const ordered = [...listed.slice(at + 1), ...listed.slice(0, at + 1)];
+  const from = selectedIndex(all, selectedKey);
+  const place = new Map(all.map((step, index) => [step.key, index]));
+  const after = (step: TrajectoryStep) => (place.get(step.key) ?? -1) > from;
+  const ordered = [...listed.filter(after), ...listed.filter((step) => !after(step))];
   return ordered.find((step) => step.status === 'failed');
 }
 
 /**
  * The first listed step of the run after (`1`) or before (`-1`) the selected
- * step's run. Without a selection, the first run or the last.
+ * step's run, the selection hidden by the filter or not. Without a selection,
+ * the first run or the last.
  */
 export function adjacentRun(
+  all: TrajectoryStep[],
   listed: TrajectoryStep[],
   selectedKey: string | null,
   direction: 1 | -1,
@@ -105,10 +121,14 @@ export function adjacentRun(
   const firsts = listed.filter(
     (step, index) => index === 0 || listed[index - 1].turnNo !== step.turnNo,
   );
-  const selected = listed.find((step) => step.key === selectedKey);
-  if (!selected) return direction === 1 ? firsts[0] : firsts.at(-1);
-  const at = firsts.findIndex((step) => step.turnNo === selected.turnNo);
-  return firsts[at + direction];
+  const from = selectedIndex(all, selectedKey);
+  if (from < 0) return direction === 1 ? firsts[0] : firsts.at(-1);
+  const { turnNo } = all[from];
+  const place = new Map(all.map((step, index) => [step.key, index]));
+  const others = firsts.filter((step) => step.turnNo !== turnNo);
+  return direction === 1
+    ? others.find((step) => (place.get(step.key) ?? -1) > from)
+    : others.findLast((step) => (place.get(step.key) ?? -1) < from);
 }
 
 /**
@@ -148,9 +168,10 @@ export function stepFromAnchor(steps: TrajectoryStep[], hash: string): Trajector
   return steps.find((step) => step.turnNo === turnNo && localId(step) === id);
 }
 
-/** A step's address: this page, with the step's fragment. */
+/** A step's address: this page, with its query, and the step's fragment. */
 export function stepLink(step: Pick<TrajectoryStep, 'key' | 'jobId' | 'turnNo'>): string {
-  return `${window.location.origin}${window.location.pathname}#${stepAnchor(step)}`;
+  const { origin, pathname, search } = window.location;
+  return `${origin}${pathname}${search}#${stepAnchor(step)}`;
 }
 
 /**

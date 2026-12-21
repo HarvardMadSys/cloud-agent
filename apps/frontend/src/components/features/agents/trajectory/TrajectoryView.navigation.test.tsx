@@ -232,6 +232,23 @@ describe('the Trajectory’s keys', () => {
     expect(selected()).toBe('tool:job-2:1:t1');
   });
 
+  it('move on from a step the chip hides, from where that step is', () => {
+    render(<Harness />);
+    // The second run's model message, then the Tools chip, which hides it.
+    fireEvent.click(screen.getByRole('button', { name: /Reading the manifest/ }));
+    fireEvent.click(chips().getByRole('button', { name: 'Tools 3' }));
+
+    press('[');
+    expect(selected()).toBe('tool:job-1:1:t1');
+
+    fireEvent.click(chips().getByRole('button', { name: 'Tools 3' }));
+    fireEvent.click(screen.getByRole('button', { name: /Use the release profile/ }));
+    fireEvent.click(chips().getByRole('button', { name: 'Errors 2' }));
+    // e goes on to the failure after the hidden steer, not back to the top.
+    press('e');
+    expect(selected()).toBe('tool:job-2:1:t2');
+  });
+
   it('leave a text field, a chord and a modified key alone', () => {
     render(<Harness />);
     const search = screen.getByRole('searchbox', { name: 'Search steps' });
@@ -244,6 +261,18 @@ describe('the Trajectory’s keys', () => {
 
     expect(press('j')).toBe(false);
     expect(selected()).toBe('user:job-1');
+  });
+
+  it('leave a key that has nothing to do to others', () => {
+    render(<Harness />);
+
+    // Nothing is selected, so there is nothing to copy.
+    expect(press('c')).toBe(true);
+    expect(press('k')).toBe(false);
+    // k from no selection went to the last step; there is none after it.
+    expect(press('j')).toBe(true);
+    expect(press(']')).toBe(true);
+    expect(selected()).toBe('tool:job-2:1:t2');
   });
 
   it('copy the selected step’s records', async () => {

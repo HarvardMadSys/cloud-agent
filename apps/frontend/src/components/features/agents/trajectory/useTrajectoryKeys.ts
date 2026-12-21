@@ -29,9 +29,9 @@ function target(
 ): TrajectoryStep | undefined {
   if (action === 'nextStep') return adjacentStep(all, listed, selectedKey, 1);
   if (action === 'previousStep') return adjacentStep(all, listed, selectedKey, -1);
-  if (action === 'nextRun') return adjacentRun(listed, selectedKey, 1);
-  if (action === 'previousRun') return adjacentRun(listed, selectedKey, -1);
-  if (action === 'nextError') return nextError(listed, selectedKey);
+  if (action === 'nextRun') return adjacentRun(all, listed, selectedKey, 1);
+  if (action === 'previousRun') return adjacentRun(all, listed, selectedKey, -1);
+  if (action === 'nextError') return nextError(all, listed, selectedKey);
   return undefined;
 }
 
@@ -61,18 +61,24 @@ export function useTrajectoryKeys({
       if (action === null || (event.repeat && ONCE.has(action))) return;
       if (event.target instanceof Element && event.target.closest(OWNS_KEYS)) return;
       const { all, listed, selectedKey, onSelectStep, onCopyStep, onHelp } = latest.current;
-      event.preventDefault();
+      // A key that has nothing to do here (no selection to copy, no step past
+      // the last) is left to whatever else listens for it.
       if (action === 'help') {
+        event.preventDefault();
         onHelp();
         return;
       }
       if (action === 'copyStep') {
         const step = all.find((candidate) => candidate.key === selectedKey);
-        if (step) onCopyStep(step);
+        if (!step) return;
+        event.preventDefault();
+        onCopyStep(step);
         return;
       }
       const next = target(action, all, listed, selectedKey);
-      if (next) onSelectStep(next.key);
+      if (!next) return;
+      event.preventDefault();
+      onSelectStep(next.key);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
