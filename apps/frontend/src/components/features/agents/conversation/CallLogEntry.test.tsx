@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { AgentEvent } from '../types';
@@ -9,7 +9,9 @@ import { RESULT_PREVIEW_LINES } from './CallLogEntry';
 import { EventList, EventRow } from './ChatMessages';
 
 // Detailed lists a run's calls as a log: a dot for how each ended, the tool and
-// what it ran on, then its input and the first lines of its result.
+// what it ran on, then its input and the first lines of its result. A command
+// shows `$ command` and the last lines of its result, a change its diff, and a
+// read its file and lines.
 
 type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
 
@@ -42,16 +44,18 @@ afterEach(cleanup);
 
 describe('the call log of Detailed', () => {
   it('names each call with what it ran on, its input and its result', () => {
-    const [entry] = entries([call(1)]);
-    expect(entry).toHaveTextContent(/^Bash · Call 1\(npm test\)/);
+    const grep = { tool: 'Grep', detail: 'TODO', input: { pattern: 'TODO', path: 'src' } };
+    const [entry] = entries([call(1, grep)]);
+    expect(entry).toHaveTextContent(/^Grep · Call 1\(TODO in src\)/);
     const [input, result] = entry.querySelectorAll('pre');
-    expect(input).toHaveTextContent('"command": "npm test"');
+    expect(input).toHaveTextContent('"pattern": "TODO"');
     expect(result).toHaveTextContent('ok');
   });
 
   it('shows the first lines of a long result and opens to the rest', () => {
     const lines = Array.from({ length: RESULT_PREVIEW_LINES + 5 }, (_, n) => `line ${n + 1}`);
-    const [entry] = entries([call(1, { output: lines })]);
+    const grep = { tool: 'Grep', detail: 'line', input: { pattern: 'line' } };
+    const [entry] = entries([call(1, { ...grep, output: lines })]);
     const result = entry.querySelectorAll('pre')[1];
     expect(result.textContent).toBe(lines.slice(0, RESULT_PREVIEW_LINES).join('\n'));
 
@@ -62,6 +66,96 @@ describe('the call log of Detailed', () => {
     expect(result.textContent).toBe(lines.join('\n'));
     fireEvent.click(screen.getByRole('button', { name: 'Show fewer lines' }));
     expect(result.textContent).toBe(lines.slice(0, RESULT_PREVIEW_LINES).join('\n'));
+  });
+
+  it('shows a command as `$ command` under its description, and its exit code', () => {
+    const [entry] = entries([
+      call(1, {
+        input: { command: 'npm test', description: 'Run the unit tests' },
+        output: ['Exit code 1', 'npm ERR! missing script: test'],
+        outputIsError: true,
+        resultState: 'failed',
+      }),
+    ]);
+    expect(entry).toHaveTextContent(/^Bash · Call 1\(Run the unit tests\)Exit code 1/);
+    const [input, result] = entry.querySelectorAll('pre');
+    expect(input.textContent).toBe('npm test');
+    expect(input.className).toContain("before:content-['$']");
+    expect(input).not.toHaveTextContent('description');
+    expect(result).toHaveTextContent('npm ERR! missing script: test');
+  });
+
+  it('says no exit code where a command recorded none, and reads a Codex one', () => {
+    const [claude, codex] = entries([
+      call(1, { output: ['2 passed'] }),
+      call(2, {
+        tool: 'commandExecution',
+        input: 'cargo build',
+        output: ['error[E0308]'],
+        exitCode: 101,
+        outputIsError: true,
+        resultState: 'failed',
+      }),
+    ]);
+    expect(claude).not.toHaveTextContent('Exit code');
+    expect(codex).toHaveTextContent('Exit code 101');
+    expect(codex.querySelector('pre')!.textContent).toBe('cargo build');
+  });
+
+  it('shows the last lines of a long command result and opens to the ones before', () => {
+    const lines = Array.from({ length: RESULT_PREVIEW_LINES + 5 }, (_, n) => `line ${n + 1}`);
+    const [entry] = entries([call(1, { output: lines })]);
+    const result = entry.querySelectorAll('pre')[1];
+    expect(result.textContent).toBe(lines.slice(-RESULT_PREVIEW_LINES).join('\n'));
+
+    const earlier = screen.getByRole('button', { name: '… +5 earlier lines' });
+    expect(earlier).toHaveAttribute('aria-controls', result.id);
+    // The toggle sits on the side the lines were cut from: before the result.
+    expect(earlier.compareDocumentPosition(result) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(earlier);
+    expect(result.textContent).toBe(lines.join('\n'));
+  });
+
+  it('shows the diff an edit asked for and the lines a write adds', () => {
+    const [edit, write] = entries([
+      call(1, {
+        tool: 'Edit',
+        input: {
+          file_path: 'src/app.ts',
+          old_string: 'const a = 1;\nconst b = 2;',
+          new_string: 'const a = 1;\nconst b = 3;\nconst c = 4;',
+        },
+        output: ['The file src/app.ts has been updated.'],
+      }),
+      call(2, {
+        tool: 'Write',
+        input: { file_path: 'notes.md', content: '# Notes\n\nFirst line\n' },
+        output: ['File created successfully at: notes.md'],
+      }),
+    ]);
+    expect(edit).toHaveTextContent(/^Edit · Call 1\(src\/app\.ts\)\+2 −1/);
+    const diff = within(edit).getByLabelText('Change to src/app.ts');
+    expect(diff.textContent).toBe(' const a = 1;-const b = 2;+const b = 3;+const c = 4;');
+    expect(edit).not.toHaveTextContent('old_string');
+
+    expect(write).toHaveTextContent(/^Write · Call 2\(notes\.md\)\+3/);
+    expect(write).not.toHaveTextContent('−');
+    expect(within(write).getByLabelText('Change to notes.md').textContent).toBe(
+      '+# Notes+ +First line',
+    );
+  });
+
+  it('names the file and lines a read asked for, with no arguments under it', () => {
+    const [entry] = entries([
+      call(1, {
+        tool: 'Read',
+        input: { file_path: 'src/app.ts', offset: 10, limit: 20 },
+        output: ['    10→import x'],
+      }),
+    ]);
+    expect(entry).toHaveTextContent(/^Read · Call 1\(src\/app\.ts\)lines 10–29/);
+    expect(entry.querySelectorAll('pre')).toHaveLength(1);
+    expect(entry).not.toHaveTextContent('offset');
   });
 
   it('does not fold a result only one line past the preview', () => {

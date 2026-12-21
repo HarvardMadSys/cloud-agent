@@ -16,7 +16,9 @@ import { Select } from '@/components/ui/Select';
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import type { TrajectoryStep } from './trajectorySteps';
 import { executionSteps, filterSteps, stepDetail, stepLabel } from './trajectoryStepText';
-import { preview, toSessionLog } from './trajectory';
+import { rowResultText, rowShowsResult, stepReading } from './toolStepReading';
+import { ToolCallRowText } from '../conversation/ToolCallReadingView';
+import { toSessionLog } from './trajectory';
 import { formatDuration } from '@/lib/metricFormat';
 import { ExecutionOverview } from './ExecutionOverview';
 import { TrajectoryTimeBreakdown } from './TrajectoryTimeBreakdown';
@@ -283,6 +285,7 @@ export function TrajectoryView({
           const startsTurn = index === 0 || visible[index - 1].turnNo !== step.turnNo;
           const labelTone = STATUS_TONE[step.status] ?? 'text-gray-800 dark:text-gray-200';
           const outside = focused !== null && !focused.has(step.key);
+          const reading = stepReading(step);
           return (
             <div
               key={step.key}
@@ -353,7 +356,8 @@ export function TrajectoryView({
                 <span
                   className={`min-w-0 flex-1 truncate ${step.kind === 'tool' || step.kind === 'event' ? 'font-mono text-gray-500 dark:text-gray-400' : 'text-gray-700 dark:text-gray-300'}`}
                 >
-                  {stepDetail(t, step) ||
+                  {reading ? <ToolCallRowText reading={reading} /> : null}
+                  {(reading ? '' : stepDetail(t, step)) ||
                     (step.kind === 'assistant'
                       ? step.toolKeys?.length
                         ? ''
@@ -362,13 +366,13 @@ export function TrajectoryView({
                         ? t('trajectory.noText')
                         : '')}
                 </span>
-                {step.kind === 'tool' && (step.result || step.outputPreview) ? (
+                {rowShowsResult(step, reading) ? (
                   <>
                     <span aria-hidden="true" className="text-muted">
                       →
                     </span>
                     <span className="min-w-0 flex-1 truncate font-mono text-gray-500 dark:text-gray-400">
-                      {preview(step.result?.text ?? step.outputPreview) || t('trajectory.noOutput')}
+                      {rowResultText(step, reading) || t('trajectory.noOutput')}
                     </span>
                   </>
                 ) : null}

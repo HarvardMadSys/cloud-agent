@@ -44,9 +44,10 @@ function toolsFixture(count = 300) {
     const command = `inspect-file-${index}`;
     const output = [`File ${index}: ${'x'.repeat(8192)}`, 'Complete output preserved.'];
     output.join = (separator) => joinOutput(output, separator);
+    // A tool whose details show its arguments as recorded; a command's show its command line.
     return {
       kind: 'tool_use',
-      tool: 'Bash',
+      tool: 'Probe',
       detail: command,
       sourceEventId: index + 1,
       resultState: 'received',
@@ -211,7 +212,7 @@ describe('transcript disclosure rendering work', () => {
     const latestInspect = vi.fn();
     const props = { events, jobId: 'conversation', renderEvent, presentation: 'standard' as const };
     const { rerender } = render(<EventList {...props} onInspectEvent={firstInspect} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Inspect Bash: inspect-file-0' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect Probe: inspect-file-0' }));
     expect(firstInspect).toHaveBeenCalledWith(events[0], 'conversation');
     fireEvent.click(screen.getByRole('button', { name: 'Show tool call' }));
 
@@ -222,7 +223,7 @@ describe('transcript disclosure rendering work', () => {
       'true',
     );
     expect(screen.getByText('Latest complete result.')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Inspect Bash: inspect-file-0' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect Probe: inspect-file-0' }));
     expect(firstInspect).toHaveBeenCalledTimes(1);
     expect(latestInspect).toHaveBeenCalledWith(latest, 'conversation');
   });

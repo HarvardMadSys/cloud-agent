@@ -128,6 +128,10 @@ export type AgentEvent =
       output?: string[];
       /** Native structured result, retained alongside the readable output. */
       structuredOutput?: unknown;
+      /** The exit code the runtime recorded with the result (Codex), when it recorded one. */
+      exitCode?: number;
+      /** The kind an ACP agent records beside a call it names by a title, such as `execute`. */
+      nativeKind?: string;
       /**
        * How the background task this call started ended, as the runtime
        * reported it (`completed`, `failed`, `stopped`, `killed`). Absent while
@@ -146,6 +150,7 @@ export type AgentEvent =
       kind: 'tool_result';
       text: string;
       structuredOutput?: unknown;
+      exitCode?: number;
       toolUseId?: string;
       parentToolUseId?: string;
       cancelled?: boolean;

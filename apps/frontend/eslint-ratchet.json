@@ -172,7 +172,10 @@
       }
     },
     {
-      "files": ["src/app/(agents)/admin/hosts/page.tsx"],
+      "files": [
+        "src/app/(agents)/admin/hosts/page.tsx",
+        "src/components/features/agents/trajectory/TrajectoryView.tsx"
+      ],
       "rules": {
         "complexity": ["error", 29]
       }
@@ -180,8 +183,7 @@
     {
       "files": [
         "src/lib/codeHighlight.ts",
-        "src/components/features/agents/sidebar/AccountMenu.tsx",
-        "src/components/features/agents/trajectory/TrajectoryView.tsx"
+        "src/components/features/agents/sidebar/AccountMenu.tsx"
       ],
       "rules": {
         "complexity": ["error", 30]

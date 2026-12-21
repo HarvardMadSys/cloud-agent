@@ -7,6 +7,8 @@ import { useT } from '@/components/providers';
 
 import { DelegationReplyDetails, ToolActivityDetails } from '../conversation/ToolActivityDetails';
 import { parseToolActivity, recordedDelegationReply } from '../conversation/toolActivity';
+import { recordedExitCode, recordedStderr } from '../conversation/toolCallReading';
+import { OutputTail, ToolCallReadingDetails } from '../conversation/ToolCallReadingView';
 import { isTruncatedPayload } from './payload';
 import {
   DetailRow,
@@ -24,6 +26,7 @@ import { delegationResultState, resultEmptyText, stripAnsi } from './toolStepRes
 import type { ToolTab } from './trajectoryInspectorTabs';
 import type { StoredEvent, TrajectoryStep } from './trajectorySteps';
 import { stepLabel } from './trajectoryStepText';
+import { stepReading } from './toolStepReading';
 
 type PreviewProps = {
   step: TrajectoryStep;
@@ -38,6 +41,8 @@ type PreviewProps = {
 function TabPreviews({ step, resultEvents, telemetry, exactTiming, onSelectTab }: PreviewProps) {
   const t = useT();
   const resultText = step.result ? stripAnsi(resultEmptyText(step, t)).text : '';
+  // A command's result is read from its end, where it says how the command went.
+  const command = stepReading(step)?.kind === 'command' && step.result?.text.trim();
   return (
     <>
       <DetailSection title={t('stepDetails.payload')} onOpen={() => onSelectTab('payload')}>
@@ -61,7 +66,18 @@ function TabPreviews({ step, resultEvents, telemetry, exactTiming, onSelectTab }
       <DetailSection title={t('stepDetails.result')} onOpen={() => onSelectTab('result')}>
         {step.result ? (
           <>
-            <TextBlock text={resultText} what={t('stepDetails.result')} maxHeight="max-h-40" />
+            {command ? (
+              <OutputTail
+                output={resultText}
+                stderr={
+                  step.result.isError
+                    ? recordedStderr(resultEvents[0]?.payload?.structured_output)
+                    : undefined
+                }
+              />
+            ) : (
+              <TextBlock text={resultText} what={t('stepDetails.result')} maxHeight="max-h-40" />
+            )}
             <TruncationNote payload={resultEvents[0]?.payload ?? {}} />
           </>
         ) : (
@@ -107,6 +123,7 @@ export function ToolSummaryTab({
   const recordedName = step.toolName ?? 'tool';
   const activity = parseToolActivity(recordedName, step.payloadValue, step.mcpServer);
   const resultPayload = resultEvents[0]?.payload ?? {};
+  const reading = stepReading(step);
   const reply = recordedDelegationReply({
     tool: recordedName,
     input: step.payloadValue,
@@ -143,6 +160,16 @@ export function ToolSummaryTab({
           {t(STATUS_LABEL[step.status])}
         </DetailRow>
       </DetailRows>
+      {reading ? (
+        <ToolCallReadingDetails
+          reading={reading}
+          exitCode={recordedExitCode(
+            step.result?.exitCode,
+            step.result?.text,
+            step.result?.isError,
+          )}
+        />
+      ) : null}
       {activity ? (
         <ToolActivityDetails
           activity={activity}

@@ -23,8 +23,16 @@ import {
 } from './StepDetailParts';
 import type { TrajectoryStep } from './trajectorySteps';
 import { stepLabel } from './trajectoryStepText';
+import { stepReading } from './toolStepReading';
+import { ToolCallRowText } from '../conversation/ToolCallReadingView';
 
 import type { AssistantTab } from './trajectoryInspectorTabs';
+
+/** What a call ran on, as its trajectory row reads it. */
+function ToolStepText({ step }: { step: TrajectoryStep }) {
+  const reading = stepReading(step);
+  return reading ? <ToolCallRowText reading={reading} /> : step.detail;
+}
 
 function ToolCallList({
   tools,
@@ -48,7 +56,7 @@ function ToolCallList({
               {stepLabel(t, tool)}
             </span>
             <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-gray-500 dark:text-gray-400">
-              {tool.detail}
+              <ToolStepText step={tool} />
             </span>
             {tool.status === 'failed' ? (
               <span className="shrink-0 text-[12px] text-rose-600 dark:text-rose-400">

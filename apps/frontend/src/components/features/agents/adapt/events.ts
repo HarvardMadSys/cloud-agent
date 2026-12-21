@@ -218,10 +218,12 @@ function toolUseRow({ event, payload, owner, sourceEventId }: RowSource): AgentE
     ? RECORDED_TOOL_NAMES[recorded]
     : recorded || 'Bash';
   const mcpServer = firstText(payload, 'mcp_server');
+  const nativeKind = firstText(payload, 'kind');
   return {
     kind: 'tool_use',
     tool: name,
     ...(mcpServer ? { mcpServer } : {}),
+    ...(nativeKind ? { nativeKind } : {}),
     id: firstText(payload, 'id') || undefined,
     ...(Object.hasOwn(payload, 'input') ? { input: payload.input } : {}),
     ...(owner ? { parentToolUseId: owner } : {}),
@@ -269,6 +271,7 @@ function toolResultRow({ event, payload, owner, sourceEventId }: RowSource): Age
     ...(Object.hasOwn(payload, 'structured_output')
       ? { structuredOutput: payload.structured_output }
       : {}),
+    ...(typeof payload.exit_code === 'number' ? { exitCode: payload.exit_code } : {}),
     ...(owner ? { parentToolUseId: owner } : {}),
     ...(payload.native_tool_status === 'cancelled' ? { cancelled: true } : {}),
     isError: payload.is_error === true,
