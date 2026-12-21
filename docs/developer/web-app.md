@@ -296,9 +296,10 @@ it is used. Focus, a draft, an attachment or open prompt options keep it
 whole. It folds again once focus has left it and the press that moved focus
 has ended, so a click on a step row selects the row under the pointer
 (`composerRest.ts`). The queue of messages waiting to be sent is one line
-there too until the reader opens it, and lists at most 8rem when open. Chat
-keeps the whole composer, and its queue stays open unless the reader folded
-it.
+there too until the reader opens it, and lists at most 8rem when open. While
+it is folded, that line says **Not sent** when the server refused a message,
+whose reason is in the list. Chat keeps the whole composer, and its queue
+stays open unless the reader folded it.
 
 The line under the composer keeps its height while it is empty, so the
 composer stays where it is when the first number arrives. **Back to bottom**

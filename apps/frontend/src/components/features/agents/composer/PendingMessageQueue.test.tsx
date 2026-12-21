@@ -194,6 +194,36 @@ describe('PendingMessageQueue', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('says on its folded line that a message was not sent', async () => {
+    queueWith([
+      message(),
+      message({
+        id: 'apmsg_c',
+        position: 2,
+        prompt: 'refused',
+        state: 'held',
+        last_error: "Model 'gone' is not available to agent jobs on this deployment.",
+      }),
+    ]);
+    render(<Harness compact />);
+    const region = await screen.findByRole('region', { name: 'Queued messages' });
+    const toggle = within(region).getByRole('button', { name: '2 pending' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(region).getByText('Not sent')).toBeVisible();
+
+    // Opened, the message says it with its reason, and the header no longer does.
+    fireEvent.click(toggle);
+    expect(within(region).queryByText('Not sent')).toBeNull();
+    expect(within(region).getByText(/^Not sent · Model 'gone' is not available/)).toBeVisible();
+  });
+
+  it('adds nothing to its folded line while every message waits', async () => {
+    render(<Harness compact />);
+    const region = await screen.findByRole('region', { name: 'Queued messages' });
+    await within(region).findByRole('button', { name: '2 pending' });
+    expect(within(region).queryByText(/Not sent/)).toBeNull();
+  });
+
   it('holds a message while it is edited and saves it back into line', async () => {
     vi.mocked(editPendingMessage)
       .mockImplementationOnce(async () => ({

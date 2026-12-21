@@ -630,9 +630,10 @@ msgid ""
 "moved focus has ended, so a click on a step row selects the row under the"
 " pointer (`composerRest.ts`). The queue of messages waiting to be sent is"
 " one line there too until the reader opens it, and lists at most 8rem "
-"when open. Chat keeps the whole composer, and its queue stays open unless"
-" the reader folded it."
-msgstr "在 Trajectory 标签页上，输入框在被使用之前只有一行高，不显示控件。获得焦点、有草稿、有附件或打开了 prompt options 时，它保持完整。焦点离开它、并且移走焦点的那次按下结束之后，它才重新收起，所以点击某个步骤行时，选中的是指针下的那一行（`composerRest.ts`）。等待发送的消息队列在那里也只占一行，直到读者展开它；展开后最多 8rem 高。Chat 中输入框始终完整，队列保持展开，除非读者收起过它。"
+"when open. While it is folded, that line says **Not sent** when the "
+"server refused a message, whose reason is in the list. Chat keeps the "
+"whole composer, and its queue stays open unless the reader folded it."
+msgstr "在 Trajectory 标签页上，输入框在被使用之前只有一行高，不显示控件。获得焦点、有草稿、有附件或打开了 prompt options 时，它保持完整。焦点离开它、并且移走焦点的那次按下结束之后，它才重新收起，所以点击某个步骤行时，选中的是指针下的那一行（`composerRest.ts`）。等待发送的消息队列在那里也只占一行，直到读者展开它；展开后最多 8rem 高。收起时，如果服务器拒绝了某条消息，这一行会显示 **Not sent**，原因在列表里。Chat 中输入框始终完整，队列保持展开，除非读者收起过它。"
 
 #: ../developer/web-app.md
 msgid ""
