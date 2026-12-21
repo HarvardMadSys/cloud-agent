@@ -707,6 +707,7 @@ several turns:
     motion.
 
 Sources: [`JobDetail.tsx`](../../apps/frontend/src/components/features/agents/JobDetail.tsx),
+[`TranscriptOverlays.tsx`](../../apps/frontend/src/components/features/agents/job-detail/TranscriptOverlays.tsx),
 [`useJobConversation.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobConversation.ts),
 [`TurnNavigator.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnNavigator.tsx),
 [`conversationTurnNavigation.ts`](../../apps/frontend/src/components/features/agents/conversation/conversationTurnNavigation.ts)
