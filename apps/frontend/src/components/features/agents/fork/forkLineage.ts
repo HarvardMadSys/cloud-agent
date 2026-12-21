@@ -25,10 +25,16 @@ export interface ForkParent {
   state: 'loading' | 'ready' | 'missing' | 'failed';
 }
 
-/** The steps a fork continues from, read from the tasks that ran them. */
+/**
+ * The steps a fork continues from, read from the tasks that ran them.
+ * `partial`: an earlier task in the chain of forks could not be read, or is
+ * past `MAX_FORK_DEPTH`, so the earliest steps are missing.
+ */
 export interface InheritedSteps {
-  status: 'idle' | 'loading' | 'ready' | 'failed';
+  status: 'idle' | 'loading' | 'ready' | 'partial' | 'failed';
   steps: TrajectoryStep[];
+  /** Read them again, after a read that failed. */
+  retry?: () => void;
 }
 
 type ThreadRow = Pick<

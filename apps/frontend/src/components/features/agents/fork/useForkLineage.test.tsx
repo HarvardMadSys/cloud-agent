@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getAgentJob, listAllAgentThreadEvents } from '@/lib/api/agents';
 import type { AgentJobApi, AgentThreadEventApi } from '@/lib/api/agents';
@@ -102,18 +102,73 @@ describe('a fork’s lineage', () => {
     await waitFor(() => expect(result.current?.inherited.status).toBe('failed'));
   });
 
-  it('keeps what it read when an earlier task in the chain cannot be read', async () => {
+  it.each([
+    ['row', 'getAgentJob' as const],
+    ['events', 'listAllAgentThreadEvents' as const],
+  ])(
+    'keeps what it read, and says the earliest steps are missing, when an earlier task’s %s cannot be read',
+    async (_part, failing) => {
+      serveChain();
+      vi.mocked(getAgentJob).mockImplementation(async (id) => {
+        if (failing === 'getAgentJob' && id === 'g-1') throw new APIError('NOT_FOUND', 'Gone', 404);
+        return TASKS[id];
+      });
+      vi.mocked(listAllAgentThreadEvents).mockImplementation(async (id) => {
+        if (failing === 'listAllAgentThreadEvents' && id === 'g-1') throw new Error('Bad gateway');
+        return THREADS[id];
+      });
+      const { result } = renderHook(() =>
+        useForkLineage({ job: { forkSourceJobId: 'p-3' }, threadJobs: FORK_ROWS, load: true }),
+      );
+      await waitFor(() => expect(result.current?.inherited.status).toBe('partial'));
+      const jobs = new Set(result.current!.inherited.steps.map((step) => step.jobId));
+      expect(jobs.has('p-2')).toBe(true);
+      expect(jobs.has('p-3')).toBe(true);
+      expect(jobs.has('g-1')).toBe(false);
+    },
+  );
+
+  it('says the earliest steps are missing past the longest chain it reads', async () => {
+    // a-5 forked b-4, which forked c-3, then d-2, then e-1: five tasks.
+    const chain = ['a-5', 'b-4', 'c-3', 'd-2', 'e-1'];
     vi.mocked(getAgentJob).mockImplementation(async (id) => {
-      if (id === 'g-1') throw new APIError('NOT_FOUND', 'Not found', 404);
-      return TASKS[id];
+      const index = chain.indexOf(id);
+      return jobRow({ id, turn_no: 5 - index, fork_anchor_job_id: chain[index + 1] ?? null });
     });
-    vi.mocked(listAllAgentThreadEvents).mockImplementation(async (id) => THREADS[id]);
+    vi.mocked(listAllAgentThreadEvents).mockResolvedValue([]);
     const { result } = renderHook(() =>
+      useForkLineage({ job: { forkSourceJobId: 'a-5' }, threadJobs: FORK_ROWS, load: true }),
+    );
+    await waitFor(() => expect(result.current?.inherited.status).toBe('partial'));
+    expect(vi.mocked(listAllAgentThreadEvents).mock.calls.map(([id]) => id)).toEqual([
+      'a-5',
+      'b-4',
+      'c-3',
+      'd-2',
+    ]);
+  });
+
+  it('reads again after a failed read: when the trajectory opens again, and on Try again', async () => {
+    serveChain();
+    vi.mocked(listAllAgentThreadEvents).mockRejectedValueOnce(new Error('Bad gateway'));
+    const { result, rerender, unmount } = renderHook(
+      (load: boolean) =>
+        useForkLineage({ job: { forkSourceJobId: 'p-3' }, threadJobs: FORK_ROWS, load }),
+      { initialProps: true },
+    );
+    await waitFor(() => expect(result.current?.inherited.status).toBe('failed'));
+    rerender(false);
+    rerender(true);
+    await waitFor(() => expect(result.current?.inherited.status).toBe('ready'));
+    expect(result.current?.inherited.retry).toBeUndefined();
+
+    unmount();
+    vi.mocked(listAllAgentThreadEvents).mockRejectedValueOnce(new Error('Bad gateway'));
+    const again = renderHook(() =>
       useForkLineage({ job: { forkSourceJobId: 'p-3' }, threadJobs: FORK_ROWS, load: true }),
     );
-    await waitFor(() => expect(result.current?.inherited.status).toBe('ready'));
-    const jobs = new Set(result.current!.inherited.steps.map((step) => step.jobId));
-    expect(jobs.has('p-2')).toBe(true);
-    expect(jobs.has('p-3')).toBe(true);
+    await waitFor(() => expect(again.result.current?.inherited.status).toBe('failed'));
+    act(() => again.result.current?.inherited.retry?.());
+    await waitFor(() => expect(again.result.current?.inherited.status).toBe('ready'));
   });
 });

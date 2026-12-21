@@ -86,6 +86,7 @@ const INHERITED_NOTE = {
   idle: 'fork.inheritedLoading',
   loading: 'fork.inheritedLoading',
   ready: 'fork.inheritedNote',
+  partial: 'fork.inheritedPartial',
   failed: 'fork.inheritedUnavailable',
 } as const;
 
@@ -111,6 +112,15 @@ export function TrajectoryForkDivider({ inherited }: { inherited: InheritedSteps
       <span className="basis-full text-muted sm:basis-auto">
         {t(INHERITED_NOTE[inherited.status])}
       </span>
+      {inherited.retry ? (
+        <button
+          type="button"
+          onClick={inherited.retry}
+          className="ui-focus-ring rounded-sm text-accent underline-offset-2 hover:underline"
+        >
+          {t('fork.retry')}
+        </button>
+      ) : null}
       <ForkParentLink className="sm:ml-auto" />
     </div>
   );

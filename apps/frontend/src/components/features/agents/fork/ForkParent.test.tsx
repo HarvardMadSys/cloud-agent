@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -96,6 +96,22 @@ describe('a fork’s trajectory', () => {
     trajectory({ status: 'failed', steps: [] }, PARENT, []);
     expect(divider()).toHaveTextContent('could not be loaded');
     expect(screen.queryByText('No events recorded')).not.toBeInTheDocument();
+    expect(within(divider()).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('offers to read again after a failed read', () => {
+    const retry = vi.fn();
+    trajectory({ status: 'failed', steps: [], retry }, PARENT, []);
+    fireEvent.click(within(divider()).getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it('says so when the earliest inherited steps are missing', () => {
+    trajectory({ status: 'partial', steps: INHERITED });
+    expect(divider()).toHaveTextContent(
+      'The earliest steps this fork continues from could not be loaded. The steps above are the rest, up to the fork.',
+    );
+    expect(divider()).not.toHaveTextContent('The steps above are that task’s');
   });
 
   it('names no task and links nowhere when the task it came from was deleted', () => {

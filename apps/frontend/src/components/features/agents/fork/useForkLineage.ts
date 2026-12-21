@@ -28,33 +28,50 @@ export interface ForkLineage {
 const IDLE: InheritedSteps = { status: 'idle', steps: [] };
 const LOADING: InheritedSteps = { status: 'loading', steps: [] };
 
+/** One task's events for the turns a fork inherited from it. */
+async function readTaskEvents(
+  row: AgentJobApi,
+  through: number,
+  signal: AbortSignal,
+): Promise<AgentThreadEventApi[]> {
+  return inheritedEvents(await listAllAgentThreadEvents(row.id, { signal }), through);
+}
+
 /**
  * Read the inherited turns' events up the chain of forks: each task's own
  * turns up to the fork point, then the turns it copied from the task before.
- * An earlier task that cannot be read leaves the turns read so far.
+ * The task the fork came from must be read. An earlier task that cannot be
+ * read, or one past `MAX_FORK_DEPTH`, leaves the turns read so far, and the
+ * result says it is not `complete`.
  */
 async function readInheritedEvents(
   anchorJobId: string,
   through: number,
   signal: AbortSignal,
-): Promise<AgentThreadEventApi[]> {
-  const events: AgentThreadEventApi[] = [];
+): Promise<{ events: AgentThreadEventApi[]; complete: boolean }> {
   let row = await getAgentJob(anchorJobId);
   let last = through;
-  for (let depth = 1; ; depth += 1) {
-    events.push(...inheritedEvents(await listAllAgentThreadEvents(row.id, { signal }), last));
-    const before = row.fork_anchor_job_id;
-    if (!before || depth >= MAX_FORK_DEPTH) break;
-    try {
-      row = await getAgentJob(before);
-    } catch {
+  const events = await readTaskEvents(row, last, signal);
+  let complete = true;
+  for (let depth = 2; row.fork_anchor_job_id; depth += 1) {
+    if (depth > MAX_FORK_DEPTH) {
+      complete = false;
       break;
     }
-    // The turns this task copied from the one before end at its fork point.
-    last = Math.min(last, row.turn_no);
+    try {
+      row = await getAgentJob(row.fork_anchor_job_id);
+      // The turns a task copied from the one before end at its fork point.
+      last = Math.min(last, row.turn_no);
+      events.push(...(await readTaskEvents(row, last, signal)));
+    } catch {
+      signal.throwIfAborted();
+      complete = false;
+      break;
+    }
   }
   signal.throwIfAborted();
-  return events.sort((left, right) => left.turn_no - right.turn_no || left.id - right.id);
+  events.sort((left, right) => left.turn_no - right.turn_no || left.id - right.id);
+  return { events, complete };
 }
 
 /**
@@ -101,8 +118,11 @@ export function useForkLineage({
   }, [anchorJobId]);
 
   // Read once per fork, and kept when the trajectory closes: a copied turn
-  // never changes, and a read stopped halfway would have to start again.
+  // never changes, and a read stopped halfway would have to start again. A
+  // read that failed is forgotten, so opening the trajectory again, or Try
+  // again (`attempt`), reads again.
   const started = useRef<{ anchorJobId: string; controller: AbortController } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(
     () => () => {
       started.current?.controller.abort();
@@ -118,21 +138,23 @@ export function useForkLineage({
     started.current = { anchorJobId, controller };
     setSteps({ anchorJobId, inherited: LOADING });
     readInheritedEvents(anchorJobId, turnNo, controller.signal).then(
-      (events) => {
+      ({ events, complete }) => {
         if (controller.signal.aborted) return;
         const context = inheritedContext(copied, events);
-        const inherited = {
-          status: 'ready' as const,
+        const inherited: InheritedSteps = {
+          status: complete ? 'ready' : 'partial',
           steps: buildTrajectorySteps(events, context),
         };
         setSteps({ anchorJobId, inherited });
       },
       () => {
-        if (!controller.signal.aborted)
-          setSteps({ anchorJobId, inherited: { status: 'failed', steps: [] } });
+        if (controller.signal.aborted) return;
+        started.current = null;
+        const retry = () => setAttempt((count) => count + 1);
+        setSteps({ anchorJobId, inherited: { status: 'failed', steps: [], retry } });
       },
     );
-  }, [anchorJobId, copied, load, turnNo]);
+  }, [anchorJobId, attempt, copied, load, turnNo]);
 
   const copiedJobIds = useMemo(() => new Set(copied.map((row) => row.id)), [copied]);
   return useMemo(() => {

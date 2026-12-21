@@ -54,6 +54,9 @@ export const conversationPageZhCN: Record<keyof typeof conversationPageEn, strin
   'fork.inheritedNote': '上面的步骤属于那个任务，截至 Fork 的位置。',
   'fork.inheritedLoading': '正在加载这个 Fork 接续的步骤…',
   'fork.inheritedUnavailable': '无法加载这个 Fork 接续的步骤。原任务里仍然有它们。',
+  'fork.inheritedPartial':
+    '无法加载这个 Fork 接续的最早那些步骤。上面是其余的步骤，截至 Fork 的位置。',
+  'fork.retry': '重试',
   'fork.openParent': '打开原任务',
   'conversationPage.stopFailed': '无法停止这次运行',
   'conversationPage.loadingTerminal': '正在加载终端…',

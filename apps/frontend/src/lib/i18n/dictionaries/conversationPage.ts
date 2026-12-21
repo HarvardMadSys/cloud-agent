@@ -60,6 +60,9 @@ export const conversationPageEn = {
   'fork.inheritedLoading': 'Loading the steps this fork continues from…',
   'fork.inheritedUnavailable':
     'The steps this fork continues from could not be loaded. The original task still has them.',
+  'fork.inheritedPartial':
+    'The earliest steps this fork continues from could not be loaded. The steps above are the rest, up to the fork.',
+  'fork.retry': 'Try again',
   'fork.openParent': 'Open the original task',
   'conversationPage.stopFailed': 'Could not stop this run',
   'conversationPage.loadingTerminal': 'Loading terminal…',
