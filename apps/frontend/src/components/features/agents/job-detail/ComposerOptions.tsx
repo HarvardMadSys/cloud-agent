@@ -13,6 +13,7 @@ import { useT } from '@/components/providers';
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { MENU_POSITIONED } from '@/components/ui/menuStyles';
 import { Tooltip, type TooltipSide } from '@/components/ui/Tooltip';
+import { iconButtonSize } from '../composer/composerMenuStyles';
 
 /**
  * Secondary prompt controls (rewrite, clarification) behind one toolbar
@@ -49,9 +50,12 @@ type ComposerOptions = ReturnType<typeof useComposerOptions>;
 export function ComposerOptionsButton({
   options,
   tooltipSide,
+  toolbar,
 }: {
   options: ComposerOptions;
   tooltipSide?: TooltipSide;
+  /** In the new task's toolbar, at its controls' height. */
+  toolbar?: boolean;
 }) {
   const t = useT();
   return (
@@ -75,7 +79,7 @@ export function ComposerOptionsButton({
           event.preventDefault();
           options.close();
         }}
-        className={`ui-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors disabled:cursor-default [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
+        className={`ui-focus-ring inline-flex shrink-0 items-center justify-center transition-colors disabled:cursor-default ${iconButtonSize(toolbar)} ${
           options.open
             ? 'bg-surface-hover text-foreground'
             : 'text-muted hover:bg-surface-hover hover:text-foreground'

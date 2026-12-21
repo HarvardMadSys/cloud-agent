@@ -2,11 +2,12 @@ import { type Page } from '@playwright/test';
 import { expect, test } from './network-change';
 import { agentConfig, offers } from './modelConnectionFixtures';
 
-// The new-task composer's two rows of controls under the task box: where the
-// task runs, then how it runs and Run. Long names must wrap or truncate by the
-// composer's own width rather than scroll sideways or slide under Run, which
-// once left the model clipped and reasoning out of sight. The agent, model and
-// reasoning level share one chip whose panel holds their pickers.
+// The new-task composer's one row of controls under the task box, in the same
+// surface: what the task carries, where it runs, how, and Run. Long names must
+// wrap to a second row or truncate by the composer's own width rather than
+// scroll sideways or slide under Run, which once left the model clipped and
+// reasoning out of sight. The agent, model and reasoning level share one chip
+// whose panel holds their pickers.
 
 const connection = `mconn_${'e'.repeat(32)}`;
 const repo = 'an-organization-with-a-long-name/a-repository-name-long-enough-to-truncate';
@@ -87,11 +88,53 @@ async function expectLaidOut(page: Page) {
     }
   }
   const find = (pattern: RegExp) => boxes.find((box) => pattern.test(box.name))!;
-  // Where first, then how: the repository row sits above the run row.
-  const how = find(/^Agent, model and reasoning$/);
-  expect(find(/^Project:/).bottom).toBeLessThanOrEqual(how.top);
-  expect(find(/^Branch$/).bottom).toBeLessThanOrEqual(how.top);
+  // In reading order, wrapped or not: what it carries, where, how, then Run.
+  const order = [
+    find(/^Add to message$/),
+    find(/^Prompt options$/),
+    find(/^Project:/),
+    find(/^Branch$/),
+    find(/^Agent, model and reasoning$/),
+    find(/^Run/),
+  ];
+  for (const [index, next] of order.slice(1).entries()) {
+    const before = order[index];
+    const after = next.left >= before.right - 0.5 || next.top >= before.bottom - 0.5;
+    expect(after, `${next.name} follows ${before.name}`).toBe(true);
+  }
 }
+
+test('with short names every control shares one 36px row inside the surface', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.route('**/api/v1/agent/branches*', (route) =>
+    route.fulfill({ json: { branches: ['dev'], default: 'dev' } }),
+  );
+  await page.goto(`/?repo=${encodeURIComponent('fixture/repository')}`);
+  await expect(page.getByRole('button', { name: 'Branch', exact: true })).toHaveAttribute(
+    'value',
+    'dev',
+  );
+  const names = [
+    'Add to message',
+    'Prompt options',
+    'Project: fixture/repository',
+    'Branch',
+    chipName,
+  ];
+  const run = (await page.getByRole('button', { name: /^Run/ }).boundingBox())!;
+  expect(run.height).toBe(36);
+  const surface = (await page.locator('.ui-composer').boundingBox())!;
+  // 8px of padding and the 1px border, right and below.
+  expect(surface.x + surface.width - (run.x + run.width)).toBeCloseTo(9, 0);
+  expect(surface.y + surface.height - (run.y + run.height)).toBeCloseTo(9, 0);
+  for (const name of names) {
+    const control = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
+    expect(control.height, name).toBe(36);
+    expect(control.y, name).toBe(run.y);
+    expect(control.x + control.width, name).toBeLessThanOrEqual(run.x);
+  }
+});
 
 const chipName = 'Agent, model and reasoning';
 
@@ -125,6 +168,68 @@ for (const width of [1280, 768, 390, 320]) {
     await expect(chip).toBeFocused();
   });
 }
+
+// The pane centres the column with more room under it than over it, and only
+// while the column fits: a pane too short for it starts at the heading.
+test('the column sits a little above the middle of a tall pane, and at the top of a short one', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(`/?repo=${encodeURIComponent('fixture/repository')}`);
+  const heading = page.getByRole('heading', { level: 1, name: 'What should the agent do?' });
+  await expect(heading).toBeVisible();
+  const placed = () =>
+    page.locator('#agents-workspace').evaluate((pane) => {
+      const column = pane.querySelector('section')!.getBoundingClientRect();
+      const surface = pane.querySelector('.ui-composer')!.getBoundingClientRect();
+      const box = pane.getBoundingClientRect();
+      return {
+        above: column.top - box.top,
+        below: box.bottom - column.bottom,
+        width: surface.width,
+        scrolls: pane.scrollHeight > pane.clientHeight,
+        scrolled: pane.scrollTop,
+      };
+    });
+  const tall = await placed();
+  expect(tall.scrolls).toBe(false);
+  expect(tall.width).toBe(720);
+  expect(tall.above).toBeGreaterThan(48);
+  // 14vh under it against 48px over it, and the rest shared equally.
+  expect(tall.below - tall.above).toBeCloseTo(0.14 * 900 - 48, 0);
+
+  await page.setViewportSize({ width: 1440, height: 420 });
+  const short = await placed();
+  expect(short.scrolls).toBe(true);
+  expect(short.scrolled).toBe(0);
+  expect(short.above).toBe(24);
+  await expect(heading).toBeInViewport({ ratio: 1 });
+});
+
+// The box rises in as the page opens. A panel opened while it does is placed
+// against the window, and is still on its chip once the box has come to rest.
+test('a panel opened while the box rises in stays on its chip', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto(`/?repo=${encodeURIComponent('fixture/repository')}`);
+  const chip = page.getByRole('button', { name: chipName });
+  await chip.click();
+  const settings = page.getByRole('dialog', { name: chipName });
+  await expect(settings).toBeVisible();
+  await page
+    .locator('.ui-composer')
+    .evaluate((box) => Promise.all(box.getAnimations().map((animation) => animation.finished)));
+  await expect(settings).toBeInViewport({ ratio: 1 });
+  const [chipBox, panelBox] = [(await chip.boundingBox())!, (await settings.boundingBox())!];
+  expect(Math.abs(panelBox.x - chipBox.x)).toBeLessThan(1);
+  // Under the chip or over it, 6px away.
+  const gap = Math.min(
+    Math.abs(panelBox.y - (chipBox.y + chipBox.height)),
+    Math.abs(chipBox.y - (panelBox.y + panelBox.height)),
+  );
+  expect(gap).toBeLessThanOrEqual(12);
+});
 
 test('a composer narrower than the viewport wraps by its own width', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });

@@ -12,6 +12,21 @@ export const COMPOSER_MENU_SURFACE = `${MENU_COMPOSER} overflow-y-auto p-2`;
 /** The add menu: a popover on its own button, placed by `useAnchoredPopover`. */
 export const COMPOSER_POPOVER_SURFACE = `${MENU_POSITIONED} ${MENU_ACTIONS}`;
 
+/**
+ * A control in the new task's toolbar: 36px tall, with the 8px corners that
+ * are concentric with the box's 16px ones, 8px in. Borderless at rest.
+ */
+export const TOOLBAR_CONTROL = 'min-h-9 gap-[7px] px-2.5 py-1 text-[13.5px]';
+
+/**
+ * An icon-only composer control's size: at the toolbar's height in the new
+ * task's toolbar, and smaller beside a follow-up.
+ */
+export function iconButtonSize(toolbar?: boolean): string {
+  const size = toolbar ? 'h-9 w-9 rounded-lg' : 'h-7 w-7 rounded-md';
+  return `${size} [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11`;
+}
+
 export const COMPOSER_MENU_HEADING = MENU_HEADING;
 
 export const COMPOSER_MENU_ROW = MENU_ROW;

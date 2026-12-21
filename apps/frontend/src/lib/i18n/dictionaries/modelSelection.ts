@@ -8,7 +8,8 @@ export const modelSelectionEn = {
   // The new task's one chip for the three, and the panel it opens
   'composer.runSettings': 'Agent, model and reasoning',
   // What the dot on that chip says, while new models are on offer and unseen.
-  'composer.newModels': 'New models available',
+  'composer.newModels.one': '1 new model available',
+  'composer.newModels.other': '{count} new models available',
   // In that panel's model list, when no model runs the chosen agent.
   'composer.noModels': 'No model runs this agent yet.',
   'composer.reasoningForTurn': 'Reasoning for this run',

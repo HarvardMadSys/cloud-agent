@@ -24,6 +24,7 @@ import {
   MENU_SEARCH_INPUT,
 } from '@/components/ui/menuStyles';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
+import { TOOLBAR_CONTROL } from './composerMenuStyles';
 import { useComposerMenuLayout } from './useComposerMenuLayout';
 
 // Which repository a new task works on — chosen, never assumed.
@@ -51,6 +52,8 @@ function splitRepository(repo: string): [string, string] {
 }
 
 /** A box: a temporary workspace's sandbox, with no repository behind it. */
+const PROJECT_MARK = 'h-[15px] w-[15px] shrink-0 group-data-[chosen=true]:text-muted';
+
 function TemporaryMark({ className }: { className: string }) {
   return (
     <svg
@@ -274,14 +277,16 @@ export function RepositoryPicker({
             : value || t('composer.repositoryPlaceholder')
         }
         onClick={() => onOpenChange(!open)}
-        className={`ui-focus-ring inline-flex min-h-10 min-w-0 max-w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${
+        // A chosen project's mark is quiet beside its name.
+        data-chosen={Boolean(value)}
+        className={`ui-focus-ring group inline-flex min-w-0 max-w-full items-center rounded-lg font-medium transition-colors hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${TOOLBAR_CONTROL} ${
           open ? 'bg-surface-hover' : ''
         } ${value ? 'text-foreground' : 'text-accent'}`}
       >
         {temporary ? (
-          <TemporaryMark className="h-3.5 w-3.5 shrink-0" />
+          <TemporaryMark className={PROJECT_MARK} />
         ) : (
-          <GitHubMark className="h-3.5 w-3.5 shrink-0" />
+          <GitHubMark className={PROJECT_MARK} />
         )}
         {/* The name alone: the owner repeats across most rows and would take
             the room the name needs. The title, accessible name and menu rows

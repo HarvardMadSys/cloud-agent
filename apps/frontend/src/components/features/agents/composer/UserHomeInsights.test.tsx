@@ -88,12 +88,14 @@ describe('homepage user insights', () => {
     expect(document.querySelector('details')).toBeNull();
   });
 
-  it('announces loading, offers a retry after failure, then displays recovered suggestions or explains when there are none', () => {
+  it('announces loading without drawing it, offers a retry after failure, then displays recovered suggestions, and draws nothing when there are none', () => {
     const onRetry = vi.fn();
     const rendered = render(panel({ view: null, loading: true, onRetry }));
 
+    // For a screen reader alone: nothing is drawn while they load.
     expect(screen.getByRole('status')).toHaveTextContent('Loading your suggestions…');
-    expect(screen.queryByText(/Suggestions will appear/)).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveClass('sr-only');
+    expect(screen.getByRole('heading', { level: 2 })).toHaveClass('sr-only');
 
     rendered.rerender(panel({ view: null, error: true, onRetry }));
     expect(screen.getByRole('status')).toHaveTextContent(
@@ -108,12 +110,18 @@ describe('homepage user insights', () => {
     expect(screen.queryByRole('button', { name: 'Retry suggestions' })).not.toBeInTheDocument();
 
     rendered.rerender(panel({ view: { ...view, suggestions: [] }, onRetry }));
-    expect(
-      screen.getByText('Suggestions will appear when your activity provides enough context.'),
-    ).toBeVisible();
-    expect(
-      screen.queryByRole('button', { name: view.suggestions[0].title }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('region')).not.toBeInTheDocument();
+    expect(rendered.container).toHaveTextContent('');
+  });
+
+  // The pane centres the column above, so the room the chips take is kept
+  // for someone whose suggestions are still to come, or are none.
+  it('keeps its room, with nothing drawn in it, where the page asks', () => {
+    render(panel({ view: { ...view, suggestions: [] }, reserve: true }));
+    const region = screen.getByRole('region', { name: 'Suggestions for your next request' });
+    expect(region).toHaveClass('min-h-[78px]');
+    expect(within(region).queryByRole('button')).not.toBeInTheDocument();
+    expect(region.querySelector('[data-suggestion-note]')).toBeNull();
   });
 
   it('offers no chip while the task box takes nothing', () => {
@@ -176,13 +184,33 @@ describe('the suggestions the server makes, in Chinese', () => {
       (chip) => document.getElementById(chip.getAttribute('aria-describedby')!)!.textContent,
     );
     const notes = () =>
-      [...region.querySelectorAll('ul ~ p')].map((element) => element.textContent);
-    expect(notes()).toEqual([]);
+      [...region.querySelectorAll('[data-suggestion-note]')].map((element) => element.textContent);
+    // One line, always there, so nothing under it moves: where they come from.
+    const source = 'Suggested from your recent requests';
+    expect(notes()).toEqual([source]);
     fireEvent.focus(chips[0]);
     expect(notes()).toEqual([why[0]]);
+    // The pointer's chip comes before the focused one.
     fireEvent.pointerEnter(chips[1]);
     expect(notes()).toEqual([why[1]]);
     expect(why[1]).toContain('3 recent messages');
+    // A mouse that leaves takes its chip's advice with it; focus keeps its own.
+    fireEvent.pointerLeave(chips[1].closest('div')!, { pointerType: 'mouse' });
+    expect(notes()).toEqual([why[0]]);
+    fireEvent.blur(chips[0]);
+    expect(notes()).toEqual([source]);
+    // A finger's press stays: a touch screen has no hover to show it again.
+    fireEvent.pointerEnter(chips[1]);
+    fireEvent.pointerLeave(chips[1].closest('div')!, { pointerType: 'touch' });
+    expect(notes()).toEqual([why[1]]);
+  });
+
+  it('says where the suggestions come from in Chinese', () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(panel({ view: known }));
+    expect(document.querySelector('[data-suggestion-note]')).toHaveTextContent(
+      '根据你最近的请求给出的建议',
+    );
   });
 
   it('gives each one it knows its own opening words in English', () => {

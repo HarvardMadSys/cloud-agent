@@ -84,7 +84,7 @@ const chip = () => screen.getByRole('button', { name: 'Agent, model and reasonin
 /** Whether the chip shows its dot, and says so. */
 async function hasDot() {
   await act(async () => undefined);
-  return /New models available$/.test(chip().getAttribute('title') ?? '');
+  return /new models? available$/.test(chip().getAttribute('title') ?? '');
 }
 
 /** Opens the panel from the chip, as a click does, and finds its new models. */
@@ -164,10 +164,11 @@ afterEach(() => {
 describe('new models in the run settings', () => {
   it('put a dot on the chip, and in the panel each is marked New with an Add, what adding costs and the way to Settings', async () => {
     render(<Composer />);
-    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/New models available$/));
+    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/new models? available$/));
     expect(await hasDot()).toBe(true);
-    // Nothing under the composer competes with the task box.
-    expect(screen.queryByText(/new models? available/)).toBeNull();
+    // Nothing under the composer competes with the task box: the count is
+    // the chip's own, for a screen reader.
+    expect(screen.getByText(/^\d new models available$/)).toHaveClass('sr-only');
 
     const { section } = await openPanel();
     const rows = within(section).getAllByRole('listitem');
@@ -196,13 +197,13 @@ describe('new models in the run settings', () => {
     const list = screen.getByRole('listbox', { name: 'Model' });
     expect(section.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(list).toHaveFocus();
-    expect(screen.getByRole('dialog')).toHaveAccessibleDescription('New models available');
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/^\d new models available$/);
     expect(addConnectionModel).not.toHaveBeenCalled();
   });
 
   it('are not seen by opening the panel alone: a panel closed before they were in view leaves them new', async () => {
     render(<Composer />);
-    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/New models available$/));
+    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/new models? available$/));
     await openPanel();
     // Half a row's Add is not enough.
     inView('kept-b', 0.3);
@@ -214,7 +215,7 @@ describe('new models in the run settings', () => {
 
   it('are seen row by row as each comes into view or its Add has focus, and the panel keeps them for this visit', async () => {
     render(<Composer />);
-    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/New models available$/));
+    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/new models? available$/));
     const { section } = await openPanel();
 
     inView('kept-b');
@@ -240,7 +241,7 @@ describe('new models in the run settings', () => {
   it('count every listed row as seen where IntersectionObserver is missing', async () => {
     vi.stubGlobal('IntersectionObserver', undefined);
     render(<Composer />);
-    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/New models available$/));
+    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/new models? available$/));
     await openPanel();
     expect(seen()).toEqual(OFFER.models);
     expect(await hasDot()).toBe(false);
@@ -249,7 +250,7 @@ describe('new models in the run settings', () => {
   it('leave out the models seen in this browser before, and show no dot when all were', async () => {
     localStorage.setItem(DISMISSED_KEPT_MODELS, JSON.stringify(['kept-c']));
     const first = render(<Composer />);
-    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/New models available$/));
+    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/new models? available$/));
     const { section } = await openPanel();
     expect(within(section).getByRole('button', { name: 'Add kept-b' })).toBeInTheDocument();
     expect(within(section).getByRole('button', { name: 'Add kept-d' })).toBeInTheDocument();
@@ -292,7 +293,7 @@ describe('new models in the run settings', () => {
     const adding = held<ModelConnection>();
     vi.mocked(addConnectionModel).mockReturnValueOnce(adding.promise);
     render(<Composer />);
-    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/New models available$/));
+    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/new models? available$/));
     const { section } = await openPanel();
     // Read again once the connection changes: the provider no longer offers it.
     vi.mocked(listKeptModels).mockResolvedValue([
@@ -325,7 +326,7 @@ describe('new models in the run settings', () => {
     vi.mocked(listKeptModels).mockResolvedValue([{ ...OFFER, models: ['kept-b'] }]);
     vi.mocked(addConnectionModel).mockResolvedValue(saved);
     render(<Composer />);
-    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/New models available$/));
+    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/new models? available$/));
     const { section } = await openPanel();
 
     press(within(section).getByRole('button', { name: 'Add kept-b' }));
@@ -338,7 +339,7 @@ describe('new models in the run settings', () => {
   it('are seen once added, whether or not their row was in view', async () => {
     vi.mocked(addConnectionModel).mockResolvedValue(saved);
     render(<Composer />);
-    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/New models available$/));
+    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/new models? available$/));
     const { section } = await openPanel();
 
     fireEvent.click(within(section).getByRole('button', { name: 'Add kept-d' }));
@@ -351,7 +352,7 @@ describe('new models in the run settings', () => {
     const adding = held<ModelConnection>();
     vi.mocked(addConnectionModel).mockReturnValueOnce(adding.promise);
     render(<Composer />);
-    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/New models available$/));
+    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/new models? available$/));
     const { section } = await openPanel();
 
     press(within(section).getByRole('button', { name: 'Add kept-b' }));
@@ -375,7 +376,7 @@ describe('new models in the run settings', () => {
     ]);
     vi.mocked(addConnectionModel).mockResolvedValue(saved);
     render(<Composer />);
-    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/New models available$/));
+    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/new models? available$/));
     const { section } = await openPanel();
 
     const second = within(section).getByRole('group', { name: 'Second Inference' });
@@ -400,7 +401,7 @@ describe('new models in the run settings', () => {
   it('cannot be added to a connection that lists all it can', async () => {
     vi.mocked(listKeptModels).mockResolvedValue([{ ...OFFER, room: 0 }]);
     render(<Composer />);
-    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/New models available$/));
+    await waitFor(() => expect(chip()).toHaveAccessibleDescription(/new models? available$/));
     const { section } = await openPanel();
 
     expect(section).toHaveTextContent(

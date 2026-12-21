@@ -25,16 +25,12 @@ function ProfileAvatar({ userId, view }: { userId?: string; view: WorkInsights |
   const companionDataUrl = loading ? undefined : view?.avatar?.data_url;
   const companion = !imageDataUrl;
 
-  // 56px, beside the heading: New task is for the task box, which has to sit
+  // 48px, over the heading: New task is for the task box, which has to sit
   // high on the first screen. How the avatar is made is explained under My
   // Settings → Profile (`AvatarGuide`).
   return (
-    <div className="ui-avatar-glow relative isolate h-14 w-14 shrink-0">
-      <span
-        aria-hidden="true"
-        className="absolute inset-0 -rotate-6 rounded-2xl border border-accent/20 bg-accent/5"
-      />
-      <div className="absolute inset-0.5 overflow-hidden rounded-[14px] border border-border bg-surface shadow-sm">
+    <div className="relative h-12 w-12 shrink-0">
+      <div className="absolute inset-0 overflow-hidden rounded-[14px] border border-border bg-surface shadow-xs">
         <AvatarImage imageDataUrl={imageDataUrl} companionDataUrl={companionDataUrl} />
       </div>
       {companion && companionDataUrl ? (

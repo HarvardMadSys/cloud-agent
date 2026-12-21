@@ -624,7 +624,7 @@ describe('TaskComposer source-control onboarding', () => {
     // Named in the heading's words, with an example of a task until typed over.
     const box = screen.getByRole('textbox', { name: 'What should the agent do?' });
     expect(box).toBeEnabled();
-    expect(box).toHaveAttribute('placeholder', expect.stringMatching(/^Describe a task, e\.g\. /));
+    expect(box).toHaveAttribute('placeholder', 'Describe a task');
     // The choice says where the files stay; the delete confirmation warns of losing them.
     expect(await repositoryButton()).toHaveAccessibleDescription(TEMPORARY_HINT);
     expect(screen.queryByText(DELETE_WARNING)).not.toBeInTheDocument();

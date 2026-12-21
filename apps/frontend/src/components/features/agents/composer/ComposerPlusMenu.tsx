@@ -16,6 +16,7 @@ import {
   COMPOSER_MENU_HEADING,
   COMPOSER_MENU_ROW,
   COMPOSER_MENU_DETAIL,
+  iconButtonSize,
 } from './composerMenuStyles';
 import { useSubmenuFocus } from './useSubmenuFocus';
 
@@ -224,6 +225,7 @@ export function ComposerPlusMenu({
   onOpen,
   disabled = false,
   tooltipSide,
+  toolbar,
 }: {
   onFiles?: (files: File[]) => void;
   onOpenSkills: () => void;
@@ -253,6 +255,8 @@ export function ComposerPlusMenu({
   disabled?: boolean;
   /** Where the button's tooltip goes when it fits: away from the controls beside it. */
   tooltipSide?: TooltipSide;
+  /** In the new task's toolbar, at its controls' height. */
+  toolbar?: boolean;
 }) {
   const t = useT();
   const id = useId();
@@ -347,7 +351,7 @@ export function ComposerPlusMenu({
             if (!open) onOpen?.();
             setOpen(true);
           }}
-          className={`ui-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
+          className={`ui-focus-ring inline-flex shrink-0 items-center justify-center transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${iconButtonSize(toolbar)} ${
             open
               ? 'bg-surface-hover text-foreground'
               : 'text-muted hover:bg-surface-hover hover:text-foreground'

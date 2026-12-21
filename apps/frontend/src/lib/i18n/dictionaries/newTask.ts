@@ -11,7 +11,7 @@ export const newTaskEn = {
     'Describe a task. The agent works on a copy of your repository in an isolated sandbox, and opens a pull request when you ask.',
   'composer.subheadingTemporary':
     'Describe a task. The agent works in an isolated sandbox that starts empty.',
-  'composer.placeholder': 'Describe a task, e.g. “Add a dark-mode toggle to the settings page”',
+  'composer.placeholder': 'Describe a task',
   'composer.repository': 'Project',
   'composer.repositoryPlaceholder': 'Select project',
   'composer.repositorySearch': 'Search repositories…',
