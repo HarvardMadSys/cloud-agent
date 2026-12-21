@@ -317,12 +317,6 @@
       }
     },
     {
-      "files": ["src/app/(agents)/admin/hosts/CloudLabAutoscaling.tsx"],
-      "rules": {
-        "complexity": ["error", 30]
-      }
-    },
-    {
       "files": ["src/app/(agents)/admin/sandboxes/\\[sandboxId\\]/page.tsx"],
       "rules": {
         "complexity": ["error", 49]

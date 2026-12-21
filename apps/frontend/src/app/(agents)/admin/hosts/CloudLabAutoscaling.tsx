@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   getCloudLabAutoscaling,
@@ -12,49 +12,28 @@ import {
   type RenewalPolicy,
 } from '@/lib/api/compute';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
-import { Select } from '@/components/ui/Select';
 
-import {
-  AUTOSCALING_PROVIDERS,
-  connectionOptions,
-  NumericField,
-  Section,
-  type AutoscalingProviderId,
-} from './autoscaling-ui';
+import type { AutoscalingProviderId } from './autoscaling-ui';
 import {
   asDraft,
   autoscalingView,
   autoscalingWrite,
   deploymentProfileChoices,
-  formatDecision,
-  memberSlots,
   providerNodeTypeDefaults,
   saveError,
   signature,
-  storagePlaceholder,
   type Draft,
 } from './autoscalingPolicy';
+import AutoscalingCredentials from './AutoscalingCredentials';
+import AutoscalingLeaseRenewal, { type RenewalLeadField } from './AutoscalingLeaseRenewal';
+import AutoscalingPoolSize from './AutoscalingPoolSize';
+import AutoscalingSaveControls from './AutoscalingSaveControls';
+import AutoscalingScaleTiming from './AutoscalingScaleTiming';
+import AutoscalingSlotSizing from './AutoscalingSlotSizing';
+import AutoscalingStatus from './AutoscalingStatus';
 import ChameleonLeaseSettings from './ChameleonLeaseSettings';
-import { OneSshKeyNote } from './OneSshKey';
 import CloudLabExperimentSettings from './CloudLabExperimentSettings';
-import {
-  absoluteTime,
-  buttonClass,
-  ErrorNotice,
-  Field,
-  inputClass,
-  primaryClass,
-  Reasons,
-} from './compute-ui';
-
-function Count({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="rounded-xl border border-border bg-surface px-3 py-3">
-      <dt className="text-xs text-muted">{label}</dt>
-      <dd className="mt-1 text-lg font-semibold">{value}</dd>
-    </div>
-  );
-}
+import { buttonClass, ErrorNotice } from './compute-ui';
 
 export default function CloudLabAutoscaling({
   catalog,
@@ -181,15 +160,8 @@ export default function CloudLabAutoscaling({
       },
     }));
 
-  const changeRenewalMinutes = (
-    field:
-      | 'renew_before_seconds'
-      | 'extend_to_horizon_seconds'
-      | 'stop_new_groups_before_seconds'
-      | 'stop_claims_before_seconds'
-      | 'move_out_before_seconds',
-    minutes: number,
-  ) => changeRenewalPolicy((renewal) => ({ ...renewal, [field]: minutes * 60 }));
+  const changeRenewalMinutes = (field: RenewalLeadField, minutes: number) =>
+    changeRenewalPolicy((renewal) => ({ ...renewal, [field]: minutes * 60 }));
 
   const providerId = draft?.policy.provider_id ?? 'cloudlab';
   const providerLabel = providerId === 'chameleon' ? 'Chameleon' : 'CloudLab';
@@ -245,7 +217,6 @@ export default function CloudLabAutoscaling({
     nodeTypeDefaults,
   });
   const dirty = signature(draft) !== baseline.current;
-  const profileSet = new Set(policy.deployment_profiles);
 
   async function submit() {
     if (savingRef.current) return;
@@ -304,202 +275,36 @@ export default function CloudLabAutoscaling({
           </p>
         </div>
 
-        <section aria-label="Auto-scaling status" className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <h3 className="text-sm font-semibold">Current status</h3>
-            <span className="text-xs text-muted">
-              Observed {absoluteTime(snapshot.runtime.observed_at)}
-            </span>
-          </div>
-          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <Count label="Ready" value={counts.ready} />
-            <Count label="Provisioning" value={counts.provisioning} />
-            <Count label="Retiring" value={counts.retiring} />
-            <Count label="Applied slots" value={slots} />
-          </dl>
-          <dl className="space-y-2 text-sm">
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted">Queue pressure</dt>
-              <dd className="text-right">
-                {snapshot.runtime.queue_pressure} waiting
-                {snapshot.runtime.pressure_since
-                  ? ` · since ${absoluteTime(snapshot.runtime.pressure_since)}`
-                  : ''}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted">Last decision</dt>
-              <dd className="text-right">
-                {formatDecision(snapshot.runtime.last_decision)}
-                {snapshot.runtime.last_decision_at
-                  ? ` · ${absoluteTime(snapshot.runtime.last_decision_at)}`
-                  : ''}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-muted">Cooldown</dt>
-              <dd className="text-right">
-                {snapshot.runtime.cooldown_until
-                  ? `Until ${absoluteTime(snapshot.runtime.cooldown_until)}`
-                  : 'Inactive'}
-              </dd>
-            </div>
-          </dl>
-          <Reasons reasons={blockedReasons} />
-          {snapshot.members.length > 0 && (
-            <ul
-              className="divide-y divide-border rounded-xl border border-border"
-              aria-label="Pool members"
-            >
-              {snapshot.members.map((member) => (
-                <li key={member.allocation_id} className="px-3 py-3 text-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium">{member.host ?? member.allocation_id}</span>
-                    <span>{member.moving_out ? `${member.state}, moving out` : member.state}</span>
-                  </div>
-                  <p className="mt-1 text-xs text-muted">
-                    {member.deployment_profile} · {memberSlots(member, snapshot)}
-                  </p>
-                  {member.latest_operation_message && (
-                    <p className="mt-1 text-xs text-muted">{member.latest_operation_message}</p>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        <AutoscalingStatus
+          snapshot={snapshot}
+          counts={counts}
+          slots={slots}
+          blockedReasons={blockedReasons}
+        />
 
-        <Section title="Pool size">
-          <label className="flex items-start gap-3 text-sm">
-            <input
-              className="mt-1 h-4 w-4"
-              type="checkbox"
-              checked={policy.enabled}
-              disabled={!policy.enabled && enableBlockers.length > 0}
-              onChange={(event) =>
-                changePolicy((current) => ({ ...current, enabled: event.target.checked }))
-              }
-            />
-            <span>
-              <span className="block font-medium">Enable {providerLabel} auto-scaling</span>
-              <span className="mt-1 block text-xs text-muted">
-                The control plane adds pool Hosts only after sustained queue pressure.
-              </span>
-            </span>
-          </label>
-          {enableBlockers.length > 0 && (
-            <ul className="space-y-1 rounded-xl border border-status-warning/20 bg-status-warning/5 p-4 text-sm text-status-warning">
-              {enableBlockers.map((blocker) => (
-                <li key={blocker}>{blocker}</li>
-              ))}
-            </ul>
-          )}
-          <div className="grid grid-cols-2 gap-4">
-            <NumericField
-              label="Minimum hosts"
-              value={policy.min_hosts}
-              min={0}
-              max={8}
-              onChange={(value) => changePolicy((current) => ({ ...current, min_hosts: value }))}
-            />
-            <NumericField
-              label="Maximum hosts"
-              value={policy.max_hosts}
-              min={0}
-              max={8}
-              onChange={(value) => changePolicy((current) => ({ ...current, max_hosts: value }))}
-            />
-          </div>
-        </Section>
+        <AutoscalingPoolSize
+          policy={policy}
+          providerLabel={providerLabel}
+          enableBlockers={enableBlockers}
+          changePolicy={changePolicy}
+        />
 
-        <Section title="Credentials and deployment profiles">
-          <Field label="Provider">
-            <Select
-              className={inputClass}
-              value={providerId}
-              disabled={providerLocked}
-              onValueChange={(next) => changeProvider(next as AutoscalingProviderId)}
-              options={AUTOSCALING_PROVIDERS.map((id) => ({
-                value: id,
-                label: catalog.providers.find((entry) => entry.id === id)?.label ?? id,
-                disabled: !catalog.providers.some((entry) => entry.id === id),
-              }))}
-            />
-          </Field>
-          {providerLocked && (
-            <p className="text-xs text-muted">
-              Release every auto-scaled Host before the pool grows with another provider.
-            </p>
-          )}
-          <Field label={`Verified ${providerLabel} account`}>
-            <Select
-              className={inputClass}
-              required={configurationStarted && !isPausing}
-              value={policy.connection_id ?? ''}
-              onValueChange={(next) =>
-                changePolicy((current) => ({
-                  ...current,
-                  connection_id: next || null,
-                }))
-              }
-              options={connectionOptions(accountConnections)}
-            />
-          </Field>
-          <OneSshKeyNote sshKey={ssh} who="Autoscaled servers" />
-          <Field label="Sandbox storage path (optional)">
-            <input
-              className={inputClass}
-              maxLength={4096}
-              autoComplete="off"
-              value={policy.sandbox_storage_path ?? ''}
-              placeholder={storagePlaceholder(catalog, providerId)}
-              onChange={(event) =>
-                changePolicy((current) => ({
-                  ...current,
-                  sandbox_storage_path: event.target.value || null,
-                }))
-              }
-            />
-          </Field>
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">Deployment profiles</legend>
-            <p className="text-xs text-muted">
-              {policy.deployment_profiles.length} selected; {requiredProfiles} required at this
-              maximum.
-            </p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {profileChoices.map((profile) => (
-                <label
-                  key={profile.id}
-                  className="flex min-h-11 items-center gap-3 rounded-xl border border-border px-3 py-2 text-sm"
-                >
-                  <input
-                    type="checkbox"
-                    disabled={!profileSet.has(profile.id) && policy.deployment_profiles.length >= 8}
-                    checked={profileSet.has(profile.id)}
-                    onChange={(event) =>
-                      changePolicy((current) => ({
-                        ...current,
-                        deployment_profiles: event.target.checked
-                          ? [...current.deployment_profiles, profile.id]
-                          : current.deployment_profiles.filter((id) => id !== profile.id),
-                      }))
-                    }
-                  />
-                  <span>{profile.label}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-          {snapshot.profile_reservations.length > 0 && (
-            <p className="text-xs text-muted">
-              Reserved now:{' '}
-              {snapshot.profile_reservations
-                .map((reservation) => reservation.deployment_profile)
-                .join(', ')}
-            </p>
-          )}
-        </Section>
+        <AutoscalingCredentials
+          catalog={catalog}
+          snapshot={snapshot}
+          policy={policy}
+          providerId={providerId}
+          providerLabel={providerLabel}
+          providerLocked={providerLocked}
+          configurationStarted={configurationStarted}
+          isPausing={isPausing}
+          accountConnections={accountConnections}
+          ssh={ssh}
+          profileChoices={profileChoices}
+          requiredProfiles={requiredProfiles}
+          changePolicy={changePolicy}
+          changeProvider={changeProvider}
+        />
 
         {policy.provider_id === 'chameleon' ? (
           <ChameleonLeaseSettings
@@ -523,194 +328,30 @@ export default function CloudLabAutoscaling({
           />
         )}
 
-        <Section title="Lease renewal">
-          <label className="flex items-start gap-3 text-sm">
-            <input
-              className="mt-1 h-4 w-4"
-              type="checkbox"
-              checked={policy.renewal_policy.enabled}
-              onChange={(event) =>
-                changeRenewalPolicy((renewal) => ({
-                  ...renewal,
-                  enabled: event.target.checked,
-                }))
-              }
-            />
-            <span>
-              <span className="block font-medium">Request renewal automatically</span>
-              <span className="mt-1 block text-xs text-muted">
-                Extend controller-owned {providerLabel}{' '}
-                {providerId === 'chameleon' ? 'leases' : 'experiments'} before they expire.
-              </span>
-            </span>
-          </label>
-          <Field label="Renewal reason">
-            <textarea
-              className={inputClass}
-              required={policy.renewal_policy.enabled}
-              maxLength={2000}
-              rows={2}
-              value={policy.renewal_policy.reason}
-              onChange={(event) =>
-                changeRenewalPolicy((renewal) => ({
-                  ...renewal,
-                  reason: event.target.value,
-                }))
-              }
-            />
-          </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <NumericField
-              label="Request before expiry (minutes)"
-              value={policy.renewal_policy.renew_before_seconds / 60}
-              min={1}
-              max={10080}
-              step={1}
-              onChange={(value) => changeRenewalMinutes('renew_before_seconds', value)}
-            />
-            <NumericField
-              label="Extend ahead of now (minutes)"
-              value={policy.renewal_policy.extend_to_horizon_seconds / 60}
-              min={2}
-              max={43200}
-              step={1}
-              onChange={(value) => changeRenewalMinutes('extend_to_horizon_seconds', value)}
-            />
-            <NumericField
-              label="Stop new sandboxes before expiry (minutes)"
-              value={policy.renewal_policy.stop_new_groups_before_seconds / 60}
-              min={0}
-              max={10080}
-              step={1}
-              onChange={(value) => changeRenewalMinutes('stop_new_groups_before_seconds', value)}
-            />
-            <NumericField
-              label="Stop all new turns before expiry (minutes)"
-              value={policy.renewal_policy.stop_claims_before_seconds / 60}
-              min={0}
-              max={10080}
-              step={1}
-              onChange={(value) => changeRenewalMinutes('stop_claims_before_seconds', value)}
-            />
-            <NumericField
-              label="Move sandboxes to other servers before expiry (minutes, 0 = never)"
-              value={policy.renewal_policy.move_out_before_seconds / 60}
-              min={0}
-              max={10080}
-              step={1}
-              onChange={(value) => changeRenewalMinutes('move_out_before_seconds', value)}
-            />
-          </div>
-          <p className="text-xs text-muted">
-            The extension horizon must be greater than the renewal lead, which must be greater than
-            the stop-new-sandboxes lead. The stop-new-turns lead may be equal to or smaller than the
-            stop-new-sandboxes lead.
-          </p>
-          {renewalError && (
-            <p role="alert" className="text-sm text-status-warning">
-              {renewalError}
-            </p>
-          )}
-        </Section>
+        <AutoscalingLeaseRenewal
+          policy={policy}
+          providerId={providerId}
+          providerLabel={providerLabel}
+          renewalError={renewalError}
+          changeRenewalPolicy={changeRenewalPolicy}
+          changeRenewalMinutes={changeRenewalMinutes}
+        />
 
-        <Section title="Scale timing">
-          <div className="grid gap-4 sm:grid-cols-3">
-            <NumericField
-              label="Scale-up sustain (seconds)"
-              value={policy.scale_up_sustain_seconds}
-              min={0}
-              max={86400}
-              onChange={(value) =>
-                changePolicy((current) => ({ ...current, scale_up_sustain_seconds: value }))
-              }
-            />
-            <NumericField
-              label="Decision cooldown (seconds)"
-              value={policy.cooldown_seconds}
-              min={0}
-              max={86400}
-              onChange={(value) =>
-                changePolicy((current) => ({ ...current, cooldown_seconds: value }))
-              }
-            />
-            <NumericField
-              label="Scale-down idle (seconds)"
-              value={policy.scale_down_idle_seconds}
-              min={60}
-              max={604800}
-              onChange={(value) =>
-                changePolicy((current) => ({ ...current, scale_down_idle_seconds: value }))
-              }
-            />
-          </div>
-          <label className="flex items-start gap-3 text-sm">
-            <input
-              className="mt-1 h-4 w-4"
-              type="checkbox"
-              checked={policy.scale_down_enabled}
-              onChange={(event) =>
-                changePolicy((current) => ({
-                  ...current,
-                  scale_down_enabled: event.target.checked,
-                }))
-              }
-            />
-            <span>
-              <span className="block font-medium">Allow guarded scale-down</span>
-              <span className="mt-1 block text-xs text-muted">
-                Only controller-owned, idle members that pass the normal retirement checks are
-                eligible. Manual servers are never selected.
-              </span>
-            </span>
-          </label>
-        </Section>
+        <AutoscalingScaleTiming policy={policy} changePolicy={changePolicy} />
 
-        <Section title="Automatic slot sizing">
-          <p className="text-sm text-muted">
-            Formula v{policy.slot_policy.formula_version}: slots = min(floor(
-            {policy.slot_policy.cpu_reservation_fraction} × logical cores ÷{' '}
-            {policy.slot_policy.cpu_per_slot}), floor((RAM GiB −{' '}
-            {policy.slot_policy.memory_reserve_gib}) ÷ {policy.slot_policy.memory_per_slot_gib}),{' '}
-            {policy.slot_policy.max_slots}), with a minimum of {policy.slot_policy.min_slots}.
-          </p>
-          <p className="text-xs text-muted">
-            The controller calculates the result from each fresh Host capacity report; the member
-            list above shows desired and applied values.
-          </p>
-        </Section>
+        <AutoscalingSlotSizing policy={policy} />
 
-        <ErrorNotice error={error} />
-        {conflict && (
-          <div className="rounded-xl border border-status-warning/20 bg-status-warning/5 p-4 text-sm">
-            <p>
-              Your draft is preserved. Refresh from the server to discard it and load the latest
-              revision.
-            </p>
-            <button className={`${buttonClass} mt-3`} type="button" onClick={() => void load(true)}>
-              Refresh from server
-            </button>
-          </div>
-        )}
-        {saved && (
-          <p role="status" className="text-sm text-status-success">
-            Auto-scaling settings saved.
-          </p>
-        )}
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            className={primaryClass}
-            type="submit"
-            disabled={
-              saving ||
-              !dirty ||
-              saveBlockers.length > 0 ||
-              (policy.enabled && enableBlockers.length > 0)
-            }
-          >
-            {saving ? 'Saving…' : 'Save auto-scaling'}
-          </button>
-          <span className="text-xs text-muted">Revision {policy.revision}</span>
-        </div>
+        <AutoscalingSaveControls
+          policy={policy}
+          error={error}
+          conflict={conflict}
+          saved={saved}
+          saving={saving}
+          dirty={dirty}
+          saveBlockers={saveBlockers}
+          enableBlockers={enableBlockers}
+          load={load}
+        />
       </fieldset>
     </form>
   );
