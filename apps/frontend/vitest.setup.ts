@@ -29,6 +29,13 @@ vi.mock('@/lib/api/serverNames', () => ({
   getServerNames: vi.fn(async () => new Map()),
 }));
 
+// A waiting turn and every admin page ask whether turns are starting. Tests
+// see that they are unless they say otherwise.
+vi.mock('@/lib/api/queueStatus', () => ({
+  getQueueStatus: vi.fn(async () => ({ stalled: null })),
+  getAdminQueueStatus: vi.fn(async () => ({ alarm: '', queue: {}, checked_at: '' })),
+}));
+
 // `findBy*` and `waitFor` give up after 1 s by default. That is a wait for a
 // render, not a requirement on it, and on a busy CI host a render that is
 // correct took longer: an admin page whose mocked data always shows "3.73 s"

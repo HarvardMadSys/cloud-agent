@@ -267,6 +267,7 @@ def create_app() -> FastAPI:
         model_connections,
         model_sign_in,
         owner_usage,
+        queue_status,
         routes,
         session,
         site_config,
@@ -327,6 +328,7 @@ def create_app() -> FastAPI:
 
     app.include_router(environments.router)
     app.include_router(work_insights.router)
+    app.include_router(queue_status.router)
     app.include_router(agent_memory.router)
     app.include_router(user_profile.router)
     app.include_router(model_connections.router)

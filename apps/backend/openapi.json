@@ -1536,6 +1536,37 @@
         "title": "AdminConversationTurn",
         "type": "object"
       },
+      "AdminQueueStatus": {
+        "additionalProperties": false,
+        "description": "The queue monitor's decision, with the counts it was made from.",
+        "properties": {
+          "alarm": {
+            "description": "Empty when turns are starting; otherwise `execution_unconfigured`, `queued_without_host`, `queue_not_starting` or `queue_health_unavailable` (the queue could not be read).",
+            "title": "Alarm",
+            "type": "string"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "queue": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "`queued` (turns waiting past the alert age), `unavailable` (of those, turns no serving host may take), `running`, and when the sandbox manager credential is empty `sandbox_manager_credential_missing` and `sandbox_manager_credential_in_environment`.",
+            "title": "Queue",
+            "type": "object"
+          }
+        },
+        "required": [
+          "alarm",
+          "queue",
+          "checked_at"
+        ],
+        "title": "AdminQueueStatus",
+        "type": "object"
+      },
       "AdminRun": {
         "description": "One user turn, without its prompt, result, raw error or caller metadata.",
         "properties": {
@@ -20022,6 +20053,34 @@
         "title": "OwnerCurrentUse",
         "type": "object"
       },
+      "OwnerQueueStatus": {
+        "additionalProperties": false,
+        "description": "Whether turns can start now, as the owner of a waiting turn is told.",
+        "properties": {
+          "stalled": {
+            "anyOf": [
+              {
+                "enum": [
+                  "execution_unconfigured",
+                  "queued_without_host",
+                  "queue_not_starting"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when turns are starting. Otherwise why none can: `execution_unconfigured` (the deployment cannot hand turns to any server until an administrator finishes its setup), `queued_without_host` (no server that may run a waiting turn is online) or `queue_not_starting` (turns wait and none runs).",
+            "title": "Stalled"
+          }
+        },
+        "required": [
+          "stalled"
+        ],
+        "title": "OwnerQueueStatus",
+        "type": "object"
+      },
       "OwnerResourceDay": {
         "additionalProperties": false,
         "description": "One UTC day of the window; the last one ends now.",
@@ -33974,6 +34033,53 @@
         "summary": "Summarize Profiling Run"
       }
     },
+    "/admin/agent/queue-status": {
+      "get": {
+        "description": "The queue monitor's decision now, with its counts.",
+        "operationId": "admin_queue_status_admin_agent_queue_status_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminQueueStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Queue Status"
+      }
+    },
     "/admin/agent/runner-hosts": {
       "get": {
         "description": "List every machine in the agent runner pool, and the pinned one.",
@@ -46775,6 +46881,56 @@
         "summary": "Rewrite Agent Prompt",
         "tags": [
           "prompts"
+        ]
+      }
+    },
+    "/v1/agent/queue-status": {
+      "get": {
+        "description": "Why queued turns are not starting, without counts or names; null when they are.",
+        "operationId": "owner_queue_status_v1_agent_queue_status_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerQueueStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Owner Queue Status",
+        "tags": [
+          "jobs"
         ]
       }
     },

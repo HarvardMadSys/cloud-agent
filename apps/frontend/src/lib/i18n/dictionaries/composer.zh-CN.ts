@@ -67,6 +67,13 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'jobPage.openWorkspace': '打开工作区',
   'jobPage.closeWorkspace': '关闭工作区',
   'jobPage.waitingToStart': '等待开始',
+  'jobPage.queueStall.title': '暂未开始。',
+  'jobPage.queueStall.executionUnconfigured':
+    '管理员在「管理 › 设置」中保存沙箱管理器凭据之前，本服务无法把任务交给服务器。你的任务会继续排队，保存后即开始。',
+  'jobPage.queueStall.noHost':
+    '目前没有能运行此任务的服务器在线。任务会继续排队，服务器恢复后即开始。',
+  'jobPage.queueStall.notStarting':
+    '本服务目前有任务在排队，但没有任何任务在运行。此任务会继续排队，恢复后即开始。',
   'jobPage.terminal': '终端',
   'jobPage.files': '文件',
   'jobPage.loading': '正在加载任务…',

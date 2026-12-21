@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef } from 'react';
 import { useDocumentTitle } from '@/components/DocumentTitle';
+import { AdminQueueNotice } from './AdminQueueNotice';
 import { AdminSetupNotice } from './AdminSetupNotice';
 
 const SECTIONS = [
@@ -69,6 +70,7 @@ export function AdminNavigation({
   }, [section]);
   return (
     <>
+      <AdminQueueNotice />
       {current !== 'settings' && <AdminSetupNotice />}
       <nav
         ref={navigation}

@@ -15,6 +15,8 @@ import asyncio
 import logging
 import os
 import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import httpx
@@ -95,6 +97,74 @@ def queue_alarm(snapshot: dict[str, int]) -> str:
     if snapshot["queued"] and not snapshot["running"]:
         return "queue_not_starting"
     return ""
+
+
+#: How long one look at the queue answers every reader in this process. The
+#: look takes the runner policy's lock, as the monitor's does, so readers who
+#: open a waiting turn at the same time share it rather than each taking it.
+QUEUE_STATUS_TTL_S = 15.0
+
+#: The alarms a waiting turn's owner is told about. They name what the
+#: deployment lacks, never its counts, hosts or settings' values.
+OWNER_VISIBLE_ALARMS = frozenset(
+    {EXECUTION_UNCONFIGURED, "queued_without_host", "queue_not_starting"}
+)
+
+
+@dataclass(frozen=True)
+class QueueStatus:
+    """One look at whether queued turns can start, and why not."""
+
+    #: ``queue_alarm``'s answer, or ``queue_health_unavailable``; ``""`` when
+    #: nothing is stalled.
+    alarm: str
+    #: The counts it was decided from; empty when they could not be read.
+    queue: dict[str, int]
+    checked_at: datetime
+
+
+class QueueStatusReader:
+    """The queue's status as the monitor decides it, read at most once per TTL.
+
+    Unlike the monitor, one look decides: a reader asks because a turn is
+    waiting now, and the next look is ``QUEUE_STATUS_TTL_S`` away. A failed
+    read is ``queue_health_unavailable``, which no owner is shown.
+    """
+
+    def __init__(self, *, ttl_seconds: float = QUEUE_STATUS_TTL_S) -> None:
+        self._ttl = ttl_seconds
+        self._lock = asyncio.Lock()
+        self._status: QueueStatus | None = None
+        self._read_at = 0.0
+
+    async def status(self, store: HostPoolRepository | None) -> QueueStatus:
+        """The last look if it is younger than the TTL, otherwise a new one."""
+        async with self._lock:
+            if self._status is None or time.monotonic() - self._read_at >= self._ttl:
+                self._status = await _look(store)
+                self._read_at = time.monotonic()
+            return self._status
+
+
+async def _look(store: HostPoolRepository | None) -> QueueStatus:
+    configuration = execution_configuration()
+    snapshot: dict[str, int] = {}
+    alarm = ""
+    try:
+        if store is not None:
+            async with asyncio.timeout(15):
+                snapshot = await store.queue_health(
+                    expected_deployment_sha=os.environ.get("AGENT_DEPLOYMENT_SHA", ""),
+                    queue_alert_after_s=number_setting("queue_alert_after_s"),
+                )
+        snapshot = {**snapshot, **configuration}
+        alarm = queue_alarm({"queued": 0, "unavailable": 0, "running": 0, **snapshot})
+    except Exception:
+        logger.warning("queue_status_read_failed", exc_info=True)
+        # The credential needs no database: an empty one still stops every turn.
+        snapshot = dict(configuration)
+        alarm = EXECUTION_UNCONFIGURED if configuration else "queue_health_unavailable"
+    return QueueStatus(alarm=alarm, queue=snapshot, checked_at=datetime.now(UTC))
 
 
 async def deliver_alert(event: str, snapshot: dict[str, int]) -> None:
