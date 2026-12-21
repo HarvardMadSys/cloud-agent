@@ -1,7 +1,7 @@
 import type { ComputeConnection } from '@/lib/api/compute';
 
 import { describeActor } from '../audit/describe';
-import { ago, dateTime } from '../shared';
+import { ago, Time } from '../shared';
 
 const muted = 'text-gray-500 dark:text-gray-400';
 
@@ -16,9 +16,7 @@ function Added({ sshKey }: { sshKey: ComputeConnection }) {
       {when && (
         <>
           {' '}
-          <time dateTime={when} title={dateTime(when)}>
-            {ago(when)}
-          </time>
+          <Time value={when}>{ago(when)}</Time>
         </>
       )}
       {who && (

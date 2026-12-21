@@ -11,11 +11,20 @@ import {
   conversationQuery,
   type AdminConversationDetail,
 } from '@/lib/api/adminConversations';
+import type { AdminRunFilters } from '@/lib/api/adminRuns';
 
 import { AdminNavigation } from '../../AdminNavigation';
 import { CopyableId } from '../../CopyableId';
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
-import { AdminRequired, BUTTON, CARD, dateTime, ErrorNotice, RunState } from '../../shared';
+import {
+  AdminRequired,
+  BUTTON,
+  CARD,
+  ErrorNotice,
+  RunState,
+  Time,
+  TimeWithUtc,
+} from '../../shared';
 import { useCursorPages } from '../../useCursorPages';
 import { conversationLink } from '../filters';
 import { AccountName } from '../../accountNames';
@@ -36,6 +45,24 @@ export default function AdminConversationPage() {
     <Suspense>
       <LinkedConversation key={state.user?.id ?? 'admin'} />
     </Suspense>
+  );
+}
+
+/** The selection a link brought: its window, each end with UTC on hover, then its other filters. */
+function LinkedFilters({ filters }: { filters: AdminRunFilters | null }) {
+  const rest = Object.entries(filters ?? {})
+    .filter(([key]) => key !== 'since' && key !== 'until')
+    .map(([key, value]) => `${key}: ${value}`);
+  return (
+    <p className="mt-1 break-words text-xs text-gray-500 dark:text-gray-400">
+      {filters?.since && (
+        <>
+          Turns created <Time value={filters.since} /> – <Time value={filters.until} />
+          {rest.length > 0 && ' · '}
+        </>
+      )}
+      {rest.join(' · ')}
+    </p>
   );
 }
 
@@ -118,8 +145,11 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
               {[
                 ['User', <AccountName key="user" id={conversation.user_id} />],
                 ['Repository', conversation.repo ?? 'None (Scratch)'],
-                ['Created', dateTime(conversation.created_at)],
-                ['Last activity', dateTime(conversation.last_activity_at)],
+                ['Created', <TimeWithUtc key="created" value={conversation.created_at} />],
+                [
+                  'Last activity',
+                  <TimeWithUtc key="last-activity" value={conversation.last_activity_at} />,
+                ],
               ].map(([label, value]) => (
                 <div key={String(label)} className="min-w-0">
                   <dt className="text-xs text-gray-500 dark:text-gray-400">{label}</dt>
@@ -136,17 +166,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
             {linked.linked && (
               <div className="mt-3 text-sm text-gray-600 dark:text-gray-300">
                 <p>Showing the full session. Matching turns are marked for the selected filters.</p>
-                <p className="mt-1 break-words text-xs text-gray-500 dark:text-gray-400">
-                  {[
-                    linked.filters?.since &&
-                      `Turns created ${dateTime(linked.filters.since)} – ${dateTime(linked.filters.until)}`,
-                    ...Object.entries(linked.filters ?? {})
-                      .filter(([key]) => key !== 'since' && key !== 'until')
-                      .map(([key, value]) => `${key}: ${value}`),
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
+                <LinkedFilters filters={linked.filters} />
               </div>
             )}
             <div className={`${CARD} mt-4 overflow-x-auto`}>
@@ -203,7 +223,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
                         {turn.tool_calls}
                       </td>
                       <td className="whitespace-nowrap px-5 py-4 text-xs text-gray-500 dark:text-gray-400">
-                        {dateTime(turn.created_at)}
+                        <Time value={turn.created_at} />
                       </td>
                     </tr>
                   ))}

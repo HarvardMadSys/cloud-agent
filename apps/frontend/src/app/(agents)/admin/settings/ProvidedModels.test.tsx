@@ -8,6 +8,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import * as api from '@/lib/api/adminOperatorModels';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { LanguageMenu } from '@/test/locale';
+import { inTimeZone } from '@/test/timeZone';
 
 import ProvidedModelsSettings from './ProvidedModels';
 import {
@@ -172,18 +173,25 @@ describe('the list of provided connections', () => {
     expect(onAccessDenied).not.toHaveBeenCalled();
   });
 
-  it('warns since when the provider has refused the stored key', async () => {
-    const since = '2026-11-11T08:30:00Z';
-    vi.mocked(api.listOperatorModelConnections).mockResolvedValue(
-      providedList([providedConnection({ key_refused_at: since })]),
-    );
-    render(<ProvidedModelsSettings />);
-    const house = await card();
-    expect(
-      within(house).getByText(
-        `The provider has refused the stored API key since ${new Date(since).toLocaleString()}. Requests on this connection fail until a working key is saved.`,
-      ),
-    ).toHaveAttribute('role', 'alert');
+  describe('in New York', () => {
+    inTimeZone('America/New_York');
+
+    it('warns since when the provider has refused the stored key, in local time', async () => {
+      const since = '2026-11-11T08:30:00Z';
+      vi.mocked(api.listOperatorModelConnections).mockResolvedValue(
+        providedList([providedConnection({ key_refused_at: since })]),
+      );
+      render(<ProvidedModelsSettings />);
+      const house = await card();
+      const alert = within(house).getByText(
+        'The provider has refused the stored API key since Nov 11, 2026, 3:30:00 AM EST. Requests on this connection fail until a working key is saved.',
+      );
+      expect(alert).toHaveAttribute('role', 'alert');
+      expect(alert).toHaveAttribute(
+        'title',
+        expect.stringMatching(/\nNov 11, 2026, 8:30:00\sAM UTC$/),
+      );
+    });
   });
 
   it('offers a retry when the list cannot be read', async () => {

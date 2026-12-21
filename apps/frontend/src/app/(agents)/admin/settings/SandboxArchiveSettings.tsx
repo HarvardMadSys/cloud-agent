@@ -11,6 +11,7 @@ import type {
 import { SANDBOX_ARCHIVE_PREFIX } from '@/lib/api/adminArchiveSettings';
 
 import { AdvancedSettings, SettingsSection } from '../SettingsSection';
+import { Time } from '../shared';
 import { LearnMore } from './SettingHelp';
 import {
   GIB,
@@ -532,7 +533,7 @@ export default function SandboxArchiveSettingsCard({
           </button>
           {settings.updated_at && (
             <span className="text-xs text-gray-500 dark:text-gray-400">
-              Last saved {new Date(settings.updated_at).toLocaleString('en-US')}
+              Last saved <Time value={settings.updated_at} />
             </span>
           )}
         </div>

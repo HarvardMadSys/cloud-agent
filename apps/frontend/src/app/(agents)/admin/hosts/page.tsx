@@ -60,12 +60,11 @@ import CapacityPanel from './CapacityPanel';
 import ComputeResources from './ComputeResources';
 import HostRow from './HostRow';
 import { ServerDefaultsNote, ServerSettingsPanel } from './HostSettings';
-import { HostTableHead, TableSkeleton } from './HostTableHead';
+import { HostTableHead, StaleReadNote, TableSkeleton } from './HostTableHead';
 import PlacementControl from './PlacementControl';
 import hostStyles from './host-controls.module.css';
 import {
   type HostGroupCapacity,
-  formatUtcTimestamp,
   groupCapacityFacts,
   liveAgeSeconds,
   monotonicNow,
@@ -599,12 +598,7 @@ function HostsView() {
     );
     return (
       <div className={hostStyles.controls}>
-        {refreshFailed && (
-          <p aria-live="polite" className="mt-3 text-xs text-amber-700 dark:text-amber-300">
-            Refresh failed — showing the last successful read
-            {pool?.observedAt ? ` from ${formatUtcTimestamp(pool.observedAt)}` : ''}.
-          </p>
-        )}
+        {refreshFailed && <StaleReadNote observedAt={pool?.observedAt} />}
         {loading && pool === null ? (
           <TableSkeleton />
         ) : scopedVisible.length === 0 ? (

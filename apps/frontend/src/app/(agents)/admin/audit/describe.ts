@@ -451,7 +451,7 @@ export function hasSentence(action: string): boolean {
 
 /**
  * "2 min ago", "3 h ago", "Yesterday" or a date, with the exact time kept for
- * the title. Days are UTC days, as on every admin page.
+ * the title. Days are the viewer's local days, as the exact time on hover is.
  */
 export function describeWhen(iso: string, now: number = Date.now()): string {
   const time = new Date(iso).getTime();
@@ -460,10 +460,8 @@ export function describeWhen(iso: string, now: number = Date.now()): string {
   if (seconds < 3_600) return `${Math.floor(seconds / 60)} min ago`;
   if (seconds < 86_400) return `${Math.floor(seconds / 3_600)} h ago`;
   // The day before today's, not anything under two days old.
-  if (Math.floor(now / 86_400_000) - Math.floor(time / 86_400_000) === 1) return 'Yesterday';
-  return new Date(iso).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (new Date(time).toDateString() === yesterday.toDateString()) return 'Yesterday';
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }

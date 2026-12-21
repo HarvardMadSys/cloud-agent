@@ -8,7 +8,8 @@ import {
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { NodeTypesField, NumericField, RegisteredHostKeys, Section } from './autoscaling-ui';
-import { absoluteTime, buttonClass, Field, inputClass } from './compute-ui';
+import { Time } from '../shared';
+import { buttonClass, Field, inputClass } from './compute-ui';
 
 export function parseBindings(value: string): Record<string, unknown> {
   const parsed = JSON.parse(value) as unknown;
@@ -106,7 +107,7 @@ function PreferredNodeInventory({
         </div>
         {availability && (
           <span className="text-xs text-muted">
-            Observed {absoluteTime(availability.observed_at)}
+            Observed <Time value={availability.observed_at} fallback="Not observed" />
           </span>
         )}
       </div>

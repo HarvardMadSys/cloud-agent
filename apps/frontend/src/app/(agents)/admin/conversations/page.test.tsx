@@ -23,6 +23,7 @@ import type {
 import { getAdminConversation, getAdminConversations } from '@/lib/api/adminConversations';
 import { getAdminRuns } from '@/lib/api/adminRuns';
 import { APIError } from '@/lib/utils/errors';
+import { inTimeZone } from '@/test/timeZone';
 
 const context = vi.hoisted(() => ({ admin: true, user: 'admin', query: '', threadId: 'thread-1' }));
 vi.mock('@/components/providers', () => ({
@@ -234,9 +235,13 @@ describe('session navigation', () => {
       .mockResolvedValue(page([conversation({ thread_id: 'thread-2', title: 'Second chat' })]));
     render(<List />);
     const link = await screen.findByRole('link', { name: 'Fix login' });
-    // A linked window is no preset, so the toolbar names its days.
+    // A linked window is no preset, so the toolbar names its days, in UTC as
+    // Usage's are, and its exact ends on hover.
     expect(screen.getByLabelText('Turn created')).toHaveTextContent('Custom');
-    expect(screen.getByText('Sep 10 – Sep 17')).toBeInTheDocument();
+    expect(screen.getByText('Sep 10 – Sep 17 UTC')).toHaveAttribute(
+      'title',
+      expect.stringMatching(/\nSep 10, 2026, 8:00:00\sAM UTC – Sep 17, 2026, 8:00:00\sAM UTC$/),
+    );
     // No control shows the identities the link arrived with, so they are stated.
     expect(
       screen.getByText('User: owner · Repository: org/repo · Agent: claude-code · Model: model-a'),
@@ -374,6 +379,21 @@ describe('session turns', () => {
       'href',
       `/admin/activity?${context.query}`,
     );
+  });
+
+  describe('in New York', () => {
+    inTimeZone('America/New_York');
+
+    it("prints the session's times in local time and in UTC, with no hover needed", async () => {
+      render(<Detail />);
+      await screen.findByRole('heading', { name: 'Fix login' });
+      const value = (label: string) =>
+        screen.getByText(label, { selector: 'dt' }).nextElementSibling;
+      expect(value('Created')).toHaveTextContent('Sep 10, 2026, 4:00:00 AM EDT');
+      expect(value('Created')).toHaveTextContent('Sep 10, 2026, 8:00:00 AM UTC');
+      expect(value('Last activity')).toHaveTextContent('Sep 17, 2026, 4:00:00 AM EDT');
+      expect(value('Last activity')).toHaveTextContent('Sep 17, 2026, 8:00:00 AM UTC');
+    });
   });
 
   it('opens a session at its /admin/sessions address with the entire history, not the list default window', async () => {

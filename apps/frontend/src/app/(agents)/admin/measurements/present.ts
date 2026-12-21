@@ -95,19 +95,6 @@ export function shareOf(
   return `${percent.toLocaleString('en-US', { maximumFractionDigits: 1 })}%`;
 }
 
-/** An instant as `Sep 22, 08:00 UTC`, for labels where the full form is too long. */
-export function shortTime(value: string | null | undefined): string {
-  if (!value || !Number.isFinite(Date.parse(value))) return '—';
-  return `${new Date(value).toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-    timeZone: 'UTC',
-  })} UTC`;
-}
-
 // ---------------------------------------------------------------------------
 // Names
 // ---------------------------------------------------------------------------

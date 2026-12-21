@@ -25,15 +25,7 @@ import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
 import { useQueryFilters } from '../filters';
 import { UsersTabs } from '../UsersTabs';
-import {
-  accessDenied,
-  AdminRequired,
-  BUTTON,
-  CARD,
-  ErrorNotice,
-  INPUT,
-  dateTime,
-} from '../../shared';
+import { accessDenied, AdminRequired, BUTTON, CARD, ErrorNotice, INPUT, Time } from '../../shared';
 
 const STATES: { key: AdminTeamStateFilter; label: string }[] = [
   { key: 'active', label: 'Active' },
@@ -273,7 +265,9 @@ function AdminTeams() {
                     <td className="px-4 py-3 text-right tabular-nums">
                       {team.pending_request_count}
                     </td>
-                    <td className="px-4 py-3 text-xs text-muted">{dateTime(team.created_at)}</td>
+                    <td className="px-4 py-3 text-xs text-muted">
+                      <Time value={team.created_at} />
+                    </td>
                   </tr>
                 ))}
               </tbody>

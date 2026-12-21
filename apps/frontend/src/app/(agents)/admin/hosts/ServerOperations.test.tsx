@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/compute';
 import type { ComputeAllocation, ComputeOperation } from '@/lib/api/compute';
 import { renewalPolicy } from '@/test/compute';
+import { inTimeZone } from '@/test/timeZone';
 
 import { ServerActivity, SetupNeedsAttention } from './ServerOperations';
 
@@ -221,6 +222,8 @@ describe('SetupNeedsAttention', () => {
 
 describe('ServerActivity', () => {
   afterEach(cleanup);
+  // The time is local, with the zone named; these tests view it from New York.
+  inTimeZone('America/New_York');
 
   it("lists only this server's operations and opens the one chosen", () => {
     const onOpen = vi.fn();
@@ -243,7 +246,11 @@ describe('ServerActivity', () => {
     render(<ServerActivity allocationId="pot" operations={[setup()]} onOpen={vi.fn()} />);
     const time = screen.getByRole('button', { name: /acquire · blocked/ }).querySelector('time');
     expect(time).toHaveAttribute('dateTime', '2026-12-09T02:32:00Z');
-    expect(time?.textContent).toMatch(/12\/9\/2026/);
+    expect(time).toHaveTextContent('Dec 8, 2026, 9:32:00 PM EST');
+    expect(time).toHaveAttribute(
+      'title',
+      'Dec 8, 2026, 9:32:00 PM EST\nDec 9, 2026, 2:32:00 AM UTC',
+    );
   });
 
   it('says when the server has no operations', () => {

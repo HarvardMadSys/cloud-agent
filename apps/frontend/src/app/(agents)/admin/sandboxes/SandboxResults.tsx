@@ -7,7 +7,7 @@ import { conversationHref } from '@/lib/api/adminConversations';
 import { Select } from '@/components/ui/Select';
 
 import { countOf } from '../hosts/format';
-import { BUTTON, dateTime, ErrorNotice } from '../shared';
+import { BUTTON, ErrorNotice, Time } from '../shared';
 import type { FilterChange } from '../users/filters';
 import { DEFAULT_SANDBOX_FILTERS, STATE_OPTIONS, type SandboxFilters } from './filters';
 import type { SandboxInventorySnapshot } from './inventorySync';
@@ -326,7 +326,7 @@ export function SandboxResults({
       </label>
       {snapshot && (
         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-          Last refreshed: {dateTime(snapshot.observedAt)}
+          Last refreshed: <Time value={snapshot.observedAt} />
         </p>
       )}
       {snapshot && (

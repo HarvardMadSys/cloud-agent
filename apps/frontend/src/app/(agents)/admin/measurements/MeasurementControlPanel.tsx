@@ -53,8 +53,16 @@ import {
 } from '@/lib/api/adminMeasurements';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { accessDenied, BUTTON, CARD, dateTime, ErrorNotice, INPUT, number } from '../shared';
-import { shortTime } from './present';
+import {
+  accessDenied,
+  BUTTON,
+  CARD,
+  dateTime,
+  ErrorNotice,
+  INPUT,
+  number,
+  timeTitle,
+} from '../shared';
 
 /** A live experiment changes within seconds; an idle deployment does not. */
 const LIVE_POLL_MS = 5000;
@@ -702,8 +710,8 @@ function RunFacts({
   ];
   if (run.started_at) {
     items.push(
-      <span key="since" title={dateTime(run.started_at)}>
-        since {shortTime(run.started_at)}
+      <span key="since" title={timeTitle(run.started_at)}>
+        since {dateTime(run.started_at, { form: 'short' })}
       </span>,
     );
   }
@@ -714,7 +722,7 @@ function RunFacts({
   );
   if (run.expires_at !== null) {
     items.push(
-      <span key="expires" title={`Stops at ${dateTime(run.expires_at)}`}>
+      <span key="expires" title={`Stops at ${timeTitle(run.expires_at)}`}>
         {secondsLeft === null ? 'stops at a set time' : `stops in ${mmss(secondsLeft)}`}
       </span>,
     );
@@ -729,7 +737,9 @@ function StoppedRun({ run }: { run: ProfilingControlRun }) {
     <Facts
       items={[
         <span key="stopped" title={run.run_id}>
-          {run.stopped_at ? `last run stopped ${shortTime(run.stopped_at)}` : 'last run stopped'}
+          {run.stopped_at
+            ? `last run stopped ${dateTime(run.stopped_at, { form: 'short' })}`
+            : 'last run stopped'}
           {why ? ` (${why})` : ''}
         </span>,
       ]}

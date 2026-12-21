@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AdminAuditLogEntry, AdminAuditLogResponse } from '@/lib/api/admin';
 import type { AgentAccessApi } from '@/lib/api/session';
+import { inTimeZone } from '@/test/timeZone';
 
 const auth = vi.hoisted(() => ({ id: 'u-me', access: undefined as AgentAccessApi | undefined }));
 const address = vi.hoisted(() => ({ query: '' }));
@@ -214,18 +215,27 @@ describe('admin Audit log', () => {
     expect(screen.getByText(/"host": "rtx6000b"/)).toBeInTheDocument();
   });
 
-  it('gives the exact time of a change in UTC, as every admin page does', async () => {
-    list.mockResolvedValue(page([entry(1, { created_at: '2026-10-07T13:00:00Z' })]));
-    render(<AdminAuditLogPage />);
-    const row = await screen.findByRole('button', { name: /Paused new work on rtx6000b/ });
-    expect(within(row).getByText('Oct 7')).toHaveAttribute(
-      'title',
-      expect.stringMatching(/^Oct 7, 2026, 1:00:00\sPM UTC$/),
-    );
+  describe('in New York', () => {
+    inTimeZone('America/New_York');
 
-    fireEvent.click(row);
+    it("gives the time of a change in the viewer's zone, with UTC on hover and in its details", async () => {
+      list.mockResolvedValue(page([entry(1, { created_at: '2026-10-07T13:00:00Z' })]));
+      render(<AdminAuditLogPage />);
+      const row = await screen.findByRole('button', { name: /Paused new work on rtx6000b/ });
+      const hover = /^Oct 7, 2026, 9:00:00\sAM EDT\nOct 7, 2026, 1:00:00\sPM UTC$/;
+      expect(within(row).getByText('Oct 7')).toHaveAttribute('title', expect.stringMatching(hover));
 
-    expect(screen.getByText(/^Oct 7, 2026, 1:00:00\sPM UTC$/)).toBeInTheDocument();
+      fireEvent.click(row);
+
+      expect(screen.getByText(/^Oct 7, 2026, 9:00:00\sAM EDT$/)).toHaveAttribute(
+        'title',
+        expect.stringMatching(hover),
+      );
+      // The details print UTC as text too, for those who cannot hover: touch,
+      // keyboard and screen readers.
+      const when = screen.getByText('When', { selector: 'dt' }).nextElementSibling as HTMLElement;
+      expect(within(when).getByText(/^Oct 7, 2026, 1:00:00\sPM UTC$/)).not.toHaveAttribute('title');
+    });
   });
 
   it('says when nothing is recorded, and retries a failed read', async () => {

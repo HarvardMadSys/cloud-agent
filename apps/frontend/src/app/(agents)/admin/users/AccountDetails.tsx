@@ -17,6 +17,7 @@ import {
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { dateTime, timeTitle } from '../shared';
 
 // What the control plane records of a sign-in attempt, as codes.
 const SIGN_IN_METHODS: Record<string, TranslationKey> = {
@@ -56,7 +57,7 @@ function attemptLine(t: Translator, locale: Locale, event: LoginEvent): string {
     const reason = codeLabel(t, SIGN_IN_FAILURES, event.failure_reason);
     outcome = t('adminAccounts.history.withReason', { outcome, reason });
   }
-  const when = new Date(event.created_at).toLocaleString(locale);
+  const when = dateTime(event.created_at, { locale });
   return [when, codeLabel(t, SIGN_IN_METHODS, event.method), outcome, event.ip].join(' · ');
 }
 
@@ -194,7 +195,7 @@ export function SignInHistory({ accountId }: { accountId: string }) {
         <ul className="space-y-1 text-xs">
           {events.length === 0 && <li className="text-muted">{t('adminAccounts.history.none')}</li>}
           {events.map((event, index) => (
-            <li key={index} className="break-all">
+            <li key={index} className="break-all" title={timeTitle(event.created_at, locale)}>
               {attemptLine(t, locale, event)}
             </li>
           ))}
