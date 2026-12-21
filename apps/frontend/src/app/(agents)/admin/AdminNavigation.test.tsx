@@ -95,6 +95,7 @@ describe('AdminNavigation', () => {
 
 describe('adminSectionAt', () => {
   it.each([
+    ['/admin', 'overview', 'Overview'],
     ['/admin/users/teams/team_1', 'users', 'Users'],
     ['/admin/hosts', 'servers', 'Servers'],
     ['/admin/servers', 'servers', 'Servers'],
@@ -105,7 +106,7 @@ describe('adminSectionAt', () => {
     expect(adminSectionAt(pathname)).toEqual({ key, label });
   });
 
-  it.each(['/admin', '/admin/no-such-page'])('finds none at %s', (pathname) => {
+  it.each(['/admin/overview', '/admin/', '/admin/no-such-page'])('finds none at %s', (pathname) => {
     expect(adminSectionAt(pathname)).toBeNull();
   });
 });

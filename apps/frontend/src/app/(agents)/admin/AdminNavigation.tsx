@@ -195,8 +195,12 @@ type SectionKey = ComponentProps<typeof AdminNavigation>['current'];
 export function adminSectionAt(pathname: string): { key: SectionKey; label: string } | null {
   const segment = pathname.split('/')[2] ?? '';
   const key = PAGE_SECTIONS[segment] ?? segment;
-  const section = GROUPS.flatMap((group) => group.sections).find(
-    (item) => item.key === key || item.href === `/admin/${segment}`,
+  // The Overview is /admin itself and marks no page below it, so it is found
+  // only there: `/admin/overview` and an unknown address find none.
+  const section = GROUPS.flatMap((group) => group.sections).find((item) =>
+    item.href === '/admin'
+      ? pathname === '/admin'
+      : item.key === key || item.href === `/admin/${segment}`,
   );
   // Every section's key is one `current` accepts.
   return section ? { key: section.key as SectionKey, label: section.label } : null;
