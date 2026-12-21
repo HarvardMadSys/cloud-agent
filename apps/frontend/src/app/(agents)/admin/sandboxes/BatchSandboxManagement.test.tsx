@@ -279,6 +279,20 @@ describe('choosing a batch action', () => {
     await waitFor(() => expect(onCompleted).toHaveBeenCalledWith(['one', 'two']));
     expect(deleteAdminSandbox).toHaveBeenCalledTimes(2);
   });
+
+  it('keeps the typed phrase when the browser confirmation is declined', async () => {
+    vi.mocked(window.confirm).mockReturnValue(false);
+    render(controls([observation('one'), observation('two')]));
+    await review(2, 'discard');
+    apply(2, 'discard');
+    expect(window.confirm).toHaveBeenCalledOnce();
+    await act(async () => {});
+    expect(screen.getByLabelText('Type the phrase below to confirm')).toHaveValue(
+      'delete 2 sandboxes',
+    );
+    expect(applyButton(2, 'discard')).toBeEnabled();
+    for (const operation of mutations()) expect(operation).not.toHaveBeenCalled();
+  });
 });
 
 describe('reviewed batch sandbox changes', () => {

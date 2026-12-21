@@ -105,15 +105,17 @@ export function SandboxManagement({
   const actionState = sandboxActionState(detail, observedAtMs, nowMs);
   const { staleInventoryEntry, deletionComplete } = actionState;
 
-  async function applyAction(kind: SandboxAction) {
+  /** Asks for `kind` and sends it; true once a request went out, false when nothing was sent. */
+  async function applyAction(kind: SandboxAction): Promise<boolean> {
     const blocked = sandboxActionBlocked(kind, actionState);
-    if (!sandbox || blocked || request.current || action.current || accessRevoked.current) return;
+    if (!sandbox || blocked || request.current || action.current || accessRevoked.current)
+      return false;
     const confirmation = actionConfirmation(kind, sandbox, actionState);
-    if (confirmation !== null && !window.confirm(confirmation)) return;
+    if (confirmation !== null && !window.confirm(confirmation)) return false;
     if (performance.now() - observedAtMs > REVIEW_FRESHNESS_MS) {
       setError('Refresh details before changing this sandbox.');
       void load();
-      return;
+      return false;
     }
     const controller = new AbortController();
     action.current = controller;
@@ -122,12 +124,12 @@ export function SandboxManagement({
     setError(null);
     try {
       const next = await applySandboxAction(kind, sandbox, controller.signal, staleInventoryEntry);
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) return true;
       setDetail(next);
       setObservedAtMs(performance.now());
       onChanged();
     } catch (cause) {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) return true;
       if (accessDenied(cause)) clearAccess();
       else {
         setError(getErrorMessage(cause));
@@ -140,6 +142,7 @@ export function SandboxManagement({
       if (!controller.signal.aborted) setPendingAction(null);
       if (action.current === controller) action.current = null;
     }
+    return true;
   }
 
   return (

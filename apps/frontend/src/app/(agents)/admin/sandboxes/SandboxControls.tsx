@@ -23,7 +23,8 @@ interface ControlProps {
   pendingAction: SandboxAction | null;
   busy: boolean;
   loading: boolean;
-  onAction: (kind: SandboxAction) => Promise<void>;
+  /** Resolves true once a request went out, false when nothing was sent. */
+  onAction: (kind: SandboxAction) => Promise<boolean>;
 }
 
 /**
@@ -160,6 +161,9 @@ function DeleteControl({ actionState, pendingAction, busy, loading, onAction }: 
  * Delete without archive, which stays disabled while a deletion's retries are
  * stopped. The files are lost for good, so it opens a typed confirmation; its
  * red button then asks the browser's confirmation with the full consequences.
+ * The panel closes once the request is sent. A declined browser confirmation
+ * or a review too old to act on sends nothing, so the panel and the typed
+ * phrase stay for another try.
  */
 function DiscardControl({
   sandbox,
@@ -203,7 +207,11 @@ function DiscardControl({
           // A detail read keeps the field: only the button waits for it.
           blocked={blocked || loading}
           autoFocus
-          onConfirm={() => void onAction('discard').finally(() => setTyping(false))}
+          onConfirm={() =>
+            void onAction('discard').then((sent) => {
+              if (sent) setTyping(false);
+            })
+          }
           onCancel={() => setTyping(false)}
         />
       )}

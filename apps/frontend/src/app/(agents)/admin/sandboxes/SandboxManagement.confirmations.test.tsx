@@ -2,7 +2,7 @@
 import { SANDBOX_DEFAULTS } from '@/test/adminSandboxes';
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -277,5 +277,78 @@ describe('what the administrator confirms before each sandbox action', () => {
     expect(deleteAdminSandbox).not.toHaveBeenCalled();
     expect(archiveAdminSandbox).not.toHaveBeenCalled();
     expect(restoreAdminSandbox).not.toHaveBeenCalled();
+  });
+});
+
+describe('the phrase typed for Delete without archive', () => {
+  const remove = { name: 'Permanently delete 1 sandbox owned by owner-one' };
+
+  /** Opens the panel on a stopped sandbox and types its phrase; returns the panel. */
+  async function typePhrase() {
+    vi.mocked(getAdminSandbox).mockResolvedValue(detail({ state: 'stopped' }));
+    render(
+      <SandboxManagement
+        sandboxId="sandbox-one"
+        nowMs={performance.now()}
+        onDenied={vi.fn()}
+        onChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete without archive' }));
+    const panel = screen.getByRole('group', { name: 'Delete without archive' });
+    fireEvent.change(within(panel).getByLabelText('Type the phrase below to confirm'), {
+      target: { value: 'delete 1 sandbox' },
+    });
+    return panel;
+  }
+
+  /** The panel is still open with the phrase typed, after any pending update. */
+  async function expectPhraseKept() {
+    await act(async () => {});
+    const panel = screen.getByRole('group', { name: 'Delete without archive' });
+    expect(within(panel).getByLabelText('Type the phrase below to confirm')).toHaveValue(
+      'delete 1 sandbox',
+    );
+    expect(deleteAdminSandbox).not.toHaveBeenCalled();
+  }
+
+  it('stays typed when the browser confirmation is declined, and closes once sent', async () => {
+    vi.mocked(deleteAdminSandbox).mockResolvedValue(
+      detail({
+        state: 'stopped',
+        deletion_state: 'pending',
+        deletion_discard: true,
+        deletion_requested_at: observedAt,
+      }),
+    );
+    const panel = await typePhrase();
+    fireEvent.click(within(panel).getByRole('button', remove));
+    expect(window.confirm).toHaveBeenCalledOnce();
+    await expectPhraseKept();
+
+    vi.mocked(window.confirm).mockReturnValue(true);
+    fireEvent.click(within(panel).getByRole('button', remove));
+    await waitFor(() => expect(deleteAdminSandbox).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('group', { name: 'Delete without archive' }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it('stays typed while details too old to act on are read again', async () => {
+    const panel = await typePhrase();
+    vi.mocked(window.confirm).mockImplementation(() => {
+      vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 90_001);
+      return true;
+    });
+    fireEvent.click(within(panel).getByRole('button', remove));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Refresh details before changing this sandbox.',
+    );
+    await expectPhraseKept();
+    // The fresh details enable the red button again, with the phrase still typed.
+    await waitFor(() => expect(getAdminSandbox).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(within(panel).getByRole('button', remove)).toBeEnabled());
   });
 });

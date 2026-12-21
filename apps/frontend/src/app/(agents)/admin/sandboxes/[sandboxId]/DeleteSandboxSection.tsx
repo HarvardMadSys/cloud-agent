@@ -43,7 +43,8 @@ interface DeletionFlags {
  * The detail page's two deletions. Archive to S3 and delete goes straight to
  * the browser's confirmation. Delete without archive loses the files for good,
  * so it opens a typed confirmation first, whose red button then asks the same
- * browser confirmation as before.
+ * browser confirmation as before. The panel closes once the request is sent; a
+ * declined browser confirmation sends nothing and keeps the typed phrase.
  */
 export function DeleteSandboxSection({
   sandbox,
@@ -55,7 +56,8 @@ export function DeleteSandboxSection({
   sandbox: AdminSandbox;
   deleteBlocked: string | null;
   discardBlocked: string | null;
-  onDelete: (discard?: boolean) => Promise<void>;
+  /** Resolves true once a request went out, false when nothing was sent. */
+  onDelete: (discard?: boolean) => Promise<boolean>;
 }) {
   const [typing, setTyping] = useState(false);
   const nameOf = useAccountNames([sandbox.user_id]);
@@ -124,7 +126,11 @@ export function DeleteSandboxSection({
             busy={deleting}
             blocked={discardHeld}
             autoFocus
-            onConfirm={() => void onDelete(true).finally(() => setTyping(false))}
+            onConfirm={() =>
+              void onDelete(true).then((sent) => {
+                if (sent) setTyping(false);
+              })
+            }
             onCancel={() => setTyping(false)}
           />
         </div>

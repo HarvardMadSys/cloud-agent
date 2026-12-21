@@ -558,6 +558,34 @@ describe('admin sandbox trajectory', () => {
     expect(deleteAdminSandbox).not.toHaveBeenCalled();
   });
 
+  it('keeps the typed phrase when the browser confirmation is declined', async () => {
+    vi.mocked(window.confirm).mockReturnValue(false);
+    render(<AdminSandboxTrajectoryPage />);
+    deleteWithoutArchive(await screen.findByRole('button', { name: 'Delete without archive' }));
+    expect(window.confirm).toHaveBeenCalledOnce();
+    // Nothing was sent, so the panel and what was typed stay for another try.
+    await act(async () => {});
+    const panel = screen.getByRole('group', { name: 'Delete without archive' });
+    expect(within(panel).getByLabelText('Type the phrase below to confirm')).toHaveValue(
+      'delete 1 sandbox',
+    );
+    expect(deleteAdminSandbox).not.toHaveBeenCalled();
+
+    vi.mocked(window.confirm).mockReturnValue(true);
+    fireEvent.click(
+      within(panel).getByRole('button', {
+        name: 'Permanently delete 1 sandbox owned by owner-one',
+      }),
+    );
+    await waitFor(() => expect(deleteAdminSandbox).toHaveBeenCalledOnce());
+    // Once the request is sent, the panel closes.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('group', { name: 'Delete without archive' }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
   it('deletes the stopped sandbox without an archive after confirmation', async () => {
     vi.mocked(deleteAdminSandbox).mockResolvedValue({
       sandbox: sandbox({
