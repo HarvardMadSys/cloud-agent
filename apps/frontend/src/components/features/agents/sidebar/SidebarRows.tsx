@@ -158,7 +158,9 @@ export function TaskRow({
   const pin = () => onSetPinned(key, job.id, job.repo, !job.pinnedAt);
   const archive = () => onArchive(key, job.id, jobIds);
   return (
-    <div className="group relative" {...reorderProps}>
+    // While its Pin or Archive is in flight the row is busy, and its content
+    // pulses as the old Pin button did; More is disabled meanwhile.
+    <div className="group relative" aria-busy={menuDisabled} {...reorderProps}>
       <DropIndicator position={reorderProps?.['data-drop-position']} />
       <Link
         href={`/${job.id}`}
@@ -189,7 +191,9 @@ export function TaskRow({
             : 'text-muted hover:bg-surface-hover hover:text-foreground'
         }`}
       >
-        <span className={`flex min-w-0 flex-1 items-center gap-2 ${FADE_UNDER_MORE}`}>
+        <span
+          className={`flex min-w-0 flex-1 items-center gap-2 group-aria-busy:ui-pulse ${FADE_UNDER_MORE}`}
+        >
           <span className="flex h-3 w-3 shrink-0 items-center justify-center">
             {review ? (
               <span

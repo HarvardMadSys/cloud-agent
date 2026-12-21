@@ -539,10 +539,21 @@ describe('permanent deletion from a row', () => {
     expect(onDelete).not.toHaveBeenCalled();
   });
 
-  it('does not open while the row is archiving or pinning', () => {
-    const { rerender } = render(<TaskRow row={row} {...actions} archiving={row.key} />);
+  it('does not open while the row is archiving or pinning, and shows the row busy then', () => {
+    const { container, rerender } = render(<TaskRow row={row} {...actions} />);
+    const rowBox = container.firstElementChild as HTMLElement;
+    const content = screen.getByRole('link').firstElementChild as HTMLElement;
+    expect(rowBox).toHaveAttribute('aria-busy', 'false');
+    // The content pulses only while the row is busy.
+    expect(content).toHaveClass('group-aria-busy:ui-pulse');
+    expect(rowBox).toHaveClass('group');
+    rerender(<TaskRow row={row} {...actions} archiving={row.key} />);
     expect(more()).toBeDisabled();
+    expect(rowBox).toHaveAttribute('aria-busy', 'true');
     rerender(<TaskRow row={row} {...actions} pinning={row.key} />);
     expect(more()).toBeDisabled();
+    expect(rowBox).toHaveAttribute('aria-busy', 'true');
+    rerender(<TaskRow row={row} {...actions} pinning="another-row" />);
+    expect(rowBox).toHaveAttribute('aria-busy', 'false');
   });
 });
