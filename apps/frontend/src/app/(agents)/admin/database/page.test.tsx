@@ -113,7 +113,7 @@ describe('Admin Database', () => {
   it('does not contact or expose pgAdmin to a non-admin', () => {
     auth.access = { allowed: true, permissions: ['agent.use'] };
     render(<AdminDatabasePage />);
-    expect(screen.getByText('Admin access required.')).toBeInTheDocument();
+    expect(screen.getByText('Admin access required')).toBeInTheDocument();
     expect(load).not.toHaveBeenCalled();
     expect(loadTables).not.toHaveBeenCalled();
     expect(query).not.toHaveBeenCalled();
@@ -305,7 +305,7 @@ describe('Admin Database', () => {
     render(<AdminDatabasePage />);
     await screen.findByLabelText('Table');
     fireEvent.click(screen.getByRole('button', { name: 'Run query' }));
-    await screen.findByText('Admin access required.');
+    await screen.findByText('Admin access required');
     expect(screen.queryByLabelText('Table')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Open pgAdmin/ })).not.toBeInTheDocument();
   });
@@ -328,7 +328,7 @@ describe('Admin Database', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Run query' }));
     const rowSignal = query.mock.calls[0][1];
     await act(async () => rejectTools(new APIError('FORBIDDEN', 'Permission revoked', 403)));
-    await screen.findByText('Admin access required.');
+    await screen.findByText('Admin access required');
     expect(rowSignal?.aborted).toBe(true);
     await act(async () => resolveRows(result));
     expect(screen.queryByText('job-one')).not.toBeInTheDocument();
@@ -362,7 +362,7 @@ describe('Admin Database', () => {
     const oldSignal = query.mock.calls[0][1];
     auth.access = { allowed: true, permissions: ['agent.use'] };
     view.rerender(<AdminDatabasePage />);
-    expect(screen.getByText('Admin access required.')).toBeInTheDocument();
+    expect(screen.getByText('Admin access required')).toBeInTheDocument();
     expect(oldSignal?.aborted).toBe(true);
   });
 
@@ -492,7 +492,7 @@ describe('Admin Database', () => {
     render(<AdminDatabasePage />);
     await screen.findByLabelText('Administrator email');
     fillSetup();
-    await screen.findByText('Admin access required.');
+    await screen.findByText('Admin access required');
     expect(screen.queryByLabelText('Administrator email')).not.toBeInTheDocument();
   });
 
