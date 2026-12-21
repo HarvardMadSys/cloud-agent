@@ -12,6 +12,7 @@ import {
   assistantStep,
   eventStep,
   orphanResultStep,
+  outcomeStep,
   readRecord,
   toolStep,
   userStep,
@@ -28,6 +29,7 @@ import {
 import type { CallIndex } from './trajectoryStepPasses';
 import { blockOf } from './trajectoryStepRecords';
 import { stepName } from './trajectoryStepText';
+import { toolErrorCount } from './runOutcome';
 
 type TurnInput = NonNullable<TurnContext['inputs']>[number];
 
@@ -302,9 +304,29 @@ function addRecord(build: StepBuild, event: StoredEvent, payload: Record<string,
 }
 
 /**
+ * An error: the host's count of the attempt's failed calls ends the attempt as
+ * its run's outcome (`runOutcome.ts`); any other error is a step of its own.
+ */
+function addError(build: StepBuild, event: StoredEvent, payload: Record<string, unknown>): void {
+  const toolErrors = toolErrorCount(asText(payload.detail || payload.text));
+  if (toolErrors === null) {
+    addRecord(build, event, payload);
+    return;
+  }
+  const key = `event:${jobIdOf(event)}:${event.attempt_id}:${event.id}`;
+  const outcome = build.context.attemptOutcome?.(jobIdOf(event), event.attempt_id) ?? null;
+  const step = outcomeStep(event, payload, key, readRecord(event, payload), {
+    outcome,
+    toolErrors,
+  });
+  build.byKey.set(key, step);
+  build.steps.push(step);
+}
+
+/**
  * The handler of each record type. A type not listed, such as `usage`,
- * `lifecycle`, `error` or `raw`, is read by `addRecord`; a map, unlike an
- * object, finds no handler for a type that names an `Object.prototype` member.
+ * `lifecycle` or `raw`, is read by `addRecord`; a map, unlike an object, finds
+ * no handler for a type that names an `Object.prototype` member.
  */
 const HANDLERS = new Map<string, RecordHandler>([
   ['input', addInput],
@@ -313,6 +335,7 @@ const HANDLERS = new Map<string, RecordHandler>([
   ['tool_use', addToolCall],
   ['tool_result', addToolResult],
   ['tool_output', addToolOutput],
+  ['error', addError],
 ]);
 
 /** Add one record to the build; `input` is the prompt the context gives its turn. */

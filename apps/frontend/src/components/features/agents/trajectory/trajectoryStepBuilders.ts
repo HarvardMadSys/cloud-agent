@@ -2,6 +2,7 @@
 // touches nothing else; the handlers decide where the step goes and which
 // later records join it.
 
+import { translate } from '@/lib/i18n/translate';
 import { harnessOf } from './harnessInventory';
 import { asRecord, asText, isTruncatedPayload } from './payload';
 import { preview, toTrajectory, type TrajectoryRow } from './trajectory';
@@ -17,6 +18,7 @@ import type { CallIndex } from './trajectoryStepPasses';
 import { blockOf, resultTextOf, resultView, statusOfTool, timingOf } from './trajectoryStepRecords';
 import { assistantKeyOf, jobIdOf, scopeOf, toolStepKey, turnNoOf } from './trajectoryStepIdentity';
 import { stepName, type StepLabel } from './trajectoryStepText';
+import { OUTCOME_LABEL, OUTCOME_STATUS, outcomeDetail, type StepOutcome } from './runOutcome';
 
 /** A turn's prompt, from the context or from its input record. */
 export function userStep(
@@ -316,6 +318,30 @@ export function eventStep(
     timing: { source: null, startedAt: null, finishedAt: null, durationMs: null },
     ...(harness ? { harness } : {}),
     ...(diagnostic ? { diagnostic: true } : {}),
+  };
+}
+
+/**
+ * The host's count of an attempt's failed calls, as the step that ends the
+ * run: named by how the turn's row says the run ended, with the count beside
+ * it. Each call already shows that it failed, so only a run that failed is
+ * drawn as one, and a stop is a cancellation.
+ */
+export function outcomeStep(
+  event: StoredEvent,
+  payload: Record<string, unknown>,
+  key: string,
+  reading: RecordReading,
+  runOutcome: StepOutcome,
+): TrajectoryStep {
+  const { outcome } = runOutcome;
+  return {
+    ...eventStep(event, payload, key, reading),
+    ...stepName(outcome ? OUTCOME_LABEL[outcome] : 'toolErrors'),
+    detail: outcomeDetail((name, vars) => translate('en', name, vars), runOutcome),
+    isError: outcome === 'failed',
+    status: outcome ? OUTCOME_STATUS[outcome] : 'recorded',
+    runOutcome,
   };
 }
 

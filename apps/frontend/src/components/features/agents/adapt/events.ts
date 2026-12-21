@@ -5,6 +5,7 @@ import type { AgentJobEventApi } from '@/lib/api/agents';
 import type { AgentEvent } from '../types';
 import { isTruncatedPayload } from '../trajectory/payload';
 import { replyPreviewPiece } from '../trajectory/trajectoryProtocol';
+import { toolErrorCount } from '../trajectory/runOutcome';
 import { ownerFailureMessage } from './jobState';
 import { sandboxIncidentMessage } from './sandboxIncidentNotice';
 
@@ -50,14 +51,6 @@ function modelRetry(
  */
 const DIAGNOSTIC_LINE = /^\[[\w-]*diagnostic\]/i;
 
-/**
- * The host's count of failed calls (`turn_stream.py`): "1 tool call failed",
- * "2 tool calls failed", or "N tool call(s) failed" in runs recorded before
- * the host counted in real plurals. Each call already shows that it failed,
- * and a run often recovers from them.
- */
-const TOOL_ERROR_COUNT = /^\d+ tool call(?:s|\(s\))? failed$/;
-
 /** The event's time as a row's `at`, or nothing when it has none. */
 function recordedAt(event: AgentJobEventApi): { at?: string } {
   return event.created_at ? { at: event.created_at } : {};
@@ -65,7 +58,9 @@ function recordedAt(event: AgentJobEventApi): { at?: string } {
 
 /** An error record as a transcript row: a diagnostic, or what the owner reads. */
 function errorRow(text: string, sourceEventId: number): AgentEvent {
-  if (TOOL_ERROR_COUNT.test(text)) {
+  // The host's count of failed calls (`runOutcome.ts`). Each call already shows
+  // that it failed, and a run often recovers from them.
+  if (toolErrorCount(text) !== null) {
     return { kind: 'lifecycle', text, diagnostic: true, sourceEventId };
   }
   const reasons = text.split('; ');

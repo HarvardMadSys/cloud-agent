@@ -41,6 +41,18 @@ export const trajectoryEn = {
   'trajectory.label.shell': 'Shell',
   // A call whose record names no tool.
   'trajectory.label.unnamedTool': 'tool',
+  // The step that ends an attempt with failed tool calls: how its run ended,
+  // from the turn's row, or what it counts while the row does not say.
+  'trajectory.label.runCompleted': 'Completed',
+  'trajectory.label.runFailed': 'Failed',
+  'trajectory.label.runStopped': 'Stopped by you',
+  'trajectory.label.runCancelled': 'Cancelled',
+  'trajectory.label.toolErrors': 'Tool errors',
+  // The count beside it: calls a completed run went on past, or calls that failed.
+  'trajectory.outcome.recovered.one': '{count} recovered tool error',
+  'trajectory.outcome.recovered.other': '{count} recovered tool errors',
+  'trajectory.outcome.failedCalls.one': '{count} tool call failed',
+  'trajectory.outcome.failedCalls.other': '{count} tool calls failed',
   'trajectory.lane.input': 'Input',
   'trajectory.lane.model': 'Model',
   'trajectory.lane.tools': 'Tools',

@@ -176,3 +176,25 @@ describe('a span of a stopped call', () => {
     ]);
   });
 });
+
+describe("a span of a run's outcome", () => {
+  it('is drawn as an error only when the run failed', () => {
+    const records = [
+      event({ id: 1, payload: { text: 'done' } }),
+      event({ id: 2, event_type: 'error', payload: { detail: '2 tool calls failed' } }),
+    ];
+    const outcomeSpan = (outcome: 'completed' | 'failed' | 'stopped' | null) => {
+      const steps = buildTrajectorySteps(records, {
+        isAttemptActive: () => false,
+        attemptOutcome: () => outcome,
+      });
+      const span = deriveTimeline(steps, 'steps').spans.at(-1)!;
+      return [span.lane, span.status, span.isError];
+    };
+
+    expect(outcomeSpan('completed')).toEqual(['other', 'completed', false]);
+    expect(outcomeSpan('stopped')).toEqual(['other', 'cancelled', false]);
+    expect(outcomeSpan(null)).toEqual(['other', 'recorded', false]);
+    expect(outcomeSpan('failed')).toEqual(['other', 'failed', true]);
+  });
+});

@@ -375,6 +375,16 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   above the composer, and Side chat after its turns. It hides while a retry
   row is the last row, since that row says what is happening.
 
+In the Trajectory, the host's count of failed tool calls is the last step of
+its attempt, and it names how the run ended, read from the turn's row as Run
+details reads it: **Completed** · "2 recovered tool errors", **Failed** · "2
+tool calls failed", **Stopped by you** when the owner stopped the turn, or
+**Cancelled**. Only a failed run is red, in the step list and on the
+overview's **Other** lane. A run that completed or was stopped is grey there,
+and each failed call keeps its own red mark. While the row does not say how
+the attempt ended, because the turn is still settling or a later attempt
+replaced it, the step reads **Tool errors** in grey (`runOutcome.ts`).
+
 ### To-dos and subagents
 
 The **To-dos and subagents** window shows the selected turn and attempt's

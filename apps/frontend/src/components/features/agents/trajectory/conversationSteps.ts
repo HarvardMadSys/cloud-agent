@@ -4,6 +4,7 @@
 // now only the turns whose events or row changed are built again.
 
 import { isActiveJobState } from '../conversationJob';
+import { runOutcomeOf } from './runOutcome';
 import type { StoredEvent, TrajectoryStep, TurnContext } from './trajectorySteps';
 
 type TurnInput = NonNullable<TurnContext['inputs']>[number];
@@ -43,6 +44,12 @@ function attempts(events: StoredEvent[]): number[] {
     attemptsOf.set(events, found);
   }
   return found;
+}
+
+/** What a turn's build reads about one attempt from its row: whether it runs, and how it ended. */
+function attemptSignature(context: TurnContext, jobId: string, attempt: number): string {
+  const active = context.isAttemptActive(jobId, attempt) ? 1 : 0;
+  return `${active}${context.attemptOutcome?.(jobId, attempt) ?? ''}`;
 }
 
 function jobOf(event: StoredEvent): string | undefined {
@@ -93,11 +100,11 @@ export function createConversationStepsReader(build: BuildSteps): ConversationSt
     const next = new Map<string, BuiltTurn>();
     const steps: TrajectoryStep[] = [];
     for (const turn of turns) {
-      const active = attempts(turn.events).map((attempt) =>
-        context.isAttemptActive(turn.jobId, attempt) ? 1 : 0,
+      const read = attempts(turn.events).map((attempt) =>
+        attemptSignature(context, turn.jobId, attempt),
       );
       const input = turn.input;
-      const signature = `${active.join('')}\u0001${input ? `${input.at}\u0001${input.text}` : ''}`;
+      const signature = `${read.join(',')}\u0001${input ? `${input.at}\u0001${input.text}` : ''}`;
       let entry = built.get(turn.jobId);
       if (!entry || entry.events !== turn.events || entry.signature !== signature) {
         entry = {
@@ -105,6 +112,7 @@ export function createConversationStepsReader(build: BuildSteps): ConversationSt
           signature,
           steps: build(turn.events, {
             isAttemptActive: context.isAttemptActive,
+            attemptOutcome: context.attemptOutcome,
             inputs: turn.input ? [turn.input] : [],
           }),
         };
@@ -157,11 +165,21 @@ function turnsOf(groups: Map<string, StoredEvent[]>, inputs: TurnInput[]): Turn[
  * and waiting for its replacement, or queued and not started. Nothing is in
  * flight there, so a call that never got a result cannot still be waiting for
  * one. Only a row that omits the field leaves the question open.
+ *
+ * A row's state is how its last attempt ended, the attempt it still names once
+ * it has finished. An earlier attempt's end is not recorded on it.
+ *
+ * A finished row names no attempt only when the control plane released its
+ * last claim before the prompt reached the agent (`release_claim`), and an
+ * owner's Stop then ends the row as cancelled. That attempt ran nothing, so
+ * it recorded no failed calls. The row's state says how it ended, not how an
+ * earlier attempt that did run ended, so no attempt of the row gets one.
  */
 export function turnContextFromJobs(
   jobs: Array<{
     id: string;
     state: string;
+    cancel_requested?: boolean;
     current_attempt_id?: number | null;
     task_prompt?: string;
     turn_no: number;
@@ -187,6 +205,14 @@ export function turnContextFromJobs(
       if (job.current_attempt_id === null) return false;
       if (job.current_attempt_id === undefined) return true;
       return job.current_attempt_id === attemptId;
+    },
+    attemptOutcome: (jobId, attemptId) => {
+      const job = byId.get(jobId);
+      if (!job) return null;
+      if (job.current_attempt_id !== undefined && job.current_attempt_id !== attemptId) {
+        return null;
+      }
+      return runOutcomeOf(job);
     },
   };
 }
