@@ -52,7 +52,6 @@ function windowLength(filters: AdminRunFilters): number {
   return Number.isFinite(span) && span > 0 ? span : DEFAULT_WINDOW_MS;
 }
 
-/** A UTC calendar day as a toolbar can afford it: `Sep 21`. */
 /**
  * The levels Activity lists, one selection at a time.
  *
