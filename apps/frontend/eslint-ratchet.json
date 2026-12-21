@@ -329,12 +329,6 @@
       }
     },
     {
-      "files": ["src/app/(agents)/admin/sandboxes/SandboxManagement.tsx"],
-      "rules": {
-        "complexity": ["error", 69]
-      }
-    },
-    {
       "files": ["src/components/features/agents/conversation/SideChat.tsx"],
       "rules": {
         "complexity": ["error", 67]

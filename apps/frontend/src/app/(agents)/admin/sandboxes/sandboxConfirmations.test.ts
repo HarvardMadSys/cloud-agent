@@ -1,0 +1,152 @@
+import { SANDBOX_DEFAULTS } from '@/test/adminSandboxes';
+import { describe, expect, it } from 'vitest';
+
+import type { AdminSandbox } from '@/lib/api/adminSandboxes';
+
+import { actionConfirmation, deletedRemains, sessionCount } from './sandboxConfirmations';
+import type { SandboxAction } from './sandboxActions';
+
+const observedAt = '2026-10-10T10:00:00Z';
+
+function sandbox(overrides: Partial<AdminSandbox> = {}): AdminSandbox {
+  return {
+    ...SANDBOX_DEFAULTS,
+    id: 'sandbox-one',
+    state: 'running',
+    origin_thread_id: 'thread-one',
+    title: 'Fix login',
+    repo: 'org/repo',
+    user_id: 'owner-one',
+    host: 'host-one',
+    container_id: 'container-one',
+    container_name: 'sandbox-one',
+    runtime_id: 'codex',
+    runtime_version: '1',
+    execution_profile: 'trusted-v1',
+    memory_limit: '4g',
+    cpu_limit: '2',
+    member_count: 2,
+    active_attempt_count: 0,
+    created_at: observedAt,
+    last_activity_at: observedAt,
+    idle_deadline: null,
+    updated_at: observedAt,
+    host_last_heartbeat_at: observedAt,
+    ...overrides,
+  };
+}
+
+const NO_FLAGS = {
+  deletionComplete: false,
+  deletionRetryExhausted: false,
+  staleInventoryEntry: false,
+};
+
+const RESUME =
+  'Resume the existing deletion request for sandbox sandbox-one, shared by 2 sessions? Its original archive/discard choice and any verified archive receipt will be retained.';
+const FORCE_DISCARD =
+  'Verify the exact retained container shared by 2 sessions is stopped or dead, and idle, then delete it without an S3 archive? The server refuses if that exact container is still running or has activity; this action does not stop a running container. Workspace files and native session history on the host will be destroyed and will not be uploaded. Live native resume will no longer be available. Chat history remains.';
+const STOPPED_DISCARD =
+  'Permanently delete the stopped sandbox shared by 2 sessions without uploading it to S3? Workspace files and native session history on the host will be destroyed and cannot be restored. Live native resume will no longer be available. Chat history remains.';
+const COLD_DISCARD =
+  'Permanently delete sandbox sandbox-one, shared by 2 sessions? Only its checkpoint in S3 holds this sandbox and its host is gone, so it is deleted at once and no host is asked. Its chats’ queued messages fail, and live native resume will no longer be available. Chat history remains. The checkpoint stays in S3 under the bucket’s lifecycle rules.';
+const FORCE_DELETE =
+  'Verify the exact retained container shared by 2 sessions is stopped or dead, and idle, then permanently delete it? The server refuses if that exact container is still running or has activity; this action does not stop a running container. Workspace files and native session history are still uploaded to S3 and verified before deletion. Live native resume will no longer be available. Chat history remains.';
+const ARCHIVE_DELETE =
+  'Archive to S3 and permanently delete the stopped sandbox shared by 2 sessions? Workspace files and native session history will be uploaded to S3 and verified before the retained container is deleted for every member. Live native resume will no longer be available. Chat history remains.';
+const REMOVE_DELETED =
+  'Remove this deleted sandbox from the admin inventory? Its S3 archive and chat history remain available. You can restore its inventory entry using Include removed.';
+const REMOVE_DISCARDED =
+  'Remove this deleted sandbox from the admin inventory? Chat history remains available. It was deleted without an S3 archive. You can restore its inventory entry using Include removed.';
+const REMOVE_STALE =
+  'Remove the stale sandbox entry shared by 2 sessions from the admin inventory? This removes only the inventory entry. It does not delete any retained container or files and creates no S3 archive. Chat history and recorded native state are retained. If the host reports the sandbox running or new work resumes, the entry returns to the inventory. You can also restore it using Include removed.';
+const REMOVE_STOPPED =
+  'Remove the stopped sandbox shared by 2 sessions from the admin inventory? Workspace files, native sessions, and chat history are retained. Resuming a session returns the sandbox to the inventory. You can also restore it using Include removed.';
+
+describe('sessionCount', () => {
+  it.each([
+    [0, '0 sessions'],
+    [1, '1 session'],
+    [2, '2 sessions'],
+  ])('%i', (count, text) => {
+    expect(sessionCount(count)).toBe(text);
+  });
+});
+
+describe('deletedRemains', () => {
+  it('names the S3 archive of a sandbox deleted with one', () => {
+    expect(deletedRemains(sandbox())).toBe('Its S3 archive and chat history remain available.');
+  });
+
+  it('names no archive for a sandbox deleted without one', () => {
+    expect(deletedRemains(sandbox({ deletion_discard: true }))).toBe(
+      'Chat history remains available. It was deleted without an S3 archive.',
+    );
+  });
+});
+
+describe('actionConfirmation', () => {
+  it.each([
+    [2, 'Stop the idle sandbox shared by 2 sessions? '],
+    [1, 'Stop the idle sandbox shared by 1 session? '],
+  ])('stop, %i sessions', (members, scope) => {
+    expect(actionConfirmation('stop', sandbox({ member_count: members }), NO_FLAGS)).toBe(
+      `${scope}This stops the container for every member and retains its workspace files. New work is blocked until the host confirms the stop.`,
+    );
+  });
+
+  it('asks nothing before restoring a sandbox to inventory', () => {
+    const flags = {
+      deletionComplete: true,
+      deletionRetryExhausted: true,
+      staleInventoryEntry: true,
+    };
+    expect(actionConfirmation('restore', sandbox({ archived_at: observedAt }), flags)).toBeNull();
+  });
+
+  it.each<[string, SandboxAction, Partial<AdminSandbox>, boolean, string]>([
+    ['resume before a running sandbox is verified', 'delete', {}, true, RESUME],
+    ['resume of a discard', 'discard', { state: 'stopped' }, true, RESUME],
+    ['discard of a running sandbox', 'discard', {}, false, FORCE_DISCARD],
+    ['discard of a stopped sandbox', 'discard', { state: 'stopped' }, false, STOPPED_DISCARD],
+    ['discard of a cold sandbox', 'discard', { state: 'cold' }, false, COLD_DISCARD],
+    ['force delete of a running sandbox', 'delete', {}, false, FORCE_DELETE],
+    [
+      'archive and delete of a stopped sandbox',
+      'delete',
+      { state: 'stopped' },
+      false,
+      ARCHIVE_DELETE,
+    ],
+  ])('%s', (_name, kind, overrides, deletionRetryExhausted, text) => {
+    const flags = { ...NO_FLAGS, deletionRetryExhausted };
+    expect(actionConfirmation(kind, sandbox(overrides), flags)).toBe(text);
+  });
+
+  it('counts one session in a deletion', () => {
+    expect(actionConfirmation('delete', sandbox({ member_count: 1 }), NO_FLAGS)).toContain(
+      'the exact retained container shared by 1 session is stopped',
+    );
+  });
+
+  it.each<[string, Partial<AdminSandbox>, boolean, boolean, string]>([
+    ['a deleted sandbox, archived', {}, true, false, REMOVE_DELETED],
+    ['a deleted sandbox, discarded', { deletion_discard: true }, true, false, REMOVE_DISCARDED],
+    ['a deleted sandbox before a stale entry', {}, true, true, REMOVE_DELETED],
+    ['a stale entry', {}, false, true, REMOVE_STALE],
+    ['a stopped sandbox', { state: 'stopped' }, false, false, REMOVE_STOPPED],
+  ])('removal of %s', (_name, overrides, deletionComplete, staleInventoryEntry, text) => {
+    const flags = { ...NO_FLAGS, deletionComplete, staleInventoryEntry };
+    expect(actionConfirmation('archive', sandbox(overrides), flags)).toBe(text);
+  });
+
+  it('counts one session in a removal', () => {
+    const stale = { ...NO_FLAGS, staleInventoryEntry: true };
+    expect(actionConfirmation('archive', sandbox({ member_count: 1 }), stale)).toContain(
+      'stale sandbox entry shared by 1 session from',
+    );
+    expect(actionConfirmation('archive', sandbox({ member_count: 1 }), NO_FLAGS)).toContain(
+      'stopped sandbox shared by 1 session from',
+    );
+  });
+});
