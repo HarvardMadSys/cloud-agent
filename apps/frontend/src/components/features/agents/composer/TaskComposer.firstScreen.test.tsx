@@ -20,6 +20,7 @@ import { getUserProfile } from '@/lib/api/userProfile';
 import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
 
 import { githubAccessUrl, leaveFor } from '../githubAccess';
+import { keysHintStorageKey } from './keysHint';
 import { TaskComposer } from './TaskComposer';
 
 // What New task offers before anything is typed: a task box named on itself
@@ -139,6 +140,52 @@ describe('the task box', () => {
     );
     // The keys hint, which the box points at, is still beside it.
     expect(box).toHaveAccessibleDescription(/Enter to run · Shift \+ Enter for a new line/);
+  });
+
+  // For someone still learning the box: gone once they have started a few
+  // tasks from it in this browser, though the box is still described by it.
+  it('shows its keys hint until three tasks have started from it', async () => {
+    const first = render(<TaskComposer />);
+    const hint = 'Enter to run · Shift + Enter for a new line';
+    expect(await screen.findByText(hint)).toBeVisible();
+    localStorage.setItem(keysHintStorageKey('alice'), '2');
+    first.unmount();
+    const second = render(<TaskComposer />);
+    expect(await screen.findByText(hint)).toBeVisible();
+    localStorage.setItem(keysHintStorageKey('alice'), '3');
+    second.unmount();
+    render(<TaskComposer />);
+    const box = await taskBox();
+    expect(screen.getByText(hint)).not.toBeVisible();
+    expect(box).toHaveAccessibleDescription(expect.stringContaining(hint));
+  });
+
+  // A suggestion's chip under the box starts that part of the request in it.
+  it('takes a suggestion’s opening words on a line of their own, with the caret after them', async () => {
+    vi.mocked(getInsights).mockResolvedValue({
+      avatar: { data_url: 'data:image/svg+xml,<svg></svg>', style: 'illustrated' },
+      focus_areas: [],
+      suggestions: [
+        { id: 'reproduction', title: '', reason: '', action: '', count: 2 },
+        { id: 'verification', title: '', reason: '', action: '', count: 2 },
+      ],
+    });
+    render(<TaskComposer />);
+    const box = (await taskBox()) as HTMLTextAreaElement;
+    const chip = await screen.findByRole('button', { name: 'Include a failure reproduction' });
+    fireEvent.click(chip);
+    expect(box).toHaveValue('Steps to reproduce: ');
+    expect(box).toHaveFocus();
+    fireEvent.change(box, { target: { value: 'Steps to reproduce: open the page  \n\n' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ask for verification' }));
+    expect(box).toHaveValue('Steps to reproduce: open the page\nVerify with: ');
+    expect([box.selectionStart, box.selectionEnd]).toEqual([box.value.length, box.value.length]);
+    // Pressed again, it adds nothing, and the caret goes back to the end.
+    box.setSelectionRange(0, 0);
+    fireEvent.click(screen.getByRole('button', { name: 'Ask for verification' }));
+    expect(box).toHaveValue('Steps to reproduce: open the page\nVerify with: ');
+    expect([box.selectionStart, box.selectionEnd]).toEqual([box.value.length, box.value.length]);
+    expect(box).toHaveFocus();
   });
 
   it('takes the caret on arrival where a mouse is at hand', async () => {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { useT } from '@/components/providers';
 import type { WorkInsights, WorkSuggestion } from '@/lib/api/insights';
 import type { Translator } from '@/lib/i18n/translate';
@@ -17,18 +17,36 @@ const SUGGESTIONS = new Map<
 ]);
 
 /**
- * A suggestion in the reader's language. The server words it in English; one
- * this page does not know yet keeps those words.
+ * A suggestion in the reader's language, and the words its chip puts in the
+ * task box. The server words it in English; one this page does not know yet
+ * keeps those words and starts a line with its title.
  */
 function worded(suggestion: WorkSuggestion, t: Translator) {
   const name = SUGGESTIONS.get(suggestion.id);
-  if (!name) return suggestion;
+  if (!name)
+    return { ...suggestion, starter: t('home.suggestion.starter', { title: suggestion.title }) };
   const number = suggestion.count === 1 ? 'one' : 'other';
   return {
     title: t(`home.suggestion.${name}.title`),
     reason: t(`home.suggestion.${name}.reason.${number}`, { count: suggestion.count }),
     action: t(`home.suggestion.${name}.action`),
+    starter: t(`home.suggestion.${name}.starter`),
   };
+}
+
+function InsertIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      className="h-3.5 w-3.5 shrink-0 text-muted"
+    >
+      <path strokeLinecap="round" d="M10 5v10M5 10h10" />
+    </svg>
+  );
 }
 
 export function UserHomeInsights({
@@ -36,14 +54,29 @@ export function UserHomeInsights({
   loading,
   error,
   onRetry,
+  onUse,
+  disabled = false,
 }: {
   view: WorkInsights | null;
   loading: boolean;
   error: boolean;
   onRetry: () => void;
+  /** Puts a suggestion's opening words in the task box. */
+  onUse: (starter: string) => void;
+  /** The task box takes nothing now, as while GitHub is unavailable. */
+  disabled?: boolean;
 }) {
   const t = useT();
   const headingId = useId();
+  const tipId = useId();
+  // The chip last pointed at, focused or pressed, whose reason and advice show
+  // under the chips: on a touch screen too, which has no hover.
+  const [noted, setNoted] = useState<string | null>(null);
+  const suggestions = (view?.suggestions ?? []).map((suggestion) => {
+    const { title, reason, action, starter } = worded(suggestion, t);
+    return { id: suggestion.id, title, starter, tip: t('home.suggestion.tip', { reason, action }) };
+  });
+  const note = suggestions.find((suggestion) => suggestion.id === noted)?.tip;
 
   return (
     <section aria-labelledby={headingId} className="mt-10">
@@ -81,26 +114,36 @@ export function UserHomeInsights({
             {t('home.suggestions.retry')}
           </button>
         </div>
-      ) : view?.suggestions.length ? (
-        <ul className="mt-4 grid gap-3 sm:grid-cols-2">
-          {view.suggestions.map((suggestion) => {
-            const { title, reason, action } = worded(suggestion, t);
-            return (
-              <li
-                key={suggestion.id}
-                className="rounded-xl border border-border bg-surface-raised p-4 shadow-xs transition-[border-color,box-shadow] hover:border-border-control hover:shadow-sm"
-              >
-                <h3 className="break-words text-sm font-medium text-foreground">{title}</h3>
-                <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-muted">
-                  {reason}
-                </p>
-                <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">
-                  {action}
-                </p>
+      ) : suggestions.length ? (
+        // One line of chips. Each says what to improve, the note under them
+        // why and how, and a press starts that part of the request in the box.
+        <>
+          <ul className="mt-4 flex flex-wrap gap-2">
+            {suggestions.map(({ id, title, starter, tip }, index) => (
+              <li key={id} className="min-w-0 max-w-full">
+                <button
+                  type="button"
+                  disabled={disabled}
+                  aria-describedby={`${tipId}-${index}`}
+                  onPointerEnter={() => setNoted(id)}
+                  onFocus={() => setNoted(id)}
+                  onClick={() => {
+                    setNoted(id);
+                    onUse(starter);
+                  }}
+                  className="ui-focus-ring inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full border border-border bg-surface-raised px-3 py-1 text-[13px] text-foreground transition-colors hover:border-border-control hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                >
+                  <InsertIcon />
+                  <span className="truncate">{title}</span>
+                </button>
+                <span id={`${tipId}-${index}`} hidden>
+                  {tip}
+                </span>
               </li>
-            );
-          })}
-        </ul>
+            ))}
+          </ul>
+          {note ? <p className="mt-2 text-xs leading-5 text-muted">{note}</p> : null}
+        </>
       ) : (
         <p className="mt-4 rounded-xl border border-dashed border-border-control bg-surface-muted/50 px-4 py-5 text-center text-sm leading-relaxed text-muted">
           {t('home.suggestions.empty')}

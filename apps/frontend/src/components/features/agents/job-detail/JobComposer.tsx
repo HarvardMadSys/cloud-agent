@@ -6,11 +6,12 @@ import { connectionAgentName } from '@/components/features/settings/modelConnect
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { chordLabel } from '@/lib/keyboardShortcuts';
 import { filesFromDataTransfer } from '@/lib/dataTransferFiles';
-import { Suspense, useId, useState, type FormEvent, type MutableRefObject } from 'react';
+import { Suspense, useId, useRef, useState, type FormEvent, type MutableRefObject } from 'react';
 import { ComposerCommandMenu } from '../composer/ComposerCommandMenu';
 import { ComposerDialogLoading } from '../composer/ComposerDialogLoading';
 import { ComposerPlusMenu } from '../composer/ComposerPlusMenu';
 import { ComposerMessageActions, ComposerTextarea } from '../composer/ConversationComposer';
+import { AUTO_GROW_CLASS, useAutoGrow } from '../composer/useAutoGrow';
 import { LiveAgentStatus } from '../conversation/LiveAgentStatus';
 import type { RunState } from '../runState';
 import { NativeQuestionPrompt } from '../conversation/NativeQuestionPrompt';
@@ -208,6 +209,8 @@ export function JobComposer({
   const canSteer = queue.canSendNow && !otherModel;
   const followUp = useComposerDraftValue(draft);
   const followUpBoxRef = useDraftTextBox(draft, followUpBox);
+  useAutoGrow(followUpBox, followUp);
+  const composerFrame = useRef<HTMLDivElement>(null);
   const { setValue: setFollowUp } = draft;
   const openContext = useOpenThreadContext();
   const modelCommand = useModelCommand(Boolean(modelPicker));
@@ -282,6 +285,7 @@ export function JobComposer({
         {todo ? <ComposerTodos {...todo} /> : null}
         <SandboxAsleepNote job={job} id={`${noteId}-asleep`} />
         <div
+          ref={composerFrame}
           className={
             closed
               ? undefined
@@ -387,6 +391,8 @@ export function JobComposer({
                 textareaRef={followUpBoxRef}
                 // While empty, Escape here stops the running turn (escapeStopsRun.ts).
                 {...escapeStopsRunMark(attachments.entries.length)}
+                // One line, growing to eight (useAutoGrow.ts), or to 40% of a
+                // short window, and then it scrolls.
                 rows={box.rows}
                 onPaste={(event) => {
                   if (submitting) return;
@@ -419,26 +425,8 @@ export function JobComposer({
                 placeholder={t('composer.followUpPlaceholder')}
                 aria-label={t('composer.followUp')}
                 aria-describedby={`${noteId}-asleep ${noteId}-note ${noteId}-queued`}
-                className={`block max-h-[30vh] w-full border-0 bg-transparent px-4 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0 ${box.className}`}
+                className={`block max-h-[40vh] w-full border-0 bg-transparent px-4 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0 ${AUTO_GROW_CLASS} ${box.className}`}
               />
-              <ComposerOptionsPanel options={options}>
-                <PromptRewrite
-                  {...settings.rewrite}
-                  value={followUp}
-                  disabled={submitting}
-                  sending={submission === 'draft'}
-                  onApply={setFollowUp}
-                  onActiveChange={setRewriting}
-                  focusDraft={() => followUpBox.current?.focus()}
-                />
-                {/* Standing help for the next message; the box is described by it. */}
-                <p id={`${noteId}-note`} className="px-3 pt-1 text-[12px] leading-4 text-muted">
-                  {runtimeNote(job, t)}
-                  {modelPicker ? '' : ` · ${inheritedLabel}`}
-                  {isActive ? ` · ${t('queue.afterThisTurn')}` : ''}
-                  {steerNote(queue.canSendNow, otherModel, apple, t)}
-                </p>
-              </ComposerOptionsPanel>
               {/* One surface with the box: no rule between them. One row from
                   the `sm` width up, however narrow the column beside the
                   workspace or the inspector: words that repeat a control's
@@ -464,6 +452,24 @@ export function JobComposer({
                   disabled={submitting}
                 />
                 <ComposerOptionsButton options={options} />
+                <ComposerOptionsPanel options={options} keepClear={composerFrame}>
+                  <PromptRewrite
+                    {...settings.rewrite}
+                    value={followUp}
+                    disabled={submitting}
+                    sending={submission === 'draft'}
+                    onApply={setFollowUp}
+                    onActiveChange={setRewriting}
+                    focusDraft={() => followUpBox.current?.focus()}
+                  />
+                  {/* Standing help for the next message; the box is described by it. */}
+                  <p id={`${noteId}-note`} className="px-3 pt-1 text-[12px] leading-4 text-muted">
+                    {runtimeNote(job, t)}
+                    {modelPicker ? '' : ` · ${inheritedLabel}`}
+                    {isActive ? ` · ${t('queue.afterThisTurn')}` : ''}
+                    {steerNote(queue.canSendNow, otherModel, apple, t)}
+                  </p>
+                </ComposerOptionsPanel>
                 <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1 sm:flex-nowrap">
                   {modelPicker ? (
                     <>

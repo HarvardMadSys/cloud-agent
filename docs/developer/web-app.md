@@ -206,6 +206,17 @@ task can run: the model set-up notice and GitHub's unavailable or
 no-repository steps. The keys hint, the Getting started checklist and the
 suggestions are below it.
 
+The keys hint shows until the account has started three tasks from the box in
+this browser (`keysHint.ts`); the box is still described by it. Each suggestion
+is a chip with its title. Its reason and advice describe the chip, and show in a
+line under the chips for the chip last pointed at, focused or pressed, so a
+touch screen shows them too. Pressing a chip adds opening words for that part of
+the request to the box, on a line of their own after the draft, such as
+*Expected behavior:*, and puts the caret after them, with a long draft scrolled
+to its end. A draft that already ends with those words is left as it is
+([`UserHomeInsights.tsx`](../../apps/frontend/src/components/features/agents/composer/UserHomeInsights.tsx),
+[`suggestionStarter.ts`](../../apps/frontend/src/components/features/agents/composer/suggestionStarter.ts)).
+
 The box carries its own `aria-label`, in the heading's words, and a placeholder
 with an example task. Where the main pointer is fine (`(pointer: fine)`), the
 caret starts in the box, after any restored draft, unless focus has moved since
@@ -234,6 +245,18 @@ the chip says that new models are on offer, which the panel lists above the
 models (see [Models and the composer picker](#models-and-the-composer-picker)).
 **Improve prompt** and its clarifying questions are behind **Prompt options**,
 as in a conversation.
+
+The **+** menu is a popover 280px wide on its button: below it when there is
+room, else above, kept inside the window, and scrolling when the window is too
+short for all of it. **Prompt options** opens a popover lined up with its
+button, above or below the composer rather than over it, so the draft stays in
+view and nothing under it moves. In a window too short for it on either side of
+the composer, it opens against its button, over part of the composer. Their
+tooltips show below the buttons, clear of the project and branch row above
+them. The box is four lines high at rest, grows with the task to eight lines
+and then scrolls, and has no resize grip; its height eases over 160ms, and
+changes at once with reduced motion
+([`useAutoGrow.ts`](../../apps/frontend/src/components/features/agents/composer/useAutoGrow.ts)).
 
 [`new-task-first-screen.spec.ts`](../../apps/frontend/e2e/new-task-first-screen.spec.ts)
 measures the first screen in Chromium, with a first visit, no GitHub and new
@@ -372,6 +395,10 @@ narrower than 36rem, as beside the workspace or the inspector, it hides the
 words that repeat a control's name, such as **Reasoning** and **Auto only**,
 and cuts the model's name short, so the row does not wrap. A phone keeps two
 rows.
+
+The message box starts at one line, grows to eight and then scrolls. The **+**
+menu and **Prompt options** open as popovers here too, the menu above its
+button and the options above the composer.
 
 On the Trajectory tab the composer is one line high, with no controls, until
 it is used. Focus, a draft, an attachment or open prompt options keep it
@@ -1261,10 +1288,11 @@ and [`NewModelsSection.tsx`](../../apps/frontend/src/components/features/agents/
 ### Improve prompt
 
 **Improve prompt** in the composer sends the draft to the model the composer
-has selected and shows the fuller prompt it returns under the draft, whole, in
-a box that scrolls. The draft does not change until the owner chooses
-**Use this**; **Keep mine** sets the result aside. After **Use this**,
-**Revert** puts the owner's draft back until the prompt is edited or sent.
+has selected and shows the fuller prompt it returns in the **Prompt options**
+popover, beside the draft, whole, in a box that scrolls. The draft does not
+change until the owner chooses **Use this**; **Keep mine** sets the result
+aside. After **Use this**, **Revert** puts the owner's draft back until the
+prompt is edited or sent.
 With **Ask clarification questions first**, the model returns two to four
 questions, and the result uses the answers. Nothing is sent to an agent: no
 job or message is created, and the draft is not stored or logged. On the
