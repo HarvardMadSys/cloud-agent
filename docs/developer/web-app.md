@@ -632,7 +632,7 @@ that measure different things say which they are:
 
 | Number | Shown in | Source |
 |---|---|---|
-| Elapsed time | The line under the composer, and **Recorded execution** in the Trajectory | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded, and starts with `≥` while an attempt has not ended or while the steps include a turn the page has not loaded. A turn's **This run** line shows its own attempt's part. |
+| Elapsed time | The line under the composer, and **Recorded execution** in the Trajectory | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded, and starts with `≥` while an attempt has not ended or while the steps include a turn the page has not loaded. In the Trajectory a running attempt counts instead, from the start its turn's row records to now, once a second, marked with a pulsing dot (`useTimeBreakdown.ts`). A turn's **This run** line shows its own attempt's part. |
 | Active time | Timing stats in Context | Each execution's first recorded event to its last, so it is shorter than the elapsed time. The card says so. |
 | Tool calls | The line under the composer | The steps of `executionSteps` that start from a tool call's record, from every turn, loaded or not. A turn's **This run** line counts its own attempt's call records. Every runtime writes one record per call, so the count means the same for each. |
 | Steps | The step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records. A runtime that records a message's identity makes one step per message, and one that does not makes one per record, so the same work can give different counts on different runtimes. The Trajectory overview's lanes count steps per lane, from every agent; they are not model requests. |
@@ -654,6 +654,35 @@ Sources: [`ThreadStatsBar.tsx`](../../apps/frontend/src/components/features/agen
 [`conversationMetrics.tsx`](../../apps/frontend/src/components/features/agents/job-detail/conversationMetrics.tsx),
 [`attemptTimings.ts`](../../apps/frontend/src/components/features/agents/trajectory/attemptTimings.ts)
 and [`TokenStats.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TokenStats.tsx).
+
+### The Trajectory overview
+
+The overview above the Trajectory's step list opens folded to a strip one line
+high: the lanes drawn small, **Recorded execution**, tool time and other work
+as the time breakdown writes them, and the step count. In a narrow column the
+strip drops the tool and other-work numbers first. Its heading button, or a
+click on the small lanes, opens the full card, and its heading button folds it
+again. The choice is kept in the browser for every task
+(`agents.trajectory.overview.expanded`, `overviewPreference.ts`).
+
+The card's axis counts steps in **Steps** and elapsed time since the run's
+first record in **Time**. A short run keeps the width of ten steps, so one
+step does not fill the track, and a mark in **Steps** is at least 4 px wide.
+In **Time** each tool call runs from its call record to its result, and each
+model request from the last record of its attempt before its first output to
+its last output (`trajectoryClock.ts`). The platform stores no record of a
+request leaving or of a first token, so a model bar's ends are receipt times
+and its tooltip writes its length with `≈`, and with `≥` when its start or
+end is not recorded. Time between records is drawn as it passed. **Compress
+gaps** leaves out idle time longer than a second, meaning time in which no
+step is drawn, and marks each place with a break whose tooltip gives the time
+left out; the axis labels past a break go on from the real clock
+(`trajectoryTimeline.ts`, `trajectoryAxis.ts`).
+
+[`trajectory-overview.spec.ts`](../../apps/frontend/e2e/trajectory-overview.spec.ts)
+checks in a browser that the folded strip leaves several step rows in sight
+at 1046x685, with or without a side panel, and that model requests are bars
+in **Time**.
 
 ### Commands left in the background
 

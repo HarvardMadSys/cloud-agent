@@ -3,19 +3,28 @@ import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useMemo, useState } from 'react';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { OVERVIEW_EXPANDED_STORAGE_KEY } from './overviewPreference';
 import { TrajectoryView } from './TrajectoryView';
 import type { StepFilter } from './trajectoryNavigation';
 import { buildTrajectorySteps, type StoredEvent, type TurnContext } from './trajectorySteps';
 
+// The overview opens folded to its strip until a reader opens it, and the
+// choice is kept. These tests read the full card, as a reader who opened it
+// sees it; `TrajectoryOverviewCard.test.tsx` covers the strip.
+beforeEach(() => {
+  localStorage.setItem(OVERVIEW_EXPANDED_STORAGE_KEY, '1');
+});
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  localStorage.clear();
 });
 
 /** A pointer event built from a mouse event, for a jsdom without PointerEvent. */
@@ -358,7 +367,10 @@ const MANY = Array.from({ length: 8 }, (_, index) =>
   event({ id: index + 1, payload: { text: `step ${index + 1}` } }),
 );
 
-/** A call with a recorded duration, answered a moment after it finished. */
+/**
+ * A call with a recorded duration, answered a moment after it finished, and a
+ * second call with no result: the last mark is an instant.
+ */
 const TIMED_REPLY = [
   event({
     id: 1,
@@ -375,6 +387,12 @@ const TIMED_REPLY = [
   event({
     id: 3,
     payload: { text: 'the build passes' },
+    created_at: '2026-08-19T10:00:16.000Z',
+  }),
+  event({
+    id: 4,
+    event_type: 'tool_use',
+    payload: { id: 't2', name: 'Bash', input: { command: 'cargo test' } },
     created_at: '2026-08-19T10:00:16.000Z',
   }),
 ];
@@ -530,12 +548,12 @@ describe('TrajectoryView overview', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Time' }));
 
-    // The reply follows the call with no recorded duration, so once the idle
-    // time is compressed it sits exactly at the end of the domain, where a mark
-    // drawn rightward from that point is clipped away entirely.
-    const reply = screen.getByRole('button', { name: 'Assistant message (assistant, step 2)' });
-    expect(reply).toHaveAttribute('data-edge-anchored', 'true');
-    expect(reply.style.transform).toBe('translateX(-100%)');
+    // The second call has no result, so it is an instant at exactly the end
+    // of the domain, where a mark drawn rightward from that point is clipped
+    // away entirely.
+    const waiting = screen.getByRole('button', { name: 'Bash (tool, step 3)' });
+    expect(waiting).toHaveAttribute('data-edge-anchored', 'true');
+    expect(waiting.style.transform).toBe('translateX(-100%)');
   });
 
   it('pans from the window at pointer-down, and does not pull an unchanged selection back when a step arrives', () => {
