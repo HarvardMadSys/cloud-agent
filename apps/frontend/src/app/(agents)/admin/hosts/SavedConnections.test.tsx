@@ -261,13 +261,18 @@ describe('SavedConnections', () => {
     await openList();
 
     const spare = row('spare key');
-    expect(spare).toHaveTextContent('Public keySHA256:publicHalf');
+    // The fingerprint sits beside the name, as wherever the key is named.
+    expect(spare).toHaveTextContent('spare keySHA256:publicHalf');
+    expect(spare).toHaveTextContent(`Public key${publicKey}`);
     expect(within(spare).getByLabelText('Public key of spare key')).toHaveTextContent(publicKey);
     expect(spare).toHaveTextContent(
       'Verified host keysNone. Only a new CloudLab or Chameleon server, which registers its own host key at first boot, can use this key.',
     );
     const web = row('web key');
     // Saved before its public half was kept: Check derives it.
+    expect(web).toHaveTextContent(
+      'web keyNo fingerprint yet: Check reads it from the private key.',
+    );
     expect(web).toHaveTextContent('Public keyNot shown yet: Check reads it from the private key.');
     expect(within(web).queryByLabelText('Public key of web key')).not.toBeInTheDocument();
     expect(web).toHaveTextContent('203.0.113.7 · ED25519 SHA256:webEd25519');

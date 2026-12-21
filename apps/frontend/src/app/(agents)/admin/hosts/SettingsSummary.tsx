@@ -10,6 +10,7 @@ import type {
 import { CREDENTIALS_SETUP, SSH_KEY_SECTION, providerSettingsSection } from './ComputeCredentials';
 import { buttonClass } from './compute-ui';
 import SshKeyFacts from './SshKeyFacts';
+import SshKeyName from './SshKeyName';
 
 /** A saved setting as Add server shows it: the catalog gives its saved value as the default. */
 function shown(field: ComputeField): string {
@@ -70,8 +71,9 @@ export function SshKeySummary({
       </div>
       {sshKey ? (
         <>
+          <SshKeyName sshKey={sshKey} />
           <p className="text-sm">
-            Every server signs in with <span className="font-medium">{sshKey.name}</span>.
+            Every server signs in with this key.
             {install && " Add its public key to the SSH user's ~/.ssh/authorized_keys here."}
           </p>
           {install && <SshKeyFacts connection={sshKey} />}
