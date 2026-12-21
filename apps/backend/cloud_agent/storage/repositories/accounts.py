@@ -71,13 +71,22 @@ if TYPE_CHECKING:
 #: its lock and borrows one more at a time, so two leave most of the pool free.
 TERMINATION_CONCURRENCY = 2
 
+
+def _same_name(column: str) -> str:
+    """The name in ``column`` as two names are compared: without case, white space collapsed."""
+    return f"lower(btrim(regexp_replace({column}, '\\s+', ' ', 'g')))"
+
+
 #: Searched by the administration page: identifiers, display name, id prefix.
-_SEARCH_SQL = """
+#: A display name is compared as :data:`_SAME_NAME_SQL` compares two names, so
+#: the People search an application's review links to lists every account the
+#: review counts as having its name.
+_SEARCH_SQL = f"""
 ($3::text IS NULL OR a.id LIKE upper($3) || '%' ESCAPE '\\'
  OR e.value_normalized LIKE '%' || lower($3) || '%' ESCAPE '\\'
  OR n.value_normalized LIKE '%' || lower($3) || '%' ESCAPE '\\'
  OR p.value_normalized LIKE '%' || $3 || '%' ESCAPE '\\'
- OR lower(a.user_name) LIKE '%' || lower($3) || '%' ESCAPE '\\')
+ OR {_same_name("a.user_name")} LIKE '%' || {_same_name("$3")} || '%' ESCAPE '\\')
 """
 
 #: Narrowed by the administration page to one team's active members.
@@ -112,11 +121,6 @@ LEFT JOIN (
 ) audit ON audit.account_id = a.id
 WHERE a.id = ANY($1::text[])
 """
-
-
-def _same_name(column: str) -> str:
-    """The name in ``column`` as two names are compared: without case, white space collapsed."""
-    return f"lower(btrim(regexp_replace({column}, '\\s+', ' ', 'g')))"
 
 
 #: The other accounts with each listed account's name, administrators first,

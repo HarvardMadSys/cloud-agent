@@ -863,6 +863,44 @@ async def test_an_application_names_the_other_accounts_that_have_its_name(storag
     assert await accounts.same_name_accounts([]) == {}
 
 
+async def test_people_search_finds_every_account_with_the_same_name(storage, pool):
+    """Admin → Users → review: when more accounts share an applicant's name than
+    the review names, it links to a People search for that name. The search
+    compares names as the count does, so it lists every account counted
+    whatever the spaces in either name."""
+    accounts = storage.local_accounts
+    single = await make_account(storage, "single@example.edu")
+    tabbed = await make_account(storage, "tabbed@example.edu")
+    applicant = await make_account(storage, "applicant@example.net", admission="pending")
+    another = await make_account(storage, "another@example.edu")
+
+    for account_id, user_name in (
+        (single, "Grace Hopper"),
+        (tabbed, "GRACE\tHOPPER"),
+        (applicant, "Grace  Hopper"),
+        (another, "Grace Hopkins"),
+    ):
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_local_accounts SET user_name = $2 WHERE id = $1",
+                account_id,
+                user_name,
+            )
+
+    async def found(query: str) -> set[str]:
+        records, total = await accounts.list_accounts(
+            admission_status=None, limit=10, offset=0, query=query
+        )
+        assert total == len(records)
+        return {record.id for record in records}
+
+    assert (await accounts.same_name_accounts([applicant]))[applicant]["total"] == 2
+    # The review searches for the name as the applicant gave it.
+    assert await found("Grace  Hopper") == {single, tabbed, applicant}
+    assert await found("grace hopper") == {single, tabbed, applicant}
+    assert await found("grace hop") == {single, tabbed, applicant, another}
+
+
 @pytest.mark.parametrize(
     ("kind", "value"),
     [
