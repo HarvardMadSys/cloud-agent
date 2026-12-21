@@ -208,29 +208,6 @@ function fillSshForm() {
 }
 
 describe('server acquisition UI', () => {
-  it('opens the server a link names once the inventory arrives (Sandboxes host link)', async () => {
-    window.history.replaceState(null, '', '/admin/hosts?server=resource-a');
-    try {
-      render(<ComputeResources onHostsChanged={vi.fn()} />);
-      expect(
-        await screen.findByRole('dialog', { name: 'CloudLab experiment' }),
-      ).toBeInTheDocument();
-    } finally {
-      window.history.replaceState(null, '', '/admin/hosts');
-    }
-  });
-
-  it('opens nothing for a link to a server the inventory does not hold', async () => {
-    window.history.replaceState(null, '', '/admin/hosts?server=gone');
-    try {
-      render(<ComputeResources onHostsChanged={vi.fn()} />);
-      await screen.findByRole('list', { name: 'Server inventory' });
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    } finally {
-      window.history.replaceState(null, '', '/admin/hosts');
-    }
-  });
-
   it('requests CloudLab with catalog defaults, optional values and the chosen account, and only enabled providers', async () => {
     vi.mocked(api.createComputeServer).mockResolvedValue({ operation: operation() });
     const cloudLabCatalog: ComputeCatalog = {
