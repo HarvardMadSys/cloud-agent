@@ -1,6 +1,7 @@
 import type { PendingQueue } from '../composer/usePendingMessages';
 import { isActiveConversationState, isActiveJobState, isSuccessfulState } from '../conversationJob';
 import type { AgentJob } from '../types';
+import type { FollowUpSubmission } from './runRecovery';
 
 /** What decides whether the turn on screen offers Watch PR. */
 export interface WatchPrOfferInputs {
@@ -9,7 +10,7 @@ export interface WatchPrOfferInputs {
   isArchived: boolean;
   contextLost: boolean;
   /** What the composer is sending, if anything. */
-  submitting: 'draft' | 'watchPr' | null;
+  submitting: FollowUpSubmission | null;
   mcp: { saving: boolean };
   ssh: { saving: boolean };
   /** The turn whose Watch PR message the server already accepted. */

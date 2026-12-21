@@ -10,6 +10,8 @@ import { JobTranscript } from './job-detail/JobTranscript';
 import { useJobConversation } from './job-detail/useJobConversation';
 import { useJobDetailPanels } from './job-detail/useJobDetailPanels';
 import { useJobRunActions } from './job-detail/useJobRunActions';
+import { useJobCommandActions } from './job-detail/useJobCommandActions';
+import { runRecovery } from './job-detail/runRecovery';
 import { useSignInAgain } from './job-detail/useSignInAgain';
 import { useTerminalWorkspaceReady } from './job-detail/terminalWorkspaceReady';
 import {
@@ -109,7 +111,7 @@ export function JobDetail({
   const { parentTurn, settings, attachments, mcp, ssh, followUpBox, goalHint, setGoalHint } =
     followUp;
   const { selectedSkills, setChosenSkills, submitting, readingFiles, setReadingFiles } = followUp;
-  const { actionError, setActionError, setWatchPrAcceptedJobId } = followUp;
+  const { actionError, setActionError, setActionAcceptedJobId } = followUp;
   const { config } = settings;
   const runActions = useJobRunActions({ job, userId, onReload, onError: setActionError });
   const { stopping, forking, stop, forkFrom, canReview } = runActions;
@@ -142,7 +144,7 @@ export function JobDetail({
   const questionTurn = questionTurnOf(job, threadJobs, contextLost);
   const terminalWorkspaceReady = useTerminalWorkspaceReady(job);
 
-  useEffect(() => setWatchPrAcceptedJobId(null), [job.id, setWatchPrAcceptedJobId]);
+  useEffect(() => setActionAcceptedJobId(null), [job.id, setActionAcceptedJobId]);
 
   function openReview() {
     if (!canReview) return;
@@ -203,6 +205,25 @@ export function JobDetail({
   const { queue, outgoing, canWatchPr, watchPr } = send;
   const { insertGoalCommand, applyGoalObjective, submitFollowUp, steerNow } = send;
   const signInAgain = useSignInAgain({ job, config, queue, panels, onError: setActionError });
+  // A stopped or failed run's card: Resume, Retry, and a fork from an earlier run.
+  const recovery = runRecovery({
+    job,
+    laterTurn: parentTurn !== undefined,
+    submitting,
+    resume: send.resume,
+    retry: send.retry,
+    fork: {
+      turns: historyTurns,
+      anchorJobId: currentRewindAnchor,
+      forkFrom,
+    },
+  });
+  const commands = useJobCommandActions({
+    job,
+    runActions,
+    retry: send.retry,
+    openWorkspace: panels.openWorkspace,
+  });
   const showRail = showsTurnRail({
     tab,
     showingSubagent,
@@ -298,6 +319,7 @@ export function JobDetail({
                     signIn={signInAgain.outcome}
                     inPane={subagentPane.inPane}
                     laterTurn={parentTurn !== undefined}
+                    recovery={recovery}
                     outgoing={outgoing.shown}
                   />
                 }
@@ -332,6 +354,7 @@ export function JobDetail({
                 onReload={onReload}
                 todo={{ overview: activityOverview, open: activityVisible, toggle: toggleActivity }}
                 view={showingSubagent ? 'subagent' : tab}
+                commands={commands}
               />
             </div>
           </div>

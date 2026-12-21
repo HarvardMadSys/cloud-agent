@@ -171,10 +171,13 @@ export function createFixture() {
       return true;
     }
     if (path === '/__fixture/config') {
-      // `jobs` changes the named jobs' fields, such as a state of `running`.
+      // `jobs` changes the named jobs' fields, such as a state of `running`,
+      // and adds a named job it does not have, such as a conversation's later turn.
       const { jobs = {}, ...settings } = await body(req);
       Object.assign(state, settings);
-      for (const [id, fields] of Object.entries(jobs)) Object.assign(state.jobs.get(id), fields);
+      for (const [id, fields] of Object.entries(jobs)) {
+        state.jobs.set(id, Object.assign(state.jobs.get(id) ?? job(id), fields));
+      }
       json(res, {});
       return true;
     }
