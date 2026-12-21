@@ -107,7 +107,7 @@ export function ComposerSendButton({
 /** A send's key, drawn small beside its name. */
 function KeyHint({ keys }: { keys: string }) {
   return (
-    <span aria-hidden="true" className="font-mono text-[11px] opacity-70">
+    <span aria-hidden="true" className="font-mono text-[12px] opacity-70">
       {keys}
     </span>
   );
