@@ -151,6 +151,18 @@
             "title": "Is Admin",
             "type": "boolean"
           },
+          "last_active_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Active At"
+          },
           "last_login_at": {
             "anyOf": [
               {
@@ -21338,6 +21350,22 @@
         "title": "RebuildInput",
         "type": "object"
       },
+      "RecheckModelRequest": {
+        "additionalProperties": false,
+        "description": "One listed model id to verify again.",
+        "properties": {
+          "model": {
+            "maxLength": 256,
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "title": "RecheckModelRequest",
+        "type": "object"
+      },
       "ReconstructedComposition": {
         "additionalProperties": false,
         "description": "Stored content selected for this request, in transcript order.",
@@ -37669,6 +37697,63 @@
       }
     },
     "/v1/admin/accounts/{account_id}": {
+      "get": {
+        "description": "One account as the list shows it, for its own page; 404 for an id no account has.",
+        "operationId": "read_account_v1_admin_accounts__account_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Account",
+        "tags": [
+          "admin-accounts"
+        ]
+      },
       "patch": {
         "description": "Apply one action at the version the administrator read.\n\nWhat the administrator address list would grant back is refused in the\naction's own transaction (``listed_admin_address``; see\n:func:`cloud_agent.domain.accounts.refuse_undone_by_admin_list`).",
         "operationId": "change_account_v1_admin_accounts__account_id__patch",
@@ -46248,6 +46333,87 @@
           }
         },
         "summary": "Add Model",
+        "tags": [
+          "model-connections"
+        ]
+      }
+    },
+    "/v1/agent/model-connections/{connection_id}/recheck": {
+      "post": {
+        "description": "Verify one saved model again, with the saved key at the saved Base URL.\n\nFor a model whose check could not finish when it was saved: the provider\nrate limited it, did not answer in time, failed (5xx) or broke off its\nstream, which says nothing about the API and keeps it from the agents\nthat need it. It\nspends one of the owner's hourly checks (429 past them) and runs the\nmodel's three native checks and the two listings, as a save does for one\nmodel, within a save's deadline (504). An API whose check still cannot\nfinish keeps the outcome it had; any other result replaces it, so a\nre-check can also find that an API stopped working. The model's facts are\nwritten only while the connection is still as it was read (404 once\ndeleted, 409 once changed) and only when an agent can still use the model\n(422 ``model_connection_verification_failed`` with its status otherwise,\nand nothing written). No other model's facts change, nothing else is\nwritten and no process is closed: a later turn is planned on the new facts.",
+        "operationId": "recheck_v1_agent_model_connections__connection_id__recheck_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecheckModelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelConnectionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such connection of the owner's, or the model is not on it."
+          },
+          "409": {
+            "description": "The connection changed meanwhile; nothing was written."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationRefusalBody"
+                }
+              }
+            },
+            "description": "A model has no agent that can use it; nothing was saved."
+          },
+          "429": {
+            "description": "The owner's hourly checks cannot cover the models to verify."
+          },
+          "504": {
+            "description": "Verification outlasted the save's bound; nothing was saved."
+          }
+        },
+        "summary": "Recheck",
         "tags": [
           "model-connections"
         ]

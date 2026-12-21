@@ -34,6 +34,7 @@ import {
   Reasons,
 } from './compute-ui';
 import SshKeyFacts from './SshKeyFacts';
+import SshKeyName from './SshKeyName';
 
 // The `data-focus` of the list's heading, and of each Remove.
 const HEADING = 'heading';
@@ -657,7 +658,11 @@ function ConnectionRow({
           <p className="text-xs text-gray-500 dark:text-gray-400">
             {label} · {statusText(connection)}
           </p>
-          <p className="mt-1 break-words text-sm font-medium">{connection.name}</p>
+          {connection.provider_id === SSH ? (
+            <SshKeyName sshKey={connection} className="mt-1" />
+          ) : (
+            <p className="mt-1 break-words text-sm font-medium">{connection.name}</p>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           <button

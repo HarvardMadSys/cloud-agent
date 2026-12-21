@@ -52,6 +52,16 @@ export function queryFromFilters(filters: UserFilters): string {
   return params.toString();
 }
 
+/**
+ * People in the view a query names, where an account's own page goes back to.
+ * The query is read as People reads its address bar, so a value it does not
+ * offer drops out and the result is always a People address.
+ */
+export function peopleHref(query: string): string {
+  const filters = queryFromFilters(filtersFromQuery(query));
+  return filters ? `/admin/users?${filters}` : '/admin/users';
+}
+
 export type FilterChange<F = UserFilters> = F | ((current: F) => F);
 
 /**

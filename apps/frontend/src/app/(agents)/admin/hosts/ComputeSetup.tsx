@@ -500,6 +500,7 @@ function AutomaticComputeSetup({
         <ThisNodeFields
           control={control}
           onChange={setControl}
+          sshKey={view.shown}
           keyName={view.keyName}
           addingKey={view.addingKey}
           keyWarning={keyWarning}

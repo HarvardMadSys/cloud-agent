@@ -13,6 +13,9 @@ async function admin<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export type AccountStatus = 'active' | 'suspended' | 'deleted';
+/** One account as the People list shows it, for its own page; 404 for an id no account has. */
+export const getAccount = (accountId: string, signal?: AbortSignal) =>
+  admin<AccountEntry>(`/v1/admin/accounts/${encodeURIComponent(accountId)}`, { signal });
 export const saveAccountNotes = (
   account: AccountEntry,
   notes: { admin_note?: string; suspension_message?: string },

@@ -34,7 +34,10 @@ const sshConnection = (id: string, name: string): ComputeConnection => ({
   blocked_reasons: [],
 });
 const connections: ComputeConnection[] = [
-  sshConnection('control-key', 'Control-plane administration'),
+  {
+    ...sshConnection('control-key', 'Control-plane administration'),
+    public_key_fingerprint: 'SHA256:controlKey',
+  },
   { ...sshConnection('portal', 'CloudLab portal'), provider_id: 'cloudlab' },
 ];
 // Settings names the one SSH key every machine, this node included, signs in with.
@@ -113,6 +116,9 @@ describe('Server setup', () => {
     expect(screen.queryByLabelText('Host environment')).not.toBeInTheDocument();
     // No key is chosen here: setup signs in with the one key Settings names.
     expect(screen.getByText('Control-plane administration')).toBeVisible();
+    expect(screen.getByText('Control-plane administration').parentElement).toHaveTextContent(
+      /^Control-plane administrationSHA256:controlKey$/,
+    );
     expect(screen.queryByRole('combobox', { name: 'SSH key' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Server setup capacity')).toHaveValue(2);
     expect(api.createAutomaticComputeSetup).not.toHaveBeenCalled();

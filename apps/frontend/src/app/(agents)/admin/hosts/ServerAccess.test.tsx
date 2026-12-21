@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -151,5 +151,44 @@ describe('an account the provider rejects', () => {
       />,
     );
     expect(screen.getByText(/The provider rejected this credential/)).toBeInTheDocument();
+  });
+});
+
+describe("a server's SSH key", () => {
+  it('is named with its fingerprint, when it was added and who added it', () => {
+    const added = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    const key: ComputeConnection = {
+      ...account,
+      id: 'node-key',
+      name: 'agent26',
+      provider_id: 'existing_ssh',
+      masked_summary: 'SSH private key configured',
+      public_key_fingerprint: 'SHA256:nodeKeyPublicHalf',
+      created_at: added,
+      added_by: {
+        actor_id: 'admin:01KQ7ADA00000000000000000A',
+        actor_type: 'admin',
+        actor_account_id: '01KQ7ADA00000000000000000A',
+        actor_label: 'ada',
+        actor_deleted: false,
+      },
+    };
+    render(
+      <ServerAccess
+        allocation={{ ...server, ssh_connection_id: 'node-key' }}
+        allocations={[server]}
+        catalog={catalog}
+        connections={[account, key]}
+        onSaved={() => undefined}
+      />,
+    );
+
+    const access = screen.getByRole('region', { name: 'Server access' });
+    expect(access).toHaveTextContent(
+      'SSH keyagent26SHA256:nodeKeyPublicHalfAdded 3d ago by ada (01KQ7ADA…)',
+    );
+    expect(within(access).getByText('3d ago')).toHaveAttribute('dateTime', added);
+    // The account keeps its name alone: it has no fingerprint.
+    expect(access).toHaveTextContent('CloudLab accountcloudlab agentfiEdit account');
   });
 });

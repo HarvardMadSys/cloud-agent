@@ -107,6 +107,18 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.refreshEffortsKept': '服务商的其中一份模型列表无法读取，已保留上次从它读取的结果。',
   'connections.refreshEffortsChangedKept':
     '已根据服务商更新推理强度。其中一份模型列表无法读取，已保留上次从它读取的结果。',
+  'connections.recheck': '重新检查',
+  'connections.recheckModel': '重新检查 {model}',
+  'connections.rechecking': '正在重新检查…',
+  'connections.recheckingModel': '正在重新检查 {model}…',
+  'connections.recheckHint':
+    '使用已保存的密钥重新运行此模型的检查。消耗一次检查次数；服务商可能对这几个请求计费。',
+  'connections.recheckDone': '已重新检查。仍未能完成的检查保留了之前的结果。',
+  'connections.recheckUnusable':
+    '新的检查发现没有 Agent 能使用此模型，因此未做任何更改，请编辑连接修正。',
+  'connections.recheckLimited': '过去一小时内检查次数过多，未做任何更改，请稍后再试。',
+  'connections.recheckChanged': '检查此模型期间连接已被修改，未做任何更改，请重试。',
+  'connections.recheckFailed': '无法重新检查此模型，未做任何更改，请稍后重试。',
   'connections.suggest.load': '从服务商获取模型',
   'connections.suggest.loadingShort': '获取中…',
   'connections.suggest.hint':

@@ -18,7 +18,10 @@ OpenCode, Kilo, Grok Build, Muse Code, or Antigravity. Each task runs on your
 own hosts, in a sandbox that survives between turns. Ask, and the agent opens
 a pull request as you.
 
-<!-- TODO: add a screenshot of a chat with its workspace pane. -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/chat-workspace-dark.png">
+  <img src=".github/readme/chat-workspace-light.png" alt="A chat in Cloud Agent: the prompt, the agent's tool calls and summary on the left, and the workspace pane on the right showing the Git diff of its change">
+</picture>
 
 ## Why Cloud Agent
 

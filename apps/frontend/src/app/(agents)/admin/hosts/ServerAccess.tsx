@@ -14,6 +14,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import ComputeConnectionForm from './ComputeConnectionForm';
 import { credentialLabel } from './ComputeCredentials';
 import { buttonClass, ErrorNotice, Reasons } from './compute-ui';
+import SshKeyName from './SshKeyName';
 
 /** Providers whose provisioned nodes register their SSH host key at first boot. */
 const REGISTERING_PROVIDERS = new Set(['cloudlab', 'chameleon']);
@@ -93,7 +94,11 @@ export default function ServerAccess({
                         ?.label,
                     )}
                   </p>
-                  <p className="mt-1 break-words text-sm font-medium">{connection.name}</p>
+                  {connection.provider_id === 'existing_ssh' ? (
+                    <SshKeyName sshKey={connection} className="mt-1" />
+                  ) : (
+                    <p className="mt-1 break-words text-sm font-medium">{connection.name}</p>
+                  )}
                 </div>
                 <div className="flex gap-2">
                   <button

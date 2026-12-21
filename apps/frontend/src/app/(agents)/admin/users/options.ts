@@ -23,7 +23,11 @@ export const SORTS = [
   { value: 'last_login', label: 'adminAccounts.sort.lastLogin' },
 ] as const;
 
-/** The counts above the table; each one shows the accounts it counts. */
+/**
+ * The counts above the table; each one shows the accounts it counts. Withdrawn
+ * is access taken from an account that is still active: suspending or deleting
+ * an account withdraws its access too, and those have views of their own.
+ */
 export const COUNT_VIEWS: {
   key: string;
   label: TranslationKey;
@@ -37,6 +41,12 @@ export const COUNT_VIEWS: {
     label: 'adminAccounts.count.approved',
     status: 'approved',
     state: '',
+  },
+  {
+    key: 'admission:revoked,status:active',
+    label: 'adminAccounts.count.withdrawn',
+    status: 'revoked',
+    state: 'active',
   },
   {
     key: 'status:suspended',
