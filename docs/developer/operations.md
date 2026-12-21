@@ -818,10 +818,11 @@ shows:
   percentage of a near-zero baseline says more about the baseline than about
   the change.
 - **CSV.** Each ranking downloads as CSV with a header row and the numbers it
-  shows, unshortened. The response ranks the 20 largest users and models and
-  adds up the rest as Other; when it did, the button says it downloads the
-  shown rows (**Download shown users as CSV**), and the file has those rows and
-  Other.
+  shows, unshortened. The cost column's header names the whole UTC days it
+  covers, since the other columns count the window. The response ranks the 20
+  largest users and models and adds up the rest as Other; when it did, the
+  button says it downloads the shown rows (**Download shown users as CSV**),
+  and the file has those rows and Other.
 
 ## Operation measurements
 

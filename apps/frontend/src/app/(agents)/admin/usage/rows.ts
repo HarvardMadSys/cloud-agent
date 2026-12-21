@@ -10,6 +10,7 @@ import type {
   AdminUsageAggregate,
   AdminUsageBreakdown,
   AdminUsageFilters,
+  AdminUsageProvidedCost,
 } from '@/lib/api/adminUsage';
 import { accountAdminEn } from '@/lib/i18n/dictionaries/accountAdmin';
 
@@ -89,6 +90,32 @@ function dollars(microusd: number): string {
   return `${whole}.${String(microusd - whole * 1_000_000).padStart(6, '0')}`;
 }
 
+/**
+ * A ranking's estimated provided-model cost column: each ranked key's cost,
+ * and the whole UTC days it covers, which the relay records instead of the
+ * window the other columns count.
+ */
+export interface RankedCosts {
+  byKey: Record<string, number>;
+  firstDay: string;
+  lastDay: string;
+}
+
+/** The relay's record as one ranking's cost column. */
+export function rankedCosts(cost: AdminUsageProvidedCost, noun: RankedNoun): RankedCosts {
+  return {
+    byKey: noun === 'user' ? cost.by_user : cost.by_model,
+    firstDay: cost.first_day,
+    lastDay: cost.last_day,
+  };
+}
+
+/** The cost column's header. Its UTC days can start before the window and end after it. */
+function costHeader({ firstDay, lastDay }: RankedCosts): string {
+  const days = firstDay === lastDay ? `day ${firstDay}` : `days ${firstDay} to ${lastDay}`;
+  return `Estimated cost of provided models (USD) over the whole UTC ${days}`;
+}
+
 type Cell = string | number | null;
 
 /**
@@ -108,8 +135,8 @@ interface RankingFile {
   whole: AdminUsageAggregate;
   /** The ranked accounts' states, for the Users ranking. */
   accounts?: Record<string, AdminUsageAccount>;
-  /** Each ranked key's estimated provided-model cost, when the page shows that column. */
-  costs?: Record<string, number> | null;
+  /** The estimated provided-model cost column, when the page shows it. */
+  costs?: RankedCosts | null;
 }
 
 /**
@@ -126,10 +153,10 @@ export function rankingCsv({ noun, rows, whole, accounts, costs }: RankingFile):
     'Input tokens',
     'Output tokens',
     'Share of selection (%)',
-    ...(costs ? ['Estimated cost of provided models (USD)'] : []),
+    ...(costs ? [costHeader(costs)] : []),
   ];
   const lines = rows.map((row): Cell[] => {
-    const cost = costs && row.key !== null && !row.rest ? costs[row.key] : undefined;
+    const cost = costs && row.key !== null && !row.rest ? costs.byKey[row.key] : undefined;
     return [
       row.name,
       ...(users ? [row.key === null ? '' : statusText(accounts?.[row.key])] : []),

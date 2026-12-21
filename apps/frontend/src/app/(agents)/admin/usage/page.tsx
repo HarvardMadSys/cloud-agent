@@ -49,6 +49,7 @@ import {
   windowFor,
 } from './present';
 import { ArrowIcon, Ranking, type RankedDimension } from './Ranking';
+import { rankedCosts } from './rows';
 import { UsageSkeleton } from './UsageSkeleton';
 
 //: What a Usage selection is, said once as the window control's tooltip.
@@ -369,7 +370,7 @@ function Dashboard({
           whole={summary}
           filters={filters}
           accounts={usage.accounts}
-          costs={priced ? cost.by_user : null}
+          costs={priced ? rankedCosts(cost, 'user') : null}
           costHint={priced ? costHint(cost) : ''}
           onNarrow={onNarrow}
         />
@@ -380,7 +381,7 @@ function Dashboard({
           breakdown={usage.by_model}
           whole={summary}
           filters={filters}
-          costs={priced ? cost.by_model : null}
+          costs={priced ? rankedCosts(cost, 'model') : null}
           costHint={priced ? costHint(cost) : ''}
           onNarrow={onNarrow}
         />

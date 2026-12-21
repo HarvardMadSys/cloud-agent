@@ -26,6 +26,7 @@ import {
   rankingCsv,
   rankingFileName,
   rankingRows,
+  type RankedCosts,
   type RankedNoun,
   type RankingRow,
   type StatusTone,
@@ -53,8 +54,8 @@ interface RankingProps {
   filters: AdminUsageFilters;
   /** The ranked accounts' states; the Users ranking only. */
   accounts?: Record<string, AdminUsageAccount>;
-  /** Each ranked key's estimated provided-model cost, or null to leave the column out. */
-  costs: Record<string, number> | null;
+  /** The estimated provided-model cost column, or null to leave it out. */
+  costs: RankedCosts | null;
   /** What the cost column counts, on its heading. */
   costHint: string;
   onNarrow: (dimension: RankedDimension, key: string) => void;
@@ -141,7 +142,7 @@ function RankRow({
   const part = share(usage, ranking.whole);
   const account = row.key === null ? undefined : ranking.accounts?.[row.key];
   const status = accountStatus(account);
-  const cost = row.key === null || row.rest ? undefined : ranking.costs?.[row.key];
+  const cost = row.key === null || row.rest ? undefined : ranking.costs?.byKey[row.key];
   const detail = [
     `${number(usage.run_count)} turn${usage.run_count === 1 ? '' : 's'}`,
     tokens === null

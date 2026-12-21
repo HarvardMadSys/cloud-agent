@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AdminUsageAggregate, AdminUsageBreakdown } from '@/lib/api/adminUsage';
+import type {
+  AdminUsageAggregate,
+  AdminUsageBreakdown,
+  AdminUsageProvidedCost,
+} from '@/lib/api/adminUsage';
 import { accountAdminEn } from '@/lib/i18n/dictionaries/accountAdmin';
 
 import { adminUserHref } from '../userHref';
-import { accountStatus, rankingCsv, rankingFileName, rankingRows } from './rows';
+import { accountStatus, rankedCosts, rankingCsv, rankingFileName, rankingRows } from './rows';
 
 function aggregate(runs: number, tokensIn: number | null, tokensOut = 10): AdminUsageAggregate {
   const totals = {
@@ -96,6 +100,17 @@ describe('accountStatus', () => {
 });
 
 describe('rankingCsv', () => {
+  const cost: AdminUsageProvidedCost = {
+    first_day: '2026-09-03',
+    last_day: '2026-09-10',
+    cost_microusd: 3_250_000,
+    requests: 4,
+    estimated_requests: 0,
+    by_user: { 'owner-one': 1_250_000 },
+    by_model: { 'model-a': 2_000_000 },
+    previous: { first_day: '2026-08-26', last_day: '2026-09-02', cost_microusd: 0, requests: 0 },
+  };
+
   it('has a header row and the numbers each row shows, Other included', () => {
     const csv = rankingCsv({
       noun: 'user',
@@ -119,13 +134,34 @@ describe('rankingCsv', () => {
       rows: rankingRows({ ...users, other: null, group_count: 2 }, 'user'),
       whole,
       accounts: { 'owner-one': { status: 'active', admission: 'approved' } },
-      costs: { 'owner-one': 1_250_000 },
+      costs: rankedCosts(cost, 'user'),
     });
     const [header, first, second] = csv.split('\r\n');
-    expect(header.endsWith(',Estimated cost of provided models (USD)')).toBe(true);
+    // The other columns count the window; the cost, every UTC day it touches.
+    expect(header).toBe(
+      'User,Account status,Turns,Tokens,Input tokens,Output tokens,Share of selection (%),' +
+        'Estimated cost of provided models (USD) over the whole UTC days 2026-09-03 to 2026-09-10',
+    );
     expect(first).toBe('owner-one,Active,3,609000,600000,9000,61,1.250000');
     // No recorded cost is no value, as the list shows a dash.
     expect(second.endsWith(',0,')).toBe(true);
+  });
+
+  it('names a single UTC day as one day, and costs a model by the models it records', () => {
+    const csv = rankingCsv({
+      noun: 'model',
+      rows: rankingRows(
+        { group_count: 1, groups: [{ key: 'model-a', usage: whole }], other: null },
+        'model',
+      ),
+      whole,
+      costs: rankedCosts({ ...cost, last_day: cost.first_day }, 'model'),
+    });
+    expect(csv).toBe(
+      'Model,Turns,Tokens,Input tokens,Output tokens,Share of selection (%),' +
+        'Estimated cost of provided models (USD) over the whole UTC day 2026-09-03\r\n' +
+        'model-a,6,1000000,981000,19000,100,2.000000\r\n',
+    );
   });
 
   it('lists models without an account status', () => {

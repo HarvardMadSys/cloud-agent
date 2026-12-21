@@ -92,8 +92,9 @@ test.describe('beside the task list at 1,100px', () => {
       /^usage-users-\d{4}-\d{2}-\d{2}-to-\d{4}-\d{2}-\d{2}\.csv$/,
     );
     const lines = (await readFile(await file.path(), 'utf8')).trim().split('\r\n');
-    expect(lines[0]).toBe(
-      'User,Account status,Turns,Tokens,Input tokens,Output tokens,Share of selection (%),Estimated cost of provided models (USD)',
+    // The cost column names the UTC days it covers, which the window may not.
+    expect(lines[0]).toMatch(
+      /^User,Account status,Turns,Tokens,Input tokens,Output tokens,Share of selection \(%\),Estimated cost of provided models \(USD\) over the whole UTC days \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}$/,
     );
     expect(lines[2]).toBe(`${USAGE_USERS[1]},Suspended,140,5740000,5600000,140000,29,12.915250`);
     expect(lines.at(-1)).toMatch(/^Other · 21 users,,30,/);
