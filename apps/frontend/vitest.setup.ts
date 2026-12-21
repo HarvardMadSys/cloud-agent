@@ -50,8 +50,10 @@ function blockedFetch(input: RequestInfo | URL): never {
 beforeEach(() => {
   clearAccountResources();
   resetAccountNames();
-  // An outage one test reported must not dim or retry in the next.
-  resetServerReach();
+  // An outage one test reported must not dim or retry in the next. No test
+  // reaches the liveness check either: an outage lasts until a read is
+  // answered, unless the test gives a check of its own.
+  resetServerReach(async () => false);
   blocked = [];
   vi.stubGlobal('fetch', vi.fn(blockedFetch));
 });

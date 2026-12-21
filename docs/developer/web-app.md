@@ -1308,11 +1308,14 @@ files** in place of the tree and preview.
   while: the browser gets no response, or the edge answers 502, 503 or 504
   with a page of its own. The task list, its projects, the open task, its
   question check, its waiting messages and a run's details then keep what
-  they show and show no error of their own. They read again together after
-  waits that double from 1 second to 15 seconds while the page is visible, and
-  at once when any of them is answered. After 5 seconds without an answer, one
-  **Reconnecting…** notice appears over the top of the page and the task list
-  and the page are dimmed in place; neither moves anything on the page
+  they show and show no error of their own. While the page is visible, it
+  asks the control plane's liveness check (`/healthz`) after waits that
+  double from 1 second to 15 seconds. The first answer to that check or to
+  any other request, an error included, ends the outage, and every read still
+  waiting reads again at once. After 5 seconds without an answer, one
+  **Reconnecting…** notice appears over the top of the page, and the task
+  list and the open task's view are dimmed in place. The header and the
+  composer keep their contrast, and nothing on the page moves
   ([`serverReach.ts`](../../apps/frontend/src/lib/api/serverReach.ts)). An
   error the server answers with is still shown where it happened.
 

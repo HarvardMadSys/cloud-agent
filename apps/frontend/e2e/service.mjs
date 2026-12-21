@@ -230,7 +230,9 @@ export function createFixture() {
     }
     if (!path.startsWith('/api/')) return false;
     const api = path.slice(4);
-    if (api === '/v1/session/me')
+    // The liveness check the page asks while reads go unanswered (`serverReach.ts`).
+    if (api === '/healthz') json(res, { status: 'ok' });
+    else if (api === '/v1/session/me')
       json(res, {
         id: 'browser-owner',
         agent_access: { allowed: true, permissions: ['agent.use'] },

@@ -12,6 +12,8 @@
 
 import { APIError, httpStatusToErrorCode } from '@/lib/utils/errors';
 
+import { isAnswer, readAnswered } from './serverReach';
+
 /**
  * Dispatched when the control plane says the session is gone. `AuthProvider`
  * listens and drops the user, which sends the app back through sign-in.
@@ -67,6 +69,9 @@ function notifyAuthExpired(): void {
  * A 401 is reported to the app once, as an event, and then returned. It is not
  * retried: there is no refresh token here, so a second attempt would fail the
  * same way and only delay the redirect to sign-in.
+ *
+ * Any response the control plane sent, an error included, ends an outage that
+ * reads reported (`serverReach.ts`).
  */
 export async function fetchWithAuth(
   apiBase: string,
@@ -85,6 +90,7 @@ export async function fetchWithAuth(
     credentials: 'include',
   });
 
+  if (isAnswer(resp)) readAnswered();
   if (resp.status === 401) notifyAuthExpired();
   if (resp.status === 409 && typeof window !== 'undefined') {
     const code = await resp

@@ -1140,7 +1140,7 @@ describe('AgentsLayout while the server does not answer', () => {
     vi.useRealTimers();
   });
 
-  it('says so once, over the page, and dims the task list and the page in place', () => {
+  it('says so once, over the page, and leaves the page around the task as it is', () => {
     vi.useFakeTimers();
     render(
       <AgentsLayout>
@@ -1148,18 +1148,17 @@ describe('AgentsLayout while the server does not answer', () => {
       </AgentsLayout>,
     );
     const workspace = document.getElementById('agents-workspace')!;
-    const list = screen.getByTestId('sidebar-stub').parentElement!;
     act(() => {
       readFailed(new APIError('NETWORK_ERROR', 'Failed to fetch'));
       vi.advanceTimersByTime(QUIET_MS);
     });
     expect(screen.getAllByText('Reconnecting…')).toHaveLength(1);
-    expect(workspace).toHaveClass('opacity-60');
-    expect(list).toHaveClass('opacity-60');
+    // What shows stale data dims itself: the task list and the task's view.
+    // The page, with its composer, keeps its contrast.
+    expect(workspace).not.toHaveClass('opacity-60');
+    expect(screen.getByTestId('sidebar-stub').parentElement).not.toHaveClass('opacity-60');
 
     act(() => readAnswered());
     expect(screen.queryByText('Reconnecting…')).not.toBeInTheDocument();
-    expect(workspace).not.toHaveClass('opacity-60');
-    expect(list).not.toHaveClass('opacity-60');
   });
 });

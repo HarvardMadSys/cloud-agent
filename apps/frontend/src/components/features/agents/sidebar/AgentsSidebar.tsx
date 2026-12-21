@@ -19,6 +19,7 @@ import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '
 import { changesSidebarRows, SIDEBAR_ACTIVITY_REFRESH_MS } from './sidebarRecordChanges';
 import { GettingStarted } from './GettingStarted';
 import { PaneResizer } from '../PaneResizer';
+import { useStaleFade } from '../ReconnectingNotice';
 import { useAgentProjects } from '../useAgentProjects';
 import { useSidebarBackgroundRefresh } from './useSidebarBackgroundRefresh';
 import { announcePaneResize, useResizablePane } from '../useResizablePane';
@@ -65,6 +66,10 @@ export function AgentsSidebar({
   const params = new URLSearchParams(queryString);
   const router = useRouter();
   const t = useT();
+  // While the server does not answer, the list shows the last it read. Its
+  // row menus are not portaled and reach over the task pane, so the dimmed
+  // list stands above the pane and its composer (z-10), under the notice (z-40).
+  const stale = useStaleFade('z-20');
   const { state } = useAuth();
   const userId = state.user?.id;
   const [shortcuts] = useKeyboardShortcuts(userId);
@@ -365,7 +370,7 @@ export function AgentsSidebar({
         id={active ? 'agents-sidebar' : undefined}
         hidden={!active}
         style={{ width: pane.width }}
-        className={`${active ? 'ui-enter flex' : 'hidden'} min-h-0 shrink-0 flex-col bg-surface-muted`}
+        className={`${active ? 'ui-enter flex' : 'hidden'} min-h-0 shrink-0 flex-col bg-surface-muted ${stale}`}
       >
         <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
           <div className="flex items-center gap-1.5">

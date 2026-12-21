@@ -1,4 +1,4 @@
-import { type APIRequestContext, type Page } from '@playwright/test';
+import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { expect, test } from './network-change';
 
 // The control plane restarting, as a browser sees it: for a while the edge
@@ -21,6 +21,33 @@ async function outage(page: Page) {
   return { end: () => page.unroute('**/api/**', edge) };
 }
 
+/** How opaque `locator` shows: its own opacity times that of everything around it. */
+function seen(locator: Locator) {
+  return locator.evaluate((node) => {
+    let opacity = 1;
+    for (let at: Element | null = node; at; at = at.parentElement)
+      opacity *= Number(getComputedStyle(at).opacity);
+    return Math.round(opacity * 100) / 100;
+  });
+}
+
+/** What the running turn's agent said, which the page shows until it reads again. */
+const SAID = 'I will run the loop and watch its output.';
+
+/** One of the running turn's stored events, recorded 30 seconds ago. */
+function runEvent(id: number, eventType: string, payload: Record<string, unknown>) {
+  return {
+    id,
+    attempt_id: 1,
+    seq: id,
+    event_type: eventType,
+    payload,
+    created_at: new Date(Date.now() - 30_000).toISOString(),
+    job_id: 'source',
+    turn_no: 1,
+  };
+}
+
 /** Each error the task list, the page and the composer used to show of their own. */
 const OWN_ERRORS = [
   'Could not load tasks',
@@ -37,7 +64,7 @@ test.afterEach(async ({ request }) => {
   expect((await state(request)).unknown).toEqual([]);
 });
 
-test('an outage shows one notice over the page, dims it in place, and clears once the server answers', async ({
+test('an outage shows one notice over the page, dims the task list in place, and clears once the server answers', async ({
   page,
 }) => {
   // Waits that double up to 15 s, after the 5 quiet seconds.
@@ -68,7 +95,9 @@ test('an outage shows one notice over the page, dims it in place, and clears onc
   await expect(source).toBeVisible();
   expect(await source.boundingBox()).toEqual(rowBefore);
   expect(await workspace.boundingBox()).toEqual(workspaceBefore);
-  await expect.poll(() => workspace.evaluate((node) => getComputedStyle(node).opacity)).toBe('0.6');
+  await expect.poll(() => seen(source)).toBe(0.6);
+  // The page is still loading the task: it shows nothing stale to dim.
+  expect(await seen(workspace)).toBe(1);
   // Over the page, just under the header.
   const header = (await page.getByRole('banner').boundingBox())!;
   const shown = (await notice.boundingBox())!;
@@ -78,6 +107,71 @@ test('an outage shows one notice over the page, dims it in place, and clears onc
   await edge.end();
   await expect(notice).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByRole('textbox', { name: 'Add a follow-up' })).toBeVisible();
-  await expect.poll(() => workspace.evaluate((node) => getComputedStyle(node).opacity)).toBe('1');
+  await expect.poll(() => seen(source)).toBe(1);
   for (const error of OWN_ERRORS) await expect(page.getByText(error)).toHaveCount(0);
+});
+
+test('with a task on screen, an outage dims what the task showed and not its header or composer', async ({
+  context,
+  page,
+  request,
+}) => {
+  test.setTimeout(60_000);
+  // A running turn: the page asks for its questions every few seconds once the
+  // change stream is down, so the outage is noticed without a click.
+  const running = {
+    jobs: { source: { state: 'running', conversation_state: 'running', current_attempt_id: 1 } },
+    threadEvents: { source: [runEvent(1, 'message', { text: SAID })] },
+  };
+  expect((await request.post('/__fixture/config', { data: running })).ok()).toBe(true);
+  await page.setViewportSize({ width: 1046, height: 685 });
+  await page.goto('/source');
+  const transcript = page
+    .getByRole('region', { name: 'Task progress' })
+    .getByText(SAID, { exact: true });
+  const composer = page.getByRole('textbox', { name: 'Add a follow-up' });
+  const title = page.locator('#agents-workspace header').getByText('Source conversation', {
+    exact: true,
+  });
+  await expect(transcript).toBeVisible();
+  await expect(composer).toBeVisible();
+  await expect(title).toBeVisible();
+
+  // The network goes away: the change stream drops, and the reads that stand in
+  // for it, and the liveness check, get no answer.
+  await context.setOffline(true);
+  const notice = page.getByText('Reconnecting…', { exact: true });
+  await expect(notice).toBeVisible({ timeout: 30_000 });
+  for (const error of OWN_ERRORS) await expect(page.getByText(error)).toHaveCount(0);
+  await expect.poll(() => seen(transcript)).toBe(0.6);
+  expect(await seen(composer)).toBe(1);
+  expect(await seen(title)).toBe(1);
+  // The owner can still type into the composer.
+  await composer.fill('Sent once it is back');
+  await expect(composer).toHaveValue('Sent once it is back');
+  // A row's menu is not portaled. It reaches over the task pane, and the
+  // dimmed list still draws it above the pane.
+  const list = (await page.locator('#agents-sidebar').boundingBox())!;
+  await page.getByRole('link', { name: 'Other conversation', exact: true }).hover();
+  await page
+    .getByRole('button', { name: 'More actions for Other conversation', exact: true })
+    .click();
+  const menu = page.getByRole('menu', { name: 'More actions for Other conversation' });
+  await expect(menu).toBeVisible();
+  const shown = (await menu.boundingBox())!;
+  const over = { x: list.x + list.width + 8, y: shown.y + shown.height / 2 };
+  expect(shown.x + shown.width).toBeGreaterThan(over.x);
+  expect(
+    await page.evaluate(
+      ({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('[role="menu"]')),
+      over,
+    ),
+  ).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+
+  await context.setOffline(false);
+  await expect(notice).toHaveCount(0, { timeout: 30_000 });
+  await expect.poll(() => seen(transcript)).toBe(1);
+  await expect(composer).toHaveValue('Sent once it is back');
 });

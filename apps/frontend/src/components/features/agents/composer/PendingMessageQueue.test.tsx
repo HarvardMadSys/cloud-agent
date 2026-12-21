@@ -596,6 +596,39 @@ describe('usePendingMessages', () => {
     await waitFor(() => expect(getThreadQueue).toHaveBeenCalledTimes(reads + 1));
   });
 
+  it('lets an older read that went unanswered after a newer one was answered ask for nothing', async () => {
+    let queue!: ReturnType<typeof usePendingMessages>;
+    render(
+      <Harness
+        onQueue={(value) => {
+          queue = value;
+        }}
+      />,
+    );
+    await screen.findByText('A: add a regression test');
+    let fail!: (cause: unknown) => void;
+    vi.mocked(getThreadQueue).mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+    );
+    const older = queue.refresh();
+    await act(async () => queue.refresh());
+    await act(async () => {
+      fail(new APIError('NETWORK_ERROR', 'Failed'));
+      await older;
+    });
+
+    // The newer read was answered: the queue on screen is current, and the
+    // end of the outage the older read began reads nothing again.
+    const reads = vi.mocked(getThreadQueue).mock.calls.length;
+    act(() => readAnswered());
+    await act(async () => {});
+    expect(getThreadQueue).toHaveBeenCalledTimes(reads);
+    expect(queue.refreshError).toBeNull();
+  });
+
   it('does not poll a hidden tab and reads immediately when visible again', async () => {
     vi.useFakeTimers();
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJobApi, AgentProjectApi } from '@/lib/api/agents';
 import { jobRow } from '@/test/agentJobs';
+import { QUIET_MS, readAnswered, readFailed } from '@/lib/api/serverReach';
 import { APIError } from '@/lib/utils/errors';
 
 const mocks = vi.hoisted(() => ({
@@ -169,6 +170,28 @@ describe('AgentsSidebar layout', () => {
     expect(await screen.findByText('Loading…')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByText('No tasks yet.')).not.toBeInTheDocument();
+  });
+
+  it('dims the list in place while the shell says it is reconnecting', async () => {
+    render(<AgentsSidebar />);
+    await waitFor(() => expect(screen.getByText('No tasks yet.')).toBeInTheDocument());
+    const sidebar = document.getElementById('agents-sidebar')!;
+    const width = sidebar.style.width;
+    expect(sidebar).not.toHaveClass('opacity-60');
+    vi.useFakeTimers();
+    try {
+      act(() => {
+        readFailed(new APIError('NETWORK_ERROR', 'Failed to fetch'));
+        vi.advanceTimersByTime(QUIET_MS);
+      });
+      expect(sidebar).toHaveClass('opacity-60', 'motion-reduce:transition-none', 'z-20');
+      expect(sidebar.style.width).toBe(width);
+      act(() => readAnswered());
+      expect(sidebar).not.toHaveClass('opacity-60');
+      expect(sidebar).not.toHaveClass('z-20');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('renders neither the list nor its seam when collapsed', () => {

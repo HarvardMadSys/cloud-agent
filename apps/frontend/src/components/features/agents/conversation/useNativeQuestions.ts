@@ -8,7 +8,7 @@ import {
 } from '@/lib/api/questions';
 import { getErrorMessage } from '@/lib/utils/errors';
 import type { QuestionReadScope } from '@/lib/api/questionReadScope';
-import { readAnswered, readFailed } from '@/lib/api/serverReach';
+import { onRetryReads, readAnswered, readFailed } from '@/lib/api/serverReach';
 import { useQuestionReads } from '../AgentReadProvider';
 
 /**
@@ -67,8 +67,9 @@ function sameView(shown: QuestionView, next: QuestionView): boolean {
  *
  * Shared reads are cancelled when the shell invalidates its cache: the known
  * question stays until the next poll confirms its state. A read the server did
- * not answer is reported (`serverReach.ts`), which says it is reconnecting,
- * and the clock reads again.
+ * not answer is reported (`serverReach.ts`), which says it is reconnecting.
+ * The conversation's own clock goes on reading on its ticks meanwhile, and the
+ * hook reads at once when the server answers again.
  */
 function keepsWhatIsShown(cause: unknown): boolean {
   const cancelled =
@@ -225,10 +226,13 @@ export function useNativeQuestions({
     operations.current = { refresh, answer };
     // The clock reads now, then on its ticks, and pauses while the tab is hidden.
     const leave = reads.watch(threadId, { intervalMs, pushedIntervalMs }, () => void refresh());
+    // And at once when an outage ends, not at the clock's next tick.
+    const stopRetrying = onRetryReads(() => void refresh());
     return () => {
       disposed = true;
       controller.abort();
       leave();
+      stopRetrying();
     };
   }, [scope, active, threadId, jobId, attemptId, reads, intervalMs, pushedIntervalMs]);
 
