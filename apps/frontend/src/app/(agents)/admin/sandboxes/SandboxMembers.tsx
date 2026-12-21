@@ -2,6 +2,7 @@ import Link from 'next/link';
 
 import { conversationHref } from '@/lib/api/adminConversations';
 import type { AdminSandboxMember } from '@/lib/api/adminSandboxes';
+import { AccountName } from '../accountNames';
 
 /** The sessions that share the sandbox, each linked to its conversation. */
 export function SandboxMembers({ members }: { members: AdminSandboxMember[] }) {
@@ -19,7 +20,7 @@ export function SandboxMembers({ members }: { members: AdminSandboxMember[] }) {
             >
               {member.title ?? member.thread_id}
             </Link>
-            <span className="ml-2 font-mono">{member.user_id}</span>
+            <AccountName id={member.user_id} className="ml-2 inline-block max-w-56 align-bottom" />
             <span className="mt-1 block">
               Resident: {member.resident_state ?? 'unknown'} · Context:{' '}
               {member.context_status ?? 'unknown'} · Agent: {member.native_state ?? 'unknown'}
