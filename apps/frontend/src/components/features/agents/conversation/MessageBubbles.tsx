@@ -156,8 +156,11 @@ export function UserMessage({
     <div data-block-key={blockKey} className="group my-3 ml-auto w-fit max-w-[88%]">
       {badge ? <div className="mb-1 flex justify-end">{badge}</div> : null}
       {/* Copy rides inside the bubble as an icon, so the bubble is only as tall
-          and as wide as what was sent. */}
-      <div className="min-w-0 rounded-2xl rounded-tr-md bg-gray-100 py-2 pl-3.5 pr-2 text-sm leading-6 text-gray-900 ring-1 ring-inset ring-gray-900/[0.04] dark:bg-white/[0.07] dark:text-gray-100 dark:ring-white/[0.06]">
+          and as wide as what was sent; a badge wider than a short message does
+          not widen it. */}
+      <div
+        className={`${badge ? 'ml-auto w-fit max-w-full' : ''} min-w-0 rounded-2xl rounded-tr-md bg-gray-100 py-2 pl-3.5 pr-2 text-sm leading-6 text-gray-900 ring-1 ring-inset ring-gray-900/[0.04] dark:bg-white/[0.07] dark:text-gray-100 dark:ring-white/[0.06]`}
+      >
         <MessageContent text={text} presentation="compact" />
       </div>
       {onRewind ? (

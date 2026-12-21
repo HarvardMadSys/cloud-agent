@@ -391,7 +391,9 @@ function SteerMessage({
     <UserMessage
       text={event.text}
       blockKey={blockKey}
-      badge={<SteerBadge steer={{ duringStep }} />}
+      badge={
+        <SteerBadge steer={{ duringStep: duringStep ?? null }} pending={duringStep === undefined} />
+      }
     />
   );
 }

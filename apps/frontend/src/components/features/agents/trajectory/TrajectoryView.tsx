@@ -398,7 +398,7 @@ export function TrajectoryView({
                     {t(`trajectory.actor.${step.actor}`)}
                   </span>
                 </span>
-                <SteerBadge steer={step.steer} />
+                <SteerBadge steer={step.steer} shrinks />
                 {step.delegationParentKey ? (
                   <span
                     className="shrink-0 text-[12px] text-violet-700 dark:text-violet-300"

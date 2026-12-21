@@ -74,6 +74,20 @@ describe('a message sent into a running turn', () => {
     });
   });
 
+  it('keeps the mark hidden on its line until the steps are counted, then shows it whole', async () => {
+    const steps = buildTrajectoryStepsWhole(EVENTS);
+    render(
+      <ConversationMetricsProvider job={SETTLED} jobs={[]} getSteps={() => steps}>
+        <EventRow event={steer} blockKey="ajob_1:event:5" />
+      </ConversationMetricsProvider>,
+    );
+
+    // No "Steer" first and the number later: the mark appears once.
+    const badge = document.querySelector('[data-steer-badge]')!;
+    expect(badge).toHaveClass('invisible');
+    expect(await screen.findByText('Steer · during step 3')).not.toHaveClass('invisible');
+  });
+
   it('is marked as a steer from its stored copy, which does not say when it arrived', () => {
     const message: AgentThreadMessage = {
       id: 7,
