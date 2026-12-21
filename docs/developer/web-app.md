@@ -318,6 +318,19 @@ a blank band stayed under the composer until a reload.
 [`steady-layout.spec.ts`](../../apps/frontend/e2e/steady-layout.spec.ts)
 checks these in a browser at 1046x685, with a run streaming.
 
+### Files sent with a prompt
+
+A prompt that carried files shows them as chips over its bubble: a file's name
+and size, and an uploaded folder as one chip with its file count. The chips
+come from the job's `attachments`, which the conversation's history also
+returns for its earlier turns. The agent reads the files under the sandbox's
+`/uploads`, which the workspace browser does not list, so a chip gives that
+path in its hover text and opens nothing. A follow-up that is still being sent
+shows no chips until the page has read its turn.
+
+Sources: [`SentAttachments.tsx`](../../apps/frontend/src/components/features/agents/conversation/SentAttachments.tsx)
+and [`attachedFiles.ts`](../../apps/frontend/src/components/features/agents/adapt/attachedFiles.ts).
+
 ### The turn rail
 
 The rail sits in the Chat column's right gutter when the conversation has at
@@ -729,6 +742,38 @@ left out; the axis labels past a break go on from the real clock
 checks in a browser that the folded strip leaves several step rows in sight
 at 1046x685, with or without a side panel, and that model requests are bars
 in **Time**.
+
+### Reading the Context tab
+
+A term the Context tab uses in its own sense, such as **Areas**, **DNA**,
+**Delta**, **Adaptive**, **Model + harness**, **Rest of the input, not
+itemized** and **not recorded**, has a dotted underline and explains itself in
+its hover text. A run's details in the Trajectory explain **Continuity** the
+same way.
+
+The Context trend always offers per request or per run, and **Overview**. Its
+views for a closer look are behind **Advanced**: **Total** or **Delta**,
+**Areas** or **DNA**, the **Duration** overlay and the **Adaptive** scale.
+While it is closed, the button counts the ones set away from their default, as
+**Advanced (1 on)**.
+
+The window card of the latest request says what the next request will carry:
+the same parts again, with this request's reply and what came after it, unless
+the agent compacts the conversation first. Nothing records the next request,
+so the card gives it no size. From 70% of a reported window
+(`COMPACTION_WARNING_SHARE`), the card warns that the agent may compact the
+conversation and what that removes. With an earlier request selected, the card
+offers **Show the latest request** instead.
+
+In the Context browser, the **System prompt** row opens to say what is known
+about the prompt: its size and number of parts where the request meter
+measured it, or why nothing did. The platform records only the size, never the
+text, so the row cannot show the text.
+
+Sources: [`TrendControls.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TrendControls.tsx),
+[`WindowCard.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/WindowCard.tsx),
+[`PrefixRows.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/PrefixRows.tsx)
+and [`Term.tsx`](../../apps/frontend/src/components/ui/Term.tsx).
 
 ### Commands left in the background
 

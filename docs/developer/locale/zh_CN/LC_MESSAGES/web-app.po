@@ -663,6 +663,33 @@ msgid ""
 "checks these in a browser at 1046x685, with a run streaming."
 msgstr "[`steady-layout.spec.ts`](../../apps/frontend/e2e/steady-layout.spec.ts) 在浏览器中以 1046x685 的窗口、在运行持续输出时检查以上各点。"
 
+#: ../developer/web-app.md:267
+msgid "Files sent with a prompt"
+msgstr "随提示发送的文件"
+
+#: ../developer/web-app.md:269
+msgid ""
+"A prompt that carried files shows them as chips over its bubble: a file's"
+" name and size, and an uploaded folder as one chip with its file count. "
+"The chips come from the job's `attachments`, which the conversation's "
+"history also returns for its earlier turns. The agent reads the files "
+"under the sandbox's `/uploads`, which the workspace browser does not "
+"list, so a chip gives that path in its hover text and opens nothing. A "
+"follow-up that is still being sent shows no chips until the page has read"
+" its turn."
+msgstr "带有文件的提示会在气泡上方用标签列出这些文件：一个文件显示名称和大小，上传的文件夹显示为一个标签，附带其中的文件数。这些标签来自 job 的 `attachments`，对话历史也会为较早的轮次返回它。agent 在沙箱的 `/uploads` 下读取这些文件，而工作区浏览器不列出这个目录，所以标签在悬停提示中给出这个路径，点击不会打开任何东西。仍在发送中的后续消息，在页面读到它的轮次之前不显示标签。"
+
+#: ../developer/web-app.md:277
+msgid ""
+"Sources: "
+"[`SentAttachments.tsx`](../../apps/frontend/src/components/features/agents/conversation/SentAttachments.tsx)"
+" and "
+"[`attachedFiles.ts`](../../apps/frontend/src/components/features/agents/adapt/attachedFiles.ts)."
+msgstr ""
+"源码：[`SentAttachments.tsx`](../../apps/frontend/src/components/features/agents/conversation/SentAttachments.tsx)"
+" 和 "
+"[`attachedFiles.ts`](../../apps/frontend/src/components/features/agents/adapt/attachedFiles.ts)。"
+
 #: ../developer/web-app.md:202
 msgid "The turn rail"
 msgstr "轮次导航条"
@@ -1658,6 +1685,61 @@ msgstr ""
 "[`trajectory-overview.spec.ts`](../../apps/frontend/e2e/trajectory-"
 "overview.spec.ts) 在浏览器中检查：在 1046x685 下，无论是否打开侧边面板，收起的窄条都能让多行步骤保持可见；"
 "并检查 **Time** 下模型请求画成了条。"
+
+#: ../developer/web-app.md:630
+msgid "Reading the Context tab"
+msgstr "读懂 Context 标签页"
+
+#: ../developer/web-app.md:632
+msgid ""
+"A term the Context tab uses in its own sense, such as **Areas**, **DNA**,"
+" **Delta**, **Adaptive**, **Model + harness**, **Rest of the input, not "
+"itemized** and **not recorded**, has a dotted underline and explains "
+"itself in its hover text. A run's details in the Trajectory explain "
+"**Continuity** the same way."
+msgstr "Context 标签页按自己的含义使用的术语，例如 **Areas**、**DNA**、**Delta**、**Adaptive**、**Model + harness**、**Rest of the input, not itemized** 和 **not recorded**，带有点状下划线，并在悬停提示中解释自己。Trajectory 中运行详情里的 **Continuity** 也是这样解释的。"
+
+#: ../developer/web-app.md:638
+msgid ""
+"The Context trend always offers per request or per run, and **Overview**."
+" Its views for a closer look are behind **Advanced**: **Total** or "
+"**Delta**, **Areas** or **DNA**, the **Duration** overlay and the "
+"**Adaptive** scale. While it is closed, the button counts the ones set "
+"away from their default, as **Advanced (1 on)**."
+msgstr "Context trend 始终提供按请求或按运行查看，以及 **Overview**。用于细看的视图收在 **Advanced** 后面：**Total** 或 **Delta**、**Areas** 或 **DNA**、**Duration** 叠加层和 **Adaptive** 刻度。它收起时，按钮会统计其中偏离默认设置的个数，例如 **Advanced (1 on)**。"
+
+#: ../developer/web-app.md:644
+#, python-format
+msgid ""
+"The window card of the latest request says what the next request will "
+"carry: the same parts again, with this request's reply and what came "
+"after it, unless the agent compacts the conversation first. Nothing "
+"records the next request, so the card gives it no size. From 70% of a "
+"reported window (`COMPACTION_WARNING_SHARE`), the card warns that the "
+"agent may compact the conversation and what that removes. With an earlier"
+" request selected, the card offers **Show the latest request** instead."
+msgstr "最新请求的窗口卡片说明下一个请求会带上什么：同样的各部分再发一次，加上这个请求的回复和之后的内容，除非 agent 先压缩了对话。没有任何记录保存下一个请求，所以卡片不给出它的大小。从已报告窗口的 70% 起（`COMPACTION_WARNING_SHARE`），卡片会提醒 agent 可能压缩对话，并说明压缩会去掉什么。选中较早的请求时，卡片改为提供 **Show the latest request**。"
+
+#: ../developer/web-app.md:652
+msgid ""
+"In the Context browser, the **System prompt** row opens to say what is "
+"known about the prompt: its size and number of parts where the request "
+"meter measured it, or why nothing did. The platform records only the "
+"size, never the text, so the row cannot show the text."
+msgstr "在 Context browser 中，**System prompt** 行展开后说明对这个提示所知道的内容：请求计量测到它时给出大小和分段数，没有测到时说明原因。平台只记录大小，从不记录文本，所以这一行无法显示文本。"
+
+#: ../developer/web-app.md:657
+msgid ""
+"Sources: "
+"[`TrendControls.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TrendControls.tsx),"
+" "
+"[`WindowCard.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/WindowCard.tsx),"
+" "
+"[`PrefixRows.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/PrefixRows.tsx)"
+" and [`Term.tsx`](../../apps/frontend/src/components/ui/Term.tsx)."
+msgstr ""
+"源码：[`TrendControls.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TrendControls.tsx)、[`WindowCard.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/WindowCard.tsx)、[`PrefixRows.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/PrefixRows.tsx)"
+" 和 [`Term.tsx`](../../apps/frontend/src/components/ui/Term.tsx)。"
 
 #: ../developer/web-app.md:472
 msgid "Commands left in the background"
