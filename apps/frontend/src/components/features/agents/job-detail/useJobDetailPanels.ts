@@ -14,6 +14,7 @@ import { turnContextFromJobs } from '../trajectory/conversationSteps';
 import type { AgentEvent, AgentJob } from '../types';
 import { useResizablePane } from '../useResizablePane';
 import { useStepLink } from './useStepLink';
+import type { StepFilter } from '../trajectory/trajectoryNavigation';
 import {
   useWorkspaceTabs,
   type SideChatTab,
@@ -82,11 +83,14 @@ export function useJobDetailPanels({
   userId,
   events,
   threadJobs,
+  eventsLoading = false,
 }: {
   job: AgentJob;
   userId?: string;
   events: (AgentJobEventApi | AgentThreadEventApi)[];
   threadJobs: AgentJobApi[];
+  /** The page is still reading the conversation's events. */
+  eventsLoading?: boolean;
 }) {
   const [shortcuts] = useKeyboardShortcuts(userId);
   const workspaceScope = JSON.stringify([userId, job.threadId]);
@@ -166,6 +170,7 @@ export function useJobDetailPanels({
   const [inspector, setInspector] = useState<InspectorSelection | null>(null);
   const focusInspectorRef = useRef(false);
   const [trajectoryQuery, setTrajectoryQuery] = useState('');
+  const [stepFilter, setStepFilter] = useState<StepFilter | null>(null);
   const [focusJobId, setFocusJobId] = useState<string | null>(null);
   const inspectorTriggerRef = useRef<HTMLElement | null>(null);
   const trajectoryContext = useMemo(() => {
@@ -437,6 +442,7 @@ export function useJobDetailPanels({
   useStepLink({
     inspector,
     steps: trajectorySteps,
+    complete: trajectoryBuilt && !eventsLoading,
     openTrajectory: () => setTab('trajectory'),
     selectStep,
   });
@@ -547,6 +553,8 @@ export function useJobDetailPanels({
     setFocusJobId,
     trajectoryQuery,
     setTrajectoryQuery,
+    stepFilter,
+    setStepFilter,
     trajectoryContext,
     getTrajectorySteps,
     trajectorySteps,

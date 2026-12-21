@@ -13,6 +13,7 @@ import { getAgentAttemptTelemetry, type AgentJobApi } from '@/lib/api/agents';
 
 import { AssistantStepDetails } from './AssistantStepDetails';
 import { HarnessDetails } from './HarnessDetails';
+import { HiddenStepNotes } from './HiddenStepNotes';
 import {
   DetailRow,
   DetailRows,
@@ -41,7 +42,8 @@ import {
   type ToolTab,
 } from './trajectoryInspectorTabs';
 import type { StoredEvent, TrajectoryStep } from './trajectorySteps';
-import { stepLabel, stepSearchText } from './trajectoryStepText';
+import { stepLabel } from './trajectoryStepText';
+import type { StepFilter } from './trajectoryNavigation';
 import type { AgentJob } from '../types';
 import { Markdown } from '@/components/ui/Markdown';
 
@@ -200,6 +202,8 @@ export function TrajectoryInspector({
   currentJob,
   query,
   onClearQuery,
+  filter,
+  onClearFilter,
   onSelectTab,
   onSelectStep,
   onClose,
@@ -213,6 +217,9 @@ export function TrajectoryInspector({
   /** The live search, so the panel can say when it hides the selected step. */
   query: string;
   onClearQuery: () => void;
+  /** The list's filter chip, so the panel can say when it hides the selected step. */
+  filter: StepFilter | null;
+  onClearFilter: () => void;
   onSelectTab: (tab: StepTab | RunTab) => void;
   onSelectStep: (key: string) => void;
   onClose: () => void;
@@ -296,7 +303,6 @@ export function TrajectoryInspector({
     .map((key) => byKey.get(key))
     .filter((item): item is TrajectoryStep => Boolean(item));
   const kindLabel = t(`stepDetails.kind.${step.kind}`);
-  const hiddenByQuery = !stepSearchText(step, t).includes(query.trim().toLowerCase());
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -312,26 +318,14 @@ export function TrajectoryInspector({
         <StepLinkButton step={step} />
         <CloseButton buttonRef={closeButtonRef} onClose={onClose} />
       </header>
-      {hiddenByQuery ? (
-        <p
-          role="note"
-          className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-[12px] text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-300"
-        >
-          {t('stepDetails.hiddenBySearch')}{' '}
-          <button
-            type="button"
-            // Clearing the search takes this note away, and the button with
-            // it: focus moves to Close, as when another link in here goes.
-            onClick={() => {
-              onClearQuery();
-              closeButtonRef.current?.focus();
-            }}
-            className="font-medium underline"
-          >
-            {t('stepDetails.clearSearch')}
-          </button>
-        </p>
-      ) : null}
+      <HiddenStepNotes
+        step={step}
+        query={query}
+        filter={filter}
+        onClearQuery={onClearQuery}
+        onClearFilter={onClearFilter}
+        focusAfter={closeButtonRef}
+      />
       <TabStrip
         idPrefix={idPrefix}
         tabs={tabsForStep(step)}

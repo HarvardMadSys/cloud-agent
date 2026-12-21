@@ -111,6 +111,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
         userId={userId}
         events={events}
         threadJobs={threadJobs}
+        eventsLoading={loading}
         onReload={reload}
       />
     </>

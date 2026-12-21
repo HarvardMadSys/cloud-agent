@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { TrajectoryView } from './TrajectoryView';
+import type { StepFilter } from './trajectoryNavigation';
 import { buildTrajectorySteps, type StoredEvent, type TurnContext } from './trajectorySteps';
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -63,6 +64,7 @@ const CONTEXT: TurnContext = {
 /** The page's part: it holds the query and the selection. */
 function Harness({ events = EVENTS }: { events?: StoredEvent[] }) {
   const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<StepFilter | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const steps = useMemo(() => buildTrajectorySteps(events, CONTEXT), [events]);
   return (
@@ -72,6 +74,8 @@ function Harness({ events = EVENTS }: { events?: StoredEvent[] }) {
         steps={steps}
         query={query}
         onQueryChange={setQuery}
+        filter={filter}
+        onFilterChange={setFilter}
         selectedKey={selected}
         onSelectStep={setSelected}
         onOpenRun={vi.fn()}
@@ -269,6 +273,10 @@ describe('the Trajectory’s keys', () => {
       const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
       expect(within(dialog).getByText('Next failed step')).toBeInTheDocument();
       expect(within(dialog).getByText('First step of the next run')).toBeInTheDocument();
+      // Escape closes this list first, so its row does not say it closes the details.
+      expect(within(dialog).getByText('Esc').closest('div')).toHaveTextContent(
+        'Close this list, then the step detailsEsc',
+      );
       // Keys go to the dialog while it is open.
       press('j', {}, within(dialog).getByRole('button', { name: 'Close' }));
       expect(selected()).toBe('');

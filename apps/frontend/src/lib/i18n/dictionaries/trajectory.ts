@@ -106,6 +106,9 @@ export const trajectoryEn = {
   'trajectory.keys.copyStep': 'Copy the selected step’s records',
   'trajectory.keys.help': 'Show these shortcuts',
   'trajectory.keys.close': 'Close',
+  'trajectory.keys.escape': 'Close this list, then the step details',
+  // Said once the page has read every step and none matches the address's step link.
+  'trajectory.linkMissing': 'The linked step is not in this task.',
   'trajectory.time.title': 'Time breakdown',
   'trajectory.time.none': 'Timing not recorded yet.',
   'trajectory.time.execution': 'Recorded execution',
@@ -128,6 +131,8 @@ export const trajectoryEn = {
   'stepDetails.kind.event': 'Event',
   'stepDetails.hiddenBySearch': 'The current search hides this step in the list.',
   'stepDetails.clearSearch': 'Clear search',
+  'stepDetails.hiddenByFilter': 'The {filter} filter hides this step in the list.',
+  'stepDetails.clearFilter': 'Show all steps',
   'stepDetails.delegatedBy': 'Delegated by',
   'stepDetails.toolStep': '{tool} · Step {step}',
   'stepDetails.close': 'Close details',

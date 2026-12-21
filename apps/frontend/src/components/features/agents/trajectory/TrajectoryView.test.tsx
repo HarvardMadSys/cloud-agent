@@ -10,6 +10,7 @@ import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { TrajectoryView } from './TrajectoryView';
+import type { StepFilter } from './trajectoryNavigation';
 import { buildTrajectorySteps, type StoredEvent, type TurnContext } from './trajectorySteps';
 
 afterEach(() => {
@@ -71,6 +72,7 @@ function Harness({
   onSelectStep?: (key: string) => void;
 }) {
   const [query, setQuery] = useState(initialQuery);
+  const [filter, setFilter] = useState<StepFilter | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   // Memoized the way the page memoizes them: a query change must not rebuild
   // the steps, or an effect that depends on them would hide the difference
@@ -82,6 +84,8 @@ function Harness({
       steps={steps}
       query={query}
       onQueryChange={setQuery}
+      filter={filter}
+      onFilterChange={setFilter}
       selectedKey={selected}
       onSelectStep={(key) => {
         setSelected(key);
@@ -284,6 +288,8 @@ describe('TrajectoryView', () => {
     const props = {
       query: '',
       onQueryChange: vi.fn(),
+      filter: null,
+      onFilterChange: vi.fn(),
       selectedKey: steps[0].key,
       onSelectStep: vi.fn(),
       onOpenRun: vi.fn(),

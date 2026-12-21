@@ -191,3 +191,15 @@ test('a link to a step opens it on screen, from an earlier run’s address too',
   ).toHaveAttribute('aria-current', 'page');
   await expectOnScreen(page, row(page, 'tool:other:2:toolu_9'));
 });
+
+test('a link to a step the task does not have goes from the address, with a note', async ({
+  page,
+}) => {
+  await page.goto('/source#run-1/step-tool:1:toolu_99');
+
+  await expect(page.getByText('The linked step is not in this task.')).toBeVisible();
+  await expect(page).toHaveURL(/\/other$/);
+  await expect(page.locator('#job-inspector-pane [data-inspector-close]')).toHaveCount(0);
+  // The page read every step before it gave up on the link.
+  await expect(page.locator('[data-step-key]')).toHaveCount(28);
+});

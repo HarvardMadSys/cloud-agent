@@ -10,6 +10,12 @@ import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
 
+// The note for a link that names no step, with the rest of the module kept.
+const notify = vi.hoisted(() => vi.fn());
+vi.mock('react-hot-toast', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-hot-toast')>();
+  return { ...actual, default: Object.assign(notify, actual.default) };
+});
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
   usePathname: () => '/job-a',
@@ -125,7 +131,10 @@ const EVENTS = [
 // The step in the inspector is in the page's address, and an address that
 // names a step opens it (`useStepLink`).
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  notify.mockClear();
+});
 
 const inspector = () => document.getElementById('job-inspector-pane')!;
 const views = () => within(screen.getByRole('navigation', { name: 'Run views' }));
@@ -167,7 +176,9 @@ describe('a step’s address', () => {
 
   it('waits for a run the page has not read, unless the reader picks a step first', async () => {
     at('/job-a#run-1/step-tool:1:t1');
-    const view = render(<JobDetail job={JOB} events={EVENTS.slice(0, 1)} threadJobs={[]} />);
+    const view = render(
+      <JobDetail job={JOB} events={EVENTS.slice(0, 1)} threadJobs={[]} eventsLoading />,
+    );
     expect(await screen.findByRole('button', { name: /Running the tests/ })).toBeInTheDocument();
     expect(inspector()).toBeEmptyDOMElement();
     // The fragment stays while the step it names is on its way.
@@ -178,7 +189,9 @@ describe('a step’s address', () => {
 
     cleanup();
     at('/job-a#run-1/step-tool:1:t1');
-    const later = render(<JobDetail job={JOB} events={EVENTS.slice(0, 1)} threadJobs={[]} />);
+    const later = render(
+      <JobDetail job={JOB} events={EVENTS.slice(0, 1)} threadJobs={[]} eventsLoading />,
+    );
     fireEvent.click(await screen.findByRole('button', { name: /Running the tests/ }));
     await waitFor(() => expect(window.location.hash).toBe('#run-1/step-assistant:1:msg_1'));
     later.rerender(<JobDetail job={JOB} events={EVENTS} threadJobs={[]} />);
@@ -186,6 +199,31 @@ describe('a step’s address', () => {
       await within(inspector()).findByRole('heading', { name: 'Assistant message' }),
     ).toBeInTheDocument();
     expect(window.location.hash).toBe('#run-1/step-assistant:1:msg_1');
+  });
+
+  it('is taken out, with a note, once the page has read every step and none is the one named', async () => {
+    at('/job-a?view=1#run-1/step-tool:1:gone');
+    const view = render(
+      <JobDetail job={JOB} events={EVENTS.slice(0, 1)} threadJobs={[]} eventsLoading />,
+    );
+    expect(await screen.findByRole('button', { name: /Running the tests/ })).toBeInTheDocument();
+    expect(window.location.hash).toBe('#run-1/step-tool:1:gone');
+    expect(notify).not.toHaveBeenCalled();
+
+    view.rerender(<JobDetail job={JOB} events={EVENTS} threadJobs={[]} />);
+    await waitFor(() => expect(window.location.hash).toBe(''));
+    expect(window.location.pathname + window.location.search).toBe('/job-a?view=1');
+    expect(notify).toHaveBeenCalledWith('The linked step is not in this task.');
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(inspector()).toBeEmptyDOMElement();
+
+    // The same on an open page whose fragment the reader edits.
+    act(() => {
+      at('/job-a#run-2/step-tool:1:t1');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await waitFor(() => expect(window.location.hash).toBe(''));
+    expect(notify).toHaveBeenCalledTimes(2);
   });
 
   it('opens a step when the reader edits the fragment of the open page', async () => {
@@ -213,6 +251,26 @@ describe('a step’s address', () => {
         `${window.location.origin}/job-a#run-1/step-tool:1:t1`,
       ),
     );
+  });
+});
+
+describe('a filter chip that hides the open step', () => {
+  it('is named in the details, which can turn it off', async () => {
+    at('/job-a#run-1/step-tool:1:t1');
+    render(<JobDetail job={JOB} events={EVENTS} threadJobs={[]} />);
+    expect(await within(inspector()).findByRole('heading', { name: 'Bash' })).toBeInTheDocument();
+    expect(within(inspector()).queryByRole('note')).not.toBeInTheDocument();
+
+    const chips = within(screen.getByRole('group', { name: 'Show only' }));
+    fireEvent.click(chips.getByRole('button', { name: /^Model/ }));
+    expect(within(inspector()).getByRole('note')).toHaveTextContent(
+      'The Model filter hides this step in the list.',
+    );
+
+    fireEvent.click(within(inspector()).getByRole('button', { name: 'Show all steps' }));
+    expect(chips.getByRole('button', { name: /^Model/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(within(inspector()).queryByRole('note')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /pytest -q/ })).toBeInTheDocument();
   });
 });
 

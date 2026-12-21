@@ -110,6 +110,8 @@ export function TrajectoryView({
   steps: allSteps,
   query,
   onQueryChange,
+  filter,
+  onFilterChange,
   selectedKey,
   onSelectStep,
   onOpenRun,
@@ -123,6 +125,9 @@ export function TrajectoryView({
   steps: TrajectoryStep[];
   query: string;
   onQueryChange: (value: string) => void;
+  /** The filter chip that is on, which the page holds so the inspector can name it. */
+  filter: StepFilter | null;
+  onFilterChange: (filter: StepFilter | null) => void;
   selectedKey: string | null;
   onSelectStep: (key: string) => void;
   onOpenRun: (jobId: string, turnNo: number) => void;
@@ -138,7 +143,6 @@ export function TrajectoryView({
   const t = useT();
   const [mode, setMode] = useState<TimelineMode>('steps');
   const [range, setRange] = useState<DomainRange | null>(null);
-  const [filter, setFilter] = useState<StepFilter | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
   const [toolbarRef, toolbarHeight] = useStickyHeight();
   const steps = useMemo(() => executionSteps(allSteps), [allSteps]);
@@ -279,7 +283,7 @@ export function TrajectoryView({
               searchMatchKeys={searchMatchKeys}
               onSelect={onSelectStep}
               laneFilter={filter}
-              onLaneFilter={setFilter}
+              onLaneFilter={onFilterChange}
             />
           </div>
           <TrajectoryTimeBreakdown jobs={jobs} />
@@ -331,7 +335,7 @@ export function TrajectoryView({
         <StepFilterChips
           filter={filter}
           counts={counts}
-          onChange={setFilter}
+          onChange={onFilterChange}
           onShowKeys={() => setKeysOpen(true)}
         />
       </div>

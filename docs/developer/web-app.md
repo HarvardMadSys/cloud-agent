@@ -680,7 +680,9 @@ the search: **Errors** keeps every step whose status is failed, whatever its
 text says. **Tools** and **Model** keep the overview's lanes of the same name,
 and the overview's **Tools** and **Model** lane names apply the same chips.
 **User/Steer** keeps each run's prompt and the messages steered into a running
-turn. A failed step's row has a red left edge and a light red tint.
+turn. A failed step's row has a red left edge and a light red tint. When a chip
+hides the step open in the inspector, the inspector says so and offers **Show
+all steps**, as it does for the search.
 
 Outside text fields, dialogs, menus and the workspace, the Trajectory tab
 answers to single keys: `j` and `k` select the next and previous listed step,
@@ -696,7 +698,9 @@ run's job id. A step's display number changes when history backfills, so the
 fragment uses the key. Selecting a step replaces the fragment without adding a
 history entry, and closing the inspector removes it. An address with a step's
 fragment opens the Trajectory tab and selects that step once the page has read
-its run, unless the reader selects another step first. **Copy link to step**
+its run, unless the reader selects another step first. Once the page has read
+every event and no step matches, it removes the fragment and says that the
+linked step is not in this task. **Copy link to step**
 in the inspector's header copies the address. The path changes to the newest
 run's job when a run starts (see [The turn the page shows](#the-turn-the-page-shows)),
 and the fragment stays, so a copied link still opens the step after later runs.

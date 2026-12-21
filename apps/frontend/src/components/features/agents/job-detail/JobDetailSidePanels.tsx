@@ -451,6 +451,8 @@ export function JobDetailSidePanels({
     trajectorySteps,
     trajectoryQuery,
     setTrajectoryQuery,
+    stepFilter,
+    setStepFilter,
     selectInspectorTab,
     selectStep,
     closeInspector,
@@ -546,6 +548,8 @@ export function JobDetailSidePanels({
             currentJob={job}
             query={trajectoryQuery}
             onClearQuery={() => setTrajectoryQuery('')}
+            filter={stepFilter}
+            onClearFilter={() => setStepFilter(null)}
             onSelectTab={selectInspectorTab}
             onSelectStep={selectStep}
             onClose={closeInspector}

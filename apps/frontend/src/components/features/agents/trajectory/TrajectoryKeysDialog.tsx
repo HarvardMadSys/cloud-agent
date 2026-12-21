@@ -45,7 +45,7 @@ function KeysPanel({ onClose }: { onClose: () => void }) {
             </div>
           ))}
           <div className="flex items-center justify-between gap-3">
-            <dt className="text-foreground">{t('stepDetails.close')}</dt>
+            <dt className="text-foreground">{t('trajectory.keys.escape')}</dt>
             <dd className="shrink-0 rounded border border-border bg-surface-muted px-1.5 py-0.5 text-foreground">
               <kbd className="font-mono text-xs">Esc</kbd>
             </dd>
