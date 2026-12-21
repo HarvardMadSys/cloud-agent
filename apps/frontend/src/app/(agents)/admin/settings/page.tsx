@@ -34,7 +34,7 @@ import SandboxArchiveSettingsCard from './SandboxArchiveSettings';
 import { SettingsSearch } from './SettingsSearchPanel';
 import { useRuntimeUpgrades } from './useRuntimeUpgrades';
 import { useRuntimeVersions } from './useRuntimeVersions';
-import { HOSTED_CATEGORIES } from './settingsOrganization';
+import { HOSTED_CATEGORIES, requestedSettingsTab } from './settingsOrganization';
 import { orderSettingsTabs } from './settingsSections';
 import { SettingsSectionHeader, SettingsSectionNav } from './SettingsSectionNav';
 import {
@@ -261,11 +261,12 @@ function SettingsView() {
   const applicationCategories = [...applicationSettings.groups.keys()].filter(
     (category) => !HOSTED_CATEGORIES.has(category),
   );
+  const categoryTabs = applicationCategories.length
+    ? applicationCategories.map((category) => ({ id: categoryTabId(category), label: category }))
+    : [{ id: 'application', label: 'Application' }];
   // Every tab in the order the navigation shows them, which the arrow keys follow.
   const settingsTabs = orderSettingsTabs([
-    ...(applicationCategories.length
-      ? applicationCategories.map((category) => ({ id: categoryTabId(category), label: category }))
-      : [{ id: 'application', label: 'Application' }]),
+    ...categoryTabs,
     ...OTHER_SETTINGS_TABS,
     // The models this deployment provides, in the administrator's language.
     {
@@ -276,19 +277,17 @@ function SettingsView() {
     },
   ]);
   // Preserve a requested category in the URL while its definitions are loading.
-  // Missing or unknown tabs display the first available category. A category's
-  // tab id is percent-encoded, and a link's query may come back decoded.
-  let requestedTab = queryTab;
-  if (queryTab?.startsWith('application-')) {
-    try {
-      requestedTab = categoryTabId(decodeURIComponent(queryTab.slice(12)));
-    } catch {
-      // A malformed category link falls back to the first available page.
-    }
-  }
+  // Missing or unknown tabs display the first available category. An earlier
+  // link's key, such as `application-Accounts`, names the tab by its key now.
+  const requestedTab = requestedSettingsTab(
+    queryTab,
+    settingsTabs.map(({ id }) => id),
+  );
   // Without a requested tab, open the first application settings tab, never a
   // tab such as Models that reads the server when it is shown.
-  const firstApplicationTab = settingsTabs.find(({ id }) => id.startsWith('application'))!;
+  const firstApplicationTab = settingsTabs.find(({ id }) =>
+    categoryTabs.some((tab) => tab.id === id),
+  )!;
   const selectedTab =
     settingsTabs.find(({ id }) => id === requestedTab)?.id ?? firstApplicationTab.id;
   const activeCategory = applicationCategories.find(
@@ -305,6 +304,11 @@ function SettingsView() {
       tabButtons.current[selectedTabIndex]?.focus();
     }
   });
+
+  // Once an earlier link's tab is open, the address bar gives its key now.
+  useEffect(() => {
+    if (queryTab !== requestedTab && selectedTab === requestedTab) selectUrlTab(selectedTab);
+  }, [queryTab, requestedTab, selectedTab, selectUrlTab]);
 
   const selectTab = (tab: string) => {
     setSearchTarget(null);

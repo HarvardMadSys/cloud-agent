@@ -207,10 +207,13 @@
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/settings/page.tsx",
-        "src/components/features/agents/conversation/toolActivity.ts"
-      ],
+      "files": ["src/app/(agents)/admin/settings/page.tsx"],
+      "rules": {
+        "complexity": ["error", 32]
+      }
+    },
+    {
+      "files": ["src/components/features/agents/conversation/toolActivity.ts"],
       "rules": {
         "complexity": ["error", 34]
       }
