@@ -196,3 +196,39 @@ describe('the step details in Chinese', () => {
     expect(close).toHaveFocus();
   });
 });
+
+describe('a tool call chip in Chat', () => {
+  it('opens the call’s own step, not the message that made it', async () => {
+    // The transcript's rows, as the adapter reads `EVENTS`.
+    const job: AgentJob = {
+      ...JOB,
+      events: [
+        { kind: 'message', text: 'Running the tests.', attemptNo: 1, sourceEventId: 1 },
+        {
+          kind: 'tool_use',
+          tool: 'Bash',
+          id: 't1',
+          detail: 'pytest -q',
+          input: { command: 'pytest -q' },
+          output: ['2 passed'],
+          resultState: 'received',
+          attemptNo: 1,
+          sourceEventId: 2,
+        },
+      ],
+    };
+    render(
+      <LocaleProvider>
+        <JobDetail job={job} events={EVENTS} threadJobs={[]} />
+      </LocaleProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '查看Bash: pytest -q' }));
+
+    const inspector = document.getElementById('job-inspector-pane')!;
+    // The call's details lead up to the message through Hierarchy.
+    expect(
+      await within(inspector).findByRole('button', { name: '助手消息 ›' }),
+    ).toBeInTheDocument();
+    expect(inspector).not.toHaveTextContent('Running the tests.');
+  });
+});
