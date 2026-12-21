@@ -175,6 +175,11 @@ describe('describeAuditEntry', () => {
     ).toBe('Set gpu-2 to 6 turns at once (was its own)');
     expect(
       describeAuditEntry(
+        entry('agent.runner_host.set_slots', { host: 'gpu-2', old_slots: 6, new_slots: 1 }),
+      ),
+    ).toBe('Set gpu-2 to 1 turn at once (was 6)');
+    expect(
+      describeAuditEntry(
         entry('agent.runner_host.set_active', { old_host: null, new_host: 'gpu-2' }),
       ),
     ).toBe('Sent new sandboxes to gpu-2');
@@ -187,6 +192,15 @@ describe('describeAuditEntry', () => {
     expect(describeAuditEntry(entry('agent.compute.chameleon_defaults.set'))).toBe(
       'Changed Chameleon defaults',
     );
+  });
+
+  it('counts the days of a sign-in history purge in the right number', () => {
+    expect(
+      describeAuditEntry(entry('agent.local_login_events.purge', { older_than_days: 1 })),
+    ).toBe("Purged everyone's sign-in history older than 1 day");
+    expect(
+      describeAuditEntry(entry('agent.local_login_events.purge', { older_than_days: 30 })),
+    ).toBe("Purged everyone's sign-in history older than 30 days");
   });
 
   it('reads a refused start and an unknown action', () => {

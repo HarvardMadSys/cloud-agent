@@ -28,7 +28,7 @@ import {
   Reasons,
   remainingTime,
 } from './compute-ui';
-import { everyInterval } from './format';
+import { countOf, everyInterval } from './format';
 
 export default function ComputeResourcePanel({
   allocation,
@@ -509,11 +509,16 @@ export default function ComputeResourcePanel({
             {impact && (
               <div className="space-y-2 rounded-lg border border-amber-300 p-3 text-sm dark:border-amber-700">
                 <p>
-                  {impact.nodes.length} nodes · {impact.hosts.length} Host environments
+                  {countOf(impact.nodes.length, 'node', 'nodes')} ·{' '}
+                  {countOf(impact.hosts.length, 'Host environment', 'Host environments')}
                 </p>
                 <p>
-                  {impact.active_attempts} running attempts · {impact.retained_groups} retained
-                  sandbox groups
+                  {countOf(impact.active_attempts, 'running attempt', 'running attempts')} ·{' '}
+                  {countOf(
+                    impact.retained_groups,
+                    'retained sandbox group',
+                    'retained sandbox groups',
+                  )}
                 </p>
                 <p>Affected Hosts: {impact.hosts.join(', ') || 'None registered'}</p>
                 {impact.global_active_host && (

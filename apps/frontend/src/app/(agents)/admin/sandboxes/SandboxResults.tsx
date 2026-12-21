@@ -6,6 +6,7 @@ import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } fro
 import { conversationHref } from '@/lib/api/adminConversations';
 import { Select } from '@/components/ui/Select';
 
+import { countOf } from '../hosts/format';
 import { BUTTON, dateTime, ErrorNotice } from '../shared';
 import type { FilterChange } from '../users/filters';
 import { DEFAULT_SANDBOX_FILTERS, STATE_OPTIONS, type SandboxFilters } from './filters';
@@ -330,7 +331,8 @@ export function SandboxResults({
       )}
       {snapshot && (
         <p role="status" className="mt-4 text-xs text-gray-500 dark:text-gray-400">
-          Showing {visibleSandboxes.length} of {snapshot.sandboxes.length} sandboxes.
+          Showing {visibleSandboxes.length} of{' '}
+          {countOf(snapshot.sandboxes.length, 'sandbox', 'sandboxes')}.
         </p>
       )}
       {error && (
