@@ -269,6 +269,10 @@ class ModelStatusView(BaseModel):
     runtimes: list[str]
     paths: list[AgentPathView] = Field(default_factory=list)
     protocols: dict[str, ProtocolResultView] = Field(default_factory=dict)
+    #: Each agent a verified model has no path for, with the APIs whose checks
+    #: it needed (its own, then the upstream the helper translates it onto):
+    #: their ``protocols`` results say why.
+    unavailable: dict[str, list[str]] = Field(default_factory=dict)
     checked_at: str | None = None
     #: Per API, what the provider declared about reasoning levels.
     efforts: dict[str, EffortFactView] = Field(default_factory=dict)

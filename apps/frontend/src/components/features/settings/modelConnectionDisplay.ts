@@ -1,3 +1,4 @@
+import type { ModelProtocol, ModelStatus } from '@/lib/api/modelConnections';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 
 const AGENT_NAMES: Readonly<Record<string, string>> = {
@@ -41,4 +42,40 @@ const REASONS: Readonly<Record<string, TranslationKey>> = {
 /** Localize only known categories; never display arbitrary upstream text. */
 export function connectionReason(category: string | null | undefined, t: Translator): string {
   return t(category && Object.hasOwn(REASONS, category) ? REASONS[category] : 'connections.error');
+}
+
+const API_NAMES: Readonly<Record<ModelProtocol, string>> = {
+  chat_completions: 'Chat Completions',
+  responses: 'Responses',
+  anthropic_messages: 'Anthropic Messages',
+};
+
+/**
+ * Why the agents a model works without cannot use it: one line for each group
+ * of them that needed the same APIs, naming each API whose check did not pass
+ * and what that check found. None for a model no agent can use, whose row says
+ * so already.
+ */
+export function unavailableLines(status: ModelStatus, t: Translator): string[] {
+  if (!status.runtimes.length) return [];
+  const groups = new Map<string, { agents: string[]; checks: string[] }>();
+  for (const [runtime, protocols] of Object.entries(status.unavailable ?? {})) {
+    const checks = protocols
+      .filter((protocol) => Object.hasOwn(API_NAMES, protocol))
+      .filter((protocol) => status.protocols[protocol]?.status !== 'supported')
+      .map((protocol) =>
+        t('connections.checkFailed', {
+          api: API_NAMES[protocol],
+          reason: connectionReason(status.protocols[protocol]?.category, t),
+        }),
+      );
+    if (!checks.length) continue;
+    const key = checks.join('\n');
+    const group = groups.get(key) ?? { agents: [], checks };
+    group.agents.push(runtime);
+    groups.set(key, group);
+  }
+  return [...groups.values()].map(({ agents, checks }) =>
+    t('connections.notWith', { agents: connectionAgentNames(agents), checks: checks.join(' ') }),
+  );
 }

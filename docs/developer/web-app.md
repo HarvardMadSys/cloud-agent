@@ -746,7 +746,11 @@ rather than switch to another source with the same model name.
 
 A connection card shows **Edit** and **Disable** (or **Enable**) beside its
 name. **Delete** is in the card's **More** menu, in the error colour, and
-opens the card's confirmation; nothing is sent before **Confirm**. Under its
+opens the card's confirmation; nothing is sent before **Confirm**. Each model
+names the agents it works with and, for the agents that cannot use it, the API
+checks they needed that did not pass, each with what it found, worded by the
+page from the check's category (`unavailable` and `protocols` in the model's
+status), never from the provider's own answer. Under its
 models, the card's **Details**, closed until opened, lists each model's
 reasoning levels for each agent and holds **Refresh reasoning levels**. The
 page keeps whether a card's Details is open while it draws the card anew for

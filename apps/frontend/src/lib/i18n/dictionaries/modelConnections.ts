@@ -93,6 +93,8 @@ export const modelConnectionsEn = {
   'connections.confirm': 'Confirm',
   'connections.agents': 'Works with {agents}',
   'connections.notUsable': 'No agent can use this model. Edit the connection to fix it.',
+  'connections.notWith': 'Not with {agents}: {checks}',
+  'connections.checkFailed': '{api} check: {reason}',
   // What the composer offers each agent: Auto, then the provider's declared
   // levels that agent can send.
   'connections.effortLevels': 'Reasoning levels: {levels}',
