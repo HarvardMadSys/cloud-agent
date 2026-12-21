@@ -49,6 +49,14 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(blockedFetch));
 });
 
+// A step opened in the inspector is in the page's fragment (`useStepLink`), and
+// jsdom keeps one address for every test in a file: without this, the next
+// task page a test renders would open that step.
+afterEach(() => {
+  if (typeof window === 'undefined' || !window.location.hash) return;
+  window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+});
+
 // Components catch their own fetch errors and render an error state, so
 // throwing above is not enough on its own — a forgotten mock would still pass
 // silently. Fail the test that made the call.

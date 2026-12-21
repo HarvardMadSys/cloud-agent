@@ -14,6 +14,7 @@ import { jobRow } from '@/test/agentJobs';
 
 import { TrajectoryInspector } from './TrajectoryInspector';
 import type { InspectorSelection, RunTab, StepTab } from './trajectoryInspectorTabs';
+import type { StepFilter } from './trajectoryNavigation';
 import { buildTrajectorySteps, type StoredEvent } from './trajectorySteps';
 import type { AgentJob } from '../types';
 
@@ -61,12 +62,16 @@ function Harness({
   initial,
   query = '',
   onClearQuery = vi.fn(),
+  filter = null,
+  onClearFilter = vi.fn(),
   jobs = [],
 }: {
   events: StoredEvent[];
   initial: InspectorSelection;
   query?: string;
   onClearQuery?: () => void;
+  filter?: StepFilter | null;
+  onClearFilter?: () => void;
   jobs?: AgentJobApi[];
 }) {
   const [selection, setSelection] = useState<InspectorSelection>(initial);
@@ -80,6 +85,8 @@ function Harness({
       currentJob={CURRENT_JOB}
       query={query}
       onClearQuery={onClearQuery}
+      filter={filter}
+      onClearFilter={onClearFilter}
       onSelectTab={(tab: StepTab | RunTab) =>
         setSelection((current) =>
           current.kind === 'step'
@@ -413,6 +420,37 @@ describe('TrajectoryInspector', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
 
     expect(onClearQuery).toHaveBeenCalled();
+  });
+
+  it('says when the list’s filter chip hides the selected step, and only then', () => {
+    const key = toolKeyOf(ASSISTANT_WITH_TOOL);
+    const onClearFilter = vi.fn();
+    const view = render(
+      <Harness
+        events={ASSISTANT_WITH_TOOL}
+        initial={{ kind: 'step', stepKey: key, tab: 'summary' }}
+        filter="model"
+        onClearFilter={onClearFilter}
+      />,
+    );
+
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'The Model filter hides this step in the list. Show all steps',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Show all steps' }));
+    expect(onClearFilter).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Close details' })).toHaveFocus();
+
+    // The Tools chip keeps a tool call, so nothing is hidden.
+    view.unmount();
+    render(
+      <Harness
+        events={ASSISTANT_WITH_TOOL}
+        initial={{ kind: 'step', stepKey: key, tab: 'summary' }}
+        filter="tools"
+      />,
+    );
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
 
   /** One unknown event, recorded by attempt 48213, with its details open. */

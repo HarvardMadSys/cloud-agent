@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { TrajectoryView } from './TrajectoryView';
+import type { StepFilter } from './trajectoryNavigation';
 import { buildTrajectorySteps, type StoredEvent } from './trajectorySteps';
 
 // A row reads a common call as what it asked for: a command's description and
@@ -48,6 +49,7 @@ function call(
 
 function Harness({ events }: { events: StoredEvent[] }) {
   const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<StepFilter | null>(null);
   const steps = useMemo(() => buildTrajectorySteps(events), [events]);
   return (
     <TrajectoryView
@@ -55,6 +57,8 @@ function Harness({ events }: { events: StoredEvent[] }) {
       steps={steps}
       query={query}
       onQueryChange={setQuery}
+      filter={filter}
+      onFilterChange={setFilter}
       selectedKey={null}
       onSelectStep={vi.fn()}
       onOpenRun={vi.fn()}

@@ -10,6 +10,7 @@ import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { TrajectoryView } from './TrajectoryView';
+import type { StepFilter } from './trajectoryNavigation';
 import { buildTrajectorySteps, type StoredEvent, type TurnContext } from './trajectorySteps';
 
 afterEach(() => {
@@ -71,6 +72,7 @@ function Harness({
   onSelectStep?: (key: string) => void;
 }) {
   const [query, setQuery] = useState(initialQuery);
+  const [filter, setFilter] = useState<StepFilter | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   // Memoized the way the page memoizes them: a query change must not rebuild
   // the steps, or an effect that depends on them would hide the difference
@@ -82,6 +84,8 @@ function Harness({
       steps={steps}
       query={query}
       onQueryChange={setQuery}
+      filter={filter}
+      onFilterChange={setFilter}
       selectedKey={selected}
       onSelectStep={(key) => {
         setSelected(key);
@@ -284,6 +288,8 @@ describe('TrajectoryView', () => {
     const props = {
       query: '',
       onQueryChange: vi.fn(),
+      filter: null,
+      onFilterChange: vi.fn(),
       selectedKey: steps[0].key,
       onSelectStep: vi.fn(),
       onOpenRun: vi.fn(),
@@ -657,8 +663,11 @@ describe('TrajectoryView in Chinese', () => {
     expect(within(trajectory).getByRole('heading', { name: '执行概览' })).toBeInTheDocument();
     expect(within(trajectory).getByText(/^\d+ 步$/)).toBeInTheDocument();
     expect(screen.getByRole('group', { name: '概览排列方式' })).toHaveTextContent('步骤时间');
-    // The lanes, and who each step came from.
-    expect(screen.getByText('模型')).toBeInTheDocument();
+    // The lanes, and who each step came from. Model is also a chip's name.
+    expect(screen.getAllByText('模型')).toHaveLength(2);
+    expect(screen.getByRole('group', { name: '只显示' })).toHaveTextContent(
+      '错误 0工具 1模型 1用户/引导 0',
+    );
     const toolRow = screen.getByText('Compiling hybridinference').closest('button')!;
     expect(within(toolRow).getByText('工具')).toBeInTheDocument();
     expect(screen.getByRole('searchbox', { name: '搜索步骤' })).toHaveAttribute(
@@ -768,10 +777,14 @@ describe('TrajectoryView: how a run ended', () => {
     expect(within(row).queryByText('Failed')).toBeNull();
     expect(mark).not.toHaveClass('bg-rose-400');
     expect(mark).toHaveClass('bg-gray-300');
+    // The row has no red edge or tint, and Errors does not count it.
+    expect(row.className).not.toMatch(/rose/);
+    expect(screen.getByRole('button', { name: 'Errors 1' })).toBeInTheDocument();
     // The call that failed still says so, in red.
     const call = rowAndMark('Exit code 1');
     expect(within(call.row).getByText('Failed')).toHaveClass('text-rose-600');
     expect(call.mark).toHaveClass('bg-rose-400');
+    expect(call.row).toHaveClass('bg-rose-50/70');
   });
 
   it('keeps a failed run red, and names the failure once', () => {
@@ -780,6 +793,7 @@ describe('TrajectoryView: how a run ended', () => {
     expect(within(row).getAllByText('Failed')).toHaveLength(1);
     expect(within(row).getByText('Failed')).toHaveClass('text-rose-600');
     expect(mark).toHaveClass('bg-rose-400');
+    expect(row).toHaveClass('bg-rose-50/70');
   });
 
   it('ends a stopped run in grey', () => {
@@ -788,6 +802,7 @@ describe('TrajectoryView: how a run ended', () => {
     expect(within(row).getByText('Stopped by you')).toHaveClass('text-gray-800');
     expect(within(row).queryByText('Failed')).toBeNull();
     expect(mark).not.toHaveClass('bg-rose-400');
+    expect(row.className).not.toMatch(/rose/);
   });
 
   it('says the outcome in Chinese, and finds it by those words', async () => {

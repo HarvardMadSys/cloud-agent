@@ -49,6 +49,7 @@ export const settingsEn = {
     'This combination is reserved for editing or browser controls. Choose another.',
   'settings.shortcuts.conflict': 'Already used by “{action}”. Choose another shortcut.',
   'settings.shortcuts.builtIn': 'Built-in shortcuts',
+  'settings.shortcuts.trajectory': 'In the Trajectory tab, outside text fields',
   'settings.shortcuts.send': 'Send or queue a message',
   'settings.shortcuts.newline': 'New line',
   'settings.shortcuts.sendNow': 'Send now (steer the run in progress when available)',

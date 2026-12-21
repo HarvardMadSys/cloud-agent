@@ -13,6 +13,8 @@ import { buildTrajectorySteps, type TrajectoryStep } from '../trajectory/traject
 import { turnContextFromJobs } from '../trajectory/conversationSteps';
 import type { AgentEvent, AgentJob } from '../types';
 import { useResizablePane } from '../useResizablePane';
+import { useStepLink } from './useStepLink';
+import type { StepFilter } from '../trajectory/trajectoryNavigation';
 import {
   useWorkspaceTabs,
   type SideChatTab,
@@ -81,11 +83,14 @@ export function useJobDetailPanels({
   userId,
   events,
   threadJobs,
+  eventsLoading = false,
 }: {
   job: AgentJob;
   userId?: string;
   events: (AgentJobEventApi | AgentThreadEventApi)[];
   threadJobs: AgentJobApi[];
+  /** The page is still reading the conversation's events. */
+  eventsLoading?: boolean;
 }) {
   const [shortcuts] = useKeyboardShortcuts(userId);
   const workspaceScope = JSON.stringify([userId, job.threadId]);
@@ -165,6 +170,7 @@ export function useJobDetailPanels({
   const [inspector, setInspector] = useState<InspectorSelection | null>(null);
   const focusInspectorRef = useRef(false);
   const [trajectoryQuery, setTrajectoryQuery] = useState('');
+  const [stepFilter, setStepFilter] = useState<StepFilter | null>(null);
   const [focusJobId, setFocusJobId] = useState<string | null>(null);
   const inspectorTriggerRef = useRef<HTMLElement | null>(null);
   const trajectoryContext = useMemo(() => {
@@ -432,6 +438,15 @@ export function useJobDetailPanels({
     [getTrajectorySteps, openRun, selectStep],
   );
 
+  // An address that names a step opens it, and the open step is in the address.
+  useStepLink({
+    inspector,
+    steps: trajectorySteps,
+    complete: trajectoryBuilt && !eventsLoading,
+    openTrajectory: () => setTab('trajectory'),
+    selectStep,
+  });
+
   // `/context` opens the main Context view, beside Chat and Trajectory. The
   // workspace panel is left as it is: Context is not one of its tabs.
   const openContextView = useCallback(() => setTab('context'), []);
@@ -538,6 +553,8 @@ export function useJobDetailPanels({
     setFocusJobId,
     trajectoryQuery,
     setTrajectoryQuery,
+    stepFilter,
+    setStepFilter,
     trajectoryContext,
     getTrajectorySteps,
     trajectorySteps,
