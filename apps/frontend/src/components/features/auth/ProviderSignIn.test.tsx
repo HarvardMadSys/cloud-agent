@@ -106,7 +106,9 @@ describe('the sign-in page', () => {
     render(<LocalLogin signupEnabled provider={{ name: 'Example Inference' }} />);
     const button = screen.getByRole('button', CONTINUE);
     expect(comesAfter(screen.getByLabelText('Password'), button)).toBe(true);
-    expect(screen.getByText(/By continuing with Example Inference, you agree to the/)).toBeVisible();
+    expect(
+      screen.getByText(/By continuing with Example Inference, you agree to the/),
+    ).toBeVisible();
   });
 
   it('leaves no space for a provider the sign-in settings say there is none of', async () => {
