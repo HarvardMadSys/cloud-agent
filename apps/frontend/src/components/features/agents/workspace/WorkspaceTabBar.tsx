@@ -120,7 +120,7 @@ export function WorkspaceTabBar({
   }, [focusTab]);
   return (
     // A container: below its width for words, the fixed views show as icons (globals.css).
-    <div className="agent-workspace-tabs relative z-10 flex shrink-0 flex-col border-b border-border bg-surface-muted text-[13px] font-medium">
+    <div className="agent-workspace-tabs relative z-10 flex shrink-0 flex-col border-b border-border bg-surface text-[13px] font-medium">
       <div className="flex min-w-0 px-2 sm:px-3">
         <nav
           aria-label={t('workspaceTabs.views')}
@@ -161,7 +161,7 @@ export function WorkspaceTabBar({
                 // Named by its label, which a narrow bar keeps for screen readers
                 // and this tooltip while it shows only the icon.
                 title={tab.fixed ? tab.label : undefined}
-                className={`ui-tab relative inline-flex min-h-11 items-center rounded-t-lg py-3 aria-selected:bg-surface aria-selected:font-semibold aria-selected:text-accent ${tab.fixed ? 'agent-workspace-tab' : 'pl-3 pr-1'}`}
+                className={`ui-tab relative inline-flex min-h-11 items-center py-3 ${tab.fixed ? 'agent-workspace-tab' : 'pl-3 pr-1'}`}
               >
                 {tab.fixed ? (
                   <>

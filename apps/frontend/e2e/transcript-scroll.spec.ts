@@ -109,7 +109,7 @@ async function frames(page: Page) {
   );
 }
 
-/** The right edge of the column's text, and the top of the sticky composer. */
+/** The right edges of the column, its text and Chat, and the top of the sticky composer. */
 async function columnEdges(transcript: Locator) {
   return transcript.evaluate((region) => {
     const column = region.firstElementChild as HTMLElement;
@@ -119,6 +119,7 @@ async function columnEdges(transcript: Locator) {
     return {
       text:
         column.getBoundingClientRect().right - parseFloat(getComputedStyle(column).paddingRight),
+      column: column.getBoundingClientRect().right,
       right: region.getBoundingClientRect().left + region.clientWidth,
       composer: composer.getBoundingClientRect().top,
     };
@@ -186,11 +187,18 @@ async function expectOnComposer(page: Page, transcript: Locator) {
   await expectSolid(page);
   // No gutter: the text runs to 1rem from the column's right edge.
   const edges = await columnEdges(transcript);
-  expect(edges.right - edges.text).toBeCloseTo(16, 0);
+  expect(edges.column - edges.text).toBeCloseTo(16, 0);
 }
 
-test.beforeEach(async ({ request }) => {
+// These rows are Standard's: Compact, the level of an account that has chosen
+// none, folds a finished run's process rows. The browser holds Standard as the
+// account's choice, under the key of `transcriptPresentationDefaultKey` for the
+// fixture's user (`/v1/session/me` in service.mjs).
+const STANDARD_ACTIVITY = ['agents.transcript.presentation.default:browser-owner', 'standard'];
+
+test.beforeEach(async ({ request, page }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+  await page.addInitScript(([key, level]) => localStorage.setItem(key, level), STANDARD_ACTIVITY);
 });
 test.afterEach(async ({ request }) => {
   expect((await (await request.get('/__fixture/state')).json()).unknown).toEqual([]);

@@ -223,12 +223,17 @@ test('a narrow window keeps More alone on a row, with Pin and Archive in its men
   await expect(more).toBeFocused();
 });
 
-test('a desktop window keeps the activity label and shows the build under About, not in a footer', async ({
+test('a desktop window names the activity control and shows the build under About, not in a footer', async ({
   page,
 }) => {
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
-  await expect(page.getByText('Activity: Standard', { exact: true })).toBeVisible();
+  // The control is its icon at every width; the level it holds (Compact, for an
+  // account that has chosen none) is its name and its tooltip, not text beside it.
+  const activity = page.getByRole('button', { name: 'Activity: Compact', exact: true });
+  await expect(activity).toBeVisible();
+  await expect(activity).toHaveAttribute('title', 'Activity: Compact');
+  expect((await activity.boundingBox())!.width).toBeLessThan(64);
   await expect(page.locator('footer')).toHaveCount(0);
 
   const account = page.getByRole('button', { name: /^Account menu/ }).first();

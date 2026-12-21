@@ -227,7 +227,11 @@ describe('the footer every turn ends with', () => {
       const buttons = within(footer).getAllByRole('button');
       expect(buttons[0]).toHaveAccessibleName('View changes');
       expect(buttons.at(-1)).toHaveAccessibleName('View execution');
-      expect(buttons.at(-1)?.parentElement).toBe(footer);
+      // One row on the left holds the turn's actions, View execution last.
+      const row = buttons.at(-1)!.parentElement!;
+      expect(row.parentElement).toBe(footer);
+      expect(row).toContainElement(buttons[0]);
+      expect(row.lastElementChild).toBe(buttons.at(-1));
     }
     const [earlierRun, newestRun] = [earlier, newest].map((footer) =>
       within(footer).getByRole('button', { name: 'View execution' }),

@@ -148,7 +148,7 @@ export function JobDetailHeader({
         <div className="agent-conversation-controls flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pb-1.5">
           <nav
             aria-label={t('jobPage.views')}
-            className="flex shrink-0 items-center gap-0.5 rounded-lg bg-surface-muted p-0.5 text-xs ring-1 ring-inset ring-border/70"
+            className="flex shrink-0 items-center gap-4 text-[13px]"
           >
             {(['chat', 'trajectory', 'context'] as const).map((view) => (
               <button
@@ -156,17 +156,19 @@ export function JobDetailHeader({
                 type="button"
                 onClick={() => setTab(view)}
                 aria-current={tab === view ? 'page' : undefined}
-                className={`ui-focus-ring min-h-7 rounded-md px-1.5 py-1 capitalize sm:px-2.5 transition-colors [@media(pointer:coarse)]:min-h-11 ${
+                // Plain words, the open view marked by a rule under it: three
+                // boxed buttons read as controls, and these are places.
+                className={`ui-focus-ring relative min-h-9 rounded-sm capitalize transition-colors after:absolute after:inset-x-0 after:bottom-0.5 after:h-[1.5px] after:rounded-full after:transition-colors [@media(pointer:coarse)]:min-h-11 ${
                   tab === view
-                    ? 'bg-surface-raised font-semibold text-foreground shadow-xs ring-1 ring-border/80'
-                    : 'text-muted hover:bg-surface-hover/70 hover:text-foreground'
+                    ? 'font-medium text-foreground after:bg-foreground'
+                    : 'text-muted after:bg-transparent hover:text-foreground'
                 }`}
               >
                 {t(VIEW_LABELS[view])}
               </button>
             ))}
           </nav>
-          <div className="ml-auto flex max-w-full flex-wrap items-center gap-2">
+          <div className="ml-auto flex max-w-full flex-wrap items-center gap-1">
             {tab === 'chat' ? (
               <TranscriptPresentationControl value={presentation} onChange={onPresentationChange} />
             ) : null}
@@ -184,10 +186,10 @@ export function JobDetailHeader({
                   aria-label={activityLabel}
                   aria-expanded={activityVisible}
                   aria-controls="job-activity-window"
-                  className={`ui-focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
+                  className={`ui-focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
                     activityVisible
-                      ? 'border-gray-300 bg-gray-100 text-gray-900 dark:border-white/20 dark:bg-white/10 dark:text-gray-100'
-                      : 'border-gray-200 bg-white text-gray-500 hover:bg-gray-100 dark:border-white/10 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-white/5'
+                      ? 'bg-surface-hover text-foreground'
+                      : 'text-muted hover:bg-surface-hover hover:text-foreground'
                   }`}
                 >
                   <ActivityIcon />
@@ -244,10 +246,10 @@ export function JobDetailHeader({
                 aria-expanded={workspaceOpen}
                 aria-controls="job-workspace-pane"
                 aria-keyshortcuts={shortcutAriaLabel(workspaceShortcut, apple)}
-                className={`ui-focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
+                className={`ui-focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
                   workspaceOpen
-                    ? 'border-gray-900 dark:border-gray-100 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white'
-                    : 'border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100'
+                    ? 'bg-surface-hover text-foreground'
+                    : 'text-muted hover:bg-surface-hover hover:text-foreground'
                 }`}
               >
                 <svg

@@ -263,8 +263,10 @@
     border-bottom-color: rgb(var(--ui-border-strong) / 0.45);
   }
 
+  /* The open tab's rule is ink, not the accent: a tab is a place, and the
+     accent is kept for what acts. */
   .ui-tab[aria-selected='true'] {
-    @apply border-accent text-foreground;
+    @apply border-foreground text-foreground;
   }
 
   /* Tabs sit in a scrolling strip; keep their focus indicator inside it. */

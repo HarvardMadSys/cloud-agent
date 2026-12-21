@@ -68,8 +68,13 @@ export function SandboxAsleepNote({ job, id }: { job: AgentJob; id: string }) {
   const t = useT();
   if (job.archivedAt || !sandboxAsleep(job)) return null;
   return (
-    <p id={id} className="mb-2 px-1 text-[12px] leading-4 text-muted">
-      {t('composer.sandboxAsleep')}
+    <p id={id} className="mb-2 flex items-baseline gap-2 px-1 text-[12px] leading-4 text-muted">
+      {/* The mark the task list gives a stopped task. */}
+      <span
+        aria-hidden="true"
+        className="h-1.5 w-1.5 shrink-0 -translate-y-px rounded-full ring-[1.5px] ring-inset ring-border-strong"
+      />
+      <span className="min-w-0">{t('composer.sandboxAsleep')}</span>
     </p>
   );
 }

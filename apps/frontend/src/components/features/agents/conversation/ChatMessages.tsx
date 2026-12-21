@@ -225,7 +225,9 @@ function setupRow(context: RowContext, start: number) {
   const row: TranscriptRow = {
     key: phases[0].blockKey,
     node: <SandboxSetupRow phases={phases} state={run.state} firstRun={firstRun} />,
-    foldable: run.state === 'ready',
+    // A first run's milestones say what they mean, this once, and Compact is
+    // what a new owner sees: they stay in view when the run's steps fold.
+    foldable: run.state === 'ready' && !firstRun,
     process: true,
     count: 1,
     attemptNo: events[start].attemptNo,
@@ -239,7 +241,7 @@ function eventRow(
   index: number,
   renderEvent: (event: AgentEvent, index: number, blockKey: string) => ReactNode,
 ): TranscriptRow {
-  const { events, jobId, presentation, onInspectEvent, live, last } = context;
+  const { events, jobId, presentation, onInspectEvent, live, last, firstRun } = context;
   const event = events[index];
   const blockKey = eventBlockKey(jobId, event, index);
   let node: ReactNode;
@@ -260,7 +262,8 @@ function eventRow(
   return {
     key: blockKey,
     node,
-    foldable: processMayFold(event),
+    // As for the setup row: a first run's milestones stay in view.
+    foldable: processMayFold(event) && !(firstRun && event.kind === 'lifecycle'),
     process: isProcessEvent(event),
     count: 1,
     attemptNo: event.attemptNo,

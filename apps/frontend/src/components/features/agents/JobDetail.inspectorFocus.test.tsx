@@ -10,6 +10,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { transcriptPresentationDefaultKey } from './conversation/transcriptPresentation';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
 
@@ -217,9 +218,12 @@ describe('a tool call chip in Chat', () => {
         },
       ],
     };
+    // Standard draws a finished run's calls as chips; Compact, the level of an
+    // account with no choice, folds them.
+    localStorage.setItem(transcriptPresentationDefaultKey('reader'), 'standard');
     render(
       <LocaleProvider>
-        <JobDetail job={job} events={EVENTS} threadJobs={[]} />
+        <JobDetail job={job} events={EVENTS} threadJobs={[]} userId="reader" />
       </LocaleProvider>,
     );
     fireEvent.click(await screen.findByRole('button', { name: '查看Bash: pytest -q' }));

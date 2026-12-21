@@ -163,11 +163,11 @@ for (const { width, view } of [
     await page.setViewportSize({ width, height: 900 });
     await run(request);
     await openRunningTurn(page);
-    if (view !== 'Standard') {
-      await page.getByRole('button', { name: /^Activity/ }).click();
-      await page.getByRole('menuitemradio', { name: new RegExp(`^${view}`) }).click();
-      await expect(page.getByRole('menu')).toHaveCount(0);
-    }
+    // Chosen from the menu either way: the level an account starts at is not
+    // what this test is about.
+    await page.getByRole('button', { name: /^Activity/ }).click();
+    await page.getByRole('menuitemradio', { name: new RegExp(`^${view}`) }).click();
+    await expect(page.getByRole('menu')).toHaveCount(0);
     const transcript = page.getByRole('region', { name: 'Task progress', exact: true });
     expect(
       await transcript.evaluate((view) => view.scrollHeight - view.clientHeight),
@@ -216,7 +216,7 @@ for (const width of [1440, 1280, 1024, 884, 404]) {
     }
     const tabs = await middle(page.getByRole('navigation', { name: 'Run views' }));
     for (const control of [
-      page.getByRole('button', { name: /^Activity: Standard/ }),
+      page.getByRole('button', { name: /^Activity: Compact/ }),
       page.getByRole('button', { name: /^Stop/ }),
       page.locator('button[aria-controls="job-workspace-pane"]'),
     ]) {
@@ -225,11 +225,10 @@ for (const width of [1440, 1280, 1024, 884, 404]) {
     // No taller than the header of a conversation that is not running.
     expect((await box(header)).height).toBeLessThanOrEqual(idle.height + 0.5);
 
-    const activity = page.getByRole('button', { name: 'Activity: Standard', exact: true });
-    await expect(activity).toHaveAttribute('title', 'Activity: Standard');
-    if (width < 1024) {
-      // Its label gives way to its icon; the label stays its name and tooltip.
-      expect((await box(activity)).width).toBeLessThan(64);
-    }
+    // Activity is its icon at every width; the level it holds (Compact, for an
+    // account that has chosen none) is its name and tooltip.
+    const activity = page.getByRole('button', { name: 'Activity: Compact', exact: true });
+    await expect(activity).toHaveAttribute('title', 'Activity: Compact');
+    expect((await box(activity)).width).toBeLessThan(64);
   });
 }

@@ -74,7 +74,7 @@ export function GitReadNotice({
     );
   }
   return (
-    <div className="rounded-xl border border-dashed border-gray-200 dark:border-white/10 px-5 py-10 text-center">
+    <div className="px-5 py-10 text-center">
       <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
         {t('gitPanel.tooLarge')}
       </p>
@@ -110,7 +110,7 @@ export function NoChanges({ read }: { read: GitRead }) {
   return key ? (
     <div
       role={key === 'conversationPage.loadingChanges' ? 'status' : undefined}
-      className="rounded-xl border border-dashed border-gray-200 dark:border-white/10 px-5 py-12 text-center text-sm text-muted"
+      className="px-5 py-12 text-center text-sm text-muted"
     >
       {t(key)}
     </div>

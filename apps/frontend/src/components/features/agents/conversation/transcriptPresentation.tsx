@@ -28,9 +28,16 @@ export interface TranscriptPresentationState {
 /** Choosing a level, or making the shown level this task's own. */
 export type TranscriptPresentationChange = { mode: TranscriptPresentation } | { taskOnly: boolean };
 
+/**
+ * What an account that has chosen no level shows: Compact, which folds a
+ * finished run's steps behind one line, so a task opens on what was asked and
+ * what was answered.
+ */
+export const DEFAULT_PRESENTATION: TranscriptPresentation = 'compact';
+
 const INITIAL: TranscriptPresentationState = {
-  mode: 'standard',
-  defaultMode: 'standard',
+  mode: DEFAULT_PRESENTATION,
+  defaultMode: DEFAULT_PRESENTATION,
   taskOnly: false,
 };
 
@@ -99,7 +106,7 @@ export const forgetRememberedDefaults = () => rememberedDefaults.clear();
 function readState(defaultKey: string | null, taskKey: string | null) {
   const defaultMode =
     (defaultKey ? (readStored(defaultKey) ?? rememberedDefaults.get(defaultKey)) : null) ??
-    'standard';
+    DEFAULT_PRESENTATION;
   const own = taskKey ? readStored(taskKey) : null;
   return { mode: own ?? defaultMode, defaultMode, taskOnly: own !== null };
 }
@@ -246,11 +253,11 @@ export function TranscriptPresentationControl({
         onClick={() => setOpen(!open)}
         onKeyDown={popup.triggerKeyDown}
         title={label}
-        className="ui-focus-ring inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted transition-colors hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-muted aria-expanded:text-foreground [@media(pointer:coarse)]:min-h-11"
+        className="ui-focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-hover aria-expanded:text-foreground [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
       >
         <svg
           aria-hidden="true"
-          className="h-3.5 w-3.5 shrink-0"
+          className="h-4 w-4 shrink-0"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -261,20 +268,9 @@ export function TranscriptPresentationControl({
           <circle cx="17" cy="12" r="2" />
           <circle cx="8" cy="18" r="2" />
         </svg>
-        {/* In a narrow header the label pushed the run controls onto another
-            row; the icon stays, and the label remains the button's name
-            (`.agent-conversation-label`, globals.css). */}
-        <span className="agent-conversation-label">{label}</span>
-        <svg
-          aria-hidden="true"
-          className="h-3 w-3 shrink-0"
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.6}
-        >
-          <path d="m5 7.5 5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
+        {/* The header shows the icon alone, at every width: the label is the
+            button's name and its tooltip, and the menu names the level. */}
+        <span className="sr-only">{label}</span>
       </button>
       {open &&
         createPortal(

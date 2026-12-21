@@ -16,7 +16,7 @@ export const composerEn = {
   'composer.followUpPlaceholder': 'Add a message for the agent, / for commands',
   // Above the box while the sandbox is stopped for inactivity (`TaskContinuity.tsx`).
   'composer.sandboxAsleep':
-    'This task’s sandbox stopped after a period of inactivity. Your next message restarts it with its files and conversation.',
+    'Sandbox stopped after inactivity. Your next message restarts it with its files and conversation.',
   // In place of the box once the agent's session is lost.
   'composer.continueRepository':
     'This task can’t take more messages. A new task keeps its repository, agent and model, but not this conversation or changes that weren’t pushed.',

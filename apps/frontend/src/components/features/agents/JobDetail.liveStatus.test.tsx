@@ -10,6 +10,7 @@ import { getAgentJobUsage, type AgentJobEventApi } from '@/lib/api/agents';
 import { RUNNING_JOB } from '@/test/agentJobs';
 import { toDisplayJob } from './adapt/jobAdapter';
 import { displayEvents } from './adapt/transcriptFold';
+import { transcriptPresentationDefaultKey } from './conversation/transcriptPresentation';
 import { JobDetail } from './JobDetail';
 import { ConversationStatusIcon } from './sidebar/ConversationStatusIcon';
 import type { AgentJob } from './types';
@@ -193,11 +194,15 @@ describe('the end of a run', () => {
           { ...row, state, conversation_state: state === 'running' ? 'running' : 'idle' },
           { events: ENDED },
         )}
+        userId="reader"
       />
     </>
   );
 
   it('says the run is finishing everywhere until its row says it ended, then done everywhere', () => {
+    // Standard keeps a finished run's rows in view; Compact, the level of an
+    // account with no choice, folds them once the run ends.
+    localStorage.setItem(transcriptPresentationDefaultKey('reader'), 'standard');
     const { rerender } = render(page('running'));
     const pill = () => screen.getByRole('group', { name: 'Run status' });
     expect(pill()).toHaveTextContent(/^Finishing/);
@@ -215,6 +220,39 @@ describe('the end of a run', () => {
     expect(screen.queryByRole('button', { name: /^Stop/ })).not.toBeInTheDocument();
     // Its list still says the run is going; the page has read its end.
     expect(sidebarIcon).toHaveAccessibleName('Done');
+  });
+
+  // Moved from `JobDetail.test.tsx`, which is at its line limit.
+  it('keeps startup detail out of completed follow-ups and preserves their output', () => {
+    localStorage.setItem(transcriptPresentationDefaultKey('reader'), 'standard');
+    render(
+      <JobDetail
+        userId="reader"
+        job={{
+          ...running(ANSWERING),
+          turnNo: 3,
+          historyTurns: [
+            {
+              jobId: 'ajob_2',
+              turnNo: 2,
+              state: 'done',
+              forkable: true,
+              messages: [],
+              events: [
+                { kind: 'lifecycle', text: 'workspace_preparing', attemptNo: 1 },
+                { kind: 'lifecycle', text: 'workspace_reused', attemptNo: 1 },
+                { kind: 'message', text: 'Follow-up answer', attemptNo: 1 },
+                { kind: 'lifecycle', text: 'result', attemptNo: 1 },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+    const history = within(screen.getByLabelText('Run 2 agent activity'));
+    expect(history.queryByText(/workspace/i)).not.toBeInTheDocument();
+    expect(history.getByText('Follow-up answer')).toBeInTheDocument();
+    expect(history.getByText('Agent finished')).toBeInTheDocument();
   });
 
   // Moved from `JobDetail.test.tsx`, where the header's pill was not yet the

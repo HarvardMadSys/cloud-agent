@@ -169,16 +169,18 @@ describe('the workspace in full screen', () => {
     expect(cancelAgentJob).not.toHaveBeenCalled();
   });
 
-  it('lets the Files pane fill the window rather than keep its own height', async () => {
+  it('lets the Files pane fill its panel, beside the conversation and in full screen', async () => {
     const workspace = openWorkspace();
     showFiles(workspace);
     const files = await within(workspace).findByLabelText('Workspace files');
-    expect(files).toHaveClass('h-[36rem]');
+    // It has no height or frame of its own: the panel's edges are its edges.
+    expect(files).toHaveClass('h-full');
+    expect(files).not.toHaveClass('h-[36rem]', 'rounded-xl', 'border');
 
     fireEvent.click(within(workspace).getByRole('button', { name: 'Full screen' }));
 
     expect(files).toHaveClass('h-full');
-    expect(files).not.toHaveClass('h-[36rem]');
+    expect(files).not.toHaveClass('h-[36rem]', 'rounded-xl', 'border');
   });
 
   it('ends with the workspace, so it opens again beside the conversation', async () => {

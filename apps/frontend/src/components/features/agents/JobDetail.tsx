@@ -295,8 +295,8 @@ export function JobDetail({
                 underneath the marks (chatColumnPadding). The
                 trajectory is a wide table of steps, so it keeps the width the
                 inspector is not holding instead of a reading column. Chat's
-                column grows on a wide screen (CHAT_COLUMN_MAX_WIDTH), and its
-                prose keeps the measure it had (CHAT_PROSE_MEASURE). */}
+                column keeps one width (CHAT_COLUMN_MAX_WIDTH), which its
+                prose fills (CHAT_PROSE_MEASURE). */}
             <div
               className={`flex w-full flex-1 flex-col pb-4 pt-4 ${
                 tab !== 'chat'

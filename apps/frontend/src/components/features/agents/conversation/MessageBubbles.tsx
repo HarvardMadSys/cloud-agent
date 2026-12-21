@@ -97,7 +97,6 @@ export function AssistantMessage({
   extraActions,
   footer,
   blockKey,
-  presentation,
 }: {
   text: string;
   extraActions?: ReactNode;
@@ -107,24 +106,24 @@ export function AssistantMessage({
   presentation?: TranscriptPresentation;
 }) {
   const t = useT();
-  const actions =
-    presentation !== 'compact' || extraActions ? (
-      <MessageActions>
-        {presentation !== 'compact' ? (
-          <MessageActionButton
-            label={t('transcript.copyMessage')}
-            onClick={() => void copyMessage(text, t)}
-          >
-            <CopyIcon />
-            {t('transcript.copy')}
-          </MessageActionButton>
-        ) : null}
-        {extraActions}
-      </MessageActions>
-    ) : null;
+  // Every level draws the reply the same way: Copy in the row under it. Beside
+  // the text, as a prompt's bubble has it, Copy took 2rem from the column, so
+  // a reply's code and tables stopped short of the column's edge in Compact.
+  const actions = (
+    <MessageActions>
+      <MessageActionButton
+        label={t('transcript.copyMessage')}
+        onClick={() => void copyMessage(text, t)}
+      >
+        <CopyIcon />
+        {t('transcript.copy')}
+      </MessageActionButton>
+      {extraActions}
+    </MessageActions>
+  );
   return (
     <div data-block-key={blockKey} className="group py-3 text-gray-800 dark:text-gray-200">
-      <MessageContent text={text} presentation={presentation} />
+      <Markdown text={text} />
       {footer ? (
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           {footer}
