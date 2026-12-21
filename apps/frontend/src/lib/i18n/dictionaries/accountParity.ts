@@ -41,7 +41,7 @@ export const accountParityEn = {
   'phone.sentHint': 'If this number can use the code, it is on its way.',
 
   'signup.description':
-    'Create your account and tell us how you plan to use Cloud Agent. An administrator reviews requests for access.',
+    'Create your account and tell us how you plan to use {app_name}. An administrator reviews requests for access.',
   'signup.credentials': 'Sign-in details',
   'signup.application': 'Access request',
   'signup.name': 'Name',

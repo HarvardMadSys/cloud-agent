@@ -28,7 +28,7 @@ export const landingEn = {
   'landing.featureAgentability': 'Agentability',
   'landing.featureAgentabilityDetail': 'Your portrait tells you what your requests miss.',
   'landing.demoLabel':
-    'The Cloud Agent workspace: a task list, the chat with the agent, and the changes it made',
+    'The {app_name} workspace: a task list, the chat with the agent, and the changes it made',
   'landing.agentsLabel': 'Supported agents',
   'landing.agentsTitle': 'Five agents. One memory.',
   'landing.agentsDetail':

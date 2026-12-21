@@ -8,6 +8,7 @@
 import Link from 'next/link';
 import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
+import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import {
   signupAccount,
   signupPhone,
@@ -241,6 +242,7 @@ function ProfileFields({
   onUseCase: (value: string) => void;
 }) {
   const t = useT();
+  const { branding } = useSiteConfig();
   return (
     <>
       <AccountField id="user-name" label={t('signup.name')}>
@@ -254,7 +256,7 @@ function ProfileFields({
           onChange={(e) => onUserName(e.target.value)}
         />
       </AccountField>
-      <AccountField id="use-case" label={t('waitlist.purpose')}>
+      <AccountField id="use-case" label={t('waitlist.purpose', { app_name: branding.appName })}>
         <textarea
           id="use-case"
           className="ui-input w-full"
@@ -460,6 +462,7 @@ function ActiveSignupForm({
 
 export function SignupPage() {
   const t = useT();
+  const { branding } = useSiteConfig();
   const { options, loading } = useAuthOptionsState();
   const [method, setMethod] = useState<SignupMethod>('email');
   const [done, setDone] = useState<SignupMethod | null>(null);
@@ -487,7 +490,7 @@ export function SignupPage() {
   return (
     <AuthFormFrame
       title={t(titleKey)}
-      description={done ? undefined : t('signup.description')}
+      description={done ? undefined : t('signup.description', { app_name: branding.appName })}
       longForm={!done}
       steps={
         <SignupSteps
