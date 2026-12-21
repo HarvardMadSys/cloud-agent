@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentHostCapacityPoint } from '@/lib/api/admin';
 
 import CapacityChart, { type CapacityChartProps } from './CapacityChart';
-import { CHART_VIEW, chartXForTime } from './capacity';
+import { CHART_VIEW, chartXForTime } from './chartGeometry';
 
 const GIB = 1024 ** 3;
 const SINCE = '2026-09-11T12:00:00Z';

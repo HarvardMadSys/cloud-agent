@@ -1,20 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type {
-  AgentHostCapacity,
-  AgentHostCapacityInventory,
-  AgentHostCapacityPoint,
-  AgentRunnerHost,
-} from '@/lib/api/admin';
+import type { AgentHostCapacity } from '@/lib/api/admin';
 
 import {
   CAPACITY_FRESH_SECONDS,
-  capacitySeries,
-  CHART_VIEW,
-  chartGeometry,
-  chartSummaryText,
-  chartXForTime,
-  chartYForValue,
   concurrencyFacts,
   cpuCell,
   executionSlotsCell,
@@ -23,81 +12,20 @@ import {
   formatPercent,
   formatPercentCeil,
   formatPercentTenth,
-  formatPointTooltip,
   formatStoragePair,
   formatStorageSize,
   formatUtcAxisTick,
   formatUtcTimestamp,
-  gapSpans,
   groupCapacityFacts,
-  highestObserved,
-  historyIsAccumulating,
   liveAgeSeconds,
   memoryCell,
   missingReasonLabel,
-  nearestPointIndex,
-  observedPointCount,
-  reasonLabel,
   storageCell,
-  summarizeSandboxes,
-  svgXFromClientX,
 } from './capacity';
-import { runnerHost } from '@/test/runnerHost';
+import { AT, capacity, GIB, host, inventory } from './capacityTestFixtures';
+import { reasonLabel } from './sandboxCapacity';
 
-const GIB = 1024 ** 3;
 const TIB = 1024 ** 4;
-
-function inventory(over: Partial<AgentHostCapacityInventory> = {}): AgentHostCapacityInventory {
-  return {
-    namespace: 'example-agent-kata',
-    status: 'available',
-    running: 3,
-    stopped: 7,
-    other_states: { created: 0, paused: 0, restarting: 0, removing: 0, dead: 0 },
-    reason: null,
-    duplicate_sandbox_id: false,
-    ...over,
-  };
-}
-
-/**
- * An observation with no storage reading, because that is what most of these
- * tests are about.
- *
- * Every caller that does not care about storage is then also asserting that
- * its absence does not disturb CPU, memory or the sandbox counts.
- */
-function capacity(over: Partial<AgentHostCapacity> = {}): AgentHostCapacity {
-  return {
-    schema_version: 1,
-    source: 'linux_host_proc_and_docker_list',
-    sample_id: 'sample-1',
-    linux_boot_id: 'boot-a',
-    cpu_percent: 37.24,
-    cpu_logical_count: 32,
-    cpu_window_seconds: 30,
-    cpu_missing_reason: null,
-    memory_total_bytes: 128 * GIB,
-    memory_available_bytes: 86 * GIB,
-    memory_used_bytes: 42 * GIB,
-    memory_used_percent: 32.8,
-    memory_missing_reason: null,
-    storage_total_bytes: null,
-    storage_free_bytes: null,
-    storage_available_bytes: null,
-    storage_used_bytes: null,
-    storage_used_percent: null,
-    storage_source: null,
-    storage_target: null,
-    storage_missing_reason: 'not_reported',
-    inventory: inventory(),
-    received_at: '2026-09-11T12:34:31Z',
-    sampled_at: '2026-09-11T12:34:01Z',
-    sample_age_seconds: 30,
-    freshness: 'fresh',
-    ...over,
-  };
-}
 
 /**
  * The same observation with a measured storage block on it.
@@ -119,44 +47,6 @@ function storageCapacity(over: Partial<AgentHostCapacity> = {}): AgentHostCapaci
     storage_missing_reason: null,
     ...over,
   });
-}
-
-function host(over: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
-  return runnerHost({
-    first_seen_at: '2026-08-01T00:00:00Z',
-    last_seen_at: '2026-09-11T12:34:31Z',
-    seconds_since_seen: 12,
-    slots_used: 2,
-    sandbox_runtime: 'io.containerd.kata.v2',
-    capacity_epoch: 'epoch-1',
-    capacity: capacity(),
-    ...over,
-  });
-}
-
-const AT = (minute: number, second = 0): string =>
-  new Date(Date.UTC(2026, 8, 11, 12, minute, second)).toISOString();
-
-function point(
-  minute: number,
-  value: number | null,
-  over: Partial<AgentHostCapacityPoint> = {},
-): AgentHostCapacityPoint {
-  return {
-    bucket_at: AT(minute),
-    sampled_at: value === null ? null : AT(minute, 30),
-    linux_boot_id: 'boot-a',
-    cpu_percent: value,
-    cpu_logical_count: 32,
-    cpu_window_seconds: 30,
-    cpu_missing_reason: null,
-    memory_total_bytes: 128 * GIB,
-    memory_available_bytes: 86 * GIB,
-    memory_used_bytes: 42 * GIB,
-    memory_used_percent: value,
-    memory_missing_reason: null,
-    ...over,
-  };
 }
 
 describe('number formatting', () => {
@@ -485,184 +375,6 @@ describe('storage cell', () => {
   });
 });
 
-describe('retained sandboxes', () => {
-  it('names running and stopped and appends only non-zero other states', () => {
-    expect(summarizeSandboxes([host()]).text).toBe('3 running · 7 stopped');
-    const paused = summarizeSandboxes([
-      host({
-        capacity: capacity({
-          inventory: inventory({
-            other_states: { created: 0, paused: 1, restarting: 0, removing: 0, dead: 2 },
-          }),
-        }),
-      }),
-    ]);
-    expect(paused.text).toBe('3 running · 7 stopped · 1 paused · 2 dead');
-    expect(paused.partial).toBe(false);
-  });
-
-  it('counts one namespace once when several replicas report it', () => {
-    const older = host({
-      host: 'runner-a',
-      capacity: capacity({
-        sampled_at: '2026-09-11T12:34:01Z',
-        inventory: inventory({ running: 3, stopped: 7 }),
-      }),
-    });
-    const newer = host({
-      host: 'runner-b',
-      capacity: capacity({
-        sampled_at: '2026-09-11T12:35:01Z',
-        inventory: inventory({ running: 4, stopped: 9 }),
-      }),
-    });
-    const summary = summarizeSandboxes([older, newer]);
-    // Three replicas of one deployment are one Docker host seen three times.
-    expect(summary.text).toBe('4 running · 9 stopped');
-    expect(summary.partial).toBe(false);
-    // Both reports are still listed, so the panel can show what each said.
-    expect(summary.perSource.map((line) => line.host)).toEqual(['runner-b', 'runner-a']);
-  });
-
-  it('adds distinct explicitly named namespaces on the same boot', () => {
-    const summary = summarizeSandboxes([
-      host({ host: 'runner-a', capacity: capacity({ inventory: inventory() }) }),
-      host({
-        host: 'runner-b',
-        capacity: capacity({
-          inventory: inventory({ namespace: 'example-agent-runc', running: 1, stopped: 2 }),
-        }),
-      }),
-    ]);
-    expect(summary.text).toBe('4 running · 9 stopped');
-    expect(summary.partial).toBe(false);
-  });
-
-  it('lists per-environment counts rather than a sum it cannot prove', () => {
-    const summary = summarizeSandboxes([
-      host({ host: 'runner-a', capacity: capacity({ inventory: inventory() }) }),
-      host({
-        host: 'runner-b',
-        capacity: capacity({
-          // No boot id: nothing proves this is the same Docker host as runner-a.
-          linux_boot_id: null,
-          inventory: inventory({ namespace: 'example-agent-runc', running: 1, stopped: 2 }),
-        }),
-      }),
-    ]);
-    expect(summary.text).toBe(
-      'example-agent-kata 3 running · 7 stopped | example-agent-runc 1 running · 2 stopped',
-    );
-    expect(summary.partial).toBe(true);
-    expect(summary.reasons).toContain('sources_not_summed');
-    expect(summary.explanation).toContain('cannot be proven');
-  });
-
-  it('reports a partial count as a lower bound and carries its reason', () => {
-    const summary = summarizeSandboxes([
-      host({
-        capacity: capacity({
-          inventory: inventory({
-            status: 'partial',
-            running: 3,
-            stopped: null,
-            reason: 'unknown_state',
-          }),
-        }),
-      }),
-    ]);
-    expect(summary.text).toBe('≥3 observed · Partial');
-    expect(summary.partial).toBe(true);
-    expect(summary.reasons).toEqual(['unknown_state']);
-  });
-
-  it('shows Unavailable, never zero, and Not measured when nothing was ever reported', () => {
-    const unavailable = summarizeSandboxes([
-      host({
-        capacity: capacity({
-          inventory: inventory({
-            status: 'unavailable',
-            running: null,
-            stopped: null,
-            other_states: null,
-            reason: 'docker_timeout',
-          }),
-        }),
-      }),
-    ]);
-    expect(unavailable.text).toBe('Unavailable');
-    expect(unavailable.reasons).toEqual(['docker_timeout']);
-    expect(summarizeSandboxes([host({ capacity: null })]).text).toBe('Not measured');
-    expect(summarizeSandboxes([]).text).toBe('Not measured');
-  });
-
-  it('treats an unattributable report as partial rather than as a total', () => {
-    const summary = summarizeSandboxes([
-      host({ capacity: capacity({ inventory: inventory({ namespace: null }) }) }),
-    ]);
-    expect(summary.text).toBe('≥10 observed · Partial');
-    expect(summary.reasons).toContain('namespace_unset');
-  });
-
-  it('marks the total partial when one source could not count everything', () => {
-    const summary = summarizeSandboxes([
-      host({ host: 'runner-a', capacity: capacity({ inventory: inventory() }) }),
-      host({
-        host: 'runner-b',
-        capacity: capacity({
-          inventory: inventory({
-            namespace: 'example-agent-runc',
-            status: 'unavailable',
-            running: null,
-            stopped: null,
-            other_states: null,
-            reason: 'docker_timeout',
-          }),
-        }),
-      }),
-    ]);
-    expect(summary.text).toBe('≥10 observed · Partial');
-    expect(summary.reasons).toEqual(['docker_timeout']);
-  });
-
-  it('does not count a record that is neither reporting nor reporting anything', () => {
-    // The row a rename leaves behind: the machine's previous identity, offline
-    // since it stopped answering under that name, and never having sent an
-    // observation. It is not a source this page can be short of — its
-    // containers, if it has any, are on this same Docker host under the name
-    // that is still reporting.
-    const summary = summarizeSandboxes([
-      host({
-        host: 'rtx6000b-kata',
-        status: 'online',
-        capacity: capacity({ inventory: inventory({ running: 0, stopped: 18 }) }),
-      }),
-      host({ host: 'rtx6000b', status: 'offline', capacity: null }),
-    ]);
-
-    expect(summary.text).toBe('0 running · 18 stopped');
-    expect(summary.partial).toBe(false);
-    expect(summary.reasons).toEqual([]);
-  });
-
-  it('still bounds the total when a *reporting* enrollment sent no observation', () => {
-    // The case the lower bound exists for: a runner alive on this machine whose
-    // first observation has not arrived, holding containers the page cannot
-    // see, so the machines that did report are not the whole machine. Silence
-    // from a machine that is answering is a gap; silence from a record that is
-    // not answering is not.
-    const summary = summarizeSandboxes([
-      host({ host: 'runner-a', status: 'online', capacity: capacity({ inventory: inventory() }) }),
-      host({ host: 'runner-b', status: 'online', capacity: null }),
-      host({ host: 'runner-old', status: 'offline', capacity: null }),
-    ]);
-
-    expect(summary.text).toBe('≥10 observed · Partial');
-    expect(summary.partial).toBe(true);
-    expect(summary.reasons).toEqual(['inventory_not_reported']);
-  });
-});
-
 describe('one physical server', () => {
   it('shows the freshest fresh observation, and ages only what it shows', () => {
     const fresh = host({
@@ -709,96 +421,6 @@ describe('one physical server', () => {
     // reading is still current, and one millisecond later it is not.
     expect(groupCapacityFacts(members, expiresAfterMs - 1).stale).toBe(false);
     expect(groupCapacityFacts(members, expiresAfterMs).stale).toBe(true);
-  });
-
-  it('excludes an expired source from the current sandbox count', () => {
-    // Two environments behind one physical name, one of them measured an hour
-    // ago. Adding them states a total for a machine nobody measured: the old
-    // one still holds containers that have since been stopped and cannot know
-    // about any started since. It is excluded, named, and the total becomes a
-    // lower bound.
-    const now = host({
-      host: 'runner-now',
-      labels: { physical_host: 'box' },
-      capacity: capacity({
-        sample_age_seconds: 5,
-        inventory: inventory({ namespace: 'example-a', running: 2, stopped: 0 }),
-      }),
-    });
-    const old = host({
-      host: 'runner-old',
-      labels: { physical_host: 'box' },
-      capacity: capacity({
-        sample_age_seconds: 3600,
-        freshness: 'stale',
-        inventory: inventory({ namespace: 'example-b', running: 9, stopped: 0 }),
-      }),
-    });
-
-    const summary = summarizeSandboxes([now, old], (member) => member.host === 'runner-old');
-
-    expect(summary.text).toBe('≥2 observed · Partial');
-    expect(summary.partial).toBe(true);
-    expect(summary.reasons).toContain('source_stale');
-    expect(summary.contributingHosts).toEqual(['runner-now']);
-    expect(summary.explanation).toContain('runner-old');
-
-    // Both sources are still listed, each with the time it belongs to.
-    expect(summary.perSource.map((line) => line.host)).toEqual(['runner-now', 'runner-old']);
-    expect(summary.perSource[1].counts).toBe('9 running · 0 stopped');
-  });
-
-  it('shows a last observation as stale rather than as the current count', () => {
-    // Nothing current was measured, so there is no total to give. The last
-    // reading is still worth showing — with the host and the fact that it has
-    // expired attached to it, and with nothing counted as current.
-    const only = host({
-      host: 'runner-old',
-      capacity: capacity({
-        sample_age_seconds: 3600,
-        freshness: 'stale',
-        inventory: inventory({ running: 9, stopped: 0 }),
-      }),
-    });
-
-    const summary = summarizeSandboxes([only], () => true);
-
-    expect(summary.text).toBe('9 running · 0 stopped');
-    expect(summary.staleOnly).toBe(true);
-    expect(summary.partial).toBe(true);
-    // The counts in `text` are this host's, so it is the row's ingredient —
-    // `staleOnly` is what says they are not current.
-    expect(summary.contributingHosts).toEqual(['runner-old']);
-    expect(summary.stale).toBe(true);
-    expect(summary.explanation).toContain('runner-old');
-  });
-
-  it('never turns an unavailable listing into zero, however old it is', () => {
-    // A listing that timed out has no counts at all. Showing it as the last
-    // observation is right; showing the nulls it carries as zeroes would state
-    // a number that was never measured, and this is the one branch where that
-    // could happen — the fresh path refuses unavailable reports already.
-    const failed = host({
-      host: 'runner-a',
-      capacity: capacity({
-        sample_age_seconds: 3600,
-        freshness: 'stale',
-        inventory: inventory({
-          status: 'unavailable',
-          running: null,
-          stopped: null,
-          other_states: null,
-          reason: 'docker_timeout',
-        }),
-      }),
-    });
-
-    const summary = summarizeSandboxes([failed], () => true);
-
-    expect(summary.text).toBe('Unavailable');
-    expect(summary.staleOnly).toBe(false);
-    expect(summary.contributingHosts).toEqual([]);
-    expect(summary.reasons).toContain('docker_timeout');
   });
 
   it('shows the newest expired observation, with its own age', () => {
@@ -927,52 +549,6 @@ describe('one physical server', () => {
     expect(covered.sandboxes.perSource.map((line) => line.host)).toEqual(['fresh', 'same-boot']);
   });
 
-  it('never renders the unknown counts of a partial listing as zero', () => {
-    // The heartbeat model accepts `partial` with every count null and a
-    // reason, which is the honest shape a listing gets when it can say what
-    // happened but not how many. Formatting those nulls as zeroes states a
-    // very specific nothing.
-    const nothingCounted = host({
-      host: 'nothing',
-      capacity: capacity({
-        sample_age_seconds: 3600,
-        freshness: 'stale',
-        inventory: inventory({
-          status: 'partial',
-          running: null,
-          stopped: null,
-          other_states: null,
-          reason: 'unknown_state',
-        }),
-      }),
-    });
-    const someCounted = host({
-      host: 'some',
-      capacity: capacity({
-        sample_age_seconds: 3600,
-        freshness: 'stale',
-        inventory: inventory({
-          status: 'partial',
-          running: 2,
-          stopped: null,
-          reason: 'unknown_state',
-        }),
-      }),
-    });
-
-    const none = summarizeSandboxes([nothingCounted], () => true);
-    expect(none.text).toBe('Unavailable');
-    expect(none.staleOnly).toBe(false);
-    expect(none.contributingHosts).toEqual([]);
-    expect(none.perSource[0].counts).toBe('Not counted');
-
-    const some = summarizeSandboxes([someCounted], () => true);
-    expect(some.text).toBe('≥2 observed');
-    expect(some.text).not.toContain('stopped');
-    expect(some.staleOnly).toBe(true);
-    expect(some.perSource[0].counts).toBe('≥2 observed');
-  });
-
   it('has no source at all for a host that never reported', () => {
     const facts = groupCapacityFacts([host({ capacity: null })]);
     expect(facts.source).toBeNull();
@@ -1005,152 +581,5 @@ describe('UTC time', () => {
     expect(formatUtcAxisTick(AT(4), '1h')).toBe('12:04');
     expect(formatUtcAxisTick(AT(4), '6h')).toBe('09-11 12:04');
     expect(formatUtcAxisTick(AT(4), '24h')).toBe('09-11 12:04');
-  });
-});
-
-describe('series', () => {
-  it('maps the metric, keeps the memory pair and renders a tooltip with the time, value and unit', () => {
-    const [cpu] = capacitySeries([point(4, 37.24)], 'cpu');
-    expect(cpu.value).toBe(37.24);
-    expect(cpu.detail).toBeNull();
-    expect(formatPointTooltip('cpu', cpu)).toBe('2026-09-11 12:04 UTC · CPU 37.2%');
-    const [memory] = capacitySeries([point(4, 32.8)], 'memory');
-    expect(memory.value).toBe(32.8);
-    expect(memory.detail).toBe('42 / 128 GiB');
-    expect(formatPointTooltip('memory', memory)).toBe(
-      '2026-09-11 12:04 UTC · Memory 32.8% · 42 / 128 GiB',
-    );
-  });
-
-  it('breaks the line on an unobserved minute and on a value that is null', () => {
-    const series = capacitySeries(
-      [
-        point(0, 10),
-        point(1, 20),
-        // A minute nobody observed.
-        point(2, null, { sampled_at: null, cpu_missing_reason: 'source_unavailable' }),
-        point(3, 30),
-        // Observed, but the CPU half is missing.
-        point(4, null, { cpu_missing_reason: 'warming_up' }),
-        point(5, 40),
-      ],
-      'cpu',
-    );
-    const geometry = chartGeometry(series, AT(0), AT(5));
-    // Three runs, four observed points: no line crosses the gaps.
-    expect(geometry.segments.map((segment) => segment.length)).toEqual([2, 1, 1]);
-    expect(geometry.points).toHaveLength(4);
-  });
-
-  it('breaks the line where the machine behind the name changed', () => {
-    const series = capacitySeries(
-      [
-        point(0, 10),
-        point(1, 10),
-        point(2, 10, { linux_boot_id: 'boot-b' }),
-        point(3, 10, { linux_boot_id: 'boot-b' }),
-      ],
-      'cpu',
-    );
-    expect(chartGeometry(series, AT(0), AT(3)).segments.map((s) => s.length)).toEqual([2, 2]);
-  });
-
-  it('breaks the line on a gap in the bucket grid itself', () => {
-    const series = capacitySeries([point(0, 10), point(1, 10), point(30, 10)], 'cpu');
-    expect(chartGeometry(series, AT(0), AT(30)).segments.map((s) => s.length)).toEqual([2, 1]);
-  });
-});
-
-describe('chart geometry', () => {
-  it('spans the whole plot from since to until, so gaps keep their width', () => {
-    const series = capacitySeries([point(0, 0), point(30, 100)], 'cpu');
-    const geometry = chartGeometry(series, AT(0), AT(30));
-    expect(geometry.plotLeft).toBe(CHART_VIEW.left);
-    expect(geometry.points[0].x).toBe(CHART_VIEW.left);
-    expect(geometry.points[1].x).toBe(CHART_VIEW.width - CHART_VIEW.right);
-    // Fixed 0-100 scale: 0 is the floor and 100 the ceiling.
-    expect(geometry.points[0].y).toBe(geometry.plotBottom);
-    expect(geometry.points[1].y).toBe(geometry.plotTop);
-  });
-
-  it('puts a value where it is, not where it ranks', () => {
-    expect(chartYForValue(0)).toBe(
-      CHART_VIEW.top + (CHART_VIEW.height - CHART_VIEW.top - CHART_VIEW.bottom),
-    );
-    expect(chartYForValue(50)).toBeLessThan(chartYForValue(10));
-    expect(chartYForValue(500)).toBe(CHART_VIEW.top);
-    expect(chartXForTime(0, 0, 0)).toBe(CHART_VIEW.left);
-  });
-
-  it('picks the nearest observed point to a position', () => {
-    const series = capacitySeries([point(0, 10), point(10, 20), point(20, 30)], 'cpu');
-    const { points } = chartGeometry(series, AT(0), AT(20));
-    expect(nearestPointIndex(points, points[0].x + 1)).toBe(0);
-    expect(nearestPointIndex(points, points[1].x)).toBe(1);
-    expect(nearestPointIndex(points, points[2].x + 500)).toBe(2);
-    expect(nearestPointIndex([], 10)).toBe(-1);
-  });
-
-  it('maps a pointer through the letterboxing the aspect ratio creates', () => {
-    // An exact match: one user unit per pixel.
-    expect(
-      svgXFromClientX({ left: 0, width: CHART_VIEW.width, height: CHART_VIEW.height }, 100),
-    ).toBe(100);
-    // Drawn at twice the size: two pixels per user unit.
-    const doubled = {
-      left: 20,
-      width: CHART_VIEW.width * 2,
-      height: CHART_VIEW.height * 2,
-    };
-    expect(svgXFromClientX(doubled, 20 + 100)).toBe(50);
-    // A box wider than the drawing: the scale is the height's, and the drawing
-    // is centred, so the left margin is not the axis.
-    const wide = { left: 20, width: CHART_VIEW.width * 2, height: CHART_VIEW.height };
-    const margin = (CHART_VIEW.width * 2 - CHART_VIEW.width) / 2;
-    expect(svgXFromClientX(wide, 20 + margin + 100)).toBe(100);
-    // A collapsed box cannot be mapped and must not divide by zero.
-    expect(svgXFromClientX({ left: 0, width: 0, height: 0 }, 10)).toBe(CHART_VIEW.left);
-    // Outside the drawing, the reading is clamped to the axis.
-    expect(svgXFromClientX(wide, 0)).toBe(0);
-    expect(svgXFromClientX({ left: 0, width: 520, height: 220 }, 900)).toBe(CHART_VIEW.width);
-  });
-});
-
-describe('gaps', () => {
-  it('annotates interior holes only, never the edges of the window', () => {
-    const series = capacitySeries(
-      [point(0, null), point(1, 10), point(2, 10), point(3, null), point(4, null), point(5, 10)],
-      'cpu',
-    );
-    const gaps = gapSpans(series, AT(0), AT(5));
-    expect(gaps).toHaveLength(1);
-    expect(gaps[0].minutes).toBe(2);
-    expect(gaps[0].key).toBe(AT(3));
-    expect(gaps[0].startX).toBeLessThan(gaps[0].endX);
-  });
-
-  it('has nothing to annotate when the window holds no observation', () => {
-    const series = capacitySeries([point(0, null), point(1, null)], 'cpu');
-    expect(gapSpans(series, AT(0), AT(1))).toEqual([]);
-  });
-});
-
-describe('range facts', () => {
-  it('counts observations and the highest one, without calling it a peak', () => {
-    const series = capacitySeries([point(0, 10), point(1, null), point(2, 82.44)], 'cpu');
-    expect(observedPointCount(series)).toBe(2);
-    expect(highestObserved(series)).toBe(82.44);
-    expect(chartSummaryText('cpu', series, AT(0), AT(2))).toContain('highest observed 82.4%');
-    expect(chartSummaryText('cpu', series, AT(0), AT(2))).toContain('1 gap');
-    expect(chartSummaryText('cpu', series, AT(0), AT(2))).not.toContain('peak');
-  });
-
-  it('says a window is still accumulating when the record starts inside it', () => {
-    const late = capacitySeries([point(20, 10), point(21, 10)], 'cpu');
-    expect(historyIsAccumulating(late, AT(0), 60)).toBe(true);
-    const complete = capacitySeries([point(0, 10), point(1, 10)], 'cpu');
-    expect(historyIsAccumulating(complete, AT(0), 60)).toBe(false);
-    const empty = capacitySeries([point(0, null)], 'cpu');
-    expect(historyIsAccumulating(empty, AT(0), 60)).toBe(true);
   });
 });

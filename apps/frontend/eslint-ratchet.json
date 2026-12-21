@@ -167,7 +167,7 @@
       }
     },
     {
-      "files": ["src/app/(agents)/admin/hosts/capacity.ts"],
+      "files": ["src/app/(agents)/admin/hosts/sandboxCapacity.ts"],
       "rules": {
         "complexity": ["error", 28]
       }
@@ -375,17 +375,6 @@
           "error",
           {
             "max": 895
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/app/(agents)/admin/hosts/capacity.ts"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 1488
           }
         ]
       }

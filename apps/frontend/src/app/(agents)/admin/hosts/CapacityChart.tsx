@@ -27,6 +27,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerE
 
 import type { AgentHostCapacityPoint, CapacityRange } from '@/lib/api/admin';
 
+import { formatUtcAxisTick } from './capacity';
 import {
   type CapacityMetric,
   CHART_VIEW,
@@ -37,14 +38,13 @@ import {
   chartXForTime,
   chartYForValue,
   formatPointTooltip,
-  formatUtcAxisTick,
   gapSpans,
   highestObserved,
   historyIsAccumulating,
   nearestPointIndex,
   observedPointCount,
   svgXFromClientX,
-} from './capacity';
+} from './chartGeometry';
 
 /** A gap narrower than this is a hairline and its label would be noise. */
 const MIN_GAP_LABEL_WIDTH = 24;
@@ -172,7 +172,7 @@ export default function CapacityChart({
         <svg
           viewBox={`0 0 ${CHART_VIEW.width} ${CHART_VIEW.height}`}
           // Derived from the view box rather than written twice: a class value
-          // here and a constant in capacity.ts drift silently, and the drift
+          // here and a constant in chartGeometry.ts drift silently, and the drift
           // shows up as tick labels that no longer line up with the plot.
           style={{ aspectRatio: `${CHART_VIEW.width} / ${CHART_VIEW.height}` }}
           className={`w-full touch-pan-y select-none ${stale ? 'opacity-70' : ''}`}

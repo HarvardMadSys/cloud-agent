@@ -73,7 +73,6 @@ import {
   liveAgeSeconds,
   memoryCell,
   monotonicNow,
-  reasonLabel,
   storageCell,
 } from './capacity';
 import {
@@ -86,6 +85,7 @@ import {
   serverInventory,
   UNAVAILABLE_PLACEMENT,
 } from './format';
+import { reasonLabel } from './sandboxCapacity';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
 import { accessDenied, AdminRequired } from '../shared';
