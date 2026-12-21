@@ -241,6 +241,18 @@ describe('admin sandbox trajectory', () => {
     );
   });
 
+  it('prints when the sandbox was created and last active in local time and in UTC, with no hover needed', async () => {
+    vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(trajectory());
+    render(<AdminSandboxTrajectoryPage />);
+
+    const created = (await screen.findByText('Created', { selector: 'dt' })).nextElementSibling;
+    expect(created).toHaveTextContent('Oct 10, 2026, 5:00:00 AM EDT');
+    expect(created).toHaveTextContent('Oct 10, 2026, 9:00:00 AM UTC');
+    const active = screen.getByText('Last activity', { selector: 'dt' }).nextElementSibling;
+    expect(active).toHaveTextContent('Oct 10, 2026, 5:59:00 AM EDT');
+    expect(active).toHaveTextContent('Oct 10, 2026, 9:59:00 AM UTC');
+  });
+
   it('shows the latest restorable checkpoint, or none', async () => {
     vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
       trajectory({
@@ -261,7 +273,8 @@ describe('admin sandbox trajectory', () => {
 
     const label = await screen.findByText('Latest checkpoint');
     expect(label.nextElementSibling).toHaveTextContent('12 MiB');
-    expect(label.nextElementSibling).toHaveTextContent('Oct 10, 2026');
+    expect(label.nextElementSibling).toHaveTextContent('Oct 10, 2026, 5:05:00 AM EDT');
+    expect(label.nextElementSibling).toHaveTextContent('Oct 10, 2026, 9:05:00 AM UTC');
     cleanup();
 
     vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(trajectory());

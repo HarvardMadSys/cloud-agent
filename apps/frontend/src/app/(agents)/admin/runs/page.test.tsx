@@ -351,6 +351,9 @@ describe('admin run observation', () => {
       'title',
       expect.stringMatching(/\nSep 10, 2026, 8:00:00\sAM UTC$/),
     );
+    // The facts print UTC as text too, for those who cannot hover.
+    expect(value('Started')).toHaveTextContent('Sep 10, 2026, 8:00:00 AM UTC');
+    expect(value('Finished')).toHaveTextContent('Sep 10, 2026, 8:02:00 AM UTC');
     // The turn names its session as the admin list does.
     expect(value('Session')).toHaveTextContent('thread-1');
     // A turn that ran once has no runs to tell apart.

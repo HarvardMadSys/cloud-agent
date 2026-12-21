@@ -16,7 +16,15 @@ import type { AdminRunFilters } from '@/lib/api/adminRuns';
 import { AdminNavigation } from '../../AdminNavigation';
 import { CopyableId } from '../../CopyableId';
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
-import { AdminRequired, BUTTON, CARD, ErrorNotice, RunState, Time } from '../../shared';
+import {
+  AdminRequired,
+  BUTTON,
+  CARD,
+  ErrorNotice,
+  RunState,
+  Time,
+  TimeWithUtc,
+} from '../../shared';
 import { useCursorPages } from '../../useCursorPages';
 import { conversationLink } from '../filters';
 import { AccountName } from '../../accountNames';
@@ -137,10 +145,10 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
               {[
                 ['User', <AccountName key="user" id={conversation.user_id} />],
                 ['Repository', conversation.repo ?? 'None (Scratch)'],
-                ['Created', <Time key="created" value={conversation.created_at} />],
+                ['Created', <TimeWithUtc key="created" value={conversation.created_at} />],
                 [
                   'Last activity',
-                  <Time key="last-activity" value={conversation.last_activity_at} />,
+                  <TimeWithUtc key="last-activity" value={conversation.last_activity_at} />,
                 ],
               ].map(([label, value]) => (
                 <div key={String(label)} className="min-w-0">

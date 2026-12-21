@@ -218,7 +218,7 @@ describe('admin Audit log', () => {
   describe('in New York', () => {
     inTimeZone('America/New_York');
 
-    it("gives the time of a change in the viewer's zone, and UTC on hover", async () => {
+    it("gives the time of a change in the viewer's zone, with UTC on hover and in its details", async () => {
       list.mockResolvedValue(page([entry(1, { created_at: '2026-10-07T13:00:00Z' })]));
       render(<AdminAuditLogPage />);
       const row = await screen.findByRole('button', { name: /Paused new work on rtx6000b/ });
@@ -231,6 +231,10 @@ describe('admin Audit log', () => {
         'title',
         expect.stringMatching(hover),
       );
+      // The details print UTC as text too, for those who cannot hover: touch,
+      // keyboard and screen readers.
+      const when = screen.getByText('When', { selector: 'dt' }).nextElementSibling as HTMLElement;
+      expect(within(when).getByText(/^Oct 7, 2026, 1:00:00\sPM UTC$/)).not.toHaveAttribute('title');
     });
   });
 

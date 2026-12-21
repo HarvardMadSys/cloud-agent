@@ -26,7 +26,7 @@ import { ProvidedConnectionCard } from './settings/ProvidedConnectionCard';
 import SandboxArchiveSettingsCard from './settings/SandboxArchiveSettings';
 import { providedConnection } from './settings/providedModelsTestFixtures';
 import { sandboxArchiveSettings } from './settings/settingsTestFixtures';
-import { ago, dateTime, Time, timeTitle } from './shared';
+import { ago, dateTime, Time, timeTitle, TimeWithUtc } from './shared';
 import { AccountFacts, UserTable } from './users/UserTable';
 
 // Noon UTC is the same calendar day in every time zone the tests may run in.
@@ -83,6 +83,21 @@ describe('an English page', () => {
   it('says a day past a week in local days, not UTC ones', () => {
     // 1:00 UTC on the 2nd is still the 1st in New York.
     expect(ago('2026-12-02T01:00:00Z', Date.parse(NOON))).toBe('Dec 1');
+  });
+
+  it('prints UTC below the local time in a details view, where no hover is needed', () => {
+    render(<TimeWithUtc value={NOON} />);
+    const local = screen.getByText(ENGLISH_LOCAL);
+    expect(local).toHaveAttribute('title', expect.stringMatching(ENGLISH_HOVER));
+    // Touch, keyboard and screen-reader users have no hover: the UTC reading is text.
+    const utc = screen.getByText(/^Dec 10, 2026, 12:00:00\sPM UTC$/);
+    expect(utc).not.toHaveAttribute('title');
+    expect(utc.previousElementSibling).toBe(local);
+    cleanup();
+
+    render(<TimeWithUtc value={null} />);
+    expect(screen.getByText('Unavailable')).not.toHaveAttribute('title');
+    expect(screen.queryByText(/UTC/)).not.toBeInTheDocument();
   });
 
   it('says what it cannot read, with nothing to hover', () => {

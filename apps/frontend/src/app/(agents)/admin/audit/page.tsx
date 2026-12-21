@@ -26,7 +26,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
-import { accessDenied, AdminRequired, RetryAlert, Time } from '../shared';
+import { accessDenied, AdminRequired, RetryAlert, Time, TimeWithUtc } from '../shared';
 import {
   accountName,
   auditOutcome,
@@ -424,7 +424,7 @@ function RowDetails({ entry }: { entry: AdminAuditLogEntry }) {
       <dd className={CODE}>{entry.action}</dd>
       <dt>When</dt>
       <dd className={VALUE}>
-        <Time value={entry.created_at} />
+        <TimeWithUtc value={entry.created_at} />
       </dd>
       <dt>By</dt>
       <dd className={CODE}>{entry.actor_id}</dd>

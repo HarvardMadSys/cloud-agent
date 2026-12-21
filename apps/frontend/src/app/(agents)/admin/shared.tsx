@@ -199,6 +199,24 @@ export function Time({
 }
 
 /**
+ * An instant in a details view, which has room for both readings: the exact
+ * local time, and the same instant in UTC on the line below. Elsewhere the UTC
+ * reading is on hover only, which touch, keyboard and screen-reader users do
+ * not reach; here they can read it to match a log kept in UTC.
+ */
+export function TimeWithUtc({ value }: { value: string | null | undefined }) {
+  if (!readable(value)) return <Time value={value} />;
+  return (
+    <>
+      <Time value={value} />
+      <span className="block text-xs text-gray-500 dark:text-gray-400">
+        {dateTime(value, { utc: true })}
+      </span>
+    </>
+  );
+}
+
+/**
  * How long ago, as the short label a list row can afford: `4m ago`, `5h ago`,
  * `3d ago`, then the local calendar day. The exact instant belongs on hover.
  */

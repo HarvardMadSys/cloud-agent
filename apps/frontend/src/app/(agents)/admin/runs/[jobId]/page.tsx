@@ -27,7 +27,7 @@ import {
   dateTime,
   ErrorNotice,
   RunState,
-  Time,
+  TimeWithUtc,
 } from '../../shared';
 import { UsageSnapshot } from '../UsageSnapshot';
 import { AccountName } from '../../accountNames';
@@ -221,10 +221,12 @@ function RunDetails({ jobId }: { jobId: string }) {
                   ['Model', detail.run.model],
                   ['Effort', detail.run.reasoning_effort || 'Auto'],
                   ['Sandbox profile', detail.run.execution_profile],
-                  ['Created', <Time key="created" value={detail.run.created_at} />],
-                  ...(first ? [['Started', <Time key="started" value={first.started_at} />]] : []),
+                  ['Created', <TimeWithUtc key="created" value={detail.run.created_at} />],
+                  ...(first
+                    ? [['Started', <TimeWithUtc key="started" value={first.started_at} />]]
+                    : []),
                   ...(latest?.finished_at && TERMINAL.has(detail.run.state)
-                    ? [['Finished', <Time key="finished" value={latest.finished_at} />]]
+                    ? [['Finished', <TimeWithUtc key="finished" value={latest.finished_at} />]]
                     : []),
                   ...(startup ? [['Startup', startupValue(startup)]] : []),
                   ...(latest ? [['Server', latest.host || 'Unknown host']] : []),

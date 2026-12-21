@@ -23,6 +23,7 @@ import type {
 import { getAdminConversation, getAdminConversations } from '@/lib/api/adminConversations';
 import { getAdminRuns } from '@/lib/api/adminRuns';
 import { APIError } from '@/lib/utils/errors';
+import { inTimeZone } from '@/test/timeZone';
 
 const context = vi.hoisted(() => ({ admin: true, user: 'admin', query: '', threadId: 'thread-1' }));
 vi.mock('@/components/providers', () => ({
@@ -378,6 +379,21 @@ describe('session turns', () => {
       'href',
       `/admin/activity?${context.query}`,
     );
+  });
+
+  describe('in New York', () => {
+    inTimeZone('America/New_York');
+
+    it("prints the session's times in local time and in UTC, with no hover needed", async () => {
+      render(<Detail />);
+      await screen.findByRole('heading', { name: 'Fix login' });
+      const value = (label: string) =>
+        screen.getByText(label, { selector: 'dt' }).nextElementSibling;
+      expect(value('Created')).toHaveTextContent('Sep 10, 2026, 4:00:00 AM EDT');
+      expect(value('Created')).toHaveTextContent('Sep 10, 2026, 8:00:00 AM UTC');
+      expect(value('Last activity')).toHaveTextContent('Sep 17, 2026, 4:00:00 AM EDT');
+      expect(value('Last activity')).toHaveTextContent('Sep 17, 2026, 8:00:00 AM UTC');
+    });
   });
 
   it('opens a session at its /admin/sessions address with the entire history, not the list default window', async () => {

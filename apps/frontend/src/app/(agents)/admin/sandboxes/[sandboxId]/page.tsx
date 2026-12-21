@@ -17,7 +17,7 @@ import { AdminNavigation } from '../../AdminNavigation';
 import { countOf } from '../../hosts/format';
 import { formatBytes } from '../present';
 import { discardDescription, isDeletionPending, observedAt } from '../sandboxActions';
-import { AdminRequired, BUTTON, CARD, ErrorNotice, number, Time } from '../../shared';
+import { AdminRequired, BUTTON, CARD, ErrorNotice, number, Time, TimeWithUtc } from '../../shared';
 
 import { deletionControls, deletionRequest } from './deletionRequest';
 import { orderedEvents } from './trajectoryEvents';
@@ -237,13 +237,17 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
                 ],
                 ['Container', sandbox.container_name],
                 ['Members', String(memberCount)],
-                ['Created', <Time key="created" value={sandbox.created_at} />],
-                ['Last activity', <Time key="last-activity" value={sandbox.last_activity_at} />],
+                ['Created', <TimeWithUtc key="created" value={sandbox.created_at} />],
+                [
+                  'Last activity',
+                  <TimeWithUtc key="last-activity" value={sandbox.last_activity_at} />,
+                ],
                 [
                   'Latest checkpoint',
                   checkpoint ? (
                     <>
-                      {formatBytes(checkpoint.size_bytes)}, <Time value={checkpoint.captured_at} />
+                      {formatBytes(checkpoint.size_bytes)},{' '}
+                      <TimeWithUtc value={checkpoint.captured_at} />
                     </>
                   ) : (
                     'None'
