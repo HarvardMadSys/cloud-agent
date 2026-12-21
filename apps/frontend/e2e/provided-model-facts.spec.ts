@@ -18,14 +18,14 @@ const TEXT = {
     model: 'Model',
     facts: '1M context · $15.00 in / $75.00 out per 1M tokens',
     free: '$0.00 in / $0.00 out per 1M tokens',
-    note: /listed values\. This deployment pays\..*Claude Code uses at most 200k\.$/,
+    note: /^For included models, .*this deployment pays\. .* on these models: Claude Code uses at most 200k\.$/,
   },
   'zh-CN': {
     chip: 'Agent、模型和推理强度',
     model: '模型',
     facts: '1M 上下文 · 每 1M token 输入 $15.00 / 输出 $75.00',
     free: '每 1M token 输入 $0.00 / 输出 $0.00',
-    note: /由本部署承担。.*Claude Code 最多使用 200k。$/,
+    note: /^“已包含”的模型，.*由本部署承担。.*在这些模型上.*Claude Code 最多使用 200k。$/,
   },
 } as const;
 

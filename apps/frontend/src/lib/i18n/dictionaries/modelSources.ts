@@ -26,9 +26,10 @@ export const modelSourcesEn = {
   // Under a provided model, what its provider lists, joined by " · ".
   'modelSource.context': '{size} context',
   'modelSource.price': '{input} in / {output} out per 1M tokens',
-  // Under a list that shows either.
+  // Under a list that shows either. The list may end with the owner's own
+  // connections or plans, so it names the models it is about, as their heading does.
   'modelSource.factsNote':
-    'Context sizes and prices are the provider’s listed values. This deployment pays. An agent may use a smaller window: Claude Code uses at most 200k.',
+    'For included models, context sizes and prices are the provider’s listed values, and this deployment pays. An agent may use a smaller window on these models: Claude Code uses at most 200k.',
   'modelSource.personal': '{model} · {name}',
   'modelSource.personalUnknown': '{model} · personal connection',
   'modelSource.providedUnknown': '{model} · provided by this deployment',
