@@ -3,7 +3,9 @@
 import json
 import os
 import runpy
+import signal
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -972,6 +974,46 @@ def test_a_session_error_reads_the_way_the_clis_own_output_prints_it(tmp_path, e
     assert [event.payload for event in events if event.event_type == "error"] == [{"text": text}]
 
 
+@pytest.mark.parametrize("stopped", [True, False])
+def test_a_stops_internal_request_error_is_not_the_agents_error(tmp_path, stopped):
+    """A Stop whose abort timed out does not show the bridge's request error (#1689).
+
+    The run's outcome says what the Stop cost; the line stays in the raw record.
+    A turn nobody stopped still reports the bridge's failure as its error.
+    """
+    process = _LiveProcess()
+    context, _ = _protocol_context(process, tmp_path)
+    process.feed = _turn_lines({"bridge": "ready", "session_id": "session-a"})
+    session = driver_for(OpencodeRuntime()).launch_live(context)
+    session.ensure_started(model="deepseek-v4-flash", reasoning_effort=None)
+    turn = session.start_turn(TurnInput(prompt="sleep 90", model="deepseek-v4-flash"))
+    if stopped:
+        turn.cancel()
+        interrupt = json.loads(process.sent[-1])
+        assert interrupt["type"] == "interrupt"
+    timed_out = "POST /session/ses_a/abort failed: timed out"
+    process.feed = _turn_lines(
+        *(
+            [{"bridge": "command_error", "id": interrupt["id"], "detail": timed_out}]
+            if stopped
+            else []
+        ),
+        {
+            "bridge": "fatal",
+            "detail": f"event stream lost: timed out; native abort failed: {timed_out}",
+        },
+    )
+    events = list(turn.iter_events())
+
+    errors = [event.payload["text"] for event in events if event.event_type == "error"]
+    if stopped:
+        assert errors == []
+        assert sum(timed_out in (event.raw_line or "") for event in events) == 2
+        assert turn.wait().status == "cancelled"
+    else:
+        assert errors == [f"event stream lost: timed out; native abort failed: {timed_out}"]
+
+
 # -- Who receives the server password ----------------------------------------------
 #
 # Another member of the sandbox group is another UID on the same loopback. These
@@ -1156,6 +1198,464 @@ def test_bridge_waits_for_its_own_slow_server_and_then_uses_it(live_bridge):
     # It looked before the server listened, and did not connect until it had.
     assert not any(row.state == namespace["TCP_LISTEN"] for row in tables[0])
     assert any(row.state == namespace["TCP_LISTEN"] for row in tables[-1])
+
+
+#: A server whose abort, like OpenCode's, returns only once the cancelled
+#: tool's command has ended (#1689). The first prompt runs a shell command with
+#: a child of its own (or ``FAKE_TURN_COMMAND``); a later prompt ends at once.
+#: With ``FAKE_DETACHED_PIDFILE``, the abort also waits for the process whose
+#: pid the command wrote there, as it waits for a detached command that still
+#: holds the tool's output open.
+STUCK_ABORT_SERVE = r"""
+import base64, json, os, subprocess, sys, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+port = int(sys.argv[sys.argv.index("--port") + 1])
+prefix = os.environ["FAKE_SERVE_PREFIX"]
+credential = os.environ[prefix + "_SERVER_USERNAME"] + ":" + os.environ[prefix + "_SERVER_PASSWORD"]
+expected = "Basic " + base64.b64encode(credential.encode()).decode()
+published = []
+changed = threading.Condition()
+commands = []
+
+
+def publish(status):
+    with changed:
+        published.append(
+            {"type": "session.status", "properties": {"sessionID": "ses_fake", "status": {"type": status}}}
+        )
+        changed.notify_all()
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def _json(self, code, value):
+        body = json.dumps(value).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.headers.get("Authorization") != expected:
+            return self._json(401, {})
+        if self.path == "/global/health":
+            return self._json(200, {"healthy": True})
+        if self.path != "/event":
+            return self._json(404, {})
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        self.wfile.write(b'data: {"type":"server.connected","properties":{}}\n\n')
+        self.wfile.flush()
+        with changed:
+            sent = len(published)
+        while True:
+            with changed:
+                changed.wait_for(lambda: len(published) > sent, timeout=0.2)
+                frames = published[sent:]
+                sent += len(frames)
+            for frame in frames:
+                self.wfile.write(b"data: " + json.dumps(frame).encode() + b"\n\n")
+            self.wfile.write(b": heartbeat\n\n")
+            self.wfile.flush()
+
+    def do_POST(self):
+        if self.headers.get("Authorization") != expected:
+            return self._json(401, {})
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path.endswith("/prompt_async"):
+            publish("busy")
+            if not commands:
+                argv = json.loads(os.environ.get("FAKE_TURN_COMMAND") or "null")
+                commands.append(subprocess.Popen(argv or ["sh", "-c", "sleep 60; echo slept"]))
+            else:
+                publish("idle")
+            return self._json(200, {})
+        if self.path.endswith("/abort"):
+            for command in commands:
+                command.wait()
+            pidfile = os.environ.get("FAKE_DETACHED_PIDFILE")
+            if pidfile:
+                pid = int(open(pidfile).read())
+                while True:
+                    try:
+                        state = open(f"/proc/{pid}/stat").read().rsplit(") ", 1)[1].split()[0]
+                    except OSError:
+                        break
+                    if state in {"Z", "X"}:
+                        break
+                    time.sleep(0.02)
+            publish("idle")
+            return self._json(200, True)
+        return self._json(200, {"id": "ses_fake"})
+
+
+ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+"""
+
+
+def _live_descendants(root: int, *, everyone: bool = False) -> set[int]:
+    """The pids below ``root`` that are not zombies, read from /proc; or, with
+    ``everyone``, every live pid."""
+    parents = {}
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            fields = Path(f"/proc/{name}/stat").read_text().rsplit(") ", 1)[1].split()
+        except (OSError, IndexError):
+            continue
+        if fields[0] not in {"Z", "X"}:
+            parents[int(name)] = int(fields[1])
+    if everyone:
+        return set(parents)
+    found, pending = set(), [root]
+    while pending:
+        parent = pending.pop()
+        for pid, ppid in parents.items():
+            if ppid == parent and pid not in found:
+                found.add(pid)
+                pending.append(pid)
+    return found
+
+
+class _StuckAbortBridge:
+    """A bridge over ``STUCK_ABORT_SERVE``, and what it emitted."""
+
+    def __init__(self, runtime, tmp_path, monkeypatch):
+        namespace = runpy.run_path(str(BRIDGE_SCRIPT))
+        profile = namespace["_RUNTIMES"][runtime]
+        wrapper = tmp_path / profile["wrapper"]
+        wrapper.write_text(f"#!{sys.executable}\n{STUCK_ABORT_SERVE}")
+        wrapper.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+        monkeypatch.setenv(f"{runtime.upper()}_GATEWAY_MODEL", "model-a")
+        monkeypatch.setenv("FAKE_SERVE_PREFIX", runtime.upper())
+        monkeypatch.setenv("AGENT_LIVE_WORKDIR", str(tmp_path))
+        for name in ("AGENT_LIVE_SESSION_ID", "AGENT_MCP_SERVERS"):
+            monkeypatch.delenv(name, raising=False)
+        # run_path returns a copy of the script's globals: patch the ones its code reads.
+        monkeypatch.setitem(namespace["Bridge"].__init__.__globals__, "ABORT_GRACE_S", 0.3)
+        self.bridge = namespace["Bridge"](runtime)
+        self.emitted = []
+        self.bridge.emit = self.emitted.append
+        self.bridge._watch_child = lambda: None
+
+    def wait_for(self, predicate, timeout=10.0):
+        deadline = time.monotonic() + timeout
+        while not predicate():
+            assert time.monotonic() < deadline, self.emitted
+            time.sleep(0.02)
+
+    def settled(self, turn_id):
+        return [
+            item
+            for item in self.emitted
+            if item.get("turn_id") == turn_id and item["bridge"] == "settled"
+        ]
+
+    def stop_promptly(self, turn_id):
+        """Interrupt ``turn_id``, which must be accepted within five seconds and settle."""
+        interrupt = threading.Thread(
+            target=self.bridge.command,
+            args=({"id": "interrupt-1", "type": "interrupt", "turn_id": turn_id},),
+            daemon=True,
+        )
+        started = time.monotonic()
+        interrupt.start()
+        interrupt.join(10)
+        assert not interrupt.is_alive(), "the interrupt waited for the command to end"
+        assert time.monotonic() - started < 5
+        assert {"bridge": "interrupt_accepted", "id": "interrupt-1"} in self.emitted
+        self.wait_for(lambda: self.settled(turn_id))
+        assert self.settled(turn_id) == [
+            {"bridge": "settled", "turn_id": turn_id, "status": "completed"}
+        ]
+
+    def runs_a_follow_up(self):
+        self.bridge.command({"id": "turn-2", "type": "turn", "prompt": "and now?"})
+        self.wait_for(lambda: self.settled("turn-2"))
+        assert not [item for item in self.emitted if item["bridge"] in {"fatal", "command_error"}]
+
+
+def _alive(pid: int) -> bool:
+    try:
+        state = Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[1].split()[0]
+    except (OSError, IndexError):
+        return False
+    return state not in {"Z", "X"}
+
+
+@pytest.mark.parametrize("runtime", ["opencode", "kilo"])
+def test_a_stop_ends_the_command_an_abort_waits_for_and_keeps_the_session(
+    runtime, tmp_path, monkeypatch
+):
+    """Stop during a long shell command ends the turn promptly, and a follow-up runs.
+
+    The server's abort waits for the cancelled command (#1689): before, the
+    interrupt's request timed out after 30 seconds, the turn never settled and
+    the session was lost. The bridge now stops the processes the turn started,
+    so the abort returns, the turn ends at the server's own idle and the next
+    prompt is admitted.
+    """
+    live = _StuckAbortBridge(runtime, tmp_path, monkeypatch)
+    bridge = live.bridge
+    try:
+        bridge.start()
+        bridge.command({"id": "turn-1", "type": "turn", "prompt": "sleep 60"})
+        # The shell and its sleep, both below the server.
+        live.wait_for(lambda: len(_live_descendants(bridge.child.pid)) == 2)
+        command = _live_descendants(bridge.child.pid)
+
+        live.stop_promptly("turn-1")
+        live.wait_for(lambda: not _live_descendants(bridge.child.pid), timeout=2)
+        assert not command & _live_descendants(1, everyone=True)
+        live.runs_a_follow_up()
+    finally:
+        bridge.stop()
+
+
+#: Detaches ``sleep 60`` into a session of its own by a double fork, writes its
+#: pid to ``argv[1]`` and exits, as a daemonizing command does.
+DOUBLE_FORK = r"""
+import os, sys
+if os.fork():
+    os.wait()
+    sys.exit(0)
+os.setsid()
+pid = os.fork()
+if pid:
+    with open(sys.argv[1] + ".part", "w") as handle:
+        handle.write(str(pid))
+    os.rename(sys.argv[1] + ".part", sys.argv[1])
+    os._exit(0)
+devnull = os.open(os.devnull, os.O_RDWR)
+for fd in (0, 1, 2):
+    os.dup2(devnull, fd)
+os.execvp("sleep", ["sleep", "60"])
+"""
+
+
+@pytest.mark.parametrize("detach", ["nohup", "double-fork"])
+def test_a_stop_ends_a_command_that_left_the_servers_tree(detach, tmp_path, monkeypatch):
+    """A command that detached from the server is still the stopped turn's to end.
+
+    ``nohup … &`` from a shell that has exited, and a daemon's double fork into
+    a session of its own, are reparented away from the server, so a Stop that
+    looked only below the server left them running, and an abort waiting for
+    them hung as before. Both still carry the server's mark.
+    """
+    pidfile = tmp_path / "detached.pid"
+    argv = (
+        ["sh", "-c", 'nohup sleep 60 >/dev/null 2>&1 & echo $! > "$0.part"; mv "$0.part" "$0"']
+        if detach == "nohup"
+        else [sys.executable, "-c", DOUBLE_FORK]
+    )
+    monkeypatch.setenv("FAKE_TURN_COMMAND", json.dumps([*argv, str(pidfile)]))
+    monkeypatch.setenv("FAKE_DETACHED_PIDFILE", str(pidfile))
+    live = _StuckAbortBridge("opencode", tmp_path, monkeypatch)
+    bridge = live.bridge
+    detached = None
+    try:
+        bridge.start()
+        bridge.command({"id": "turn-1", "type": "turn", "prompt": "start a daemon"})
+        live.wait_for(pidfile.exists)
+        detached = int(pidfile.read_text())
+        # The command has exited and its sleep is no longer below the server.
+        live.wait_for(lambda: not _live_descendants(bridge.child.pid))
+        assert _alive(detached)
+
+        live.stop_promptly("turn-1")
+        assert not _alive(detached)
+        live.runs_a_follow_up()
+    finally:
+        bridge.stop()
+        if detached is not None and _alive(detached):
+            os.kill(detached, signal.SIGKILL)
+
+
+#: Forks, on SIGTERM, a child that ignores SIGTERM, writes the child's pid to
+#: ``argv[1]`` and exits: the child is orphaned and was never seen by a look
+#: taken before the SIGTERM.
+FORKS_ON_TERM = r"""
+import os, signal, sys, time
+
+def on_term(*_):
+    pid = os.fork()
+    if pid == 0:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        time.sleep(60)
+        os._exit(0)
+    with open(sys.argv[1] + ".part", "w") as handle:
+        handle.write(str(pid))
+    os.rename(sys.argv[1] + ".part", sys.argv[1])
+    os._exit(0)
+
+signal.signal(signal.SIGTERM, on_term)
+open(sys.argv[2], "w").close()
+while True:
+    time.sleep(0.05)
+"""
+
+
+class _NoServer:
+    """A server process that has no processes below it."""
+
+    pid = -1
+
+    @staticmethod
+    def poll():
+        return None
+
+
+def test_a_stop_kills_what_a_stopped_process_forks_as_it_goes(tmp_path, monkeypatch):
+    """The turn's processes are looked for again before SIGKILL, not fixed at the first look.
+
+    Before, a child forked by a SIGTERM handler was outside the set the
+    SIGKILL pass signalled, and once its parent had exited it ran on.
+    """
+    monkeypatch.setenv("OPENCODE_GATEWAY_MODEL", "model-a")
+    namespace = runpy.run_path(str(BRIDGE_SCRIPT))
+    bridge = namespace["Bridge"]("opencode")
+    bridge.child = _NoServer()
+    bridge._turn_baseline = frozenset(bridge._process_table(bridge.uid))
+    pidfile, ready = tmp_path / "forked.pid", tmp_path / "ready"
+    process = subprocess.Popen(
+        [sys.executable, "-c", FORKS_ON_TERM, str(pidfile), str(ready)],
+        env={**os.environ, namespace["PROCESS_MARK_ENV"]: bridge.process_mark},
+    )
+    forked = None
+    try:
+        deadline = time.monotonic() + 10
+        while not ready.exists():
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        started = bridge._turn_processes()
+        assert [entry.pid for entry in started] == [process.pid]
+
+        bridge._stop_processes(started)
+        process.wait(timeout=5)
+        forked = int(pidfile.read_text())
+        assert not _alive(forked)
+    finally:
+        bridge.child = None
+        bridge.stop()
+        process.kill()
+        process.wait()
+        if forked is not None and _alive(forked):
+            os.kill(forked, signal.SIGKILL)
+
+
+def test_a_failed_turns_abort_is_bounded_by_its_timeout(monkeypatch):
+    """An abort that never returns holds the turn lock until its timeout and a second.
+
+    The wait for the request counts from when it was sent, not from the end of
+    the stop that the grace period started.
+    """
+    monkeypatch.setenv("OPENCODE_GATEWAY_MODEL", "model-a")
+    namespace = runpy.run_path(str(BRIDGE_SCRIPT))
+    monkeypatch.setitem(namespace["Bridge"].__init__.__globals__, "ABORT_GRACE_S", 0.5)
+    bridge = namespace["Bridge"]("opencode")
+    bridge.session_id = "ses_a"
+    stopped = []
+    never = threading.Event()
+    bridge.request = lambda *_args, **_kwargs: never.wait()
+
+    def stop_processes(_processes):
+        stopped.append(time.monotonic())
+        time.sleep(0.4)
+
+    bridge._stop_processes = stop_processes
+    bridge._turn_processes = set
+    started = time.monotonic()
+    try:
+        with pytest.raises(namespace["BridgeError"], match="timed out"):
+            bridge._abort_session(timeout=0.5)
+        elapsed = time.monotonic() - started
+        # The request's 0.5 s and its second, then the last stop's 0.4 s. A
+        # wait counted from the first stop's end would add its 0.4 s.
+        assert 1.8 <= elapsed < 2.5, elapsed
+        assert len(stopped) == 2
+    finally:
+        never.set()
+        bridge.stop()
+
+
+def test_a_stop_leaves_running_what_the_turn_did_not_start(monkeypatch):
+    """Only processes started after the turn was admitted, below the server or
+    carrying its mark, are the stop's to end."""
+    monkeypatch.setenv("OPENCODE_GATEWAY_MODEL", "model-a")
+    namespace = runpy.run_path(str(BRIDGE_SCRIPT))
+    identity = namespace["ProcessIdentity"]
+    bridge = namespace["Bridge"]("opencode")
+    server, earlier, earlier_daemon, shell, sleep, daemon, elsewhere = (
+        identity(100, 1),
+        identity(101, 2),
+        identity(150, 3),
+        identity(102, 4),
+        identity(103, 5),
+        identity(104, 6),
+        identity(200, 7),
+    )
+    marked = {server.pid, earlier.pid, earlier_daemon.pid, daemon.pid}
+    tables = [
+        {server: 1, earlier: 100, earlier_daemon: 1},
+        # The daemon left the tree; elsewhere is the host's own command.
+        {
+            server: 1,
+            earlier: 100,
+            earlier_daemon: 1,
+            shell: 100,
+            sleep: 102,
+            daemon: 1,
+            elsewhere: 1,
+        },
+    ]
+    bridge._process_table = lambda _uid: tables[0]
+    bridge._marked = marked.__contains__
+
+    class Child:
+        pid = 100
+
+        @staticmethod
+        def poll():
+            return None
+
+    bridge.child = Child()
+    bridge._turn_baseline = frozenset(bridge._process_table(bridge.uid))
+    try:
+        tables.pop(0)
+        assert bridge._turn_processes() == {shell, sleep, daemon}
+    finally:
+        bridge.child = None
+        bridge.stop()
+
+
+def test_the_mark_is_read_from_the_environment_a_process_started_with(tmp_path):
+    """A process carries the mark only as a whole ``NAME=value`` entry of its environment."""
+    namespace = runpy.run_path(str(BRIDGE_SCRIPT))
+    name = namespace["PROCESS_MARK_ENV"]
+    carries_mark = namespace["carries_mark"]
+    entry = f"{name}=abc".encode()
+    processes = [
+        subprocess.Popen(["sleep", "30"], env={"PATH": os.environ["PATH"], name: value})
+        for value in ("abc", "abcd")
+    ]
+    try:
+        assert carries_mark(processes[0].pid, entry)
+        assert not carries_mark(processes[1].pid, entry)
+        assert not carries_mark(os.getpid(), entry)
+        assert not carries_mark(2**22 + 1, entry)
+    finally:
+        for process in processes:
+            process.kill()
+            process.wait()
 
 
 def test_bridge_sends_nothing_on_a_connection_another_uid_completed(monkeypatch):
