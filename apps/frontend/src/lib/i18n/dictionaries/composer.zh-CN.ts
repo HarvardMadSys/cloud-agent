@@ -24,7 +24,7 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'composer.runtimeInherits': '继续使用 {runtime}',
   'composer.todos': '待办',
   'composer.todosProgress': '{done}/{total}',
-  'composer.todosLabel': '待办：已完成 {done}/{total}',
+  'composer.todosLabel': '待办 {done}/{total} 已完成',
   'rewrite.button': '改进提示词',
   'rewrite.hint': '用所选模型改进这份草稿，不会发送给智能体。',
   'rewrite.clarify': '先询问几个澄清问题',

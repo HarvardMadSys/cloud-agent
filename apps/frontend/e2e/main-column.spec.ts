@@ -16,6 +16,12 @@ async function configure(request: APIRequestContext, config: Record<string, unkn
   expect((await request.post('/__fixture/config', { data: config })).ok()).toBe(true);
 }
 
+async function emit(request: APIRequestContext, data: Record<string, unknown>) {
+  const response = await request.post('/__fixture/emit', { data });
+  expect(response.ok()).toBe(true);
+  return response.json();
+}
+
 async function box(locator: Locator) {
   const found = await locator.boundingBox();
   if (!found) throw new Error(`Not laid out: ${locator}`);
@@ -336,8 +342,10 @@ test.describe('the status line on the composer', () => {
     await page.setViewportSize({ width: 1084, height: 685 });
     await configure(request, { ...MEASURED, threadEvents: { source: plannedRun() } });
     await page.goto('/source');
-    const todos = page.getByRole('button', { name: 'To-dos: 6 of 6 done' });
+    const todos = page.getByRole('button', { name: 'To-dos 6 of 6 done' });
     await expect(todos).toHaveText('To-dos6 of 6');
+    // The list the page loads with is history, not news: nothing marks it.
+    await expect(todos).not.toHaveAttribute('data-fresh');
     const totals = page.getByRole('group', { name: 'Task totals' });
     await expect(totals).toHaveText('Elapsed 2m 48s · 1 tool call');
 
@@ -369,11 +377,90 @@ test.describe('the status line on the composer', () => {
     ).toBe(0);
   });
 
+  test('on a phone its first to-dos leave a following transcript at its end', async ({
+    page,
+    request,
+  }) => {
+    // A running turn whose reply is longer than the window, with no to-dos
+    // yet, so the line takes no room until they come.
+    await page.setViewportSize({ width: 404, height: 685 });
+    const reply = Array.from({ length: 30 }, (_, index) => `Paragraph ${index + 1}.`).join('\n\n');
+    const now = Date.now();
+    const stored = [
+      ['lifecycle', { phase: 'turn_started' }],
+      ['message', { text: reply }],
+    ].map(([event_type, payload], index) => ({
+      id: index + 1,
+      seq: index + 1,
+      attempt_id: 1,
+      job_id: 'source',
+      turn_no: 1,
+      event_type,
+      payload,
+      created_at: new Date(now - 30_000 + index * 1000).toISOString(),
+    }));
+    await configure(request, {
+      jobs: {
+        source: {
+          state: 'running',
+          conversation_state: 'running',
+          current_attempt_id: 1,
+          started_at: new Date(now - 60_000).toISOString(),
+        },
+      },
+      threadEvents: { source: stored },
+    });
+    await page.goto('/source');
+    const transcript = page.getByRole('region', { name: 'Task progress', exact: true });
+    await expect(transcript).toContainText('Paragraph 30.');
+    const fromEnd = () =>
+      transcript.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop);
+    await expect.poll(fromEnd).toBeLessThanOrEqual(1);
+    expect(
+      await transcript.evaluate((node) => node.scrollHeight - node.clientHeight),
+    ).toBeGreaterThan(200);
+    await expect(page.getByRole('button', { name: /^To-dos \d/ })).toHaveCount(0);
+
+    await expect
+      .poll(async () => (await emit(request, { job: 'source' })).streams)
+      .toBeGreaterThan(0);
+    const plan = ['Read the logger', 'Add a formatter', 'Run the tests'];
+    await emit(request, {
+      job: 'source',
+      events: [
+        {
+          id: 3,
+          seq: 3,
+          attempt_id: 1,
+          job_id: 'source',
+          turn_no: 1,
+          event_type: 'tool_use',
+          payload: {
+            id: 'plan-1',
+            name: 'update_plan',
+            input: { plan: plan.map((step) => ({ step, status: 'pending' })) },
+          },
+          created_at: new Date().toISOString(),
+        },
+      ],
+    });
+    const todos = page.getByRole('button', { name: 'To-dos 0 of 3 done' });
+    await expect(todos).toBeVisible();
+    // To-dos the agent records after the page has read the conversation are news.
+    await expect(todos).toHaveAttribute('data-fresh', 'true');
+    // The line took its 28px from the transcript's window, and the reader who
+    // was following the end is still there, without waiting for more output.
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    expect(await fromEnd()).toBeLessThanOrEqual(1);
+  });
+
   test('on a phone keeps the to-dos alone', async ({ page, request }) => {
     await page.setViewportSize({ width: 404, height: 685 });
     await configure(request, { ...MEASURED, threadEvents: { source: plannedRun() } });
     await page.goto('/source');
-    const todos = page.getByRole('button', { name: 'To-dos: 6 of 6 done' });
+    const todos = page.getByRole('button', { name: 'To-dos 6 of 6 done' });
     await expect(todos).toBeVisible();
     await expect(page.getByRole('group', { name: 'Task totals' })).toBeHidden();
     const line = await box(todos.locator('xpath=..'));

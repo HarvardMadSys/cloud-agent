@@ -378,7 +378,12 @@ export function JobDetail({
                 steerNow={steerNow}
                 insertGoalCommand={insertGoalCommand}
                 onReload={onReload}
-                todo={{ overview: activityOverview, open: activityVisible, toggle: toggleActivity }}
+                todo={{
+                  overview: activityOverview,
+                  open: activityVisible,
+                  toggle: toggleActivity,
+                  loading: eventsLoading,
+                }}
                 view={showingSubagent ? 'subagent' : tab}
                 commands={commands}
                 run={run}

@@ -38,6 +38,11 @@ export interface ComposerTodosControl {
   /** Whether the To-dos and subagents pane is showing. */
   open: boolean;
   toggle: () => void;
+  /**
+   * The page is still reading the conversation's events. To-dos found while it
+   * reads are the conversation's history, not news, so they are not marked.
+   */
+  loading?: boolean;
 }
 
 /** How many of the turn's to-dos are done, of how many; null when it recorded none. */
@@ -82,13 +87,19 @@ const FRESH_MS = 2400;
 
 /**
  * Whether the to-do list just grew while the pane was closed. The to-dos are
- * marked for a moment in place of opening the pane over the output.
+ * marked for a moment in place of opening the pane over the output. The list
+ * the page loads with is not marked: growth counts only once the page has read
+ * the conversation's events (`loaded`), from the count it had when it finished.
  */
-function useFreshTodos(count: number, open: boolean): boolean {
+export function useFreshTodos(count: number, open: boolean, loaded: boolean): boolean {
   const seen = useRef(count);
+  // Whether the events had been read by the render before this one, so a count
+  // that grows in the render that finishes the read is still the history's.
+  const wasLoaded = useRef(loaded);
   const [fresh, setFresh] = useState(false);
   useEffect(() => {
-    const grew = count > seen.current;
+    const grew = wasLoaded.current && loaded && count > seen.current;
+    wasLoaded.current = loaded;
     seen.current = count;
     if (!grew) {
       setFresh(false);
@@ -98,7 +109,7 @@ function useFreshTodos(count: number, open: boolean): boolean {
     // The mark always expires: opening the pane hides it but leaves this timer running.
     const timer = window.setTimeout(() => setFresh(false), FRESH_MS);
     return () => window.clearTimeout(timer);
-  }, [count]);
+  }, [count, loaded]);
   return fresh && !open;
 }
 
@@ -200,7 +211,7 @@ export function ComposerStatusLine({
   const t = useT();
   const metrics = useConversationMetrics();
   const progress = todo ? todoProgress(todo.overview) : null;
-  const fresh = useFreshTodos(progress?.total ?? 0, todo?.open ?? false);
+  const fresh = useFreshTodos(progress?.total ?? 0, todo?.open ?? false, !todo?.loading);
   const figures = taskFigures(metrics, t);
   if (!progress && !figures) {
     // On a conversation page the line's height is kept until its first

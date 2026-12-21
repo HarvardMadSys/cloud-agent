@@ -121,7 +121,11 @@ describe('ComposerStatusLine', () => {
   it('opens and closes the to-dos and subagents pane from the to-dos', () => {
     const { rerender } = render(line());
 
-    const todos = screen.getByRole('button', { name: 'To-dos: 2 of 4 done' });
+    const todos = screen.getByRole('button', { name: 'To-dos 2 of 4 done' });
+    // The name starts with the words shown, so a reader can say them to it.
+    const shown = [...todos.querySelectorAll('span')].map((part) => part.textContent).join(' ');
+    expect(shown).toBe('To-dos 2 of 4');
+    expect(todos.getAttribute('aria-label')!.startsWith(shown)).toBe(true);
     expect(todos).toHaveAttribute('aria-expanded', 'false');
     expect(todos).toHaveAttribute('aria-controls', 'job-activity-window');
     fireEvent.click(todos);
@@ -215,7 +219,7 @@ describe('ComposerStatusLine', () => {
           todo: { overview: overview(Array(count).fill('pending')), open, toggle },
         });
       const { rerender } = render(pending(1));
-      const todos = () => screen.getByRole('button', { name: /^To-dos:/ });
+      const todos = () => screen.getByRole('button', { name: /^To-dos \d/ });
       expect(todos()).not.toHaveAttribute('data-fresh');
       rerender(pending(2));
       expect(todos()).toHaveAttribute('data-fresh', 'true');
@@ -230,6 +234,30 @@ describe('ComposerStatusLine', () => {
     }
   });
 
+  it('does not mark the to-dos the page finds while it reads the conversation', () => {
+    vi.useFakeTimers();
+    try {
+      const pending = (count: number, loading: boolean) =>
+        line({
+          todo: { overview: overview(Array(count).fill('pending')), open: false, toggle, loading },
+        });
+      const todos = () => screen.getByRole('button', { name: /^To-dos \d/ });
+      // The history arrives in pages, and its last page with the end of the read.
+      const { rerender } = render(pending(0, true));
+      rerender(pending(4, true));
+      expect(todos()).not.toHaveAttribute('data-fresh');
+      rerender(pending(6, false));
+      expect(todos()).not.toHaveAttribute('data-fresh');
+      // A to-do the agent adds once the page has read the conversation is news.
+      rerender(pending(7, false));
+      expect(todos()).toHaveAttribute('data-fresh', 'true');
+      act(() => vi.advanceTimersByTime(3000));
+      expect(todos()).not.toHaveAttribute('data-fresh');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('lets the mark expire when the pane opens and closes while it shows', () => {
     vi.useFakeTimers();
     try {
@@ -237,7 +265,7 @@ describe('ComposerStatusLine', () => {
         line({
           todo: { overview: overview(Array(count).fill('pending')), open, toggle },
         });
-      const todos = () => screen.getByRole('button', { name: /^To-dos:/ });
+      const todos = () => screen.getByRole('button', { name: /^To-dos \d/ });
       const { rerender } = render(pending(1, false));
       rerender(pending(2, false));
       expect(todos()).toHaveAttribute('data-fresh', 'true');
@@ -270,7 +298,7 @@ describe('ComposerStatusLine in Chinese', () => {
     expect(figuresText({ elapsed: '3m 44s', toolCalls: 12 }, zh)).toBe(
       '耗时 3m 44s · 12 次工具调用',
     );
-    expect(zh('composer.todosLabel', { done: 2, total: 4 })).toBe('待办：已完成 2/4');
+    expect(zh('composer.todosLabel', { done: 2, total: 4 })).toBe('待办 2/4 已完成');
     expect(zh('threadStats.title')).toMatch(/上下文/);
   });
 });

@@ -27,7 +27,8 @@ export const composerEn = {
   'composer.runtimeInherits': 'Continues with {runtime}',
   'composer.todos': 'To-dos',
   'composer.todosProgress': '{done} of {total}',
-  'composer.todosLabel': 'To-dos: {done} of {total} done',
+  // The to-dos' accessible name: it starts with what is shown, "To-dos 6 of 6".
+  'composer.todosLabel': 'To-dos {done} of {total} done',
   // Improve prompt (`composer/PromptRewrite.tsx`), in both composers.
   'rewrite.button': 'Improve prompt',
   'rewrite.hint': 'Improves this draft with the selected model. Nothing is sent to the agent.',
