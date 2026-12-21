@@ -2,9 +2,9 @@ import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './network-change';
 import { NO_SESSION } from './session';
 
-// The signed-out home page's demo is drawn tilted in 3D, so only a real
-// browser can say whether a click on one of its tabs reaches that tab.
-// Chromium once painted the window flat but hit-tested it in perspective:
+// The signed-out home page's demo moves on transforms, so only a real browser
+// can say whether a click on one of its tabs reaches that tab. When the window
+// was tilted in 3D, Chromium painted it flat but hit-tested it in perspective:
 // a click on Files landed on the conversation, and Files stayed unselected.
 
 // The fixture names the deployment (AGENT_WEB_APP_NAME in e2e/server.mjs), and
@@ -60,15 +60,18 @@ async function openFinishedDemo(page: Page) {
 
 for (const reducedMotion of ['no-preference', 'reduce'] as const) {
   for (const width of [1101, 1280, 1440, 1920]) {
-    test.describe(`the 3D demo at ${width}px, motion ${reducedMotion}`, () => {
+    test.describe(`the demo at ${width}px, motion ${reducedMotion}`, () => {
       test.use({ viewport: { width, height: 900 }, reducedMotion });
 
       test('a normal click selects each workspace view', async ({ page }) => {
         const demo = await openFinishedDemo(page);
         const window = demo.locator('[data-demo="window"]');
+        // The window stands under the headline, so part of it starts below the
+        // fold. Brought into view, all of it fits on the screen.
+        await window.scrollIntoViewIfNeeded();
         await expect(window).toBeInViewport({ ratio: 0.99 });
         const views = demo.getByRole('tablist', { name: 'Workspace views' });
-        for (const name of ['Files', 'Terminal', 'Changes']) {
+        for (const name of ['Files', 'Terminal', 'Git']) {
           const tab = views.getByRole('tab', { name });
           await expect.poll(() => hitsItself(tab)).toBe(true);
           await tab.click();
@@ -91,27 +94,27 @@ test.describe('the demo from the keyboard', () => {
     // The replay button comes just before the demo; one Tab reaches the selected view.
     await page.getByRole('button', { name: 'See it work' }).focus();
     await page.keyboard.press('Tab');
-    await expect(tab('Changes')).toBeFocused();
-    await expect(tab('Changes')).toHaveAttribute('aria-selected', 'true');
-    await expect(tab('Changes')).toBeInViewport({ ratio: 1 });
+    await expect(tab('Git')).toBeFocused();
+    await expect(tab('Git')).toHaveAttribute('aria-selected', 'true');
+    await expect(tab('Git')).toBeInViewport({ ratio: 1 });
 
     await page.keyboard.press('ArrowRight');
-    await expect(tab('Files')).toBeFocused();
-    await expect(tab('Files')).toHaveAttribute('aria-selected', 'true');
-    await expect(demo.getByRole('tabpanel')).toHaveAccessibleName('Files');
-    await page.keyboard.press('ArrowRight');
     await expect(tab('Terminal')).toBeFocused();
-    await expect(tab('Terminal')).toBeInViewport({ ratio: 1 });
-    await page.keyboard.press('Home');
-    await expect(tab('Changes')).toBeFocused();
-    await page.keyboard.press('ArrowLeft');
     await expect(tab('Terminal')).toHaveAttribute('aria-selected', 'true');
     await expect(demo.getByRole('tabpanel')).toHaveAccessibleName('Terminal');
+    await page.keyboard.press('ArrowRight');
+    await expect(tab('Files')).toBeFocused();
+    await expect(tab('Files')).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Home');
+    await expect(tab('Git')).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await expect(tab('Files')).toHaveAttribute('aria-selected', 'true');
+    await expect(demo.getByRole('tabpanel')).toHaveAccessibleName('Files');
     await page.screenshot({ path: info.outputPath('demo-keyboard.png') });
 
     // The list is one stop; the next Tab reaches the selected view's panel.
     await page.keyboard.press('Tab');
-    await expect(demo.getByRole('tabpanel', { name: 'Terminal' })).toBeFocused();
+    await expect(demo.getByRole('tabpanel', { name: 'Files' })).toBeFocused();
   });
 });
 

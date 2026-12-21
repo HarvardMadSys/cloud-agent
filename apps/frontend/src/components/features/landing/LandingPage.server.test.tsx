@@ -84,7 +84,7 @@ describe('the home page in the server render', () => {
     const html = serverRender({ sessionCookie: false, locale: 'en' });
 
     const heading = html.querySelector('h1');
-    expect(heading).toHaveTextContent('Agents learn.So do you.');
+    expect(heading).toHaveTextContent('Coding agents, a click away.');
     expect(html.querySelector('a[href="https://cs2680.com"]')).toHaveTextContent('Harvard CS2680');
     expect(html.querySelector('nav a[href="/login"]')).toHaveTextContent('Sign in');
     expect([...html.querySelectorAll('button')].map((button) => button.textContent)).toContain(
@@ -92,7 +92,7 @@ describe('the home page in the server render', () => {
     );
     expect(html.querySelector('footer a[href="/terms"]')).toHaveTextContent('Terms');
     // The sections under the hero are there too.
-    expect(html).toHaveTextContent('Five agents. One memory.');
+    expect(html).toHaveTextContent('Eight agents.');
     expect(html).toHaveTextContent('With thanks for the support of');
     // No spinner, no page that needs a session, and no demo: its frame waits empty.
     expect(html.querySelector('.animate-spin')).toBeNull();
@@ -106,20 +106,20 @@ describe('the home page in the server render', () => {
 
     expect(html.querySelector('.animate-spin')).not.toBeNull();
     expect(html.querySelector('h1')).toBeNull();
-    expect(html).not.toHaveTextContent('Agents learn.');
+    expect(html).not.toHaveTextContent('Coding agents');
     expect(html).not.toHaveTextContent('The task list');
   });
 
   it('reads in the language the request asks for, with none of its own text in English', () => {
     const html = serverRender({ sessionCookie: false, locale: 'zh-CN' });
 
-    expect(html.querySelector('h1')).toHaveTextContent('Agent 会学习，你也会进步。');
+    expect(html.querySelector('h1')).toHaveTextContent('编程 Agent，点一下就开工。');
     expect(html.querySelector('a[href="https://cs2680.com"]')).toHaveTextContent('哈佛 CS2680');
     expect(html.querySelector('nav a[href="/login"]')).toHaveTextContent('登录');
     expect(html.querySelector('footer a[href="/terms"]')).toHaveTextContent('服务条款');
-    expect(html).not.toHaveTextContent('Agents learn.');
+    expect(html).not.toHaveTextContent('Coding agents');
     expect(html).not.toHaveTextContent('See it work');
-    expect(html).not.toHaveTextContent('Five agents. One memory.');
+    expect(html).not.toHaveTextContent('Eight agents.');
     expect(html).not.toHaveTextContent('Version:');
   });
 });
@@ -148,7 +148,7 @@ describe('the server-rendered home page in the browser', () => {
     expect(html.querySelector('[data-demo="window"]')).not.toBeNull();
     // The read of the session found nobody, so the page stays.
     expect(getSessionUser).toHaveBeenCalled();
-    expect(html.querySelector('h1')).toHaveTextContent('Agents learn.So do you.');
+    expect(html.querySelector('h1')).toHaveTextContent('Coding agents, a click away.');
   });
 
   it("holds the demo's controls in place, so nothing under them moves when it enters", async () => {
@@ -157,7 +157,7 @@ describe('the server-rendered home page in the browser', () => {
     const labels = (cell: Element) =>
       [...cell.querySelectorAll('button')].map((button) => button.textContent);
 
-    // The features and steps as they first show, laid out but not drawn, and
+    // The steps and features as they first show, laid out but not drawn, and
     // out of reach of a pointer, the keyboard and a screen reader.
     const placeholder = html.querySelector('[data-demo="controls-placeholder"]');
     expect(placeholder).not.toBeNull();
@@ -165,17 +165,18 @@ describe('the server-rendered home page in the browser', () => {
     expect(placeholder).toHaveClass('invisible');
     const held = labels(placeholder!);
     expect(held).toHaveLength(5);
-    expect(held[0]).toContain('Auto-memory');
-    expect(held[2]).toContain('Give it a task');
+    expect(held[0]).toContain('Give it a task');
+    expect(held[3]).toContain('Auto-memory');
 
     await act(async () => {
       root = hydrateRoot(html, page(request));
     });
     // The demo's own controls take the cell, with the same buttons.
     expect(html.querySelector('[data-demo="controls-placeholder"]')).toBeNull();
-    const controls = html.querySelector('[role="group"][aria-label="Watch a feature"]');
+    const controls = html.querySelector('[data-demo="controls"]');
     expect(controls).not.toBeNull();
-    expect(labels(controls!.parentElement!)).toEqual(held);
+    expect(controls!.querySelector('[role="group"][aria-label="Watch a feature"]')).not.toBeNull();
+    expect(labels(controls!)).toEqual(held);
   });
 
   it('hydrates a page the server rendered in Chinese before the Chinese chunk is in', async () => {
@@ -192,6 +193,6 @@ describe('the server-rendered home page in the browser', () => {
     });
     expect(mismatches).toEqual([]);
     expect(html.querySelector('h1')).toBe(heading);
-    expect(html.querySelector('h1')).toHaveTextContent('Agent 会学习，你也会进步。');
+    expect(html.querySelector('h1')).toHaveTextContent('编程 Agent，点一下就开工。');
   });
 });

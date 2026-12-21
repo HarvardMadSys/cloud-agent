@@ -72,6 +72,8 @@ export interface DemoExample {
   id: 'memory' | 'agentability';
   agent: AgentId;
   title: string;
+  /** The branch the agent works on, as the Git view names it. */
+  branch: string;
   /** What is sent: what was typed, or what Improve prompt made of `draft`. */
   prompt: string;
   /** A short draft typed first, which Improve prompt turns into `prompt`. */
@@ -93,6 +95,7 @@ export const EXAMPLES: DemoExample[] = [
     id: 'memory',
     agent: 'claude',
     title: 'Add CSV export tests',
+    branch: 'agent/csv-export-tests',
     prompt:
       'Add tests for the CSV export, including empty files. Always run make check before you commit.',
     seconds: 31,
@@ -174,6 +177,7 @@ export const EXAMPLES: DemoExample[] = [
     id: 'agentability',
     agent: 'opencode',
     title: 'Share one retry helper',
+    branch: 'agent/shared-retry-helper',
     draft: 'pull the duplicated retry logic into one helper',
     prompt:
       'Objective: pull the duplicated retry logic into one shared helper.\nRequirements: every caller keeps its current behavior.\nSuccess criteria: tests show the helper gives up after 3 attempts.',

@@ -58,7 +58,7 @@ describe('the shell at / in the server render', () => {
   it('sends the home page to a request without a session cookie', () => {
     const html = serverRender(false);
 
-    expect(html.querySelector('h1')).toHaveTextContent('Agents learn.So do you.');
+    expect(html.querySelector('h1')).toHaveTextContent('Coding agents, a click away.');
     expect(html.querySelector('nav a[href="/login"]')).toHaveTextContent('Sign in');
     expect(html.querySelector('footer')).not.toBeNull();
     expect(html.querySelector('.animate-spin')).toBeNull();

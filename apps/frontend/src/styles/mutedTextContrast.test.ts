@@ -403,27 +403,15 @@ const SMALL = [
 ];
 
 /**
- * The home page's pictures of the product: the app drawn at a reduced scale,
- * hidden from assistive technology. Their stylesheet is named whole. In
- * `LandingSections.tsx` each class list a picture draws small text with is
- * named, so text added anywhere else in that file is held to 12px.
+ * The home page's picture of the product: the app drawn at a reduced scale,
+ * hidden from assistive technology. Its stylesheet is named whole. The page's
+ * sections (`LandingSections.tsx`) draw no picture, so `classes` names nothing
+ * there and all their text is held to 12px.
  */
 const PICTURE_STYLES = ['components/features/landing/ProductDemo.module.css'];
-const PICTURE_TEXT = {
+const PICTURE_TEXT: { path: string; classes: string[] } = {
   path: 'components/features/landing/LandingSections.tsx',
-  classes: [
-    'shrink-0 whitespace-nowrap font-mono text-[10.5px] not-italic',
-    'flex justify-between gap-3 font-mono text-[11.5px] text-muted',
-    'flex justify-between font-mono text-[11px] uppercase text-muted',
-    'flex justify-between font-mono text-[11px] uppercase text-accent',
-    'inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md border border-accent/40 px-2 text-[11.5px] font-medium text-accent',
-    'text-[11px] font-medium text-accent',
-    'mt-1 text-[11px] font-medium text-accent',
-    'inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-surface px-2 text-[11px] text-muted',
-    'text-balance text-[11px] leading-snug text-muted',
-    'min-w-0 truncate font-mono text-[11.5px]',
-    'font-mono text-[11px] text-muted',
-  ],
+  classes: [],
 };
 
 /** Whether `classes`, in the file at `path` in `src`, are text `SMALL` or a picture allows. */

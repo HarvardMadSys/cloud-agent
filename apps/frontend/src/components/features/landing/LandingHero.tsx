@@ -5,9 +5,6 @@ import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { askReplay, LandingDemo, LandingDemoPlaceholder, type DemoReplay } from './LandingDemo';
 
-// The course whose teaching the agentability portrait draws on.
-const COURSE_URL = 'https://cs2680.com';
-
 const noSubscription = () => () => {};
 
 /**
@@ -23,28 +20,21 @@ function useDrawnInBrowser(): boolean {
 }
 
 /**
- * Above the headline: the organization that runs this deployment, linked as in
- * the app's header, when its settings name one; otherwise what the product is.
+ * Above the headline, the organization that runs this deployment, linked as in
+ * the app's header. A deployment whose settings name none has nothing there:
+ * the sentence under the headline says what the product is.
  */
-function Eyebrow() {
-  const t = useT();
+function Operator() {
   const { branding } = useSiteConfig();
-  if (!branding.orgName) {
-    return (
-      <p className="inline-flex items-center gap-2 font-mono text-xs tracking-[0.04em] text-muted">
-        <i aria-hidden="true" className="h-1.5 w-1.5 rounded-[2px] bg-accent" />
-        {t('landing.kicker')}
-      </p>
-    );
-  }
+  if (!branding.orgName) return null;
   return (
-    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-accent sm:text-sm">
+    <p className="mb-5 text-sm font-medium text-muted">
       {branding.orgUrl ? (
         <a
           href={branding.orgUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="ui-focus-ring rounded-sm transition-colors hover:text-accent-hover"
+          className="ui-focus-ring rounded-sm transition-colors hover:text-foreground"
         >
           {branding.orgName}
         </a>
@@ -76,51 +66,44 @@ export function LandingHero({
   const inBrowser = useDrawnInBrowser();
   const replay = useRef<DemoReplay>({ run: null, asked: false });
 
-  // On a wide screen the text sits beside the window, centred on it rather than
-  // on the window and its controls together.
+  // One column, centred: the words, the way in, then the product at work. The
+  // headline's second sentence goes to a line of its own where both do not fit
+  // on one.
   return (
     <section
       aria-labelledby="landing-title"
-      className="mx-auto grid max-w-[1200px] items-center gap-x-9 gap-y-3 px-[18px] pb-8 pt-5 sm:px-7 sm:pb-12 sm:pt-12 min-[1101px]:grid-cols-[minmax(280px,0.46fr)_minmax(0,1fr)]"
+      className="mx-auto max-w-[1120px] px-5 pb-16 pt-8 sm:px-8 sm:pb-24 sm:pt-20"
     >
-      <div className="pb-4 min-[1101px]:col-start-1 min-[1101px]:row-start-1 min-[1101px]:pb-0">
-        <Eyebrow />
+      <div className="mx-auto flex max-w-[760px] flex-col items-center text-center">
+        <Operator />
         <h1
           id="landing-title"
-          className="mt-4 break-keep text-[clamp(36px,3.6vw,46px)] font-semibold leading-[1.04] tracking-[-0.045em] text-foreground"
+          className="break-keep text-[clamp(38px,6.4vw,68px)] font-semibold leading-[1.04] tracking-[-0.04em] text-foreground"
         >
           {t('landing.titleLead')}
-          <br />
-          <span className="text-accent">{t('landing.titleAccent')}</span>
+          <span className="inline-block">{t('landing.titleTail')}</span>
         </h1>
-        <p className="mt-3 max-w-[42ch] text-pretty text-base leading-relaxed text-muted sm:mt-4">
-          {t('landing.ledeBefore')}
-          <a
-            href={COURSE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="whitespace-nowrap hover:underline focus-visible:underline"
-          >
-            {t('landing.ledeLink')}
-          </a>
-          {t('landing.ledeAfter')}
+        <p className="mt-4 max-w-[54ch] text-balance text-[17px] leading-[1.55] text-muted sm:mt-6 sm:text-[19px]">
+          {t('landing.lede')}
         </p>
-        <div className="mt-5 flex flex-wrap gap-2.5 sm:mt-6">
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-x-2 gap-y-3 sm:mt-8">
           {actions}
           <button
             type="button"
             onClick={() => askReplay(replay.current)}
-            className="ui-focus-ring inline-flex h-[46px] items-center gap-2 rounded-lg border border-border-strong/60 bg-surface px-4 text-sm font-medium text-foreground transition-colors hover:bg-surface-hover"
+            className="ui-focus-ring inline-flex h-11 items-center gap-2 rounded-lg px-4 text-[15px] font-medium text-foreground transition-colors hover:bg-surface-hover"
           >
-            <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">
-              <path d="M3 2v8l7-4Z" fill="currentColor" />
+            <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10">
+              <path d="M2 1v8l7-4Z" fill="currentColor" />
             </svg>
             {t('landing.seeItWork')}
           </button>
         </div>
         {actionHint}
       </div>
-      {inBrowser ? <LandingDemo replay={replay} /> : <LandingDemoPlaceholder />}
+      <div className="mt-10 sm:mt-16">
+        {inBrowser ? <LandingDemo replay={replay} /> : <LandingDemoPlaceholder />}
+      </div>
     </section>
   );
 }
