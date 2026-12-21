@@ -48,6 +48,7 @@ export function ReviewChangesDialog({
   stale = null,
   refusal = null,
   reset = false,
+  held = false,
   confirmLabel = 'Apply changes',
 }: {
   rows: ReviewRow[];
@@ -62,6 +63,8 @@ export function ReviewChangesDialog({
   /** Why the server refused applying it. */
   refusal?: string | null;
   reset?: boolean;
+  /** Apply waits, as while what a change reaches is still being counted. */
+  held?: boolean;
   confirmLabel?: string;
 }) {
   const panel = useRef<HTMLDivElement>(null);
@@ -121,7 +124,7 @@ export function ReviewChangesDialog({
           </button>
           <button
             type="button"
-            disabled={busy || !!stale}
+            disabled={busy || !!stale || held}
             onClick={onConfirm}
             className={`ui-button min-h-11 ${reset ? 'bg-status-error text-white hover:opacity-90' : 'ui-button-primary'}`}
           >

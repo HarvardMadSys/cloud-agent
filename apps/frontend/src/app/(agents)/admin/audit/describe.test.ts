@@ -14,6 +14,7 @@ import {
   describeStale,
   describeWhen,
   hasSentence,
+  since,
 } from './describe';
 
 const TIMEOUT: HostSettingDefinition = {
@@ -43,10 +44,12 @@ function entry(
     actor_account_id: 'u-1',
     actor_label: 'juncheng',
     actor_deleted: false,
+    actor_erased: false,
     admin_ip: '203.0.113.9',
     target_user_id: null,
     subject_label: null,
     subject_deleted: false,
+    subject_erased: false,
     target_type: 'host',
     target_id: 'h',
     target_label: null,
@@ -280,7 +283,11 @@ describe('describeActor', () => {
       title: '01KQGM0E6VEG598F',
     });
     const gone = { ...other, actor_label: null, actor_deleted: true };
-    expect(describeActor(gone, null).label).toBe('Unnamed user (01KQGM0E…), since deleted');
+    expect(describeActor(gone, null).label).toBe('Unnamed user (01KQGM0E…), since closed');
+    // An erased account keeps the closed state; the second flag names it erased.
+    expect(describeActor({ ...gone, actor_erased: true }, null).label).toBe(
+      'Unnamed user (01KQGM0E…), since erased',
+    );
   });
 
   it('marks access that belongs to no account, and quiets automation', () => {
@@ -329,12 +336,62 @@ describe('accounts', () => {
     );
     expect(
       describeAuditEntry(
-        entry('agent.local_account.erase', {}, { ...about, subject_deleted: true }),
+        entry(
+          'agent.local_account.erase',
+          {},
+          { ...about, subject_deleted: true, subject_erased: true },
+        ),
       ),
     ).toBe('Erased alice@example.com (01M6DMPE…) and all of its data');
     expect(describeAuditEntry(entry('agent.local_account.signup', {}, about))).toBe(
       'alice@example.com (01M6DMPE…) signed up',
     );
+  });
+
+  it('words the stored delete and resume as Close and Reopen, old rows included', () => {
+    // The action keys stay as stored; only the sentence names them as the console does.
+    expect(describeAuditEntry(entry('agent.local_account.delete', {}, about))).toBe(
+      'Closed account alice@example.com (01M6DMPE…)',
+    );
+    expect(
+      describeAuditEntry(
+        entry('agent.local_account.delete', {}, { ...about, subject_deleted: true }),
+      ),
+    ).toBe('Closed account alice@example.com (01M6DMPE…)');
+    expect(describeAuditEntry(entry('agent.local_account.resume', {}, about))).toBe(
+      'Reopened account alice@example.com (01M6DMPE…)',
+    );
+    expect(describeAuditEntry(entry('agent.local_account.self_delete', {}, about))).toBe(
+      'alice@example.com (01M6DMPE…) closed its own account',
+    );
+    // Any other row about an account closed since says so.
+    expect(
+      describeAuditEntry(
+        entry('agent.local_account.approve', {}, { ...about, subject_deleted: true }),
+      ),
+    ).toBe('Approved alice@example.com (01M6DMPE…), since closed');
+  });
+
+  it('says erased, not closed, for an account erased since', () => {
+    // Erasure keeps the stored `deleted` state, so `subject_erased` tells the two apart.
+    const erased = { ...about, subject_deleted: true, subject_erased: true };
+    expect(describeAuditEntry(entry('agent.local_account.suspend', {}, erased))).toBe(
+      'Suspended alice@example.com (01M6DMPE…), since erased',
+    );
+    // Closing does not say the account was erased later; this adds it.
+    expect(describeAuditEntry(entry('agent.local_account.delete', {}, erased))).toBe(
+      'Closed account alice@example.com (01M6DMPE…), since erased',
+    );
+    expect(
+      describeAuditEntry(entry('agent.sandbox.delete.requested', { sandbox_id: 'asbx_1' }, erased)),
+    ).toContain('alice@example.com (01M6DMPE…), since erased');
+    expect(accountName('01M6DMPERW045CW6', 'alice', since(true, true))).toBe(
+      'alice (01M6DMPE…), since erased',
+    );
+    expect(accountName('01M6DMPERW045CW6', 'alice', since(true, false))).toBe(
+      'alice (01M6DMPE…), since closed',
+    );
+    expect(accountName('01M6DMPERW045CW6', 'alice', since())).toBe('alice (01M6DMPE…)');
   });
 
   it('calls an account with no recorded name Unnamed user, keeping its short id', () => {

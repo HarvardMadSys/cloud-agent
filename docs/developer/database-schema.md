@@ -189,7 +189,7 @@ transaction, the account, its sign-in identities, an optional password and its
 waiting-list application. The view `agent_local_account_access` combines an
 account's status, its verified identities and its admission into
 `may_sign_in` and `has_use`, and the access checks in SQL read it. Revoking,
-suspending or deleting an account opens a termination record, which a pass
+suspending or closing an account (status `deleted`) opens a termination record, which a pass
 every 30 seconds works through until the account's running work has stopped.
 Session tokens, emailed links, phone codes and rate-limit keys are stored as
 HMAC-SHA256 digests under keys derived from `AGENT_LOCAL_SESSION_SECRET`, and

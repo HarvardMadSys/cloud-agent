@@ -160,14 +160,16 @@ async def _delete(
 
 #: Environment runs a host has not let go of yet: still queued or running, or
 #: stopped without the cleanup only that host can report
-#: (``list_environment_orphans`` lists exactly the latter).
-_HOST_UNSETTLED_RUNS_SQL = """
+#: (``list_environment_orphans`` lists exactly the latter). An account's impact
+#: read (``repositories/admin/account_impact.py``) counts the rows of these
+#: pre-checks, so what it shows is what erasure checks.
+HOST_UNSETTLED_RUNS_SQL = """
 SELECT id, host FROM agent_environment_runs
 WHERE user_id = $1 AND (state IN ('queued', 'running')
     OR (host IS NOT NULL AND NOT cleanup_complete AND state IN ('failed', 'cancelled')))
 ORDER BY id
 """
-_LIVE_ACTION_RUNS_SQL = """
+LIVE_ACTION_RUNS_SQL = """
 SELECT id FROM agent_environment_action_runs
 WHERE user_id = $1
   AND state NOT IN ('succeeded', 'failed', 'closed', 'cancelled', 'stopped', 'unknown')
@@ -186,7 +188,7 @@ async def require_hosts_clean(conn: Any, account_id: str) -> None:
     Raises:
         ErasureBlocked: ``host_cleanup_pending``, naming the runs and hosts.
     """
-    runs = await conn.fetch(_HOST_UNSETTLED_RUNS_SQL, account_id)
+    runs = await conn.fetch(HOST_UNSETTLED_RUNS_SQL, account_id)
     if runs:
         hosts = sorted({row["host"] for row in runs if row["host"]})
         raise ErasureBlocked(
@@ -197,7 +199,7 @@ async def require_hosts_clean(conn: Any, account_id: str) -> None:
             "agent_environment_runs",
             code="host_cleanup_pending",
         )
-    actions = await conn.fetch(_LIVE_ACTION_RUNS_SQL, account_id)
+    actions = await conn.fetch(LIVE_ACTION_RUNS_SQL, account_id)
     if actions:
         raise ErasureBlocked(
             f"Environment actions {_listed([row['id'] for row in actions])} are still "
@@ -205,6 +207,16 @@ async def require_hosts_clean(conn: Any, account_id: str) -> None:
             "agent_environment_action_runs",
             code="host_cleanup_pending",
         )
+
+
+#: The active teams the account owns, each with whether another active member
+#: still uses it (``shared``): those refuse erasure, the others go with it.
+OWNED_TEAMS_SQL = (
+    "SELECT t.id, t.name, EXISTS (SELECT 1 FROM agent_team_members m "
+    "WHERE m.team_id = t.id AND m.user_id <> $1 AND m.state = 'active') AS shared "
+    "FROM agent_teams t WHERE t.owner_user_id = $1 AND t.state = 'active' "
+    "ORDER BY t.id"
+)
 
 
 async def settle_teams(conn: Any, account_id: str) -> dict[str, list[str]]:
@@ -217,13 +229,7 @@ async def settle_teams(conn: Any, account_id: str) -> dict[str, list[str]]:
         ErasureBlocked: ``team_transfer_required``, naming each team the
             account owns that other members still use.
     """
-    owned = await conn.fetch(
-        "SELECT t.id, t.name, EXISTS (SELECT 1 FROM agent_team_members m "
-        "WHERE m.team_id = t.id AND m.user_id <> $1 AND m.state = 'active') AS shared "
-        "FROM agent_teams t WHERE t.owner_user_id = $1 AND t.state = 'active' "
-        "ORDER BY t.id FOR UPDATE OF t",
-        account_id,
-    )
+    owned = await conn.fetch(OWNED_TEAMS_SQL + " FOR UPDATE OF t", account_id)
     shared = [f"{row['name']} ({row['id']})" for row in owned if row["shared"]]
     if shared:
         raise ErasureBlocked(
@@ -276,6 +282,13 @@ async def settle_teams(conn: Any, account_id: str) -> dict[str, list[str]]:
     return {"deleted_teams": deleted, "handed_environments": sorted(r["id"] for r in handed)}
 
 
+#: The account's sandboxes not yet deleted: a host may still hold each one.
+UNDELETED_SANDBOXES_SQL = (
+    "SELECT id FROM agent_sandboxes WHERE user_id = $1 "
+    f"AND deletion_state <> {DeletionState.DELETED.sql}"
+)
+
+
 async def erase_owner_rows(conn: Any, account_id: str) -> dict[str, int]:
     """Delete every row of the account's Agent data; rows deleted per table.
 
@@ -283,11 +296,7 @@ async def erase_owner_rows(conn: Any, account_id: str) -> dict[str, int]:
         ErasureBlocked: A row to delete belongs to another owner, or the
             account still holds a sandbox that is not deleted.
     """
-    if await conn.fetchval(
-        "SELECT EXISTS (SELECT 1 FROM agent_sandboxes WHERE user_id = $1 "
-        f"AND deletion_state <> {DeletionState.DELETED.sql})",
-        account_id,
-    ):
+    if await conn.fetchval(f"SELECT EXISTS ({UNDELETED_SANDBOXES_SQL})", account_id):
         raise ErasureBlocked(
             "Delete the account's sandboxes first (Admin → Sandboxes); a host still holds them.",
             "agent_sandboxes",
@@ -323,17 +332,25 @@ async def _remaining(conn: Any, tables: set[str], account_id: str) -> bool:
     return False
 
 
+#: The archive object keys of the account's deleted sandboxes.
+RETAINED_ARCHIVES_SQL = (
+    "SELECT deletion_archive_key FROM agent_sandboxes "
+    "WHERE user_id = $1 AND deletion_archive_key IS NOT NULL ORDER BY id"
+)
+
+
 async def retained_archives(conn: Any, account_id: str) -> list[str]:
     """The archive object keys of the account's deleted sandboxes, which stay in the bucket."""
-    rows = await conn.fetch(
-        "SELECT deletion_archive_key FROM agent_sandboxes "
-        "WHERE user_id = $1 AND deletion_archive_key IS NOT NULL ORDER BY id",
-        account_id,
-    )
+    rows = await conn.fetch(RETAINED_ARCHIVES_SQL, account_id)
     return [row["deletion_archive_key"] for row in rows]
 
 
 __all__ = [
+    "HOST_UNSETTLED_RUNS_SQL",
+    "LIVE_ACTION_RUNS_SQL",
+    "OWNED_TEAMS_SQL",
+    "RETAINED_ARCHIVES_SQL",
+    "UNDELETED_SANDBOXES_SQL",
     "ErasureBlocked",
     "erase_owner_rows",
     "owner_tables",

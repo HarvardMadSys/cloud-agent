@@ -65,32 +65,41 @@ function attemptLine(t: Translator, locale: Locale, event: LoginEvent): string {
 
 /**
  * A step that takes something from an account, asked once more with what it
- * will do. A step that loses data for good asks for typed confirmation instead.
+ * will do, and `details` (what it reaches) below the question. A step that
+ * loses data for good asks for typed confirmation instead.
  */
 export function ConfirmBar({
   children,
+  details,
   confirm,
   cancel,
+  disabled,
   onConfirm,
   onCancel,
 }: {
   children: ReactNode;
+  details?: ReactNode;
   confirm: string;
   /** The way back; "Keep them" when left out. */
   cancel?: string;
+  /** Held, as while what it reaches is still being counted. */
+  disabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
   const t = useT();
   return (
-    <div className="flex flex-wrap items-center gap-2" role="alertdialog">
-      <span className="text-sm">{children}</span>
-      <button className="ui-button ui-button-danger" onClick={onConfirm}>
-        {confirm}
-      </button>
-      <button className="ui-button ui-button-secondary" onClick={onCancel}>
-        {cancel ?? t('adminAccounts.confirm.keep')}
-      </button>
+    <div className="space-y-2" role="alertdialog">
+      <p className="text-sm">{children}</p>
+      {details}
+      <div className="flex flex-wrap items-center gap-2">
+        <button className="ui-button ui-button-danger" disabled={disabled} onClick={onConfirm}>
+          {confirm}
+        </button>
+        <button className="ui-button ui-button-secondary" onClick={onCancel}>
+          {cancel ?? t('adminAccounts.confirm.keep')}
+        </button>
+      </div>
     </div>
   );
 }

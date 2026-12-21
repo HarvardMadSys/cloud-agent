@@ -576,13 +576,19 @@ export interface AdminAuditLogEntry {
   actor_account_id: string | null;
   /** The acting account's name when the row was written. */
   actor_label: string | null;
+  /** The acting account was closed since; true for an erased one too. */
   actor_deleted: boolean;
+  /** The acting account was erased since. */
+  actor_erased: boolean;
   admin_ip: string;
   /** The user affected: the account acted on, or the owner of what was. */
   target_user_id: string | null;
   /** The affected user's name when the row was written. */
   subject_label: string | null;
+  /** The affected account was closed since; true for an erased one too. */
   subject_deleted: boolean;
+  /** The affected account was erased since. */
+  subject_erased: boolean;
   /** What was acted on: `account`, `host`, `sandbox`, `setting` … */
   target_type: string;
   target_id: string;
@@ -603,7 +609,7 @@ export interface AdminAuditLogEntry {
 /** Who acted, as an audit row records it: what the Audit log names the actor by. */
 export type AdminAuditActor = Pick<
   AdminAuditLogEntry,
-  'actor_id' | 'actor_type' | 'actor_account_id' | 'actor_label' | 'actor_deleted'
+  'actor_id' | 'actor_type' | 'actor_account_id' | 'actor_label' | 'actor_deleted' | 'actor_erased'
 >;
 
 export interface AdminAuditLogResponse {

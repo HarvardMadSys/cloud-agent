@@ -841,7 +841,7 @@ totals show. The pages say so where the numbers appear.
 shows:
 
 - **Account status.** A ranked user whose account can no longer run agents
-  carries the status People shows for it: Suspended, Deleted, Access withdrawn,
+  carries the status People shows for it: Suspended, Closed, Access withdrawn,
   Waiting for review or Declined (the response's `accounts`). The person icon on
   the row opens the account in People.
 - **Estimated cost.** What the model relay recorded for provided models: each
@@ -975,7 +975,7 @@ administrators see every team, read-only, under **Admin → Users → Teams**:
 
 Only a team's owner can appoint or remove its admins, transfer it or delete it.
 An active team whose owner cannot use Agent is flagged by the owner in the list
-and at the top of its page, with the reason: **Suspended**, **Deleted**,
+and at the top of its page, with the reason: **Suspended**, **Closed**,
 **Access withdrawn**, or **No Agent access** for an application not approved
 or an identity not verified (`owner_standing`). The page also says when no team
 admin can use Agent, and gives the reason of each active member who cannot in
@@ -984,9 +984,9 @@ place of **Member** (`standing`).
 **Show in People** opens a team's members in **Admin → Users → People**. Names,
 emails and whether each account may use Agent are read on each request and
 never stored. These pages change nothing, so they leave no audit record. An
-administrator hands a deleted owner's team to a member from the owner's account
+administrator hands a closed owner's team to a member from the owner's account
 in People, before erasing it
-([Deleting and erasing](local-accounts.md#deleting-and-erasing)); a team whose
+([Closing and erasing](local-accounts.md#closing-and-erasing)); a team whose
 owner is suspended or lost access cannot yet be moved.
 
 ## MCP servers

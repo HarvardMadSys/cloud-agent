@@ -183,7 +183,7 @@ describe('the people table', () => {
     vi.mocked(api.listAccounts).mockResolvedValue({
       accounts: [account],
       total: 1,
-      // Suspending or deleting an account withdraws its access too; those
+      // Suspending or closing an account withdraws its access too; those
       // accounts have their own views, so Withdrawn counts the active ones.
       counts: {
         all: 4,
@@ -197,6 +197,8 @@ describe('the people table', () => {
     const counts = await screen.findByRole('group', { name: 'Account counts' });
     const withdrawn = within(counts).getByRole('button', { name: /Withdrawn/ });
     expect(withdrawn).toHaveTextContent(/^Withdrawn1$/);
+    // A closed account (stored as `deleted`) is counted as Closed.
+    expect(within(counts).getByRole('button', { name: /Closed/ })).toHaveTextContent(/^Closed1$/);
     fireEvent.click(withdrawn);
     await waitFor(() => expect(window.location.search).toBe('?status=revoked&state=active'));
     expect(api.listAccounts).toHaveBeenLastCalledWith(

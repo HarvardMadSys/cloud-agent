@@ -1,6 +1,7 @@
 import { accountParityEn } from './accountParity';
 import { termsReaderEn } from './termsReader';
 import { accountAdminEn } from './accountAdmin';
+import { accountImpactEn } from './accountImpact';
 import { providerSignInEn } from './providerSignIn';
 import { sessionGateEn } from './sessionGate';
 import { accountsEn } from './accounts';
@@ -75,6 +76,7 @@ export const en = {
   ...accountParityEn,
   ...termsReaderEn,
   ...accountAdminEn,
+  ...accountImpactEn,
   ...providerSignInEn,
   ...sessionGateEn,
   ...accountsEn,

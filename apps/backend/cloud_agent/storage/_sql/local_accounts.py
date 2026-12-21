@@ -56,6 +56,13 @@ BUMP_VERSION_SQL = """
 UPDATE agent_local_accounts SET version = version + 1, updated_at = NOW() WHERE id = $1
 """
 
+#: Whether the account's work is still being stopped: a termination record its
+#: enforcement pass has not closed. It refuses approval, resuming and erasure.
+TERMINATION_OPEN_SQL = """
+SELECT EXISTS (SELECT 1 FROM agent_local_access_terminations
+               WHERE account_id = $1 AND completed_at IS NULL)
+"""
+
 #: An account without Agent use, by the shared access view.
 ACCESS_ENDED_SQL = "NOT x.has_use"
 
@@ -161,6 +168,7 @@ __all__ = [
     "BUMP_VERSION_SQL",
     "REVOKE_OTHER_SESSIONS_SQL",
     "REVOKE_SESSIONS_SQL",
+    "TERMINATION_OPEN_SQL",
     "NotBindable",
     "lock_account_row",
     "locked_account",

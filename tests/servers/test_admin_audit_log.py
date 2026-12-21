@@ -32,10 +32,12 @@ def _row(row_id: int, action: str = "agent.runner_host.drain", **over: Any) -> d
         "actor_type": "admin",
         "actor_label": "juncheng",
         "actor_deleted": False,
+        "actor_erased": False,
         "admin_ip": "203.0.113.9",
         "target_user_id": None,
         "subject_label": None,
         "subject_deleted": False,
+        "subject_erased": False,
         "target_type": "host",
         "target_id": "rtx6000b",
         "target_label": None,
@@ -182,7 +184,33 @@ async def test_an_entry_names_who_acted_on_whom(audit_api) -> None:
     assert entry["target_user_id"] == "acct-7"
     assert entry["subject_label"] == "alice@example.com"
     assert entry["subject_deleted"] is True
+    assert entry["subject_erased"] is False
     assert entry["reason"] == "lab member"
+
+
+@pytest.mark.asyncio
+async def test_an_entry_says_whether_an_account_was_since_closed_or_erased(audit_api) -> None:
+    """An erased account stays ``deleted``, so a second flag tells it from a closed one."""
+    client, trail, _ = audit_api
+    trail.rows = [
+        _row(
+            4,
+            "agent.local_account.suspend",
+            actor_deleted=True,
+            actor_erased=True,
+            target_user_id="acct-8",
+            subject_label="bob@example.com",
+            subject_deleted=True,
+            subject_erased=True,
+            target_type="account",
+            target_id="acct-8",
+        ),
+    ]
+
+    entry = (await client.get("/admin/agent/audit-log", headers=ADMIN)).json()["entries"][0]
+
+    assert (entry["actor_deleted"], entry["actor_erased"]) == (True, True)
+    assert (entry["subject_deleted"], entry["subject_erased"]) == (True, True)
 
 
 @pytest.mark.asyncio

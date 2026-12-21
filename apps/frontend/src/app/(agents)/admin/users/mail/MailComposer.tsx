@@ -23,7 +23,7 @@ import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { dateTime } from '../../shared';
 import { FILTERS, STATES, stateLabel } from '../options';
 
-// A deleted account is never mailed, so it is no audience.
+// A closed account (stored as `deleted`) is never mailed, so it is no audience.
 const STATUSES: AccountStatus[] = ['active', 'suspended'];
 const ADMISSIONS: WaitlistStatus[] = ['approved', 'pending', 'not_applied', 'rejected', 'revoked'];
 // Each template's values, and the label its field shows.

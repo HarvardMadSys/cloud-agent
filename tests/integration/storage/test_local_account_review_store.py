@@ -684,6 +684,34 @@ async def test_a_shared_team_is_handed_to_a_member_before_its_owner_is_erased(st
     assert invitation == "revoked"
 
 
+async def test_the_audit_log_tells_an_account_closed_since_from_one_erased_since(storage, pool):
+    """An erased account stays ``deleted``; its ``erased_at`` is what tells the two apart."""
+    closed = await make_account(storage, "closed@lab.edu")
+    erased = await make_account(storage, "erased@lab.edu")
+    async with pool.acquire() as conn:
+        # A row the second account wrote as an administrator before it went.
+        await conn.execute(
+            "INSERT INTO agent_admin_audit_log (action, actor_id, admin_ip, target_type, "
+            "target_id, outcome) VALUES ('agent.runner_host.drain', $1, 'x', 'host', "
+            "'runner-a', 'applied')",
+            f"admin:{erased}",
+        )
+    for account in (closed, erased):
+        await act(storage, account, "delete")
+    await _stopped(pool, erased)
+    await _erase(storage, erased)
+
+    rows = await storage.audit_log.list_admin_actions(limit=50)
+    closings = {
+        row["target_user_id"]: (row["subject_deleted"], row["subject_erased"])
+        for row in rows
+        if row["action"] == "agent.local_account.delete"
+    }
+    assert closings == {closed: (True, False), erased: (True, True)}
+    drained = next(row for row in rows if row["action"] == "agent.runner_host.drain")
+    assert (drained["actor_deleted"], drained["actor_erased"]) == (True, True)
+
+
 # ── N4: one notice per application ───────────────────────────────────────
 
 

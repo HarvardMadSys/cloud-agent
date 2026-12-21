@@ -223,7 +223,7 @@ def _suspend(record: AccountRecord, reason: str | None) -> AdmissionEdit:
     # access becomes revoked, so restoring the account later lets it sign in
     # and reapply, never use Agent again without a fresh approval.
     if record.status == "deleted":
-        raise _refuse("A deleted account cannot be suspended.")
+        raise _refuse("A closed account cannot be suspended.")
     if record.status != "active":
         raise _refuse("The account is already suspended.")
     if record.admission_status == "approved":
@@ -264,7 +264,7 @@ def deletion_edit(record: AccountRecord) -> AdmissionEdit:
     it never brings Agent use back without a fresh approval.
     """
     if record.status == "deleted":
-        raise _refuse("The account is already deleted.")
+        raise _refuse("The account is already closed.")
     admission = "revoked" if record.admission_status == "approved" else record.admission_status
     reviewed = record.admission_status == "approved"
     return AdmissionEdit("deleted", False, admission, None, reviewed, True)
@@ -276,9 +276,9 @@ def _delete(record: AccountRecord, _reason: str | None) -> AdmissionEdit:
 
 def _resume(record: AccountRecord, _reason: str | None) -> AdmissionEdit:
     if record.status != "deleted":
-        raise _refuse("Only a deleted account can be resumed.")
+        raise _refuse("Only a closed account can be reopened.")
     if record.erased_at is not None:
-        raise _refuse("An erased account cannot be resumed. Create a new account instead.")
+        raise _refuse("An erased account cannot be reopened. Create a new account instead.")
     return AdmissionEdit("active", False, record.admission_status, None, False, False)
 
 
