@@ -378,7 +378,12 @@ def _docker_check_inputs() -> list[str]:
     for path in tests:
         inputs |= _imported_repository_files(path)
     # The reason the job may skip a docs- or web-only change: no test it runs,
-    # and no test helper they import, reads a file there.
+    # and no test helper those tests import directly, reads a file there. The
+    # backend modules further down the imports are not scanned here; they set
+    # `backend` themselves. One of them, cloud_agent_host/member_setup/
+    # compat_helper.py, copies protocol_compat's NOTICE.md and
+    # LICENSE.hybridinference into the helper zipapp byte for byte. A change to
+    # only those two files skips the job, and none of its tests reads them.
     for path in inputs:
         if path.startswith("tests/"):
             source = (REPO_ROOT / path).read_text()
@@ -396,7 +401,7 @@ def _docker_check_inputs() -> list[str]:
 
 
 def test_the_real_docker_checks_run_for_every_change_they_could_see() -> None:
-    """They read no docs and no web app file, so they run whenever `backend` does.
+    """They run whenever `backend` does: their tests and helpers read no docs or web files.
 
     Each input selects `backend`, alone or beside a docs or web change, and a
     docs- or web-only change does not.
