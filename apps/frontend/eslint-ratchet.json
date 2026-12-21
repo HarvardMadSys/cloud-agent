@@ -89,7 +89,8 @@
         "src/components/features/agents/sidebar/useConversationReadState.ts",
         "src/components/features/teams/JoinTeamView.tsx",
         "src/components/features/agents/environment/EnvironmentManager.tsx",
-        "src/lib/api/agents/terminals.ts"
+        "src/lib/api/agents/terminals.ts",
+        "src/components/features/settings/ProfileSettings.tsx"
       ],
       "rules": {
         "complexity": ["error", 20]
@@ -99,7 +100,6 @@
       "files": [
         "src/components/features/agents/AgentNotifications.tsx",
         "src/components/features/agents/trajectory/AssistantStepDetails.tsx",
-        "src/components/features/settings/ProfileSettings.tsx",
         "src/components/features/agents/trajectory/TrajectoryInspector.tsx"
       ],
       "rules": {

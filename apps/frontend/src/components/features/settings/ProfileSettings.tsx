@@ -6,7 +6,12 @@ import { getUserProfile, saveUserProfile, type UserProfile } from '@/lib/api/use
 import { APIError } from '@/lib/utils/errors';
 import { AvatarGuide } from '@/components/features/profile/AvatarGuide';
 import { AvatarImage } from '@/components/features/profile/AvatarImage';
-import { profileName } from '@/components/features/profile/accountName';
+import {
+  formNames,
+  PROFILE_NAME_MAX_LENGTH,
+  profileName,
+  type ProfileNames,
+} from '@/components/features/profile/accountName';
 import { cacheUserProfile } from '@/components/features/profile/useUserProfile';
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
@@ -80,6 +85,18 @@ function isRefused(
   saved: string | null | undefined,
 ): boolean {
   return refused !== null && draft === refused && draft !== saved;
+}
+
+/**
+ * Whether the names typed are a change for Save to send: they differ from
+ * those the form started with (`shown`, the saved names or the sign-up name
+ * filled in for them), and from the `saved` ones. Emptying both filled-in
+ * fields changes nothing: no name is what is saved.
+ */
+function namesChanged(first: string, last: string, shown: ProfileNames, saved: ProfileNames) {
+  const differs = (names: ProfileNames) =>
+    first.trim() !== names.first_name || last.trim() !== names.last_name;
+  return differs(shown) && differs(saved);
 }
 
 type ImageError = 'type' | 'size' | 'read';
@@ -193,7 +210,10 @@ function ProfileEditor({
   heading,
 }: {
   userId: string;
-  /** The name given at sign-up, shown for the account until one is saved here. */
+  /**
+   * The name given at sign-up, shown for the account until one is saved here,
+   * and filled in for First and Last meanwhile.
+   */
   signUpName?: string | null;
   /** Takes focus once the alert's Reload or Try again has read the profile. */
   heading: RefObject<HTMLHeadingElement>;
@@ -202,6 +222,12 @@ function ProfileEditor({
   const [saved, setSaved] = useState<UserProfile | null>(null);
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
+  // The names the form started from: the saved ones, or the sign-up name
+  // filled in for them. Save waits until the names typed differ from these.
+  const [shownNames, setShownNames] = useState<ProfileNames>({
+    first_name: '',
+    last_name: '',
+  });
   const [image, setImage] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -227,13 +253,21 @@ function ProfileEditor({
   const [failedReads, setFailedReads] = useState(0);
   const reader = useRef<FileReader | null>(null);
   const savingRequest = useRef<AbortController | null>(null);
+  // Read when a profile arrives, not a dependency of reading it: a refreshed
+  // identity neither reads the profile again nor replaces the drafts.
+  const latestSignUpName = useRef(signUpName);
+  useEffect(() => {
+    latestSignUpName.current = signUpName;
+  }, [signUpName]);
 
   const applyProfile = useCallback(
     (profile: UserProfile) => {
       cacheUserProfile(userId, profile);
       setSaved(profile);
-      setFirstName(profile.first_name);
-      setLastName(profile.last_name);
+      const names = formNames(profile, latestSignUpName.current);
+      setShownNames(names);
+      setFirstName(names.first_name);
+      setLastName(names.last_name);
       setImage(profile.image_data_url);
     },
     [userId],
@@ -329,9 +363,7 @@ function ProfileEditor({
 
   const dirty =
     saved !== null &&
-    (firstName.trim() !== saved.first_name ||
-      lastName.trim() !== saved.last_name ||
-      image !== saved.image_data_url);
+    (namesChanged(firstName, lastName, shownNames, saved) || image !== saved.image_data_url);
   // While the profile is saved, the name fields are read-only, not disabled:
   // Enter in one saves, and a browser takes focus from a disabled field.
   const unloaded = loading || !saved;
@@ -469,7 +501,7 @@ function ProfileEditor({
           id="profile-first-name"
           name="given-name"
           autoComplete="given-name"
-          maxLength={100}
+          maxLength={PROFILE_NAME_MAX_LENGTH}
           className={INPUT}
           value={firstName}
           disabled={unloaded}
@@ -488,7 +520,7 @@ function ProfileEditor({
           id="profile-last-name"
           name="family-name"
           autoComplete="family-name"
-          maxLength={100}
+          maxLength={PROFILE_NAME_MAX_LENGTH}
           className={INPUT}
           value={lastName}
           disabled={unloaded}
