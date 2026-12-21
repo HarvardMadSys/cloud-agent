@@ -9,7 +9,7 @@ import { failure, say } from '@/lib/i18n/translate';
 import { GoalIcon } from '../goal/GoalIcon';
 import { AssistantMessage, MessageActionButton, UserMessage } from './MessageBubbles';
 import { ForkIcon } from './messageIcons';
-import type { AgentThreadMessage, GoalTurn } from '../types';
+import type { AgentThreadMessage, AttachedFile, GoalTurn } from '../types';
 import type { TranscriptPresentation } from './transcriptPresentation';
 import { SteerBadge } from '../trajectory/SteerBadge';
 
@@ -85,6 +85,7 @@ function ThreadTurnBody({
   blockKey,
   goalTurn,
   presentation,
+  attachments,
 }: {
   message: AgentThreadMessage;
   footer?: ReactNode;
@@ -95,6 +96,8 @@ function ThreadTurnBody({
   /** How this turn came to exist, and what it reported about the goal. */
   goalTurn?: GoalTurn;
   presentation?: TranscriptPresentation;
+  /** The files a prompt carried, named over its bubble. */
+  attachments?: AttachedFile[];
 }) {
   const t = useT();
   if (message.role === 'assistant') {
@@ -156,7 +159,7 @@ function ThreadTurnBody({
   return (
     <UserMessage
       text={message.content}
-      {...{ blockKey, busy, onRewind }}
+      {...{ blockKey, busy, onRewind, attachments }}
       // The stored copy of a message sent into the turn does not say which
       // step it arrived during; its record in the turn's events does.
       badge={message.midTurn ? <SteerBadge steer={NOT_PLACED} /> : undefined}

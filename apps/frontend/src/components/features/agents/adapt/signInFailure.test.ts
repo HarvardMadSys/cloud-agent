@@ -44,7 +44,13 @@ describe('a turn that failed for want of a sign-in', () => {
       {},
     );
     expect(attached.attachmentCount).toBe(2);
+    // The files themselves, for the chips over the prompt.
+    expect(attached.attachments).toEqual([
+      { path: 'data.csv', sizeBytes: 12 },
+      { path: 'notes/plan.md', sizeBytes: 40 },
+    ]);
     expect(toDisplayJob({ ...JOB, attachments: [] }, {}).attachmentCount).toBeUndefined();
+    expect(toDisplayJob({ ...JOB, attachments: [] }, {}).attachments).toBeUndefined();
     expect(toDisplayJob(JOB, {}).attachmentCount).toBeUndefined();
   });
 

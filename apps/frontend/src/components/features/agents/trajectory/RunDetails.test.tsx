@@ -152,6 +152,11 @@ describe('RunDetails', () => {
     expect(screen.getByText('high')).toBeInTheDocument();
     expect(screen.queryByText('qwen-test')).toBeNull();
     expect(screen.getByText('Attempt 1')).toBeInTheDocument();
+    // The attempt's continuity explains itself on hover.
+    expect(screen.getByText('warm_native')).toHaveAttribute(
+      'title',
+      expect.stringMatching(/^Continuity: how this attempt picked up the chat’s agent session\./),
+    );
     // Elapsed for the turn and the recorded attempt duration are separate
     // readings of the same two minutes, and both stay visible.
     expect(screen.getAllByText('2m')).toHaveLength(2);

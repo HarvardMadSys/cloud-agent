@@ -15,9 +15,16 @@
 //    record explains without a number or a category; where it is larger, the
 //    card says so. A part nothing measured is named as not recorded.
 //
-// It is the latest *observed* request (or the one selected), never live.
+// It is the latest *observed* request (or the one selected), never live. For
+// the latest it says what the next request sends if the conversation
+// continues: these parts again, with this request's reply and what came after
+// it. Nothing records the next request itself. From 70% of a reported window
+// it warns that the agent may then compact the conversation. A finished run
+// can still get a follow-up, so both stay after it ends. For another request
+// it offers the latest.
 
 import { useLocale } from '@/components/providers';
+import { TERM_CLASS } from '@/components/ui/Term';
 import type { ContextPointApi, LatestContextApi } from '@/lib/api/agents';
 import { relativeTime } from '@/components/features/settings/usagePresent';
 import type { TranslationKey } from '@/lib/i18n/translate';
@@ -53,17 +60,23 @@ export function coverageOf(
   };
 }
 
+/** From this share of a reported window, the latest request's card warns of a compaction. */
+export const COMPACTION_WARNING_SHARE = 0.7;
+
 export function WindowCard({
   point,
   latest,
   composition,
   nowMs,
+  onSelect,
 }: {
   point: ContextPointApi | null;
   latest: LatestContextApi | null;
   /** The request's composition, as the dashboard read it for the browser too. */
   composition: LoadedComposition;
   nowMs: number;
+  /** Select a request, as the trend does. */
+  onSelect?: (index: number) => void;
 }) {
   const { t, locale } = useLocale();
   if (!point) {
@@ -105,7 +118,55 @@ export function WindowCard({
       {isLatest && latest?.compacted_after ? (
         <p className="mt-1 text-[12px] text-muted">{t('context.compactedAfter')}</p>
       ) : null}
+      <NextRequest latest={latest} isLatest={isLatest} window={window} onSelect={onSelect} />
     </DashCard>
+  );
+}
+
+/**
+ * What the next request sends, under the latest request; a way back to the
+ * latest under any other. After a compaction that came later, the card's own
+ * note says that instead.
+ */
+function NextRequest({
+  latest,
+  isLatest,
+  window,
+  onSelect,
+}: {
+  latest: LatestContextApi | null;
+  isLatest: boolean;
+  window: number | null;
+  onSelect?: (index: number) => void;
+}) {
+  const { t } = useLocale();
+  if (!latest) return null;
+  if (!isLatest) {
+    if (!onSelect) return null;
+    return (
+      <button
+        type="button"
+        onClick={() => onSelect(latest.point.index)}
+        className="ui-focus-ring mt-2 rounded text-[12px] text-accent hover:underline [@media(pointer:coarse)]:min-h-11"
+      >
+        {t('dashboard.window.showLatest')}
+      </button>
+    );
+  }
+  if (latest.compacted_after) return null;
+  const share = window ? latest.point.prompt_tokens / window : null;
+  return (
+    <>
+      <p className="mt-2 text-[12px] text-muted">
+        <b className="font-semibold text-foreground">{t('dashboard.window.nextLead')}</b>{' '}
+        {t('dashboard.window.next')}
+      </p>
+      {share !== null && share >= COMPACTION_WARNING_SHARE ? (
+        <p className="mt-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-[12px] text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300">
+          {t('dashboard.window.nearFull', { pct: `${Math.round(Math.min(1, share) * 100)}%` })}
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -257,7 +318,7 @@ function RecordedTrack({
             )}
           >
             <span aria-hidden="true" className={`h-2 w-3 shrink-0 rounded-sm ${HATCH}`} />
-            {t('dashboard.window.uncoveredShort')}
+            <span className={TERM_CLASS}>{t('dashboard.window.uncoveredShort')}</span>
           </li>
         ) : null}
         <NotMeasured ledger={ledger} />
@@ -279,7 +340,7 @@ function NotMeasured({ ledger }: { ledger: RequestLedger }) {
             className="h-2 w-2 shrink-0 rounded-full border border-dashed border-muted"
           />
           {t(labelOf(key))}
-          <span>{t('dashboard.notRecorded')}</span>
+          <span className={TERM_CLASS}>{t('dashboard.notRecorded')}</span>
         </li>
       ))}
     </>

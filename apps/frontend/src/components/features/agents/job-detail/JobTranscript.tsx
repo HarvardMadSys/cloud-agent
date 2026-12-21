@@ -20,6 +20,7 @@ import {
 } from '../conversation/recordedTurnOutputs';
 import type { TranscriptPresentation } from '../conversation/transcriptPresentation';
 import { TurnBackgroundCommands } from '../conversation/TurnBackgroundCommands';
+import { filesSentWith } from '../conversation/SentAttachments';
 import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { TurnScreenshots } from '../conversation/TurnScreenshots';
 import { useFooterDisclosure } from '../conversation/useFooterDisclosure';
@@ -363,6 +364,7 @@ export function JobTranscript({
               message={message}
               goalTurn={currentTurn.goalTurn}
               presentation={presentation}
+              attachments={filesSentWith(currentTurn, message)}
               blockKey={messageBlockKey(message.jobId, message.id)}
               footer={
                 lastVisibleMessageIndex < 0 && message.id === currentReplyId
@@ -391,6 +393,7 @@ export function JobTranscript({
           <UserMessage
             text={job.prompt || job.title}
             blockKey={`${job.id}:prompt`}
+            attachments={job.attachments}
             busy={forking}
             onRewind={
               currentRewindAnchor && canForkWorkspace
