@@ -258,6 +258,35 @@ describe('Admin → Teams → one team', () => {
     expect(screen.queryByText(/^No team admin can use Agent/)).toBeNull();
   });
 
+  it('does not say no admin can use Agent while an admin’s account was not read', async () => {
+    const team = detail();
+    const [owner, admin, departed] = team.members;
+    vi.mocked(getAdminTeam).mockResolvedValue({
+      ...team,
+      team: { ...team.team, owner_standing: 'suspended', member_count: 3, admin_count: 2 },
+      members: [
+        { ...owner, standing: 'suspended' },
+        // The server could not read bob's account: he may still run the team.
+        { ...admin, standing: null },
+        {
+          ...person('erin', 'Erin', 'erin@example.com'),
+          role: 'admin',
+          state: 'active',
+          standing: 'suspended',
+          joined_at: AT,
+          departed_at: null,
+        },
+        departed,
+      ],
+    });
+    vi.mocked(listAdminTeamAudit).mockResolvedValue({ events: [], next_before: null });
+
+    render(<AdminTeamPage />);
+
+    expect(await screen.findByText('The owner’s account is suspended.')).toBeInTheDocument();
+    expect(screen.queryByText(/^No team admin can use Agent/)).toBeNull();
+  });
+
   it('says nothing about an owner who may use Agent, or whose account was not read', async () => {
     const team = detail();
     vi.mocked(getAdminTeam).mockResolvedValue({

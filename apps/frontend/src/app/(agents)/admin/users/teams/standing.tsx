@@ -70,9 +70,10 @@ export function OwnerNotice({ detail }: { detail: AdminTeamDetail | null }) {
   const { team } = detail;
   const standing = team.owner_standing;
   if (team.state !== 'active' || !cannotAct(standing)) return null;
-  const admins = detail.members.filter(
-    (member) =>
-      member.state === 'active' && member.role === 'admin' && member.standing === 'active',
+  // An admin whose account was not read may still run the team, so only
+  // admins known to be unable to use Agent count as unable.
+  const adminMayAct = detail.members.some(
+    (member) => member.state === 'active' && member.role === 'admin' && !cannotAct(member.standing),
   );
   return (
     <div className="mt-6 space-y-1 rounded-xl border border-status-warning/20 bg-status-warning/5 px-4 py-3 text-sm text-foreground">
@@ -80,7 +81,7 @@ export function OwnerNotice({ detail }: { detail: AdminTeamDetail | null }) {
         <span className="font-medium">{OWNER_SENTENCES[standing]}</span> Only the owner can appoint
         or remove admins, transfer ownership or delete the team.
       </p>
-      {admins.length === 0 && (
+      {!adminMayAct && (
         <p>
           No team admin can use Agent either, so nobody can manage its links, join requests, members
           or environments.
