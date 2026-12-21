@@ -65,3 +65,18 @@ async def test_chunk_contract_keeps_character_offsets_and_explicit_completion(
         ).status_code == 422
     read.return_value = None
     assert (await client.get(f"/v1/agent/jobs/{job_id}/thread/messages/3")).status_code == 404
+
+
+async def test_a_copied_conversation_names_where_it_came_from(client, store):
+    source_id = await _create_job(client)
+    copy_id = await _create_job(client)
+    store.jobs[copy_id]["fork_source_job_id"] = source_id
+
+    original = (await client.get(f"/v1/agent/jobs/{source_id}/thread")).json()
+    assert original["forked_from"] is None
+    copied = (await client.get(f"/v1/agent/jobs/{copy_id}/thread")).json()
+    assert copied["forked_from"] == {
+        "job_id": source_id,
+        "thread_id": original["thread_id"],
+        "title": original["title"],
+    }

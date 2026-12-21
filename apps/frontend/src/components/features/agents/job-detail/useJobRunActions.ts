@@ -11,6 +11,9 @@ import { hasLostContext, isActiveJobState } from '../conversationJob';
 import type { AgentJob } from '../types';
 import { isEmptyMessageBoxEscape } from './escapeStopsRun';
 
+/** A Fork, or an Edit & rewind when it carries the edited prompt, awaiting confirmation. */
+export type PendingFork = { anchorJobId: string; draft?: string };
+
 /** Turn lifecycle mutations, including their duplicate-request guards and shortcuts. */
 export function useJobRunActions({
   job,
@@ -37,11 +40,14 @@ export function useJobRunActions({
   const [stopping, setStopping] = useState(false);
   const [forking, setForking] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  // The Fork or Edit & rewind waiting on the shared-workspace question.
+  const [pendingFork, setPendingFork] = useState<PendingFork | null>(null);
   useEffect(() => {
     stopRequestedRef.current = false;
     setStopping(false);
     forkRequestedRef.current = false;
     setForking(false);
+    setPendingFork(null);
     return () => {
       // A pending Fork belongs to the page/account that initiated it. Its
       // completion must not navigate away from the user's next conversation.
@@ -95,15 +101,19 @@ export function useJobRunActions({
 
   // Fork creates a second native session in this chat's shared workspace and
   // navigates to its copied display history; draft prefills Edit & rewind.
+  // The new task shares the workspace, so the owner is asked first, in the
+  // app's own dialog (`forkConfirmation`), and the fork starts on its answer.
   async function forkFrom(anchorJobId: string, draft?: string) {
     if (forkRequestedRef.current || isArchived) return;
-    if (
-      job.workspaceShared &&
-      typeof globalThis.confirm === 'function' &&
-      !globalThis.confirm(t('conversationPage.forkSharedConfirm'))
-    ) {
+    if (job.workspaceShared) {
+      setPendingFork({ anchorJobId, ...(draft === undefined ? {} : { draft }) });
       return;
     }
+    await startFork(anchorJobId, draft);
+  }
+
+  async function startFork(anchorJobId: string, draft?: string) {
+    if (forkRequestedRef.current || isArchived) return;
     forkRequestedRef.current = true;
     const generation = forkGenerationRef.current;
     setForking(true);
@@ -151,12 +161,22 @@ export function useJobRunActions({
   );
   const canForkCurrent = Boolean(canForkWorkspace && job.nativeForkAvailable);
   const canReview = Boolean(userId && canForkCurrent && !contextLost);
+  const forkConfirmation = {
+    pending: pendingFork,
+    confirm: async () => {
+      if (!pendingFork) return;
+      setPendingFork(null);
+      await startFork(pendingFork.anchorJobId, pendingFork.draft);
+    },
+    cancel: () => setPendingFork(null),
+  };
   return {
     stopping: stopping || stopRequested,
     forking,
     restoring,
     stop,
     forkFrom,
+    forkConfirmation,
     unarchive,
     canForkWorkspace,
     canForkCurrent,

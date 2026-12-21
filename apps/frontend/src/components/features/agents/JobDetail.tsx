@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ForkConfirmDialog } from './job-detail/ForkConfirmDialog';
 import { JobComposer } from './job-detail/JobComposer';
 import { JobDetailHeader } from './job-detail/JobDetailHeader';
 import { JobDetailProviders } from './job-detail/JobDetailProviders';
@@ -112,6 +113,7 @@ export function JobDetail({
   const runActions = useJobRunActions({ job, userId, onReload, onError: setActionError });
   const { stopping, forking, stop, forkFrom, canForkWorkspace, canForkCurrent, canReview } =
     runActions;
+  const { forkConfirmation } = runActions;
   // The first turn of the owner's first conversation explains itself as it
   // goes, and says where its pull request is when it has one.
   const { onlyThreadId } = useFirstRun();
@@ -232,6 +234,11 @@ export function JobDetail({
         subagentPane={subagentPane}
         stopping={stopping}
         onStop={() => void stop()}
+      />
+      <ForkConfirmDialog
+        pending={forkConfirmation.pending}
+        onConfirm={() => void forkConfirmation.confirm()}
+        onCancel={forkConfirmation.cancel}
       />
 
       <div ref={layoutContainerRef} className="flex min-h-0 flex-1 overflow-hidden">

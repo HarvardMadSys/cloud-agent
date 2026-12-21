@@ -17,9 +17,17 @@ export const conversationPageZhCN: Record<keyof typeof conversationPageEn, strin
   'conversationPage.reportedByAgentTitle':
     '只统计 Agent 能归到这次运行的模型调用；这次运行结束后仍在继续的 Codex 子智能体工作不计入。',
   'conversationPage.forked': '任务已 Fork',
+  'conversationPage.forkedFrom': 'Fork 自',
   'conversationPage.forkFailed': '无法 Fork 这个任务',
+  'conversationPage.forkSharedTitle': '要 Fork 到共享工作区吗？',
+  'conversationPage.rewindSharedTitle': '要编辑并回退到共享工作区吗？',
+  'conversationPage.forkSharedWorkspace':
+    '新任务有自己的对话，但它在这个任务的工作区里工作：同一个沙箱、同一份文件，包括 Git。不会复制任何内容。',
   'conversationPage.forkSharedConfirm':
-    '这会创建另一个共用同一工作区的任务。同时编辑可能互相冲突或覆盖。要继续吗？',
+    '任一任务做的改动会立刻出现在另一个任务里，所以同时运行两者时，它们的编辑可能互相冲突或覆盖。',
+  'conversationPage.forkSharedAction': 'Fork',
+  'conversationPage.rewindSharedAction': '编辑并回退',
+  'conversationPage.forkSharedCancel': '取消',
   'conversationPage.stopFailed': '无法停止这次运行',
   'conversationPage.loadingTerminal': '正在加载终端…',
   'conversationPage.loadingFiles': '正在加载文件…',

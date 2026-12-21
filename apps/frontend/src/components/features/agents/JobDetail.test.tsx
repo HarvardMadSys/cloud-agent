@@ -254,6 +254,12 @@ function openWorkspace() {
   fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
 }
 
+/** Answers yes to the shared-workspace question a Fork and an Edit & rewind ask first. */
+function confirmFork() {
+  const dialog = within(screen.getByRole('alertdialog'));
+  fireEvent.click(dialog.getAllByRole('button').at(-1)!);
+}
+
 function addSideChat() {
   fireEvent.click(screen.getByRole('button', { name: 'New side chat' }));
   return screen.getByRole('tabpanel', { name: /^Side chat/ }).dataset.sideChatId!;
@@ -1647,25 +1653,6 @@ describe('JobDetail', () => {
     } finally {
       failed.mockRestore();
     }
-  });
-
-  it('uses the native fork action from the task menu', async () => {
-    vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
-    vi.mocked(forkAgentJob).mockResolvedValue({ id: 'ajob_fork' } as never);
-    render(
-      <JobDetail
-        job={makeJob({
-          state: 'done',
-          sandboxId: 'sandbox',
-          workspaceShared: true,
-          nativeForkAvailable: true,
-        })}
-      />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Task actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Fork' }));
-    await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_1'));
-    expect(navigation.push).toHaveBeenCalledWith('/ajob_fork');
   });
 
   it('keeps an archived conversation readable but requires unarchive before continuing', async () => {
@@ -3733,7 +3720,6 @@ describe('JobDetail', () => {
 
   it('forks the settled current native session', async () => {
     vi.mocked(forkAgentJob).mockResolvedValue({ id: 'ajob_fork' } as never);
-    vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
     const { rerender } = render(
       <JobDetail
         job={makeJob({
@@ -3751,6 +3737,7 @@ describe('JobDetail', () => {
 
     expect(screen.getAllByRole('button', { name: 'Fork from here' })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Fork from here' }));
+    confirmFork();
 
     await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_1'));
     expect(navigation.push).toHaveBeenCalledWith('/ajob_fork');
@@ -3806,7 +3793,6 @@ describe('JobDetail', () => {
 
   it('offers exactly one Fork action at the final assistant boundary of a turn', async () => {
     vi.mocked(forkAgentJob).mockResolvedValue({ id: 'ajob_boundary_fork' } as never);
-    vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
     render(
       <JobDetail
         job={makeJob({
@@ -3843,6 +3829,7 @@ describe('JobDetail', () => {
     expect(historicalTurn.getAllByRole('button', { name: 'Fork from here' })).toHaveLength(1);
     expect(historicalTurn.queryByRole('button', { name: 'Edit & rewind' })).not.toBeInTheDocument();
     fireEvent.click(historicalTurn.getByRole('button', { name: 'Fork from here' }));
+    confirmFork();
 
     await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_0'));
   });
@@ -3852,7 +3839,6 @@ describe('JobDetail', () => {
     ['current', 'Run 3', 'Current task\nwith all of its detail.'],
   ])('rewinds the %s turn from the nearest successful boundary', async (_turn, label, prompt) => {
     vi.mocked(forkAgentJob).mockResolvedValue({ id: 'ajob_rewind_failed' } as never);
-    vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
     render(
       <JobDetail
         job={makeJob({
@@ -3903,6 +3889,7 @@ describe('JobDetail', () => {
     fireEvent.click(
       within(screen.getByLabelText(label)).getByRole('button', { name: 'Edit & rewind' }),
     );
+    confirmFork();
 
     await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_success'));
     expect(sessionStorage.getItem('agent-rewind-draft-ajob_rewind_failed')).toBe(prompt);
@@ -3910,7 +3897,6 @@ describe('JobDetail', () => {
 
   it('forks before a user prompt and carries it to the child as a one-shot edit draft', async () => {
     vi.mocked(forkAgentJob).mockResolvedValue({ id: 'ajob_rewind' } as never);
-    vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
     const historicalTurn = {
       jobId: 'ajob_0',
       turnNo: 1,
@@ -3934,6 +3920,7 @@ describe('JobDetail', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit & rewind' }));
+    confirmFork();
 
     await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_0'));
     expect(sessionStorage.getItem('agent-rewind-draft-ajob_rewind')).toBe(

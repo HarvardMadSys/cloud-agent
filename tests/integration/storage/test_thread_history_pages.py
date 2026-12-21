@@ -208,3 +208,51 @@ async def test_unicode_chunks_and_cursors_keep_owner_and_deleted_scope(
         )
         is None
     )
+
+
+async def test_a_copy_names_the_conversation_its_newest_copied_turn_came_from(
+    conversation_store, conversation_queries, conversation_db
+):
+    source = await history(conversation_store, conversation_db, 3)
+    copy = await _create_job(conversation_store, task_prompt="copied prompt")
+    async with conversation_db.acquire() as conn:
+        # The copy's first two turns copy the source's; its third is its own.
+        await conn.execute(
+            "UPDATE agent_jobs SET state='succeeded', native_turn_no=1, fork_source_job_id=$2 "
+            "WHERE id=$1",
+            copy["id"],
+            source["id"],
+        )
+        await conn.execute(
+            "INSERT INTO agent_jobs(id,thread_id,user_id,parent_job_id,turn_no,native_turn_no,"
+            "task_prompt,runtime,model,state,fork_source_job_id) VALUES "
+            "('copy_2',$1,$2,$3,2,2,'prompt 2','codex','model','succeeded','history_2'),"
+            "('copy_3',$1,$2,'copy_2',3,3,'own prompt','codex','model','succeeded',NULL)",
+            copy["thread_id"],
+            copy["user_id"],
+            copy["id"],
+        )
+        await conn.execute(
+            "UPDATE agent_threads SET title='Source, renamed' WHERE id=$1", source["thread_id"]
+        )
+
+    async def forked_from():
+        raw = await conversation_queries.get_thread_for_job(job_id="copy_3", user_id="user-1")
+        return thread_response(raw).forked_from
+
+    found = await forked_from()
+    assert found is not None
+    assert found.model_dump() == {
+        "job_id": "history_2",
+        "thread_id": source["thread_id"],
+        "title": "Source, renamed",
+    }
+    page = thread_response(
+        await conversation_queries.get_thread_for_job(job_id=source["id"], user_id="user-1")
+    )
+    assert page.forked_from is None
+    async with conversation_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_threads SET deleted_at=now() WHERE id=$1", source["thread_id"]
+        )
+    assert await forked_from() is None

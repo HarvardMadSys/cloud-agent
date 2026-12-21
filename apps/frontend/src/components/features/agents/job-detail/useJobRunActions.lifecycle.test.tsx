@@ -15,10 +15,7 @@ vi.mock('@/lib/api/agents', () => ({
   restoreAgentJob: vi.fn(),
 }));
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  vi.spyOn(globalThis, 'confirm').mockReturnValue(true);
-});
+beforeEach(() => vi.clearAllMocks());
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -40,8 +37,9 @@ describe('fork completion and page lifetime', () => {
       useJobRunActions({ job, userId: 'owner', onError: vi.fn() }),
     );
     let pending!: Promise<void>;
+    act(() => void result.current.forkFrom(job.id));
     act(() => {
-      pending = result.current.forkFrom(job.id);
+      pending = result.current.forkConfirmation.confirm();
     });
     expect(forkAgentJob).toHaveBeenCalledWith(job.id);
     if (leave) unmount();
@@ -72,8 +70,9 @@ describe('fork completion and page lifetime', () => {
         { initialProps: { job, userId: 'owner' } },
       );
       let pending!: Promise<void>;
+      act(() => void result.current.forkFrom(job.id));
       act(() => {
-        pending = result.current.forkFrom(job.id);
+        pending = result.current.forkConfirmation.confirm();
       });
       if (action === 'leave') unmount();
       else if (action === 'switch chat') {

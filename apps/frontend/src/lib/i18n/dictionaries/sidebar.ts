@@ -40,6 +40,7 @@ export const sidebarEn = {
   'sidebar.newTask': 'New task',
   'sidebar.archived': 'Archived',
   'sidebar.fork': 'Fork',
+  'sidebar.forkedTitle': '{title} (Fork)',
   'sidebar.noJobs': 'No tasks yet.',
   'sidebar.resize': 'Resize task list',
   'sidebar.newTaskIn': 'New task in {project}',

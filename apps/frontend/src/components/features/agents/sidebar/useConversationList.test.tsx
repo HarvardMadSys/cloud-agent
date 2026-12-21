@@ -251,6 +251,28 @@ describe('conversation navigation queries', () => {
     expect(result.current.rows[0].job.title).toBe('Try it the other way');
     expect(result.current.rows[0].forked).toBe(false);
   });
+  it('drops the Fork mark at once when the owner renames the copy here', async () => {
+    const fork = row('fork', 'Main task (fork)');
+    fork.job.title_source = 'inherited';
+    api.list.mockResolvedValue({ conversations: [fork], next_cursor: null });
+    // A managed list keeps its rows until its owner reads the page again.
+    const { result } = renderHook(() => useConversationList({ refresh: 0, managedRefresh: true }));
+    await waitFor(() => expect(result.current.rows).toHaveLength(1));
+    // A generated title never replaces a copied one, so it says nothing of the mark.
+    act(() =>
+      announceAgentSessionsChanged({
+        threadIds: ['fork'],
+        title: 'Generated',
+        titleSource: 'generated',
+      }),
+    );
+    expect(result.current.rows[0].forked).toBe(true);
+    act(() => announceAgentSessionsChanged({ threadIds: ['fork'], pinnedAt: null }));
+    expect(result.current.rows[0].forked).toBe(true);
+    act(() => announceAgentSessionsChanged({ threadIds: ['fork'], title: 'Mine now' }));
+    expect(result.current.rows[0].job.title).toBe('Mine now');
+    expect(result.current.rows[0].forked).toBe(false);
+  });
   it('ignores late responses after changing query, archive scope, and account', async () => {
     let resolveOld!: (value: unknown) => void;
     api.list.mockImplementationOnce(

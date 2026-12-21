@@ -471,6 +471,11 @@ export interface AgentJob {
   prLabel?: string;
   prUrl?: string;
   threadId: string;
+  /**
+   * The conversation this one was copied from, with the source's turn whose
+   * address opens it. Absent unless the thread read named one.
+   */
+  forkedFrom?: { jobId: string; title: string };
   parentJobId?: string;
   turnNo: number;
   /** Completed turns before this job. The current prompt/activity are separate. */
