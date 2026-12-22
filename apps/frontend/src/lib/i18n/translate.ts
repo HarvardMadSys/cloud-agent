@@ -1,5 +1,6 @@
 import { APIError, noAnswer, ownWords } from '@/lib/utils/errors';
-import { en, type TranslationKey } from './dictionaries/en';
+import type { TranslationKey } from './dictionaries/en';
+import { ENGLISH } from './english';
 import type { Locale } from './locales';
 
 export type { TranslationKey };
@@ -7,15 +8,16 @@ export type { TranslationKey };
 export type Dictionary = Record<TranslationKey, string>;
 
 /**
- * English is the source and the fallback, so it ships with every page. Every other language is a
- * chunk fetched on demand: bundled, the Chinese was about 45 KB (gzipped) of every first load.
+ * English is the source and the fallback, so it ships with the code that says it (`english.ts`).
+ * Every other language is a chunk fetched on demand: bundled, the Chinese was about 45 KB (gzipped)
+ * of every first load.
  */
 const IMPORTERS: Record<Locale, () => Promise<Dictionary>> = {
-  en: async () => en,
+  en: async () => ENGLISH,
   'zh-CN': () => import('./dictionaries/zh-CN').then((module) => module.zhCN),
 };
 
-const loaded = new Map<Locale, Dictionary>([['en', en]]);
+const loaded = new Map<Locale, Dictionary>([['en', ENGLISH]]);
 const loading = new Map<Locale, Promise<Dictionary>>();
 export function isDictionaryLoaded(locale: Locale): boolean {
   return loaded.has(locale);
@@ -58,7 +60,7 @@ export function translate(
   vars?: TranslationVars,
   sent?: Partial<Dictionary>,
 ): string {
-  const template = loaded.get(locale)?.[key] ?? sent?.[key] ?? en[key] ?? key;
+  const template = loaded.get(locale)?.[key] ?? sent?.[key] ?? ENGLISH[key] ?? key;
   if (!vars) return template;
   return template.replace(PLACEHOLDER, (match, name: string) =>
     name in vars ? String(vars[name]) : match,

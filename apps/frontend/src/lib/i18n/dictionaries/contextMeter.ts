@@ -19,4 +19,9 @@ export const contextMeterEn = {
   'contextBar.toolSchemas': 'Tool schemas',
   'contextBar.toolSchemasTitle':
     'Estimated size of the schemas the latest request’s run sent, tools: {count}. Opens Context.',
+  'context.loading': 'Loading context…',
+  'context.loadError': 'Could not load this task’s context.',
+  'context.about': 'About {card}',
+  // The mark and space are the language's.
+  'context.noteTerm': '{term}. ',
 };

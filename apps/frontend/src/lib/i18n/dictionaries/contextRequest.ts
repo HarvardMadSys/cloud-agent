@@ -1,4 +1,6 @@
-export const contextRequestEn = {
+import { english } from '../english';
+
+export const contextRequestEn = english({
   'contextRequest.loading': 'Reading this request…',
   'contextRequest.error': 'Could not read this request’s composition.',
   'contextRequest.noEvent': 'This request has no stored event to anchor its composition.',
@@ -70,4 +72,4 @@ export const contextRequestEn = {
   'contextRequest.category.tool_results': 'Tool results',
   'contextRequest.category.messages': 'Messages',
   'contextRequest.category.other': 'Other',
-} as const;
+});

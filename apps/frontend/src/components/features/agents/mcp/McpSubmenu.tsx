@@ -13,8 +13,10 @@ import {
   MENU_SEARCH_INPUT,
 } from '@/components/ui/menuStyles';
 import { SkillSwitch } from '../skills/SkillDialog';
+import { DeferredMcpSessionPanel } from './DeferredMcpSessionPanel';
 import type { McpChoice } from './useComposerMcp';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { useLoadWhen } from '@/lib/onDemand';
 
 // Connecting a server and letting a task call it are separate decisions, so nothing here is on by
 // default.
@@ -57,6 +59,7 @@ function SubmenuFooter({
   addServer: boolean;
 }) {
   const t = useT();
+  useLoadWhen(Boolean(onPermissions), DeferredMcpSessionPanel);
   if (!onPermissions && !addServer) return null;
   return (
     <>

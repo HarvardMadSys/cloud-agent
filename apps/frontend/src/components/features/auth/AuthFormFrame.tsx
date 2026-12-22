@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { useDocumentTitle } from '@/components/DocumentTitle';
 import { PublicPageFrame } from '@/components/PublicPageFrame';
 import { useT } from '@/components/providers/LocaleProvider';
+import '@/lib/i18n/dictionaries/accountParity';
 
 /**
  * The frame of the signed-out account pages: the form alone in one centred

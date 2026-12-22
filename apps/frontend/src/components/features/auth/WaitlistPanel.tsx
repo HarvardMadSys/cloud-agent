@@ -5,6 +5,7 @@ import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
+import { preloadLandingPage } from '@/components/features/landing/preloadLandingPage';
 import { getWaitlist, submitApplication, type WaitlistEntry } from '@/lib/api/accounts';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { AccountField, AccountNotice } from './AccountFrame';
@@ -150,7 +151,10 @@ export function WaitlistPanel() {
         <button
           className="ui-button ui-button-ghost"
           disabled={busy}
-          onClick={() => void logout().catch((cause) => setError(getErrorMessage(cause)))}
+          onClick={() => {
+            preloadLandingPage();
+            void logout().catch((cause) => setError(getErrorMessage(cause)));
+          }}
         >
           {t('account.signout')}
         </button>

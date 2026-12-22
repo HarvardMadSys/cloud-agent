@@ -14,7 +14,7 @@ const SIGNED_OUT_STRINGS: Record<Exclude<Locale, 'en'>, Partial<Dictionary>> = {
   'zh-CN': { ...landingZhCN, ...siteFooterZhCN, ...notFoundZhCN },
 };
 
-/** Nothing for English, which ships with every page. */
+/** Nothing for English, which comes with the code that says it. */
 export function signedOutStrings(locale: Locale): Partial<Dictionary> | undefined {
   return locale === 'en' ? undefined : SIGNED_OUT_STRINGS[locale];
 }

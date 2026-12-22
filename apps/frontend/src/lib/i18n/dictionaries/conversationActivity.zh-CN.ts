@@ -71,18 +71,6 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'liveStatus.finishing': '正在收尾…',
 
   'runState.region': '运行状态',
-  'runState.queued': '排队中',
-  'runState.settingUp': '正在准备',
-  'runState.starting': '正在启动 Agent',
-  'runState.awaitingFirst': '等待响应',
-  'runState.thinking': '正在思考',
-  'runState.runningTool': '正在运行工具',
-  'runState.finishing': '正在收尾',
-  'runState.stopping': '正在停止',
-  'runState.done': '已完成',
-  'runState.stopped': '已停止',
-  'runState.failed': '失败',
-
   'runStatus.settingUp': '正在准备沙箱…',
   'runStatus.sandboxReady': '沙箱已就绪',
   'runStatus.setupParts': '启动容器用时 {container}，准备工作区用时 {workspace}',

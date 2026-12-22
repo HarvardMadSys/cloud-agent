@@ -1,7 +1,9 @@
+import { english } from '../english';
+
 // The words keep apart what an agent CLI reported for one request, the latest of those (never the
 // live window), a window the CLI reported, and an estimate from stored text.
 
-export const contextEn = {
+export const contextEn = english({
   'usage.range.label': 'Range',
   'usage.range.today': 'Today',
   'usage.range.7d': 'Last 7 days',
@@ -61,17 +63,12 @@ export const contextEn = {
   'contextInsights.semantics':
     'Sizes are the input tokens of single model requests as each agent CLI reported them — not how full a window is now. Cache hit is the share of the input tokens the agents reported that was read from cache, summed on the server; a dash means not recorded.',
 
-  'context.loading': 'Loading context…',
-  'context.loadError': 'Could not load this task’s context.',
   'context.retry': 'Try again',
   'context.notFound': 'This task has no context to show.',
   'context.compactedAfter':
     'The CLI compacted the context after this request, so the window now holds less than shown.',
   'context.turnActive': 'Run in progress; newer requests will appear.',
   'context.latestRequest': 'Latest request',
-  'context.about': 'About {card}',
-  // The mark and space are the language's.
-  'context.noteTerm': '{term}. ',
   'context.diagnostics': 'Diagnostics',
   'context.diagnostics.caption': 'Events, file activity and commands',
   'context.commands.partial': 'Some results were not read.',
@@ -97,4 +94,4 @@ export const contextEn = {
     'Stored before outcomes were recorded: whether it finished is not known.',
   'context.change.afterCompaction': 'after a compaction',
   'context.empty': 'No model request sizes are recorded for this task.',
-} as const;
+} as const);

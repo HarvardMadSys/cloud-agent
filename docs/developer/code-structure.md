@@ -305,6 +305,23 @@ previews and drafts while hidden, and a scope change must reset the state it
 affects. Keep hook dependencies explicit, and keep lazy loading when you
 extract a component.
 
+### What a page downloads first
+
+The shell, the task list and the composer ship with every page, and so does
+everything their modules import. Give a small piece that they share with a
+feature a file of its own. Put a dialog or panel that only some readers open
+behind `onDemand` ([`onDemand.tsx`](../../apps/frontend/src/lib/onDemand.tsx)),
+and load its code when the control that opens it appears.
+`e2e/first-load.spec.ts` fails when the scripts of New task or of a task page
+grow past their limit.
+
+The English strings are in `lib/i18n/dictionaries/`. `shell.ts` lists the
+dictionaries that every page needs. Each of the others wraps its strings in
+`english()` and ships with the code that says them, which imports it, as in
+`import '@/lib/i18n/dictionaries/teams'`. `englishStrings.test.ts` names every
+string that a page could show without its dictionary. Chinese is one chunk that
+only its readers download.
+
 ## Add a feature without losing the structure
 
 1. Find the service and concern that own the behavior in the maps above.

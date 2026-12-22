@@ -8,6 +8,7 @@ import { useLocale } from '@/components/providers/LocaleProvider';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { AdminReads, forgetAdminReads } from './adminReads';
 import { AdminRequired } from './shared';
+import '@/lib/i18n/dictionaries/accountAdmin';
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const { state } = useAuth();

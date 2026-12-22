@@ -5,8 +5,8 @@ import type {
   AgentThreadEventApi,
   AgentThreadMessageApi,
 } from '@/lib/api/agents';
-import { recordedResultUrl } from '../conversation/recordedTurnOutputs';
 import { isActiveJobState } from '../conversationJob';
+import { recordedResultUrl } from '../recordedResultUrl';
 import type { AgentEvent, AgentHistoryTurn, AgentJob } from '../types';
 import { attachedFiles } from './attachedFiles';
 import { displayEvents } from './transcriptFold';

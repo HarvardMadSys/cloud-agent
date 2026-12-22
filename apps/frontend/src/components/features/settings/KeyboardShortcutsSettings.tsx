@@ -20,6 +20,8 @@ import {
 import { useApplePlatform, useKeyboardShortcuts } from './keyboardShortcutPreferences';
 import { SettingsGroup, SettingsRow, SettingsSection, Switch } from './layout';
 import { useSingleKeysPreference } from './singleKeysPreference';
+import '@/lib/i18n/dictionaries/settings';
+import '@/lib/i18n/dictionaries/trajectory';
 
 function builtInShortcuts(apple: boolean) {
   return [

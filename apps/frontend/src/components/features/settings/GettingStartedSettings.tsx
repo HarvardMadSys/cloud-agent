@@ -11,6 +11,7 @@ import {
 import { useT } from '@/components/providers';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { DisclosureChevron, SettingsGroup, SettingsRow, StatusText } from './layout';
+import '@/lib/i18n/dictionaries/settings';
 
 /** Every step, before `/config` has said which apply and which are done. */
 const UNKNOWN: ShownStep[] = [

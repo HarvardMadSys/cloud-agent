@@ -16,6 +16,7 @@ import { callbackAlreadyUsed, markCallbackUsed, rememberReturn } from '../agents
 import { SETTINGS_PATHS } from '../settings/navigation';
 import { AccountFrame, AccountNotice, BackToLogin } from './AccountFrame';
 import { leaveCallback, linkedAddress, takeProviderTrip, type ProviderTrip } from './providerTrip';
+import '@/lib/i18n/dictionaries/providerSignIn';
 
 /** The refusals of this flow, in the reader's language; others are shown in the server's words. */
 const REFUSALS: Readonly<Record<string, TranslationKey>> = {

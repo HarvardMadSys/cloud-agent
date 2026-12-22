@@ -110,7 +110,6 @@
     },
     {
       "files": [
-        "src/components/features/agents/adapt/jobAdapter.ts",
         "src/components/features/agents/sidebar/ArchivedTasksView.tsx"
       ],
       "rules": { "complexity": ["error", 29] }

@@ -1,4 +1,6 @@
-export const termsReaderEn = {
+import { english } from '../english';
+
+export const termsReaderEn = english({
   'terms.eyebrow': 'Legal',
   'terms.loadFailed': 'The Terms of Service could not be loaded.',
   'terms.shownIn': 'Not published in your language. Shown in {language}.',
@@ -26,4 +28,4 @@ export const termsReaderEn = {
   'signup.captchaRequired': 'Complete the check before you create your account.',
   'signup.codeRequired': 'Enter the six-digit code sent to your phone.',
   'signup.optionsFailed': 'Sign-up could not be loaded.',
-} as const;
+} as const);

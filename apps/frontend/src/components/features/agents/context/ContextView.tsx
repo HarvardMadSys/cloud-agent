@@ -20,6 +20,12 @@ import { LedgerUsage, useRunUsage } from '../conversation/LedgerUsage';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import { useLateLine, useLateSections } from './lateContent';
 import { useThreadContextData } from './threadContextData';
+import '@/lib/i18n/dictionaries/context';
+import '@/lib/i18n/dictionaries/commandExecutions';
+import '@/lib/i18n/dictionaries/contextParity';
+import '@/lib/i18n/dictionaries/files';
+import '@/lib/i18n/dictionaries/contextDashboard';
+import '@/lib/i18n/dictionaries/contextRequest';
 
 /**
  * A revision of the recorded history, for the File Activity read. It includes the last turn's

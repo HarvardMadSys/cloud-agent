@@ -20,4 +20,14 @@ export const composerCommandsZhCN: Record<keyof typeof composerCommandsEn, strin
   'commands.stopping': '这次运行已经在停止中。',
   'commands.modelUnavailable': '这个任务现在无法选择模型。',
   'commands.exporting': '正在下载任务日志…',
+  'commands.context': '上下文',
+  'commands.contextHint': '打开这个任务的「上下文」标签页，不会发送任何内容',
+  'context.command.title': '上下文',
+  'context.command.noConversation': '还没有上下文：从这个任务的第一次模型请求开始才有记录。',
+  'context.command.insights': '设置里的「上下文洞察」可以比较你之前的任务。',
+  'context.command.openInsights': '打开上下文洞察',
+  'context.command.close': '关闭',
+
+  'goal.commandFailed': '无法设置目标',
+  'goal.needsObjective': '补上什么算完成——例如 /goal 让单元测试全绿',
 };

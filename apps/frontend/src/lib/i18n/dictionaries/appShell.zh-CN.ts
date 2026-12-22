@@ -25,4 +25,5 @@ export const appShellZhCN: Record<keyof typeof appShellEn, string> = {
   'shell.renderError.body': '页面中的部分内容渲染失败。请重试，或打开其他任务或页面。',
 
   'admin.aboutPage': '关于{section}',
+  'paneResizer.title': '{label}（双击复位）',
 };

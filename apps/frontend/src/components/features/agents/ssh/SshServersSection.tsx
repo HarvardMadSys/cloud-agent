@@ -24,6 +24,7 @@ import {
   StatusText,
   type StatusTone,
 } from '@/components/features/settings/layout';
+import '@/lib/i18n/dictionaries/sshServers';
 
 const COARSE = '[@media(pointer:coarse)]:min-h-11';
 const ACTION = `ui-button ui-button-secondary min-h-8 ${COARSE}`;

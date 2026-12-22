@@ -12,6 +12,7 @@ import { departure } from '@/lib/utils/tripReturn';
 import { leaveFor } from '../agents/githubAccess';
 import { AccountNotice } from './AccountFrame';
 import { rememberProviderTrip } from './providerTrip';
+import '@/lib/i18n/dictionaries/providerSignIn';
 
 const TERMS_LINK = 'ui-focus-ring rounded-sm font-medium ui-link';
 /** Beside the deployment's own form: a small link-like line, so the form stays the way in. */

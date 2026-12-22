@@ -27,6 +27,7 @@ import {
 import type { EnvironmentConfig, EnvironmentTeam, SavedEnvironment } from '@/lib/api/environments';
 import { listTeams } from '@/lib/api/teams';
 import { failure, say, type Message, type Translator } from '@/lib/i18n/translate';
+import { emptyEnvironment } from './emptyEnvironment';
 import { EnvironmentDialog } from './EnvironmentDialog';
 import { OwnerSelect } from './OwnerSelect';
 import { ACTIVE_STATES, snapshotStatus, testStatus, variableCount } from './EnvironmentStatus';
@@ -45,20 +46,6 @@ const STATUS_TONE: Record<ReturnType<typeof testStatus>['tone'], StatusTone> = {
   progress: 'neutral',
   neutral: 'neutral',
 };
-
-export function emptyEnvironment(repo: string | null): EnvironmentConfig {
-  return {
-    id: null,
-    repo,
-    name: repo === null ? 'Global' : '',
-    revision: 0,
-    variables: [],
-    setup_script: '',
-    start_script: '',
-    verify_script: '',
-    actions: [],
-  };
-}
 
 type RowAction = 'copy' | 'default' | 'rebuild' | 'discard' | 'remove';
 

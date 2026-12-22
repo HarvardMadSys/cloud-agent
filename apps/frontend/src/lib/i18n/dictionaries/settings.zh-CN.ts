@@ -1,26 +1,12 @@
 import type { settingsEn } from './settings';
 
 export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
-  'settings.navigation': '设置',
-  'settings.general': '通用',
-  'settings.connections': '连接',
-  'settings.resizeNavigation': '调整设置导航宽度',
-  'settings.backToChats': '返回任务',
-  'settings.collapseNavigation': '收起设置导航',
-  'settings.expandNavigation': '展开设置导航',
   'settings.personalDescription': '管理你的个人资料和通知。',
-  'settings.models.title': '模型',
   'settings.models.description': '任务可以使用的模型。',
-  'settings.plugins': '插件与 MCP',
   'settings.pluginsDescription': '连接 MCP 服务器，管理 Agent 可使用的技能。',
-  'settings.integrations': '集成',
-  'settings.ssh': 'SSH 连接',
   'settings.integrationsDescription': '连接代码托管账号，管理仓库访问权限。',
-  'settings.environments': '环境',
   'settings.helpDescription': '连接模型和仓库、准备环境，然后开始你的第一个任务。',
   'settings.helpEnvironment': '可选：配置仓库环境',
-  'settings.title': '我的设置',
-  'settings.shortcuts.title': '键盘快捷键',
   'settings.shortcuts.navigation': '导航',
   'settings.shortcuts.description':
     '自定义导航快捷键。修改立即生效，并为当前账号保存在此浏览器中。',
@@ -54,7 +40,6 @@ export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.profile.title': '个人资料',
   'settings.profile.email': '邮箱',
   'settings.profile.image': '头像',
-  'settings.profile.imageAlt': '你的头像',
   'settings.profile.upload': '上传图片',
   'settings.profile.remove': '移除头像',
   'settings.profile.imageHelp': '支持 PNG、JPEG 或 WebP，最大 2 MB',
@@ -78,7 +63,6 @@ export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.profile.imageError.size': '请选择不超过 2 MB 的非空图片。',
   'settings.profile.imageError.read':
     '无法使用这张图片，请选择有效的 PNG、JPEG 或 WebP，且像素总数不超过 1600 万。',
-  'settings.memory.title': '记忆',
   'settings.memory.description':
     'Agent 在任务中记下的长期规则，以及你自己写的规则。之后的每个任务都会遵守。',
   'settings.memory.tabs': '记忆范围',
@@ -146,13 +130,6 @@ export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.notifications.denied':
     '通知已被阻止。请在浏览器设置中允许此网站发送通知，然后返回此处。',
   'settings.notifications.error': '无法启用通知。请检查浏览器设置后重试。',
-
-  'settings.appearance.title': '外观',
-  'settings.appearance.light': '浅色',
-  'settings.appearance.dark': '深色',
-  'settings.appearance.system': '跟随系统',
-
-  'settings.language.title': '语言',
 
   'settings.gettingStarted.help': '带你连上模型，跑出第一个任务。',
   'settings.gettingStarted.show': '重新显示',

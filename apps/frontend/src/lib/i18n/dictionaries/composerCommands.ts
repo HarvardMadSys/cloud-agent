@@ -18,4 +18,15 @@ export const composerCommandsEn = {
   'commands.stopping': 'This run is already stopping.',
   'commands.modelUnavailable': 'No model can be chosen for this task right now.',
   'commands.exporting': 'Downloading the task log…',
+  'commands.context': 'Context',
+  'commands.contextHint': 'Open this task’s Context tab; nothing is sent',
+  'context.command.title': 'Context',
+  'context.command.noConversation':
+    'There is no context yet: it is recorded from this task’s first model request on.',
+  'context.command.insights': 'Context insights in Settings compare your earlier tasks.',
+  'context.command.openInsights': 'Open Context insights',
+  'context.command.close': 'Close',
+
+  'goal.commandFailed': 'Could not set the goal',
+  'goal.needsObjective': 'Add what “done” means — e.g. /goal make the unit tests pass',
 };

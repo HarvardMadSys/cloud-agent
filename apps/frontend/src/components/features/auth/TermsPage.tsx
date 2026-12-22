@@ -8,6 +8,7 @@ import { AccountNotice, BackToLogin } from './AccountFrame';
 import { TermsBody, TermsDates, termsLang, type TextTerms } from './TermsDocument';
 import { parseTerms, shownTerms, type ShownTerms } from './termsContent';
 import { useAuthOptionsState } from './useAuthOptions';
+import '@/lib/i18n/dictionaries/accountParity';
 
 function Article({ header, children }: { header?: ReactNode; children: ReactNode }) {
   const { t } = useLocale();

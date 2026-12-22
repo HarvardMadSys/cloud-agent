@@ -33,6 +33,8 @@ import {
   useFocusAdded,
 } from './UsageParts';
 import { STATE_ORDER, decimal, formatMemory, relativeTime } from './usagePresent';
+import '@/lib/i18n/dictionaries/usage';
+import '@/lib/i18n/dictionaries/context';
 
 /** Hosts sample every 15 seconds; reading faster shows nothing new. */
 export const CONTAINER_REFRESH_MS = 15_000;

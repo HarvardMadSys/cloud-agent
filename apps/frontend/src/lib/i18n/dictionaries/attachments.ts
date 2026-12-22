@@ -48,4 +48,6 @@ export const attachmentsEn = {
   'attach.dropFailed': 'Could not read dropped files',
   'attach.sent': 'Attached files',
   'attach.sentAt': 'In the sandbox at /uploads/{path}',
+  'ssh.statusPending': 'Not checked',
+  'ssh.statusFailed': 'Check failed',
 };

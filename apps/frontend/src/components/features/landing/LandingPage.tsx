@@ -11,6 +11,7 @@ import { DeploymentFooter } from '@/components/DeploymentFooter';
 import { HeaderCredit } from '@/components/ProjectCredit';
 import { LandingHero } from './LandingHero';
 import { AcknowledgementsSection, Claims, ClosingSection, COLUMN } from './LandingSections';
+import '@/lib/i18n/dictionaries/landing';
 
 const BUTTON =
   'ui-focus-ring inline-flex h-11 items-center justify-center rounded-lg px-5 text-[15px] font-medium transition-colors';

@@ -1,6 +1,8 @@
+import { english } from '../english';
+
 // Nothing here names a provider: the connection's own name is the only one shown.
 
-export const providedModelsEn = {
+export const providedModelsEn = english({
   'provided.title': 'Available models',
   'adminModels.tab': 'Models',
   'adminModels.section':
@@ -110,4 +112,4 @@ export const providedModelsEn = {
   'adminModels.notes.saved': 'Saved. Accounts see them the next time they open New task.',
   'adminModels.error.noteUnknownModel':
     'A model you described is no longer listed for this key. Reload the page and try again.',
-} as const;
+} as const);

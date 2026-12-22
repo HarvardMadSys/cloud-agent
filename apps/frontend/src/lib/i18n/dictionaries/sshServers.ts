@@ -1,4 +1,6 @@
-export const sshServersEn = {
+import { english } from '../english';
+
+export const sshServersEn = english({
   'ssh.description':
     'Let agents reach your own Linux servers with ssh, scp and rsync. The platform makes a key for each server; you add its public key to the server.',
   'ssh.risk':
@@ -9,8 +11,6 @@ export const sshServersEn = {
     'SSH servers need the deployment’s credential encryption key. Ask an administrator.',
   'ssh.loadFailed': 'Could not load SSH servers.',
   'ssh.statusReady': 'Ready',
-  'ssh.statusPending': 'Not checked',
-  'ssh.statusFailed': 'Check failed',
   'ssh.check': 'Check connection',
   'ssh.manage': 'Manage',
   'ssh.edit': 'Edit',
@@ -49,4 +49,4 @@ export const sshServersEn = {
   'ssh.rotateHint':
     'Install the new key, then test it. The old key keeps working until the new one logs in; remove the old line afterwards.',
   'ssh.testNewKey': 'Test the new key',
-};
+});

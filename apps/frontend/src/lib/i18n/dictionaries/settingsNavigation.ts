@@ -1,0 +1,28 @@
+export const settingsNavigationEn = {
+  'settings.navigation': 'Settings',
+  'settings.general': 'General',
+  'settings.connections': 'Connections',
+  'settings.resizeNavigation': 'Resize settings navigation',
+  'settings.backToChats': 'Back to tasks',
+  'settings.collapseNavigation': 'Collapse settings navigation',
+  'settings.expandNavigation': 'Expand settings navigation',
+  'settings.models.title': 'Models',
+  'settings.plugins': 'Plugins & MCPs',
+  'settings.integrations': 'Integrations',
+  'settings.ssh': 'SSH connections',
+  'settings.environments': 'Environments',
+  'settings.title': 'My settings',
+  'settings.shortcuts.title': 'Keyboard shortcuts',
+  'settings.profile.imageAlt': 'Your profile image',
+  'settings.memory.title': 'Memory',
+  'settings.appearance.title': 'Appearance',
+  'settings.appearance.light': 'Light',
+  'settings.appearance.dark': 'Dark',
+  'settings.appearance.system': 'System',
+
+  'settings.language.title': 'Language',
+
+  'teams.title': 'Teams',
+  'security.title': 'Account',
+  'settings.usage.title': 'Usage',
+};

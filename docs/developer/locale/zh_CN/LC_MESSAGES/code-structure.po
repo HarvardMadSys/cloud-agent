@@ -1110,6 +1110,40 @@ msgstr ""
 "依赖显式，提取组件时保留延迟加载。"
 
 #: ../developer/code-structure.md:302
+msgid "What a page downloads first"
+msgstr "页面首次下载什么"
+
+#: ../developer/code-structure.md:304
+msgid ""
+"The shell, the task list and the composer ship with every page, and so "
+"does everything their modules import. Give a small piece that they share "
+"with a feature a file of its own. Put a dialog or panel that only some "
+"readers open behind `onDemand` "
+"([`onDemand.tsx`](../../apps/frontend/src/lib/onDemand.tsx)), and load "
+"its code when the control that opens it appears. `e2e/first-load.spec.ts`"
+" fails when the scripts of New task or of a task page grow past their "
+"limit."
+msgstr ""
+"外壳、任务列表和输入框随每个页面下载，它们的模块导入的一切也一样。它们与某个功能共用的小块代码，应单独放一个文件。只有部分读者会打开的对话框或面板，放在"
+" "
+"`onDemand`（[`onDemand.tsx`](../../apps/frontend/src/lib/onDemand.tsx)）后面，并在打开它的控件出现时加载其代码。新建任务页或任务页的脚本超过上限时，`e2e"
+"/first-load.spec.ts` 会失败。"
+
+#: ../developer/code-structure.md:312
+msgid ""
+"The English strings are in `lib/i18n/dictionaries/`. `shell.ts` lists the"
+" dictionaries that every page needs. Each of the others wraps its strings"
+" in `english()` and ships with the code that says them, which imports it,"
+" as in `import '@/lib/i18n/dictionaries/teams'`. `englishStrings.test.ts`"
+" names every string that a page could show without its dictionary. "
+"Chinese is one chunk that only its readers download."
+msgstr ""
+"英文字符串在 `lib/i18n/dictionaries/`。`shell.ts` 列出每个页面都需要的字典。其余每个字典用 "
+"`english()` 包住自己的字符串，随用到它们的代码一起下载，由那段代码导入，例如 `import "
+"'@/lib/i18n/dictionaries/teams'`。页面可能显示、却没有导入其字典的每个字符串，`englishStrings.test.ts`"
+" 都会指出。中文是单独一个 chunk，只有中文读者才下载。"
+
+#: ../developer/code-structure.md:302
 msgid "Add a feature without losing the structure"
 msgstr "加功能时别把结构弄乱"
 

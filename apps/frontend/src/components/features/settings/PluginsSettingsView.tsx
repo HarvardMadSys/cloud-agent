@@ -7,6 +7,7 @@ import {
 } from '@/components/features/agents/mcp/McpConnectionsSection';
 import { SkillsSection } from '@/components/features/agents/skills/SkillsSection';
 import { SettingsPage } from './SettingsPage';
+import '@/lib/i18n/dictionaries/settings';
 
 export function PluginsSettingsView({
   authorizationResult,

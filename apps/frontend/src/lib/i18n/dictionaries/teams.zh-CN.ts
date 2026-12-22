@@ -1,7 +1,6 @@
 import type { teamsEn } from './teams';
 
 export const teamsZhCN: Record<keyof typeof teamsEn, string> = {
-  'teams.title': '团队',
   'teams.description': '邀请一起工作的人加入团队，由 Owner 或管理员审核加入申请。',
   'teams.signIn': '登录后查看你的团队。',
   'teams.pendingTitle': '等待批准',

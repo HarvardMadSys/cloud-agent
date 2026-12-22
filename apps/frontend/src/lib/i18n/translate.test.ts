@@ -2,9 +2,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-// A fresh copy of the module for each test, so each starts with only English.
+// A fresh copy of the module for each test, so each starts with only English: the shell's strings,
+// and those of an area whose code has come.
 async function freshTranslate() {
   vi.resetModules();
+  await import('./dictionaries/usage');
   return import('./translate');
 }
 
@@ -19,6 +21,14 @@ describe('loadDictionary', () => {
     expect(isDictionaryLoaded('en')).toBe(true);
     expect(translate('en', 'settings.title')).toBe('My settings');
     await expect(loadDictionary('en')).resolves.toMatchObject({ 'settings.title': 'My settings' });
+  });
+
+  it("has an area's English once the area's code has come", async () => {
+    vi.resetModules();
+    const { loadDictionary, translate } = await import('./translate');
+    const { usageEn } = await import('./dictionaries/usage');
+    expect(translate('en', 'settings.usage.showMore', { count: 7 })).toBe('Show 7 more');
+    await expect(loadDictionary('en')).resolves.toMatchObject(usageEn);
   });
 
   it('answers in English until the Chinese has loaded', async () => {

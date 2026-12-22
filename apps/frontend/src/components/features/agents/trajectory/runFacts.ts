@@ -6,7 +6,7 @@ import type { Translator } from '@/lib/i18n/translate';
 import type { AgentJobApi, AgentJobApiState } from '@/lib/api/agents';
 import { formatDuration } from '@/lib/metricFormat';
 
-import { recordedResultUrl } from '../conversation/recordedTurnOutputs';
+import { recordedResultUrl } from '../recordedResultUrl';
 import type { AgentJob } from '../types';
 import { failureCauseOf, isRepositoryTooLarge, ownerFailureMessage } from '../adapt/jobState';
 import { hasLostContext, ownerRunNote } from '../conversationJob';

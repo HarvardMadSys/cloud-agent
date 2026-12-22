@@ -1,4 +1,6 @@
-export const trajectoryEn = {
+import { english } from '../english';
+
+export const trajectoryEn = english({
   'trajectory.region': 'Trajectory',
   'trajectory.noEvents':
     'This task stored no events. A task that ran before event capture, or one whose first run never started, has nothing to show here.',
@@ -21,35 +23,6 @@ export const trajectoryEn = {
   'trajectory.span': '{label} ({kind}, step {step})',
   'trajectory.spanTitle': '{label} ({kind})',
   'trajectory.spanPartial': 'Its start or its end is not recorded.',
-  // Lowercase inside the span frames; `stepDetails.kind.*` is the capitalized word.
-  'trajectory.kind.user': 'user',
-  'trajectory.kind.assistant': 'assistant',
-  'trajectory.kind.tool': 'tool',
-  'trajectory.kind.event': 'event',
-  'trajectory.label.user': 'User message',
-  'trajectory.label.steer': 'Steer message',
-  'trajectory.label.assistant': 'Assistant message',
-  'trajectory.label.thinking': 'Thinking',
-  'trajectory.label.subagent': 'Subagent message',
-  'trajectory.label.emptyAssistant': 'Empty assistant record',
-  'trajectory.label.toolResult': 'Tool result',
-  'trajectory.label.runtimeRecords': 'Runtime records',
-  // Codex records its shell command as `commandExecution`.
-  'trajectory.label.shell': 'Shell',
-  'trajectory.label.unnamedTool': 'tool',
-  'trajectory.label.runCompleted': 'Completed',
-  'trajectory.label.runFailed': 'Failed',
-  'trajectory.label.runStopped': 'Stopped by you',
-  'trajectory.label.runCancelled': 'Cancelled',
-  'trajectory.label.toolErrors': 'Tool errors',
-  'trajectory.outcome.recovered.one': '{count} recovered tool error',
-  'trajectory.outcome.recovered.other': '{count} recovered tool errors',
-  'trajectory.outcome.failedCalls.one': '{count} tool call failed',
-  'trajectory.outcome.failedCalls.other': '{count} tool calls failed',
-  'trajectory.lane.input': 'User',
-  'trajectory.lane.model': 'Assistant',
-  'trajectory.lane.tools': 'Tools',
-  'trajectory.lane.other': 'Other',
   'trajectory.laneSteps': 'Steps on this lane: {count}',
   'trajectory.modelLaneTime':
     'Each bar runs from the record the model answered to its last output, as the platform received them',
@@ -65,11 +38,6 @@ export const trajectoryEn = {
   'trajectory.runDetails': 'Run details ›',
   'trajectory.delegated': '↳ Subagent',
   'trajectory.delegatedTitle': 'Activity recorded from a delegated agent',
-  'trajectory.steer': 'Steer',
-  'trajectory.steerDuringStep': 'Steer · during step {step}',
-  'trajectory.steerTitle': 'Sent while the turn ran',
-  'trajectory.steerDuringStepTitle':
-    'Sent while the turn ran. It arrived during step {step} of the turn’s trajectory.',
   'trajectory.actor.user': 'user',
   'trajectory.actor.assistant': 'assistant',
   'trajectory.actor.tool': 'tool',
@@ -79,16 +47,6 @@ export const trajectoryEn = {
   'trajectory.actor.workspace': 'workspace',
   'trajectory.generatingText': 'Generating…',
   'trajectory.noText': '(no text recorded)',
-  'trajectory.task.created': 'Added to-do · {subject}',
-  'trajectory.task.createdNumbered': 'Added to-do #{id} · {subject}',
-  'trajectory.task.movedTo': 'To-do #{id} → {status}',
-  'trajectory.task.updated': 'Updated to-do #{id}',
-  'trajectory.task.list.one': 'Wrote {count} to-do · {done} done',
-  'trajectory.task.list.other': 'Wrote {count} to-dos · {done} done',
-  'trajectory.task.status.pending': 'Pending',
-  'trajectory.task.status.inProgress': 'In progress',
-  'trajectory.task.status.completed': 'Done',
-  'trajectory.task.status.deleted': 'Removed',
   'trajectory.section.unnamed': 'To-do {id}',
   'trajectory.section.failed': '{count} failed',
   'trajectory.group.calls': '{count} calls',
@@ -107,15 +65,9 @@ export const trajectoryEn = {
   'trajectory.skipped': 'Skipped',
   'trajectory.generating': 'Generating',
   'trajectory.waiting': 'Waiting',
-  'trajectory.noSubagentSteps': 'No steps were recorded for this subagent.',
-  'trajectory.noSteps':
-    'No execution steps recorded yet. Runtime records for a run are in Run details.',
-  'trajectory.noMatch': 'No step matches “{query}”.',
   'trajectory.filter.label': 'Show only',
-  'trajectory.filter.errors': 'Errors',
   'trajectory.filter.otherTitle':
     'Run outcomes, runtime events and recorded context: every step that is not a message from you, an assistant step or a tool call',
-  'trajectory.noFilterMatch': 'No step matches this filter.',
   'trajectory.stepRecords': 'Step records',
   'trajectory.keys.title': 'Keyboard shortcuts',
   'trajectory.keys.note':
@@ -140,7 +92,6 @@ export const trajectoryEn = {
   'trajectory.keys.help': 'Show these shortcuts',
   'trajectory.keys.close': 'Close',
   'trajectory.keys.escape': 'Close this list, then the step details',
-  'trajectory.linkMissing': 'The linked step is not in this task.',
   'trajectory.time.title': 'Time breakdown',
   'trajectory.time.none': 'Timing not recorded yet.',
   'trajectory.time.execution': 'Elapsed',
@@ -149,15 +100,11 @@ export const trajectoryEn = {
   'trajectory.time.split': 'Using tools {tools} · Other work {other}',
   'trajectory.time.approximate':
     'Some tool calls are timed from messages, including event-processing delay.',
-  'trajectory.time.partial':
-    'This total leaves out runs that are not loaded and attempts with no recorded time.',
   'trajectory.time.unavailable': '— means not available: some attempt has no usable time for it.',
-  'trajectory.time.noTime': 'Not available: no loaded run has a recorded time.',
   'trajectory.time.live': 'Elapsed counts up while a run is going.',
   'trajectory.time.byAttempt': 'By run and attempt ({count})',
   'trajectory.time.turnAttempt': 'Run / attempt',
 
-  'stepDetails.title': 'Step details',
   'stepDetails.gone': 'This step is no longer in the stored trajectory.',
   'stepDetails.heading': '{kind} · Run {turn} · Step {step}',
   'stepDetails.kind.user': 'User',
@@ -175,19 +122,7 @@ export const trajectoryEn = {
   'stepDetails.copyLink': 'Copy link to step',
   'stepDetails.stepLink': 'Step link',
   'stepDetails.runTurn': 'Run {turn}',
-  'stepDetails.runDetails': 'Run details',
-  'stepDetails.resize': 'Resize step details',
   'stepDetails.views': 'Step detail views',
-  'stepDetails.tab.summary': 'Summary',
-  'stepDetails.tab.raw': 'Raw',
-  'stepDetails.tab.systemPrompt': 'System prompt',
-  'stepDetails.tab.tools': 'Tools',
-  'stepDetails.tab.overview': 'Overview',
-  'stepDetails.tab.usage': 'Usage',
-  'stepDetails.preview': 'Preview',
-  'stepDetails.payload': 'Payload',
-  'stepDetails.result': 'Result',
-  'stepDetails.timing': 'Timing',
   'stepDetails.arguments': 'Arguments',
   'stepDetails.outputSoFar': 'Output so far',
   'stepDetails.records': 'Records',
@@ -298,10 +233,7 @@ export const trajectoryEn = {
     'The permission mode is the CLI’s own statement of what it ran under. The platform asks for bypassPermissions because the sandbox, not an interactive prompt, is the boundary.',
 
   'runDetails.summary': 'Run {number} summary',
-  'runDetails.notRecorded': 'Status not recorded',
   'runDetails.elapsed': 'Elapsed',
-  'runDetails.failureMissing':
-    'The run stopped before it could finish. No failure details were recorded.',
   'runDetails.followUp': 'Review these details before sending a follow-up to try again.',
   'runDetails.signInRequired':
     'This task’s agent is not signed in. Sign in from the failed message or from the task’s Terminal tab.',
@@ -318,7 +250,6 @@ export const trajectoryEn = {
   'runDetails.loadUsageFailed': 'Could not load usage',
   'runDetails.loadingUsage': 'Loading usage…',
   'runDetails.noUsage': 'Usage was not recorded.',
-  'runDetails.usageTitle': 'Run {number} usage',
   'runDetails.cost': 'Cost',
   'runDetails.reported': 'Reported by the runtime',
   'runDetails.inputTokens': 'Input tokens',
@@ -349,4 +280,4 @@ export const trajectoryEn = {
   'runDetails.diffNote':
     'The workspace diff is the current shared workspace, not this run’s changes.',
   'runDetails.openDraftPr': 'Open draft pull request',
-};
+});

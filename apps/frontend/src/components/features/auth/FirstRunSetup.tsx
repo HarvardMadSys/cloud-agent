@@ -18,6 +18,7 @@ import { NewPasswordFields } from './NewPasswordFields';
 import { validNewPassword } from './passwordPolicy';
 import { SiteAddressStep } from './SiteAddressStep';
 import { useAuthOptions } from './useAuthOptions';
+import '@/lib/i18n/dictionaries/accountParity';
 
 const FINISH = '/admin/hosts';
 

@@ -49,4 +49,6 @@ export const attachmentsZhCN: Record<keyof typeof attachmentsEn, string> = {
   'attach.dropFailed': '无法读取拖入的文件',
   'attach.sent': '附加的文件',
   'attach.sentAt': '在沙箱中的位置：/uploads/{path}',
+  'ssh.statusPending': '待检测',
+  'ssh.statusFailed': '检测失败',
 };

@@ -1,4 +1,6 @@
-export const messageQueueEn = {
+import { english } from '../english';
+
+export const messageQueueEn = english({
   'queue.region': 'Queued messages',
   'queue.countOne': '1 pending',
   'queue.countMany': '{count} pending',
@@ -42,4 +44,4 @@ export const messageQueueEn = {
   'queue.removed': 'Message removed',
   'queue.attachmentsOne': '1 attachment',
   'queue.attachmentsMany': '{count} attachments',
-};
+});

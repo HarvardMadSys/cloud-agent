@@ -1,4 +1,6 @@
-export const environmentActionsEn = {
+import { english } from '../english';
+
+export const environmentActionsEn = english({
   'environment.actionsHelp':
     'Saved commands you can run with one click from a task’s Environment panel, such as running tests or a dev server.',
   'environment.noActions': 'No actions yet.',
@@ -15,4 +17,4 @@ export const environmentActionsEn = {
   'environment.actionCommandRequired': 'Enter a command for action {number}.',
   'environment.actionDirectoryInvalid':
     'The working directory of action {number} must be inside the workspace: a relative path such as . or apps/web.',
-};
+});

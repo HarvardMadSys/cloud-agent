@@ -13,6 +13,8 @@ import type { ContextPointApi, LatestContextApi } from '@/lib/api/agents';
 import { relativeTime } from '@/components/features/settings/usagePresent';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
+import { useLoadWhen } from '@/lib/onDemand';
+import { DeferredMcpSessionPanel } from '../../mcp/DeferredMcpSessionPanel';
 import type { CardNote } from '../CardInfo';
 import { useLateContent } from '../lateContent';
 import { DashCard, shareText } from './DashCard';
@@ -244,6 +246,7 @@ function ToolPermissions({
   buttonRef: RefObject<HTMLButtonElement>;
 }) {
   const { t } = useLocale();
+  useLoadWhen(true, DeferredMcpSessionPanel);
   return (
     <button
       ref={buttonRef}

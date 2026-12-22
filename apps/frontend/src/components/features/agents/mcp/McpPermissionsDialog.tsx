@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
 import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { useModalDialog } from '@/components/ui/useModalDialog';
-import { McpSessionPanel } from './McpSessionPanel';
+import { DeferredMcpSessionPanel } from './DeferredMcpSessionPanel';
 import { ExitGhost } from '@/lib/exitGhost';
 
 /**
@@ -59,7 +59,7 @@ export function McpPermissionsDialog({
           <DialogCloseButton label={t('attach.mcpPermissionsClose')} data-close onClick={onClose} />
         </div>
         <div className="min-h-0 overflow-y-auto px-6 pb-5">
-          <McpSessionPanel jobId={jobId} threadId={threadId} />
+          <DeferredMcpSessionPanel jobId={jobId} threadId={threadId} />
         </div>
       </div>
       <ExitGhost />

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { getGlobalEnvironment, listEnvironments } from '@/lib/api/environments';
 import type { EnvironmentConfig } from '@/lib/api/environments';
+import { DeferredEnvironmentDialog } from './DeferredEnvironmentDialog';
 import { EnvironmentPicker } from './EnvironmentPicker';
 import { held, press } from '@/test/heldRequest';
 import { globalEnvironment, savedEnvironment } from '@/test/environments';
@@ -23,6 +24,7 @@ vi.mock('@/lib/api/environments', () => ({
   suggestEnvironmentScript: vi.fn(),
   testEnvironment: vi.fn(),
 }));
+beforeAll(() => DeferredEnvironmentDialog.load());
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -57,7 +59,12 @@ it('opens on the chosen environment, and gives focus back to + New while the lis
   await waitFor(() =>
     expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ environment_id: 'env' })),
   );
+  const load = vi.spyOn(DeferredEnvironmentDialog, 'load');
+  view.rerender(picker(false));
+  expect(load).not.toHaveBeenCalled();
   view.rerender(picker(true));
+  // The editor's code is asked for before a reader can open it.
+  expect(load).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('radio', { name: /Development/ })).toHaveFocus();
 
   const reread = held<typeof listed>();

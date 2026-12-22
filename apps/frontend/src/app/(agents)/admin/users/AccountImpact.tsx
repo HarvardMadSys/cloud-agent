@@ -11,6 +11,7 @@ import type { AccountAction } from '@/lib/api/accounts';
 import { getAccountImpact, type AccountImpact } from '@/lib/api/accountAdmin';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
+import '@/lib/i18n/dictionaries/accountImpact';
 
 /** The actions that end the account's access, whose confirmation shows what that stops. */
 export const ENDS_ACCESS: ReadonlySet<AccountAction> = new Set(['revoke', 'suspend', 'delete']);

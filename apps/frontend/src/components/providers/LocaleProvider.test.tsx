@@ -50,7 +50,7 @@ async function mount(server: ServerRender = {}) {
     return (
       <main data-locale={locale} data-requested={requestedLocale} data-settling={settling}>
         <h1>{t('settings.title')}</h1>
-        <p data-testid="unseeded">{t('contextInsights.conversations')}</p>
+        <p data-testid="unseeded">{t('settings.language.title')}</p>
         <button type="button" onClick={() => setLocale('zh-CN')}>
           简体中文
         </button>
@@ -199,11 +199,11 @@ describe('a page the server rendered in its language', () => {
     await mount({ initialLocale: 'zh-CN', strings: { 'settings.title': '我的设置' } });
     expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
     expectSettling(false);
-    expect(screen.getByTestId('unseeded')).toHaveTextContent('Tasks');
+    expect(screen.getByTestId('unseeded')).toHaveTextContent('Language');
 
     await chunk.deliver();
     expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
-    expect(screen.getByTestId('unseeded')).toHaveTextContent('任务');
+    expect(screen.getByTestId('unseeded')).toHaveTextContent('语言');
     expectSettling(false);
   });
 

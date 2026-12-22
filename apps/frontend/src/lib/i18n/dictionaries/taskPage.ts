@@ -1,4 +1,6 @@
-export const taskPageEn = {
+import { english } from '../english';
+
+export const taskPageEn = english({
   'workspaceFiles.download': 'Download file',
   'workspaceFiles.pathLabel': 'Repository-relative file or folder path',
   'workspaceFiles.pathPlaceholder': 'Open file or folder by path…',
@@ -206,8 +208,6 @@ export const taskPageEn = {
   'taskActions.pinFailed': 'Could not update this pin',
   'taskActions.downloadLogFailed': 'Could not download the task log',
 
-  'paneResizer.title': '{label} (double-click to reset)',
-
   'workspaceTabs.views': 'Workspace views',
   'workspaceTabs.close': 'Close sidebar',
   'workspace.region': 'Task workspace',
@@ -315,4 +315,4 @@ export const taskPageEn = {
   'gitPanel.pinnedBase': 'the pinned base',
   'gitPanel.noPullRequest': 'No pull request yet. Ask the agent to open one.',
   'gitPanel.noCommits': 'Commit history is available for live workspaces.',
-};
+});

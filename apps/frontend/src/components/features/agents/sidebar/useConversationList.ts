@@ -4,7 +4,7 @@ import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { onRetryReads, readAnswered, readFailed } from '@/lib/api/serverReach';
 import { failureText } from '@/lib/utils/errors';
 import { onAgentRecordsChanged } from '../agentPush';
-import { toDisplayJob } from '../adapt/jobAdapter';
+import { recordedJob } from '../adapt/recordedJob';
 import type { AgentJob } from '../types';
 import type { ConversationReader } from './sidebarReadQueue';
 
@@ -25,7 +25,7 @@ export interface SidebarConversation {
 export function conversationRow(row: AgentConversationApi): SidebarConversation {
   return {
     key: row.job.thread_id,
-    job: { ...toDisplayJob(row.job), title: row.title },
+    job: { ...recordedJob(row.job), title: row.title },
     jobIds: [row.job.id],
     archived: row.archived,
     lastActivityAt: row.last_activity_at,

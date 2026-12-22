@@ -1,4 +1,6 @@
-export const providerSignInEn = {
+import { english } from '../english';
+
+export const providerSignInEn = english({
   'providerSignIn.continue': 'Continue with {name}',
   'providerSignIn.leaving': 'Opening {name}…',
   // One sentence around a link to the Terms.
@@ -50,4 +52,4 @@ export const providerSignInEn = {
     'Add a phone number, or an email address and a password, first: without them this account could not sign in.',
   'providerSignIn.notLinkedNow': 'This account is not linked any more.',
   'providerSignIn.signInAgain': 'Sign in again with {name}',
-} as const;
+} as const);

@@ -25,4 +25,5 @@ export const appShellEn = {
     'Something on it failed to render. Retry, or open another task or page.',
 
   'admin.aboutPage': 'About {section}',
+  'paneResizer.title': '{label} (double-click to reset)',
 };

@@ -24,6 +24,7 @@ import {
 } from '@/lib/api/teams';
 import { TeamDetails } from './TeamDetails';
 import { GHOST, INPUT, SECONDARY, formatTeamTime, teamErrorMessage } from './teamUi';
+import '@/lib/i18n/dictionaries/teams';
 
 export function TeamsSettingsView() {
   const t = useT();

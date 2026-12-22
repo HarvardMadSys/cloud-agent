@@ -10,8 +10,6 @@ export const sshServersZhCN: Record<keyof typeof sshServersEn, string> = {
   'ssh.unconfigured': '需要管理员先配置凭据加密密钥，才能添加 SSH 服务器。',
   'ssh.loadFailed': '无法加载 SSH 服务器。',
   'ssh.statusReady': '可用',
-  'ssh.statusPending': '待检测',
-  'ssh.statusFailed': '检测失败',
   'ssh.check': '检测连接',
   'ssh.manage': '管理',
   'ssh.edit': '编辑',

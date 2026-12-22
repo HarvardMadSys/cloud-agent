@@ -58,6 +58,10 @@ import { firstRunZhCN } from './firstRun.zh-CN';
 import { messageQueueZhCN } from './messageQueue.zh-CN';
 import { teamsZhCN } from './teams.zh-CN';
 import { sshServersZhCN } from './sshServers.zh-CN';
+import { settingsNavigationZhCN } from './settingsNavigation.zh-CN';
+import { connectionStatusZhCN } from './connectionStatus.zh-CN';
+import { trajectoryStepsZhCN } from './trajectorySteps.zh-CN';
+import { environmentEditorZhCN } from './environmentEditor.zh-CN';
 
 import type { TranslationKey } from './en';
 
@@ -129,4 +133,8 @@ export const zhCN: Record<TranslationKey, string> = {
   ...messageQueueZhCN,
   ...teamsZhCN,
   ...sshServersZhCN,
+  ...settingsNavigationZhCN,
+  ...connectionStatusZhCN,
+  ...trajectoryStepsZhCN,
+  ...environmentEditorZhCN,
 };

@@ -11,8 +11,9 @@ import {
   within,
 } from '@testing-library/react';
 import { useRef, useState } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { DeferredMcpSessionPanel } from './DeferredMcpSessionPanel';
 import { McpPermissionsDialog, useMcpPermissionsDialog } from './McpPermissionsDialog';
 import { press } from '@/test/heldRequest';
 
@@ -24,6 +25,8 @@ vi.mock('./McpSessionPanel', () => ({
   ),
 }));
 
+// The button that opens the dialog has asked for its panel.
+beforeAll(() => DeferredMcpSessionPanel.load());
 afterEach(cleanup);
 
 describe('McpPermissionsDialog', () => {

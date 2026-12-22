@@ -5,23 +5,14 @@ import type {
   AgentThreadEventApi,
   AgentThreadMessageApi,
 } from '@/lib/api/agents';
-import { projectKey } from '@/lib/temporaryWorkspace';
-import { recordedResultUrl } from '../conversation/recordedTurnOutputs';
 import { isRecord } from '../trajectory/payload';
 import type { AgentAttempt, AgentEvent, AgentHistoryTurn, AgentJob } from '../types';
 import {
   workspaceGitProjection,
   type WorkspaceGitOptions,
 } from '../workspace/workspaceGitMetadata';
-import { attachedFiles } from './attachedFiles';
-import {
-  failureCauseOf,
-  ownerFailureMessage,
-  storedGoalTurn,
-  toDisplayGoal,
-  toDisplayState,
-} from './jobState';
-import { toAttemptTelemetry, toTurnResources } from './resources';
+import { promptTitle, recordedJob } from './recordedJob';
+import { toAttemptTelemetry } from './resources';
 import {
   displayHistoryTurn,
   extendsRecords,
@@ -209,64 +200,22 @@ function adaptJob(
   log: TurnLog,
   facts: ThreadFacts | undefined,
 ): AgentJob {
-  const failureCause = failureCauseOf(job.detail);
-  const attachments = attachedFiles(job);
-  const goalTurn = storedGoalTurn(job);
   const historyLoading = options.historyLoading === true;
   const thread = projectThread(job, facts, projectHistory, {
     events: options.events ?? [],
     threadEvents: options.threadEvents,
     historyLoading,
   });
-  const workspacePrUrl = recordedResultUrl(job.workspace_pr_url);
   const source = options.thread?.forked_from;
 
   return {
-    id: job.id,
-    createdAt: job.created_at,
-    startedAt: job.started_at,
-    finishedAt: job.finished_at,
-    currentAttemptId: job.current_attempt_id,
-    pinnedAt: job.pinned_at,
-    archivedAt: job.archived_at,
-    title: job.title ?? options.thread?.title ?? job.task_prompt.split('\n')[0].slice(0, 80),
-    prompt: job.task_prompt,
-    state: toDisplayState(job),
-    cancelRequested: job.cancel_requested,
-    conversationState: job.conversation_state,
-    stateNote: job.detail ? ownerFailureMessage(job.detail) : undefined,
-    ...(failureCause ? { failureCause } : {}),
-    ...(attachments ? { attachmentCount: attachments.length, attachments } : {}),
-    ...(job.thread_preview ? { threadPreview: true } : {}),
-    repo: projectKey(job.repo),
-    baseRef: job.base_ref ?? undefined,
-    baseSha: (job.base_sha ?? '').slice(0, 7),
-    branch: job.output_branch ?? '',
-    runtime: job.runtime,
-    model: job.model,
-    ...(job.model_connection_id ? { modelConnectionId: job.model_connection_id } : {}),
-    reasoningEffort: job.reasoning_effort ?? undefined,
-    skills: job.skills ?? [],
-    ...(job.goal ? { goal: toDisplayGoal(job.goal) } : {}),
-    ...(goalTurn ? { goalTurn } : {}),
-    ...(job.context_status ? { contextStatus: job.context_status } : {}),
-    ...(job.resident_state ? { residentState: job.resident_state } : {}),
-    ...(job.sandbox_id ? { sandboxId: job.sandbox_id } : {}),
-    ...(job.workspace_shared ? { workspaceShared: true } : {}),
-    ...(job.native_state ? { nativeState: job.native_state } : {}),
-    ...(job.native_fork_available ? { nativeForkAvailable: true } : {}),
-    ...(job.native_fork_unavailable ? { nativeForkUnavailable: job.native_fork_unavailable } : {}),
-    ...(job.fork_anchor_job_id ? { forkSourceJobId: job.fork_anchor_job_id } : {}),
-    ...(workspacePrUrl ? { workspacePrUrl } : {}),
-    ...(typeof job.duration_ms === 'number' ? { durationMs: job.duration_ms } : {}),
-    ...(job.resources ? { resources: toTurnResources(job.resources) } : {}),
+    ...recordedJob(job),
+    title: job.title ?? options.thread?.title ?? promptTitle(job),
     ...projectAttempts(job, log),
     events: transcriptRows(log.rows, facts?.messagesByJob.get(job.id) ?? [], historyLoading),
     ...liveFields(log),
     ...workspaceGitProjection(options),
-    threadId: job.thread_id,
     ...(source ? { forkedFrom: { jobId: source.job_id, title: source.title } } : {}),
-    turnNo: job.turn_no,
     ...thread,
   };
 }

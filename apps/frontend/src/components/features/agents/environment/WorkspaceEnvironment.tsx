@@ -24,8 +24,8 @@ import type {
   EnvironmentVariable,
 } from '@/lib/api/environments';
 import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
-import { EnvironmentDialog } from './EnvironmentDialog';
-import { emptyEnvironment } from './EnvironmentManager';
+import { DeferredEnvironmentDialog } from './DeferredEnvironmentDialog';
+import { emptyEnvironment } from './emptyEnvironment';
 import {
   ACTIVE_STATES,
   Badge,
@@ -35,6 +35,7 @@ import {
   usePhaseLabel,
 } from './EnvironmentStatus';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { useLoadWhen } from '@/lib/onDemand';
 
 type Status = 'none' | 'pending' | 'preparing' | 'ready' | 'failed';
 const STATUS: Record<
@@ -128,6 +129,7 @@ export function WorkspaceEnvironment({
     config: EnvironmentConfig;
     globals: EnvironmentConfig;
   } | null>(null);
+  useLoadWhen(visible, DeferredEnvironmentDialog);
   useEffect(() => {
     if (!visible) return;
     let active = true;
@@ -559,7 +561,7 @@ export function WorkspaceEnvironment({
         </ErrorText>
       ) : null}
       {editing ? (
-        <EnvironmentDialog
+        <DeferredEnvironmentDialog
           initial={editing.config}
           globals={editing.globals}
           onSaved={() => setReload((v) => v + 1)}
