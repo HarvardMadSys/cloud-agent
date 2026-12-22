@@ -24,7 +24,7 @@ function draftOf(filters: AuditFilters): Draft {
 }
 
 const CHIP = `ui-focus-ring ${QUICK_VIEW.replace('min-h-9', 'min-h-11')}`;
-const FIELD = 'flex min-w-0 flex-[1_1_9rem] sm:max-w-[11rem]';
+const FIELD = 'flex min-w-0 flex-[1_1_9rem] sm:max-w-[11rem] sm:basis-40';
 const DAY = 'flex min-w-0 items-center gap-2 text-xs text-secondary';
 
 export function AuditFilterForm({
@@ -80,7 +80,7 @@ export function AuditFilterForm({
         }}
         className={FILTER_ROW}
       >
-        <label className="flex min-w-0 flex-[1_1_14rem] sm:max-w-xs">
+        <label className="flex min-w-0 flex-[1_1_21rem] sm:max-w-sm">
           <span className="sr-only">Search</span>
           <input
             type="search"
@@ -88,7 +88,7 @@ export function AuditFilterForm({
             maxLength={200}
             placeholder="Search names, ids, actions, reasons, details"
             onChange={(event) => edit({ q: event.target.value })}
-            className={INPUT}
+            className={`${INPUT} text-ellipsis`}
           />
         </label>
         <div className="flex min-w-0 flex-[1_1_11rem] sm:max-w-[14rem]">

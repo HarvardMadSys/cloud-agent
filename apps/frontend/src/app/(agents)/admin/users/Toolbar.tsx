@@ -184,10 +184,10 @@ export function Toolbar({
   return (
     <div className="flex flex-col gap-3">
       <div className={`${FILTER_ROW} gap-x-4`}>
-        <div className="relative w-full sm:w-72">
+        <div className="relative w-full sm:w-72 sm:max-w-80 sm:grow">
           <SearchIcon />
           <input
-            className="ui-input h-9 w-full pl-8 text-sm"
+            className="ui-input h-9 w-full text-ellipsis pl-8 text-sm"
             type="search"
             aria-label={t('adminAccounts.search')}
             placeholder={t('adminAccounts.searchPlaceholder')}

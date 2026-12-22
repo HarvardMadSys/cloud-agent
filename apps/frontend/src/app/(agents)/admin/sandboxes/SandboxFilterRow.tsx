@@ -47,7 +47,7 @@ export function SandboxFilterRow({
           const next = event.target.value;
           setFilters((current) => ({ ...current, search: next }));
         }}
-        className="ui-input min-h-11 min-w-64 max-w-md flex-1 px-3 placeholder:text-muted"
+        className="ui-input min-h-11 min-w-64 max-w-md flex-[1_1_22rem] text-ellipsis px-3 placeholder:text-muted"
       />
       <Select
         aria-label="Sandbox host"

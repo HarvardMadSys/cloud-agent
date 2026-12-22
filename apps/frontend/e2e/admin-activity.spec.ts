@@ -1,5 +1,6 @@
 import { type Page } from '@playwright/test';
 import { noUnknownCalls } from './fixture';
+import { hintRoom } from './hintRoom';
 import { expect, test } from './network-change';
 
 const now = Date.UTC(2026, 11, 20, 12);
@@ -281,5 +282,24 @@ test.describe('beside the task list at 1,100px', () => {
     await expect(
       page.getByText('Unavailable: the turn recorded no agent activity to estimate them from.'),
     ).toBeVisible();
+  });
+});
+
+test.describe('beside the task list at 1,280px', () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
+  test('the Sandboxes search shows its whole hint, and its row stays within the page', async ({
+    page,
+  }) => {
+    await page.route('**/api/admin/agent/sandboxes?*', (route) =>
+      route.fulfill({
+        json: { sandboxes: [], next_cursor: null, total_count: 0, observed_at: iso(now) },
+      }),
+    );
+    await page.goto('/admin/sandboxes');
+    const search = page.getByRole('searchbox', { name: 'Search sandboxes' });
+    expect(await hintRoom(search)).toBeGreaterThanOrEqual(0);
+    const row = search.locator('..');
+    expect(await row.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
   });
 });
