@@ -1,7 +1,3 @@
-// A conversation's state as the task list and the admin pages name it, its
-// execution history, and how its Markdown names an image. The state of a
-// conversation waiting for its agent's sign-in is in `./subscriptionSignIn.ts`.
-
 export const conversationEn = {
   'conversation.state.queued': 'Queued',
   'conversation.state.running': 'Running',

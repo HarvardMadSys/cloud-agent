@@ -8,10 +8,8 @@ import { useAuthOptions } from './useAuthOptions';
 
 export function EmailRequestForm({ purpose }: { purpose: 'reset' | 'verify' }) {
   const t = useT();
-  // Both requests answer 503 while the deployment has no mail transport. The
-  // sign-in page hides its link here then, but this address is also reached
-  // directly and from "Request a new link", so say why instead of offering a
-  // form that can only fail. Unread options leave the form as it was.
+  // Both requests answer 503 without a mail transport: say why rather than offer a form that can
+  // only fail. Unread options leave the form as it is.
   const cannotMail = useAuthOptions()?.email_delivery === false;
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | null>(null);

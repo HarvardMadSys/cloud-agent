@@ -1,6 +1,3 @@
-// The Chinese for `./conversationActivity.ts`. Only `./zh-CN.ts` imports it,
-// so only readers of Chinese download it (see `../translate.ts`).
-
 import type { conversationActivityEn } from './conversationActivity';
 
 export const conversationActivityZhCN: Record<keyof typeof conversationActivityEn, string> = {

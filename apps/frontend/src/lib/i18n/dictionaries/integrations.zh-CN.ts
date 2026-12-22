@@ -1,6 +1,3 @@
-// The Chinese for `./integrations.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { integrationsEn } from './integrations';
 
 export const integrationsZhCN: Record<keyof typeof integrationsEn, string> = {
@@ -23,7 +20,6 @@ export const integrationsZhCN: Record<keyof typeof integrationsEn, string> = {
   'integrations.refused.expired': '代码托管授权已过期或无效。',
   'integrations.refused.failed': '无法完成代码托管授权，请重试。',
   'integrations.configureRepositories': '配置仓库',
-  'integrations.manage': '管理',
   'integrations.manageProvider': '管理 {name}',
   'integrations.reauthorize': '重新授权 {name}',
   'integrations.disconnectAccount': '断开 {name}',

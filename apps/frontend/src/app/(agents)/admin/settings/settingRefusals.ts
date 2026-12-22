@@ -7,8 +7,8 @@ import type {
 import type { SaveRefusal } from './ApplicationSettings';
 
 export type Changes = Record<string, AdminSettingValue | null>;
-// `snapshot` is what the review shows as current. It applies only at that
-// snapshot's revision, so another admin's later save is never overwritten unseen.
+// `snapshot` is what the review shows as current. The review applies only at that snapshot's
+// revision, so another admin's later save is never overwritten unseen.
 export type Review = {
   changes: Changes;
   reset?: AdminSettingDefinition;
@@ -17,33 +17,28 @@ export type Review = {
 /** A refused save, with the review whose Apply it answered. */
 export type Refused = SaveRefusal & { review: Review };
 
-/**
- * What a review saves: one field's default, or the group's drafts. A group
- * keeps the last refusal of each, so no refusal takes the place of another.
- */
+/** One field's default, or the group's drafts. A group keeps the last refusal of each. */
 function subject(review: Review): string {
   return review.reset?.key ?? '';
 }
 
-/** `refusals` without the ones `answered` picks, or `refusals` itself when it picks none. */
 function keep(refusals: Refused[], answered: (refusal: Refused) => boolean): Refused[] {
   const kept = refusals.filter((refusal) => !answered(refusal));
   return kept.length === refusals.length ? refusals : kept;
 }
 
-/** Applying `review` asks again what its last refusal refused, and the answer replaces it. */
+/** Applying `review` asks again what its last refusal refused. */
 export function withoutRefusalOf(refusals: Refused[], review: Review): Refused[] {
   return keep(refusals, (refusal) => subject(refusal.review) === subject(review));
 }
 
-/** The refusals once the server refused `refused`, in place of its subject's last one. */
 export function withRefusal(refusals: Refused[], refused: Refused): Refused[] {
   return [...withoutRefusalOf(refusals, refused.review), refused];
 }
 
 /**
- * An edit of `key` answers a refusal that names the field, or of a reset of
- * it, and a refused save of the group's drafts that named no field.
+ * An edit of `key` answers a refusal that names the field, or of a reset of it, and a refused save
+ * of the group's drafts that named no field.
  */
 export function afterEdit(refusals: Refused[], key: string): Refused[] {
   return keep(
@@ -54,10 +49,9 @@ export function afterEdit(refusals: Refused[], key: string): Refused[] {
 }
 
 /**
- * A restored default of `key`, which also drops that field's draft, answers a
- * refusal that names the field, and a refused save of the group's drafts once
- * none of its changes is a draft any more. `drafted` holds the fields that had
- * one when the reset was applied.
+ * A restored default also drops the field's draft, so it answers a refusal that names the field,
+ * and one of the group's drafts once none of its changes is still drafted. `drafted` holds the
+ * fields that had a draft when the reset was applied.
  */
 export function afterReset(
   refusals: Refused[],
@@ -75,11 +69,8 @@ export function afterReset(
 }
 
 /**
- * Where each refusal is said, once: in the review it answered while that is
- * open, else at the field the server named, or above the group's actions when
- * it named none of them. Another review open meanwhile moves none of them, so
- * none is said again when it closes. Refusals at one field are said together,
- * one per line; above the group, each is an alert of its own.
+ * Says each refusal once: in the review it answered while that is open, else at the field the
+ * server named, or above the group's actions. Refusals at one field are said together.
  */
 export function placeRefusals(
   errors: Record<string, string>,

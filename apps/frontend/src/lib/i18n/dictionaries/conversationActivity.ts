@@ -1,16 +1,5 @@
-// What a conversation shows about the work in its turns: the totals under the
-// composer, one turn's measurements, the Tasks & subagents window, a subagent
-// read as its own conversation, the recorded task and delegation cards, the
-// live status line, and a question the agent asks while it runs.
-//
-// The numbers follow the rules their components state: a measure that was not
-// taken is a dash, never a zero, and a timing derived from message arrival
-// says so.
-
 export const conversationActivityEn = {
   'threadStats.region': 'Task totals',
-  // The whole task's time in the status line on top of the composer, before
-  // its tool calls: "Elapsed 1m 0s · 4 tool calls".
   'threadStats.elapsed': 'Elapsed {duration}',
   'threadStats.title':
     'Every run of this task: time from each run’s start to its end, summed, and the tool calls the Trajectory lists. Context has the tokens, cache hits and where the time went.',
@@ -49,16 +38,12 @@ export const conversationActivityEn = {
   'turnFooter.partialDetail':
     'Usage is available for {percent}% of this run. Actual usage may be higher.',
   'turnFooter.hide': 'Hide',
-  // The task's tool calls on the composer's status line, after its time.
   'turnFooter.toolCalls.one': '{count} tool call',
   'turnFooter.toolCalls.other': '{count} tool calls',
   'turnFooter.processDetails': 'Process details',
-  // While, and if, the shown run's process details fail to load; Retry follows.
   'turnFooter.loadingAttempt': 'Loading this run’s details…',
   'turnFooter.attemptUnavailable': 'Could not load this run’s details.',
 
-  // The pane holds one list at a time, and its labels name it: `{name}` is
-  // one of the two names below, and `{title}` the list's heading.
   'activityWindow.name.todos': 'to-dos',
   'activityWindow.name.subagents': 'subagents',
   'activityWindow.close': 'Close {name}',
@@ -68,7 +53,6 @@ export const conversationActivityEn = {
   'activityWindow.subagents': 'Subagents',
   'activityWindow.noTodos': 'The agent has not listed any to-dos in this run.',
   'activityWindow.current': 'Current',
-  // Starts with `subagent.switch`, the words the transcript's switch shows.
   'activityWindow.switch': 'Switch to subagent: {title}',
   'activityWindow.switchTitle': 'Switch to this subagent',
   'activityWindow.stateNotRecorded': 'Agent state not recorded',
@@ -76,23 +60,15 @@ export const conversationActivityEn = {
 
   'liveStatus.region': 'Agent status',
   'liveStatus.elapsed': 'Elapsed activity time',
-  // A CLI being started once its sandbox is ready, by the agent's name, then the
-  // wait from its having the prompt to its first output.
   'liveStatus.starting': 'Starting {agent}…',
   'liveStatus.firstResponse': 'Waiting for the first response…',
   'liveStatus.runningTool': 'Running tool call',
-  // Before the command or call that runs, such as "Running npm test".
   'liveStatus.running': 'Running',
-  // The last lines a running command printed, under the status.
   'liveStatus.output': 'Latest output',
   'liveStatus.waiting': 'Thinking…',
   'liveStatus.receiving': 'Receiving LLM response',
-  // The agent has ended its turn and the platform is saving the workspace and
-  // ending the run. "Agent finished" waits for the run's end.
   'liveStatus.finishing': 'Finishing…',
 
-  // The task header's status pill (`job-detail/RunStatusPill.tsx`), before the
-  // run's time: one state for every place the page says it (`runState.ts`).
   'runState.region': 'Run status',
   'runState.queued': 'Queued',
   'runState.settingUp': 'Setting up',
@@ -106,8 +82,6 @@ export const conversationActivityEn = {
   'runState.stopped': 'Stopped',
   'runState.failed': 'Failed',
 
-  // The run's own status rows in Chat, each one row that changes in place:
-  // the sandbox getting ready, and a model provider's refusals being retried.
   'runStatus.settingUp': 'Setting up sandbox…',
   'runStatus.sandboxReady': 'Sandbox ready',
   'runStatus.providerBusy': 'The model provider is busy.',
@@ -132,11 +106,9 @@ export const conversationActivityEn = {
   'subagent.activity': 'Subagent activity',
   'subagent.switch': 'Switch to subagent',
   'subagent.empty': 'No activity has been recorded for this subagent.',
-  // How many calls a subagent made, beside the call that started it in Chat.
   'subagent.calls.one': '1 call',
   'subagent.calls.other': '{count} calls',
 
-  // The pane beside Chat that holds the shown turn's subagents, one box each.
   'subagentPane.region': 'Subagents',
   'subagentPane.title': 'Subagents',
   'subagentPane.list': 'Subagents of this run',
@@ -145,8 +117,6 @@ export const conversationActivityEn = {
   'subagentPane.close': 'Close subagents',
   'subagentPane.resize': 'Resize subagents',
 
-  // A status a runtime recorded for a task or a delegated agent; one it does
-  // not name here is shown as recorded.
   'toolActivity.status.pending': 'Pending',
   'toolActivity.status.inProgress': 'In progress',
   'toolActivity.status.completed': 'Completed',
@@ -159,7 +129,6 @@ export const conversationActivityEn = {
   'toolActivity.status.errored': 'Errored',
   'toolActivity.status.closed': 'Closed',
   'toolActivity.status.notFound': 'Not found',
-  // The names `toolActivity.ts` gives a recorded call.
   'toolActivity.title.plan': 'Plan',
   'toolActivity.title.tasks': 'To-dos',
   'toolActivity.title.createTask': 'Add to-do',
@@ -201,13 +170,11 @@ export const conversationActivityEn = {
   'toolActivity.truncated': 'The stored reply was cut short; this is not the whole answer.',
   'toolActivity.showLess': 'Show less',
   'toolActivity.showFull': 'Show full reply',
-  // A common call read from its arguments (`ToolCallReadingView.tsx`).
   'toolCall.command': 'Command',
   'toolCall.read': 'File read',
   'toolCall.change': 'File change',
   'toolCall.lines': 'lines {start}–{end}',
   'toolCall.fromLine': 'from line {start}',
-  // An edit whose old and new text are the same.
   'toolCall.noChange': 'no change',
   'toolCall.addedLines': 'Lines added: {count}',
   'toolCall.changedLines': 'Lines added: {added}, removed: {removed}',

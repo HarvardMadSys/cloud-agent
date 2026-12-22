@@ -1,8 +1,5 @@
-// The task header's context meter (`job-detail/ContextMeter.tsx`) and the
-// composers' line of what a message carries (`composer/ContextBar.tsx`).
-//
-// The meter's number is one finished request's input as the agent reported it.
-// The words never call it the live window.
+// The meter's number is one finished request's input as the agent reported it, never the live
+// window.
 
 export const contextMeterEn = {
   'contextMeter.size': 'Latest request: {tokens} tokens',

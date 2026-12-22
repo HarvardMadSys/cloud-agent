@@ -4,17 +4,10 @@ import { getDatabaseTools, setupPgAdmin, type DatabaseTools } from '@/lib/api/ad
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { accessDenied } from '../shared';
-import { trackedRequest, type DatabaseAccessProps } from './requests';
 
 const ERROR = 'text-sm text-status-error';
 
-/**
- * Admin → Database: pgAdmin. The page reads its state once and draws it in two
- * places: the link beside its heading when pgAdmin can be opened, and at the
- * foot of the page what it is, its first setup, and why it cannot be opened
- * when it cannot.
- */
-export function usePgAdmin({ trackRequest, onDenied }: DatabaseAccessProps) {
+export function usePgAdmin(onDenied: () => void) {
   const [tools, setTools] = useState<DatabaseTools | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -22,7 +15,7 @@ export function usePgAdmin({ trackRequest, onDenied }: DatabaseAccessProps) {
   const [starting, setStarting] = useState(false);
 
   useEffect(() => {
-    const { controller, release } = trackedRequest(trackRequest);
+    const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let polls = 0;
     setLoading(true);
@@ -48,9 +41,8 @@ export function usePgAdmin({ trackRequest, onDenied }: DatabaseAccessProps) {
     return () => {
       controller.abort();
       clearTimeout(timer);
-      release();
     };
-  }, [trackRequest, onDenied, reload]);
+  }, [onDenied, reload]);
 
   return {
     tools,
@@ -68,7 +60,6 @@ export function usePgAdmin({ trackRequest, onDenied }: DatabaseAccessProps) {
 
 export type PgAdminState = ReturnType<typeof usePgAdmin>;
 
-/** The link, offered only when pgAdmin can be opened. */
 export function PgAdminLink({ pgAdmin }: { pgAdmin: PgAdminState }) {
   const { tools } = pgAdmin;
   if (!tools?.available || !tools.url) return null;
@@ -87,9 +78,11 @@ export function PgAdminLink({ pgAdmin }: { pgAdmin: PgAdminState }) {
 
 export function PgAdminNotes({
   pgAdmin,
-  trackRequest,
   onDenied,
-}: DatabaseAccessProps & { pgAdmin: PgAdminState }) {
+}: {
+  pgAdmin: PgAdminState;
+  onDenied: () => void;
+}) {
   const { tools, error, loading, starting } = pgAdmin;
   return (
     <section className="flex max-w-3xl flex-col gap-2 border-t border-border pt-5">
@@ -108,7 +101,6 @@ export function PgAdminNotes({
       {tools?.enabled === false && <NotEnabled restoreUrl={tools.restore_url} />}
       {tools?.enabled && tools.setup_required && (
         <SetupForm
-          trackRequest={trackRequest}
           onCreated={pgAdmin.created}
           onDenied={onDenied}
           onConflict={pgAdmin.checkAgain}
@@ -141,12 +133,10 @@ export function PgAdminNotes({
 }
 
 function SetupForm({
-  trackRequest,
   onCreated,
   onDenied,
   onConflict,
 }: {
-  trackRequest: DatabaseAccessProps['trackRequest'];
   onCreated: (tools: DatabaseTools) => void;
   onDenied: () => void;
   onConflict: () => void;
@@ -156,25 +146,18 @@ function SetupForm({
   const [confirmation, setConfirmation] = useState('');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const request = useRef<ReturnType<typeof trackedRequest> | null>(null);
-  useEffect(
-    () => () => {
-      request.current?.controller.abort();
-      request.current?.release();
-    },
-    [],
-  );
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (request.current || creating) return;
+    if (request.current) return;
     if (password !== confirmation) {
       setError('The passwords must match.');
       return;
     }
-    const pending = trackedRequest(trackRequest);
-    const { controller } = pending;
-    request.current = pending;
+    const controller = new AbortController();
+    request.current = controller;
     setCreating(true);
     setError(null);
     try {
@@ -193,8 +176,7 @@ function SetupForm({
         setError(getErrorMessage(cause));
       }
     } finally {
-      pending.release();
-      if (request.current === pending) request.current = null;
+      if (request.current === controller) request.current = null;
       if (!controller.signal.aborted) setCreating(false);
     }
   }
@@ -266,7 +248,7 @@ function SetupForm({
   );
 }
 
-/** Why pgAdmin is not offered: never enabled, or set up with its setting cleared since. */
+/** pgAdmin was never enabled, or was set up with its setting cleared since. */
 function NotEnabled({ restoreUrl }: { restoreUrl?: string | null }) {
   if (!restoreUrl) {
     return (

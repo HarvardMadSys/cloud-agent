@@ -11,13 +11,6 @@ import { say, type Message, type Translator } from '@/lib/i18n/translate';
 import { formatUsd } from '@/lib/money';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
-// What the provided-models form holds, what it sends, and how a refusal
-// reads. Kept apart from the components so each rule has one place and a test.
-//
-// A connection is a name, a Base URL and a key: its models are whatever the
-// provider lists for the key, so the form asks for nothing else.
-
-/** What the connection form holds. */
 export interface ProvidedFields {
   name: string;
   base_url: string;
@@ -25,7 +18,7 @@ export interface ProvidedFields {
   key: string;
 }
 
-/** A field the administrator can fix, as the form and the server name it. */
+/** As the form and the server name it. */
 export type ProvidedField = 'name' | 'base_url' | 'api_key';
 
 const PROVIDED_FIELDS: readonly ProvidedField[] = ['name', 'base_url', 'api_key'];
@@ -35,9 +28,8 @@ export function initialFields(connection?: OperatorModelConnection): ProvidedFie
 }
 
 /**
- * Whether the form needs the key: a new connection does, and so does an edit
- * that moves a connection to another Base URL, because the server sends the
- * saved key only to the Base URL it was saved with.
+ * A new connection needs the key, and so does an edit that moves one to another Base URL: the
+ * server sends the saved key only to the Base URL it was saved with.
  */
 export function providedKeyRequired(
   connection: OperatorModelConnection | undefined,
@@ -46,7 +38,6 @@ export function providedKeyRequired(
   return !connection || !sameBaseUrl(fields.base_url, connection.base_url);
 }
 
-/** What is wrong with each field before anything is sent; empty when nothing is. */
 export function providedFieldProblems(
   fields: ProvidedFields,
   keyRequired: boolean,
@@ -58,14 +49,13 @@ export function providedFieldProblems(
   return problems;
 }
 
-/** The body of a create. */
 export function newProvidedConnection(fields: ProvidedFields): OperatorModelConnectionCreate {
   return { name: fields.name, base_url: fields.base_url, api_key: fields.key };
 }
 
 /**
- * Only what the administrator changed, so a rename reads nothing again and a
- * blank key keeps the stored one.
+ * Only what the administrator changed, so a rename reads nothing again and a blank key keeps the
+ * stored one.
  */
 export function providedChanges(
   connection: OperatorModelConnection,
@@ -78,23 +68,7 @@ export function providedChanges(
   return changes;
 }
 
-/**
- * Whether saving calls the provider, which can take minutes: a new
- * connection, or a new key or Base URL, reads the provider's models and
- * verifies each. A rename saves at once.
- */
-export function providedNeedsVerification(
-  connection: OperatorModelConnection | undefined,
-  fields: ProvidedFields,
-): boolean {
-  if (!connection) return true;
-  return Boolean(fields.key) || !sameBaseUrl(fields.base_url, connection.base_url);
-}
-
-/**
- * A model's listed prices in dollars per million tokens, input then output,
- * with the cache prices the listing gives; `null` when it gives none.
- */
+/** Dollars per million tokens, input then output, with the cache prices the listing gives. */
 export function pricesText(prices: OperatorModelPrices | undefined, t: Translator): string | null {
   if (!prices) return null;
   const usd = (amount: number) => formatUsd(amount, { precise: true });
@@ -120,10 +94,8 @@ const FEATURE_OFF = 'model_connections_disabled';
 const KEY_REQUIRED = 'operator_model_connection_key_required';
 
 /**
- * Whether a failure means this administrator's access ended. Not every 403
- * does: with model connections switched off for the deployment the server
- * refuses to add, verify or enable a connection with one, and the
- * administrator is still an administrator.
+ * Not every 403 ends this administrator's access: with model connections off the server refuses to
+ * add, verify or enable one.
  */
 export function isAccessDenied(cause: unknown): boolean {
   if (!(cause instanceof APIError)) return false;
@@ -145,10 +117,8 @@ const REFUSALS = {
 } as const;
 
 /**
- * Why a request failed, in the administrator's words. Refusals this page
- * knows get its own sentence, kept as a key and its values; anything else
- * shows what the server said. A page that keeps the answer translates it as
- * it is shown, so a change of language says it again.
+ * Kept as a key and its values, so a page that holds the answer says it again after a change of
+ * language.
  */
 export function providedProblem(cause: unknown): Message {
   if (refusedModels(cause)) return { key: 'adminModels.error.noneUsable' };
@@ -170,12 +140,11 @@ export function providedProblem(cause: unknown): Message {
     : { key: 'adminModels.error.generic' };
 }
 
-/** `providedProblem`, in the language `t` translates into. */
 export function providedFailure(cause: unknown, t: Translator): string {
   return say(t, providedProblem(cause));
 }
 
-/** The fields a refused request named, as the connection form's own field names. */
+/** The fields a refused request named, as the form names them. */
 export function refusedFields(cause: unknown): Partial<Record<ProvidedField, true>> {
   if (cause instanceof APIError && cause.code === KEY_REQUIRED) return { api_key: true };
   const problems: Partial<Record<ProvidedField, true>> = {};
@@ -186,12 +155,7 @@ export function refusedFields(cause: unknown): Partial<Record<ProvidedField, tru
   return problems;
 }
 
-/** A UTC day as `YYYY-MM-DD`, `daysAgo` days before `now`. */
+/** A UTC day as `YYYY-MM-DD`. */
 export function utcDay(daysAgo = 0, now: number = Date.now()): string {
   return new Date(now - daysAgo * 86_400_000).toISOString().slice(0, 10);
-}
-
-/** A whole count, grouped for reading. */
-export function countText(value: number): string {
-  return value.toLocaleString('en-US');
 }

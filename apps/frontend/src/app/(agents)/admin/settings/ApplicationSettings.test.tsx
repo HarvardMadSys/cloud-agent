@@ -245,7 +245,6 @@ describe('application settings', () => {
       'https://doc.agent.hybridinference.org/operations.html#editing-settings',
     );
     expect(link).toHaveAttribute('target', '_blank');
-    // The link is not part of the field's description, and a field without a guide has none.
     expect(screen.getByLabelText('Product name')).toHaveAccessibleDescription(
       'Name shown in the app.',
     );
@@ -279,6 +278,7 @@ describe('application settings', () => {
       { title: 'New app', runtime: 'claude-code' },
       1,
       expect.any(AbortSignal),
+      undefined,
     );
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
@@ -298,7 +298,12 @@ describe('application settings', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'Settings changed after this review.',
     );
-    expect(write).toHaveBeenCalledExactlyOnceWith({ title: 'New app' }, 1, expect.any(AbortSignal));
+    expect(write).toHaveBeenCalledExactlyOnceWith(
+      { title: 'New app' },
+      1,
+      expect.any(AbortSignal),
+      undefined,
+    );
     expect(screen.queryByText('Site settings saved.')).not.toBeInTheDocument();
     expect(editField('Product name')).toHaveValue('New app');
   });
@@ -338,7 +343,12 @@ describe('application settings', () => {
       fireEvent.click(within(review).getByRole('button', { name: 'Apply changes' }));
     });
     expect(screen.getByText('Site settings saved.')).toBeInTheDocument();
-    expect(write).toHaveBeenCalledExactlyOnceWith({ title: 'New app' }, 2, expect.any(AbortSignal));
+    expect(write).toHaveBeenCalledExactlyOnceWith(
+      { title: 'New app' },
+      2,
+      expect.any(AbortSignal),
+      undefined,
+    );
   });
 
   it('shows the default and lets an admin cancel a reset without losing a draft', async () => {
@@ -380,6 +390,7 @@ describe('application settings', () => {
       { token: 'new-private-token' },
       1,
       expect.any(AbortSignal),
+      undefined,
     );
     expect(screen.queryByPlaceholderText('Enter new secret')).not.toBeInTheDocument();
   });
@@ -398,7 +409,12 @@ describe('application settings', () => {
     expect(write).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Clear secret' }));
     await screen.findByText('Service token cleared.');
-    expect(write).toHaveBeenCalledExactlyOnceWith({ token: null }, 1, expect.any(AbortSignal));
+    expect(write).toHaveBeenCalledExactlyOnceWith(
+      { token: null },
+      1,
+      expect.any(AbortSignal),
+      undefined,
+    );
     expect(screen.getByLabelText('Service token')).toHaveTextContent('Not configured');
   });
 
@@ -446,7 +462,6 @@ describe('application settings', () => {
     const navigation = await screen.findByRole('navigation', {
       name: 'Application setting categories',
     });
-    // Categories follow the order administrators reach for them, not the registry's.
     expect(
       within(navigation)
         .getAllByRole('button')
@@ -474,7 +489,6 @@ describe('application settings', () => {
       for (const label of labels) {
         expect(within(region).getByLabelText(label)).toBeVisible();
       }
-      // Tuning is in the same category, collapsed under Advanced until opened.
       for (const label of advanced) {
         expect(within(region).getByLabelText(label)).not.toBeVisible();
       }
@@ -483,7 +497,6 @@ describe('application settings', () => {
         expect(within(region).getByLabelText(label)).toBeVisible();
       }
     }
-    // An opened section stays open while its category is away.
     selectCategory('Operations');
     expect(screen.getByRole('heading', { name: 'Session security', level: 4 })).toBeVisible();
   });
@@ -768,7 +781,6 @@ describe('application settings', () => {
               key: 'connection',
               label: 'Service connection',
               required: true,
-              configured: false,
               needs_setup: true,
               missing: [{ key: 'token', label: 'Service token' }],
             },
@@ -836,7 +848,7 @@ describe('application settings', () => {
     chooseOption(editField('Registration'), 'Disabled');
     saveField('Registration');
     await waitFor(() =>
-      expect(write).toHaveBeenCalledWith({ enabled: false }, 1, expect.any(AbortSignal)),
+      expect(write).toHaveBeenCalledWith({ enabled: false }, 1, expect.any(AbortSignal), undefined),
     );
     expect(await screen.findByText('Access settings saved.')).toBeInTheDocument();
     selectCategory('Limits');
@@ -844,7 +856,12 @@ describe('application settings', () => {
     write.mockResolvedValue(snapshot({ values: { ...snapshot().values, ratio: 2.75 } }));
     saveField('Retry factor');
     await waitFor(() =>
-      expect(write).toHaveBeenLastCalledWith({ ratio: 2.75 }, 1, expect.any(AbortSignal)),
+      expect(write).toHaveBeenLastCalledWith(
+        { ratio: 2.75 },
+        1,
+        expect.any(AbortSignal),
+        undefined,
+      ),
     );
     await screen.findByText('Limits settings saved.');
     selectCategory('Site');
@@ -852,7 +869,7 @@ describe('application settings', () => {
     write.mockResolvedValue(snapshot({ values: { ...snapshot().values, title: '' } }));
     saveField('Product name');
     await waitFor(() =>
-      expect(write).toHaveBeenLastCalledWith({ title: '' }, 1, expect.any(AbortSignal)),
+      expect(write).toHaveBeenLastCalledWith({ title: '' }, 1, expect.any(AbortSignal), undefined),
     );
   });
 
@@ -886,7 +903,7 @@ describe('application settings', () => {
     fireEvent.change(input, { target: { value: secret } });
     saveField('Service token');
     await waitFor(() =>
-      expect(write).toHaveBeenCalledWith({ token: secret }, 1, expect.any(AbortSignal)),
+      expect(write).toHaveBeenCalledWith({ token: secret }, 1, expect.any(AbortSignal), undefined),
     );
     await screen.findByText('Connections settings saved.');
     expect(screen.getByLabelText('Service token')).toHaveTextContent('Configured');
@@ -919,7 +936,12 @@ describe('application settings', () => {
     chooseOption(editField('Registration'), 'Disabled');
     saveField('Registration');
     await screen.findByText('Access settings saved.');
-    expect(write).toHaveBeenCalledExactlyOnceWith({ enabled: false }, 1, expect.any(AbortSignal));
+    expect(write).toHaveBeenCalledExactlyOnceWith(
+      { enabled: false },
+      1,
+      expect.any(AbortSignal),
+      undefined,
+    );
 
     selectCategory('Limits');
     expect(editField('Files per request')).toHaveValue(101);
@@ -947,7 +969,7 @@ describe('application settings', () => {
     fireEvent.change(editField('Files per request'), { target: { value: '70' } });
     resetField('Files per request');
     await waitFor(() =>
-      expect(write).toHaveBeenCalledWith({ limit: null }, 1, expect.any(AbortSignal)),
+      expect(write).toHaveBeenCalledWith({ limit: null }, 1, expect.any(AbortSignal), undefined),
     );
     await screen.findByText('Files per request restored to its default.');
     expect(editField('Files per request')).toHaveValue(50);
@@ -1021,7 +1043,6 @@ describe('application settings', () => {
     await act(async () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Apply changes' }));
     });
-    // Said once, by the review, and nothing offers to read the settings again.
     expect(screen.getAllByRole('alert')).toEqual([within(dialog).getByRole('alert')]);
     expect(within(dialog).getByRole('alert')).toHaveTextContent(refusal);
     expect(
@@ -1043,14 +1064,12 @@ describe('application settings', () => {
     expect(
       screen.queryByRole('button', { name: 'Retry application settings' }),
     ).not.toBeInTheDocument();
-    // A review opened and left does not answer it. For another field's reset, see
-    // ApplicationSettings.saveRefusal.test.tsx.
+    // A review opened and left does not answer it.
     fireEvent.click(reviewButton('Product name'));
     const again = screen.getByRole('dialog', { name: 'Review changes' });
     expect(within(again).queryByRole('alert')).not.toBeInTheDocument();
     fireEvent.click(within(again).getByRole('button', { name: 'Back to editing' }));
     expect(field).toHaveAttribute('aria-invalid', 'true');
-    // The next edit answers it.
     fireEvent.change(field, { target: { value: 'Status' } });
     expect(field).toHaveAttribute('aria-invalid', 'false');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -1074,7 +1093,6 @@ describe('application settings', () => {
       screen.queryByRole('button', { name: 'Retry application settings' }),
     ).not.toBeInTheDocument();
 
-    // A read that fails is the page's to say, and only it offers to read again.
     read.mockRejectedValueOnce(new Error('Settings temporarily unavailable'));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
     const retry = await screen.findByRole('button', { name: 'Retry application settings' });

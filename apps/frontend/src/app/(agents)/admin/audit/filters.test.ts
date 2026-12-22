@@ -6,7 +6,7 @@ import actions from './actions.json';
 import {
   actionInCategory,
   actionOptions,
-  actorHistory,
+  auditHref,
   auditFiltersFromQuery,
   auditQuery,
   clearForm,
@@ -59,15 +59,16 @@ describe('Audit log filters in the address bar', () => {
       ...NO_FILTERS,
       ...history,
     });
-    // Nothing to clear: Show everything, not Clear filters, leaves a history.
     expect(clearForm({ ...NO_FILTERS, ...history })).toBeNull();
     expect(clearForm({ ...NO_FILTERS, everyone: true })).toBeNull();
     expect(clearForm({ ...NO_FILTERS, from: '2026-12-01' })).toEqual(NO_FILTERS);
   });
 
   it("links to one actor's actions, with automation shown when the actor is not a person", () => {
-    expect(actorHistory('admin:u-1', true)).toBe('/admin/audit?actor=admin%3Au-1');
-    expect(actorHistory('sandbox-deletion-worker', false)).toBe(
+    expect(auditHref({ actor: 'admin:u-1', everyone: false })).toBe(
+      '/admin/audit?actor=admin%3Au-1',
+    );
+    expect(auditHref({ actor: 'sandbox-deletion-worker', everyone: true })).toBe(
       '/admin/audit?actors=all&actor=sandbox-deletion-worker',
     );
   });
@@ -81,7 +82,6 @@ describe('what the server is asked for', () => {
       since: '2026-11-30T16:00:00.000Z',
       until: '2026-12-02T16:00:00.000Z',
     });
-    // A range given backwards is read forwards.
     expect(auditQuery({ ...NO_FILTERS, from: '2026-12-02', to: '2026-12-01' })).toMatchObject({
       since: '2026-11-30T16:00:00.000Z',
       until: '2026-12-02T16:00:00.000Z',

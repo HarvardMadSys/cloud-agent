@@ -4,7 +4,7 @@ import { useT } from '@/components/providers';
 import { suggestEnvironmentScript } from '@/lib/api/environments';
 import type { EnvironmentConfig } from '@/lib/api/environments';
 
-/** An environment's scripts in the order they run, each with its label and help. */
+/** In the order they run. */
 export const SCRIPTS = [
   ['setup_script', 'environment.installScript', 'environment.installHelp'],
   ['update_script', 'environment.updateScript', 'environment.updateHelp'],
@@ -15,10 +15,6 @@ export const SCRIPTS = [
 /** A setup script that a lockfile in the repository suggests. */
 export type ScriptSuggestion = { file: string; script: string };
 
-/**
- * The environment dialog's Scripts tab: each script's field, setup scripts
- * suggested from the repository's lockfiles, and what the platform provides.
- */
 export function ScriptsTab({
   titleId,
   value,
@@ -28,7 +24,7 @@ export function ScriptsTab({
   change,
   perform,
 }: {
-  /** The dialog title's id, from which each script's field takes its own. */
+  /** Each script's field takes its own id from it. */
   titleId: string;
   value: EnvironmentConfig;
   busy: boolean;

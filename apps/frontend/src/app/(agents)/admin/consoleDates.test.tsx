@@ -1,14 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-// The admin console says its dates in its own language, never in the
-// browser's: English pages in English, the pages that follow the
-// administrator's language (People, provided models) in that language. Every
-// test runs in a browser set to Chinese, whose own dates read 2026/12/10.
-//
-// Its times are the viewer's local times, with the zone named, and hovering
-// one shows the exact local time and the same instant in UTC. The tests run in
-// New York, five hours behind UTC in December.
+// Every test runs in a browser set to Chinese, whose own dates read 2026/12/10, and in New York,
+// five hours behind UTC in December.
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -29,7 +23,6 @@ import { sandboxArchiveSettings } from './settings/settingsTestFixtures';
 import { ago, dateTime, Time, timeTitle, TimeWithUtc } from './shared';
 import { AccountFacts, UserTable } from './users/UserTable';
 
-// Noon UTC is the same calendar day in every time zone the tests may run in.
 const NOON = '2026-12-10T12:00:00Z';
 const ENGLISH_DAY = '12/10/2026';
 const CHINESE_DAY = '2026/12/10';
@@ -41,12 +34,10 @@ const CHINESE_HOVER = /^2026年12月10日 GMT-5 07:00:00\n2026年12月10日 UTC 
 inTimeZone('America/New_York');
 
 beforeAll(async () => {
-  // Chinese loads on demand, and these tests read it synchronously.
   await loadDictionary('zh-CN');
 });
 beforeEach(() => {
   setBrowserLocale('zh-CN');
-  // The language chosen in one test is remembered; each starts in English.
   window.localStorage.clear();
 });
 afterEach(() => {
@@ -89,7 +80,7 @@ describe('an English page', () => {
     render(<TimeWithUtc value={NOON} />);
     const local = screen.getByText(ENGLISH_LOCAL);
     expect(local).toHaveAttribute('title', expect.stringMatching(ENGLISH_HOVER));
-    // Touch, keyboard and screen-reader users have no hover: the UTC reading is text.
+    // Those who cannot hover read the UTC time as text.
     const utc = screen.getByText(/^Dec 10, 2026, 12:00:00\sPM UTC$/);
     expect(utc).not.toHaveAttribute('title');
     expect(utc.previousElementSibling).toBe(local);
@@ -187,7 +178,6 @@ describe("a page in the administrator's language", () => {
         <AccountFacts account={account} />
       </LocaleProvider>,
     );
-    // Joined, last sign-in, and the review's day on its own line under the reviewer.
     const days = screen.getAllByText(ENGLISH_DAY);
     expect(days).toHaveLength(3);
     for (const day of days) {

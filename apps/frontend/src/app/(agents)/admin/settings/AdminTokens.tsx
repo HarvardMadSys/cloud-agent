@@ -1,10 +1,7 @@
 'use client';
 
-// Admin → Settings → Admin tokens: the named tokens automation calls the admin
-// API with. Each has a name, an owner (the administrator who created it), a
-// purpose, a scope and an expiry, and the Audit log names it with its owner.
-// Revoked and expired tokens stay listed, marked, so the Audit log's names
-// can always be looked up here.
+// The named tokens automation calls the admin API with. Revoked and expired ones stay listed, so
+// the Audit log's names can always be looked up here.
 
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -18,6 +15,7 @@ import {
 } from '@/lib/api/adminTokens';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { adminUserHref } from '../adminLinks';
 import { FINE_PRINT, SECTION_HEADING, Status } from '../console';
 import { ago, accessDenied, dateTime } from '../shared';
 import {
@@ -27,6 +25,7 @@ import {
 } from './AdminTokenDialogs';
 import { day, scopeLabel, stateBadge, stateNote } from './adminTokenText';
 import { LearnMore } from './SettingHelp';
+import { useVisited } from './useVisited';
 
 /** Where settings search sends its reader: the section's heading. */
 export const ADMIN_TOKENS_TARGET = 'admin-tokens-setting-list';
@@ -54,17 +53,15 @@ function useAdminTokens(onAccessDenied?: (cause: unknown) => void) {
     void load(controller.signal);
     return () => controller.abort();
   }, [load]);
-  /** A token as the server answered it, replacing the one listed or added first. */
   const put = useCallback((token: AdminToken) => {
     setList((current) => {
       if (!current) return current;
-      const rest = current.tokens.filter((item) => item.id !== token.id);
       const listed = current.tokens.some((item) => item.id === token.id);
       return {
         ...current,
         tokens: listed
           ? current.tokens.map((item) => (item.id === token.id ? token : item))
-          : [token, ...rest],
+          : [token, ...current.tokens],
       };
     });
   }, []);
@@ -81,14 +78,13 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
 }
 
 function Owner({ token }: { token: AdminToken }) {
-  const name = token.owner.label || 'Unnamed user';
   return (
     <Link
-      href={`/admin/users/${encodeURIComponent(token.owner.account_id)}`}
+      href={adminUserHref(token.owner.account_id)}
       title={token.owner.account_id}
       className="underline decoration-border underline-offset-2 hover:decoration-current"
     >
-      {name}
+      {token.owner.label || 'Unnamed user'}
       {token.owner.deleted ? ', since closed' : ''}
     </Link>
   );
@@ -109,9 +105,8 @@ function LastUsed({ token }: { token: AdminToken }) {
 function TokenCard({ token, onRevoke }: { token: AdminToken; onRevoke: () => void }) {
   const badge = stateBadge(token);
   const note = stateNote(token);
-  // A revoked, expired or rotated-out token is refused for good. An expired or
-  // rotated-out one can still be revoked, which frees its name for a new token;
-  // that is the only action it offers.
+  // A revoked, expired or rotated-out token is refused for good. Revoking the last two frees the
+  // name for a new token.
   const live = !['revoked', 'expired', 'key_rotated'].includes(token.state ?? '');
   const revocable = token.state !== 'revoked';
   return (
@@ -165,7 +160,6 @@ function TokenCard({ token, onRevoke }: { token: AdminToken; onRevoke: () => voi
   );
 }
 
-/** Revoking one token: which, whether the request is on its way, and why it failed. */
 function useRevoke(put: (token: AdminToken) => void) {
   const [target, setTarget] = useState<AdminToken | null>(null);
   const [busy, setBusy] = useState(false);
@@ -281,10 +275,6 @@ export default function AdminTokensSettings({
   );
 }
 
-/**
- * The Admin tokens tab's panel. The list is read on the tab's first visit and
- * kept afterwards, so switching tabs asks nothing again.
- */
 export function AdminTokensPanel({
   selected,
   onAccessDenied,
@@ -292,10 +282,7 @@ export function AdminTokensPanel({
   selected: boolean;
   onAccessDenied?: (cause: unknown) => void;
 }) {
-  const [visited, setVisited] = useState(selected);
-  useEffect(() => {
-    if (selected) setVisited(true);
-  }, [selected]);
+  const visited = useVisited(selected);
   return (
     <div
       role="tabpanel"
@@ -304,7 +291,7 @@ export function AdminTokensPanel({
       hidden={!selected}
       tabIndex={0}
     >
-      {visited || selected ? <AdminTokensSettings onAccessDenied={onAccessDenied} /> : null}
+      {visited ? <AdminTokensSettings onAccessDenied={onAccessDenied} /> : null}
     </div>
   );
 }

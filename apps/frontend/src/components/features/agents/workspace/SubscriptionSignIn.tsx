@@ -2,7 +2,6 @@
 
 import { useT } from '@/components/providers';
 
-/** The agent and account a chat on its owner's own subscription signs in with. */
 export interface SubscriptionSignInTarget {
   account: string;
   agent: string;
@@ -27,12 +26,7 @@ const SIGN_IN_STEPS: Record<
   antigravity: 'subscription.signInAntigravity',
 };
 
-/**
- * The sign-in a chat on its owner's own subscription offers above its
- * terminals: what it is, the vendor's steps, and the button that opens a
- * terminal running the agent's own login as the chat's agent. Nothing for a
- * chat on a model connection.
- */
+/** Nothing for a chat on a model connection. */
 export function SubscriptionSignIn({
   signIn,
   canCreate,

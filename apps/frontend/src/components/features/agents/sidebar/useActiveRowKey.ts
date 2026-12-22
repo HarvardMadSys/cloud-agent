@@ -21,9 +21,8 @@ function holds(rows: Rows, key: string | null, jobId: string): boolean {
 }
 
 /**
- * Where `opening` stands at `pathname`. An address that is the page of a task
- * clicked earlier is that click's navigation arriving late: the latest click
- * still decides, and waits to leave that address instead.
+ * Where `opening` stands at `pathname`. An address that is the page of a task clicked earlier is
+ * that click's navigation arriving late: the latest click still decides.
  */
 function follow(
   last: Followed | null,
@@ -44,18 +43,10 @@ function follow(
 }
 
 /**
- * The key of the row the sidebar marks as open. From a click on a row until
- * the address changes, that is the row being opened (`taskOpening.ts`), not
- * `shown`, the row of the page still on screen: the route's request takes a
- * moment, and the row the reader left stayed marked meanwhile. Once the
- * address has reached the opened task or gone somewhere else, even back to
- * where it was, the address decides again. After a second click before the
- * first page has arrived, that page arriving late does not count, and the
- * second row stays marked. An opening that began before the sidebar mounted is
- * one it cannot follow, and may never settle, so the address decides then too.
- *
- * A render only reads what the last committed one recorded, and an effect
- * records what it saw, so a render React discards changes nothing.
+ * The key of the row the sidebar marks as open. From a click on a row until the address changes,
+ * that is the row being opened, not `shown`, the row of the page still on screen. An opening that
+ * began before the sidebar mounted may never settle, so the address decides then. State is set in
+ * an effect, so a render React discards changes nothing.
  */
 export function useActiveRowKey(shown: string | null, pathname: string, rows: Rows): string | null {
   const opening = useTaskOpening();

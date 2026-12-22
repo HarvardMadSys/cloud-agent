@@ -1,9 +1,6 @@
 'use client';
-// First-run setup, adapted from HybridInference app/setup/CreateAdminStep.tsx:
-// the one-time code from the control plane's startup log creates the first
-// administrator, who signs in with a login name and needs no email or SMTP.
-// The new administrator then confirms the site address, the one setting a
-// deployment still needs from a person, and goes on to add the first server.
+// First-run setup: the one-time code from the control plane's startup log creates the first
+// administrator, who then confirms the site address and adds the first server.
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
@@ -22,7 +19,6 @@ import { validNewPassword } from './passwordPolicy';
 import { SiteAddressStep } from './SiteAddressStep';
 import { useAuthOptions } from './useAuthOptions';
 
-/** Where setup ends: Admin → Servers, where the first server is added. */
 const FINISH = '/admin/hosts';
 
 function SetupSteps({ current }: { current: number }) {
@@ -39,9 +35,8 @@ export function FirstRunSetup() {
   const { state } = useAuth();
   const options = useAuthOptions();
   const [step, setStep] = useState<'admin' | 'site'>('admin');
-  // Once the administrator exists, the one signed in here comes back to the
-  // steps after it: a reload, or a return later, still offers the site address
-  // and then the first server. Anyone else is told an administrator exists.
+  // After a reload the administrator comes back to the steps left; anyone else is told an
+  // administrator exists.
   const resume = options?.setup_required === false && state.user?.is_local_admin === true;
   if (step === 'site' || resume)
     return (

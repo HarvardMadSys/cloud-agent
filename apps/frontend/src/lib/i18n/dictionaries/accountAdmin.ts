@@ -1,7 +1,3 @@
-// Account administration added for HybridInference account parity: the
-// accounts list and review panel, erasure and team handover, the sign-up
-// policy and sign-in records, and mail to accounts. The rest of the admin
-// console is English; these pages follow the administrator's language.
 export const accountAdminEn = {
   'adminAccounts.section': 'Users',
   'adminAccounts.description':

@@ -14,7 +14,6 @@ import { WorkspaceFiles } from './WorkspaceFiles';
 
 vi.mock('@/lib/api/agents', () => ({ getAgentJobFiles: vi.fn(), getAgentJobImage: vi.fn() }));
 
-/** A new conversation without a repository: its workspace starts empty. */
 const SCRATCH: AgentJob = {
   id: 'ajob_scratch',
   threadId: 'ajob_scratch',
@@ -34,7 +33,6 @@ const SCRATCH: AgentJob = {
   gates: [],
 };
 
-/** The workspace answers each folder from `tree`, and nothing else. */
 function serve(tree: Record<string, AgentJobFileEntryApi[]>) {
   vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => ({
     path,
@@ -61,10 +59,8 @@ describe('an empty workspace', () => {
         'Files the agent writes in this workspace appear here. You can also add files from a terminal, then refresh.',
       ),
     ).toBeVisible();
-    // Nothing to choose between, select or preview.
     expect(within(pane).queryByRole('tablist', { name: 'File list' })).not.toBeInTheDocument();
     expect(within(pane).queryByText('Select a file to preview it here.')).not.toBeInTheDocument();
-    // The workspace tab is the one place that says Files; the header says what it shows.
     expect(within(pane).getByText('No file open')).toBeVisible();
     expect(within(pane).queryByText('Files')).not.toBeInTheDocument();
     expect(within(pane).queryByText('Empty')).not.toBeInTheDocument();
@@ -96,7 +92,6 @@ describe('an empty workspace', () => {
     serve({ '': [{ path: 'hello.py', name: 'hello.py', kind: 'file' }] });
     fireEvent.click(refresh);
 
-    // The focused button left with the empty state; focus goes to the list that replaced it.
     await screen.findByRole('button', { name: 'hello.py' });
     await waitFor(() => expect(screen.getByRole('tab', { name: 'All files' })).toHaveFocus());
   });
@@ -136,7 +131,6 @@ describe('an empty workspace', () => {
     const view = render(<WorkspaceFiles job={SCRATCH} active />);
     await screen.findByRole('button', { name: 'hello.py' });
     fireEvent.click(screen.getByRole('button', { name: 'Hide file tree' }));
-    // The run removes every file; the pane reads the workspace again when it ends.
     serve({ '': [] });
     view.rerender(<WorkspaceFiles job={{ ...SCRATCH, state: 'running' }} active />);
     const refresh = await screen.findByRole('button', { name: 'Refresh files' });
@@ -153,7 +147,6 @@ describe('an empty workspace', () => {
     serve({ '': [] });
     render(<WorkspaceFiles job={SCRATCH} active />);
     await screen.findByText('No files yet');
-    // It would say a tree is shown, and toggle nothing on screen.
     expect(screen.queryByRole('button', { name: 'Hide file tree' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Show file tree' })).not.toBeInTheDocument();
 

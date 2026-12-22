@@ -1,8 +1,6 @@
+import { USE_CASE } from './fixture';
 import { expect, test } from './network-change';
 import { NO_SESSION } from './session';
-
-// The fixture names the deployment (AGENT_WEB_APP_NAME in e2e/server.mjs).
-const USE_CASE = 'How will you use Browser Regression Fixture?';
 
 const pending = {
   status: 'pending',
@@ -13,11 +11,9 @@ const pending = {
   reviewed_at: null,
 };
 
-// These pages come before a session: their browser holds no session cookie.
 test.use({ storageState: NO_SESSION });
 
-test.beforeEach(async ({ request, page }) => {
-  await request.post('/__fixture/reset');
+test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/auth/config', (route) =>
     route.fulfill({ json: { signup_enabled: true } }),
   );
@@ -95,8 +91,6 @@ test('signup asks for the Terms, validates the reused password policy and explai
     return route.fulfill({ json: { ok: true } });
   });
   await page.goto('/signup');
-  // Nothing can be sent before the Terms of Service are agreed to, in the
-  // dialog that opens over the form. Short Terms fit, so Agree is ready.
   await expect(page.getByRole('button', { name: 'Create account', exact: true })).toBeDisabled();
   const terms = page.getByRole('dialog', { name: 'Terms of Service' });
   await expect(terms.getByText('Be kind.', { exact: true })).toBeVisible();

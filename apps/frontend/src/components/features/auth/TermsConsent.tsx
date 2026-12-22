@@ -1,13 +1,8 @@
 'use client';
-// The Terms of Service a new account agrees to, read in a dialog over the
-// sign-up form so nothing typed is lost. Agreeing is required whatever the
-// deployment published: its own text, a link to its terms, or neither.
-//
-// Only the Agree button consents. Closing the dialog leaves the answer as it
-// was, Disagree withdraws it, and an answer belongs to the Terms it was given
-// for: when they change, sign-up asks again. Text shown here can be agreed to
-// once its end has been on screen; a link elsewhere cannot be measured, and
-// the dialog says so rather than pretending.
+// The Terms of Service a new account agrees to, read in a dialog over the sign-up form. Only the
+// Agree button consents, and an answer belongs to the Terms it was given for: when they change,
+// sign-up asks again. Text shown here can be agreed to once its end has been on screen; a link
+// elsewhere cannot be measured, and the dialog says so.
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers/LocaleProvider';
@@ -33,10 +28,7 @@ interface TermsConsentState {
   disagree: () => void;
 }
 
-/**
- * The reader's answer to the Terms shown. The dialog opens by itself once for
- * each version of Terms there is something to read for.
- */
+/** The dialog opens by itself once for each version of Terms there is something to read for. */
 export function useTermsConsent(terms: ShownTerms): TermsConsentState {
   const [decision, setDecision] = useState<{ key: string; agreed: boolean } | null>(null);
   const [readKey, setReadKey] = useState<string | null>(null);
@@ -79,12 +71,9 @@ export function useTermsConsent(terms: ShownTerms): TermsConsentState {
 }
 
 /**
- * Calls `onReached` once the end of the text is on screen: scrolled to, or
- * there from the start because everything fits. Only the text box scrolls:
- * the title and the actions stay put, compacted on a short or zoomed screen.
- * The sentinel is observed against the viewport, so anything clipping it
- * counts. Without IntersectionObserver the text box's own scroll position
- * decides.
+ * Calls `onReached` once the end of the text is on screen. The sentinel is observed against the
+ * viewport, so anything clipping it counts; without IntersectionObserver the box's own scroll
+ * position decides.
  */
 function useEndReached(
   box: RefObject<HTMLElement>,
@@ -282,7 +271,6 @@ function StatusIcon({ agreed }: { agreed: boolean }) {
   );
 }
 
-/** Where the form shows the answer, with the way back into the dialog. */
 export function TermsConsent({ consent }: { consent: TermsConsentState }) {
   const t = useT();
   // One scroll position per version of the Terms, kept while the dialog is closed.

@@ -18,10 +18,7 @@ import { isAccessDenied, pricesText, providedFailure } from './providedModelsFor
 
 const buttonClass = 'ui-button ui-button-secondary min-h-11';
 
-/**
- * A part of the card that is read from the server only once it is opened, so
- * a closed one asks nothing; closing it again keeps what it showed.
- */
+/** Read from the server only once it is opened; closing it keeps what it showed. */
 function Disclosure({ show, hide, children }: { show: string; hide: string; children: ReactNode }) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -47,7 +44,6 @@ function Disclosure({ show, hide, children }: { show: string; hide: string; chil
   );
 }
 
-/** The card's buttons; each waits while the card is working or a form is open. */
 function CardActions({
   connection,
   held,
@@ -62,7 +58,6 @@ function CardActions({
   connection: OperatorModelConnection;
   /** Working, or a form is open. */
   held: boolean;
-  /** The id of the sentence saying why Enable is not offered; `''` when it is. */
   blockedId: string;
   refreshBlocked: boolean;
   refreshing: boolean;
@@ -102,7 +97,6 @@ function CardActions({
   );
 }
 
-/** Asks before a delete or a disable, which stop work for every account. */
 function ConfirmPanel({
   kind,
   name,
@@ -149,7 +143,6 @@ function ConfirmPanel({
   );
 }
 
-/** The key's models, each with its verification and its listed prices. */
 function ListedModels({ connection }: { connection: OperatorModelConnection }) {
   const t = useT();
   const unpriced = connection.models.filter((model) => !Object.hasOwn(connection.prices, model));
@@ -173,13 +166,8 @@ function ListedModels({ connection }: { connection: OperatorModelConnection }) {
 }
 
 /**
- * One provided connection: what it is, whether it is on, the models its
- * provider lists for the key with their verification and listed prices, and,
- * on request, what owners read about each model and what was used.
- *
- * The models are read-only here: they are the key's, and **Read models again**
- * follows a key whose models changed at the provider. Disabling or deleting
- * the connection stops the agent processes running on it, for every account.
+ * The models are read-only here because they are the key's. Disabling or deleting the connection
+ * stops the agent processes running on it, for every account.
  */
 export function ProvidedConnectionCard({
   connection,
@@ -191,9 +179,7 @@ export function ProvidedConnectionCard({
   onAccessDenied,
 }: {
   connection: OperatorModelConnection;
-  /** Model connections are switched off for the deployment: nothing can be enabled. */
   featureOff: boolean;
-  /** A form is open: the card's own actions wait for it. */
   locked: boolean;
   onEdit: () => void;
   onChange: (connection: OperatorModelConnection) => void;
@@ -206,7 +192,6 @@ export function ProvidedConnectionCard({
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState<'delete' | 'disable' | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  // Model connections switched off for the deployment: nothing can be enabled.
   const blockedBy = !connection.enabled && featureOff ? t('adminModels.card.enableFeatureOff') : '';
   const refusedSince = connection.key_refused_at
     ? dateTime(connection.key_refused_at, { locale })

@@ -1,8 +1,3 @@
-// Archived tasks: what an archived task's page says, and the archive view in
-// the task list (`sidebar/ArchivedTasksView.tsx`) with unarchiving and
-// permanent deletion. Counts that read differently for one are in
-// `./counts.ts`.
-
 export const archiveEn = {
   'sessionArchive.badge': 'Archived',
   'sessionArchive.back': 'Archived tasks',

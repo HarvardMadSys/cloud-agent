@@ -7,7 +7,7 @@ import { moveRows, noteRows, type NotedRows } from './listMotion';
 interface MovingListProps {
   /** The step filter that is on. */
   filter: string | null;
-  /** How many times the reader has opened or folded something in the list. */
+  /** How many times the reader has opened or folded something in the list or its header. */
   folds: number;
   children: ReactNode;
 }
@@ -24,17 +24,27 @@ interface MovingListProps {
 export class MovingList extends Component<MovingListProps> {
   private readonly list = createRef<HTMLDivElement>();
   private readonly exits = createRef<HTMLDivElement>();
+  /** A change was noted and is not laid out yet. */
+  private waiting = false;
 
   getSnapshotBeforeUpdate(previous: MovingListProps): NotedRows | null {
     const { filter, folds } = this.props;
     if (previous.filter === filter && previous.folds === folds) return null;
+    // A second change before the first is drawn is drawn with it, from what the
+    // reader last saw.
+    if (this.waiting) return null;
     return noteRows(this.list.current);
   }
 
   componentDidUpdate(previous: MovingListProps, _: unknown, noted: NotedRows | null) {
     const list = this.list.current;
     if (!noted || !list) return;
-    moveRows({ list, exits: this.exits.current }, noted, previous.folds !== this.props.folds);
+    this.waiting = true;
+    const opened = previous.folds !== this.props.folds;
+    const done = () => {
+      this.waiting = false;
+    };
+    moveRows({ list, exits: this.exits.current }, noted, { opened, done });
   }
 
   render(): ReactNode {

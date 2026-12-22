@@ -6,9 +6,7 @@ let readRuntimeSiteConfig: (typeof import('./site.server'))['readRuntimeSiteConf
 
 vi.mock('server-only', () => ({}));
 vi.mock('next/server', () => ({ connection: vi.fn().mockResolvedValue(undefined) }));
-// Next supplies React's RSC cache API to Server Components. This suite runs
-// under React 18 without an RSC request; the built-server acceptance check
-// verifies deduplication and freshness in the real request context.
+// React 18 has no `cache`, which Next supplies to Server Components.
 vi.mock('react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react')>()),
   cache: <T>(reader: T): T => reader,
@@ -25,11 +23,12 @@ const saved = (appName = 'Saved app') => ({
   },
 });
 
+const badUrl = { branding: { ...saved().branding, orgUrl: 'https://%' } };
+
 const response = (value: unknown) => ({ ok: true, json: async () => value });
 
 beforeEach(async () => {
-  // Each suite case starts a new web process; reads within one case share its
-  // public fallback while the React mock leaves their requests independent.
+  // Each case is a new web process, so none shares another's fallback.
   vi.resetModules();
   ({ readRuntimeSiteConfig } = await import('./site.server'));
   vi.stubEnv('AGENT_CONTROL_PLANE_URL', 'http://control-plane:8000');
@@ -47,23 +46,12 @@ afterEach(() => {
 });
 
 describe('request-time saved appearance settings', () => {
-  it.each(['network', 'saved URL'])(
+  it.each([
+    ['network', vi.fn().mockRejectedValue(new Error('unavailable'))],
+    ['saved URL', vi.fn().mockResolvedValue(response(badUrl))],
+  ])(
     'keeps the root display available after a %s configuration failure',
-    async (failure) => {
-      const fetch = vi.fn();
-      if (failure === 'network') {
-        fetch.mockRejectedValue(new Error('unavailable'));
-      } else {
-        fetch.mockResolvedValue({
-          ok: failure !== 'http',
-          json: async () => {
-            if (failure === 'json') throw new SyntaxError('invalid response');
-            return {
-              branding: { ...saved().branding, orgUrl: 'https://%' },
-            };
-          },
-        });
-      }
+    async (_failure, fetch) => {
       vi.stubGlobal('fetch', fetch);
       expect(await readRuntimeSiteConfig()).toEqual({
         ...NEUTRAL_SITE_CONFIG,
@@ -89,23 +77,15 @@ describe('request-time saved appearance settings', () => {
     });
   });
 
-  // A read that rejects after a valid one (offline, or a bad JSON body, which
-  // reaches the same catch) is covered by the fresh-read and allowlist tests.
-  it.each(['saved URL'])(
-    'retains the last valid appearance after a %s configuration failure',
-    async (failure) => {
-      const fetch = vi.fn().mockResolvedValueOnce(response(saved()));
-      if (failure === 'http') fetch.mockResolvedValueOnce({ ok: false });
-      else {
-        fetch.mockResolvedValueOnce(
-          response({ ...saved(), branding: { ...saved().branding, orgUrl: 'https://%' } }),
-        );
-      }
-      vi.stubGlobal('fetch', fetch);
-      const first = await readRuntimeSiteConfig();
-      expect(await readRuntimeSiteConfig()).toEqual(first);
-    },
-  );
+  it('retains the last valid appearance after a saved URL that cannot be shown', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(response(saved()))
+      .mockResolvedValueOnce(response(badUrl));
+    vi.stubGlobal('fetch', fetch);
+    const first = await readRuntimeSiteConfig();
+    expect(await readRuntimeSiteConfig()).toEqual(first);
+  });
 
   it.each(['headers', 'body'])(
     'bounds a stalled %s read to 400ms and aborts it without needing cancellation to finish',

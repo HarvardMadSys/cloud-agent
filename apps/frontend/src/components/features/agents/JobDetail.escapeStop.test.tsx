@@ -91,8 +91,6 @@ const job: AgentJob = {
 beforeEach(() => {
   vi.mocked(cancelAgentJob).mockResolvedValue({
     id: 'job-running',
-    state: 'running',
-    cancel_requested: true,
   });
 });
 
@@ -132,9 +130,6 @@ it('leaves Escape to the message box while it holds text or an IME composition',
 it('leaves Escape to the message box while it holds a pasted image and no text', async () => {
   vi.mocked(uploadAttachment).mockResolvedValue({
     id: 7,
-    path: 'pasted-image.png',
-    size_bytes: 6,
-    content_type: 'image/png',
   });
   render(<JobDetail job={job} />);
   const box = messageBox();

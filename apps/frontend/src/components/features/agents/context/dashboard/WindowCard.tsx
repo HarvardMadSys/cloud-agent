@@ -1,26 +1,10 @@
 'use client';
 
-// What the agent sees now: the latest request's context, as one bar of its
-// parts and a list of their sizes. Layout adapted from bowenliang123/dsh-context
-// `currentComposition.tsx` (Apache-2.0, commit
-// 32982aa6aa2c70fbda6b81281de98a72ea625001). Two kinds of number stay apart:
-//
-// 1. Observed (exact): the large number, the request's input as the provider
-//    reported it, with its share of the window where the CLI reported one.
-// 2. Estimated: the request's ledger (`requestLedger`), the same parts and
-//    total the Context browser lists: the measured system prompt and tool
-//    schemas, the platform's wrapping and the stored content, by category. A
-//    chip gives the estimate's distance from the observed input. Where it
-//    covers less, a hatch marks the part no record explains, without a number
-//    or a category. A part nothing measured is named as not recorded.
-//
-// It is the latest *observed* request (or the one selected), never live, and
-// says so beside its title. The longer notes are behind its (i): how the
-// numbers are made, and what the next request sends if the conversation
-// continues. Nothing records the next request itself. From 70% of a reported
-// window it warns that the agent may then compact the conversation. A finished
-// run can still get a follow-up, so both stay after it ends. For another
-// request it offers the latest.
+// What the agent sees now: a request's input as the provider reported it (exact), over its ledger's
+// parts (estimate), the same ones the browser lists. Where the estimate covers less, a hatch marks
+// the part no record explains, without a number. Layout adapted from bowenliang123/dsh-context
+// `currentComposition.tsx` (Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001). It shows
+// the latest observed request, never a live one, or the one selected.
 
 import type { ReactNode, RefObject } from 'react';
 import { useLocale } from '@/components/providers';
@@ -63,7 +47,7 @@ export function coverageOf(
 }
 
 /** From this share of a reported window, the latest request's card warns of a compaction. */
-export const COMPACTION_WARNING_SHARE = 0.7;
+const COMPACTION_WARNING_SHARE = 0.7;
 
 interface Reading {
   point: ContextPointApi;
@@ -102,7 +86,6 @@ function readingOf(
   };
 }
 
-/** The card's notes: how its numbers are made, what they do not cover, and what follows. */
 function windowNotes(reading: Reading, t: Translator): CardNote[] {
   const { latest, window, nearFull, ledger, coverage, partsOf } = reading;
   const notes: CardNote[] = [
@@ -157,14 +140,12 @@ export function WindowCard({
   /** Opens the task's tool permissions, from the tool schemas' row; absent with none to set. */
   permissions?: () => void;
   /** Where focus goes when that dialog closes: the button moves with its row. */
-  permissionsButton?: RefObject<HTMLButtonElement>;
+  permissionsButton: RefObject<HTMLButtonElement>;
   point: ContextPointApi | null;
   latest: LatestContextApi | null;
-  /** The request's composition, as the dashboard read it for the browser too. */
   composition: LoadedComposition;
   nowMs: number;
-  /** Select a request, as the trend does. */
-  onSelect?: (index: number) => void;
+  onSelect: (index: number) => void;
 }) {
   const { t, locale } = useLocale();
   if (!point) {
@@ -198,7 +179,7 @@ export function WindowCard({
         }
       />
       <Caption reading={reading} />
-      {!reading.latest && latest && onSelect ? (
+      {!reading.latest && latest ? (
         <button
           type="button"
           onClick={() => onSelect(latest.point.index)}
@@ -211,7 +192,6 @@ export function WindowCard({
   );
 }
 
-/** The reported input, and its share of the window where the CLI reported one. */
 function Observed({ observed, window }: { observed: number; window: number | null }) {
   const { t } = useLocale();
   const unit = t('dashboard.window.tokens');
@@ -239,7 +219,6 @@ function Observed({ observed, window }: { observed: number; window: number | nul
   );
 }
 
-/** At most one short line under the parts; the card's notes have the whole of it. */
 function Caption({ reading }: { reading: Reading }) {
   const { t } = useLocale();
   if (reading.nearFull) {
@@ -254,16 +233,15 @@ function Caption({ reading }: { reading: Reading }) {
 }
 
 /**
- * Opens the task's per-tool Allow and Deny. The MCP relay leaves a denied tool
- * out of the list it gives the agent, and so its schema out of what is sent
- * once the agent has read that list again.
+ * Opens the task's per-tool Allow and Deny: a denied tool's schema is no longer sent once the agent
+ * has read its tool list again.
  */
 function ToolPermissions({
   onOpen,
   buttonRef,
 }: {
   onOpen: () => void;
-  buttonRef?: RefObject<HTMLButtonElement>;
+  buttonRef: RefObject<HTMLButtonElement>;
 }) {
   const { t } = useLocale();
   return (
@@ -285,7 +263,6 @@ function trackState(composition: LoadedComposition | null): TranslationKey {
   return 'dashboard.window.noRecorded';
 }
 
-/** The parts as one bar and a list; a ledger whose every part is 0 has no bar. */
 function Parts({
   reading,
   state,
@@ -293,7 +270,6 @@ function Parts({
 }: {
   reading: Reading;
   state: TranslationKey;
-  /** The control on the tool schemas' row. */
   schemasAction: ReactNode;
 }) {
   const { t, locale } = useLocale();
@@ -349,7 +325,8 @@ function Parts({
             tip={t(uncoveredKey(ledger))}
           />
         ) : null}
-        {/* Every request carries these; nothing measured them: named, without a size. */}
+        {/* Every request carries these; nothing measured them, so they are named without a
+            size. */}
         {!ledger.prefixMeasured &&
           ['system_prompt', 'tool_schemas'].map((key) => (
             <PartRow
@@ -377,7 +354,6 @@ function PartRow({
 }: {
   mark: string;
   name: string;
-  /** What the name means, on hover; the card's notes say it too. */
   tip?: string;
   action?: ReactNode;
   children?: ReactNode;

@@ -20,35 +20,25 @@ import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '
 import { isActiveJobState } from '../conversationJob';
 
 /**
- * How often a page with messages waiting reads the queue again.
- *
- * The queue is where a message becomes a turn without the browser asking, so
- * this read is how the page learns it happened.
+ * How often a page with messages waiting reads the queue again, to learn that one became a turn.
  */
 const PENDING_QUEUE_POLL_MS = 2000;
 
 /**
- * How often a page with a live turn and nothing waiting reads it.
- *
- * Only another tab can add a message then, so it is read less often; a
- * conversation with nothing running and nothing waiting stops polling once
- * its first read succeeds.
+ * How often a page with a live turn and nothing waiting reads it: only another tab can add a
+ * message then.
  */
 export const IDLE_QUEUE_POLL_MS = 5000;
 
-/** What one queue action answered, or why it did not. */
 type QueueActionResult =
   | { ok: true; result: ThreadMessageResultApi }
   | { ok: false; code: string; error: string; current: PendingMessageApi | null };
 
 /**
- * How a message came to be a turn, for the page deciding whether to follow it.
- *
- * ``requested`` is a turn this page's own action started — a send, a save, a
- * continue — which the page moves to as it always has. Otherwise the page
- * learned it from a read; ``after`` is the turn that was newest before it, so
- * the page can follow only when the reader was looking at the conversation's
- * tip rather than at an older turn they chose.
+ * How a message came to be a turn, for the page deciding whether to follow it. ``requested`` is a
+ * turn this page's own action started. Otherwise the page learned it from a read, and ``after`` is
+ * the turn that was newest before it, so the page follows only a reader who was at the
+ * conversation's tip.
  */
 interface SentTurn {
   requested: boolean;
@@ -63,7 +53,7 @@ export interface PendingQueue {
   /** True once the first read has answered. */
   loaded: boolean;
   /** A read failed; the last successfully read queue remains visible. */
-  refreshError?: string | null;
+  refreshError: string | null;
   /** The conversation's newest turn from the last successful queue read. */
   latestJobId: string | null;
   latestTurnNo: number | null;
@@ -83,8 +73,8 @@ export interface PendingQueue {
   save: (message: PendingMessageApi, prompt: string) => Promise<QueueActionResult>;
   remove: (message: PendingMessageApi) => Promise<QueueActionResult>;
   /**
-   * Hand a waiting message to the running turn. Taken, it leaves the queue for
-   * that turn's transcript; not taken, it stays in line and the result says why.
+   * Hand a waiting message to the running turn. Not taken, it stays in line and the result says
+   * why.
    */
   sendNow: (message: PendingMessageApi) => Promise<QueueActionResult>;
   resume: () => Promise<QueueActionResult>;
@@ -108,20 +98,10 @@ function upsert(messages: PendingMessageApi[], message: PendingMessageApi): Pend
 }
 
 /**
- * A conversation's waiting messages.
- *
- * Three rules, each a way the owner could otherwise lose or misread what they
- * wrote:
- *
- * * **A slow read never overwrites a newer one.** Reads are numbered; an answer
- *   to an older request than the one already applied is dropped.
- * * **A conflict is never retried.** A write made against a revision somebody
- *   else moved past is refused by the server with the message as it is now,
- *   and that is what the card shows; the caller keeps the owner's draft.
- * * **The page is told when a message became a turn.** Nothing in the browser
- *   sends a waiting message — a turn ending does, on the server — so a message
- *   leaving the queue while the conversation's newest turn changes is reported
- *   through ``onSent``, with the turn it became.
+ * A conversation's waiting messages. A slow read never overwrites a newer one: reads are numbered.
+ * A conflict is never retried: the refusal carries the message as it is now, which the card shows.
+ * A message leaving the queue while the conversation's newest turn changes is reported through
+ * ``onSent``: a turn ending sends it, on the server.
  */
 export function usePendingMessages({
   threadId,
@@ -176,8 +156,7 @@ export function usePendingMessages({
       setLatestJobId(queue.latest_job_id);
       setLatestTurnNo(queue.latest_turn_no);
       setLatestJobState(queue.latest_job_state);
-      // A turn still waiting for a host can take one too: it is given the
-      // message when it starts.
+      // A turn still waiting for a host is given the message when it starts.
       setCanSendNow(
         queue.mid_turn_input_supported === true && isActiveJobState(queue.latest_job_state),
       );
@@ -195,9 +174,8 @@ export function usePendingMessages({
     [announce],
   );
 
-  // The newest read of this conversation went unanswered, and reads again when
-  // `serverReach.ts` asks. An older read, or one of another conversation,
-  // that ends later does not decide it.
+  // The newest read of this conversation went unanswered, and reads again when `serverReach.ts`
+  // asks. An older read that ends later does not decide it.
   const unanswered = useRef(false);
   const refresh = useCallback(async () => {
     const target = threadRef.current;
@@ -206,14 +184,12 @@ export function usePendingMessages({
     const newest = () => seq === readSeq.current && target === threadRef.current;
     try {
       const queue = await getThreadQueue(target);
-      // The server answered, whichever read asked.
       readAnswered();
       if (newest()) unanswered.current = false;
       if (mounted.current) applyRead(queue, seq);
     } catch (cause) {
-      // A failed read keeps what is on screen; the next one tries again. One
-      // the server did not answer shows no notice here: the shell says it is
-      // reconnecting.
+      // A failed read keeps what is on screen. One the server did not answer shows no notice here:
+      // the shell says it is reconnecting.
       const quiet = readFailed(cause);
       if (newest()) unanswered.current = quiet;
       if (quiet) return;
@@ -252,11 +228,7 @@ export function usePendingMessages({
 
   const [inFlight, setInFlight] = useState(0);
   const waiting = messages.length > 0 || inFlight > 0;
-  // While the owner's change stream flows, a change to this queue, to the
-  // conversation (its pause), or to one of its turns is pushed and read at
-  // once; the clock is then only a backstop. A stored answer bumps the
-  // conversation too, which changes nothing the queue shows: a message moved
-  // into the turn is pushed as a change to the queue.
+  // While the owner's change stream flows, the clock is only a backstop.
   const pushLive = useAgentPushLive();
   const latestTurnActive = isActiveJobState(latestJobState);
   const interval = !threadId
@@ -290,7 +262,6 @@ export function usePendingMessages({
 
   // A hidden tab's timer may have been frozen; coming back is a reason to read.
   useEffect(() => {
-    if (typeof document === 'undefined') return undefined;
     const onVisible = () => {
       if (document.visibilityState === 'visible') void refresh();
     };
@@ -298,9 +269,8 @@ export function usePendingMessages({
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [refresh]);
 
-  // A turn starting or ending is when the queue moves; read it then too. Not
-  // when the page opens: the reset above has just read it, and a second read
-  // asked at the same moment answers the same.
+  // A turn starting or ending is when the queue moves. Not when the page opens: the reset above has
+  // just read it.
   const readActive = useRef(active);
   useEffect(() => {
     if (readActive.current === active) return;
@@ -310,23 +280,19 @@ export function usePendingMessages({
 
   const apply = useCallback(
     (result: ThreadMessageResultApi) => {
-      // Newer than any read already in flight: those were asked before this
-      // write happened, and must not put the old queue back.
+      // Newer than any read already in flight: those were asked before this write happened.
       appliedSeq.current = ++readSeq.current;
       if (result.pending) {
         const pending = result.pending;
         setMessages((current) => upsert(current, pending));
-        // Waiting from now on, as far as the next read is concerned. The turn
-        // in front of it can end before any read sees it here, and the read
-        // that finds it gone must still know it was one that could be sent.
+        // The turn in front of it can end before any read sees it here, and the read that finds it
+        // gone must still know it was one that could be sent.
         snapshot.current = {
           ids: new Set([...(snapshot.current?.ids ?? []), pending.id]),
           latestJobId: snapshot.current?.latestJobId ?? null,
         };
       }
-      if (result.queue_paused_reason !== undefined) {
-        setPausedReason(result.queue_paused_reason ?? null);
-      }
+      setPausedReason(result.queue_paused_reason ?? null);
       if (result.job) {
         announce(result.job.id, { requested: true, after: snapshot.current?.latestJobId ?? null });
       }
@@ -363,26 +329,11 @@ export function usePendingMessages({
       try {
         const result = await send();
         if (!mounted.current) return { ok: true, result };
-        appliedSeq.current = ++readSeq.current;
-        if (removing) {
-          // Out of line without becoming a turn of its own: withdrawn.
-          removedHere.current.add(message.id);
+        apply(result);
+        if (removing) removedHere.current.add(message.id);
+        // Withdrawn, or sent at once: a turn now, not a card.
+        if (removing || !result.pending) {
           setMessages((current) => current.filter((row) => row.id !== message.id));
-        } else if (result.pending) {
-          const pending = result.pending;
-          setMessages((current) => upsert(current, pending));
-        } else {
-          // Saved and sent at once: it is a turn now, not a card.
-          setMessages((current) => current.filter((row) => row.id !== message.id));
-        }
-        if (result.queue_paused_reason !== undefined) {
-          setPausedReason(result.queue_paused_reason ?? null);
-        }
-        if (result.job) {
-          announce(result.job.id, {
-            requested: true,
-            after: snapshot.current?.latestJobId ?? null,
-          });
         }
         void refresh();
         return { ok: true, result };
@@ -405,36 +356,27 @@ export function usePendingMessages({
         }
       }
     },
-    [announce, mounted, refresh, track],
+    [apply, mounted, refresh, track],
   );
 
-  const hold = useCallback(
-    (message: PendingMessageApi) =>
+  const edit = useCallback(
+    (message: PendingMessageApi, change: { state: 'held' | 'queued'; prompt?: string }) =>
       mutate(message, () =>
-        editPendingMessage(String(threadRef.current), message.id, message.revision, {
-          state: 'held',
-        }),
+        editPendingMessage(String(threadRef.current), message.id, message.revision, change),
       ),
     [mutate],
+  );
+  const hold = useCallback(
+    (message: PendingMessageApi) => edit(message, { state: 'held' }),
+    [edit],
   );
   const release = useCallback(
-    (message: PendingMessageApi) =>
-      mutate(message, () =>
-        editPendingMessage(String(threadRef.current), message.id, message.revision, {
-          state: 'queued',
-        }),
-      ),
-    [mutate],
+    (message: PendingMessageApi) => edit(message, { state: 'queued' }),
+    [edit],
   );
   const save = useCallback(
-    (message: PendingMessageApi, prompt: string) =>
-      mutate(message, () =>
-        editPendingMessage(String(threadRef.current), message.id, message.revision, {
-          prompt,
-          state: 'queued',
-        }),
-      ),
-    [mutate],
+    (message: PendingMessageApi, prompt: string) => edit(message, { prompt, state: 'queued' }),
+    [edit],
   );
   const remove = useCallback(
     (message: PendingMessageApi) =>
@@ -460,14 +402,7 @@ export function usePendingMessages({
     try {
       const result = await resumeThreadQueue(String(threadRef.current));
       if (mounted.current) {
-        appliedSeq.current = ++readSeq.current;
-        setPausedReason(result.queue_paused_reason ?? null);
-        if (result.job) {
-          announce(result.job.id, {
-            requested: true,
-            after: snapshot.current?.latestJobId ?? null,
-          });
-        }
+        apply(result);
         void refresh();
       }
       return { ok: true, result };
@@ -480,7 +415,7 @@ export function usePendingMessages({
         setInFlight((count) => Math.max(0, count - 1));
       }
     }
-  }, [announce, mounted, refresh]);
+  }, [apply, mounted, refresh]);
 
   return {
     messages,

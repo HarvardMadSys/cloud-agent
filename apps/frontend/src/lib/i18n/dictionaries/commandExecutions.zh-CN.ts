@@ -1,6 +1,3 @@
-// The Chinese for `./commandExecutions.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { commandExecutionsEn } from './commandExecutions';
 
 export const commandExecutionsZhCN: Record<keyof typeof commandExecutionsEn, string> = {

@@ -1,10 +1,3 @@
-// What a composer adds to a message: the + menu with its files, goal, tools and
-// workspace (`composer/ComposerPlusMenu.tsx`); and the files a composer
-// carries: each one's chip while it uploads, the reason when the composer
-// refuses it before sending, and what it says when files dropped on it cannot
-// be read. A sent message names its files in chips too
-// (`conversation/SentAttachments.tsx`).
-
 export const attachmentsEn = {
   'attach.workspace': 'Workspace',
   'attach.goal': 'Goal',

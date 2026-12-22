@@ -11,7 +11,7 @@ function closeControlPlane(controlPlane) {
   );
 }
 
-/** Start the app lazily and settle both owned servers before reporting failure. */
+/** Settles both owned servers before reporting a failure. */
 export async function withRuntimeResources(
   { controlPlane, startServer = async () => undefined },
   operation,
@@ -49,7 +49,6 @@ export async function withRuntimeResources(
   return value;
 }
 
-/** Convert an assertion failure into the script's single non-zero exit path. */
 export async function runRuntimeGuard(operation) {
   try {
     await operation();

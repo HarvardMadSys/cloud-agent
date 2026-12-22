@@ -1,5 +1,3 @@
-// The change stream client: frames become callbacks, a drop reconnects, and a
-// deployment that pushes nothing ends the stream so the tab keeps its clocks.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -16,7 +14,6 @@ function sse(...frames: string[]): Response {
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
-      // Split a frame across chunks: the reader must buffer to the boundary.
       const text = frames.join('');
       const middle = Math.floor(text.length / 2);
       controller.enqueue(encoder.encode(text.slice(0, middle)));
@@ -53,7 +50,6 @@ describe('streamAgentChanges', () => {
         'event: usage\ndata: {"id":"ajob_1"}\n\n',
         'event: queue\ndata: {"id":"athr_1"}\n\n',
         'event: question\ndata: {"id":"athr_1"}\n\n',
-        // A kind this client does not know is not a hint.
         'event: publication\ndata: {"id":"athr_1"}\n\n',
         'event: usage\ndata: {"id":"ajob_2","usage":{"ledger":{"status":"available"}}}\n\n',
         'event: resync\ndata: {"live":false}\n\n',
@@ -65,10 +61,7 @@ describe('streamAgentChanges', () => {
 
     await expect(streamAgentChanges(opts)).resolves.toBe('aborted');
 
-    // The connection's own signal, which follows the caller's
-    // (`streamWatchdog.test.ts`).
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
       '/v1/agent/changes',
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
@@ -124,8 +117,7 @@ describe('streamAgentChanges', () => {
   it('waits a random part of a ceiling that doubles after each failure, releasing each abort listener', async () => {
     vi.useFakeTimers();
     try {
-      // Half of each ceiling: 500 ms, 1 s, then 2 s. The whole ceiling, the
-      // other end of the draw, is pinned in `reconnect.test.ts`.
+      // Half of each ceiling: 500 ms, 1 s, then 2 s.
       drawReconnectsAt(0);
       vi.mocked(fetchWithAuth).mockRejectedValue(new TypeError('network'));
       const controller = new AbortController();
@@ -171,7 +163,6 @@ describe('streamAgentChanges', () => {
         .mockImplementationOnce(() => controller.abort());
       const done = streamAgentChanges(opts);
 
-      // Half of the first ceiling, where every tab used to wait all of it.
       await vi.advanceTimersByTimeAsync(CHANGES_RECONNECT_MIN_MS / 2 - 1);
       expect(fetchWithAuth).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(1);
@@ -187,7 +178,7 @@ describe('streamAgentChanges', () => {
     async (status) => {
       vi.useFakeTimers();
       try {
-        // The least a draw gives: the Retry-After, then half the first ceiling.
+        // The Retry-After, then half the first ceiling.
         drawReconnectsAt(0);
         vi.mocked(fetchWithAuth)
           .mockResolvedValueOnce(new Response('{}', { status, headers: { 'Retry-After': '5' } }))

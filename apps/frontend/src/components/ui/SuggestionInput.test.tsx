@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SuggestionInput } from './SuggestionInput';
 import { useModalDialog } from './useModalDialog';
+import { press } from '@/test/heldRequest';
 
 const MODELS = ['deepseek-v4-flash', 'deepseek-v4-pro', 'glm-5.1'];
 
@@ -104,7 +105,6 @@ describe('SuggestionInput', () => {
     const input = field();
     input.focus();
     fireEvent.keyDown(input, { key: 'ArrowDown' });
-    // An arrow offers every suggestion, not only those matching the value.
     expect(optionNames()).toEqual(MODELS);
     const active = () => document.getElementById(input.getAttribute('aria-activedescendant')!);
     expect(active()).toHaveTextContent('deepseek-v4-pro');
@@ -138,7 +138,6 @@ describe('SuggestionInput', () => {
     expect(fireEvent.keyDown(input, { key: 'Escape' })).toBe(false);
     expect(listbox()).toBeNull();
     expect(outer).not.toHaveBeenCalled();
-    // A closed list leaves Escape to whatever handles it outside.
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(outer).toHaveBeenCalledTimes(1);
     document.removeEventListener('keydown', outer);
@@ -157,8 +156,7 @@ describe('SuggestionInput', () => {
     const onChange = vi.fn();
     render(<Field onChange={onChange} />);
     const input = field();
-    input.focus();
-    fireEvent.click(input);
+    press(input);
     const option = within(listbox()!).getByRole('option', { name: 'glm-5.1' });
     fireEvent.pointerMove(option);
     expect(input.getAttribute('aria-activedescendant')).toBe(option.id);
@@ -181,14 +179,12 @@ describe('SuggestionInput', () => {
     const input = field();
     input.focus();
     fireEvent.change(input, { target: { value: 'deepseek' } });
-    // Enter with nothing highlighted is the form's, not a choice.
     fireEvent.keyDown(input, { key: 'Enter' });
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     fireEvent.keyDown(input, { key: 'Enter' });
     fireEvent.click(input);
     fireEvent.click(within(listbox()!).getByRole('option', { name: 'glm-5.1' }));
-    // A suggestion that is already the value is still a choice.
     fireEvent.click(input);
     fireEvent.click(within(listbox()!).getByRole('option', { name: 'glm-5.1' }));
     expect(calls).toEqual([

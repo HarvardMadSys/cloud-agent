@@ -1,0 +1,98 @@
+// What the specs share: the API fixture's controls (`service.mjs`) and a few readings of the page.
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
+import { expect } from './network-change';
+
+export const USE_CASE = 'How will you use Browser Regression Fixture?';
+
+/**
+ * Compact, the level of an account that has chosen none, folds a finished run's process rows. The
+ * key is `transcriptPresentationDefaultKey` for the fixture's user.
+ */
+export const STANDARD_ACTIVITY = [
+  'agents.transcript.presentation.default:browser-owner',
+  'standard',
+];
+
+export async function state(request: APIRequestContext) {
+  return (await request.get('/__fixture/state')).json();
+}
+
+export async function configure(request: APIRequestContext, settings: Record<string, unknown>) {
+  expect((await request.post('/__fixture/config', { data: settings })).ok()).toBe(true);
+}
+
+export async function release(request: APIRequestContext, key: string, fail = false) {
+  expect((await request.post('/__fixture/release', { data: { key, fail } })).ok()).toBe(true);
+}
+
+export async function emit(request: APIRequestContext, data: Record<string, unknown>) {
+  const response = await request.post('/__fixture/emit', { data });
+  expect(response.ok()).toBe(true);
+  return response.json();
+}
+
+/** Sends `events` down the open task's stream, once the page has opened it. */
+export async function emitEvents(request: APIRequestContext, events: unknown[]) {
+  await expect(async () => {
+    const { streams } = await emit(request, { job: 'source' });
+    expect(streams).toBeGreaterThan(0);
+  }).toPass();
+  await emit(request, { job: 'source', events });
+}
+
+/** An unknown API call means that the page has a dependency the fixture does not serve. */
+export async function noUnknownCalls({ request }: { request: APIRequestContext }) {
+  expect((await state(request)).unknown).toEqual([]);
+}
+
+export const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
+
+/** One of the stored events of the turn of `source`, recorded `secondsAgo` before now. */
+export function event(id: number, event_type: string, payload: object, secondsAgo = 0) {
+  return {
+    id,
+    attempt_id: 1,
+    seq: id,
+    event_type,
+    payload,
+    created_at: ago(secondsAgo),
+    job_id: 'source',
+    turn_no: 1,
+  };
+}
+
+export async function box(locator: Locator) {
+  const found = await locator.boundingBox();
+  if (!found) throw new Error(`Not laid out: ${locator}`);
+  return found;
+}
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export function overlaps(a: Box, b: Box) {
+  return (
+    Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 0.5 &&
+    Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 0.5
+  );
+}
+
+/** Chat's or the Trajectory's scroller. */
+export const view = (page: Page) =>
+  page.getByRole('region', { name: 'Task progress', exact: true });
+export const fromEnd = (page: Page) =>
+  view(page).evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop);
+export const newSteps = (page: Page) => page.getByRole('button', { name: /new steps?$/ });
+export const pill = (page: Page) => page.getByRole('group', { name: 'Run status', exact: true });
+
+export async function openTrajectory(page: Page) {
+  await page.goto('/source');
+  await page
+    .getByRole('navigation', { name: 'Run views' })
+    .getByRole('button', { name: 'trajectory' })
+    .click();
+}

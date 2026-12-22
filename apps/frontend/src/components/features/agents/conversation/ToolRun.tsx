@@ -250,7 +250,10 @@ function ToolActivityBody({
   const toggle = !inspectable || presentation === 'detailed';
 
   return (
-    <div className={`my-1 min-w-0 ${!nested && tools[0]?.event.parentToolUseId ? 'ml-4' : ''}`}>
+    <div
+      data-glide-row=""
+      className={`my-1 min-w-0 ${!nested && tools[0]?.event.parentToolUseId ? 'ml-4' : ''}`}
+    >
       {/*
         The chips wrap, and the toggle follows the last of them. The list takes
         only the width its chips need, so a run whose chips fit on one row with

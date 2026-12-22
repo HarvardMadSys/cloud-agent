@@ -1,15 +1,9 @@
 'use client';
 
-// The Context dashboard: what the agent sees now (the selected request's window
-// card) and the trend (with the selected request's strip) on the left, the
-// browser on the right, then Token Stats and Timing Stats. The window card and
-// the browser show the selected request from one read of its composition, and
-// one ledger of it (`requestLedger`).
-// The arrangement follows bowenliang123/dsh-context's Context tab (Apache-2.0,
-// commit 32982aa6aa2c70fbda6b81281de98a72ea625001). It measures its own width,
-// not the window's (the main area narrows when the workspace is open): two
-// columns from 760 px (the ~850 px sidebar of the reference screenshot), the
-// token and timing cards side by side from 600 px, one column below that.
+// The Context dashboard: the selected request's window card and the trend, the browser, then the
+// token and timing cards. The arrangement follows bowenliang123/dsh-context's Context tab
+// (Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001). It measures its own width, not the
+// window's, since the main area narrows when the workspace is open.
 
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
@@ -29,6 +23,7 @@ import { SelectedRequest } from './SelectedRequest';
 import { TimingStats } from './TimingStats';
 import { TokenStats } from './TokenStats';
 import { useComposition, useCompositionCache } from './useComposition';
+import { useWidth } from './useWidth';
 import { WindowCard } from './WindowCard';
 
 export const TWO_COLUMNS_PX = 760;
@@ -69,9 +64,9 @@ export function ContextDashboard({
   job,
   conversationKey,
   view,
-  runUsage = null,
-  stats = null,
-  statsStatus = 'ready',
+  runUsage,
+  stats,
+  statsStatus,
   nowMs,
   selected,
   onSelect,
@@ -83,39 +78,26 @@ export function ContextDashboard({
   conversationKey: string;
   view: ThreadContextApi;
   /** The latest run's own tokens, a line over the conversation's totals. */
-  runUsage?: ReactNode;
-  /** The conversation's reported totals (`useThreadStats`); null until read. */
-  stats?: AgentThreadStatsApi | null;
-  /** Whether `stats` has been read (`useThreadStats`). */
-  statsStatus?: ThreadStatsStatus;
+  runUsage: ReactNode;
+  stats: AgentThreadStatsApi | null;
+  statsStatus: ThreadStatsStatus;
   nowMs: number;
   selected: number | null;
   onSelect: (index: number) => void;
   onOpenPoint: OpenPoint;
   onOpenTurn: OpenTurn;
-  /** Where the trend is, for what selects a request from further down. */
-  trendRef?: RefObject<HTMLDivElement>;
+  trendRef: RefObject<HTMLDivElement>;
 }) {
   const jobId = job.id;
   const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element || typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  const layout = layoutFor(width || TWO_COLUMNS_PX);
+  const layout = layoutFor(useWidth(ref) || TWO_COLUMNS_PX);
   const settled = `${view.turns.length}:${view.turns.at(-1)?.state ?? ''}`;
   const { timing, loading } = useThreadTiming(jobId, conversationKey, settled);
-  const keys = view.category_keys;
   const point = view.requests.find((p) => p.index === selected) ?? view.requests.at(-1) ?? null;
   const compositions = useCompositionCache(conversationKey, view);
   const composition = useComposition(jobId, compositions, point);
-  // Held here, so that neither a new request nor a change of layout closes the
-  // dialog. An archived task and one whose session is lost take no message, so
-  // a permission would change nothing there: the composer offers none either.
+  // Held here, so that neither a new request nor a change of layout closes the dialog. An archived
+  // or lost task takes no message, so a permission would change nothing there.
   const permissionsButton = useRef<HTMLButtonElement>(null);
   const permissions = useMcpPermissionsDialog(job, permissionsButton);
   const closed = Boolean(job.archivedAt) || hasLostContext(job);
@@ -142,7 +124,7 @@ export function ContextDashboard({
         jobId={jobId}
         conversationKey={conversationKey}
         points={view.requests}
-        keys={keys}
+        keys={view.category_keys}
         selected={point?.index ?? null}
         onSelect={onSelect}
         footer={<SelectedRequest point={point} onOpenPoint={onOpenPoint} onOpenTurn={onOpenTurn} />}

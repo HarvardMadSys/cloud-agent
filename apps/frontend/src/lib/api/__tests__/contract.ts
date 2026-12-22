@@ -146,7 +146,7 @@ export function contractErrors(method: string, url: string, body?: BodyInit | nu
 export function expectRequestsMatchContract(): void {
   const calls = vi.mocked(fetchWithAuth).mock.calls;
   expect(calls.length).toBeGreaterThan(0);
-  const report = calls.flatMap(([, path, init]) => {
+  const report = calls.flatMap(([path, init]) => {
     const method = init?.method ?? 'GET';
     return contractErrors(method, path, init?.body).map((error) => `${method} ${path}: ${error}`);
   });

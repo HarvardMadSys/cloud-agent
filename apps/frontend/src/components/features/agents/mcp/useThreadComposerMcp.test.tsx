@@ -13,6 +13,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getMcpThreadBindings, updateMcpThreadBinding, type McpBindingApi } from '@/lib/api/mcp';
 import { useThreadComposerMcp } from './useThreadComposerMcp';
 import { McpSubmenu } from './McpSubmenu';
+import { held } from '@/test/heldRequest';
 
 vi.mock('@/lib/api/mcp', () => ({
   getMcpThreadBindings: vi.fn(),
@@ -32,10 +33,6 @@ function binding(overrides: Partial<McpBindingApi> = {}): McpBindingApi {
     tools: { search: 'deny' },
     resources: {},
     prompts: {},
-    config_revision: 1,
-    authorization_epoch: 1,
-    capability_revision: 1,
-    policy_revision: 1,
     location: 'remote',
     ...overrides,
   };
@@ -92,7 +89,6 @@ it.each([true, false])(
       prompts: saved.prompts,
     });
     if (!available) {
-      // A conversation preference never turns the account connection back on.
       expect(screen.getByText('This connection is turned off.')).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Manage connection' })).toHaveAttribute(
         'href',
@@ -185,12 +181,8 @@ it('ignores an old conversation update after switching threads', async () => {
   vi.mocked(getMcpThreadBindings)
     .mockResolvedValueOnce({ bindings: [binding()] })
     .mockResolvedValueOnce({ bindings: [] });
-  let finish!: (value: { bindings: McpBindingApi[] }) => void;
-  vi.mocked(updateMcpThreadBinding).mockReturnValue(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
-  );
+  const finish = held<{ bindings: McpBindingApi[] }>();
+  vi.mocked(updateMcpThreadBinding).mockReturnValue(finish.promise);
   const { result, rerender } = renderHook(({ threadId }) => useThreadComposerMcp(threadId), {
     initialProps: { threadId: 'old-thread' },
   });
@@ -200,7 +192,7 @@ it('ignores an old conversation update after switching threads', async () => {
   });
   rerender({ threadId: 'new-thread' });
   await waitFor(() => expect(result.current.loading).toBe(false));
-  await act(async () => finish({ bindings: [binding({ enabled: true })] }));
+  await finish.answer({ bindings: [binding({ enabled: true })] });
   expect(result.current.choices).toEqual([]);
   expect(result.current.saving).toBe(false);
 });

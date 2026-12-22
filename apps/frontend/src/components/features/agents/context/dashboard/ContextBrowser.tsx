@@ -1,16 +1,10 @@
 'use client';
 
-// Context Browser: what the selected request carried, category by category.
-// Adapted from bowenliang123/dsh-context `src/client/components/browser.tsx`
-// (Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001): an accordion of
-// categories with item counts, tokens and shares, their change since the
-// previous step or turn, previous/next navigation, search and the item rows.
-// Here the items are the platform's reconstruction from stored events
-// (`…/thread/context/requests/{id}`): estimates. Its totals, bar and rows are the request's
-// ledger (`requestLedger`), which the window card draws too. A change is
-// counted only by item identity (the stored event, a turn's prompt). It
-// follows the trend's selection; a reply for another request or conversation
-// is dropped (`useComposition`).
+// What the selected request carried, category by category. Adapted from bowenliang123/dsh-context
+// `src/client/components/browser.tsx` (Apache-2.0, commit
+// 32982aa6aa2c70fbda6b81281de98a72ea625001). The items are the platform's reconstruction from
+// stored events: estimates. The totals, bar and rows are the request's ledger, which the window
+// card draws too, and a change is counted by item identity.
 
 import { useState } from 'react';
 import { useLocale } from '@/components/providers';
@@ -42,22 +36,15 @@ export function itemKey(entry: CompositionEntryApi): string {
   return entry.event_id !== null ? `e${entry.event_id}` : `p${entry.job_id}`;
 }
 
-/** The point a delta compares with: the previous request, or the previous turn's last. */
+/** The request a delta compares with: the previous one, or the previous turn's last. */
 export function basePoint(
   points: ContextPointApi[],
   point: ContextPointApi,
   base: Base,
 ): ContextPointApi | null {
   const at = points.findIndex((p) => p.index === point.index);
-  if (at <= 0) return null;
-  if (base === 'step') return points[at - 1];
-  for (let i = at - 1; i >= 0; i -= 1) if (points[i].turn_no < point.turn_no) return points[i];
-  return null;
-}
-
-/** What was read for the request asked for, never the one before it. */
-function readValue(loaded: LoadedComposition): RequestCompositionApi | null {
-  return loaded.loading ? null : loaded.value;
+  if (base === 'step') return points[at - 1] ?? null;
+  return points.slice(0, Math.max(0, at)).findLast((p) => p.turn_no < point.turn_no) ?? null;
 }
 
 export function ContextBrowser({
@@ -89,16 +76,6 @@ export function ContextBrowser({
   const shown = (current.loading && current.value?.request) || point;
   const previous = shown ? basePoint(points, shown, base) : null;
   const before = useComposition(jobId, compositions, previous);
-  const at = point ? points.findIndex((p) => p.index === point.index) : -1;
-  const nav = (
-    <BrowserNav
-      base={base}
-      onBase={setBase}
-      onStep={(step) => onSelect(points[at + step].index)}
-      canPrevious={at > 0}
-      canNext={at >= 0 && at < points.length - 1}
-    />
-  );
   if (!point || !shown) {
     return (
       <DashCard title={t('dashboard.browser.title')}>
@@ -106,6 +83,16 @@ export function ContextBrowser({
       </DashCard>
     );
   }
+  const at = points.indexOf(point);
+  const nav = (
+    <BrowserNav
+      base={base}
+      onBase={setBase}
+      onStep={(step) => onSelect(points[at + step].index)}
+      canPrevious={at > 0}
+      canNext={at < points.length - 1}
+    />
+  );
   const composition = current.value;
   const title = t('dashboard.browser.request', {
     index: (shown.index + 1).toLocaleString(locale),
@@ -121,7 +108,7 @@ export function ContextBrowser({
         <div ref={late}>
           <Carried
             composition={composition}
-            base={readValue(before)}
+            base={before.loading ? null : before.value}
             jobId={jobId}
             onOpenPoint={onOpenPoint}
             onOpenTurn={onOpenTurn}
@@ -132,7 +119,6 @@ export function ContextBrowser({
   );
 }
 
-/** The card's notes: what its strip and rows are, and what they leave out. */
 function browserNotes(composition: RequestCompositionApi | null, t: Translator): CardNote[] {
   const notes: CardNote[] = [{ term: 'DNA', text: t('dashboard.browser.dnaTip') }];
   if (!composition) return notes;
@@ -151,7 +137,6 @@ function browserNotes(composition: RequestCompositionApi | null, t: Translator):
   return notes;
 }
 
-/** The selected request's ledger, as one bar, its DNA and the accordion. */
 function Carried({
   composition,
   base,
@@ -160,7 +145,6 @@ function Carried({
   onOpenTurn,
 }: {
   composition: RequestCompositionApi;
-  /** The compared request's composition, once read. */
   base: RequestCompositionApi | null;
   jobId: string;
   onOpenPoint: OpenPoint;
@@ -173,8 +157,7 @@ function Carried({
   const rebuilt = composition.reconstructed;
   const ledger = requestLedger(composition);
   const baseCategories = base ? requestLedger(base).categories : null;
-  const baseEntries = base?.reconstructed.entries ?? null;
-  const baseKeys = baseEntries ? new Set(baseEntries.map(itemKey)) : null;
+  const baseKeys = base ? new Set(base.reconstructed.entries.map(itemKey)) : null;
   return (
     <>
       <p className="mt-1 text-[12px] text-secondary">
@@ -224,7 +207,6 @@ function Carried({
         <PrefixRows prefix={composition.prefix} total={ledger.estimate} />
       </ul>
       <BoundaryNote rebuilt={rebuilt} />
-      {/* Where the numbers come from, and what was left out: on request. */}
       <details className="mt-2 text-xs">
         <summary className="ui-focus-ring cursor-pointer rounded text-secondary [@media(pointer:coarse)]:min-h-11">
           {t('dashboard.browser.sources')}

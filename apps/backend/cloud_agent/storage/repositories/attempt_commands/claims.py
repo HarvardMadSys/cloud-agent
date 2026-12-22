@@ -6,7 +6,7 @@ import asyncio
 import math
 import time
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, override
 from weakref import WeakValueDictionary
 
 import asyncpg
@@ -28,6 +28,7 @@ from cloud_agent.domain.execution_profiles import (
 from cloud_agent.domain.host_pool import CLAIMABLE_STATUSES, HOST_ONLINE
 from cloud_agent.domain.runtimes import resolve_runtime_version
 from cloud_agent.domain.sandbox_group import GroupState
+from cloud_agent.ports.attempt_commands import AttemptCommands
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archive_policy
 from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL
 from cloud_agent.storage._sql.compute_admission import host_compute_admission, lock_compute_topology
@@ -933,20 +934,15 @@ async def _try_claim(
     return _claim_payload(pick.job_row, attempt, thread_sandbox)
 
 
-class ClaimsMixin(AttemptCommandsBase):
+class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
     """Claim turns and release claims."""
 
+    @override
     async def sweep_queued_follow_ups(self) -> None:
-        """Fail queued follow-ups whose chat lost its sandbox.
-
-        Claiming already excludes these rows. This periodic safety net gives
-        them a terminal answer using the partial queued indexes, without a
-        cleanup scan on every claim poll: the turns a Fork sibling had queued
-        when a writer for another chat lost the group they share.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await fail_discontinuous_follow_ups(conn)
 
+    @override
     async def claim_job(
         self,
         *,
@@ -959,60 +955,6 @@ class ClaimsMixin(AttemptCommandsBase):
         max_running_turns_per_user: int = 0,
         running_turn_exceptions: bool = False,
     ) -> dict[str, Any] | None:
-        """Claim the oldest queued job, creating a new fenced attempt.
-
-        Returns the job dict extended with ``attempt_id``, ``attempt_no`` and
-        ``lease_generation``, or ``None`` when the queue is empty. Concurrent
-        workers are safe via ``FOR UPDATE SKIP LOCKED``. A turn whose
-        conversation stays busy is passed over for the next eligible one, at
-        most :data:`CLAIM_CANDIDATES` in one call (:func:`_pick_turn`).
-
-        A queued follow-up becomes eligible only after every earlier turn in
-        its thread is terminal. Checking all unfinished earlier turns also
-        prevents a cancelled intermediate turn from letting its descendants
-        overtake an active ancestor. The indexed eligibility check precedes
-        the limit, so a blocked thread cannot hide runnable work behind it.
-
-        The caller is always an enrolled host whose exact credential hash is
-        re-checked while its capacity slot is taken. An operator pin chooses
-        the host for chats that do not have a sandbox yet. A retained chat is
-        instead hard-pinned to the host that owns its Docker writable layer;
-        without portable storage, sending that follow-up to the newly selected
-        host would be data loss disguised as failover.
-
-        The policy lock is the first statement of the *claiming* transaction
-        and is held shared to its end, so the policy read after it cannot be
-        overtaken by a switch committing between the check and the dequeue. The
-        same query uses that decision to exclude new chats from the old host
-        while still admitting only retained groups whose immutable ``host`` is
-        that old host.
-
-        **The pool gate sits after the pin and answers the same way.**
-        A reported host must be ``online`` and have a free slot under the lower
-        of its reported executor count and the size an operator asked for. Both
-        refusals return ``None`` — the same "nothing for you" a drained or
-        unpinned runner already gets — because a runner has no useful different
-        behaviour for "the queue is empty" and "the queue has work you cannot
-        run". Capacity and capability are operator-visible on the admin
-        surface, which is where the question is answerable.
-
-        Every profile requires a shared-live capability attestation from the
-        exact claiming replica. New groups require the completed target
-        deployment; a replica of the previous generation may claim only an
-        existing group on its owning host. ``untrusted-kata-v1`` additionally
-        requires the Kata runtime plus unequal host/guest kernels. The mutable
-        heartbeat row is not evidence for a particular replica during a
-        rolling deploy.
-
-        ``max_running_turns_per_user`` is how many turns of one owner may run
-        at once, ``0`` for no limit; the caller reads it from the
-        ``turns.max_running_per_user`` setting. An account's own cap replaces
-        it (:mod:`cloud_agent.storage._sql.turn_caps`).
-        ``running_turn_exceptions`` says whether any account may have one:
-        while it is false and the deployment has no cap, the claim looks at no
-        cap at all. The turns of an owner at the cap are skipped and stay
-        queued until one of the owner's running turns ends. The cap is only read here, so lowering it stops nothing.
-        """
         attestation = _parse_attestation(
             claim_attestation or {}, expected_deployment_sha=expected_deployment_sha
         )
@@ -1053,6 +995,7 @@ class ClaimsMixin(AttemptCommandsBase):
                     busy_owners.append(owner)
         return claim
 
+    @override
     async def release_claim(
         self,
         *,
@@ -1062,36 +1005,6 @@ class ClaimsMixin(AttemptCommandsBase):
         reason: str = "credential_unavailable",
         retry_after_seconds: float = 0,
     ) -> bool:
-        """Hand a just-claimed job back to the queue without spending a retry.
-
-        For the case where the claim was made and the turn then provably never
-        began — the platform could not mint the repository credential, or the
-        host could not start the process that would have run it. The job never
-        got its turn, so making it pay for the attempt is wrong twice over: it
-        waits out a lease it will never use, and after ``max_attempts`` such
-        failures the reaper fails it outright. A brief GitHub outage would
-        terminally fail every queued private-repo job without an agent ever
-        starting.
-
-        **Only before execution, and the database is what decides that.** A
-        turn whose prompt reached the CLI is not releasable here at any
-        caller's request: an admitted turn that is replayed is a second
-        execution of the same instruction, which is the outcome the retained
-        session rules exist to prevent. The membership's ``admitted_job_id`` is
-        that proof, checked in the statement rather than by the caller, so a
-        host that is wrong about what its child did cannot requeue work that
-        ran. A caller whose turn has been admitted gets ``False`` and the lease
-        decides, exactly as it would have.
-
-        The attempt row stays, marked ``aborted``, with a control event saying
-        why: history is append-only, and "this one never started" is exactly
-        the kind of thing an operator later needs to see. It simply does not
-        count — see the retry budget in :meth:`reap_expired`.
-
-        ``retry_after_seconds`` delays eligibility after transient failures,
-        allowing later queued jobs to run while this job's dependency recovers.
-        Raises ``ValueError`` when the delay is not finite and nonnegative.
-        """
         if not math.isfinite(retry_after_seconds) or retry_after_seconds < 0:
             raise ValueError("claim retry delay must be finite and nonnegative")
         async with self._pool.acquire() as conn, conn.transaction():

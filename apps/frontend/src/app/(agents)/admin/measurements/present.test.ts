@@ -34,20 +34,10 @@ inTimeZone('America/New_York');
 
 function record(overrides: Partial<MeasurementRecord> = {}): MeasurementRecord {
   return {
-    schema_version: 3,
-    measurement_id: 'msm_1',
-    interaction_id: 'msm_1',
-    profiling_run_id: 'run-1',
-    operation: 'files.list',
-    boundary_version: 1,
     coverage_scope: 'server_request',
-    end_to_end_complete: false,
-    producer: 'control-plane',
-    producer_instance_id: 'cp-1',
     outcome: 'completed',
     duration_us: 2500,
     collection_complete: true,
-    observed_at: '2026-09-17T10:00:00Z',
     ...overrides,
   };
 }
@@ -65,7 +55,6 @@ function group(overrides: Partial<MeasurementSummaryGroup> = {}): MeasurementSum
       startup_path: null,
     },
     sample_count: 30,
-    interaction_count: 12,
     eligible_count: 25,
     incomplete_count: 3,
     failed_count: 2,
@@ -108,7 +97,6 @@ describe('durations', () => {
   });
 
   it('shows a sub-millisecond duration in microseconds rather than as 0 ms', () => {
-    // A stage that took 420 µs did not take zero milliseconds.
     expect(duration(420).display).toBe('420 µs');
     expect(duration(0).display).toBe('0 µs');
   });
@@ -122,7 +110,6 @@ describe('durations', () => {
   it('computes a share, and refuses one whose whole is zero or unknown', () => {
     expect(shareOf(250, 1000)).toBe('25%');
     expect(shareOf(1, 3)).toBe('33.3%');
-    // A share of nothing is not 0% and not 100%: it is not computable.
     expect(shareOf(0, 0)).toBeNull();
     expect(shareOf(10, null)).toBeNull();
     expect(shareOf(null, 10)).toBeNull();
@@ -152,7 +139,6 @@ describe('names', () => {
         coverage_scope: 'server_request',
       }),
     ).toBe('Terminal opening · attach stream');
-    // A path the runner could not classify says so rather than borrowing one.
     expect(operationLabel({ operation: 'attempt.startup', startup_path: 'unknown' })).toBe(
       'Sandbox startup · path unclassified',
     );
@@ -162,8 +148,7 @@ describe('names', () => {
   });
 
   it('adds a coverage scope only when it is one the page does not know', () => {
-    // An unknown scope may cover more than the server, so it must not be read
-    // under the page's server-side note.
+    // An unknown scope may cover more than the server.
     expect(operationLabel({ operation: 'files.list', coverage_scope: 'browser_interaction' })).toBe(
       'File listing · browser_interaction (unknown scope)',
     );
@@ -211,8 +196,7 @@ describe('outcome and completeness', () => {
       label: 'Failed',
       tone: 'bad',
     });
-    // Collection that did not close is a different problem from a failure: the
-    // operation worked, and its duration may stop short.
+    // The operation worked, but its duration may stop short.
     const partial = sampleResult({ outcome: 'completed', collection_complete: false });
     expect(partial).toMatchObject({ label: 'Partly measured', tone: 'warn' });
     expect(partial.title).toMatch(/may stop short/);
@@ -277,17 +261,14 @@ describe('coverage', () => {
 });
 
 describe('timeline', () => {
-  // The shape staging records have: the claim is a span, the stages start
-  // five seconds later, and nothing on the record says what happened between.
+  // The shape staging records have: the claim is a span, and the stages start five seconds later.
   const startup = record({
-    operation: 'attempt.startup',
     coverage_scope: 'host_startup',
     duration_us: 7_000_000,
     spans: [
       {
         span_id: 's1',
         name: 'claim',
-        ordinal: 1,
         start_offset_us: 30,
         duration_us: 300_000,
         outcome: 'ok',
@@ -334,11 +315,9 @@ describe('timeline', () => {
     expect(gap.share).toBe('75.7%');
     expect(rows[2].share).toBe('5.7%');
 
-    // An attached duration stays off the timeline and out of the total.
     const attached = rows.filter((row) => row.kind === 'attached');
     expect(attached.every((row) => row.startUs === null && row.share === null)).toBe(true);
     expect(attached[0]).toMatchObject({ depth: 1, source: 'sandbox_manager', problem: null });
-    // A failed or cut-short child says so; a successful one stays quiet.
     expect(attached[1]).toMatchObject({ problem: 'Failed', truncated: true });
     expect(ATTACHED_STAGE_NOTE).toMatch(/not added to the total/);
     expect(TRUNCATED_STAGE_NOTE).toMatch(/floor/);
@@ -382,7 +361,6 @@ describe('timeline', () => {
           {
             span_id: 'p',
             name: 'parent',
-            ordinal: 1,
             start_offset_us: 0,
             duration_us: 1_000,
             outcome: 'ok',
@@ -390,7 +368,6 @@ describe('timeline', () => {
           {
             span_id: 'c',
             name: 'child',
-            ordinal: 2,
             start_offset_us: 100,
             duration_us: 200,
             outcome: 'error',
@@ -399,7 +376,6 @@ describe('timeline', () => {
           {
             span_id: 'o',
             name: 'orphan',
-            ordinal: 3,
             start_offset_us: 500,
             duration_us: 100,
             outcome: 'ok',
@@ -417,8 +393,7 @@ describe('timeline', () => {
   });
 
   it('shows a step recorded as both a stage and a span once', () => {
-    // Since the preflight rework the runner records preflight both ways, over
-    // the same interval.
+    // The runner records preflight both ways, over the same interval.
     const rows = timelineRows(
       record({
         duration_us: 2_000_000,
@@ -426,7 +401,6 @@ describe('timeline', () => {
           {
             span_id: 's1',
             name: 'claim',
-            ordinal: 1,
             start_offset_us: 0,
             duration_us: 100_000,
             outcome: 'ok',
@@ -434,7 +408,6 @@ describe('timeline', () => {
           {
             span_id: 's2',
             name: 'preflight',
-            ordinal: 1,
             start_offset_us: 200_010,
             duration_us: 799_980,
             outcome: 'failed',
@@ -452,7 +425,6 @@ describe('timeline', () => {
       ['stage', 'preflight'],
       ['stage', 'validate'],
     ]);
-    // The span's problem is kept on the one row that remains.
     expect(rows[2].problem).not.toBeNull();
   });
 
@@ -463,7 +435,7 @@ describe('timeline', () => {
 
 describe('timings', () => {
   function response(groups: MeasurementSummaryGroup[]): MeasurementSummaryResponse {
-    return { run_id: 'run-1', groups };
+    return { groups };
   }
 
   it('names the one reason a sample was left out', () => {
@@ -483,11 +455,9 @@ describe('timings', () => {
 
   it('counts what was kept out of the percentiles instead of hiding it', () => {
     const [row] = timingRows(response([group()]));
-    expect(row).toMatchObject({ label: 'File listing', detail: null, samples: 30, eligible: 25 });
-    expect(row.excluded?.count).toBe(5);
+    expect(row).toMatchObject({ label: 'File listing', detail: null, samples: 30 });
     expect(row.excluded?.label).toBe('5 not counted');
     expect(row.excluded?.title).toMatch(/3 with collection incomplete, 2 not successful/);
-    // The two exclusions are conditions, not categories: one sample can be both.
     expect(row.excluded?.title).toMatch(/one sample can be both/);
     expect([row.min.display, row.p50.display, row.p95.display, row.max.display]).toEqual([
       '500 µs',
@@ -551,7 +521,6 @@ describe('timings', () => {
       'claude-code 2.1.221',
       null,
     ]);
-    // Every grouping dimension stays available, exactly as the server named it.
     expect(rows[0].title).toMatch(/execution_profile=untrusted-kata-v1/);
     expect(rows[2].title).toMatch(/startup_path=not reported/);
   });

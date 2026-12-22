@@ -7,7 +7,6 @@ import { listSkills, type SkillSummaryApi } from '@/lib/api/skills';
 export function useSkillLibrary() {
   const [skills, setSkills] = useState<SkillSummaryApi[]>([]);
   const [loading, setLoading] = useState(true);
-  // Said in the reader's language where it is shown.
   const [error, setError] = useState<Message | null>(null);
   const generation = useRef(0);
   const reload = useCallback(async () => {

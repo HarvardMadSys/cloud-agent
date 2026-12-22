@@ -1,8 +1,3 @@
-// The task list beside the page (`agents/sidebar/`): pinned tasks and projects,
-// adding a project, the view options and search, and each task's row with its
-// state and actions. When a row last moved is in `./sidebarTime.ts`, and the
-// archive view is in `./archive.ts`.
-
 export const sidebarEn = {
   'sidebar.pinned': 'Pinned',
   'sidebar.projects': 'Projects',

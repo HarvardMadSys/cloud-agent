@@ -1,14 +1,11 @@
 'use client';
 
-// The Admin measurements page's list of samples, filtered by the selection, with one sample open.
-
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Select } from '@/components/ui/Select';
 import {
   listMeasurements,
   type MeasurementFilters,
-  type MeasurementPage,
   type MeasurementSummary,
 } from '@/lib/api/adminMeasurements';
 import { useOpenedAfterMount } from '@/lib/useOpenedAfterMount';
@@ -63,25 +60,17 @@ export function SamplesPanel({
     collection_complete: selection.collection_complete ?? undefined,
     job_id: selection.job_id ?? undefined,
     thread_id: selection.thread_id ?? undefined,
-    // The URL reader refuses an attempt id it cannot parse before this panel
-    // mounts, so this never widens a read by dropping one.
+    // The URL reader refuses an attempt id it cannot parse before this panel mounts, so this never
+    // widens a read by dropping one.
     attempt_id: parseAttemptId(selection.attempt_id ?? '').attemptId ?? undefined,
     interaction_id: selection.interaction_id ?? undefined,
   };
-  // Keyed by value, so expanding a sample -- which changes the selection but
-  // not the filters -- does not re-read the list.
   const filterKey = JSON.stringify(filters);
   const read = useCallback(
-    (signal: AbortSignal, _nonce: number) =>
-      listMeasurements(JSON.parse(filterKey) as MeasurementFilters, signal),
+    (signal: AbortSignal) => listMeasurements(JSON.parse(filterKey) as MeasurementFilters, signal),
     [filterKey],
   );
-  const { data, error, loading, stale } = useAdminRead<MeasurementPage>(
-    read,
-    refreshKey,
-    onDenied,
-    ready,
-  );
+  const { data, error, loading, stale } = useAdminRead(read, refreshKey, onDenied, ready);
 
   const [more, setMore] = useState<{
     rows: MeasurementSummary[];
@@ -290,7 +279,6 @@ export function SamplesPanel({
   );
 }
 
-/** A result in words; one that is not plain success has a dot in front. */
 function SampleResultWords({ row }: { row: MeasurementSummary }) {
   const result = sampleResult(row);
   const words = <span title={result.title}>{result.label}</span>;
@@ -363,8 +351,8 @@ function SampleRow({
             colSpan={5}
             className={`border-b border-border/60 bg-surface-muted/50 px-3 pb-5 pt-2 ${opened ? 'ui-enter' : ''}`}
           >
-            {/* Zero intrinsic width: the breakdown fills the row without
-                reflowing the columns above it. */}
+            {/* Zero intrinsic width: the breakdown fills the row without reflowing the columns
+                above it. */}
             <div className="w-0 min-w-full">
               <SampleBreakdown
                 measurementId={row.measurement_id}

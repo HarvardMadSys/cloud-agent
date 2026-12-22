@@ -1,18 +1,12 @@
-// Holding a team invitation token across the sign-in round trip.
-//
-// The link carries its token in the URL fragment. Signing in leaves this
-// origin and comes back to a fixed path, which would drop the fragment, so the
-// join page parks the token here first. It is a bearer value for one join
-// request, so it gets the narrowest home that survives the trip: this tab's
-// sessionStorage, with an age limit, removed as soon as it is used — never
-// localStorage, a cookie, a query string or anything sent to a server.
+// Signing in leaves this origin and drops the link's fragment, so the join page parks its token
+// here first. It is a bearer value: this tab's sessionStorage with an age limit, removed once used,
+// and never localStorage, a cookie, a query string or anything sent to a server.
 
 const STORAGE_KEY = 'cloud-agent:team-invitation';
-/** Long enough to sign in, short enough that an abandoned tab does not keep it. */
 export const INVITATION_STASH_MAX_AGE_MS = 30 * 60 * 1000;
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
-/** The token in a `#token=…` fragment, or null when the fragment holds none. */
+/** The token in a `#token=…` fragment, or null. */
 export function tokenFromHash(hash: string): string | null {
   const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
   const token = params.get('token');
@@ -23,8 +17,7 @@ export function stashInvitationToken(token: string, now = Date.now()): void {
   try {
     window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ token, savedAt: now }));
   } catch {
-    // Storage can be unavailable (private mode, blocked site data). The page
-    // still works for a visitor who is already signed in.
+    // Storage can be unavailable; the page still works for a visitor who is already signed in.
   }
 }
 

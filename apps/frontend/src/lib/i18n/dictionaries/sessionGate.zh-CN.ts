@@ -1,6 +1,3 @@
-// The Chinese for `./sessionGate.ts`. Only `./zh-CN.ts` imports it, through
-// `./accounts.zh-CN.ts`, so only readers of Chinese download it.
-
 import type { sessionGateEn } from './sessionGate';
 
 export const sessionGateZhCN: Record<keyof typeof sessionGateEn, string> = {

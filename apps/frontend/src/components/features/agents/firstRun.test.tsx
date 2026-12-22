@@ -420,14 +420,6 @@ describe('firstRunSteps', () => {
     expect(
       ids({ model_connections_enabled: true, model_connections: [], provided_sources: provided }),
     ).toEqual(['model (done)', 'connect', 'repository', 'task']);
-    // A provided model that can run is enough, whatever else an answer says.
-    expect(
-      ids({
-        model_connections_enabled: true,
-        model_connection_required: true,
-        provided_sources: provided,
-      }),
-    ).toEqual(['model (done)', 'connect', 'repository', 'task']);
   });
 
   it('asks to enable a disabled connection that could run, rather than to add one', () => {

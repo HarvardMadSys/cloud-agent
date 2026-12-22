@@ -1,7 +1,3 @@
-// How the Usage settings section reads its numbers: containers and their
-// states, the period's totals, and one value per day for the chart. Separate
-// from the component so the arithmetic is tested directly.
-
 import type { AdminUsageAggregate, AdminUsageDay } from '@/lib/api/adminUsage';
 import type {
   ContainerState,
@@ -11,9 +7,8 @@ import type {
   UsageRange,
 } from '@/lib/api/ownerUsage';
 
-export type ChartMetric = 'cost' | 'tokens' | 'running' | 'cpu' | 'memory';
-/** What the chart offers: not cost, which each owner's provider keeps. */
-export const CHART_METRICS: readonly ChartMetric[] = ['tokens', 'running', 'cpu', 'memory'];
+export const CHART_METRICS = ['tokens', 'running', 'cpu', 'memory'] as const;
+export type ChartMetric = (typeof CHART_METRICS)[number];
 
 /** States in the order the summary names them; a zero count is left out. */
 export const STATE_ORDER: ContainerState[] = [
@@ -71,11 +66,8 @@ export function gibHours(totals: Pick<OwnerResourceTotals, 'memory_byte_seconds'
 }
 
 /**
- * Whether CPU and memory describe noticeably less than the running time.
- *
- * Measurement began with this feature and skips gaps in host reports, so the
- * history can cover only part of the time containers ran. Small differences
- * are sampling, not missing data.
+ * Whether CPU and memory describe noticeably less than the running time: measurement skips gaps in
+ * host reports. Small differences are sampling, not missing data.
  */
 export function partlyMeasured(totals: OwnerResourceTotals): boolean {
   return totals.running_seconds > 60 && totals.measured_seconds < totals.running_seconds * 0.9;
@@ -89,13 +81,8 @@ export function tokenTotal(usage: AdminUsageAggregate): number | null {
 }
 
 /**
- * The share of input tokens read from the cache, as the Admin Usage page's
- * `cachedShare` reads it.
- *
- * Only a ratio both sides fully report is shown: a call that did not report
- * one of the two would make it a guess, and a cache read larger than the input
- * means the two were not counted the same way. Input already includes cached
- * input, so the cache read is a part of it and is never added to it.
+ * The share of input tokens read from the cache. Only a ratio both sides fully report is shown.
+ * Input already includes cached input.
  */
 export function cachedShare(usage: AdminUsageAggregate): number | null {
   const totals = usage.totals;
@@ -113,10 +100,7 @@ export function formatShare(share: number | null): string {
   return share > 0 && percent === 0 ? '<1%' : `${percent}%`;
 }
 
-/**
- * Whether a known reasoning total leaves out calls that did not report one.
- * An unknown total already reads as a dash and needs no such note.
- */
+/** Whether a known reasoning total leaves out calls that did not report one. */
 export function reasoningPartly(usage: AdminUsageAggregate): boolean {
   return usage.totals?.reasoning != null && (usage.unknown_rows?.reasoning ?? 0) > 0;
 }
@@ -146,19 +130,11 @@ export function chartDays(
   }));
 }
 
-/**
- * One day's value of a metric, in the unit its tiles use.
- *
- * Null is unknown, not zero: a day with turns but no recorded cost, or with
- * running time but no measurement, is marked rather than drawn as empty.
- */
+/** One day's value of a metric, in the unit its tiles use. Null is unknown, not zero. */
 export function dayValue(day: ChartDay, metric: ChartMetric): number | null {
-  if (metric === 'cost' || metric === 'tokens') {
+  if (metric === 'tokens') {
     if (!day.tokens) return null;
-    if (day.tokens.usage.run_count === 0) return 0;
-    if (metric === 'tokens') return tokenTotal(day.tokens.usage);
-    const cost = day.tokens.usage.totals?.spent_usd;
-    return cost != null && /^\d+(\.\d+)?$/.test(cost) ? Number(cost) : null;
+    return day.tokens.usage.run_count === 0 ? 0 : tokenTotal(day.tokens.usage);
   }
   if (!day.resources) return null;
   if (metric === 'running') return day.resources.running_seconds / HOUR;
@@ -169,15 +145,10 @@ export function dayValue(day: ChartDay, metric: ChartMetric): number | null {
 /** A chart value in the metric's own words, without the unit. */
 export function formatDayValue(metric: ChartMetric, value: number | null): string {
   if (value === null) return '—';
-  if (metric === 'cost') {
-    if (value === 0) return '$0';
-    if (value < 0.01) return '<$0.01';
-    return `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  }
   return metric === 'tokens' ? compactCount(value) : decimal(value);
 }
 
-/** `Oct 9`, for a UTC calendar date; `Oct 9, 2025` with ``withYear``. */
+/** `Oct 9`, for a UTC calendar date; `Oct 9, 2025` with `withYear`. */
 function shortDay(date: string, locale: string, withYear = false): string {
   const time = Date.parse(`${date}T00:00:00Z`);
   if (!Number.isFinite(time)) return date;
@@ -189,10 +160,7 @@ function shortDay(date: string, locale: string, withYear = false): string {
   });
 }
 
-/**
- * A bucket's name: its day, the Monday its week starts, or its month. The year
- * is named once the bars cross one, so `Jan` cannot be read as the wrong one.
- */
+/** A bucket's name: its day, the Monday its week starts, or its month. */
 export function bucketLabel(
   date: string,
   bucket: UsageBucket,
@@ -217,7 +185,7 @@ export function crossesYear(dates: string[]): boolean {
 /** The range's first and last UTC days, as the reader's language writes dates. */
 export function rangeSpan(period: UsageRange, locale: string): { since: string; until: string } {
   const sinceDay = period.since.slice(0, 10);
-  // ``until`` is now, or a midnight that ends the previous day.
+  // `until` is now, or a midnight that ends the previous day.
   const untilMs = Date.parse(period.until) - 1;
   const untilDay = Number.isFinite(untilMs)
     ? new Date(untilMs).toISOString().slice(0, 10)
@@ -230,8 +198,8 @@ export function rangeSpan(period: UsageRange, locale: string): { since: string; 
 }
 
 /**
- * Which days get a label under the chart: every one up to ``most``, otherwise
- * at most five spread evenly. A phone fits four.
+ * Which days get a label under the chart: every one up to `most`, otherwise at most five spread
+ * evenly.
  */
 export function tickIndexes(days: number, most = 8): number[] {
   if (days <= most) return Array.from({ length: days }, (_, index) => index);

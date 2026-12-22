@@ -1,10 +1,7 @@
 'use client';
 
-// Turns per UTC day over the selected range, one cell a day, Monday at the
-// top. A day with turns is a button: hovering or focusing it tells its
-// numbers, choosing it lists the conversations with turns that day (choosing
-// it again shows every day). A long range is drawn a window of weeks at a
-// time, and says which weeks are drawn.
+// Turns per UTC day over the selected range, one cell a day, Monday at the top. Choosing a day
+// lists its conversations; choosing it again shows every day.
 
 import { useCallback, useState } from 'react';
 import { useLocale } from '@/components/providers';
@@ -25,7 +22,6 @@ const LEVEL_CLASS = [
   'bg-accent',
 ];
 
-/** What the pointer is over: the day, its token total and where to draw the bubble. */
 interface Tip {
   day: string;
   tokens: number;
@@ -54,15 +50,10 @@ export function ContextActivityHeatmap({
   const { t, locale } = useLocale();
   const [page, setPage] = useState(0);
   const [tip, setTip] = useState<Tip | null>(null);
-  // The grid scrolls sideways and clips its overflow, so the bubble is drawn
-  // outside it and positioned from the cell it describes: above the cell, then
-  // pulled back inside the viewport when the cell sits at an edge.
-  //
-  // The handlers sit on the grid rather than on each cell, because a periodic
-  // re-read replaces the cells: a listener on one of them would see its own
-  // element removed and read that as the pointer leaving, which dropped the
-  // bubble while the pointer had not moved. One listener over the whole grid
-  // outlives every cell it describes.
+  // The grid clips its overflow, so the bubble is drawn outside it, above the cell and pulled back
+  // inside the viewport at an edge.
+  // The handlers sit on the grid, because a periodic re-read replaces the cells, and a removed cell
+  // would read as the pointer leaving.
   const show = useCallback(
     (target: Element | null) => {
       const day = target?.closest('[data-day]')?.getAttribute('data-day');
@@ -259,12 +250,7 @@ function Cell({
   );
 }
 
-/**
- * What one day held, in a dark bubble above the cell: the date, then the
- * provider-reported input its requests summed to. The bubble repeats no
- * number the cell's own label does not carry, and it is hidden from assistive
- * technology because the button's label already says the same.
- */
+/** Hidden from assistive technology: the cell's label already says the same. */
 function CellTip({ tip }: { tip: Tip }) {
   const { t, locale } = useLocale();
   const date = new Intl.DateTimeFormat(locale, {

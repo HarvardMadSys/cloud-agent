@@ -1,9 +1,6 @@
 import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
 
-/**
- * Registry categories mapped to the tab that shows them. Any other category is
- * its own tab. Small categories share a tab, so no tab holds a setting or two.
- */
+/** Registry categories mapped to the tab that shows them. Any other category is its own tab. */
 const CATEGORY_NAMES = new Map([
   ['Appearance', 'General'],
   ['Sign-in', 'General'],
@@ -20,12 +17,7 @@ const CATEGORY_NAMES = new Map([
   ['Compute', 'CloudLab'],
 ]);
 
-/**
- * Categories in the order the settings navigation lists their tabs (see
- * settingsSections.ts): the workspace itself, then integrations, sandbox
- * servers and the deployment's operation. Categories not listed here follow,
- * in the order the registry first names them.
- */
+/** Categories not listed here follow, in the order the registry first names them. */
 const CATEGORY_ORDER = [
   'General',
   'Accounts',
@@ -44,16 +36,10 @@ interface SettingGroup {
   advanced?: true;
 }
 
-// Keys are listed explicitly so a new setting remains visible until its
-// presentation has been considered: an unlisted key joins the group named after
-// its registry category, outside Advanced and after every key listed here.
-// Within a category, groups and keys appear in the order listed here, so the
-// settings administrators change most come first. Timeouts, polling and retry
-// intervals, cache lifetimes, rate limits, retention and low-level transport
-// switches are advanced. An advanced group never takes a registry category's
-// name, so an unlisted setting can never join a collapsed group.
+// In the order shown, the settings administrators change most first. An unlisted key joins the
+// group named after its registry category, outside Advanced and last. An advanced group never takes
+// a registry category's name, so an unlisted setting can never join a collapsed group.
 const SETTING_GROUPS: SettingGroup[] = [
-  // General
   {
     title: 'Branding',
     keys: ['site.app_name', 'site.org_name', 'site.org_url'],
@@ -66,7 +52,6 @@ const SETTING_GROUPS: SettingGroup[] = [
     title: 'Navigation links',
     keys: ['site.status_url', 'site.docs_url', 'site.contact_url'],
   },
-  // Accounts
   {
     title: 'Sign-up and approval',
     keys: [
@@ -124,7 +109,6 @@ const SETTING_GROUPS: SettingGroup[] = [
     title: 'Captcha',
     keys: ['accounts.turnstile_site_key', 'accounts.turnstile_secret_key'],
   },
-  // Sign-in provider (its own registry category, on the Accounts tab)
   {
     title: 'Sign-in provider',
     keys: [
@@ -166,7 +150,6 @@ const SETTING_GROUPS: SettingGroup[] = [
       'accounts.sms_verify_per_ip_hour',
     ],
   },
-  // Source control
   {
     title: 'GitHub',
     keys: [
@@ -201,8 +184,8 @@ const SETTING_GROUPS: SettingGroup[] = [
     advanced: true,
     keys: ['gitlab_request_timeout_s'],
   },
-  // MCP: the catalog and GitHub's sign-in for MCP servers, in one group so it
-  // is never mistaken for the GitHub App above it.
+  // The MCP catalog and GitHub's sign-in for MCP servers are one group, so the sign-in is never
+  // mistaken for the GitHub App above it.
   {
     title: 'MCP',
     keys: ['mcp_registry_url', 'mcp_github_client_id', 'mcp_github_client_secret'],
@@ -230,12 +213,10 @@ const SETTING_GROUPS: SettingGroup[] = [
       'mcp_allow_plain_http',
     ],
   },
-  // Web search
   {
     title: 'Web search',
     keys: ['web_search_provider', 'serper_api_key', 'brave_search_api_key', 'parallel_api_key'],
   },
-  // Content
   {
     title: 'Attachments',
     keys: [
@@ -259,10 +240,8 @@ const SETTING_GROUPS: SettingGroup[] = [
     advanced: true,
     keys: ['attachments.staged_retention_hours'],
   },
-  // Operations, with Security after the settings administrators change most.
-  // Its keys are generated on first start and stay under Advanced: two cannot
-  // be replaced without re-encrypting what they protect, and replacing the
-  // signing key means re-enrolling every host.
+  // The generated keys stay under Advanced: two cannot be replaced without re-encrypting what they
+  // protect, and replacing the signing key means re-enrolling every host.
   {
     title: 'Logging',
     keys: ['log_level', 'log_format'],
@@ -320,12 +299,10 @@ const SETTING_GROUPS: SettingGroup[] = [
     advanced: true,
     keys: ['api_docs', 'streams.max_per_user'],
   },
-  // Agent versions
   {
     title: 'Package registry',
     keys: ['runtime_registry_url'],
   },
-  // Sandbox
   {
     title: 'Isolation',
     keys: ['default_execution_profile'],
@@ -334,7 +311,6 @@ const SETTING_GROUPS: SettingGroup[] = [
     title: 'Sandbox managers',
     keys: ['sandbox_manager_token', 'sandbox_manager_url_allowed_hosts'],
   },
-  // CloudLab
   {
     title: 'CloudLab API',
     keys: ['compute.cloudlab_api_url'],
@@ -344,7 +320,6 @@ const SETTING_GROUPS: SettingGroup[] = [
     advanced: true,
     keys: ['compute.registration_url', 'compute.poll_seconds', 'compute.observation_seconds'],
   },
-  // Model sign-in (on the Models tab)
   {
     title: 'Provider sign-in',
     keys: [
@@ -357,7 +332,6 @@ const SETTING_GROUPS: SettingGroup[] = [
       'model_sign_in.secret',
     ],
   },
-  // Bring your own subscription (on the Models tab)
   {
     title: 'Bring your own subscription',
     keys: [
@@ -393,9 +367,8 @@ function placement(definition: AdminSettingDefinition): SettingPlacement {
 }
 
 /**
- * Application settings categories shown on another tab rather than their own,
- * because that tab already describes what they configure. Their groups join
- * that tab's own cards, and `section` names the tab in search results.
+ * Categories shown on another tab, which already describes what they configure. `section` names the
+ * tab in search results.
  */
 export const HOSTED_CATEGORIES: ReadonlyMap<string, { tab: string; section: string }> = new Map([
   ['Agent versions', { tab: 'versions', section: 'Agent versions' }],
@@ -406,8 +379,8 @@ export const HOSTED_CATEGORIES: ReadonlyMap<string, { tab: string; section: stri
 ]);
 
 /**
- * The keys of the tabs the page adds itself, each of which hosts categories,
- * and of the tab that stands in for the categories while they load.
+ * The keys of the tabs the page adds itself, and of the one that stands in for the categories while
+ * they load.
  */
 const PAGE_TABS = new Set([
   'application',
@@ -415,10 +388,8 @@ const PAGE_TABS = new Set([
 ]);
 
 /**
- * The key in the address bar (`?tab=accounts`) of a category shown on a tab of
- * its own: its name in lower case, words joined by hyphens, like the keys of
- * the page's own tabs (`models`, `compute`, `sandbox`, `versions`). A category
- * named like one of those gets a key of its own.
+ * The key in the address bar (`?tab=accounts`): the category's name in lower case, words joined by
+ * hyphens. A category named like one of the page's own tabs gets a key of its own.
  */
 export function categoryTabKey(category: string): string {
   const key =
@@ -429,42 +400,14 @@ export function categoryTabKey(category: string): string {
   return !key || PAGE_TABS.has(key) ? `${key || 'other'}-category` : key;
 }
 
-/** The settings tab that shows an application settings category. */
 export function applicationCategoryTab(category: string): string {
   return HOSTED_CATEGORIES.get(category)?.tab ?? categoryTabKey(category);
 }
 
-/** How a category's key began in links made before keys were lower case. */
-const EARLIER_CATEGORY_KEY = 'application-';
-
-/**
- * The tab a link's `?tab=` names, by its key now, given the keys of the tabs
- * the page shows. Earlier links named a category's tab `application-` and the
- * category's name, percent-encoded (`application-Accounts`); they open the tab
- * that shows that category. A key one of the tabs has opens that tab, though it
- * may begin the same way (`application-logs` for a category `Application logs`).
- */
-export function requestedSettingsTab(key: string | null, tabs: readonly string[]): string | null {
-  if (!key?.startsWith(EARLIER_CATEGORY_KEY) || tabs.includes(key)) return key;
-  let category = key.slice(EARLIER_CATEGORY_KEY.length);
-  try {
-    // A link's query may come back decoded, or encoded once more.
-    category = decodeURIComponent(category);
-  } catch {
-    // A malformed name stays as it is and names no tab, so the first opens.
-  }
-  return applicationCategoryTab(applicationCategoryName(category));
-}
-
-export function applicationCategoryName(category: string): string {
-  return CATEGORY_NAMES.get(category) ?? (category || 'General');
-}
-
 export function applicationCategory(definition: AdminSettingDefinition): string {
-  return applicationCategoryName(definition.category);
+  return CATEGORY_NAMES.get(definition.category) ?? (definition.category || 'General');
 }
 
-/** Sorts categories into the order their tabs appear; others keep their order, after. */
 export function compareCategories(first: string, second: string): number {
   const rank = (category: string) => {
     const index = CATEGORY_ORDER.indexOf(category);
@@ -477,7 +420,6 @@ export function applicationSettingGroup(definition: AdminSettingDefinition): str
   return placement(definition).group;
 }
 
-/** Whether a setting belongs under its category's collapsed Advanced section. */
 export function isAdvancedSetting(definition: AdminSettingDefinition): boolean {
   return placement(definition).advanced;
 }
@@ -487,18 +429,13 @@ interface OrganizedGroup {
   fields: AdminSettingDefinition[];
 }
 
-/**
- * One category's settings in groups: the groups an administrator changes most
- * first, in the order listed above, then any unlisted ones in registry order;
- * the advanced groups separately, in the same order.
- */
 export function organizeCategory(definitions: AdminSettingDefinition[]): {
   groups: OrganizedGroup[];
   advanced: OrganizedGroup[];
 } {
   const ranked = definitions
-    .map((definition, index) => ({ definition, index, ...placement(definition) }))
-    .sort((first, second) => first.rank - second.rank || first.index - second.index);
+    .map((definition) => ({ definition, ...placement(definition) }))
+    .sort((first, second) => first.rank - second.rank);
   const collect = (advanced: boolean) => {
     const groups = new Map<string, AdminSettingDefinition[]>();
     for (const entry of ranked) {

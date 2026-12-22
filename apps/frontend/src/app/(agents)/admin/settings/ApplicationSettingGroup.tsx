@@ -10,7 +10,6 @@ import {
   menuRowClass,
 } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
-import { SuggestionInput } from '@/components/ui/SuggestionInput';
 import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
 
 import { SECTION_HEADING, Status } from '../console';
@@ -27,7 +26,7 @@ import {
   type Review,
 } from './settingRefusals';
 import { CHANGED_SINCE_REVIEW, ReviewChangesDialog, type ReviewRow } from './ReviewChangesDialog';
-import { EditButton, EditingBadge, ReviewFooter } from './ReviewedEditing';
+import { CardHeading, ReviewFooter } from './ReviewedEditing';
 import {
   ISSUER_KEY,
   IssuerChangeImpact,
@@ -37,7 +36,6 @@ import {
 import { SettingHelp } from './SettingHelp';
 import {
   ChangedMark,
-  GROUP_HEAD,
   SAVED_VALUE,
   SETTING_GROUP,
   SETTING_HELP,
@@ -55,8 +53,8 @@ const BUTTON_CLASS = 'ui-button ui-button-secondary min-h-11';
 const GITHUB_APP_PRIVATE_KEY = 'github_app_private_key';
 
 /**
- * Describe precedence from the saved snapshot without claiming every process
- * has applied that snapshot or that a mounted file is readable.
+ * Says which key takes precedence, without claiming that every process has applied it or that a
+ * mounted file is readable.
  */
 function keySourceNote(key: string, configured: boolean): string {
   return key === GITHUB_APP_PRIVATE_KEY && configured
@@ -64,7 +62,7 @@ function keySourceNote(key: string, configured: boolean): string {
     : '';
 }
 
-/** A change's value saved now, and the value applying it saves (a reset saves the default). */
+/** A reset saves the default. */
 function savedAndNext(review: Review, definition: AdminSettingDefinition) {
   return {
     current: review.snapshot.values[definition.key] ?? definition.default,
@@ -72,7 +70,6 @@ function savedAndNext(review: Review, definition: AdminSettingDefinition) {
   };
 }
 
-/** The saved issuer whose provider links the review's change of the Issuer unlinks, if any. */
 function unlinkedByReview(review: Review): string | null {
   const definition = review.snapshot.definitions.find((field) => field.key === ISSUER_KEY);
   if (!definition || !(ISSUER_KEY in review.changes)) return null;
@@ -80,10 +77,7 @@ function unlinkedByReview(review: Review): string | null {
   return unlinkedIssuer(ISSUER_KEY, current, next);
 }
 
-/**
- * A review's changes as the dialog shows them: each field's current value and
- * the new one. `issuerNote` goes under a change of the Issuer that unlinks.
- */
+/** `issuerNote` goes under a change of the Issuer that unlinks accounts. */
 function reviewRows(review: Review, issuerNote: ReactNode): ReviewRow[] {
   return Object.entries(review.changes).flatMap(([key, value]) => {
     const definition = review.snapshot.definitions.find((field) => field.key === key);
@@ -120,7 +114,6 @@ function ReviewChanges({
 }: {
   review: Review;
   settings: ApplicationSettingsState;
-  /** Why the server refused applying this review. */
   refusal: string | null;
   onClose: () => void;
   onConfirm: () => void;
@@ -153,7 +146,6 @@ function ReviewChanges({
   );
 }
 
-/** The per-field overflow action; a real menu with shared dismissal and keys. */
 export function FieldActionsMenu({
   label,
   actionLabel,
@@ -226,7 +218,6 @@ export function FieldActionsMenu({
   );
 }
 
-/** What the page warns about a field's value, if anything: a Web app URL on another origin. */
 function fieldWarning(key: string, value: string): string | null {
   return key === WEB_APP_URL ? webAppUrlWarning(value) : null;
 }
@@ -240,7 +231,6 @@ function FieldWarning({ id, warning }: { id: string; warning: string | null }) {
   );
 }
 
-/** The field's help, warning and error, each when it has one. */
 function describedBy(
   id: string,
   help: string,
@@ -254,7 +244,7 @@ function describedBy(
   );
 }
 
-/** A dropdown's options: named choices, or the server's own with any unlisted value kept. */
+/** Named choices, or the server's own with any unlisted value kept. */
 function selectOptions(field: AdminSettingDefinition, value: string, saved: string) {
   const named = namedOptions(field.key, saved);
   if (named || !field.choices?.length) return named;
@@ -271,7 +261,6 @@ function offersMultiline(field: AdminSettingDefinition, showInput: boolean): boo
   );
 }
 
-/** What a changed field still has saved, as its row says it; null for an unchanged field. */
 function savedIfChanged(
   field: AdminSettingDefinition,
   changed: AdminSettingDefinition[],
@@ -303,9 +292,8 @@ export function ApplicationSettingGroup({
   const [multiline, setMultiline] = useState<Record<string, boolean>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [review, setReview] = useState<Review | null>(null);
-  // Why the server last refused each save of this group (of its drafts, or of
-  // one field's default), kept until an edit or a save answers it. A refresh
-  // does not, nor does a save or a refusal of something else.
+  // Why the server last refused each save of this group, or of one field's default, kept until an
+  // edit or a save answers it.
   const [refusals, setRefusals] = useState<Refused[]>([]);
   const previousSaved = useRef(saved);
   const editButton = useRef<HTMLButtonElement>(null);
@@ -314,8 +302,8 @@ export function ApplicationSettingGroup({
   const groupId = useId();
   const incoming = (field: AdminSettingDefinition) =>
     field.secret ? '' : String(snapshot?.values[field.key] ?? field.default);
-  // Fields of an unselected provider or a disabled feature are not shown. Their
-  // drafts are kept for switching back, but never counted or submitted.
+  // Fields of an unselected provider or a disabled feature are not shown. Their drafts are kept for
+  // switching back, but never counted or submitted.
   const shown = fields.filter((field) => isSettingVisible(field.key));
   const changed = shown.filter(
     (field) =>
@@ -328,20 +316,17 @@ export function ApplicationSettingGroup({
     onPendingChange,
   );
 
-  // A save can also update a related field in another group (for example an S3 URI's prefix).
-  // Clear only those drafts; all unrelated edits survive saves and category navigation.
+  // A save can also update a related field in another group. Clear only the saved fields' drafts,
+  // so unrelated edits survive.
   useEffect(() => {
     const keys = Object.keys(saved).filter((key) => saved[key] !== previousSaved.current[key]);
     previousSaved.current = saved;
     if (!keys.length) return;
-    for (const setter of [setDrafts, setErrors]) {
-      setter((previous) =>
-        Object.fromEntries(Object.entries(previous).filter(([key]) => !keys.includes(key))),
-      );
-    }
-    setReplacing((previous) =>
-      Object.fromEntries(Object.entries(previous).filter(([key]) => !keys.includes(key))),
-    );
+    const unsaved = <Value,>(previous: Record<string, Value>) =>
+      Object.fromEntries(Object.entries(previous).filter(([key]) => !keys.includes(key)));
+    setDrafts(unsaved);
+    setErrors(unsaved);
+    setReplacing(unsaved);
   }, [saved]);
 
   useEffect(() => {
@@ -413,7 +398,7 @@ export function ApplicationSettingGroup({
     }
   };
 
-  // Back to editing from a refused review lands on the field it named, which then says why.
+  // Back to editing from a refused review lands on the field it named.
   const closeReview = () => {
     const setting = refusals.find((refusal) => refusal.review === review)?.setting;
     if (setting) returnFocus.current = document.getElementById(`application-setting-${setting}`);
@@ -422,30 +407,27 @@ export function ApplicationSettingGroup({
 
   return (
     <div hidden={!shown.length} className={SETTING_GROUP}>
-      <div className={GROUP_HEAD}>
-        <div className="flex min-w-0 flex-wrap items-baseline gap-2.5">
-          <h4 id={groupId} className={SECTION_HEADING}>
-            {title}
-          </h4>
-          {editing && <EditingBadge />}
-        </div>
-        <EditButton
-          buttonRef={editButton}
-          label={`Edit ${title} settings`}
-          disabled={busy || editing || shown.every((field) => field.read_only)}
-          hidden={editing}
-          onClick={() => {
-            setEditing(true);
-            requestAnimationFrame(() =>
-              form.current
-                ?.querySelector<HTMLElement>(
-                  'input:not([type="checkbox"]):not([type="hidden"]), [role="combobox"], textarea, [data-replace]',
-                )
-                ?.focus(),
-            );
-          }}
-        />
-      </div>
+      <CardHeading
+        editing={editing}
+        canEdit
+        busy={busy || shown.every((field) => field.read_only)}
+        editLabel={`Edit ${title} settings`}
+        editButton={editButton}
+        onEdit={() => {
+          setEditing(true);
+          requestAnimationFrame(() =>
+            form.current
+              ?.querySelector<HTMLElement>(
+                'input:not([type="checkbox"]):not([type="hidden"]), [role="combobox"], textarea, [data-replace]',
+              )
+              ?.focus(),
+          );
+        }}
+      >
+        <h4 id={groupId} className={SECTION_HEADING}>
+          {title}
+        </h4>
+      </CardHeading>
       <form
         ref={form}
         noValidate
@@ -464,9 +446,7 @@ export function ApplicationSettingGroup({
           const value = drafts[key] ?? incoming(field);
           const options = selectOptions(field, value, incoming(field));
           const error = fieldErrors[key];
-          // A setting with nothing to add to its label shows no help line.
           const help = `${field.description}${keySourceNote(key, configured)}`.trim();
-          // Said beside the value as saved, and as typed while editing.
           const warning = fieldWarning(key, value);
           const was = savedIfChanged(field, changed, incoming(field), configured);
           const change = (next: string) => {
@@ -477,7 +457,6 @@ export function ApplicationSettingGroup({
               return updated;
             });
             setErrors((previous) => ({ ...previous, [key]: '' }));
-            // An edit answers a refusal of this field or its reset, or of the group as a whole.
             setRefusals((previous) => afterEdit(previous, key));
             setGoverningDraft(key, next === incoming(field) ? undefined : next);
           };
@@ -564,7 +543,7 @@ export function ApplicationSettingGroup({
                         className={`${INPUT_CLASS} resize-y`}
                       />
                     ) : (
-                      <SuggestionInput
+                      <input
                         {...inputProps}
                         type={
                           field.secret ? 'password' : field.kind === 'string' ? 'text' : 'number'
@@ -575,7 +554,6 @@ export function ApplicationSettingGroup({
                         min={field.minimum}
                         max={field.maximum}
                         placeholder={field.secret ? 'Enter new secret' : undefined}
-                        suggestions={null}
                       />
                     )}
                   </div>

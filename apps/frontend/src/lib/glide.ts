@@ -20,7 +20,7 @@ import {
  * Movement for what a change displaces. Something opens, closes, arrives or
  * leaves, the page is laid out once with the result, and everything that is
  * now somewhere else on screen slides there from where it was drawn. What the
- * change took away fades out in its old place.
+ * change took away fades out in its old place, and what it put there fades in.
  *
  * `glideAround(element)` is called just before the change, in the press that
  * makes it: it notes where the element's surroundings are, and once the
@@ -51,6 +51,9 @@ const MOST_NODES = 600;
 const STALE_MS = 400;
 
 const running = new Map<Element, Animation>();
+
+/** When the change now waiting to be laid out was announced, by the page part it is in. */
+const waiting = new WeakMap<Element, number>();
 
 /** How far below its place `element` is drawn now, because it or what holds it is gliding. */
 export function glideShift(element: Element): number {
@@ -136,6 +139,14 @@ interface Part {
   box: Box;
   /** Something the change may take away: it then fades out where it was. */
   leaves: boolean;
+}
+
+interface Slide {
+  target: HTMLElement;
+  /** Where it is laid out. */
+  to: Box;
+  /** How far below that it was drawn. */
+  by: number;
 }
 
 export interface GlideOptions {
@@ -269,6 +280,10 @@ export function fadeAway(
   });
   for (const { element, box } of shown) {
     const copy = inertCopy(element);
+    // Nor is it a row: what looks one up by its key must not find the copy.
+    for (const row of [copy, ...copy.querySelectorAll(ROWS)]) {
+      row.removeAttribute(GLIDE_ROW);
+    }
     copy.hidden = false;
     Object.assign(copy.style, {
       position: 'absolute',
@@ -296,8 +311,49 @@ export function fadeAway(
     .finished.then(remove, remove);
 }
 
-/** While what is in `root` moves, nothing sliding past its end makes the page longer. */
-export function clipWhileMoving(root: HTMLElement) {
+/** Fades in what the change put beside `element`, at each level up to `root`. */
+function bringIn(
+  element: Element,
+  root: Element,
+  known: ReadonlySet<Element>,
+  slides: Slide[],
+  view: Box,
+) {
+  const added: { node: HTMLElement; box: Box }[] = [];
+  for (let node = element; node !== root && node.parentElement; node = node.parentElement) {
+    for (const sibling of node.parentElement.children) {
+      if (sibling === node || known.has(sibling) || !(sibling instanceof HTMLElement)) continue;
+      if (isInertCopy(sibling) || !drawn(sibling) || sibling.getAnimations().length) continue;
+      const box = boxOf(sibling);
+      if (box.height > 0 && inView(box, view)) added.push({ node: sibling, box });
+    }
+  }
+  for (const { node, box } of added) {
+    node.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: UI_DURATION_ENTER_MS,
+      easing: UI_EASE,
+    });
+    // It keeps its distance from what slides just above it, which would
+    // otherwise pass over it on the way up.
+    const above = slides
+      .filter(({ to }) => to.top + to.height <= box.top + 1)
+      .reduce<Slide | null>((last, one) => (last && last.to.top > one.to.top ? last : one), null);
+    if (above && !placedApart(node)) {
+      slideFrom(node, above.by);
+      slides.push({ target: node, to: box, by: above.by });
+    }
+  }
+}
+
+/**
+ * While what is in `root` moves, nothing sliding past its end makes the page
+ * longer. `slides` are what is about to move: without one that starts past the
+ * end there is nothing to cut, and cutting has the browser go over the whole
+ * of a long page twice.
+ */
+export function clipWhileMoving(root: HTMLElement, slides: readonly Omit<Slide, 'target'>[]) {
+  const end = root.getBoundingClientRect().bottom;
+  if (!slides.some(({ to, by }) => by > 0 && to.top + to.height + by > end)) return;
   if (root.dataset.gliding !== undefined) return;
   root.dataset.gliding = '';
   const release = () => {
@@ -329,11 +385,16 @@ export function glideAround(element: HTMLElement | null, options: GlideOptions =
   const closing = new Set(
     (options.closing ?? []).filter((node): node is Element => !!node && copyable(node)),
   );
+  const began = performance.now();
+  // A second change before the first is drawn is drawn with it, from what the
+  // reader last saw: the page between the two was never on screen.
+  if (began - (waiting.get(root) ?? Number.NEGATIVE_INFINITY) < STALE_MS) return;
   const parts = partsAround(element, root, closing);
   if (!parts) return;
-  const began = performance.now();
+  waiting.set(root, began);
 
   afterLayout(root, () => {
+    waiting.delete(root);
     if (!element.isConnected || performance.now() - began > STALE_MS) return;
     const view = viewOf(scroller);
     const left: Part[] = [];
@@ -345,19 +406,24 @@ export function glideAround(element: HTMLElement | null, options: GlideOptions =
     }
     // Read from where each is laid out: a glide under way is taken off, and
     // the new one starts from where that had drawn it.
-    const slides = moved.flatMap(({ target, from }) => {
+    const slides = moved.flatMap(({ target, from }): Slide[] => {
       const own = running.get(target);
       const at = boxOf(target);
       const to = own ? { ...at, top: at.top - ownShift(target) } : at;
       if (!inView(from, view) && !inView(to, view)) return [];
       // From out of view, it comes in from just past the edge.
       const start = Math.max(view.top - to.height, Math.min(from.top, view.top + view.height));
-      return Math.abs(start - to.top) >= 1 ? [{ target, by: start - to.top }] : [];
+      return Math.abs(start - to.top) >= 1 ? [{ target, to, by: start - to.top }] : [];
     });
     for (const { target, by } of slides) {
       if (!placedApart(target) && !menuOpen(target)) slideFrom(target, by);
     }
-    if (slides.length) clipWhileMoving(root);
+    const known = new Set<Element>(parts.map((part) => part.element));
+    for (const { target } of moved) known.add(target);
+    bringIn(element, root, known, slides, view);
+    // Of the page: a narrower `within` only says which parts move.
+    const page = childHolding(scroller, element);
+    if (page instanceof HTMLElement) clipWhileMoving(page, slides);
     // Beside the element, which may itself be hidden now.
     if (left.length) fadeAway(left, element.parentElement ?? root, view);
   });
@@ -385,7 +451,7 @@ interface GlideOnChangeProps {
   scope?: string;
   /**
    * Whether the reader is watching changes come, rather than history being
-   * read. Asked of the state before the change, so the one that ends a run
+   * read. Asked of the moment before the change, so the one that ends a run
    * still counts.
    */
   enabled?: boolean;
@@ -399,9 +465,18 @@ interface GlideOnChangeProps {
  * (`getSnapshotBeforeUpdate`), which is where the surroundings are noted.
  */
 export class GlideOnChange extends Component<GlideOnChangeProps> {
+  /**
+   * When the reader was last known to be watching. A run's end can reach the
+   * page in two commits, the first saying it is over and the second folding
+   * its steps, and both belong to what they watched.
+   */
+  private watchedAt = Number.NEGATIVE_INFINITY;
+
   getSnapshotBeforeUpdate(previous: GlideOnChangeProps): null {
     const { on, scope } = this.props;
-    if (previous.on !== on && previous.scope === scope && previous.enabled !== false) {
+    if (previous.scope !== scope) this.watchedAt = Number.NEGATIVE_INFINITY;
+    else if (previous.enabled !== false) this.watchedAt = performance.now();
+    if (previous.on !== on && performance.now() - this.watchedAt < STALE_MS) {
       glideAround(this.props.target.current, { within: this.props.within?.() });
     }
     return null;

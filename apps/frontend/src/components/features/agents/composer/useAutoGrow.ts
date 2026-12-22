@@ -2,21 +2,11 @@
 
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
-// A message box that is as tall as what it holds: one line when empty (or
-// the `minLines` its page asks for), a line more for each line written, up to
-// `MAX_LINES`, and then it scrolls. It is never shorter than its placeholder,
-// so a placeholder that wraps on a narrow screen shows whole, and the box does
-// not shrink at the first key, nor than its CSS `min-height`. The browser's
-// resize grip is off (`resize-none`); the height changes over
-// `--ui-duration-fast` (`AUTO_GROW_CLASS`), and at once with reduced motion,
-// whose rule in `globals.css` turns every transition off.
-//
-// The height is measured on a hidden copy of the box rather than by setting
-// the box itself to `auto` for a moment. That moment shrank the page under a
-// conversation's sticky composer, and its scroll position with it.
+// The height is measured on a hidden copy: setting the box itself to `auto` for a moment shrank the
+// page under a conversation's sticky composer, and moved its scroll position.
 
 /** The most lines the box shows before it scrolls. */
-export const MAX_LINES = 8;
+const MAX_LINES = 8;
 
 /** The classes a growing box needs: no grip, and its height eased. */
 export const AUTO_GROW_CLASS = 'resize-none transition-[height] duration-fast';
@@ -72,11 +62,11 @@ function contentHeight(box: HTMLTextAreaElement, style: CSSStyleDeclaration, tex
   return copy.scrollHeight;
 }
 
-/** Size `box` to its text, and at least to its placeholder and `minLines`. */
-export function fitToText(box: HTMLTextAreaElement, minLines = 1) {
+/** Size `box` to its text, and at least to its placeholder and `minLines`, up to `MAX_LINES`. */
+function fitToText(box: HTMLTextAreaElement, minLines: number) {
   const style = getComputedStyle(box);
   const line = parseFloat(style.lineHeight);
-  // No layout to measure, as in a DOM without one: leave the box alone.
+  // No layout to measure, as in a DOM without one.
   if (!Number.isFinite(line) || box.getBoundingClientRect().width === 0) return;
   const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
   const borders = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth) || 0;
@@ -98,18 +88,16 @@ export function fitToText(box: HTMLTextAreaElement, minLines = 1) {
 }
 
 /**
- * Follow what changes how the box's text wraps after it is drawn: a new width
- * or padding, as when the window is resized or a resting composer opens; a web
- * font that loads late; and a new placeholder, as when the language changes.
+ * Follow what changes how the box's text wraps after it is drawn: a new width or padding, a web
+ * font that loads late, and a new placeholder.
  */
 function watch(box: HTMLTextAreaElement, minLines: number): () => void {
   let watching = true;
   const fit = () => {
     if (watching) fitToText(box, minLines);
   };
-  // While the box is still growing to a new line, the browser scrolls that
-  // line into view inside it, and the first line jumps up. Nothing in a box
-  // that is not full needs scrolling, so it stays at the top.
+  // While the box is still growing to a new line, the browser scrolls that line into view inside
+  // it, and the first line jumps up.
   const onScroll = () => {
     if (box.style.overflowY === 'hidden' && box.scrollTop) box.scrollTop = 0;
   };
@@ -128,10 +116,8 @@ function watch(box: HTMLTextAreaElement, minLines: number): () => void {
 }
 
 /**
- * Keep `box` as tall as its text, `value`, on each change and while it is on
- * the page, and at least `minLines` tall. A composer can draw its box later,
- * as when a task is unarchived, so the box is looked for again after each
- * render.
+ * Keep `box` as tall as its text, `value`, and at least `minLines`. A composer can draw its box
+ * later, as when a task is unarchived, so the box is looked for again after each render.
  */
 export function useAutoGrow(
   box: RefObject<HTMLTextAreaElement | null>,

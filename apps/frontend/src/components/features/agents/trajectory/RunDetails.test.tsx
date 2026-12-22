@@ -78,7 +78,6 @@ const HISTORY_JOB: AgentJobApi = {
   detail: null,
   revision: 1,
   thread_revision: 1,
-  metadata: null,
   created_at: null,
   updated_at: null,
   started_at: '2026-08-19T09:00:00.000Z',

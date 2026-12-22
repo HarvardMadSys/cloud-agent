@@ -73,7 +73,7 @@ export function validPluginForRuntime(runtime: string, selection: AgentPluginInp
   );
 }
 
-/** A draft's plugins, or null when malformed: malformed stored values never reach the API. */
+/** Null when malformed: malformed stored values never reach the API. */
 export function readDraftPlugins(value: unknown): AgentPluginInputApi[] | null {
   if (!Array.isArray(value) || value.length > MAX_PLUGINS) return null;
   const names = new Set<string>();
@@ -87,11 +87,12 @@ export function readDraftPlugins(value: unknown): AgentPluginInputApi[] | null {
         ? validNpmPlugin(item.plugin)
         : typeof item.marketplace === 'string' &&
           validPluginName(item.plugin) &&
-          validPluginMarketplace(item.marketplace)) ||
-      names.has(item.marketplace === undefined ? npmPluginIdentity(item.plugin) : item.plugin)
+          validPluginMarketplace(item.marketplace))
     )
       return null;
-    names.add(item.marketplace === undefined ? npmPluginIdentity(item.plugin) : item.plugin);
+    const identity = item.marketplace === undefined ? npmPluginIdentity(item.plugin) : item.plugin;
+    if (names.has(identity)) return null;
+    names.add(identity);
     if (typeof item.marketplace === 'string') {
       const name = item.plugin.split('@')[1];
       const existingSource = marketplaceSources.get(name);

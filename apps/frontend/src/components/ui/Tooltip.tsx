@@ -11,20 +11,16 @@ import {
   useState,
   type FocusEvent,
   type MouseEvent,
-  type MutableRefObject,
   type PointerEvent,
   type ReactElement,
   type Ref,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { pageLanguage, popoverContainer } from './anchoredPopover';
+import { assignRef } from './menuParts';
 
-/** How long the pointer rests on a control before its tooltip shows. */
 export const TOOLTIP_DELAY_MS = 500;
-/**
- * For this long after a tooltip hides, the next one shows without the delay,
- * so the pointer can run along a row of icon buttons reading each one.
- */
+/** After a tooltip hides, how long the next one shows without the delay. */
 const SKIP_DELAY_MS = 300;
 /** Time the pointer has to cross from the control onto its tooltip. */
 const LEAVE_GRACE_MS = 100;
@@ -35,7 +31,6 @@ interface TooltipState {
   timer: number | undefined;
   hovering: boolean;
   focused: boolean;
-  /** The control's popup is open. */
   expanded: boolean;
   /** Shown without the fade, as the next of a row read in one pass. */
   instant: boolean;
@@ -43,22 +38,15 @@ interface TooltipState {
   hide: () => void;
 }
 
-/** The tooltip on screen. There is at most one: showing another hides it. */
+/** The one tooltip on screen. */
 let shown: TooltipState | null = null;
-/** When the pointer last left a tooltip's control, for `SKIP_DELAY_MS`. */
+/** When the pointer last left a tooltip's control. */
 let leftAt = Number.NEGATIVE_INFINITY;
 
 /**
- * Escape hides the tooltip on screen and does nothing else.
- *
- * The listener is added once, when this module loads in the browser, and is
- * never removed. Page handlers add theirs in effects, which run after any module
- * has loaded, and window capture listeners run in the order they were added. So
- * this one runs first on every page, whichever tooltip mounts first or last: the
- * press that hides a tooltip never also stops the run (`escapeStopsRun.ts`) or
- * closes the step inspector, a menu or a dialog behind it, wherever focus is.
- * It does nothing while no tooltip is shown. A key that ends an IME composition
- * is the field's.
+ * Escape hides the tooltip on screen and does nothing else. The listener is
+ * added once at module load, so it runs before every page's own capture
+ * handlers and the press never also stops a run or closes a dialog.
  */
 function hideOnEscape(event: KeyboardEvent) {
   if (!shown || event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return;
@@ -78,19 +66,9 @@ function keyboardFocus(element: Element): boolean {
   }
 }
 
-function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
-  if (typeof ref === 'function') ref(value);
-  else if (ref) (ref as MutableRefObject<T | null>).current = value;
-}
-
-/** Which side of its control a tooltip prefers, where it fits. */
 export type TooltipSide = 'above' | 'below';
 
-/**
- * Whether the tooltip goes below its control: on the `side` asked for when it
- * fits there, else on the side with more room, so below a header button and
- * above a composer's.
- */
+/** On the `side` asked for when it fits, else the side with more room. */
 function placeBelow(roomAbove: number, roomBelow: number, needed: number, side?: TooltipSide) {
   if (side === 'below' && roomBelow >= needed) return true;
   if (side === 'above' && roomAbove >= needed) return false;
@@ -98,9 +76,8 @@ function placeBelow(roomAbove: number, roomBelow: number, needed: number, side?:
 }
 
 /**
- * Beside the control, on the side `placeBelow` chooses, and kept inside the
- * viewport. Measured from where the tooltip lands at (0, 0), so a transformed
- * ancestor, such as a modal dialog it is rendered in, does not offset it.
+ * Placed inside the viewport, measured from where the tooltip lands at (0, 0),
+ * so a transformed ancestor does not offset it.
  */
 function place(trigger: HTMLElement | null, tip: HTMLElement | null, side?: TooltipSide) {
   if (!trigger || !tip) return;
@@ -129,7 +106,6 @@ function place(trigger: HTMLElement | null, tip: HTMLElement | null, side?: Tool
   tip.style.top = `${top - origin.top}px`;
 }
 
-/** What the tooltip reads from, and adds to, the one control it wraps. */
 interface TriggerProps {
   'aria-label'?: string;
   'aria-describedby'?: string;
@@ -175,27 +151,12 @@ function useTooltipState() {
 }
 
 /**
- * A short label for one control, shown beside it on hover and keyboard focus.
- *
- * Wrap a single element that already has an accessible name of its own, such
- * as an icon button with `aria-label`: the tooltip is never the only source of
- * the name. When `content` is that `aria-label`, the tooltip only shows it and
- * is hidden from assistive technology. When it says more, such as a shortcut
- * or what the control does, it becomes the control's `aria-describedby`, and
- * stays in the document while hidden so the description is always there.
- *
- * - The pointer shows it after `TOOLTIP_DELAY_MS`; moving onto the tooltip
- *   keeps it. Touch never shows it, and a tap's focus is not keyboard focus.
- * - Keyboard focus shows it at once.
- * - Pressing, clicking, Escape, or the control's popup opening (its
- *   `aria-haspopup` and `aria-expanded`) hides it until the pointer or focus
- *   comes back.
- *
- * A control with a keyboard shortcut passes it as `shortcut`, written as
- * `shortcutKeys` writes it ("⌘K"), and the tooltip draws it in a keycap after
- * the name. It is not part of the description: the control's own
- * `aria-keyshortcuts` gives the keys, so a tooltip that only adds them to the
- * name stays hidden from assistive technology, and the name is read once.
+ * A short label for one control, shown on hover and keyboard focus.
+ * Wrap a single element that has an accessible name of its own. When `content`
+ * is that `aria-label` the tooltip is hidden from assistive technology;
+ * otherwise it becomes the control's `aria-describedby` and stays in the
+ * document while hidden. `shortcut` is only drawn: the control's
+ * `aria-keyshortcuts` gives the keys.
  */
 export function Tooltip({
   content,
@@ -204,11 +165,7 @@ export function Tooltip({
   children,
 }: {
   content: string;
-  /**
-   * The side to show on when it fits, away from controls on the other side,
-   * such as the row above a composer's lower row. By default, the side with
-   * more room.
-   */
+  /** The side to show on when it fits. */
   side?: TooltipSide;
   shortcut?: string;
   children: ReactElement;
@@ -224,8 +181,8 @@ export function Tooltip({
     container: null,
   });
   const describes = content !== props['aria-label'];
-  // A menu or dialog opened from the control covers what the tooltip says. A
-  // disclosure, such as a side panel's toggle, keeps its tooltip while open.
+  // A control's open popup covers what the tooltip says; a plain disclosure
+  // keeps its tooltip.
   const popup = props['aria-haspopup'] !== undefined && String(props['aria-haspopup']) !== 'false';
   const expanded = popup && (props['aria-expanded'] === true || props['aria-expanded'] === 'true');
   const visible = open && !expanded;

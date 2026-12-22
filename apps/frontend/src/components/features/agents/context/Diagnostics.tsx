@@ -1,20 +1,18 @@
 'use client';
 
-// The Context view's Diagnostics: the context events, the file activity and
-// the commands, folded until the reader opens them. The choice is kept in this
-// browser, so opening a step from a row and coming back finds it open. Folded,
-// its sections are not mounted, and read nothing.
+// The events, file activity and commands, folded until the reader opens them. The choice is kept in
+// this browser; folded, the sections are not mounted and read nothing.
 
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers';
 import { glideAround, settleIn } from '@/lib/glide';
 import { UI_SHIFT_SM_PX } from '@/lib/motion';
 
-export const DIAGNOSTICS_OPEN_STORAGE_KEY = 'agents.context.diagnostics.open';
+const OPEN_KEY = 'agents.context.diagnostics.open';
 
 function readOpen(): boolean {
   try {
-    return window.localStorage.getItem(DIAGNOSTICS_OPEN_STORAGE_KEY) === '1';
+    return window.localStorage.getItem(OPEN_KEY) === '1';
   } catch {
     return false;
   }
@@ -31,7 +29,7 @@ export function Diagnostics({ children }: { children: ReactNode }) {
     glideAround(body.current, { closing: [...(body.current?.children ?? [])] });
     setOpen(!open);
     try {
-      window.localStorage.setItem(DIAGNOSTICS_OPEN_STORAGE_KEY, open ? '0' : '1');
+      window.localStorage.setItem(OPEN_KEY, open ? '0' : '1');
     } catch {
       // A browser that stores nothing keeps the choice while the view is shown.
     }

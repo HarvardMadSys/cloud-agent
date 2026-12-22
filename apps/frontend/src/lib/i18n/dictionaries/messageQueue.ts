@@ -1,7 +1,3 @@
-// Messages queued behind a running task (`composer/PendingMessageQueue.tsx`):
-// each one's state, editing and deleting it, adding it to the run in progress,
-// and why it was not added.
-
 export const messageQueueEn = {
   'queue.region': 'Queued messages',
   'queue.countOne': '1 pending',

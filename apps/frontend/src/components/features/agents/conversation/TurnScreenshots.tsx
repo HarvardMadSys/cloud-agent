@@ -33,7 +33,7 @@ const listings = new Map<string, { at: number; promise: Promise<AgentWorkspaceIm
 function conversationImages(scope: string, jobId: string): Promise<AgentWorkspaceImagesApi> {
   const cached = listings.get(scope);
   if (cached && Date.now() - cached.at < LISTING_TTL_MS) return cached.promise;
-  const promise = listAgentJobArtifactImages(jobId, 0);
+  const promise = listAgentJobArtifactImages(jobId);
   listings.set(scope, { at: Date.now(), promise });
   promise.catch(() => {
     if (listings.get(scope)?.promise === promise) listings.delete(scope);

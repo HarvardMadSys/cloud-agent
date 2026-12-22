@@ -2,7 +2,6 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { config } from '@/config/env';
 import { createGitHubRepository, type CreatedGitHubRepository } from '../agents';
 import { AUTH_EXPIRED_EVENT } from '../client';
 
@@ -16,7 +15,6 @@ function jsonResponse(body: unknown, status = 201): Response {
 const createdRepository: CreatedGitHubRepository = {
   repo: 'octocat/new-project',
   web_url: 'https://github.com/octocat/new-project',
-  default_branch: 'main',
   accessible: true,
 };
 
@@ -45,7 +43,7 @@ describe('createGitHubRepository', () => {
       await expect(createGitHubRepository(request)).resolves.toEqual(createdRepository);
 
       expect(fetchMock).toHaveBeenCalledOnce();
-      expect(fetchMock).toHaveBeenCalledWith(`${config.apiBase}/v1/agent/repositories`, {
+      expect(fetchMock).toHaveBeenCalledWith('/v1/agent/repositories', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request),

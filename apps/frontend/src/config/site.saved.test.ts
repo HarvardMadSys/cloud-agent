@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { NEUTRAL_SITE_CONFIG, parseSavedSiteConfig, parseSavedPublicAppearance } from './site';
+import { NEUTRAL_SITE_CONFIG, parseSavedAppearance, withDeployment } from './site';
 
 const saved = {
   branding: {
@@ -25,11 +25,11 @@ describe('saved public site settings', () => {
       'data:image/jpeg;base64,',
       'https://user:pass@example.org/ada.jpg',
     ]) {
-      const config = parseSavedSiteConfig({
+      const config = parseSavedAppearance({
         ...saved,
         content: { team: [{ name: 'Ada', photoUrl }] },
       });
-      const member = config.content?.team[0];
+      const member = config?.content?.team[0];
       expect(member?.name).toBe('Ada');
       expect(member?.photoUrl).toBe(
         photoUrl === 'https://example.org/ada.jpg' || photoUrl === 'data:image/jpeg;base64,/9j/2Q=='
@@ -43,28 +43,26 @@ describe('saved public site settings', () => {
     const { docsUrl: _omitted, ...withoutDocs } = saved.branding;
     const { contactUrl: _alsoOmitted, ...withoutContact } = saved.branding;
     for (const branding of [withoutDocs, withoutContact]) {
-      expect(parseSavedPublicAppearance({ ...saved, branding })).toBeNull();
+      expect(parseSavedAppearance({ ...saved, branding })).toBeNull();
     }
   });
 
   it("keeps the deployment's site content, and none when it has none", () => {
-    expect(parseSavedSiteConfig(saved).content).toBeUndefined();
+    expect(parseSavedAppearance(saved)?.content).toBeUndefined();
     const content = {
       sourceUrl: 'https://github.com/acme/agent',
       team: [{ name: 'Ada', website: '', badge: { en: 'Lead' }, roles: [] }],
     };
-    expect(parseSavedSiteConfig({ ...saved, content }).content).toEqual(content);
-    expect(parseSavedPublicAppearance({ ...saved, content })?.content).toEqual(content);
-    // Malformed content is dropped without discarding the saved appearance.
-    const odd = parseSavedSiteConfig({ ...saved, content: { sourceUrl: 'ftp://x', team: 'Ada' } });
-    expect(odd.content).toBeUndefined();
-    expect(odd.branding.appName).toBe('Admin configured app');
+    expect(parseSavedAppearance({ ...saved, content })?.content).toEqual(content);
+    const odd = parseSavedAppearance({ ...saved, content: { sourceUrl: 'ftp://x', team: 'Ada' } });
+    expect(odd?.content).toBeUndefined();
+    expect(odd?.branding.appName).toBe('Admin configured app');
   });
 
   it('reads a contact link that is a page or one mail address', () => {
     for (const contactUrl of ['https://example.com/support', 'mailto:help@example.com']) {
-      const site = parseSavedSiteConfig({ ...saved, branding: { ...saved.branding, contactUrl } });
-      expect(site.branding.contactUrl).toBe(contactUrl);
+      const site = parseSavedAppearance({ ...saved, branding: { ...saved.branding, contactUrl } });
+      expect(site?.branding.contactUrl).toBe(contactUrl);
     }
   });
 
@@ -77,7 +75,7 @@ describe('saved public site settings', () => {
       42,
     ]) {
       expect(
-        parseSavedPublicAppearance({ ...saved, branding: { ...saved.branding, contactUrl } }),
+        parseSavedAppearance({ ...saved, branding: { ...saved.branding, contactUrl } }),
       ).toBeNull();
     }
   });
@@ -85,24 +83,23 @@ describe('saved public site settings', () => {
   it('rejects a documentation link that is not an http(s) URL', () => {
     for (const docsUrl of ['javascript:alert(1)', 'docs.example.com', 42]) {
       expect(
-        parseSavedPublicAppearance({ ...saved, branding: { ...saved.branding, docsUrl } }),
+        parseSavedAppearance({ ...saved, branding: { ...saved.branding, docsUrl } }),
       ).toBeNull();
     }
   });
 
   it('allows only validated public display fields into the server fallback', () => {
     expect(
-      parseSavedPublicAppearance({
+      parseSavedAppearance({
         ...saved,
         deployment: { version: 'foreign-image' },
         agent_access: { allowed: true },
         secret: 'must-never-be-published',
       }),
     ).toEqual({ branding: saved.branding });
-    expect(parseSavedPublicAppearance({})).toBeNull();
-    // Fields this page does not read are not carried into it.
+    expect(parseSavedAppearance({})).toBeNull();
     expect(
-      parseSavedPublicAppearance({
+      parseSavedAppearance({
         ...saved,
         branding: { ...saved.branding, gatewayUrl: 'https://gateway.example.com' },
         features: { rag: true },
@@ -111,8 +108,12 @@ describe('saved public site settings', () => {
   });
 
   it('uses saved branding while retaining only deployment metadata from the server', () => {
-    const site = parseSavedSiteConfig(
-      { ...saved, branding: { ...saved.branding, orgUrl: '' }, secret: 'must-never-be-published' },
+    const site = withDeployment(
+      parseSavedAppearance({
+        ...saved,
+        branding: { ...saved.branding, orgUrl: '' },
+        secret: 'must-never-be-published',
+      }),
       {
         AGENT_WEB_APP_NAME: 'Old environment name',
         AGENT_WEB_ORG_URL: 'https://old.example.com',
@@ -121,7 +122,6 @@ describe('saved public site settings', () => {
       },
     );
     expect(site.branding.appName).toBe('Admin configured app');
-    // A deliberately empty saved link stays empty instead of returning to the environment's.
     expect(site.branding.orgUrl).toBe('');
     expect(site.deployment).toEqual({
       version: 'image-version',
@@ -141,7 +141,7 @@ describe('saved public site settings', () => {
   ])(
     'returns safe display defaults for malformed saved settings without the environment branding',
     (value) => {
-      const site = parseSavedSiteConfig(value, {
+      const site = withDeployment(parseSavedAppearance(value), {
         AGENT_WEB_APP_NAME: 'Old environment branding',
         AGENT_WEB_ORG_URL: 'https://old.example.com',
         AGENT_DEPLOYMENT_SHA: 'image-version',

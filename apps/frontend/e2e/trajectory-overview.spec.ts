@@ -1,21 +1,11 @@
-import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
+import { box, configure, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
-
-// The Trajectory tab's execution overview, as a browser lays it out. It was a
-// card of about 400px that stayed above the steps, so at 1046x685, with the
-// composer under the list, no step row was in sight. It is now a one-line
-// strip until the reader opens it, and the reader's choice is kept. In Time
-// mode each model request is a bar on the recorded clock, where it was a
-// one-pixel tick beside tool bars that filled the lane. Only a browser
-// measures where the rows and the bars land.
 
 const T0 = Date.parse('2026-10-17T00:00:05.000Z');
 const TOOLS = ['Bash', 'Read', 'Grep', 'Edit'];
 
-/**
- * A run of `count` model requests, each calling one tool, as the host stores
- * them. With `retry`, the second half is a second attempt five minutes later.
- */
+/** With `retry`, the second half is a second attempt five minutes later. */
 function run({ count = 12, retry = false } = {}) {
   const events: Record<string, unknown>[] = [];
   let at = T0 + 4000;
@@ -57,7 +47,6 @@ function run({ count = 12, retry = false } = {}) {
   return { events, end: at };
 }
 
-/** The attempts' recorded totals, which the fixture service does not serve. */
 async function routeTelemetry(page: Page, attempts: Record<string, unknown>[]) {
   await page.route('**/api/v1/agent/jobs/trajectory-telemetry', (route) =>
     route.fulfill({ json: { jobs: [{ job_id: 'source', attempts }] } }),
@@ -77,10 +66,6 @@ function attempt(attempt_id: number, duration_ms: number | null, tool_time_ms: n
   };
 }
 
-async function configure(request: APIRequestContext, config: Record<string, unknown>) {
-  expect((await request.post('/__fixture/config', { data: config })).ok()).toBe(true);
-}
-
 async function openTrajectory(page: Page) {
   await page.goto('/source');
   await page
@@ -90,13 +75,6 @@ async function openTrajectory(page: Page) {
   await expect(page.locator('[data-step-key]').first()).toBeVisible();
 }
 
-async function box(locator: Locator) {
-  const found = await locator.boundingBox();
-  if (!found) throw new Error(`Not laid out: ${locator}`);
-  return found;
-}
-
-/** Step rows wholly between the pinned overview and the composer. */
 async function rowsInSight(page: Page) {
   const toolbar = await box(page.getByTestId('trajectory-overview-toolbar'));
   const composer = await box(
@@ -121,7 +99,6 @@ async function totalWidth(marks: Locator) {
 
 type StripWatch = Window & { overviewStripDrawn?: boolean };
 
-/** Runs in the page: notes whether the folded strip is ever added to it. */
 function recordStripDrawn() {
   const watch = window as StripWatch;
   watch.overviewStripDrawn = false;
@@ -137,7 +114,6 @@ function recordStripDrawn() {
   }).observe(document, { childList: true, subtree: true });
 }
 
-/** What a pointer at a point of the page reaches: an overview mark, or a break's tooltip. */
 async function hitAt(page: Page, x: number, y: number) {
   return page.evaluate(
     ([px, py]) => {
@@ -151,7 +127,6 @@ async function hitAt(page: Page, x: number, y: number) {
   );
 }
 
-/** How far the strip's items reach past its padding on the right, in px. */
 async function stripOverflow(page: Page) {
   return page.getByTestId('trajectory-overview-strip').evaluate((strip) => {
     const style = getComputedStyle(strip);
@@ -166,12 +141,7 @@ async function stripOverflow(page: Page) {
   });
 }
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-test.afterEach(async ({ request }) => {
-  expect((await (await request.get('/__fixture/state')).json()).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test.describe('in a 1046x685 window', () => {
   test.use({ viewport: { width: 1046, height: 685 } });
@@ -189,14 +159,12 @@ test.describe('in a 1046x685 window', () => {
     expect((await box(strip)).height).toBeLessThanOrEqual(34);
     expect(await rowsInSight(page)).toBeGreaterThanOrEqual(5);
 
-    // The step's details beside the list.
     await page.locator('[data-step-key]').nth(3).click();
     const close = page.getByRole('button', { name: 'Close details' });
     await expect(close).toBeVisible();
     expect(await rowsInSight(page)).toBeGreaterThanOrEqual(5);
     await close.click();
 
-    // The workspace beside the list.
     await page.getByRole('button', { name: 'Open workspace' }).click();
     await expect(page.locator('#job-workspace-pane')).toBeVisible();
     expect(await rowsInSight(page)).toBeGreaterThanOrEqual(5);
@@ -222,8 +190,6 @@ test.describe('in a 1046x685 window', () => {
 
     await openTrajectory(page);
     await expect(open).toBeVisible();
-    // The stored choice is read before the overview is first drawn: the page
-    // never shows the strip and then swaps it for the card.
     expect(await page.evaluate(() => (window as StripWatch).overviewStripDrawn)).toBe(false);
     await open.click();
     await expect(folded).toBeFocused();
@@ -268,8 +234,6 @@ test.describe('in a phone-width window', () => {
     page,
     request,
   }) => {
-    // Over an hour and 241 steps, counting up with its dot: the widest
-    // numbers the strip shows beside its title.
     const { events } = run({ count: 120 });
     await configure(request, {
       threadEvents: { source: events },
@@ -289,7 +253,6 @@ test.describe('in a phone-width window', () => {
     await openTrajectory(page);
     await expect(page.locator('[data-live-dot]')).toBeVisible();
 
-    // Each side of the width where the title is left out.
     for (const width of [360, 372, 380, 400, 420, 520, 560]) {
       await page.setViewportSize({ width, height: 685 });
       expect(await stripOverflow(page), `at ${width}px`).toBeLessThanOrEqual(0.5);
@@ -315,11 +278,9 @@ test.describe('in a 1880x1140 window, with the overview open', () => {
 
     const model = await totalWidth(page.getByRole('button', { name: /\(assistant, step \d+\)$/ }));
     const tools = await totalWidth(page.getByRole('button', { name: /\(tool, step \d+\)$/ }));
-    // No request is a tick any more. The narrowest is the first: nothing in
-    // its attempt was recorded before it, so it is drawn from its first
+    // The narrowest is the first: nothing was recorded before it, so it is drawn from its first
     // output, 0.9s of a two-minute run.
     expect(model.narrowest).toBeGreaterThan(10);
-    // The fixture's model requests take about four times its tool calls.
     expect(model.total).toBeGreaterThan(3 * tools.total);
     await expect(page.locator('[data-axis-tick]')).toHaveText(['0', '30s', '1m', '1m 30s', '2m']);
   });
@@ -344,14 +305,12 @@ test.describe('in a 1880x1140 window, with the overview open', () => {
     await expect(compress).toHaveAttribute('aria-pressed', 'true');
     const breaks = page.locator('[data-timeline-break]');
     expect(await breaks.count()).toBeGreaterThan(0);
-    // With five idle minutes gone, the same request takes more of the track.
     const after = await box(page.getByRole('button', { name: /\(assistant, step 2\)$/ }));
     expect(after.width).toBeGreaterThan(before.width * 2);
     expect(after.x + after.width).toBeLessThan(track.x + track.width);
 
-    // The break between the attempts is drawn over the request that starts
-    // at it, but the request keeps the pointer right up to the break, and the
-    // break's tooltip is there wherever no mark is drawn.
+    // The break between the attempts is drawn over the request that starts at it, but that request
+    // keeps the pointer up to the break.
     const between = await breaks.evaluateAll((nodes) => {
       const [widest] = [...nodes].sort(
         (left, right) =>

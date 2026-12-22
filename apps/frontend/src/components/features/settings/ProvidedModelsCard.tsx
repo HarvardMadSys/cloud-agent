@@ -11,11 +11,9 @@ import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
 export const PROVIDED_WAIT_MS = 4000;
 
 /**
- * The provided sources that offer this owner a model. `null` while `/config`
- * is awaited; none where the deployment provides nothing, when that cannot be
- * read (the composer says what went wrong), or when the answer is slow enough
- * that the page should not keep an owner from their own connections. A late
- * answer still counts when it comes.
+ * The provided sources that offer this owner a model; `null` while `/config` is awaited. None if
+ * it fails or is slow, so the owner is not kept from their own connections; a late answer still
+ * counts.
  */
 export function useProvidedSources(): ProvidedModelSourceApi[] | null {
   const { data: config, isError } = useAgentConfig();
@@ -36,13 +34,7 @@ export function useProvidedSources(): ProvidedModelSourceApi[] | null {
 
 const NONE: ProvidedModelSourceApi[] = [];
 
-/**
- * The models this deployment provides to the owner, by name and nothing else:
- * a section with one row for each model. Where they come from is not the
- * owner's concern, so the section says nothing of the deployment; the model
- * picker says what is left of today's budget. A source is named only when
- * there is more than one, to tell apart two that list the same model.
- */
+/** The models this deployment provides. A source is named only when there are several. */
 export function ProvidedModelsCard({ sources }: { sources: ProvidedModelSourceApi[] }) {
   const t = useT();
   if (sources.length === 0) return null;

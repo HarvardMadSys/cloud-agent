@@ -29,9 +29,9 @@ describe('queue status reads', () => {
       new Response(JSON.stringify(body), { status: 200 }),
     );
     expect(await read()).toEqual(body);
-    const [base, called, init] = vi.mocked(fetchWithAuth).mock.calls.at(-1)!;
+    const [called, init] = vi.mocked(fetchWithAuth).mock.calls.at(-1)!;
     expect(called).toBe(path);
     expect(init?.cache).toBe('no-store');
-    expect(contractErrors('GET', `${base}${called}`)).toEqual([]);
+    expect(contractErrors('GET', called)).toEqual([]);
   });
 });

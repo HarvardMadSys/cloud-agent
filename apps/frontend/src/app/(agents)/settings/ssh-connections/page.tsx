@@ -1,5 +1,5 @@
-import { SshConnectionsView } from '@/components/features/settings/SshConnectionsView';
+import { SshServersSection } from '@/components/features/agents/ssh/SshServersSection';
 
 export default function SshConnectionsPage() {
-  return <SshConnectionsView />;
+  return <SshServersSection />;
 }

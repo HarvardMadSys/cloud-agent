@@ -5,15 +5,13 @@ import { useT } from '@/components/providers';
 export function AvatarImage({
   imageDataUrl,
   companionDataUrl,
-  className = 'h-full w-full',
 }: {
   imageDataUrl?: string | null;
   companionDataUrl?: string;
-  className?: string;
 }) {
   const t = useT();
   const source = imageDataUrl || companionDataUrl;
-  if (!source) return <PokeBall className={className} />;
+  if (!source) return <PokeBall />;
   return (
     // Profile uploads are sanitized raster data URLs; companions are server-generated SVGs.
     // eslint-disable-next-line @next/next/no-img-element
@@ -21,14 +19,14 @@ export function AvatarImage({
       src={source}
       alt={t(imageDataUrl ? 'settings.profile.imageAlt' : 'composer.avatarAlt')}
       title={t(imageDataUrl ? 'settings.profile.imageAlt' : 'composer.avatarDescription')}
-      className={`${className} ${imageDataUrl ? 'object-cover' : 'object-contain'}`}
+      className={`h-full w-full ${imageDataUrl ? 'object-cover' : 'object-contain'}`}
     />
   );
 }
 
-export function PokeBall({ className }: { className: string }) {
+function PokeBall() {
   return (
-    <svg className={className} viewBox="0 0 32 32" fill="none" aria-hidden="true">
+    <svg className="h-full w-full" viewBox="0 0 32 32" fill="none" aria-hidden="true">
       <circle cx="16" cy="16" r="14" fill="#FFF9EB" />
       <path d="M2 16a14 14 0 0 1 28 0H2Z" fill="#E46965" />
       <circle cx="16" cy="16" r="14" stroke="#3D3946" strokeWidth="2" />

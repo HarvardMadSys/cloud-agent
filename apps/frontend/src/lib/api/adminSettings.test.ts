@@ -20,7 +20,7 @@ describe('admin settings client', () => {
       reset: null,
     };
     await setAgentAdminSettings(settings, 7, controller.signal);
-    expect(fetch).toHaveBeenCalledWith(expect.any(String), '/admin/agent/settings', {
+    expect(fetch).toHaveBeenCalledWith('/admin/agent/settings', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ settings, expected_revision: 7 }),

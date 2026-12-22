@@ -3,16 +3,11 @@ import { GITHUB_APP_SETUP_PATH } from '@/lib/api/adminGitHubApp';
 
 import { SECTION_HEADING } from '../console';
 
-/** The settings tab the card heads, where the GitHub App's fields are. */
 export const GITHUB_APP_CATEGORY = 'Integrations';
 
 /**
- * The GitHub App's state, and the way to create it on GitHub without copying
- * a field by hand. The fields below the card still take an App registered by
- * hand.
- *
- * The link is a plain anchor, not a client-side navigation: the setup page
- * posts the manifest to GitHub, which only that page's own policy allows.
+ * The link is a plain anchor, not a client-side navigation: the setup page posts the manifest to
+ * GitHub, which only that page's own policy allows.
  */
 export default function GitHubAppSetupCard({ snapshot }: { snapshot: AgentAdminSettings | null }) {
   if (!snapshot) return null;

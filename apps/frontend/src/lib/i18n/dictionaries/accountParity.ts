@@ -1,6 +1,3 @@
-// Local account pages added for HybridInference account parity: login names,
-// phone codes, first-run setup, the browser's accounts, Terms, and the
-// account's own settings.
 export const accountParityEn = {
   'accounts.title': 'Accounts on this browser',
   'accounts.description':

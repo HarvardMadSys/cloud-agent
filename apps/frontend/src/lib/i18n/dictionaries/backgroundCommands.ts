@@ -1,6 +1,3 @@
-// The note under a turn that started commands in the background with no end
-// recorded (`conversation/TurnBackgroundCommands.tsx`).
-
 export const backgroundCommandsEn = {
   'backgroundCommands.region': 'Commands started in the background',
   'backgroundCommands.title.one': '1 command started in the background',

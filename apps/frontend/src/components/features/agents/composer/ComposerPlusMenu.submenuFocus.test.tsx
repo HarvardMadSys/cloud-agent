@@ -10,7 +10,7 @@ import { ComposerPlusMenu } from './ComposerPlusMenu';
 
 afterEach(cleanup);
 
-type Mcp = NonNullable<Parameters<typeof ComposerPlusMenu>[0]['mcp']>;
+type Mcp = Parameters<typeof ComposerPlusMenu>[0]['mcp'];
 
 function servers(count: number): McpChoice[] {
   return Array.from({ length: count }, (_, index) => ({
@@ -25,6 +25,7 @@ function servers(count: number): McpChoice[] {
 function menu(mcp: Partial<Mcp>) {
   return (
     <ComposerPlusMenu
+      onFiles={vi.fn()}
       onOpenSkills={vi.fn()}
       skillSummary="0"
       goalSummary=""
@@ -81,7 +82,6 @@ describe('focus in the MCP list', () => {
     expect(plus).toHaveFocus();
     cleanup();
 
-    // Back again by the user's own choice, too.
     const updateAgain = openList({ loading: true });
     screen.getByRole('button', { name: 'Add to message' }).focus();
     back().focus();

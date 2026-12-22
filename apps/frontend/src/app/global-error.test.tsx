@@ -10,14 +10,12 @@ import { loadDictionary } from '@/lib/i18n/translate';
 
 import GlobalError from './global-error';
 
-// Chinese loads on demand, and these tests read it synchronously.
 beforeAll(async () => {
   await loadDictionary('zh-CN');
 });
 
-// It replaces the root layout, `<html>` included, so it is mounted on the
-// document rather than inside a `<div>`, and queried from there: `screen` is
-// bound to the `<body>` it replaced.
+// It replaces the root layout, so it is mounted on the document. `screen` is bound to the `<body>`
+// it replaced.
 let unmount: (() => void) | null = null;
 
 function renderDocument(ui: ReactElement) {
@@ -27,8 +25,7 @@ function renderDocument(ui: ReactElement) {
 }
 
 afterEach(() => {
-  // Unmounting takes that `<html>` away, and RTL's cleanup reads
-  // `document.body`, so the document gets an empty one back first.
+  // RTL's cleanup reads `document.body`, which unmounting takes away.
   unmount?.();
   unmount = null;
   document.append(document.createElement('html'));

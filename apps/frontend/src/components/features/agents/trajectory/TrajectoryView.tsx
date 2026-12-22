@@ -307,6 +307,7 @@ export function TrajectoryView({
         <TrajectoryOverviewCard
           jobs={jobs}
           stepCount={steps.length}
+          onFold={onFold}
           overview={{
             model,
             mode,

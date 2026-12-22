@@ -21,13 +21,9 @@ import { TerminalPane } from './TerminalPane';
 import { loadTerminalRuntime } from './terminalRuntime';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-// xterm's cell box for this pane's font (13px monospace, 1.25 line height),
-// and the chrome around it: the pane's padding, borders and header, xterm's
-// scrollbar, and the note under the panes. Both are first guesses:
-// `fitAddon.fit()` measures for real once the pane mounts and corrects the
-// server. Guessing close is still worth it — it is the difference between the
-// first prompt painting at the right width and painting at 80 columns and
-// reflowing.
+// xterm's cell box for this pane's font and the chrome around it, as a first guess:
+// `fitAddon.fit()` measures once the pane mounts, but a close guess keeps the first prompt from
+// painting at 80 columns and reflowing.
 const CELL_WIDTH_PX = 7.8;
 const CELL_HEIGHT_PX = 16.25;
 const PANE_CHROME_X_PX = 40;
@@ -49,8 +45,8 @@ function estimateSize(host: HTMLElement | null): { rows: number; cols: number } 
 }
 
 /**
- * Whether a shell ended on its own. As on the sandbox manager, only that frees its slot:
- * one still closing, or whose cleanup failed, may still be running something.
+ * As on the sandbox manager, only an ended shell frees its slot: one still closing, or whose
+ * cleanup failed, may still be running something.
  */
 function hasExited(session: AgentTerminalApi, exited: ReadonlySet<string>): boolean {
   return session.state === 'exited' || exited.has(session.id);
@@ -60,14 +56,12 @@ function sameIds(left: string[], right: string[]): boolean {
   return left.length === right.length && left.every((id, index) => id === right[index]);
 }
 
-/** Where a terminal opened from the panel goes, and whether it runs a sign-in. */
 interface Placement {
   mode: 'new' | 'split';
   paneIndex: number;
   signingIn: boolean;
 }
 
-/** An open request, and the workspace it was made for. */
 interface OpenRequest {
   jobId: string;
   workspace: string;
@@ -94,44 +88,27 @@ function handedOver(
   return handed;
 }
 
-/** The terminal a failed open made anyway: one a `TerminalAttachError` names. */
 function madeBy(cause: unknown): string | undefined {
   return (cause as Partial<TerminalAttachError> | null)?.terminalId;
 }
 
-/** Delete a terminal opened for a workspace the panel has left since. */
+/** Delete a terminal opened for a workspace the panel has since left. */
 function deleteAbandoned(jobId: string, terminalId: string) {
-  void deleteAgentTerminal(jobId, terminalId).catch(() => {
-    // The old workspace may already have been reclaimed.
-  });
+  void deleteAgentTerminal(jobId, terminalId).catch(() => {});
 }
 
 interface TerminalWorkspaceProps {
   jobId: string;
-  /**
-   * The workspace the terminals belong to. Every turn of a chat is its own
-   * job, but the turns share one workspace and its terminals, so a new turn
-   * must not reset them. Defaults to the job.
-   */
+  /** Shared by a chat's turns, which share its terminals; each turn is its own job. */
   workspaceKey?: string;
   active: boolean;
   ready?: boolean;
-  /**
-   * The chat runs its agent on the owner's own subscription: offer the sign-in
-   * that runs the agent's own login, as the chat's agent, in a terminal here.
-   */
+  /** Set when the chat runs on the owner's own subscription. */
   signIn?: SubscriptionSignInTarget;
-  /**
-   * A sign-in the page asked for, such as the one on a turn that failed for
-   * want of it: started here once a terminal can open, then reported handled.
-   */
+  /** A sign-in the page asked for: started once a terminal can open, then reported handled. */
   signInRequest?: number;
   onSignInRequestHandled?: (request: number) => void;
-  /**
-   * A sign-in opened here succeeded: the login it runs exited 0. Where the
-   * sign-in is kept, called once it is (or could not be) kept for the
-   * owner's other chats.
-   */
+  /** The login exited 0 and, where the sign-in is kept for other chats, keeping it was tried. */
   onSignedIn?: () => void;
 }
 
@@ -148,12 +125,10 @@ export function TerminalWorkspace({
   const t = useT();
   const [sessions, setSessions] = useState<AgentTerminalApi[]>([]);
   const [exitedIds, setExitedIds] = useState<ReadonlySet<string>>(() => new Set());
-  // The sandbox manager's limits, unknown (and so not applied here) until the
-  // listing answers. The sandbox manager enforces its own regardless.
+  // The sandbox manager enforces its limits regardless; unknown here until the listing answers.
   const [maxSessions, setMaxSessions] = useState(Number.POSITIVE_INFINITY);
   const [maxInputBytes, setMaxInputBytes] = useState<number | undefined>();
   const [visibleIds, setVisibleIds] = useState<string[]>([]);
-  // The pane someone just opened or picked, which takes keyboard focus.
   const [focusId, setFocusId] = useState<string | null>(null);
   const workspaceId = useId();
   const focusTabRef = useRef<{ paneIndex: number; terminalId: string } | null>(null);
@@ -162,8 +137,6 @@ export function TerminalWorkspace({
   const [loadFailed, setLoadFailed] = useState(false);
   // The workspace whose listing has answered, so that its cap is known.
   const [listedWorkspace, setListedWorkspace] = useState<string | null>(null);
-  // Translated as it is shown, so the listing below needs no `t`, and a
-  // change of language says a failure already on screen again.
   const [error, setError] = useState<Message | null>(null);
   const loadedWorkspaceRef = useRef<string | null>(null);
   const currentWorkspaceRef = useRef(workspaceKey);
@@ -175,9 +148,7 @@ export function TerminalWorkspace({
   // The sign-in terminals opened here, until they exit.
   const signInIdsRef = useRef(new Set<string>());
   const handledSignInRef = useRef<number | undefined>(undefined);
-  // The stream each terminal opened here came with, until the first pane that
-  // shows it takes it. Released, if no pane took it, once the terminal is gone
-  // or this unmounts.
+  // Streams of terminals opened here that no pane has taken yet.
   const openedRef = useRef(new Map<string, OpenedTerminalStream>());
 
   useEffect(() => {
@@ -217,11 +188,8 @@ export function TerminalWorkspace({
   }, [workspaceKey]);
 
   useEffect(() => {
-    // The click that needs these has not happened yet; the fetch belongs
-    // beside the create request, not after it.
     if (active) {
-      // Prefetch is best effort. A pane reports its own load failure and a
-      // later open can retry after the network recovers.
+      // Best effort: a pane reports its own load failure, and a later open can retry.
       void loadTerminalRuntime().catch(() => {});
     }
   }, [active]);
@@ -258,15 +226,13 @@ export function TerminalWorkspace({
         setListedWorkspace(requestWorkspace);
         setSessions((current) => {
           const listed = new Set(items.map((item) => item.id));
-          // Creating no longer waits for this request, so a terminal opened
-          // while it was in flight is legitimately absent from its answer.
+          // A terminal opened while the listing was in flight is absent from it.
           return [...items, ...current.filter((session) => !listed.has(session.id))];
         });
         setVisibleIds((current) =>
           current.length ? current : items.length ? [items[0].id] : current,
         );
-        // Opening the panel shows a terminal ready to type into, unless one
-        // opened meanwhile already has that claim.
+        // Unless a terminal opened meanwhile already has that claim.
         if (items.length) setFocusId((focused) => focused ?? items[0].id);
       })
       .catch((cause: unknown) => {
@@ -297,23 +263,13 @@ export function TerminalWorkspace({
       ?.focus();
   }, [visibleIds, workspaceId]);
 
-  // A shell that has ended keeps its tab for its output, but not its slot.
+  // An ended shell keeps its tab for its output, but not its slot.
   const occupied = sessions.filter((session) => !hasExited(session, exitedIds)).length;
   const awaitingInitialLoad =
     active && !loadFailed && (!ready || loadedWorkspaceRef.current !== workspaceKey);
-  // Two different waits, and only one of them is a precondition.
-  //
-  // The initial listing is not: it answers "which terminals already exist",
-  // and it is a full round trip, so gating the first click on it made the
-  // click wait for an answer it did not need. The cap is still enforced here
-  // once the listing lands, and by the sandbox manager regardless.
-  //
-  // Workspace readiness is. There is no container to open a PTY in until the
-  // job reports `workspace_ready`, so a create issued before then fails at the
-  // sandbox manager — which is what happened when this gate was removed along with the
-  // other one. The button stays visible and disabled rather than absent: the
-  // wait is short and aiming at a control that is about to work beats hunting
-  // for one that is not there yet.
+  // The initial listing does not gate creating: waiting would cost a round trip, and the cap still
+  // applies once it lands. Readiness does: before `workspace_ready` there is no container to open a
+  // PTY in. The button stays visible and disabled, since the wait is short.
   const canCreate = ready && !loadFailed && occupied < maxSessions;
 
   function retryLoad() {
@@ -351,12 +307,9 @@ export function TerminalWorkspace({
   }
 
   /**
-   * After a failed open, list the workspace's terminals. Those new to the panel
-   * join its tabs, no pane or focus moves, and the failure stands, as it does
-   * when the listing fails too. An open whose attach failed after its create
-   * names the terminal it made, which stays listed: that one is shown as an
-   * opened terminal is, but attaches as a listed one does, and the failure is
-   * withdrawn.
+   * After a failed open, list the workspace's terminals. New ones join the tabs without moving a
+   * pane or the focus, and the failure stands. A terminal the failed open made is shown as an
+   * opened one instead, and the failure is withdrawn.
    */
   async function recoverFailedOpen(cause: unknown, request: OpenRequest, placement: Placement) {
     let listed: AgentTerminalApi[];
@@ -386,8 +339,6 @@ export function TerminalWorkspace({
     setBusy(true);
     setError(null);
     try {
-      // The terminal and its stream in one round trip: its pane reads this
-      // stream first, and reconnects as it would to any terminal.
       const { terminal: session, stream } = await openAgentTerminal(
         request.jobId,
         estimateSize(sectionRef.current),
@@ -406,8 +357,7 @@ export function TerminalWorkspace({
         // The panel stays busy until it knows whether the terminal was made.
         await recoverFailedOpen(cause, request, placement);
       } else {
-        // The panel has left: a terminal the open made before its attach
-        // failed is as abandoned as one a stale open that succeeded made.
+        // The panel has left, so a terminal made before its attach failed is abandoned too.
         const made = madeBy(cause);
         if (made) deleteAbandoned(request.jobId, made);
       }
@@ -417,9 +367,8 @@ export function TerminalWorkspace({
   }
 
   /**
-   * Show the sign-in still running here, or start one. Two logins at once
-   * would race for the same callback and the same login file. False when
-   * neither can happen yet.
+   * Show the sign-in still running here, or start one: two logins at once would race for the same
+   * callback and login file. False when neither can happen yet.
    */
   function signInHere(): boolean {
     const open = sessions.find(
@@ -435,9 +384,8 @@ export function TerminalWorkspace({
     return true;
   }
 
-  // A sign-in the page asked for starts once, as soon as it can: after this
-  // workspace's listing has answered, so that its cap is known, and while a
-  // slot is free.
+  // A requested sign-in starts once, after the listing has answered (so its cap is known) and while
+  // a slot is free.
   const startSignIn = useRef(signInHere);
   startSignIn.current = signInHere;
   const offersSignIn = Boolean(signIn);
@@ -465,15 +413,13 @@ export function TerminalWorkspace({
     const generation = workspaceGenerationRef.current;
     setBusy(true);
     setError(null);
-    // A login closed before it finished is no sign-in, whatever it reports as
-    // it ends, including while the close is still on its way.
+    // A login closed before it finished is no sign-in, whatever it reports as it ends.
     const signingIn = signInIdsRef.current.delete(terminalId);
     try {
       await deleteAgentTerminal(requestJobId, terminalId);
       if (!requestIsCurrent(requestWorkspace, generation)) return;
       setSessions((current) => current.filter((session) => session.id !== terminalId));
     } catch (cause: unknown) {
-      // Not closed after all: it is still the login it was.
       if (signingIn) signInIdsRef.current.add(terminalId);
       if (!requestIsCurrent(requestWorkspace, generation)) return;
       try {
@@ -484,8 +430,7 @@ export function TerminalWorkspace({
           return;
         }
       } catch {
-        // Preserve the original kill error when reconciliation is unavailable,
-        // unless the owner has moved to another workspace while it was out.
+        // Keep the original error when reconciliation is unavailable.
         if (!requestIsCurrent(requestWorkspace, generation)) return;
       }
       setError(failure(cause, 'terminal.killFailed'));
@@ -495,17 +440,15 @@ export function TerminalWorkspace({
   }
 
   /**
-   * Keep the new sign-in for the owner's other chats at once, then report it:
-   * a message sent again after it starts with the sign-in kept. A sign-in not
-   * kept here is kept at the end of the chat's next turn.
+   * Keep the new sign-in for the owner's other chats before reporting it, so a message sent again
+   * starts with it kept. One not kept here is kept at the end of the chat's next turn.
    */
   function signedInHere() {
     if (!signIn?.kept) {
       onSignedIn?.();
       return;
     }
-    // Reported only to the chat whose sign-in it was: not after a move to
-    // another chat, nor once this tab has gone.
+    // Not after a move to another chat, nor once this tab has gone.
     const requestWorkspace = currentWorkspaceRef.current;
     const generation = workspaceGenerationRef.current;
     void keepAgentSignIn(jobIdRef.current)
@@ -523,9 +466,8 @@ export function TerminalWorkspace({
     if (exitCode !== 0) return;
     // A sign-in terminal runs only the agent's login, which exits 0 once it succeeds.
     if (signedIn) signedInHere();
-    // `exit` or Ctrl-D closes the terminal, as it would close a terminal
-    // window. A shell that failed or was stopped stays open so its last
-    // words can be read.
+    // `exit` or Ctrl-D closes the terminal. A shell that failed or was stopped stays open so its
+    // last words can be read.
     setSessions((current) => current.filter((session) => session.id !== terminalId));
     void deleteAgentTerminal(jobIdRef.current, terminalId).catch(() => {
       // It has already exited; the sandbox manager reaps what this cannot close.

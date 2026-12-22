@@ -1,42 +1,21 @@
 import type { ReactNode } from 'react';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
 import { GoalIcon } from '../goal/GoalIcon';
-import {
-  DiffCommandIcon,
-  ExportCommandIcon,
-  ForkCommandIcon,
-  ModelCommandIcon,
-  RetryCommandIcon,
-  StopCommandIcon,
-} from './commandIcons';
 
-// Slash commands, and the one rule that decides what is one.
-//
-// A command is a *whole* first token, not a word that happens to appear: the
-// composer types prose into the same box, and a rule that matched anywhere
-// would silently eat messages that mention `/goal` in a sentence or show one
-// in a code block. Everything here is pure so the rule can be tested without a
-// browser, because that rule is the feature's sharpest edge.
+// A command is a *whole* first token: the composer types prose into the same box, and matching
+// anywhere would eat messages that mention `/goal` in a sentence or a code block.
 
-/**
- * One command the composer offers above its box.
- *
- * A table rather than a single branch: the menu is drawn from it, so a second
- * command is a second row and not a second thing that knows what a command is.
- */
+/** One command the composer offers above its box. */
 export interface ComposerCommand {
   /** The token after the slash, and what the menu filters on. */
   name: string;
-  /** The row's label. */
   labelKey: TranslationKey;
-  /** The line beside it, saying what the command does. */
+  /** The line beside the label, saying what the command does. */
   detailKey: TranslationKey;
-  /** The row's own mark, so the table is still the only place a command lives. */
   icon: ReactNode;
 }
 
-/** Stacked layers: what the conversation's context holds. */
-function ContextIcon({ className }: { className?: string }) {
+function CommandIcon({ children }: { children: ReactNode }) {
   return (
     <svg
       aria-hidden="true"
@@ -44,11 +23,11 @@ function ContextIcon({ className }: { className?: string }) {
       fill="none"
       stroke="currentColor"
       strokeWidth="1.5"
+      strokeLinecap="round"
       strokeLinejoin="round"
-      className={className}
+      className="h-[17px] w-[17px] shrink-0"
     >
-      <path d="M10 3 3 6.5 10 10l7-3.5L10 3Z" />
-      <path d="m3 10 7 3.5 7-3.5M3 13.5 10 17l7-3.5" strokeLinecap="round" />
+      {children}
     </svg>
   );
 }
@@ -58,61 +37,91 @@ const COMPOSER_COMMANDS: readonly ComposerCommand[] = [
     name: 'goal',
     labelKey: 'commands.goal',
     detailKey: 'commands.goalHint',
-    icon: <GoalIcon className="h-[17px] w-[17px] shrink-0" />,
+    icon: <GoalIcon />,
   },
   {
-    // An app command: it opens the conversation's context and is never sent,
-    // so it costs no turn and no model request.
     name: 'context',
     labelKey: 'commands.context',
     detailKey: 'commands.contextHint',
-    icon: <ContextIcon className="h-[17px] w-[17px] shrink-0" />,
+    icon: (
+      <CommandIcon>
+        <path d="M10 3 3 6.5 10 10l7-3.5L10 3Z" />
+        <path d="m3 10 7 3.5 7-3.5M3 13.5 10 17l7-3.5" />
+      </CommandIcon>
+    ),
   },
-  // The commands that act on the task (`ACTION_COMMANDS`). Like `/context`,
-  // none is sent: each does what a control on the page does.
+  // The commands that act on the task (`ACTION_COMMANDS`). Like `/context`, none is sent.
   {
     name: 'stop',
     labelKey: 'commands.stop',
     detailKey: 'commands.stopHint',
-    icon: <StopCommandIcon className="h-[17px] w-[17px] shrink-0" />,
+    icon: (
+      <CommandIcon>
+        <circle cx="10" cy="10" r="7" />
+        <rect x="7.5" y="7.5" width="5" height="5" rx="0.75" />
+      </CommandIcon>
+    ),
   },
   {
     name: 'retry',
     labelKey: 'commands.retry',
     detailKey: 'commands.retryHint',
-    icon: <RetryCommandIcon className="h-[17px] w-[17px] shrink-0" />,
+    icon: (
+      <CommandIcon>
+        <path d="M16 10a6 6 0 1 1-1.76-4.24" />
+        <path d="M14.5 2.75v3.25h-3.25" />
+      </CommandIcon>
+    ),
   },
   {
     name: 'fork',
     labelKey: 'commands.fork',
     detailKey: 'commands.forkHint',
-    icon: <ForkCommandIcon className="h-[17px] w-[17px] shrink-0" />,
+    icon: (
+      <CommandIcon>
+        <circle cx="5.5" cy="4.5" r="1.75" />
+        <circle cx="14.5" cy="4.5" r="1.75" />
+        <circle cx="5.5" cy="15.5" r="1.75" />
+        <path d="M5.5 6.25v7.5M14.5 6.25v1.5a3 3 0 0 1-3 3h-6" />
+      </CommandIcon>
+    ),
   },
   {
     name: 'model',
     labelKey: 'commands.model',
     detailKey: 'commands.modelHint',
-    icon: <ModelCommandIcon className="h-[17px] w-[17px] shrink-0" />,
+    icon: (
+      <CommandIcon>
+        <rect x="5" y="5" width="10" height="10" rx="2" />
+        <path d="M8 2.5V5M12 2.5V5M8 15v2.5M12 15v2.5M2.5 8H5M2.5 12H5M15 8h2.5M15 12h2.5" />
+      </CommandIcon>
+    ),
   },
   {
     name: 'diff',
     labelKey: 'commands.diff',
     detailKey: 'commands.diffHint',
-    icon: <DiffCommandIcon className="h-[17px] w-[17px] shrink-0" />,
+    icon: (
+      <CommandIcon>
+        <path d="M10 3.5v6M7 6.5h6M7 14.5h6" />
+        <rect x="3.5" y="2.5" width="13" height="15" rx="2" />
+      </CommandIcon>
+    ),
   },
   {
     name: 'export',
     labelKey: 'commands.export',
     detailKey: 'commands.exportHint',
-    icon: <ExportCommandIcon className="h-[17px] w-[17px] shrink-0" />,
+    icon: (
+      <CommandIcon>
+        <path d="M10 3v9M6.5 8.5 10 12l3.5-3.5" />
+        <path d="M3.5 13.5v1.5a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-1.5" />
+      </CommandIcon>
+    ),
   },
 ];
 
-/**
- * The commands that act on the task: stop its run, send its last message
- * again, fork it, choose the next message's model, open its Changes and
- * download its log. A composer offers each one it is given an action for.
- */
+/** The commands that act on the task. A composer offers each one it is given an action for. */
 export const ACTION_COMMANDS = ['stop', 'retry', 'fork', 'model', 'diff', 'export'] as const;
 
 export type ActionCommandName = (typeof ACTION_COMMANDS)[number];
@@ -122,16 +131,8 @@ export function actionCommandName(name: string | undefined): ActionCommandName |
   return ACTION_COMMANDS.find((candidate) => candidate === name);
 }
 
-/**
- * The partial name being typed, while a command is still being chosen.
- *
- * Only while the whole input is the slash and a name fragment. The moment a
- * space lands the choice is made and the rest of the line is its argument, so
- * the menu stands down and the box is prose again. `/goals` is a name no
- * command has and matches nothing — which is what keeps a sentence that merely
- * starts with a slash out of the menu.
- */
-export function composerCommandQuery(text: string): string | null {
+/** The partial name being typed, while the whole input is the slash and a name fragment. */
+function composerCommandQuery(text: string): string | null {
   const match = /^\s*\/([^\s/]*)$/.exec(text);
   return match ? match[1].toLowerCase() : null;
 }
@@ -149,12 +150,8 @@ export function composerCommandMatches(
 }
 
 /**
- * The context command, when this input *is* one: what is left of the draft.
- *
- * The same rule as `/goal`: only at the very start, only as a whole token.
- * Whatever follows the token is the owner's draft, not part of the command,
- * so it is handed back to stay in the box: opening the context never eats a
- * message, and never sends one.
+ * The context command, when this input *is* one. Whatever follows the token is the owner's draft,
+ * handed back to stay in the box.
  */
 export function parseContextCommand(text: string): { rest: string } | null {
   const match = /^\s*\/context(?=\s|$)\s*([\s\S]*)$/i.exec(text);
@@ -162,12 +159,8 @@ export function parseContextCommand(text: string): { rest: string } | null {
 }
 
 /**
- * One of `names`, when this input *is* that command and nothing else.
- *
- * None of these commands takes an argument, and their names are common
- * words, so a draft that goes on after the token is a message: `/diff is
- * wrong` and `/export the table to csv` are sent to the agent as written.
- * Whitespace around the token is not text.
+ * One of `names`, when this input *is* that command and nothing else. The names are common words,
+ * so a draft that goes on after the token (`/diff is wrong`) is a message.
  */
 export function parseActionCommand(
   text: string,
@@ -182,17 +175,9 @@ export function parseActionCommand(
 type GoalCommand = { kind: 'set'; objective: string } | { kind: 'empty' };
 
 /**
- * The goal command, when this input *is* one.
- *
- * Only at the very start and only as a whole token. `/goals`, `run /goal`, a
- * line inside a fenced block, and `/goal` with anything but whitespace glued to
- * it are all ordinary text, and are left for the model. Everything after the
- * token is the objective, because an objective is prose and may run to several
- * lines.
- *
- * A bare `/goal` is `empty`, and that is not an objective: the composer asks
- * for the rest of the sentence rather than creating a goal with no content or
- * sending the token to the model as prose.
+ * The goal command, when this input *is* one. Everything after the token is the objective, which
+ * may run to several lines. A bare `/goal` is `empty`: the composer asks for the rest of the
+ * sentence.
  */
 export function parseGoalCommand(text: string): GoalCommand | null {
   const match = /^\s*\/goal(?=\s|$)([\s\S]*)$/i.exec(text);
@@ -205,18 +190,14 @@ export function parseGoalCommand(text: string): GoalCommand | null {
 export const GOAL_COMMAND_PREFIX = '/goal ';
 
 /**
- * The box's text once the plus menu's Goal row is chosen: what was typed,
- * made the goal command.
+ * The box's text once the plus menu's Goal row is chosen: what was typed, made the goal command.
  */
 export function withGoalCommand(current: string): string {
   // Switching menus while typing a command completes its partial token.
   if (composerCommandMatches(current).some((entry) => entry.name === 'goal')) {
     return GOAL_COMMAND_PREFIX;
   }
-  // Already the command: nothing to add, and prefixing again would make
-  // `/goal /goal …` an objective nobody wrote.
+  // Prefixing again would make `/goal /goal …` an objective nobody wrote.
   if (/^\s*\/goal(\s|$)/i.test(current)) return current;
-  // Anything already typed *is* the objective — the row means "make this
-  // message a goal", and an objective is a whole sentence.
   return current.trim() ? `${GOAL_COMMAND_PREFIX}${current}` : GOAL_COMMAND_PREFIX;
 }

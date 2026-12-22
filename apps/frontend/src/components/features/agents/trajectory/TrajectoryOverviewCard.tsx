@@ -20,10 +20,13 @@ export function TrajectoryOverviewCard({
   jobs,
   stepCount,
   overview,
+  onFold,
 }: {
   jobs: AgentJobApi[];
   stepCount: number;
   overview: ComponentProps<typeof ExecutionOverview>;
+  /** Told that the reader opens or folds the card, for the steps below to move with it. */
+  onFold: () => void;
 }) {
   const [expanded, setExpanded] = useOverviewExpanded();
   // The heading button of whichever of the two is shown.
@@ -34,7 +37,12 @@ export function TrajectoryOverviewCard({
   // as the other fades in, and the toolbar and the steps below slide.
   const toggle = (next: boolean): void => {
     toggled.current = true;
-    glideAround(shell.current, { closing: [shell.current?.firstElementChild] });
+    // The steps move row by row (`listMotion`): there can be thousands of them.
+    glideAround(shell.current, {
+      closing: [shell.current?.firstElementChild],
+      within: shell.current?.closest('[data-trajectory-header]'),
+    });
+    onFold();
     setExpanded(next);
   };
   useLayoutEffect(() => {

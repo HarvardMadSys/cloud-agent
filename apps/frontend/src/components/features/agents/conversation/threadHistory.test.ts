@@ -139,7 +139,7 @@ describe('bounded thread history cache', () => {
       current_job_id: 'job-2000',
       jobs: [turnRow(2000, { thread_preview: true })],
     });
-    const complete = turnRow(2000, { metadata: { complete: true } });
+    const complete = turnRow(2000, {});
     reads.getAgentJob.mockResolvedValue(complete);
     const found = await createThreadHistoryReader(reads).read('job-2000');
     expect(found?.jobs).toEqual([complete]);

@@ -21,8 +21,7 @@ describe('list row helpers', () => {
     expect(ago('2026-09-28T11:56:00Z', now)).toBe('4m ago');
     expect(ago('2026-09-28T07:00:00Z', now)).toBe('5h ago');
     expect(ago('2026-09-25T12:00:00Z', now)).toBe('3d ago');
-    // Past a week, "days ago" stops meaning much: the local date instead,
-    // which in New York is still the 14th.
+    // 02:00 UTC on the 15th is still the 14th in New York.
     expect(ago('2026-09-15T02:00:00Z', now)).toBe('Sep 14');
     expect(ago(null, now)).toBe('Unavailable');
   });

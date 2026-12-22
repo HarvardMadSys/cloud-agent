@@ -5,8 +5,7 @@ import type { ReactNode } from 'react';
 import { MODEL_CONNECTIONS_HREF, requestModelConnections } from './navigation';
 
 /**
- * A link that means "set up your own connection". It opens the section on a
- * Models page that is already drawn as well as on one it navigates to.
+ * Opens the connections section on a Models page already drawn as well as on one it navigates to.
  */
 export function ModelConnectionsLink({
   className,

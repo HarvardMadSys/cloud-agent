@@ -3,9 +3,7 @@ import { join, relative, resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-// The app writes every number without an approximation or a lower-bound sign.
-// What is estimated, and what a total leaves out, is said in words, in a label
-// or a note.
+// Estimates and omissions are said in words, in a label or a note, never as a sign.
 
 const SRC = resolve(__dirname, '..');
 /** U+2248 and U+2265, as themselves or as a JavaScript, CSS or HTML escape. */

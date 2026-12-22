@@ -16,11 +16,9 @@ interface ComposerMenuRoom {
 }
 
 /**
- * Where the command list goes: under the box when it has `USABLE_HEIGHT` of
- * room there, or all of a shorter list's height, as the composer's popovers do
- * (`useComposerPlacement`); else on the side with more room. The owner types
- * through the list with the caret in the box, so it stays beside the box,
- * shorter, and scrolls, and never draws over the line being typed.
+ * Where the command list goes: under the box when it has room there, as the composer's popovers do
+ * (`useComposerPlacement`); else on the side with more room. It stays beside the box and never
+ * draws over the line being typed.
  */
 export function composerMenuStyle(room: ComposerMenuRoom): CSSProperties {
   const above = room.anchorTop - room.top - 8;
@@ -80,10 +78,7 @@ export function useComposerMenuLayout(open: boolean, panel: RefObject<HTMLDivEle
   return style;
 }
 
-/**
- * The height a panel would take unconstrained. What a scrolling child hides is
- * counted too: that list is the part a short space squeezes.
- */
+/** The height a panel would take unconstrained, what a scrolling child hides included. */
 function wantedHeight(panel: HTMLElement | null): number {
   if (!panel) return 0;
   let height = panel.scrollHeight;

@@ -30,7 +30,6 @@ const skill: api.SkillApi = {
   revision: 1,
   default_enabled: false,
   created_at: '2026-09-17T00:00:00Z',
-  updated_at: '2026-09-17T00:00:00Z',
 };
 beforeEach(() => {
   vi.mocked(getAgentConfig).mockResolvedValue(
@@ -108,7 +107,6 @@ it('bounds an upload by the largest skill the API takes while the limits are unk
   expect(read).not.toHaveBeenCalled();
   expect(api.previewSkillImport).not.toHaveBeenCalled();
 });
-/** Choose a SKILL.md of exactly these bytes, and ask for its preview. */
 async function previewUpload(bytes: number[]) {
   render(<SkillImportDialog onClose={vi.fn()} onSaved={vi.fn()} />);
   fireEvent.click(screen.getByRole('button', { name: 'Upload SKILL.md' }));
@@ -117,7 +115,6 @@ async function previewUpload(bytes: number[]) {
   fireEvent.click(screen.getByRole('button', { name: 'Preview skill' }));
 }
 const utf8 = (text: string) => new TextEncoder().encode(text);
-// A binary file (no UTF-8, and NUL bytes among the rest) fails both checks below.
 it.each([
   // "café" in Windows-1252, which `file.text()` read as "caf\uFFFD" and sent.
   ['a file in another encoding', [0x63, 0x61, 0x66, 0xe9]],
@@ -157,7 +154,6 @@ it.each([
   });
   await previewUpload([...mark, ...utf8(text)]);
   await screen.findByRole('dialog', { name: 'Review skill' });
-  // The byte order mark is dropped, as `file.text()` dropped it.
   expect(api.previewSkillImport).toHaveBeenCalledWith({ content: text });
 });
 afterEach(() => {
@@ -242,9 +238,7 @@ it('supports keyboard menu navigation, dismissal, and returning focus', async ()
 it('shows when a skill was added and keeps its complete description in details', async () => {
   const added = new Date();
   added.setDate(added.getDate() - 3);
-  vi.mocked(api.listSkills).mockResolvedValue([
-    { ...skill, created_at: added.toISOString(), updated_at: new Date().toISOString() },
-  ]);
+  vi.mocked(api.listSkills).mockResolvedValue([{ ...skill, created_at: added.toISOString() }]);
   render(<SkillsSection />);
   expect((await screen.findAllByText('Added 3 days ago'))[0]).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'View Code review' }));

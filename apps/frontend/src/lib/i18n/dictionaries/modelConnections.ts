@@ -94,16 +94,12 @@ export const modelConnectionsEn = {
   'connections.notUsable': 'No agent can use this model. Edit the connection to fix it.',
   'connections.notWith': 'Not with {agents}: {checks}',
   'connections.checkFailed': '{api} check: {reason}',
-  // A model's row in Settings → Models: which agents it works with, in a few
-  // words, and under it one line for each agent.
   'connections.summary.all': 'All agents',
   'connections.summary.only': '{agents} only',
   'connections.summary.none': 'No agents',
   'connections.agentWorks': 'Works',
   'connections.agentUnavailable': 'Not available',
   'connections.modelDetails': 'Details for {model}',
-  // What the composer offers each agent: Auto, then the provider's declared
-  // levels that agent can send.
   'connections.effortLevels': 'Reasoning levels: {levels}',
   'connections.effortAgents': 'Reasoning levels with {agents}: {levels}',
   'connections.effortNone': 'The provider declares no reasoning levels; tasks run at Auto.',
@@ -130,8 +126,6 @@ export const modelConnectionsEn = {
     "One of the provider's model lists could not be read; what was last read from it was kept.",
   'connections.refreshEffortsChangedKept':
     'Reasoning levels updated from the provider. One of its model lists could not be read; what was last read from it was kept.',
-  // A model's own check, run again with the saved key, for one whose checks
-  // could not finish (a rate limit, a timeout, a 5xx, a broken stream).
   'connections.recheck': 'Re-check',
   'connections.recheckModel': 'Re-check {model}',
   'connections.rechecking': 'Re-checking…',
@@ -179,8 +173,6 @@ export const modelConnectionsEn = {
     'Enter the API key to load models from the changed Base URL.',
   'connections.suggest.problem.failed':
     'Couldn’t load the model list. You can still type the model ID.',
-  // The new models above the model list in the new task's run settings, with
-  // an Add for each; Settings → Models offers them too.
   'connections.kept.listTitle': 'New models',
   'connections.kept.settings': 'Open Settings → Models',
   'connections.kept.new': 'New',

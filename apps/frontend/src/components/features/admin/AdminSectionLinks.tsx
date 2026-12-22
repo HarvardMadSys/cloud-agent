@@ -5,10 +5,8 @@ import { useId } from 'react';
 import { ADMIN_SECTION_GROUPS, type AdminSectionKey } from './adminSections';
 
 /**
- * The admin sections as links, in their groups, with `current` marked. The
- * sidebar lists them down its length; the notice shown when the console cannot
- * read the session has no sidebar beside it, and lists them in a row instead.
- * The console's own names are English, so the list says so.
+ * The admin sections as links, in their groups: a list in the sidebar, a row in the notice shown
+ * without one. The console is in English only.
  */
 export function AdminSectionLinks({
   current,
@@ -21,8 +19,6 @@ export function AdminSectionLinks({
 }) {
   const groupId = useId();
   const row = layout === 'row';
-  // A turn's page belongs to Activity.
-  const marked = current === 'runs' ? 'activity' : current;
   return (
     <nav
       lang="en"
@@ -44,7 +40,7 @@ export function AdminSectionLinks({
             )}
             <div className={row ? 'flex flex-wrap gap-px' : 'space-y-px'}>
               {group.sections.map((item) => {
-                const active = marked === item.key;
+                const active = current === item.key;
                 return (
                   <Link
                     key={item.key}

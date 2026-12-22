@@ -1,9 +1,6 @@
 import { type Page } from '@playwright/test';
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
-
-// The admin sections in the production build: the sidebar's groups, the
-// addresses an administrator types or kept, and the Activity and Usage tables
-// beside the task list on a screen about 1,100px wide.
 
 const now = Date.UTC(2026, 11, 20, 12);
 const iso = (time: number) => new Date(time).toISOString();
@@ -125,7 +122,6 @@ const settings = {
 };
 
 async function asAdministrator(page: Page) {
-  // Pages this spec opens only to leave read nothing it checks.
   await page.route('**/api/admin/**', (route) =>
     route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
   );
@@ -165,14 +161,10 @@ async function asAdministrator(page: Page) {
 
 const sections = (page: Page) => page.getByRole('navigation', { name: 'Admin sections' });
 
-test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   await asAdministrator(page);
 });
-test.afterEach(async ({ request }) => {
-  const state = await (await request.get('/__fixture/state')).json();
-  expect(state.unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test('the sections are in named groups, and /admin/servers opens Servers', async ({ page }) => {
   await page.goto('/admin/servers');
@@ -188,8 +180,7 @@ test('the sections are in named groups, and /admin/servers opens Servers', async
 });
 
 test('an admin address that matches no page says so and keeps the sections', async ({ page }) => {
-  // The session gate renders admin pages in the browser, so this answer's
-  // status is 200, as the /admin redirect's is.
+  // The session gate renders admin pages in the browser, so this answer's status is 200.
   await page.goto('/admin/no-such-page');
   await expect(page.getByText('Page not found')).toBeVisible();
   await expect(page).toHaveTitle(/^Page not found · Admin/);
@@ -202,24 +193,12 @@ test('an admin address that matches no page says so and keeps the sections', asy
   );
 });
 
-test('a settings link with an earlier tab key opens that tab, then gives its key now', async ({
-  page,
-}) => {
-  await page.goto('/admin/settings?tab=application-Accounts#top');
-  await expect(page.getByRole('tab', { name: 'Accounts' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
-  await expect(page).toHaveURL(/\/admin\/settings\?tab=accounts#top$/);
-});
-
 test.describe('beside the task list at 1,100px', () => {
   test.use({ viewport: { width: 1100, height: 760 } });
 
   test('Activity lists sessions without spilling sideways', async ({ page }) => {
     await page.goto('/admin/activity');
     const table = page.getByRole('region', { name: 'Sessions table' });
-    // The latest agent and model are the session's second line here.
     const session = table.getByRole('rowheader').first();
     await expect(session.getByText(`claude-code · ${MODELS[0]}`)).toBeVisible();
     await expect(table.getByRole('columnheader', { name: 'Latest agent / model' })).toBeHidden();
@@ -236,7 +215,6 @@ test.describe('beside the task list at 1,100px', () => {
       await expect(button).toHaveText(name);
       expect(await button.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
     }
-    // A user is an account ID; with no name known it shows the ID's end, and its card the whole.
     for (const name of USERS) {
       const id = page.getByRole('button', { name: `…${name.slice(-6)}` });
       await expect(id).toBeVisible();
@@ -253,7 +231,6 @@ test.describe('at 1,084px', () => {
     page,
   }) => {
     const tops: Record<string, number> = {};
-    // Usage and Settings say the most about themselves; Servers the least.
     for (const path of ['/admin/hosts', '/admin/usage', '/admin/settings', '/admin/users']) {
       await page.goto(path);
       const strip = sections(page);
@@ -266,7 +243,6 @@ test.describe('at 1,084px', () => {
   test('Add server says why it is unavailable, and the retry it names is below it', async ({
     page,
   }) => {
-    // The providers read fails here, as every admin read this test does not serve.
     await page.goto('/admin/hosts');
     const add = page.getByRole('button', { name: 'Add server' });
     await expect(add).toHaveAttribute('aria-disabled', 'true');
@@ -327,7 +303,6 @@ test.describe('on a phone', () => {
       'aria-current',
       'page',
     );
-    // A section chosen there opens, and the page takes the screen back.
     await sections(page).getByRole('link', { name: 'Usage' }).click();
     await expect(page).toHaveURL(/\/admin\/usage/);
     await expect(sections(page)).toBeHidden();

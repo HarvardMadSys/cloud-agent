@@ -30,7 +30,7 @@ const ROW_BUTTON = 'min-h-8 [@media(pointer:coarse)]:min-h-11';
 
 function SkillDetails({
   summary,
-  action = 'view',
+  action,
   onSaved,
   onClose,
   onEdit,
@@ -38,7 +38,7 @@ function SkillDetails({
   onRemoved,
 }: {
   summary: SkillSummaryApi;
-  action?: SkillAction;
+  action: SkillAction;
   onSaved: (skill: SkillApi) => void;
   onClose: () => void;
   onEdit: (skill: SkillApi) => void;
@@ -224,20 +224,8 @@ function SkillDetails({
 type DialogState =
   | { kind: 'create'; skill?: SkillApi }
   | { kind: 'import' }
-  | { kind: 'detail'; skill: SkillSummaryApi; action?: SkillAction }
+  | { kind: 'detail'; skill: SkillSummaryApi; action: SkillAction }
   | null;
-
-/** Personal instruction library, directly below MCP on the Integrations page. */
-/** "Skills", and how many there are once the list is read. */
-function SkillsTitle({ count, read }: { count: number; read: boolean }) {
-  return read && count ? (
-    <>
-      Skills <span className="tabular-nums">· {count}</span>
-    </>
-  ) : (
-    <>Skills</>
-  );
-}
 
 export function SkillsSection() {
   const t = useT();
@@ -281,12 +269,21 @@ export function SkillsSection() {
     }
   }
 
-  const listError = mutationError ?? (error && say(t, error));
+  const listed = !loading && !error && skills.length > 0;
+  const listError = mutationError || (error && say(t, error));
   return (
     <div lang="en">
       <SettingsSection
         id="skills-heading"
-        title={<SkillsTitle count={skills.length} read={!loading && !error} />}
+        title={
+          listed ? (
+            <>
+              Skills <span className="tabular-nums">· {skills.length}</span>
+            </>
+          ) : (
+            'Skills'
+          )
+        }
         description="Save reusable instructions for your agents."
         action={
           <>
@@ -314,13 +311,11 @@ export function SkillsSection() {
             {notice}
           </p>
         ) : null}
-        {listError || error ? (
+        {listError ? (
           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5">
-            {listError ? (
-              <ErrorText role="alert" className="min-w-0 break-words">
-                {listError}
-              </ErrorText>
-            ) : null}
+            <ErrorText role="alert" className="min-w-0 break-words">
+              {listError}
+            </ErrorText>
             {error ? (
               <button
                 type="button"
@@ -336,7 +331,7 @@ export function SkillsSection() {
           <SettingsGroup>
             <SettingsRow description={<span role="status">Loading skills…</span>} />
           </SettingsGroup>
-        ) : !error && skills.length ? (
+        ) : listed ? (
           <SettingsGroup as="ul">
             {skills.map((skill) => (
               <SkillRow

@@ -105,7 +105,6 @@ beforeEach(() => {
   localStorage.clear();
   pins.clear();
   api.pathname = '/a';
-  // Pinned conversations are listed apart from their project's.
   api.list.mockImplementation(async ({ pinned }: { pinned?: boolean }) => ({
     conversations: rows
       .map((row) => ({ ...row, job: job(row.job.id) }))
@@ -155,7 +154,6 @@ it('reads neither list on a conversation switch while the change stream flows', 
 
 it('reads both lists on a conversation switch while the change stream is down', async () => {
   const view = await shown();
-  // Neither the archive nor a conversation is prefetched.
   expect(screen.getByRole('link', { name: 'Archived' })).toHaveAttribute('data-prefetch', 'false');
   expect(screen.getByRole('link', { name: 'Task b' })).toHaveAttribute('data-prefetch', 'false');
   await moveTo(view, '/b');
@@ -176,9 +174,8 @@ it('reads both lists once the stream reconnects', async () => {
   expect(api.list).toHaveBeenCalled();
 });
 
-// The settings pages hide the sidebar, and no push refreshes it there. Its
-// lists read again as they are enabled once more, not on the move: coming back
-// to the page it left, the usual case, is no move at all.
+// The settings pages hide the sidebar, and no push refreshes it there: its lists read again once
+// enabled.
 it.each([
   ['the conversation it left', '/a'],
   ['another conversation', '/b'],
@@ -210,7 +207,6 @@ it('shows a pin made in another tab while the stream flows, with no switch', asy
   setAgentPushLive(true);
   const view = await shown();
   expect(screen.queryByRole('region', { name: 'Pinned' })).not.toBeInTheDocument();
-  // Another tab pins b, and this one is pushed b's conversation with its pin.
   pins.set('b', '2026-09-02T00:00:00Z');
   act(() =>
     receiveThreadChange({ id: 'thread-b', revision: 1, title: 'Task b', pinned_at: pins.get('b') }),
@@ -233,7 +229,6 @@ it('shows a pin made in another tab while the stream flows, with no switch', asy
     expect.any(AbortSignal),
   );
   expect(api.projects).toHaveBeenCalledOnce();
-  // Opening it then reads neither list.
   api.list.mockClear();
   api.projects.mockClear();
   await moveTo(view, '/b');
@@ -252,8 +247,6 @@ it('adds the project another tab starts a conversation in, and drops it once tha
       (folder) => folder.title,
     );
   expect(folders()).toEqual(['owner/repo']);
-  // Another tab starts owner/other's first conversation: this one is pushed a
-  // conversation and a turn it has never seen.
   api.projects.mockImplementation(async () => [
     project({
       repo: 'owner/other',
@@ -273,7 +266,6 @@ it('adds the project another tab starts a conversation in, and drops it once tha
     within(screen.getByTitle('owner/other')).getByLabelText('1 running or queued'),
   ).toBeInTheDocument();
   expect(api.projects).toHaveBeenCalledOnce();
-  // That tab archives it, which leaves owner/other nothing to list.
   api.projects.mockImplementation(async () => [project()]);
   act(() =>
     receiveThreadChange({

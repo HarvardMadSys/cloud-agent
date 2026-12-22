@@ -16,11 +16,6 @@ import {
   SKILL_PRIMARY,
 } from './SkillDialog';
 
-/**
- * The selection surface itself, separate from any one button that opens it.
- *
- * New tasks and follow-ups both reach this dialog through the plus menu.
- */
 export function SkillSelectionDialog({
   selected,
   onApply,
@@ -28,12 +23,12 @@ export function SkillSelectionDialog({
   limits,
   returnFocus,
 }: {
-  /** What /config advertises; until it answers, only the server bounds a selection. */
+  /** From /config; until it answers, only the server bounds a selection. */
   limits?: SkillLimits;
   selected: SelectedSkillApi[];
   onApply: (skills: SelectedSkillApi[]) => void;
   onClose: () => void;
-  /** Where focus goes on close: the menu item that opened it is gone by then. */
+  /** The menu item that opened it is gone by then. */
   returnFocus?: RefObject<HTMLElement>;
 }) {
   const { t, locale } = useLocale();

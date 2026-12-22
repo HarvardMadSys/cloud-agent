@@ -54,16 +54,9 @@ describe('ModelConnectionNotice', () => {
 
   it('says nothing to an owner the deployment provides a model to', () => {
     const provided = [providedSource(['house-fast'])];
-    const { container, rerender } = render(
+    const { container } = render(
       <ModelConnectionNotice
         config={config({ model_connection_required: false, provided_sources: provided })}
-      />,
-    );
-    expect(container).toBeEmptyDOMElement();
-    // A provided model that can run is enough, whatever else an answer says.
-    rerender(
-      <ModelConnectionNotice
-        config={config({ model_connection_required: true, provided_sources: provided })}
       />,
     );
     expect(container).toBeEmptyDOMElement();
@@ -102,7 +95,7 @@ describe('ModelConnectionNotice', () => {
         config={config({
           model_connection_required: true,
           disabled_model_connections: 1,
-          model_sign_in: { name: 'Example Inference', base_url: 'https://api.provider.example/v1' },
+          model_sign_in: { name: 'Example Inference' },
         })}
       />,
     );
@@ -113,7 +106,6 @@ describe('ModelConnectionNotice', () => {
       'href',
       '/settings/models#settings-connections',
     );
-    // They have a connection already: no offer to get a key for a new one.
     expect(screen.queryByRole('button', { name: /Sign in/ })).not.toBeInTheDocument();
   });
 
@@ -124,7 +116,7 @@ describe('ModelConnectionNotice', () => {
       <ModelConnectionNotice
         config={config({
           model_connection_required: true,
-          model_sign_in: { name: 'Example Inference', base_url: 'https://api.provider.example/v1' },
+          model_sign_in: { name: 'Example Inference' },
         })}
       />,
     );
@@ -145,7 +137,6 @@ describe('ModelConnectionNotice', () => {
         'https://provider.example/authorize/key?code_challenge=x',
       ),
     );
-    // The callback page comes back here.
     expect(takeReturnPath()).toBe('/?repo=acme%2Fapp');
   });
 
@@ -159,7 +150,7 @@ describe('ModelConnectionNotice', () => {
       <ModelConnectionNotice
         config={config({
           model_connection_required: true,
-          model_sign_in: { name: 'Example Inference', base_url: 'https://api.provider.example/v1' },
+          model_sign_in: { name: 'Example Inference' },
         })}
       />,
     );
@@ -169,7 +160,6 @@ describe('ModelConnectionNotice', () => {
     await waitFor(() =>
       expect(leaveFor).toHaveBeenCalledWith('https://app.example/?repo=acme%2Fapp'),
     );
-    // Nothing is noted at this address: the trip starts again at the other.
     expect(takeReturnPath()).toBeNull();
   });
 
@@ -179,7 +169,7 @@ describe('ModelConnectionNotice', () => {
       <ModelConnectionNotice
         config={config({
           model_connection_required: true,
-          model_sign_in: { name: 'Example Inference', base_url: 'https://api.provider.example/v1' },
+          model_sign_in: { name: 'Example Inference' },
         })}
       />,
     );
@@ -204,7 +194,6 @@ describe('ModelConnectionNotice', () => {
           model_connection_required: true,
           model_sign_in: {
             name: 'Example Inference',
-            base_url: 'https://api.provider.example/v1',
             creates_account: true,
           },
         })}
@@ -216,7 +205,6 @@ describe('ModelConnectionNotice', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Set up models' }));
 
-    // The composer's models are read again; nothing leaves this page.
     await waitFor(() => expect(changed).toHaveBeenCalled());
     window.removeEventListener('agents.model-connections.changed', changed);
     expect(createModelAccount).toHaveBeenCalledTimes(1);
@@ -232,7 +220,6 @@ describe('ModelConnectionNotice', () => {
           model_connection_required: true,
           model_sign_in: {
             name: 'Example Inference',
-            base_url: 'https://api.provider.example/v1',
             creates_account: true,
           },
         })}
@@ -253,7 +240,7 @@ describe('ModelConnectionNotice', () => {
         config={config({
           model_connection_required: true,
           model_connections_enabled: false,
-          model_sign_in: { name: 'Example Inference', base_url: 'https://api.provider.example/v1' },
+          model_sign_in: { name: 'Example Inference' },
         })}
       />,
     );

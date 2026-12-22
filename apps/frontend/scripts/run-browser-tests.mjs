@@ -5,9 +5,7 @@ import { browserTestWorkers, refuseWorkersFlag } from './browser-test-ports.mjs'
 const args = process.argv.slice(2);
 refuseWorkersFlag(args);
 
-// Every checkout gets its own ports, one per worker. Never attach the test to
-// an existing app. The reservations stay open until all are made, so no two
-// workers are handed the same port.
+// The reservations stay open until all are made, so that no two workers get the same port.
 const reservations = await Promise.all(
   Array.from({ length: browserTestWorkers() }, async () => {
     const reservation = createServer();

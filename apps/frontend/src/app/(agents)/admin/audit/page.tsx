@@ -1,30 +1,15 @@
 'use client';
 
-// Admin → Audit log: who did what, to whom, with what result — newest first.
-//
-// One sentence per action, who did it and when; the dotted action, the
-// caller's address and the details open under it for anyone checking the
-// record itself, a change as its fields before and after. By default only
-// people are shown, in every view: administrators and access that belongs to
-// no account. Automation, the control plane's own policy and accounts changing
-// themselves are one switch away. Every filter is in the address bar and
-// applied by the server: `?user=` narrows the page to one account and what it
-// owns, `?target_type=&target_id=` to one object, and the form to an actor,
-// what was acted on, an action, text and a stretch of days. Export writes what
-// the filters match.
-
 import Link from 'next/link';
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
-import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import type {
   AdminAuditLogEntry,
   AdminAuditLogResponse,
   HostSettingDefinition,
 } from '@/lib/api/admin';
 import { getAgentRunnerHosts, listAdminAuditLog } from '@/lib/api/admin';
-import { getErrorMessage } from '@/lib/utils/errors';
 
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
@@ -38,7 +23,8 @@ import {
   Status,
   TABLE_SCROLL,
 } from '../console';
-import { accessDenied, AdminRequired, RetryAlert, Time } from '../shared';
+import { AdminRequired, RetryAlert, Time } from '../shared';
+import { useCursorPages } from '../useCursorPages';
 import { useQueryFilters } from '../users/filters';
 import { AuditActor } from './AuditActor';
 import { AuditExport } from './AuditExport';
@@ -62,87 +48,38 @@ import {
   type AuditFilters,
 } from './filters';
 
-const AUDIT = '/admin/audit';
+type AuditPage = AdminAuditLogResponse & { next_cursor: number | null };
 
-const ADMINS_ONLY = 'The audit log is visible to admins only.';
+const merge = (previous: AuditPage, next: AuditPage): AuditPage => ({
+  ...next,
+  entries: [...previous.entries, ...next.entries],
+});
 
 export default function AdminAuditLogPage() {
-  const { state } = useAuth();
-  if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) {
-    return <AdminRequired message={ADMINS_ONLY} />;
-  }
-  return (
-    <Suspense fallback={null}>
-      <AuditLogView userId={state.user?.id ?? null} />
-    </Suspense>
-  );
-}
-
-function AuditLogView({ userId }: { userId: string | null }) {
+  const userId = useAuth().state.user?.id ?? null;
   const [filters, setFilters] = useQueryFilters(auditFiltersFromQuery, queryFromAuditFilters);
-  const [entries, setEntries] = useState<AdminAuditLogEntry[] | null>(null);
-  const [nextBefore, setNextBefore] = useState<number | null>(null);
   const [failures, setFailures] = useState<AdminAuditLogResponse['write_failures'] | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
-  const [open, setOpen] = useState<number | null>(null);
-  // Labels and units for settings changes; without them a change still reads,
-  // with the setting's key in place of its name.
+  // Without these a settings change still reads, with the setting's key in place of its name.
   const [definitions, setDefinitions] = useState<HostSettingDefinition[]>([]);
-  const request = useRef<AbortController | null>(null);
 
-  const fail = useCallback((cause: unknown) => {
-    if (accessDenied(cause)) {
-      setDenied(true);
-    } else {
-      setError(getErrorMessage(cause));
-    }
-  }, []);
-
-  // One request per set of filters: the list, its next page and the export
-  // all ask the server for the same rows.
   const queryKey = queryFromAuditFilters(filters);
   const query = useMemo(() => auditQuery(auditFiltersFromQuery(queryKey)), [queryKey]);
-  const load = useCallback(
-    async (before: number | null) => {
-      request.current?.abort();
-      const controller = new AbortController();
-      request.current = controller;
-      setError(null);
-      if (before === null) {
-        // A cursor belongs to the list it came from; a new first page, or a
-        // failed one, must not offer the old list's next page.
-        setEntries(null);
-        setNextBefore(null);
-        setOpen(null);
-        setLoadingMore(false);
-      } else {
-        setLoadingMore(true);
-      }
-      try {
-        const page = await listAdminAuditLog({ ...query, before }, controller.signal);
-        if (controller.signal.aborted) return;
-        setEntries((current) =>
-          before === null ? page.entries : [...(current ?? []), ...page.entries],
-        );
-        setNextBefore(page.next_before);
-        setFailures(page.write_failures ?? null);
-      } catch (cause) {
-        if (controller.signal.aborted) return;
-        fail(cause);
-        if (before === null) setEntries([]);
-      } finally {
-        if (!controller.signal.aborted) setLoadingMore(false);
-      }
+  const read = useCallback(
+    async (before: number | null, signal: AbortSignal): Promise<AuditPage> => {
+      const page = await listAdminAuditLog({ ...query, before }, signal);
+      if (!signal.aborted) setFailures(page.write_failures);
+      return { ...page, next_cursor: page.next_before };
     },
-    [query, fail],
+    [query],
   );
-
-  useEffect(() => {
-    void load(null);
-    return () => request.current?.abort();
-  }, [load]);
+  const { page, loading, moreLoading, error, loadMore, reload } = useCursorPages({
+    first: useCallback((signal: AbortSignal) => read(null, signal), [read]),
+    next: (before, _last, signal) => read(before, signal),
+    merge,
+    onDenied: useCallback(() => setDenied(true), []),
+  });
+  const entries = page?.entries ?? null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -152,7 +89,7 @@ function AuditLogView({ userId }: { userId: string | null }) {
     return () => controller.abort();
   }, []);
 
-  if (denied) return <AdminRequired message={ADMINS_ONLY} />;
+  if (denied) return <AdminRequired message="The audit log is visible to admins only." />;
 
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
@@ -173,28 +110,34 @@ function AuditLogView({ userId }: { userId: string | null }) {
 
           {error && (
             <div className="[&>*]:mt-0">
-              <RetryAlert onRetry={() => void load(null)}>{error}</RetryAlert>
+              <RetryAlert onRetry={reload}>{error}</RetryAlert>
             </div>
           )}
 
-          <Entries
-            entries={entries}
-            error={error}
-            filtered={isFiltered(filters)}
-            userId={userId}
-            definitions={definitions}
-            open={open}
-            onToggle={(id) => setOpen(open === id ? null : id)}
-          />
+          {loading && (
+            <p role="status" className="text-sm text-muted">
+              Loading…
+            </p>
+          )}
+          {entries?.length === 0 && (
+            <p className="text-sm text-secondary">
+              {isFiltered(filters)
+                ? 'Nothing recorded matches these filters.'
+                : 'Nothing recorded here yet.'}
+            </p>
+          )}
+          {!!entries?.length && (
+            <Entries entries={entries} userId={userId} definitions={definitions} />
+          )}
 
-          {entries !== null && nextBefore !== null && (
+          {page?.next_cursor != null && (
             <button
               type="button"
-              disabled={loadingMore}
-              onClick={() => void load(nextBefore)}
+              disabled={moreLoading}
+              onClick={() => void loadMore()}
               className="ui-button ui-button-secondary min-h-11 self-start"
             >
-              {loadingMore ? 'Loading…' : 'Show older'}
+              {moreLoading ? 'Loading…' : 'Show older'}
             </button>
           )}
         </div>
@@ -203,7 +146,6 @@ function AuditLogView({ userId }: { userId: string | null }) {
   );
 }
 
-/** What the page is narrowed to, and the way back to all of it. */
 function ScopeNotice({
   filters,
   entries,
@@ -229,7 +171,7 @@ function ScopeNotice({
       <span>
         Showing only <span className="font-semibold">{about}</span>
       </span>
-      <Link href={AUDIT} className="text-secondary underline hover:text-foreground">
+      <Link href="/admin/audit" className="text-secondary underline hover:text-foreground">
         Show everything
       </Link>
     </p>
@@ -256,38 +198,14 @@ function WriteFailures({ failures }: { failures: AdminAuditLogResponse['write_fa
 
 function Entries({
   entries,
-  error,
-  filtered,
   userId,
   definitions,
-  open,
-  onToggle,
 }: {
-  entries: AdminAuditLogEntry[] | null;
-  error: string | null;
-  /** Whether filters narrow the list, so an empty one says they match nothing. */
-  filtered: boolean;
+  entries: AdminAuditLogEntry[];
   userId: string | null;
   definitions: HostSettingDefinition[];
-  open: number | null;
-  onToggle: (id: number) => void;
 }) {
-  if (entries === null) {
-    return (
-      <p role="status" className="text-sm text-muted">
-        Loading…
-      </p>
-    );
-  }
-  if (entries.length === 0) {
-    return error ? null : (
-      <p className="text-sm text-secondary">
-        {filtered ? 'Nothing recorded matches these filters.' : 'Nothing recorded here yet.'}
-      </p>
-    );
-  }
-  // Each record is a row group of its own: its row, and under it the details
-  // the row opens.
+  const [open, setOpen] = useState<number | null>(null);
   return (
     <div className={TABLE_SCROLL}>
       <table className={`${DATA_TABLE} min-w-[760px]`}>
@@ -314,7 +232,7 @@ function Entries({
             userId={userId}
             definitions={definitions}
             open={open === entry.id}
-            onToggle={() => onToggle(entry.id)}
+            onToggle={() => setOpen(open === entry.id ? null : entry.id)}
           />
         ))}
       </table>
@@ -322,10 +240,6 @@ function Entries({
   );
 }
 
-/**
- * What came of an action, in words. Plain success is quiet; anything else has
- * a dot in front that repeats it in colour.
- */
 function AuditResult({ entry }: { entry: AdminAuditLogEntry }) {
   const outcome = auditOutcome(entry);
   const result = describeResult(entry);
@@ -369,9 +283,7 @@ function AuditRow({
   open: boolean;
   onToggle: () => void;
 }) {
-  // The actor names an account with a link and a card of its own, so its cell
-  // is not part of what opens the row; the sentence is the row's button, and a
-  // click on the result or the time opens it too.
+  // The actor's cell has a link and a card of its own, so it is not part of what opens the row.
   const cell = `${DATA_TD} ${open ? 'border-b-0' : ''}`;
   return (
     <tbody className="[&:last-child>tr:last-child>*]:border-b-0">
@@ -402,8 +314,8 @@ function AuditRow({
       {open && (
         <tr>
           <td colSpan={4} className="border-b border-border/60 p-0">
-            {/* Held to the width of the screen, so on a phone the details read
-                without scrolling the table sideways. */}
+            {/* Held to the width of the screen, so a phone reads the details without scrolling the
+                table sideways. */}
             <div className="sticky left-0 max-w-[calc(100vw-2rem)]">
               <AuditRowDetails entry={entry} definitions={definitions} />
             </div>

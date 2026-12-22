@@ -15,9 +15,7 @@ const connection: ModelConnection = {
   models: ['vendor/model-a'],
   enabled: true,
   has_api_key: true,
-  runtimes: ['claude-code'],
   model_status: [],
-  created_at: '2026-12-21T00:00:00Z',
   updated_at: '2026-12-21T00:00:00Z',
 };
 
@@ -34,7 +32,7 @@ describe('model connection API client', () => {
       connection,
     );
 
-    const [, path, init] = vi.mocked(fetchWithAuth).mock.calls[0];
+    const [path, init] = vi.mocked(fetchWithAuth).mock.calls[0];
     expect(path).toBe(`/v1/agent/model-connections/${connection.id}/recheck`);
     expect(init?.method).toBe('POST');
     expect(JSON.parse(String(init?.body))).toEqual({ model: 'vendor/model-a' });

@@ -1,13 +1,7 @@
 'use client';
-// The parts every admin page draws around an account's name: its initial,
-// which opens the account's card on a tap, the name, the mark for a name
-// another account also has, and the card with the full id. `AccountName` draws
-// the name from what is known of the account; People's rows draw their own
-// name, in their own columns, around the same parts.
-//
-// The card opens on hover after a pause, on keyboard focus at once, and on a
-// click or tap on the initial (or on the name, when it is a button). Escape
-// closes it wherever focus is, and so does a press anywhere else.
+// The card opens on hover after a pause, on keyboard focus at once, and on a click or tap on the
+// initial (or on the name, when it is a button). Escape closes it wherever focus is, and so does a
+// press anywhere else.
 import Link from 'next/link';
 import {
   useCallback,
@@ -24,20 +18,18 @@ import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import type { Translator } from '@/lib/i18n/translate';
 import { AccountCard, Initial, SameNameMark, type SameName, type Shown } from './AccountCard';
 
-/** How long the pointer rests on a name before its card opens, and may take to reach it. */
 export const OPEN_DELAY_MS = 300;
 export const CLOSE_DELAY_MS = 150;
 
 /**
- * What opened the card. One a click opened stays open until a second click,
- * Escape or a press elsewhere; a click on a card hover or focus opened keeps it.
+ * What opened the card. One a click opened stays open until a second click, Escape or a press
+ * elsewhere; a click on a card hover or focus opened keeps it.
  */
 type Opener = 'hover' | 'focus' | 'click';
 
 /** The card on screen; opening another closes it. */
 let shownCard: (() => void) | null = null;
 
-/** While the card is open: Escape closes it, and so does a press outside the name and card. */
 function useDismiss(
   open: boolean,
   close: () => void,
@@ -49,11 +41,10 @@ function useDismiss(
     if (!open) return;
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      // The card goes first: the same key does not also close a dialog or clear a search.
+      // The same key does not also close a dialog or clear a search.
       event.preventDefault();
       event.stopPropagation();
-      // Focus in the card would go with it, so it returns to the name; focus
-      // anywhere else, the name included, stays where it is.
+      // Focus in the card would go with it, so it returns to the name.
       const inCard = !!card.current?.contains(document.activeElement);
       close();
       if (inCard) returnFocus();
@@ -138,8 +129,8 @@ function useCardState() {
       });
     },
     onFocus() {
-      // A press's focus is not a keyboard's: the press itself opens the page,
-      // or its click opens the card. Nor is the name taking focus back.
+      // A press's focus is not a keyboard's: the press itself opens the page, or its click opens
+      // the card.
       const quiet = pressed.current || returning.current;
       pressed.current = false;
       returning.current = false;
@@ -156,9 +147,8 @@ const TRIGGER =
   'ui-focus-ring flex min-w-0 items-baseline gap-1.5 overflow-hidden rounded-sm text-left';
 
 /**
- * The initial as a button, the way in for touch, where a name only follows
- * its link. Keyboard focus on the name opens the card already, so Tab passes
- * the initial by.
+ * The way in for touch, where a name only follows its link. Keyboard focus on the name opens the
+ * card already, so Tab passes the initial by.
  */
 function InitialButton({
   text,
@@ -178,7 +168,6 @@ function InitialButton({
       aria-label={label}
       aria-expanded={open}
       onClick={onClick}
-      // A larger target than the circle it draws, without moving what is beside it.
       className="-m-0.5 inline-flex shrink-0 rounded-full p-0.5 [@media(pointer:coarse)]:-m-1.5 [@media(pointer:coarse)]:p-1.5"
     >
       <Initial text={text} />
@@ -202,27 +191,20 @@ export function AccountAnchor({
   children,
   className = '',
 }: {
-  /** The account's full id, which the card shows. */
   id: string;
-  /** How the page names the account, which the card repeats. */
   shown: Shown;
-  /** The account's page, which the name links to; without one, the name opens the card. */
+  /** Without one, the name opens the card. */
   href: string | null;
-  /** No account has the id now. */
   missing: boolean;
-  /** The account's state when it cannot act, in words, for the card. */
   state: string | null;
   same: SameName | null;
   t: Translator;
   lang?: string;
-  /** What the name says. */
   name: ReactNode;
-  /** The name's accessible name, where its text alone would not tell it apart. */
+  /** Where the name's text alone would not tell it apart. */
   nameLabel?: string;
   nameClassName?: string;
-  /** Between the name and the same-name mark, such as People's Admin badge. */
   badge?: ReactNode;
-  /** After the mark, such as the account's state. */
   children?: ReactNode;
   className?: string;
 }) {
@@ -234,8 +216,7 @@ export function AccountAnchor({
       ref={wrapper}
       lang={lang}
       className={`inline-flex min-w-0 max-w-full items-center gap-1.5 align-bottom ${className}`}
-      // A page that lifts the name over its row (Usage, the audit log) lifts each
-      // row's name alike; the open card's name goes above them all.
+      // A page may lift each row's name over its row; the open card goes above them all.
       style={open ? { zIndex: 110 } : undefined}
       {...handlers}
     >

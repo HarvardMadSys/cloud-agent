@@ -7,10 +7,7 @@ import { askReplay, LandingDemo, LandingDemoPlaceholder, type DemoReplay } from 
 
 const noSubscription = () => () => {};
 
-/**
- * False on the server and while the browser hydrates what the server sent,
- * true in every render after that, so the demo is drawn by the browser alone.
- */
+/** False on the server and during hydration, so the demo is drawn by the browser alone. */
 function useDrawnInBrowser(): boolean {
   return useSyncExternalStore(
     noSubscription,
@@ -19,11 +16,7 @@ function useDrawnInBrowser(): boolean {
   );
 }
 
-/**
- * Above the headline, the organization that runs this deployment, linked as in
- * the app's header. A deployment whose settings name none has nothing there:
- * the sentence under the headline says what the product is.
- */
+/** The organization that runs this deployment, if its settings name one. */
 function Operator() {
   const { branding } = useSiteConfig();
   if (!branding.orgName) return null;
@@ -46,14 +39,9 @@ function Operator() {
 }
 
 /**
- * The top of the home page: what agents learn and how you get better at
- * directing them, and the product doing a task that shows each.
- * `actions` are the account links, which depend on whether sign-up is open.
- *
- * The server renders the text, and the browser hydrates it (#1678); the demo
- * beside it is the browser's alone (`LandingDemo`), with an empty frame of its
- * size in its place until then. A press of "See it work" in that time is kept,
- * and the demo plays once it is there (`askReplay`).
+ * The top of the home page. The server renders the text; the demo is the browser's alone
+ * (`LandingDemo`), with an empty frame of its size in its place until then. A press of "See it
+ * work" in that time is kept (`askReplay`).
  */
 export function LandingHero({
   actions,
@@ -66,9 +54,6 @@ export function LandingHero({
   const inBrowser = useDrawnInBrowser();
   const replay = useRef<DemoReplay>({ run: null, asked: false });
 
-  // One column, centred: the words, the way in, then the product at work. The
-  // headline's second sentence goes to a line of its own where both do not fit
-  // on one.
   return (
     <section
       aria-labelledby="landing-title"

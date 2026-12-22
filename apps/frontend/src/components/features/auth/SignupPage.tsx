@@ -1,10 +1,7 @@
 'use client';
-// Sign-up as HybridInference offers it: agree to the Terms, say who you are and
-// how you will use Cloud Agent, then create the account with an email and a
-// password, or with a phone number and a code. The use case goes with the
-// sign-up as the Agent application; signing up never grants Agent use. The
-// Terms open in a dialog over the form, so reading them loses nothing typed,
-// and nothing is sent until they are agreed to.
+// Sign-up: agree to the Terms, say how you will use Cloud Agent, then an email and password or a
+// phone number and code. The use case becomes the Agent application; signing up never grants Agent
+// use.
 import Link from 'next/link';
 import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
@@ -99,9 +96,8 @@ function HaveAccount() {
 }
 
 /**
- * Sign-up where only the provider can make the account: email and phone
- * sign-up cannot run here (no mail to verify an address, no SMS), but
- * continuing mails nothing.
+ * Sign-up where only the provider can make the account: no mail or SMS transport, which continuing
+ * with it does not need.
  */
 function ProviderOnlySignup({ provider }: { provider: SignInProvider }) {
   const t = useT();
@@ -116,10 +112,7 @@ function ProviderOnlySignup({ provider }: { provider: SignInProvider }) {
   );
 }
 
-/**
- * Account, then the email check when an email sign-up needs one, then access.
- * A phone sign-up proves its number with the code, so it has no check to wait for.
- */
+/** A phone sign-up proves its number with the code, so it has no check to wait for. */
 function SignupSteps({
   method,
   done,
@@ -138,9 +131,8 @@ function SignupSteps({
 }
 
 /**
- * What a finished sign-up shows. An email sign-up that must be verified says
- * the mail is on its way and, where the mail shows a code, takes the code here:
- * this browser signed the account up, so the code is normally all it needs.
+ * An email sign-up that must be verified can take the mailed code here: the code is accepted from
+ * the browser that signed up.
  */
 function SignupCompleted({
   done,
@@ -523,7 +515,6 @@ export function SignupPage() {
         </>
       )}
       <HaveAccount />
-      {/* Under the form: the deployment's own sign-up stays the way in. */}
       {!done && <ProviderSignInChoice provider={provider} />}
     </AuthFormFrame>
   );

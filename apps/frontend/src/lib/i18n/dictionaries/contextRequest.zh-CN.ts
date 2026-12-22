@@ -1,6 +1,3 @@
-// The Chinese for `./contextRequest.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { contextRequestEn } from './contextRequest';
 
 export const contextRequestZhCN: Record<keyof typeof contextRequestEn, string> = {

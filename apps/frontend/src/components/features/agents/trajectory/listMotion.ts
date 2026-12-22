@@ -122,16 +122,23 @@ export function noteRows(list: HTMLElement | null): NotedRows | null {
   return { at: performance.now(), view, rows: new Map(rows.map((row) => [row.key, row])) };
 }
 
+function boxOf({ top, bottom, left, width }: Span & Pick<Row, 'left' | 'width'>) {
+  return { top, left, width, height: bottom - top };
+}
+type Box = ReturnType<typeof boxOf>;
+
 interface Slide {
   element: HTMLElement;
-  /** From how far below its place. */
+  /** Where it is laid out. */
+  to: Box;
+  /** From how far below that. */
   by: number;
 }
 
-const slideOf = (was: Row, now: Row): Slide => ({
-  element: now.element,
-  by: was.top - (now.top - ownShift(now.element)),
-});
+function slideOf(was: Row, now: Row): Slide {
+  const top = now.top - ownShift(now.element);
+  return { element: now.element, to: { ...boxOf(now), top }, by: was.top - top };
+}
 
 /**
  * Sorts the rows now in view: those that slide, and those that arrive. A row
@@ -179,7 +186,12 @@ function togetherBySection(slides: readonly Slide[], fresh: readonly Row[]): Sli
   for (const [section, [first, ...rest]] of sections) {
     const alike = rest.every(({ by }) => Math.abs(by - first.by) < 1);
     const atRest = [first, ...rest].every(({ element }) => ownShift(element) === 0);
-    if (alike && atRest) whole.set(section, { element: section, by: first.by + ownShift(section) });
+    if (alike && atRest)
+      whole.set(section, {
+        ...(rest.at(-1) ?? first),
+        element: section,
+        by: first.by + ownShift(section),
+      });
   }
   const alone = slides.filter(({ element }) => !whole.has(sectionOf(element) ?? element));
   return [...alone, ...whole.values()];
@@ -193,7 +205,10 @@ function rowsAway(now: readonly Row[], { rows, view }: NotedRows) {
   for (const was of rows.values()) {
     if (here.has(was.key) || !sees(view, was)) continue;
     if (!was.element.isConnected) gone.push(was);
-    else pushed.push(slideOf(was, { ...was, top: was.element.getBoundingClientRect().top }));
+    else {
+      const { top, bottom, left, width } = was.element.getBoundingClientRect();
+      pushed.push(slideOf(was, { ...was, top, bottom, left, width }));
+    }
   }
   return { gone, pushed };
 }
@@ -217,18 +232,22 @@ function play({ list, exits }: MovingRows, noted: NotedRows, settle: number) {
   for (const { element, by } of moves) slideFrom(element, by);
   let root: HTMLElement = list;
   while (root.parentElement && root.parentElement !== scroller) root = root.parentElement;
-  clipWhileMoving(root);
+  clipWhileMoving(root, moves);
   if (!gone.length || !exits) return;
-  const boxes = gone.map(({ element, top, bottom, left, width }) => ({
-    element,
-    box: { top, left, width, height: bottom - top },
-  }));
+  const boxes = gone.map((row) => ({ element: row.element, box: boxOf(row) }));
   const { top, bottom } = noted.view;
   fadeAway(boxes, exits, { top, left: page.left, width: page.width, height: bottom - top });
 }
 
 /** Draws the change made since `noted`, once it is laid out and before it is painted. */
-export function moveRows(rows: MovingRows, noted: NotedRows, opened: boolean) {
+export function moveRows(
+  rows: MovingRows,
+  noted: NotedRows,
+  { opened, done }: { opened: boolean; done: () => void },
+) {
   // The scroll that holds the reader's place is written first (`useTrajectoryScroll`).
-  afterLayout(rows.list, () => play(rows, noted, opened ? -UI_SHIFT_SM_PX : 0));
+  afterLayout(rows.list, () => {
+    done();
+    play(rows, noted, opened ? -UI_SHIFT_SM_PX : 0);
+  });
 }

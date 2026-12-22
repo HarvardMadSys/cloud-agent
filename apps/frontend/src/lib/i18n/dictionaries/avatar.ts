@@ -1,11 +1,7 @@
-// The owner's Pokémon avatar: its text alternative and title wherever it is
-// shown (`profile/AvatarImage.tsx`), and the guide to how it is made.
-
 export const avatarEn = {
   'composer.avatarAlt': 'Your Pokémon companion avatar',
   'composer.avatarDescription':
     'Your Pokémon stays the same while its habitat and orbiting badges reflect your recent work.',
-  // How the avatar is made, under My Settings → Profile (`AvatarGuide`).
   'avatarGuide.title': 'How your avatar is generated',
   'avatarGuide.choice':
     'Your uploaded profile image is your avatar. When you have no uploaded image, your Pokémon companion is used instead.',

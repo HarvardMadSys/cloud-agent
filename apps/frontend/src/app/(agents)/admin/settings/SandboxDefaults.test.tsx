@@ -103,7 +103,6 @@ describe('sandbox setting organization', () => {
   it('shows every related setting under topic headings, with tuning limits under Advanced', () => {
     renderDefaults({ shown: definitions });
 
-    // Resources, session limits and settings not yet placed, future ones included, stay in view.
     for (const setting of definitions.filter(({ key }) => !ADVANCED.includes(key))) {
       const value = screen.getByLabelText(setting.label);
       expect(value).toBeVisible();
@@ -143,7 +142,6 @@ describe('sandbox setting organization', () => {
       'href',
       'https://doc.agent.hybridinference.org/operations.html#sandbox-settings',
     );
-    // A setting no guide explains shows its summary alone.
     expect(screen.getByText('Description of Turn time limit.')).toBeVisible();
     expect(screen.getAllByRole('link', { name: /^Learn more/ })).toHaveLength(1);
   });
@@ -246,14 +244,12 @@ describe('editing the defaults', () => {
     const dialog = reviewChanges('Session resources');
     const apply = within(dialog).getByRole('button', { name: 'Apply changes' });
 
-    // The page reads the values again every 30 seconds. The same values, or
-    // another setting's, leave the review as it was.
+    // The page reads the values again every 30 seconds.
     rerender({ values: {} });
     rerender({ values: { sandbox_disk_mib: 4096 } });
     expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
     expect(apply).toBeEnabled();
 
-    // Another administrator saved the turn time limit meanwhile.
     rerender({ values: { agent_timeout_s: 5400 } });
     expect(within(dialog).getByRole('alert')).toHaveTextContent(
       'Settings changed after this review.',
@@ -263,7 +259,6 @@ describe('editing the defaults', () => {
     fireEvent.click(apply);
     expect(onSave).not.toHaveBeenCalled();
 
-    // Back to editing keeps the draft; the next review shows the value saved now.
     fireEvent.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
     expect(screen.getByLabelText('Turn time limit for all servers')).toHaveValue(2);
     const again = reviewChanges('Session resources');
@@ -289,13 +284,11 @@ describe('editing the defaults', () => {
     });
     const label = 'Terminal max lifetime for all servers';
 
-    // Every server's terminal limits are tuning, under the Settings page's Advanced section.
     fireEvent.click(advancedSummary());
     startEditing('Terminal and storage limits');
     fireEvent.change(screen.getByLabelText(label), { target: { value: '2' } });
     expect(screen.getByLabelText(`${label} unit`)).toHaveTextContent('h');
     expect(screen.getByText('Open terminals older than 2 h will close.')).toBeVisible();
-    // An unsaved amount keeps the section open.
     fireEvent.click(advancedSummary());
     expect(advancedSummary()).toHaveTextContent('Unsaved changes');
     rerender({ servers: servers(2) });
