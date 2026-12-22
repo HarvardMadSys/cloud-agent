@@ -55,8 +55,8 @@ export const usageZhCN: Record<keyof typeof usageEn, string> = {
   'settings.usage.memoryTime': '内存',
   'settings.usage.hours': '{value} 小时',
   'settings.usage.minutes': '{value} 分钟',
-  'settings.usage.coreHours': '{value} 核·小时',
-  'settings.usage.gbHours': '{value} GB·小时',
+  'settings.usage.coreHours': '核·小时',
+  'settings.usage.gbHours': 'GB·小时',
   'settings.usage.partlyMeasured':
     'CPU 和内存只覆盖了 {running} 运行时长中的 {measured}；这项统计刚开始记录。',
   'settings.usage.chartLabel': '每天的{metric}',

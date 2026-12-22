@@ -56,15 +56,20 @@ export function StatStrip({ busy, children }: { busy?: boolean; children: React.
   );
 }
 
-/** One figure of a strip. `words` marks a value that is a phrase, set smaller than a number. */
+/**
+ * One figure of a strip. `unit` is set small beside its number and never broken
+ * inside; `words` marks a value that is a phrase, set smaller than a number.
+ */
 export function Tile({
   label,
   value,
+  unit,
   detail,
   words = false,
 }: {
   label: string;
   value: string;
+  unit?: string;
   detail?: string;
   words?: boolean;
 }) {
@@ -79,6 +84,14 @@ export function Tile({
         }`}
       >
         {value}
+        {unit ? (
+          <>
+            {' '}
+            <span className="whitespace-nowrap text-[13px] font-medium leading-none tracking-normal text-secondary">
+              {unit}
+            </span>
+          </>
+        ) : null}
       </dd>
       {detail ? (
         <dd title={detail} className="mt-0.5 text-pretty text-[13px] leading-5 text-secondary">

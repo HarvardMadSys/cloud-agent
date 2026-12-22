@@ -55,8 +55,8 @@ export const usageEn = {
   'settings.usage.memoryTime': 'Memory',
   'settings.usage.hours': '{value} h',
   'settings.usage.minutes': '{value} min',
-  'settings.usage.coreHours': '{value} core-hours',
-  'settings.usage.gbHours': '{value} GB-hours',
+  'settings.usage.coreHours': 'core-hours',
+  'settings.usage.gbHours': 'GB-hours',
   'settings.usage.partlyMeasured':
     'CPU and memory cover {measured} of {running} running time; measurement began recently.',
   'settings.usage.chartLabel': '{metric} by day',

@@ -172,15 +172,13 @@ function HistoryTiles({
       />
       <Tile
         label={t('settings.usage.cpuTime')}
-        value={dash(
-          totals ? t('settings.usage.coreHours', { value: decimal(coreHours(totals)) }) : null,
-        )}
+        value={dash(totals ? decimal(coreHours(totals)) : null)}
+        unit={totals ? t('settings.usage.coreHours') : undefined}
       />
       <Tile
         label={t('settings.usage.memoryTime')}
-        value={dash(
-          totals ? t('settings.usage.gbHours', { value: decimal(gibHours(totals)) }) : null,
-        )}
+        value={dash(totals ? decimal(gibHours(totals)) : null)}
+        unit={totals ? t('settings.usage.gbHours') : undefined}
       />
     </StatStrip>
   );

@@ -240,8 +240,8 @@ describe('UsageSettings', () => {
     expect(await tile('Tokens')).toBe('150K');
     expect(screen.getByText('120K in · 30K out')).toBeInTheDocument();
     expect(screen.getByText('10 h')).toBeInTheDocument();
-    expect(screen.getByText('2 core-hours')).toBeInTheDocument();
-    expect(screen.getByText('3 GB-hours')).toBeInTheDocument();
+    expect(await tile('CPU')).toBe('2 core-hours');
+    expect(await tile('Memory')).toBe('3 GB-hours');
     expect(
       screen.getByText(
         'CPU and memory cover 4 h of 10 h running time; measurement began recently.',
