@@ -156,7 +156,7 @@ function MeterButton({
         type="button"
         onClick={onOpen}
         aria-label={name}
-        className={`ui-focus-ring ${FACE} transition-colors hover:bg-surface-hover ${LEVEL_CLASS[level]}`}
+        className={`ui-focus-ring ${FACE} ui-press-wide hover:bg-surface-hover ${LEVEL_CLASS[level]}`}
       >
         <Face request={request} level={level} />
       </button>

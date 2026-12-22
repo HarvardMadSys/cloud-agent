@@ -357,7 +357,7 @@ export function ComposerPlusMenu({
             if (!open) onOpen?.();
             setOpen(true);
           }}
-          className={`ui-focus-ring inline-flex shrink-0 items-center justify-center transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${iconButtonSize(toolbar)} ${iconButtonTone(open, toolbar)}`}
+          className={`ui-focus-ring ui-press inline-flex shrink-0 items-center justify-center disabled:cursor-not-allowed disabled:opacity-50 ${iconButtonSize(toolbar)} ${iconButtonTone(open, toolbar)}`}
         >
           <PlusIcon toolbar={toolbar} />
         </button>

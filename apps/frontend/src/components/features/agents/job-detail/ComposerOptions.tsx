@@ -72,7 +72,7 @@ export function ComposerOptionsButton({
           event.preventDefault();
           options.close();
         }}
-        className={`ui-focus-ring inline-flex shrink-0 items-center justify-center transition-colors disabled:cursor-default ${iconButtonSize(toolbar)} ${iconButtonTone(options.open, toolbar)}`}
+        className={`ui-focus-ring ui-press inline-flex shrink-0 items-center justify-center disabled:cursor-default ${iconButtonSize(toolbar)} ${iconButtonTone(options.open, toolbar)}`}
       >
         <svg
           aria-hidden="true"

@@ -290,7 +290,7 @@ export function RepositoryPicker({
         onClick={() => onOpenChange(!open)}
         // A chosen project's mark is quiet beside its name.
         data-chosen={Boolean(value)}
-        className={`ui-focus-ring group inline-flex min-w-0 max-w-full items-center font-medium transition-colors hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${TOOLBAR_CONTROL} ${
+        className={`ui-focus-ring group inline-flex min-w-0 max-w-full items-center font-medium ui-press-wide hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${TOOLBAR_CONTROL} ${
           open ? 'bg-surface-hover' : ''
         } ${value ? 'text-foreground' : 'text-accent'}`}
       >

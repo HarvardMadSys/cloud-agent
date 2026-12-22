@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { useT } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { CrossfadeLabel, useHeldState } from '@/components/ui/CrossfadeLabel';
 import { useNow } from '@/lib/useNow';
 import { connectionAgentName } from '@/components/features/settings/modelConnectionDisplay';
 import type { AgentJob } from '../types';
@@ -125,16 +126,18 @@ export function StatusWords({
       title={words}
       className="min-w-0 truncate"
     >
-      {call?.command ? (
-        <>
-          {t('liveStatus.running')}{' '}
-          <code className="rounded bg-gray-100 px-1 py-px font-mono text-[12px] text-gray-800 dark:bg-white/10 dark:text-gray-200">
-            {call.command}
-          </code>
-        </>
-      ) : (
-        words
-      )}
+      <CrossfadeLabel id={words} className="max-w-full align-bottom">
+        {call?.command ? (
+          <>
+            {t('liveStatus.running')}{' '}
+            <code className="rounded bg-gray-100 px-1 py-px font-mono text-[12px] text-gray-800 dark:bg-white/10 dark:text-gray-200">
+              {call.command}
+            </code>
+          </>
+        ) : (
+          words
+        )}
+      </CrossfadeLabel>
     </span>
   );
 }
@@ -215,14 +218,16 @@ export function LiveAgentStatus({
   /** Said elsewhere: at the end of the view above, or by the row of a request being retried. */
   hidden?: boolean;
 }) {
-  if (hidden || job.state !== 'running') return null;
-  const status = liveStatusOf(job, run);
+  const current = hidden || job.state !== 'running' ? null : liveStatusOf(job, run);
+  // What it does is said long enough to read; that it does nothing, at once.
+  const doing = current ? [job.id, job.currentAttemptId, ...current.activity].join(':') : '';
+  const status = useHeldState(current && { ...current, doing }, doing, !current);
   if (!status) return null;
   const { said, agent, tool, startedAt } = status;
-  const activity = [job.id, job.currentAttemptId, ...status.activity];
 
   return (
     <div
+      data-glide-row=""
       className={`text-[13px] leading-5 text-gray-600 dark:text-gray-300 ${
         inline ? 'py-2' : 'mb-2 px-2'
       }`}
@@ -237,7 +242,7 @@ export function LiveAgentStatus({
           <span aria-hidden="true" className="shrink-0">
             ·
           </span>
-          <ActivityTimer key={activity.join(':')} startedAt={startedAt} />
+          <ActivityTimer key={status.doing} startedAt={startedAt} />
         </div>
       </div>
       {tool?.output ? <LatestOutput output={tool.output} /> : null}

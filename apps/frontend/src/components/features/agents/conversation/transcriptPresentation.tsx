@@ -253,7 +253,7 @@ export function TranscriptPresentationControl({
         onClick={() => setOpen(!open)}
         onKeyDown={popup.triggerKeyDown}
         title={label}
-        className="ui-focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-secondary transition-colors hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-hover aria-expanded:text-foreground [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+        className="ui-focus-ring ui-press inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-secondary hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-hover aria-expanded:text-foreground [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
       >
         <svg
           aria-hidden="true"

@@ -38,7 +38,7 @@ function ProcessDisclosure({
           onClick={() => setExpanded((value) => !value)}
           // One quiet line, set on the column's edge: the answer under it is
           // what the turn is for.
-          className="ui-focus-ring my-1 inline-flex min-h-7 items-center gap-1.5 rounded-md text-[13px] text-secondary transition-colors hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+          className="ui-focus-ring ui-press-wide my-1 inline-flex min-h-7 items-center gap-1.5 rounded-md text-[13px] text-secondary hover:text-foreground [@media(pointer:coarse)]:min-h-11"
         >
           <Chevron
             className={`transition-transform duration-snappy ease-spring-snappy motion-reduce:transition-none ${expanded ? 'rotate-90' : ''}`}

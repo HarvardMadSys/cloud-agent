@@ -81,7 +81,7 @@ function RewriteControls({ rewrite, disabled }: { rewrite: Rewrite; disabled: bo
         aria-busy={asking || undefined}
         title={t('rewrite.hint')}
         onClick={() => void rewrite.rewrite()}
-        className="ui-focus-ring inline-flex min-h-7 items-center rounded-lg px-2 py-1 text-xs font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-wait aria-busy:opacity-100 [@media(pointer:coarse)]:min-h-11"
+        className="ui-focus-ring inline-flex min-h-7 items-center rounded-lg px-2 py-1 text-xs font-medium text-secondary ui-press-wide hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-wait aria-busy:opacity-100 [@media(pointer:coarse)]:min-h-11"
       >
         <Faces
           shown={asking ? working : 'rewrite.button'}

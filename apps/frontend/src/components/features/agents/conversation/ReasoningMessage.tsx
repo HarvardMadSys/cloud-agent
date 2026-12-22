@@ -54,7 +54,7 @@ export function ReasoningMessage({ event, blockKey }: { event: ThinkingEvent; bl
           // Said before the browser opens it, so the text is never drawn
           // once at rest and then again from the start of its entrance.
           onClick={() => setArrive(details.current?.open === false)}
-          className="ui-focus-ring -ml-1 inline-flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-md py-1 pl-1 pr-1.5 text-[13px] text-reasoning transition-colors hover:text-reasoning-strong [&::-webkit-details-marker]:hidden"
+          className="ui-focus-ring ui-press-wide -ml-1 inline-flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-md py-1 pl-1 pr-1.5 text-[13px] text-reasoning hover:text-reasoning-strong [&::-webkit-details-marker]:hidden"
         >
           <ThoughtIcon />
           {t('transcript.reasoning')}

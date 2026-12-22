@@ -54,7 +54,7 @@ export function ViewTabs({ tab, setTab }: Pick<JobDetailPanels, 'tab' | 'setTab'
           type="button"
           onClick={() => setTab(view)}
           aria-current={tab === view ? 'page' : undefined}
-          className={`ui-focus-ring relative min-h-9 rounded-sm capitalize transition-colors after:absolute after:inset-x-0 after:bottom-0.5 after:h-[1.5px] after:rounded-full after:transition-colors [@media(pointer:coarse)]:min-h-11 ${
+          className={`ui-focus-ring ui-press-wide relative min-h-9 rounded-sm capitalize after:absolute after:inset-x-0 after:bottom-0.5 after:h-[1.5px] after:rounded-full after:transition-colors [@media(pointer:coarse)]:min-h-11 ${
             tab === view
               ? 'text-foreground after:bg-accent group-data-[sliding]/strip:after:bg-transparent'
               : 'text-secondary after:bg-transparent hover:text-foreground'
@@ -175,7 +175,7 @@ export function HeaderSlot({
 }
 
 const CHANGES_BUTTON =
-  'ui-focus-ring inline-flex min-h-9 items-center whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-gray-600 dark:text-gray-400 transition-colors hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100 [@media(pointer:coarse)]:min-h-11';
+  'ui-focus-ring ui-press inline-flex min-h-9 items-center whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100 [@media(pointer:coarse)]:min-h-11';
 const CHANGES_COUNT = 'ml-1 rounded bg-gray-100 dark:bg-white/5 px-1.5 py-0.5 text-[12px]';
 /** The widest count of hundreds, which the place is kept for. */
 const WIDE_CHANGE_COUNT = 999;
@@ -287,7 +287,7 @@ export function StopSlot({
 
 // A toggle with a count, borderless: filled while its list shows.
 const COUNT_TOGGLE =
-  'ui-focus-ring inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium tabular-nums transition-colors [@media(pointer:coarse)]:h-11';
+  'ui-focus-ring ui-press inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium tabular-nums [@media(pointer:coarse)]:h-11';
 const TOGGLE_ON = 'bg-surface-hover text-foreground';
 const TOGGLE_OFF = 'text-muted hover:bg-surface-hover hover:text-foreground';
 /** A toggle's place is kept for counts of up to two digits. */
@@ -411,7 +411,7 @@ export function WorkspaceToggle({
         aria-expanded={workspaceOpen}
         aria-controls="job-workspace-pane"
         aria-keyshortcuts={shortcutAriaLabel(workspaceShortcut, apple)}
-        className={`ui-focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
+        className={`ui-focus-ring ui-press inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
           workspaceOpen ? TOGGLE_ON : TOGGLE_OFF
         }`}
       >

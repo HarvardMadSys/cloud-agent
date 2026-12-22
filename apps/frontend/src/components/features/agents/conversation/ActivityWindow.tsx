@@ -213,7 +213,7 @@ function TodoProgress({ tasks }: { tasks: readonly ActivityTask[] }) {
 const STATUS_TEXT = 'shrink-0 text-[12px] leading-5 text-muted';
 
 const HEADER_BUTTON =
-  'ui-focus-ring rounded-md p-1.5 text-muted transition-colors hover:bg-surface-hover hover:text-foreground';
+  'ui-focus-ring ui-press rounded-md p-1.5 text-muted hover:bg-surface-hover hover:text-foreground';
 
 /**
  * The selected turn's recorded to-dos, or the agents it delegated to, in the

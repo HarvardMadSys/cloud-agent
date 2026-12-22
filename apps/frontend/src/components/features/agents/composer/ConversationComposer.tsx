@@ -170,7 +170,7 @@ export function ComposerMessageActions({
           disabled={disabled || busy}
           aria-label={label}
           aria-busy={busy || undefined}
-          className={`ui-focus-ring ui-button-primary inline-flex h-8 shrink-0 items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed [@media(pointer:coarse)]:h-11 ${
+          className={`ui-focus-ring ui-press ui-button-primary inline-flex h-8 shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed [@media(pointer:coarse)]:h-11 ${
             labelled ? 'gap-1.5 px-3 text-xs font-medium' : 'w-8 [@media(pointer:coarse)]:w-11'
           }`}
         >

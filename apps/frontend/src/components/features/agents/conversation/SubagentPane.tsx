@@ -133,7 +133,7 @@ function SubagentBox({
             onClick={onOpen}
             aria-label={t('activityWindow.switch', { title })}
             title={t('activityWindow.switchTitle')}
-            className="ui-focus-ring shrink-0 rounded-md p-1 text-muted transition-colors hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-white/10 dark:hover:text-gray-200"
+            className="ui-focus-ring ui-press shrink-0 rounded-md p-1 text-muted hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-white/10 dark:hover:text-gray-200"
           >
             <Chevron />
           </button>
@@ -235,7 +235,7 @@ export function SubagentPane({
             type="button"
             onClick={onClose}
             aria-label={t('subagentPane.close')}
-            className="ui-focus-ring ml-auto rounded-md p-1 text-muted transition-colors hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-white/5 dark:hover:text-gray-200"
+            className="ui-focus-ring ui-press ml-auto rounded-md p-1 text-muted hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-white/5 dark:hover:text-gray-200"
           >
             <svg
               aria-hidden="true"
@@ -313,7 +313,7 @@ export function SubagentPaneToggle({
         aria-label={label}
         aria-expanded={open}
         aria-controls={SUBAGENT_PANE_ID}
-        className={`ui-focus-ring inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-[13px] font-medium tabular-nums transition-colors [@media(pointer:coarse)]:h-11 ${
+        className={`ui-focus-ring inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-[13px] font-medium tabular-nums ui-press [@media(pointer:coarse)]:h-11 ${
           open
             ? 'border-gray-300 bg-gray-100 text-gray-900 dark:border-white/20 dark:bg-white/10 dark:text-gray-100'
             : 'border-gray-200 bg-white text-gray-500 hover:bg-gray-100 dark:border-white/10 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-white/5'

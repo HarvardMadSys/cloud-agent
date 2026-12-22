@@ -16,6 +16,9 @@ import {
   UI_SPRING_GENTLE,
   UI_SPRING_SMOOTH,
   UI_SPRING_SNAPPY,
+  UI_SHIFT_LG_PX,
+  UI_SHIFT_SM_PX,
+  UI_STAGGER_MS,
 } from '@/lib/motion';
 
 /**
@@ -66,6 +69,9 @@ const TOKENS: Record<string, string> = {
   '--ui-spring-snappy': UI_SPRING_SNAPPY,
   '--ui-spring-smooth': UI_SPRING_SMOOTH,
   '--ui-spring-gentle': UI_SPRING_GENTLE,
+  '--ui-shift-sm': `${UI_SHIFT_SM_PX}px`,
+  '--ui-shift-lg': `${UI_SHIFT_LG_PX}px`,
+  '--ui-stagger': `${UI_STAGGER_MS}ms`,
 };
 
 /** The easings a script may name: the one curve and the springs. */
@@ -77,7 +83,7 @@ const EASING_NAMES = new Set([
 ]);
 
 const TOKEN_USE =
-  /var\(\s*--ui-(?:duration-(?:fast|enter|exit|snappy|smooth|gentle)|ease|spring-(?:snappy|smooth|gentle))\s*\)/g;
+  /var\(\s*--ui-(?:duration-(?:fast|enter|exit|snappy|smooth|gentle)|ease|stagger|spring-(?:snappy|smooth|gentle))\s*\)/g;
 
 /** The token names Tailwind is given (`duration-enter`), from its config. */
 const TAILWIND_NAMES = {
