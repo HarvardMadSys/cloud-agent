@@ -336,7 +336,9 @@ try:
     # No O_TRUNC: the old content stays until the new content has room.
     # O_NONBLOCK keeps a FIFO swapped in since the check from blocking the
     # open, and O_EXCL makes a file this program creates one it may remove.
-    flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+    # Not O_WRONLY: where the filesystem has no fallocate, posix_fallocate
+    # reads the file to find which blocks to write.
+    flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
     if existing is None:
         flags |= os.O_EXCL
     try:
@@ -348,10 +350,12 @@ try:
     if not stat.S_ISREG(original.st_mode):
         raise SystemExit(49)
     # Reserve the new content's blocks before overwriting any old byte, so a
-    # full disk or quota leaves the file exactly as it was.
+    # full disk or quota leaves the file exactly as it was. NFS can report
+    # either only once the reservation is flushed.
     try:
         if raw:
             os.posix_fallocate(file_fd, 0, len(raw))
+            os.fsync(file_fd)
     except OSError as exc:
         try:
             if existing is None:
