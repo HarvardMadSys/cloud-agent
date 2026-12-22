@@ -10,7 +10,7 @@ transaction of its own.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.change_wakes import (
@@ -18,6 +18,7 @@ from cloud_agent.ports.change_wakes import (
     NOTIFY_SQL,
     OWNER_CHANGES_CHANNEL,
     WORK_CHANNEL,
+    ChangeWakes,
     environment_run_payload,
 )
 
@@ -45,13 +46,14 @@ def notifications(
     return [channel for channel, _ in found], [payload for _, payload in found]
 
 
-class PostgresChangeWakes:
+class PostgresChangeWakes(ChangeWakes):
     """Notify every listener of a committed change at once, through the store's own pool."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Notify through the store's own pool."""
         self._pool = pool
 
+    @override
     async def committed(
         self,
         *,
@@ -59,7 +61,6 @@ class PostgresChangeWakes:
         owner_changes: Iterable[OwnerChange] = (),
         environment_runs: Iterable[str] = (),
     ) -> None:
-        """Notify every listener of these changes now; a failure is logged, never raised."""
         channels, payloads = notifications(job_events, owner_changes, environment_runs)
         if not payloads:
             return

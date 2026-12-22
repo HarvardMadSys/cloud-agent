@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 from cloud_agent.domain.host_pool import HOST_DRAINING, HOST_ONLINE
 from cloud_agent.domain.metrics import DeploymentReading, HostSlots, PoolUsage, TurnProgress
+from cloud_agent.ports.metrics import MetricsQueries
 from cloud_agent.storage._sql.environment_runs import env_runs_holding_slots
 from cloud_agent.storage._sql.jobs import runnable_queued_turn
 from cloud_agent.storage._sql.turn_caps import effective_running_cap, last_at_running_cap
@@ -133,20 +134,21 @@ _HOSTS_SQL = f"""
 """
 
 
-class PostgresMetricsQueries:
+class PostgresMetricsQueries(MetricsQueries):
     """Read what the metrics endpoint exposes, without taking any lock."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Read through the caller's pool, whose own usage is reported too."""
         self._pool = pool
 
+    @override
     def pool_usage(self) -> PoolUsage:
-        """How much of the pool is taken now. Asks the database nothing."""
         return PoolUsage(
             in_use=self._pool.get_size() - self._pool.get_idle_size(),
             size=self._pool.get_max_size(),
         )
 
+    @override
     async def read_deployment(
         self,
         *,
@@ -155,7 +157,6 @@ class PostgresMetricsQueries:
         max_running_turns_per_user: int = 0,
         running_turn_exceptions: bool = False,
     ) -> DeploymentReading:
-        """Read them all in one repeatable-read transaction."""
         queue_sql, turns_sql = _QUEUE_SQL, _TURNS_SQL
         cap: tuple[int, ...] = ()
         if max_running_turns_per_user or running_turn_exceptions:

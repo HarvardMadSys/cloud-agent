@@ -19,5 +19,10 @@ class LedgerRepository(Protocol):
         ``version``: of two reads of a job's usage, the one whose version is
         greater saw everything the other did. ``None`` when the job is not
         this owner's, or its conversation was deleted.
+
+        A stale rollup is advanced inside the snapshot from the events after
+        its stored state, and stored once the snapshot ends, so that the next
+        read (a usage push follows every model call) and the thread statistics
+        resume from there.
         """
         ...
