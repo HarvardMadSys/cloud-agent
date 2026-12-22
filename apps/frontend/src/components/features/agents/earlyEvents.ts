@@ -17,7 +17,7 @@ export interface EarlyEvents {
    * a log can lack events stored since.
    */
   show: (draw: (page: AgentThreadEventsPage) => void) => Promise<AgentThreadEventsPage> | undefined;
-  /** The page is no longer wanted: the read after the row has answered, or failed. */
+  /** The page is no longer wanted: the read after the row has brought its first, or failed. */
   drop: () => void;
 }
 
@@ -46,7 +46,10 @@ export function earlyEvents(
   const own = new AbortController();
   signal.addEventListener('abort', () => own.abort(), { once: true });
   let here: AgentThreadEventsPage | undefined;
-  let read = reads.readEventsEarly(jobId, own.signal)?.then((page) => (here = page));
+  let read = reads.readEventsEarly(jobId, own.signal)?.then((page) => {
+    if (read) here = page;
+    return here;
+  });
   const drop = () => {
     own.abort();
     read = undefined;
@@ -62,7 +65,7 @@ export function earlyEvents(
     show: (draw) => {
       if (here && !endsEvents(here)) return Promise.resolve(here);
       if (here) draw(here);
-      else void read?.then((page) => page && read && draw(page));
+      else void read?.then((page) => page && draw(page));
       return undefined;
     },
     drop,

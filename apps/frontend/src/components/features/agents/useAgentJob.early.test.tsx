@@ -138,6 +138,18 @@ it('shows the first page of a long log when it comes, before the read after the 
   expect(page.loading).toBe(true);
 });
 
+it('drops them once the read after the row has brought a page', async () => {
+  await open();
+  await pass(EVENTS_WAIT_MS);
+  const [, options] = vi.mocked(listAllAgentThreadEvents).mock.calls[0];
+  await act(async () => options?.onPage?.(FULL.events));
+  expect(signalOf().aborted).toBe(true);
+  // Read while the turn was shorter, it would count as the whole log and hold back later pages.
+  await act(async () => early.resolve(pageOf(FIRST)));
+  await act(async () => options?.onPage?.([{ ...SECOND, id: 1001 }]));
+  expect(drawn.at(-1)).toMatch(/^First,First.*,Second$/);
+});
+
 it.each([403, 404])('takes the task away when the read after the row gets a %i', async (status) => {
   await open();
   await act(async () => early.resolve(pageOf(FIRST)));

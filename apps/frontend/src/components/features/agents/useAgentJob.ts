@@ -320,7 +320,10 @@ export function useAgentJob(
         const added = await listAllAgentThreadEvents(jobId, {
           after,
           signal: controller.signal,
-          onPage: publishPage,
+          onPage: (page) => {
+            early?.drop();
+            publishPage(page);
+          },
           first: first ?? start,
         });
         return [job, foundThread, [...held, ...added]] as const;
