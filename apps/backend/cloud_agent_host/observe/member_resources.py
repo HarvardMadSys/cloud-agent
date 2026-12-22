@@ -972,80 +972,102 @@ class ExitTracker:
             fresh.append(event)
         return fresh
 
-    def _observe(self, decoded: dict[str, Any]) -> None:  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
+    def _observe(self, decoded: dict[str, Any]) -> None:
+        """Fold one journal record in, or ignore it when a field is unreadable."""
         kind = decoded.get("kind")
-        mono_ns = _int_or_none(decoded.get("mono_ns"))
         if kind == "window_sample":
-            if decoded.get("measurement_id") != self._measurement_id:
-                return
-            window = decoded.get("window")
-            detail = window.get("task_detail") if isinstance(window, dict) else None
-            if not isinstance(detail, list):
-                return
-            for entry in detail:
-                if not isinstance(entry, dict):
-                    continue
-                tid = _int_or_none(entry.get("tid"))
-                tgid = _int_or_none(entry.get("tgid"))
-                starttime = _int_or_none(entry.get("starttime"))
-                if tid is None or tgid is None or starttime is None:
-                    continue
-                task = (tid, tgid)
-                known = self._births.get(task)
-                if known is None:
-                    self._start_life(tid, tgid, starttime)
-                    continue
-                if known == starttime:
-                    continue
-                # The kernel's own start time disagrees with what this number
-                # was carrying: the old life is over either way, so a reused
-                # number becomes a second instance and this becomes the
-                # authoritative stamp for a life still in progress.
-                carried = False
-                if not self._ended.get(task):
-                    previous = self._current.get(task)
-                    if previous is not None:
-                        self._event_index.pop(previous, None)
-                        self._emitted.discard(previous)
-                        # The same life under a better stamp, so what was
-                        # proved about its start is proved about this key too.
-                        carried = self._born.get(previous, False)
-                self._start_life(tid, tgid, starttime, born=carried)
+            self._observe_census(decoded)
             return
+        mono_ns = _int_or_none(decoded.get("mono_ns"))
         tid = _int_or_none(decoded.get("pid"))
         tgid = _int_or_none(decoded.get("tgid"))
         if tid is None or tgid is None or mono_ns is None:
             return
         task = (tid, tgid)
         if kind == "fork":
-            if self._ended.get(task, True) or task not in self._births:
-                self._start_life(tid, tgid, mono_ns // NS_PER_TICK, born=True)
-            else:
-                # The life is already being followed, and this record is what
-                # proves it began inside the window.
-                current = self._current.get(task)
-                if current is not None:
-                    self._born[current] = True
+            self._observe_fork(task, mono_ns)
             return
         if kind not in ("exit", "done"):
             return
         if _int_or_none(decoded.get("uid")) != self._uid:
             return
+        identifier = self._ending_life(task, kind, mono_ns)
+        if kind == "done":
+            self._settled.add(identifier)
+        self._record_exit(identifier, mono_ns, decoded)
+        if kind == "exit":
+            self._ended[task] = True
+            self._seen_exit.add(identifier)
+
+    def _observe_census(self, decoded: dict[str, Any]) -> None:
+        """Take the start time of every readable task in this window's census."""
+        if decoded.get("measurement_id") != self._measurement_id:
+            return
+        window = decoded.get("window")
+        detail = window.get("task_detail") if isinstance(window, dict) else None
+        if not isinstance(detail, list):
+            return
+        for entry in detail:
+            if not isinstance(entry, dict):
+                continue
+            tid = _int_or_none(entry.get("tid"))
+            tgid = _int_or_none(entry.get("tgid"))
+            starttime = _int_or_none(entry.get("starttime"))
+            if tid is None or tgid is None or starttime is None:
+                continue
+            self._stamp_life((tid, tgid), starttime)
+
+    def _stamp_life(self, task: tuple[int, int], starttime: int) -> None:
+        """Make the kernel's start time the identity of the life a task carries."""
+        known = self._births.get(task)
+        if known is None:
+            self._start_life(*task, starttime)
+            return
+        if known == starttime:
+            return
+        # The kernel's own start time disagrees with what this number
+        # was carrying: the old life is over either way, so a reused
+        # number becomes a second instance and this becomes the
+        # authoritative stamp for a life still in progress.
+        carried = False
+        if not self._ended.get(task):
+            previous = self._current.get(task)
+            if previous is not None:
+                self._event_index.pop(previous, None)
+                self._emitted.discard(previous)
+                # The same life under a better stamp, so what was
+                # proved about its start is proved about this key too.
+                carried = self._born.get(previous, False)
+        self._start_life(*task, starttime, born=carried)
+
+    def _observe_fork(self, task: tuple[int, int], mono_ns: int) -> None:
+        """Begin a life at its fork, or prove when the one being followed began."""
+        if self._ended.get(task, True) or task not in self._births:
+            self._start_life(*task, mono_ns // NS_PER_TICK, born=True)
+            return
+        # The life is already being followed, and this record is what
+        # proves it began inside the window.
+        current = self._current.get(task)
+        if current is not None:
+            self._born[current] = True
+
+    def _ending_life(self, task: tuple[int, int], kind: str, mono_ns: int) -> str:
+        """The instance an exit or done record belongs to, begun here if unknown."""
         closed_life = self._seen_exit.intersection({self._current.get(task, "")})
         if self._ended.get(task) and kind == "done" and closed_life:
             # The life ended at sched_process_exit; this is the scheduler's
             # final runtime for it and belongs to that instance.
-            identifier = self._current[task]
-        else:
-            if self._ended.get(task) or task not in self._current:
-                self._start_life(tid, tgid, mono_ns // NS_PER_TICK)
-            identifier = self._current[task]
+            return self._current[task]
+        if self._ended.get(task) or task not in self._current:
+            self._start_life(*task, mono_ns // NS_PER_TICK)
+        return self._current[task]
+
+    def _record_exit(self, identifier: str, mono_ns: int, decoded: dict[str, Any]) -> None:
+        """Add one exit or done record's counters to its instance's event."""
         counters = _int_or_none(decoded.get("counters")) or 0
         cpu_ns = _int_or_none(decoded.get("cpu_ns"))
         read_bytes = _int_or_none(decoded.get("read_bytes"))
         write_bytes = _int_or_none(decoded.get("write_bytes"))
-        if kind == "done":
-            self._settled.add(identifier)
         index = self._event_index.get(identifier)
         if index is None:
             self._event_index[identifier] = len(self._events)
@@ -1074,9 +1096,6 @@ class ExitTracker:
                 # Proof can arrive after the first record of an exit did.
                 born_in_window=merged.born_in_window or self._born.get(identifier, False),
             )
-        if kind == "exit":
-            self._ended[task] = True
-            self._seen_exit.add(identifier)
 
 
 def exit_events_from_journal(
