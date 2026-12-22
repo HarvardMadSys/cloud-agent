@@ -77,11 +77,9 @@ function job(overrides: Partial<AgentJob> = {}): AgentJob {
     branch: 'agent/thread-1',
     runtime: 'claude-code',
     model: 'model',
-    sandbox: '',
     attempts: [],
     events: [],
     diffFiles: [],
-    gates: [],
     ...overrides,
   };
 }

@@ -1,9 +1,6 @@
-// Stored events to transcript rows. Job and thread event rows share this
-// shape, so both adapters project them here.
-
 import type { AgentJobEventApi } from '@/lib/api/agents';
-import type { AgentEvent } from '../types';
-import { isTruncatedPayload } from '../trajectory/payload';
+import type { AgentEvent, ToolUseEvent } from '../types';
+import { asRecord, isTruncatedPayload } from '../trajectory/payload';
 import { replyPreviewPiece } from '../trajectory/trajectoryProtocol';
 import { toolErrorCount } from '../trajectory/runOutcome';
 import { ownerFailureMessage } from './jobState';
@@ -17,10 +14,6 @@ export function firstText(payload: Record<string, unknown> | null, ...keys: stri
   return '';
 }
 
-/**
- * A provider retry notice, with only the numbers the CLI gave: a missing or
- * malformed delay or count is left out, never guessed.
- */
 function modelRetry(
   payload: Record<string, unknown>,
   event: AgentJobEventApi,
@@ -44,30 +37,24 @@ function modelRetry(
   };
 }
 
-/**
- * A line a CLI prints about itself, such as Claude Code's
- * `[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use`,
- * which it lists among an error result's reasons.
- */
+/** A line a CLI prints about itself, such as Claude Code's `[ede_diagnostic] result_type=user`. */
 const DIAGNOSTIC_LINE = /^\[[\w-]*diagnostic\]/i;
 
-/** The event's time as a row's `at`, or nothing when it has none. */
 function recordedAt(event: AgentJobEventApi): { at?: string } {
   return event.created_at ? { at: event.created_at } : {};
 }
 
-/** An error record as a transcript row: a diagnostic, or what the owner reads. */
 function errorRow(text: string, sourceEventId: number): AgentEvent {
-  // The host's count of failed calls (`runOutcome.ts`). Each call already shows
-  // that it failed, and a run often recovers from them.
+  // The host's count of failed calls (`runOutcome.ts`): each call already shows that it failed.
   if (toolErrorCount(text) !== null) {
     return { kind: 'lifecycle', text, diagnostic: true, sourceEventId };
   }
   const reasons = text.split('; ');
-  const owned = reasons.filter((reason) => !DIAGNOSTIC_LINE.test(reason.trim()));
+  const isDiagnostic = (reason: string) => DIAGNOSTIC_LINE.test(reason.trim());
+  const owned = reasons.filter((reason) => !isDiagnostic(reason));
   if (owned.length === 0) return { kind: 'lifecycle', text, diagnostic: true, sourceEventId };
-  // Kept with the row for the Detailed view, which lists diagnostics.
-  const diagnostics = reasons.filter((reason) => DIAGNOSTIC_LINE.test(reason.trim()));
+  // Kept for the Detailed view, which lists diagnostics.
+  const diagnostics = reasons.filter(isDiagnostic);
   return {
     kind: 'lifecycle',
     text: ownerFailureMessage(owned.join('; ')),
@@ -87,14 +74,11 @@ function readableValue(value: unknown): string {
 }
 
 function commandText(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (value && typeof value === 'object') {
-    const input = value as Record<string, unknown>;
-    const command = input.command ?? input.cmd;
-    if (typeof command === 'string') return command;
-    if (Array.isArray(command) && command.every((part) => typeof part === 'string')) {
-      return command.join(' ');
-    }
+  const input = asRecord(value);
+  const command = input.command ?? input.cmd;
+  if (typeof command === 'string') return command;
+  if (Array.isArray(command) && command.every((part) => typeof part === 'string')) {
+    return command.join(' ');
   }
   return readableValue(value);
 }
@@ -111,11 +95,8 @@ function toolOutput(payload: Record<string, unknown>): string[] | undefined {
 }
 
 /**
- * `text` split into lines, kept with the stored object it was read from.
- *
- * A running turn projects its events again for each one it streams. Splitting
- * each output anew made new arrays every time, so a row that had not changed
- * could not be told apart from one that had without reading every line.
+ * Kept with the stored object, so an unchanged row keeps its array across projections of a running
+ * turn.
  */
 const splitOutputs = new WeakMap<object, { text: string; lines: string[] }>();
 
@@ -127,7 +108,6 @@ export function linesOf(source: object, text: string): string[] {
   return lines;
 }
 
-/** The stored event a row comes from, with what every row builder reads from it. */
 interface RowSource {
   event: AgentJobEventApi;
   payload: Record<string, unknown>;
@@ -137,7 +117,6 @@ interface RowSource {
 
 type RowBuilder = (source: RowSource) => AgentEvent | null;
 
-/** Map one stored event onto a UI row, or null when it has nothing to show. */
 export function toDisplayEvent(event: AgentJobEventApi): AgentEvent | null {
   const payload = event.payload ?? {};
   const build = ROW_BUILDERS.get(event.event_type);
@@ -145,23 +124,16 @@ export function toDisplayEvent(event: AgentJobEventApi): AgentEvent | null {
   return build({
     event,
     payload,
-    // Every mapped row carries the stored id, including the ones that borrow
-    // their text from a payload: it is the only identity that survives folding,
-    // and the Chat reading anchor is restored by row.
+    // The only identity that survives folding; the Chat reading anchor is restored by it.
     sourceEventId: event.id,
-    // The delegated agent that produced this event: Claude's delegating call,
-    // or the Codex thread a subagent runs in.
+    // Claude's delegating call, or the Codex thread a subagent runs in.
     owner: firstText(payload, 'parent_tool_use_id', 'agent_thread_id'),
   });
 }
 
-/** Each event type's row builder. A type with no entry has nothing to show. */
 const ROW_BUILDERS = new Map<string, RowBuilder>([
   ['thinking', thinkingRow],
   ['message', messageRow],
-  // A model call's token counts: read by the usage and stats views, never a
-  // transcript row (it has no text, and each one counted as another step).
-  ['usage', noRow],
   ['user_message', userMessageRow],
   ['tool_use', toolUseRow],
   ['tool_result', toolResultRow],
@@ -169,19 +141,14 @@ const ROW_BUILDERS = new Map<string, RowBuilder>([
   ['attempt_superseded', attemptSupersededRow],
   ['lifecycle', lifecycleRow],
   ['raw', rawRow],
-  // Diff is rendered from the retained workspace rather than a stream marker
-  // that only says whether files changed.
-  ['diff', noRow],
 ]);
 
-/** Recorded reasoning has its own row, separate from the assistant's output. */
 function thinkingRow({ payload, owner, sourceEventId }: RowSource): AgentEvent | null {
   return owner ? null : { kind: 'thinking', text: firstText(payload, 'text'), sourceEventId };
 }
 
 function messageRow({ payload, owner, sourceEventId }: RowSource): AgentEvent | null {
-  // A delegated agent's answer belongs to its delegation's result, and is
-  // separately inspectable in Trajectory. It is not the main reply.
+  // A delegated agent's answer belongs to its delegation's result.
   if (owner) return null;
   const previewId = firstText(payload, 'preview_id');
   return {
@@ -192,24 +159,11 @@ function messageRow({ payload, owner, sourceEventId }: RowSource): AgentEvent | 
   };
 }
 
-/** For an event type that is never a transcript row. */
-function noRow(): null {
-  return null;
-}
-
-/**
- * A message the owner sent into the running turn reads where it arrived,
- * between what the agent did before it and what it did after.
- */
 function userMessageRow({ payload, sourceEventId }: RowSource): AgentEvent {
   return { kind: 'user_message', text: firstText(payload, 'text'), sourceEventId };
 }
 
-/**
- * Tools a runtime records by its own item type rather than a name, by the
- * name the transcript gives them. Codex records a shell command as
- * `commandExecution`; Trajectory calls it Shell too.
- */
+/** Tools a runtime records by its own item type rather than a name. */
 const RECORDED_TOOL_NAMES: Record<string, string> = { commandExecution: 'Shell' };
 
 function toolUseRow({ event, payload, owner, sourceEventId }: RowSource): AgentEvent {
@@ -229,19 +183,16 @@ function toolUseRow({ event, payload, owner, sourceEventId }: RowSource): AgentE
     ...(owner ? { parentToolUseId: owner } : {}),
     ...(payload.native_tool_status === 'completed' ? { resultState: 'received' as const } : {}),
     ...(payload.native_tool_status === 'cancelled' ? { resultState: 'cancelled' as const } : {}),
-    ...(event.created_at ? { at: event.created_at } : {}),
+    ...recordedAt(event),
     detail: firstText(payload, 'detail', 'text') || commandText(payload.input) || 'Running tool',
     ...toolOutputFields(payload),
     sourceEventId,
   };
 }
 
-type ToolUseRow = Extract<AgentEvent, { kind: 'tool_use' }>;
-
-/** What a tool call printed, and whether it failed, as fields of its row. */
 function toolOutputFields(
   payload: Record<string, unknown>,
-): Pick<ToolUseRow, 'output' | 'structuredOutput' | 'outputIsError' | 'outputTruncated'> {
+): Pick<ToolUseEvent, 'output' | 'structuredOutput' | 'outputIsError' | 'outputTruncated'> {
   const exitCode = payload.exit_code;
   const output = toolOutput(payload);
   const outputIsError =
@@ -274,12 +225,12 @@ function toolResultRow({ event, payload, owner, sourceEventId }: RowSource): Age
     ...(typeof payload.exit_code === 'number' ? { exitCode: payload.exit_code } : {}),
     ...(owner ? { parentToolUseId: owner } : {}),
     ...(payload.native_tool_status === 'cancelled' ? { cancelled: true } : {}),
-    // A skipped result, such as an edit that had nothing to change, is an
-    // error on the wire, but the call did not fail.
+    // A skipped result, such as an edit with nothing to change, is an error on the wire, but the
+    // call did not fail.
     ...(payload.native_tool_status === 'skipped' ? { skipped: true } : {}),
     isError: payload.is_error === true && payload.native_tool_status !== 'skipped',
     ...(isTruncatedPayload(payload) ? { truncated: true } : {}),
-    ...(event.created_at ? { at: event.created_at } : {}),
+    ...recordedAt(event),
     sourceEventId,
   };
 }
@@ -297,19 +248,15 @@ function lifecycleRow({ event, payload, owner, sourceEventId }: RowSource): Agen
   if (owner) return null;
   const phase = firstText(payload, 'phase', 'text') || 'lifecycle';
   if (phase === 'api_retry') return modelRetry(payload, event);
-  // When it happened, so the sandbox setup row can say how long it took.
   const at = recordedAt(event);
-  // The runner reports whether it reused the tree; the milestone reads
-  // differently depending on the answer, and only the runner can know it.
   if (phase === 'checked_out' && payload.reused === true) {
     return { kind: 'lifecycle', text: 'workspace_reused', ...at, sourceEventId };
   }
-  // A temporary workspace cloned nothing: it starts from one empty commit.
   if (phase === 'checked_out' && payload.temporary === true) {
     return { kind: 'lifecycle', text: 'workspace_created', ...at, sourceEventId };
   }
   if (phase === 'rate_limit') return rateLimitRow(payload, sourceEventId);
-  // The calls that failed say so themselves, and the turn went on.
+  // The calls that failed say so themselves.
   if (phase === 'shared_tool_errors_observed') {
     return {
       kind: 'lifecycle',
@@ -326,10 +273,8 @@ function lifecycleRow({ event, payload, owner, sourceEventId }: RowSource): Agen
     : null;
 }
 
-/** A model usage limit that was reached or is near; nothing for any other status. */
 function rateLimitRow(payload: Record<string, unknown>, sourceEventId: number): AgentEvent | null {
-  const info = payload.info;
-  const status = info && typeof info === 'object' ? (info as Record<string, unknown>).status : null;
+  const { status } = asRecord(payload.info);
   if (status === 'rejected') {
     return { kind: 'lifecycle', text: 'Model usage limit reached', sourceEventId };
   }
@@ -340,38 +285,18 @@ function rateLimitRow(payload: Record<string, unknown>, sourceEventId: number): 
 }
 
 function rawRow({ event, sourceEventId }: RowSource): AgentEvent | null {
-  // An answer while it is being written: shown, then replaced by the
-  // complete message (see `displayEvents`).
   const piece = replyPreviewPiece(event);
-  if (piece) {
-    return {
-      kind: 'message',
-      text: piece.text,
-      sourceEventId,
-      previewId: piece.previewId,
-      streaming: true,
-    };
-  }
-  // Other raw records are unclassified runtime protocol data. They remain
-  // available through the events API, but are not terminal commands or output.
-  return null;
+  if (!piece) return null;
+  const { text, previewId } = piece;
+  return { kind: 'message', text, sourceEventId, previewId, streaming: true };
 }
 
 const LIFECYCLE_LABELS: Record<string, string> = {
-  // Three phases used to share one label, so the platform starting a turn and
-  // the agent announcing itself rendered as the same ticked step, twice. They
-  // are different milestones and now say so — the back-to-back collapse below
-  // only ever hid the pair when nothing came between them, which on a resident
-  // turn it does.
   started: 'Run started',
   init: 'Agent ready',
   system: 'Agent ready',
   checked_out: 'Repository ready',
-  // A resident turn skipped the clone: the tree is the one this conversation
-  // has been building. Saying "repository ready" either way told the owner
-  // their thread had been rebuilt when it had not.
   workspace_reused: 'Reusing this task\u2019s workspace',
-  // No repository: nothing was cloned, and the tree starts empty.
   workspace_created: 'Empty workspace ready',
   context_restored: 'Previous work restored',
   setup: 'Installing project dependencies',
@@ -388,22 +313,16 @@ const LIFECYCLE_LABELS: Record<string, string> = {
 };
 
 /**
- * Render one lifecycle phase, and say whether it is a milestone.
- *
- * `milestone: false` is the important half. An unrecognised phase is a
- * diagnostic: shown, because dropping it hides a real change in what the
- * runtime reports, but never dressed up as something the job accomplished.
- * Given a ✓, a progress counter a runtime emits many times a turn would read
- * as hundreds of finished milestones.
+ * Render one lifecycle phase. An unrecognised phase is a diagnostic, not a milestone: a progress
+ * counter given a tick would read as hundreds of finished steps.
  */
 export function lifecyclePhaseLabel(value: string): { text: string; milestone: boolean } {
   const phase = value.trim().toLowerCase();
-  // Own entries only: the text can be the agent's own words, and `__proto__`
-  // must not find Object.prototype's.
-  const known = Object.hasOwn(LIFECYCLE_LABELS, phase) ? LIFECYCLE_LABELS[phase] : undefined;
-  if (known) return { text: known, milestone: true };
-  if (phase.includes('superseded')) {
-    return { text: 'Run interrupted', milestone: true };
+  // Own entries only: the text can be the agent's own words, and `__proto__` must not find
+  // Object.prototype's.
+  if (Object.hasOwn(LIFECYCLE_LABELS, phase)) {
+    return { text: LIFECYCLE_LABELS[phase], milestone: true };
   }
+  if (phase.includes('superseded')) return { text: 'Run interrupted', milestone: true };
   return { text: value.replaceAll('_', ' '), milestone: false };
 }

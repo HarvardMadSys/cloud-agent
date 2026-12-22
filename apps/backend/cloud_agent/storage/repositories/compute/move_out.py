@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, override
 
+from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.storage._sql.hosts import GROUP_TURN_CLAIMED_SQL, authorize_superseded_removals
 from cloud_agent.storage._sql.jobs import fail_unrunnable_follow_ups
 from cloud_agent.storage._sql.move_out import (
@@ -39,11 +40,11 @@ _RECLAIMED_DETAIL = (
 )
 
 
-class MoveOutMixin(ComputeRepositoryBase):
+class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
     """Groups still to move off a Host, what they left behind, and reclaimed groups."""
 
+    @override
     async def unmoved_groups(self, *, allocation_id: str) -> int:
-        """Count the groups still held only by this allocation's Hosts."""
         async with self._pool.acquire() as conn:
             return int(
                 await conn.fetchval(
@@ -55,18 +56,15 @@ class MoveOutMixin(ComputeRepositoryBase):
                 )
             )
 
+    @override
     async def authorize_superseded_removals(
         self, *, host: str, containers: list[dict[str, Any]], operation_id: str
     ) -> list[dict[str, Any]]:
-        """Record which containers ``host`` reports its moved groups left behind.
-
-        See :func:`~cloud_agent.storage._sql.hosts.authorize_superseded_removals`.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             return await authorize_superseded_removals(conn, host, containers, operation_id)
 
+    @override
     async def record_superseded_removal(self, *, request_id: str) -> None:
-        """Record that the Host confirmed an authorized removal."""
         async with self._pool.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_superseded_container_removals SET removed_at = NOW() "
@@ -74,8 +72,8 @@ class MoveOutMixin(ComputeRepositoryBase):
                 request_id,
             )
 
+    @override
     async def superseded_removals(self, *, hosts: list[str]) -> int:
-        """Count the confirmed removals of containers left behind on ``hosts``."""
         async with self._pool.acquire() as conn:
             return int(
                 await conn.fetchval(
@@ -85,12 +83,8 @@ class MoveOutMixin(ComputeRepositoryBase):
                 )
             )
 
+    @override
     async def recorded_host_state(self, *, host: str) -> dict[str, Any]:
-        """The receipts ``host`` keeps on disk that the control plane recorded.
-
-        Each sandbox's latest checkpoint captured there, and each confirmed
-        removal of a container left behind there. See ``RecordedHostState``.
-        """
         async with self._pool.acquire() as conn:
             checkpoints = await conn.fetch(
                 """SELECT DISTINCT ON (sandbox_id)
@@ -121,15 +115,8 @@ class MoveOutMixin(ComputeRepositoryBase):
             },
         }
 
+    @override
     async def move_out_report(self, *, allocation_id: str) -> dict[str, Any]:
-        """Whether this allocation's groups are moving out, why not, and what stays.
-
-        ``moving`` is whether its ``move_out`` hold is in place, ``blocker`` the
-        reason code a move could not start or continue with now (``None`` when
-        it can), ``unmoved`` the groups still held only by its Hosts, and
-        ``unmovable`` those that will stay whatever happens: no checkpoint
-        covers them, or their image cannot be pulled elsewhere.
-        """
         async with self._pool.acquire() as conn:
             hosts = [
                 row["host"]
@@ -164,22 +151,8 @@ class MoveOutMixin(ComputeRepositoryBase):
             "unmovable": int(counts["unmovable"]),
         }
 
+    @override
     async def lose_reclaimed_groups(self, *, allocation_id: str, quiet_seconds: int) -> list[str]:
-        """Mark LOST each group that went with a machine its provider reclaimed.
-
-        Once the provider confirms the allocation ``terminated``, its disk is
-        gone, and with it the only Docker copy of every group its Hosts still
-        hold. Covered stopped groups were already handed over through their
-        checkpoints; the rest can never continue. Leaving them bound to the
-        Host would queue their chats' messages forever and keep the Host from
-        being removed, so each becomes ``lost`` as a confirmed Docker data loss
-        does, and its queued turns fail with a reason.
-
-        A group is left alone while its Host beat within ``quiet_seconds`` or
-        it has a turn, claim or Fork in flight; the attempt reaper settles
-        those first, and a later pass takes the group. Returns the groups
-        marked lost.
-        """
         async with self._pool.acquire() as conn:
             candidates = await conn.fetch(
                 f"""SELECT g.id FROM agent_compute_allocations a
@@ -258,8 +231,8 @@ class MoveOutMixin(ComputeRepositoryBase):
                 )
         return True
 
+    @override
     async def running_attempts(self, *, host: str) -> int:
-        """Count the turns a Host is executing now."""
         async with self._pool.acquire() as conn:
             return int(
                 await conn.fetchval(

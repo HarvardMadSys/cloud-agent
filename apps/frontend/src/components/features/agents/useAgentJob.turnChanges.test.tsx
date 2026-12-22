@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '@/test/turnReads';
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -13,17 +14,8 @@ import {
 } from '@/lib/api/agents';
 import { useAgentJob } from './useAgentJob';
 import { jobRow } from '@/test/agentJobs';
+import { deferred } from '@/test/deferred';
 
-vi.mock('@/lib/api/agents', () => ({
-  getAgentJob: vi.fn(),
-  getAgentJobGit: vi.fn(),
-  getAgentJobGitMetadata: vi.fn(),
-  getAgentJobThread: vi.fn(),
-  listAllAgentThreadEvents: vi.fn(),
-  streamAgentJob: vi.fn(),
-}));
-
-// The task's first turn changed a file; the follow-up is the second turn.
 const turn = (no: number, state: AgentJobApi['state']) =>
   jobRow({
     id: `job-${no}`,
@@ -73,10 +65,9 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
 });
 
-/** The page on the first turn, then moved to the follow-up it sent. */
 async function followUp() {
   const hook = renderHook(({ id }) => useAgentJob(id), { initialProps: { id: 'job-1' } });
   await waitFor(() => expect(hook.result.current.job?.diffFiles).toEqual(['parser.py']));
@@ -86,16 +77,16 @@ async function followUp() {
 }
 
 it('keeps the changes the previous turn read while the next one waits for a host', async () => {
-  let answer!: (row: AgentJobApi) => void;
+  const held = deferred<AgentJobApi>();
   vi.mocked(getAgentJob).mockImplementation(async (id) =>
-    id === 'job-2' ? new Promise((resolve) => (answer = resolve)) : rows.get(id)!,
+    id === 'job-2' ? held.promise : rows.get(id)!,
   );
   const { result } = await followUp();
   // The new turn's row is still being read: the previous turn stays on screen.
   expect(result.current.job?.id).toBe('job-1');
   expect(result.current.job?.diffFiles).toEqual(['parser.py']);
 
-  await act(async () => answer(rows.get('job-2')!));
+  await act(async () => held.resolve(rows.get('job-2')!));
   await waitFor(() => expect(result.current.job?.id).toBe('job-2'));
   await waitFor(() => expect(getAgentJobGitMetadata).toHaveBeenCalledWith('job-2'));
   await act(async () => {});
@@ -109,7 +100,6 @@ it('reads the changes again once the next turn runs, and shows what that read sa
   await act(async () => {});
   expect(result.current.job?.diffFiles).toEqual(['parser.py']);
 
-  // Its own status replaces the earlier one, whatever it lists.
   rows.set('job-2', turn(2, 'running'));
   vi.mocked(getAgentJobGitMetadata).mockResolvedValue(status('parser.py', 'empty.py'));
   act(() => result.current.reload());
@@ -131,7 +121,6 @@ it('does not keep another conversation’s changes', async () => {
     messages: [],
     next_cursor: null,
   });
-  // Its own read has not answered yet.
   vi.mocked(getAgentJobGitMetadata).mockReturnValue(new Promise(() => {}));
   hook.rerender({ id: 'other' });
   await waitFor(() => expect(hook.result.current.job?.id).toBe('other'));

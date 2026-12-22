@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { agentConfig, offering } from '@/test/connectionConfig';
+import { answerQueue } from '@/test/jobDetailPage';
+import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -10,97 +11,32 @@ import { composerDraftStorageKey } from './composer/useComposerDraft';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
 
-// What a settled task says, and what its message box offers, in each of the
-// three ways it can be found after a while: stopped by its owner with its
-// session kept, with its sandbox stopped for inactivity (the next message
-// wakes it), and with its agent's session lost (only a new task goes on).
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/ajob_idle',
-}));
+answerQueue('ajob_idle', 'succeeded');
 
 vi.mock('@/components/providers', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/providers')>()),
   useSignedInAccount: () => 'alice',
 }));
 
-vi.mock('@/lib/api/agents', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/agents')>()),
-  getAgentConfig: vi.fn().mockResolvedValue(
-    agentConfig({
-      repos: ['owner/repository'],
-      runtimes: ['claude-code'],
-      ...offering(['qwen-test']),
-      github_connected: true,
-    }),
-  ),
-  getAgentAttemptTelemetry: vi.fn().mockRejectedValue(new Error('offline')),
-  getAgentJobUsage: vi.fn().mockResolvedValue(null),
-  refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
-  getAgentThreadStats: vi.fn().mockResolvedValue(null),
-  getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
-}));
-
-vi.mock('@/lib/api/mcp', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/mcp')>()),
-  listMcpInvocations: vi.fn().mockResolvedValue({ invocations: [] }),
-  getMcpThreadBindings: vi.fn().mockResolvedValue({ bindings: [] }),
-  listMcpConnections: vi.fn().mockResolvedValue({ connections: [] }),
-}));
-
-vi.mock('@/lib/api/questions', () => ({
-  listThreadQuestions: vi.fn().mockResolvedValue({ questions: [], attempt_id: 1 }),
-  answerThreadQuestion: vi.fn(),
-}));
-
-vi.mock('@/lib/api/skills', () => ({ listSkills: vi.fn().mockResolvedValue([]) }));
-
-vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
-  getThreadQueue: vi.fn().mockResolvedValue({
-    thread_id: 'thread-idle',
-    pending_messages: [],
-    queue_paused_reason: null,
-    latest_job_id: 'ajob_idle',
-    latest_turn_no: 1,
-    latest_job_state: 'succeeded',
-  }),
-}));
-
 const STOPPED_BY_OWNER = 'This response was stopped at your request.';
 
 /** A settled turn whose session and sandbox are live, as after a finished run. */
 function task(overrides: Partial<AgentJob> = {}): AgentJob {
-  return {
+  return displayJob({
     id: 'ajob_idle',
-    turnNo: 1,
     threadId: 'thread-idle',
     title: 'Idle task',
-    prompt: 'Fix the issue',
     state: 'needs_review',
-    conversationState: 'idle',
-    repo: 'owner/repository',
-    baseRef: 'dev',
-    baseSha: 'abcdef1',
     branch: 'agent/thread-idle',
-    runtime: 'claude-code',
-    model: 'qwen-test',
     modelConnectionId: 'mconn_owner',
     reasoningEffort: 'high',
-    sandbox: 'container',
     sandboxId: 'asbx_idle',
     contextStatus: 'live',
     nativeState: 'ready',
     residentState: 'live',
-    attempts: [{ no: 1, status: 'finished' }],
-    currentAttemptNo: 1,
     events: [{ kind: 'message', text: 'Done for now.', attemptNo: 1 }],
-    diffFiles: [],
-    diffStat: { add: 0, del: 0 },
-    gates: [],
     ...overrides,
-  };
+  });
 }
 
 /** A turn its owner stopped, with the note the job's `cancelled by owner` detail gives. */
@@ -150,9 +86,7 @@ describe('a task whose sandbox stopped for inactivity', () => {
     expect(note).toHaveTextContent(/Your next message restarts it with its files and conversation/);
     expect(messageBox()).toBeEnabled();
     expect(messageBox()).toHaveAccessibleDescription(expect.stringContaining(note.textContent!));
-    // Shown once the reader starts writing; until then it only describes the box.
     expect(note).toHaveClass('sr-only');
-    // Spaces are not writing.
     fireEvent.change(messageBox()!, { target: { value: '  ' } });
     expect(screen.getByText(ASLEEP)).toHaveClass('sr-only');
     fireEvent.change(messageBox()!, { target: { value: 'Carry on' } });
@@ -191,7 +125,6 @@ describe('a task whose agent session is lost', () => {
   it('says its sandbox was lost after a run that kept the session', () => {
     render(<JobDetail job={stopped({ nativeState: 'lost' })} userId="alice" />);
 
-    // The card keeps the stop message and adds a separate line for the lost sandbox.
     expect(within(outcome()).getAllByText(STOPPED_BY_OWNER)[0]).toBeInTheDocument();
     expect(
       within(outcome()).getByText(
@@ -285,7 +218,6 @@ describe('a task whose agent session is lost', () => {
       chosenModel: 'qwen-test',
       chosenModelConnectionId: 'mconn_owner',
       effort: 'high',
-      // The agent opened a pull request from the conversation's branch, so it is on GitHub.
       branch: 'agent/thread-idle',
     });
   });

@@ -1,13 +1,5 @@
-// Each turn's attempts and how long each ran, from its start to its end, as
-// `POST /v1/agent/jobs/trajectory-telemetry` reports them, with the tool time
-// inside it.
-//
-// The conversation's elapsed time is these durations summed. Chat's totals
-// on the composer and the trajectory's time breakdown both write it with
-// `attemptTotal` from one read (see `conversationMetrics`), so the two never
-// disagree; a turn's footer shows its own attempt's part of it. Context's
-// Timing Stats shows the same sum in the centre of its ring, and divides each
-// attempt's span from its first recorded event to its last.
+// Each turn's attempts and how long each ran, with the tool time inside it, as `POST
+// /v1/agent/jobs/trajectory-telemetry` reports them.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -154,9 +146,8 @@ function attemptTimings(
 }
 
 /**
- * One column of the attempts' timing summed, as the trajectory's time breakdown
- * writes it, and a dash when none has a value. `leavesOutRuns` says whether the
- * sum is short of the whole.
+ * One column of the attempts' timing summed, and a dash when none has a value. `leavesOutRuns`
+ * says whether the sum is short of the whole.
  */
 export function attemptTotal(attempts: AttemptTiming[], field: TimingField): string {
   const values = attempts.flatMap((attempt) => (attempt[field] === null ? [] : [attempt[field]]));
@@ -165,10 +156,8 @@ export function attemptTotal(attempts: AttemptTiming[], field: TimingField): str
 }
 
 /**
- * Whether a column's sum leaves something out: some attempt has no value (a
- * running one, or one whose timing could not be read), or the attempts are
- * `partial` (they leave out turns the page has not loaded). The number's
- * tooltip then says so.
+ * Whether a column's sum leaves something out: some attempt has no value, or the attempts are
+ * `partial` (they leave out turns the page has not loaded).
  */
 export function leavesOutRuns(
   attempts: AttemptTiming[],
@@ -179,9 +168,8 @@ export function leavesOutRuns(
 }
 
 /**
- * One column of the attempts' timing summed in milliseconds, for a picture of
- * its share: null unless every attempt has a value, so a part is never drawn
- * against a whole it does not belong to.
+ * One column summed in ms: null unless every attempt has a value, so a part is never drawn against
+ * a whole it does not belong to.
  */
 export function attemptSum(
   attempts: AttemptTiming[],
@@ -197,9 +185,8 @@ export function attemptSum(
 }
 
 /**
- * The conversation's attempts with their timing, read in batches for the turns
- * given and kept per turn revision, so a turn that did not change is not read
- * again. A failed read keeps the timing the turn rows already carry.
+ * The conversation's attempts with their timing, read in batches and kept per turn revision. A
+ * failed read keeps the timing the turn rows already carry.
  */
 export function useAttemptTimings(jobs: AgentJobApi[]): AttemptTiming[] {
   const trajectoryCache = useRef(new Map<string, AgentTrajectoryJobTimingApi>());
@@ -236,7 +223,6 @@ export function useAttemptTimings(jobs: AgentJobApi[]): AttemptTiming[] {
           }
           return { batch, response };
         } catch {
-          // A failed batch keeps the timing its turns already carry.
           return { batch, response: null };
         }
       });

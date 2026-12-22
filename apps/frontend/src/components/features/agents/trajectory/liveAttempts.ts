@@ -1,14 +1,7 @@
 'use client';
 
-// A running attempt's elapsed time, counted up each second. The line under the
-// composer and the trajectory's Elapsed both sum the attempts with
-// `attemptTotal`. A running attempt has no duration of its own yet, so both
-// give it the whole seconds since the start its turn's row records
-// (`started_at` of its newest attempt).
-// On a conversation page the two read one result of this hook, from
-// `ConversationMetricsProvider`, so they show the same second together. A
-// running turn whose row does not carry the start is left out of the total,
-// and the total's tooltip says that something is left out.
+// A running attempt's elapsed time, counted up each second from the start its turn's row records. A
+// running turn whose row does not carry the start is left out of the total.
 
 import { useMemo } from 'react';
 
@@ -17,7 +10,7 @@ import { useNow } from '@/lib/useNow';
 import { isActiveJobState } from '../conversationJob';
 import type { AttemptTiming } from './attemptTimings';
 
-export interface LiveAttempts {
+interface LiveAttempts {
   /** Each attempt, a running one with its time so far. */
   attempts: AttemptTiming[];
   /** Some attempt is running, so the sums count up each second. */
@@ -38,7 +31,6 @@ function runningStarts(jobs: AgentJobApi[]): Map<string, number> {
   return starts;
 }
 
-/** The attempts, each running one given its whole seconds since it started. */
 function withRunning(
   attempts: AttemptTiming[],
   starts: Map<string, number>,
@@ -51,7 +43,6 @@ function withRunning(
   });
 }
 
-/** `recorded`, the attempts of `jobs`, with each running one counting up from its start. */
 export function useLiveAttempts(jobs: AgentJobApi[], recorded: AttemptTiming[]): LiveAttempts {
   const starts = useMemo(() => runningStarts(jobs), [jobs]);
   const live = recorded.some((attempt) => attempt.durationMs === null && starts.has(attempt.key));

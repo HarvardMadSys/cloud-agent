@@ -1,6 +1,4 @@
-// What a step's stored records say: the interval and status of a call, the
-// result that answered it, the block a message record carries, and the usage
-// a native message recorded. Each reads only what the records hold.
+// What a step's stored records say.
 
 import { asRecord, asText } from './payload';
 import type {
@@ -14,10 +12,7 @@ import type {
 } from './trajectorySteps';
 import { jobIdOf } from './trajectoryStepIdentity';
 
-const INPUT_KEYS = ['input_tokens', 'input_token_count', 'prompt_tokens'];
 const OUTPUT_KEYS = ['output_tokens', 'output_token_count', 'completion_tokens'];
-const CACHE_READ_KEYS = ['cache_read_input_tokens', 'cache_read_tokens', 'cached_tokens'];
-const CACHE_WRITE_KEYS = ['cache_creation_input_tokens', 'cache_write_tokens'];
 const REASONING_KEYS = ['reasoning_tokens', 'reasoning_output_tokens', 'reasoning'];
 /** Only used when a runtime states the text share directly; never subtracted. */
 const CONTENT_KEYS = ['content_tokens', 'text_tokens'];
@@ -62,9 +57,8 @@ export function timingOf(
 }
 
 /**
- * Whether a result says its call failed. A result the host recorded as skipped
- * (`native_tool_status: skipped`, such as Claude Code's answer to an edit that
- * would change nothing) is an error on the wire but no failure of the call.
+ * Whether a result says its call failed. A skipped result, such as Claude Code's answer to an edit
+ * that would change nothing, is an error on the wire but no failure.
  */
 export function resultFailed(payload: Record<string, unknown>): boolean {
   return payload.is_error === true && payload.native_tool_status !== 'skipped';
@@ -87,7 +81,7 @@ export function statusOfTool(
   if (nativeStatus === 'completed') return 'completed';
   if (nativeStatus === 'failed') return 'failed';
   if (nativeStatus === 'cancelled') return 'cancelled';
-  // No result record. Only an attempt that is still running can still produce one.
+  // Only an attempt that is still running can still produce a result.
   if (context.isAttemptActive(jobIdOf(call), call.attempt_id)) return 'waiting';
   return 'not_recorded';
 }
@@ -129,8 +123,7 @@ export function usageOf(events: StoredEvent[]): AssistantUsage {
     .sort((left, right) => right.seq - left.seq)
     .map((event) => {
       const payload = asRecord(event.payload);
-      // pi reports a response's counters as a usage event whose payload is
-      // the usage itself; the other runtimes nest it under `usage`.
+      // pi's usage event is the usage itself; the other runtimes nest it under `usage`.
       return event.event_type === 'usage' && payload.usage === undefined
         ? payload
         : asRecord(payload.usage);
@@ -139,10 +132,7 @@ export function usageOf(events: StoredEvent[]): AssistantUsage {
     snapshots.map((usage) => firstCount(usage, keys)).find((count) => count !== null) ?? null;
   return {
     outputTokens: latestCount(OUTPUT_KEYS),
-    inputTokens: latestCount(INPUT_KEYS),
     reasoningTokens: latestCount(REASONING_KEYS),
     contentTokens: latestCount(CONTENT_KEYS),
-    cacheReadTokens: latestCount(CACHE_READ_KEYS),
-    cacheWriteTokens: latestCount(CACHE_WRITE_KEYS),
   };
 }

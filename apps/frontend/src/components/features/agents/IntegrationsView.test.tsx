@@ -71,8 +71,6 @@ vi.mock('@/lib/api/agentMemory', () => ({
 
 vi.mock('@/lib/api/insights', () => ({ getInsights: vi.fn() }));
 
-// The MCP section loads its own connections; mocked empty so this file stays
-// about the source-control rows.
 vi.mock('@/lib/api/mcp', () => ({
   listMcpConnections: vi.fn(),
   testMcpConnection: vi.fn(),
@@ -99,6 +97,7 @@ import {
 } from '@/lib/api/agents';
 import { listMcpConnections } from '@/lib/api/mcp';
 import { agentConfig } from '@/test/connectionConfig';
+import { deferred } from '@/test/deferred';
 
 const mockedGetIntegrations = getAgentIntegrations as unknown as ReturnType<typeof vi.fn>;
 const mockedDisconnect = disconnectAgentIntegration as unknown as ReturnType<typeof vi.fn>;
@@ -158,7 +157,6 @@ const integrations: AgentIntegrationsApi = {
   ],
 };
 
-/** GitHub as the service reports it while its App cannot be loaded. */
 function unloadedGithub(
   overrides: Partial<AgentIntegrationProviderApi> = {},
 ): AgentIntegrationProviderApi {
@@ -212,7 +210,6 @@ describe('IntegrationsView', () => {
   it('shows environment management even while the capability request is unavailable', async () => {
     vi.mocked(getAgentConfig).mockRejectedValue(new Error('Config unavailable'));
     mockedGetIntegrations.mockResolvedValue(integrations);
-    // The manager draws the whole page, its heading included (asserted in its own test).
     render(<EnvironmentsPage />);
     expect(screen.getByTestId('environment-manager')).toBeInTheDocument();
   });
@@ -403,8 +400,6 @@ describe('IntegrationsView', () => {
 
     render(<IntegrationsView />);
 
-    // GitHub only: a provider that is not offered yet does not tell a user to
-    // go and ask an admin for it.
     expect(await screen.findAllByText('Admin setup required')).toHaveLength(1);
     expect(screen.getAllByText('Coming soon')).toHaveLength(1);
   });
@@ -437,9 +432,8 @@ describe('IntegrationsView', () => {
       await act(async () => {
         render(<IntegrationsView />);
       });
-      // Issue #47: a GitHub App the service could not load reads as "temporarily
-      // unavailable". "Admin setup required" sent operators to check configuration
-      // that was already correct, when the service only had to read its key again.
+      // "Admin setup required" sent operators to check configuration that was already correct
+      // (#47).
       expect(screen.getByText('Temporarily unavailable')).toBeInTheDocument();
       expect(screen.queryByText('Admin setup required')).not.toBeInTheDocument();
 
@@ -485,9 +479,7 @@ describe('IntegrationsView', () => {
   });
 
   it('never lets an older re-check undo a disconnect made after it was sent', async () => {
-    // A background re-check sent before a disconnect can be answered after the
-    // reload that followed it. Applied in arrival order, it put the removed
-    // account back on the page.
+    // A re-check sent before a disconnect can answer after the reload that followed it.
     vi.useFakeTimers();
     try {
       const connectedWhileDown: AgentIntegrationsApi = {
@@ -496,15 +488,10 @@ describe('IntegrationsView', () => {
           integrations.providers[1],
         ],
       };
-      let answerStaleCheck: (value: AgentIntegrationsApi) => void = () => undefined;
+      const held = deferred<AgentIntegrationsApi>();
       mockedGetIntegrations
         .mockResolvedValueOnce(connectedWhileDown)
-        .mockImplementationOnce(
-          () =>
-            new Promise<AgentIntegrationsApi>((resolve) => {
-              answerStaleCheck = resolve;
-            }),
-        )
+        .mockImplementationOnce(() => held.promise)
         .mockResolvedValue({ providers: [unloadedGithub(), integrations.providers[1]] });
       vi.mocked(disconnectGitHubAccount).mockResolvedValue({
         providers: [unloadedGithub(), integrations.providers[1]],
@@ -526,7 +513,7 @@ describe('IntegrationsView', () => {
       expect(screen.queryByText('HarvardMadSys')).not.toBeInTheDocument();
 
       await act(async () => {
-        answerStaleCheck(connectedWhileDown);
+        held.resolve(connectedWhileDown);
         await vi.advanceTimersByTimeAsync(0);
       });
 
@@ -539,7 +526,6 @@ describe('IntegrationsView', () => {
   });
 
   it('does not keep asking about a GitLab that failed to load', async () => {
-    // The service never retries GitLab: its configuration is environment only.
     vi.useFakeTimers();
     try {
       mockedGetIntegrations.mockResolvedValue({
@@ -592,13 +578,9 @@ describe('IntegrationsView', () => {
 
     await screen.findByText('Connected as HarvardMadSys · 2 repositories');
     expect(screen.getByRole('button', { name: 'Manage GitHub' })).toBeInTheDocument();
-    // Was 1, from the GitLab row this response omits — that row now reads
-    // "Coming soon" instead, and GitHub's is the connected one.
     expect(screen.queryAllByText('Admin setup required')).toHaveLength(0);
   });
 
-  // Beside Manage rather than inside it: adding a personal account or another
-  // organization happens there, and behind a menu nobody found it.
   it('offers a repository configuration link for a connected installation', async () => {
     mockedGetIntegrations.mockResolvedValue({
       providers: [
@@ -620,9 +602,6 @@ describe('IntegrationsView', () => {
     );
   });
 
-  // One way out for GitHub. Removing an installation lasted only until the
-  // next connection, and reauthorizing only mattered for an installation made
-  // outside this page — both covered by disconnecting and connecting again.
   it('opens the Manage menu with arrows, closes it on Escape, and returns focus', async () => {
     mockedGetIntegrations.mockResolvedValue(integrations);
     render(<IntegrationsView />);
@@ -640,8 +619,6 @@ describe('IntegrationsView', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
-  // The user's token is kept for GitHub to be asked as them; removing
-  // installations one by one leaves it, so the whole connection has its own way out.
   it('disconnects GitHub as a whole and shows the state the service answers', async () => {
     mockedGetIntegrations.mockResolvedValue(integrations);
     vi.mocked(disconnectGitHubAccount).mockResolvedValue({
@@ -660,20 +637,14 @@ describe('IntegrationsView', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('GitHub disconnected.');
     expect(screen.queryByText(/Connected as/)).not.toBeInTheDocument();
     expect(mockedDisconnect).not.toHaveBeenCalled();
-    // One request: the answer is the page's state, not a reason to reload it.
     expect(mockedGetIntegrations).toHaveBeenCalledTimes(1);
   });
 
   it('ends the skeleton of a reload that a disconnect overtook', async () => {
-    // The disconnect's answer is the page's state, so the reload sent before
-    // it is dropped when it arrives; the skeleton that reload put up must not
-    // stay on with it, hiding every action until the page is reloaded.
-    let answerReload: (value: AgentIntegrationsApi) => void = () => undefined;
-    mockedGetIntegrations.mockResolvedValueOnce(integrations).mockReturnValueOnce(
-      new Promise<AgentIntegrationsApi>((resolve) => {
-        answerReload = resolve;
-      }),
-    );
+    // The disconnect's answer is the page's state: the reload sent before it is dropped, and its
+    // skeleton goes too.
+    const held = deferred<AgentIntegrationsApi>();
+    mockedGetIntegrations.mockResolvedValueOnce(integrations).mockReturnValueOnce(held.promise);
     vi.mocked(disconnectGitHubAccount).mockResolvedValue({
       providers: [
         { ...integrations.providers[0], connected: false, accounts: [], repositories: [] },
@@ -689,7 +660,7 @@ describe('IntegrationsView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
     expect(await screen.findByRole('status')).toHaveTextContent('GitHub disconnected.');
-    await act(async () => answerReload(integrations));
+    await act(async () => held.resolve(integrations));
 
     expect(screen.queryByLabelText('Loading GitHub')).not.toBeInTheDocument();
     expect(screen.queryByText('Loading connection status…')).not.toBeInTheDocument();
@@ -697,8 +668,6 @@ describe('IntegrationsView', () => {
   });
 
   it('tries a failed disconnect again from its confirmation, not by reading the page again', async () => {
-    // "Try again" read the page again: the error went as if the disconnect
-    // had been handled, and the disconnect was never sent again.
     mockedGetIntegrations.mockResolvedValue(integrations);
     vi.mocked(disconnectGitHubAccount)
       .mockRejectedValueOnce(new Error('GitHub did not answer in time.'))
@@ -758,9 +727,7 @@ describe('IntegrationsView', () => {
   });
 
   it('keeps a connected GitLab account manageable', async () => {
-    // "Coming soon" replaces the invitation to connect, not the way out of a
-    // connection somebody already has. Hiding Manage here would strand them
-    // with a token grant they cannot revoke from this page.
+    // "Coming soon" replaces the invitation to connect, not the way out of a connection.
     mockedGetIntegrations.mockResolvedValue({
       providers: [
         {
@@ -774,14 +741,11 @@ describe('IntegrationsView', () => {
     render(<IntegrationsView />);
 
     expect(await screen.findByRole('button', { name: 'Manage GitLab' })).toBeInTheDocument();
-    // None left: GitLab's is gone because it is connected, and the MCP section
-    // no longer carries a placeholder pill.
     expect(screen.queryAllByText('Coming soon')).toHaveLength(0);
   });
 });
 
 describe('IntegrationsView in Chinese', () => {
-  // Chinese loads on demand, and these tests read it synchronously.
   beforeAll(async () => {
     await loadDictionary('zh-CN');
   });
@@ -791,7 +755,6 @@ describe('IntegrationsView in Chinese', () => {
     return render(<LocaleProvider>{view}</LocaleProvider>);
   }
 
-  /** The account menu's language choice, which changes an open page in place. */
   function LanguageMenu() {
     const { setLocale } = useLocale();
     return (
@@ -806,7 +769,6 @@ describe('IntegrationsView in Chinese', () => {
     );
   }
 
-  /** The page in English, with a language menu to change it while it is open. */
   function renderSwitchable(view: React.ReactNode) {
     return render(
       <LocaleProvider>
@@ -832,7 +794,6 @@ describe('IntegrationsView in Chinese', () => {
     });
     renderInChinese(<IntegrationsView connectedProvider="github" />);
 
-    // Listed as Chinese lists names, with 、 rather than English's comma.
     expect(
       await screen.findByText('已连接：HarvardMadSys、realtmxi · 2 个仓库'),
     ).toBeInTheDocument();
@@ -848,8 +809,6 @@ describe('IntegrationsView in Chinese', () => {
     expect(screen.getByText('断开 GitHub？重新连接之前，Agent 将无法使用它。')).toBeVisible();
   });
 
-  // A change of language re-renders the page from what it holds. Loading it
-  // again flashed the skeleton, cleared an error and asked the service twice.
   it('changes language in place, without asking the service again', async () => {
     mockedGetIntegrations.mockResolvedValue(integrations);
     renderSwitchable(<IntegrationsView />);
@@ -863,7 +822,6 @@ describe('IntegrationsView in Chinese', () => {
   });
 
   it("keeps an error on screen through a change of language, and the service's words as sent", async () => {
-    // Not an Error, so the page words it, and words it again in the new language.
     mockedGetIntegrations.mockRejectedValueOnce('offline');
     renderSwitchable(<IntegrationsView />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load integrations.');

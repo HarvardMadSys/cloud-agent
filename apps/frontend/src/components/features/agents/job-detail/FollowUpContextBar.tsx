@@ -11,20 +11,15 @@ import type { useThreadComposerMcp } from '../mcp/useThreadComposerMcp';
 import type { ComposerSsh } from '../ssh/useComposerSsh';
 import { useLatestRequest } from './latestRequestContext';
 
-/** Whether two selections name the same skills. */
 function sameSkills(a: readonly SelectedSkillApi[], b: readonly SelectedSkillApi[]): boolean {
   const ids = new Set(b.map((skill) => skill.id));
   return a.length === ids.size && a.every((skill) => ids.has(skill.id));
 }
 
 /**
- * What is selected for the next message besides its text: the MCP and SSH
- * servers that are on, the skills, and the estimated size of the tool schemas
- * the latest request's run sent, when the request meter measured them. The
- * line shows while a server is on or the skills differ from the last turn's.
- * A typed `/goal` sets the task's goal and sends nothing else, so the line has
- * the goal alone. The project is in the header and an active goal in its own
- * band, so neither is repeated.
+ * What is selected for the next message besides its text. It shows while a server is on or the
+ * skills differ from the last turn's; a typed `/goal` sends nothing else, so it has the goal
+ * alone.
  */
 export function FollowUpContextBar({
   draft,

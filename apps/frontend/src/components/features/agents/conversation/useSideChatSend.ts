@@ -26,7 +26,6 @@ import { sideChatFailure } from './useSideChatSession';
 
 interface SideChatSendOptions {
   ready: boolean;
-  /** The side chat's own opening: preparing, waiting, ready or error. */
   status: string;
   current: AgentJob | null;
   session: { threadId?: string } | null;
@@ -50,21 +49,15 @@ interface SideChatSendOptions {
   submission: MutableRefObject<boolean>;
   /** Set once a stop is asked for, until the turn stops or the request fails. */
   stopRequested: MutableRefObject<boolean>;
-  mounted: MutableRefObject<boolean>;
+  mounted: { readonly current: boolean };
   setSubmitting: (submitting: boolean) => void;
   setStopping: (stopping: boolean) => void;
   setActionError: (error: string | null) => void;
-  /** Set when a message was sent before the side chat was ready; it goes once it is. */
+  /** A message was sent before the side chat was ready; it goes once it is. */
   sendWhenReady: boolean;
   setSendWhenReady: (held: boolean) => void;
 }
 
-/**
- * What the side chat sends and stops: the composer's message (`send`), the
- * fix for a completed code review (`fixReview`) and the running turn's stop
- * (`stop`). The state they set is declared in the component, before the
- * values they read.
- */
 export function useSideChatSend({
   ready,
   status,
@@ -97,8 +90,7 @@ export function useSideChatSend({
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!ready) {
-      // Held, not refused: the effect below sends what the box holds once the
-      // side chat is ready, as a press of Send would then.
+      // Held, not refused: the effect below sends what the box holds once the side chat is ready.
       if (draft.trim() && !unavailable) {
         setActionError(null);
         setSendWhenReady(true);
@@ -120,14 +112,12 @@ export function useSideChatSend({
     );
   }
 
-  // The render's own `sendDraft`, so the held message is the box's text and
-  // model as they are when the side chat becomes ready.
+  // The render's own `sendDraft`, so the held message is the box's text and model as they are by
+  // then.
   const latestSendDraft = useRef(sendDraft);
   latestSendDraft.current = sendDraft;
   const emptied = !draft.trim();
-  // What a press of Send also waits for (the button is disabled meanwhile): an
-  // image still uploading, or a model the side chat cannot use yet. The held
-  // message keeps waiting through them rather than being dropped unsent.
+  // What disables Send also holds the message, rather than dropping it unsent.
   const sendBlocked = attachments.uploading || modelUnavailable;
   useEffect(() => {
     if (!sendWhenReady) return;
@@ -171,9 +161,7 @@ export function useSideChatSend({
     const sentDraft = draft;
     try {
       const result = await sendingAttachments(
-        requestId
-          ? submitThreadMessage(threadId, body, { requestId })
-          : submitThreadMessage(threadId, body),
+        submitThreadMessage(threadId, body, ...(requestId ? [{ requestId }] : [])),
       );
       if (!mounted.current) return;
       showSent(result, clearDraft, sentDraft);
@@ -187,7 +175,6 @@ export function useSideChatSend({
     }
   }
 
-  /** What the pane does once the service has a message `sendMessage` sent. */
   function showSent(result: ThreadMessageResultApi, clearDraft: boolean, sentDraft: string) {
     if (clearDraft) {
       // Typed while this message was on its way, the box holds the next one.
@@ -195,8 +182,8 @@ export function useSideChatSend({
       resetAttachments();
     }
     queue.apply(result);
-    // Idle, the message is the side chat's next turn now and the pane moves
-    // to it; busy, it waits above the composer and nothing moves.
+    // Idle, the message is the side chat's next turn and the pane moves to it; busy, it waits
+    // above the composer.
     if (result.job) {
       if (!advance(result.job)) {
         setActionError('sideChat.sentRestoreFailed');

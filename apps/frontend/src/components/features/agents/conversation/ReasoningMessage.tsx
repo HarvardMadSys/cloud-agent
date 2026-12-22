@@ -11,12 +11,9 @@ import { ProcessDisclosureState } from './transcriptDisclosure';
 type ThinkingEvent = Extract<AgentEvent, { kind: 'thinking' }>;
 
 /**
- * Recorded reasoning, folded until the reader opens it.
- *
- * A long turn holds hundreds of these, and opening a conversation parsed the
- * Markdown of every one while it showed none of them. Folded, the text stays
- * plain, which still lets finding a word in the page open the right one; its
- * Markdown is parsed once it is open.
+ * Recorded reasoning, folded until the reader opens it. A long turn holds hundreds, so the
+ * Markdown is parsed only once open; folded, plain text still lets find in page open the right
+ * one.
  */
 export function ReasoningMessage({ event, blockKey }: { event: ThinkingEvent; blockKey?: string }) {
   const t = useT();
@@ -54,7 +51,7 @@ export function ReasoningMessage({ event, blockKey }: { event: ThinkingEvent; bl
           // Said before the browser opens it, so the text is never drawn
           // once at rest and then again from the start of its entrance.
           onClick={() => setArrive(details.current?.open === false)}
-          className="ui-focus-ring -ml-1 inline-flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-md py-1 pl-1 pr-1.5 text-[13px] text-reasoning transition-colors hover:text-reasoning-strong [&::-webkit-details-marker]:hidden"
+          className="ui-focus-ring ui-press-wide -ml-1 inline-flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-md py-1 pl-1 pr-1.5 text-[13px] text-reasoning hover:text-reasoning-strong [&::-webkit-details-marker]:hidden"
         >
           <ThoughtIcon />
           {t('transcript.reasoning')}
@@ -131,10 +128,6 @@ function ReasoningGroupView({ events }: { events: ThinkingEvent[] }) {
   );
 }
 
-/**
- * A group's consecutive reasoning, read as one. Drawn again only when one of
- * its records changes, not each time the list around it is drawn.
- */
 export const ReasoningGroup = memo(
   ReasoningGroupView,
   (previous, next) =>

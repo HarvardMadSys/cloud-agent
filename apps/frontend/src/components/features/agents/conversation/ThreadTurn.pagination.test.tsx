@@ -42,7 +42,6 @@ describe('explicit message preview expansion', () => {
           content: 'start🙂',
           contentTruncated: true,
           nextOffset: 6,
-          createdAt: null,
         }}
         onRewind={onRewind}
       />,
@@ -80,7 +79,6 @@ describe('explicit message preview expansion', () => {
           content: 'prefix',
           contentTruncated: true,
           nextOffset: 6,
-          createdAt: null,
         }}
       />,
     );

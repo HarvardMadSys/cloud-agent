@@ -22,8 +22,6 @@ function Options({ initiallyActive = false }: { initiallyActive?: boolean }) {
   );
 }
 
-// A popover on its button: a non-modal dialog, so it no longer pushes the
-// composer and the page down by its height when it opens.
 it('keeps secondary controls mounted but hidden until the options are opened', () => {
   render(<Options />);
   const trigger = screen.getByRole('button', { name: 'Prompt options' });
@@ -50,14 +48,12 @@ it('closes on Escape from its own button, where focus stays after opening', () =
   fireEvent.click(trigger);
   trigger.focus();
 
-  // dispatchEvent answers false once a handler has claimed the key. The task
-  // page's Stop shortcut leaves a claimed Escape alone; unclaimed, this press
-  // cancelled the running turn.
+  // `dispatchEvent` answers false once a handler claimed the key; unclaimed, this press would stop
+  // the run.
   expect(fireEvent.keyDown(trigger, { key: 'Escape' })).toBe(false);
   expect(trigger).toHaveAttribute('aria-expanded', 'false');
   expect(trigger).toHaveFocus();
 
-  // Closed, the button has nothing to put away and leaves the key alone.
   expect(fireEvent.keyDown(trigger, { key: 'Escape' })).toBe(true);
 });
 
@@ -85,7 +81,6 @@ it('puts itself away on a press outside, leaving focus there, unless its work is
   const trigger = screen.getByRole('button', { name: 'Prompt options' });
   fireEvent.click(trigger);
   const panel = screen.getByRole('dialog', { name: 'Prompt options' });
-  // A press inside keeps it.
   fireEvent.pointerDown(screen.getByRole('button', { name: 'Improve prompt' }));
   expect(panel).toBeVisible();
   const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });

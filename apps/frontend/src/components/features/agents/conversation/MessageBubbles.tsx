@@ -35,7 +35,7 @@ function MessageActionButton({
       onClick={onClick}
       aria-label={label}
       title={label}
-      className="ui-focus-ring inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-secondary hover:bg-gray-100 dark:hover:bg-white/10 hover:text-foreground"
+      className="ui-focus-ring ui-press inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-secondary hover:bg-gray-100 dark:hover:bg-white/10 hover:text-foreground"
     >
       {children}
     </button>
@@ -75,7 +75,6 @@ function MessageActions({
   );
 }
 
-/** A prompt's text with Copy beside it, so its bubble reserves no action row. */
 function MessageContent({ text }: { text: string }) {
   const t = useT();
   return (
@@ -88,7 +87,7 @@ function MessageContent({ text }: { text: string }) {
         aria-label={t('transcript.copyMessage')}
         title={t('transcript.copyMessage')}
         onClick={() => void copyMessage(text, t)}
-        className="ui-focus-ring inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-gray-500 transition-opacity hover:bg-gray-100 hover:text-gray-700 md:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200 [@media(hover:none)]:!opacity-100 [@media(pointer:coarse)]:!opacity-100 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+        className="ui-focus-ring ui-press inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-700 md:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200 [@media(hover:none)]:!opacity-100 [@media(pointer:coarse)]:!opacity-100 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
       >
         <CopyIcon />
       </button>
@@ -109,12 +108,9 @@ export function AssistantMessage({
   blockKey?: string;
 }) {
   const t = useT();
-  // The turn's last message has its actions in the row under it, with the
-  // footer. A message the agent wrote between its calls has only Copy, and a
-  // row for it left a blank line's height under every sentence: there Copy
-  // lifts off the message's corner under the pointer. Beside the text, as a
-  // prompt's bubble has it, Copy took 2rem from the column, so a reply's code
-  // and tables stopped short of the column's edge in Compact.
+  // A message written between calls has only Copy, which lifts off its corner under the pointer: a
+  // row for it would leave a blank line under every sentence, and beside the text it would keep a
+  // reply's code and tables short of the column's edge.
   const interim = !footer && !extraActions;
   const actions = (
     <MessageActions floating={interim}>
@@ -158,21 +154,17 @@ export function UserMessage({
   blockKey?: string;
   busy?: boolean;
   onRewind?: () => void;
-  /** A mark over the bubble, such as when a message sent into a running turn arrived. */
   badge?: ReactNode;
-  /** The files the message carried, named over it. */
   attachments?: AttachedFile[];
 }) {
   const t = useT();
-  // Something over the bubble may be wider than a short message.
   const above = Boolean(badge) || Boolean(attachments?.length);
   return (
     <div data-block-key={blockKey} className="group my-3 ml-auto w-fit max-w-[88%]">
       {badge ? <div className="mb-1 flex justify-end">{badge}</div> : null}
       {attachments ? <SentAttachments files={attachments} /> : null}
-      {/* Copy rides inside the bubble as an icon, so the bubble is only as tall
-          and as wide as what was sent; a badge or a row of files wider than a
-          short message does not widen it. */}
+      {/* Copy rides inside the bubble as an icon, so the bubble is only as tall and as wide as
+          what was sent. */}
       <div
         className={`${above ? 'ml-auto w-fit max-w-full' : ''} min-w-0 rounded-2xl rounded-tr-md bg-gray-100 py-2 pl-3.5 pr-2 text-sm leading-6 text-gray-900 ring-1 ring-inset ring-gray-900/[0.04] dark:bg-white/[0.07] dark:text-gray-100 dark:ring-white/[0.06]`}
       >

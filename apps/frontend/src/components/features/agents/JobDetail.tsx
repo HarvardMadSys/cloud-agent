@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { StoredEvent } from './trajectory/trajectorySteps';
 import { JobComposer } from './job-detail/JobComposer';
 import { JobDetailHeader } from './job-detail/JobDetailHeader';
 import { JobDetailProviders } from './job-detail/JobDetailProviders';
@@ -38,7 +39,7 @@ import { questionTurnOf } from './job-detail/questionTurn';
 import { useT } from '@/components/providers';
 import { useMountedRef } from '@/lib/useMountedRef';
 
-import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
+import type { AgentJobApi } from '@/lib/api/agents';
 import { turnActivityOverview } from './conversation/activityOverview';
 import { codeReviewPrompt } from './conversation/codeReview';
 import { hasLostContext } from './conversationJob';
@@ -53,10 +54,9 @@ import { useForkLineage } from './fork/useForkLineage';
 import { runState } from './runState';
 import { useShowRun } from './shownRun';
 
-const EMPTY_STORED_EVENTS: (AgentJobEventApi | AgentThreadEventApi)[] = [];
+const EMPTY_STORED_EVENTS: StoredEvent[] = [];
 const EMPTY_THREAD_JOBS: AgentJobApi[] = [];
 
-/** Coordinates conversation requests and composes the focused job-detail views. */
 export function JobDetail({
   job,
   userId,
@@ -68,8 +68,8 @@ export function JobDetail({
 }: {
   job: AgentJob;
   userId?: string;
-  /** The stored stream, for the trajectory tab. Absent in fixtures. */
-  events?: (AgentJobEventApi | AgentThreadEventApi)[];
+  /** The stored stream; absent in fixtures. */
+  events?: StoredEvent[];
   /** The conversation's turn rows, so Run details can describe a past turn. */
   threadJobs?: AgentJobApi[];
   /** The page is still reading the conversation's events, so a step link waits for them. */
@@ -91,26 +91,13 @@ export function JobDetail({
   } = panels;
   const [singleKeys] = useSingleKeysPreference(userId);
   useViewKeys(panels.setTab, singleKeys);
-  const liveAttempt = useMemo(
-    () => (job.attempts.length > 0 ? job.attempts[job.attempts.length - 1].no : 0),
-    [job.attempts],
-  );
+  const liveAttempt = job.attempts.at(-1)?.no ?? 0;
   const [attemptNo, setAttemptNo] = useState(liveAttempt);
-  // What the remount used to do. Moving to the next turn of a conversation no
-  // longer rebuilds this component, so the attempt selection has to follow the
-  // turn explicitly — otherwise turn two would open showing turn one's chosen
-  // attempt.
-  useEffect(() => {
-    setAttemptNo(liveAttempt);
-    // Only when the turn changes: re-running this on every attempt update
-    // would fight the reader's own selection.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [job.id]);
+  useEffect(() => setAttemptNo(liveAttempt), [job.id, liveAttempt]);
   const [title, setTitle] = useState(job.title);
   useEffect(() => setTitle(job.title), [job.title, job.threadId]);
   // Only the composer reads the text, so a keystroke does not draw this page again.
   const draft = useComposerDraftStore({ userId, threadId });
-  const { setValue: setFollowUp } = draft;
   const currentDraftScope = useRef(draft.capture().scope);
   currentDraftScope.current = draft.capture().scope;
   const composerMounted = useMountedRef();
@@ -128,35 +115,14 @@ export function JobDetail({
   const { config } = settings;
   const runActions = useJobRunActions({ job, userId, onReload, onError: setActionError });
   const { stopping, forking, stop, forkFrom, canReview } = runActions;
-  // One reading of where the run stands, for every place on the page that says
-  // it and for the sidebar row of this conversation.
   const run = runState(job, { latest: parentTurn === undefined, stopping });
   useShowRun(job);
   const lineage = useForkLineage({ job, threadJobs, load: panels.trajectoryBuilt });
-  // The first turn of the owner's first conversation explains itself as it
-  // goes, and says where its pull request is when it has one.
+  // The first turn of the owner's first conversation explains itself as it goes.
   const { onlyThreadId } = useFirstRun();
   const firstRun = job.turnNo === 1 && onlyThreadId === threadId;
-  useEffect(() => setAttemptNo(liveAttempt), [liveAttempt]);
-
-  // Edit & rewind creates the native child immediately, then leaves the
-  // replacement prompt as a one-shot draft on that child's landing page.
-  useEffect(() => {
-    const key = `agent-rewind-draft-${job.id}`;
-    let draft: string | null = null;
-    try {
-      draft = sessionStorage.getItem(key);
-      if (draft) sessionStorage.removeItem(key);
-    } catch {
-      return;
-    }
-    if (draft) setFollowUp(draft);
-  }, [job.id, setFollowUp]);
 
   const isArchived = Boolean(job.archivedAt);
-  // `contextStatus` describes the selected attempt. `nativeState` is the
-  // current membership truth, so it also closes the composer when someone is
-  // viewing an older successful turn after a later admitted turn was lost.
   const contextLost = hasLostContext(job);
   const questionTurn = questionTurnOf(job, threadJobs, contextLost);
   const terminalWorkspaceReady = useTerminalWorkspaceReady(job);
@@ -187,7 +153,6 @@ export function JobDetail({
   const activityOverview = useMemo(() => turnActivityOverview(visibleEvents), [visibleEvents]);
   const activity = useActivityPane({ panels, overview: activityOverview });
   const { activityVisible } = activity;
-  // The to-dos list belongs to Chat, and so does the status line's way in to it.
   const todoControl = {
     overview: activityOverview,
     open: activity.shownKind === 'todos',
@@ -280,44 +245,25 @@ export function JobDetail({
         onStop={() => void stop()}
       />
 
-      {/* Clipped, never scrolled. Visually hidden text in the transcript is
-          positioned by the column below, outside the transcript's scroller,
-          so this row overflows by up to the transcript's height. As
-          `overflow: hidden` it could be scrolled, and a scroll into view
-          moved the chat column up and left a blank band under the composer
-          until the page was reloaded.
-          A grid of one row: the conversation is the first track,
-          `minmax(0, 1fr)`, and each pane beside it that is open and in the
-          row adds a track of its own width. Opening a pane narrows the
-          conversation's track, so its views lay out again in what is left
-          and nothing of them runs under the pane. A pane shown as a sheet or
-          in full screen is fixed, so it takes no track. */}
+      {/* `clip`, not `hidden`: visually hidden transcript text overflows this row, and a scroll
+          into view would move the chat column up. The conversation is the first track and each
+          open pane adds its own; one shown as a sheet or in full screen is fixed and takes
+          none. */}
       <div
         ref={layoutContainerRef}
         className="grid min-h-0 flex-1 grid-flow-col grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-clip"
       >
-        {/* The rail's positioning layer: a sibling of the scroller, so it never
-            adds to the transcript's scrollHeight, and inside the Chat column,
-            so it stays beside the conversation when the workspace opens. */}
+        {/* The rail's positioning layer: a sibling of the scroller, so it never adds to its
+            scrollHeight. */}
         <div className="relative flex min-h-0 min-w-0">
           <div
             ref={scroll.containerRef}
             role="region"
             aria-label={t('conversationPage.progress')}
-            // A scrollable region belongs in the tab order: without it the
-            // transcript can only be scrolled by focusing something inside it,
-            // and the one thing this feature must never do is move a reader
-            // who is looking somewhere else.
+            // In the tab order, so a keyboard can scroll the transcript.
             tabIndex={0}
             className="flex min-w-0 flex-1 flex-col overflow-y-auto overscroll-y-none [overflow-anchor:none] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
           >
-            {/* The rail is an overlay, so where the column reaches it the
-                text gives back the width it occupies rather than running
-                underneath the marks (chatColumnPadding). The
-                trajectory is a wide table of steps, so it keeps the width the
-                inspector is not holding instead of a reading column. Chat's
-                column keeps one width (CHAT_COLUMN_MAX_WIDTH), which its
-                prose fills (CHAT_PROSE_MEASURE). */}
             <div
               className={`flex w-full flex-1 flex-col pb-4 pt-4 ${
                 tab !== 'chat'
@@ -406,8 +352,7 @@ export function JobDetail({
             </div>
           </div>
 
-          {/* Above the transcript, below its composer and the page header:
-              the design's order is body, rail preview, composer, header. */}
+          {/* After the transcript, so it paints above it but below the composer and the header. */}
           {showRail ? (
             <TurnRailOverlay
               navigationEntries={navigationEntries}

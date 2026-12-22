@@ -14,9 +14,7 @@ function PanelLoading({ label }: { label: TranslationKey }) {
   );
 }
 
-// These panels are optional: loading a conversation should not also load its
-// terminal, file browser, side chats, and execution inspectors. Each loading
-// view also keeps its suspended import inside the panel in the App Router.
+// Optional panels, so loading a conversation does not also load them.
 export const TerminalWorkspace = dynamic(
   () => import('../workspace/TerminalWorkspace').then((module) => module.TerminalWorkspace),
   { loading: () => <PanelLoading label="conversationPage.loadingTerminal" /> },

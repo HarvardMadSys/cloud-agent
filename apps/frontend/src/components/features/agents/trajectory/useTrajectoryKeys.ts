@@ -1,9 +1,5 @@
 'use client';
 
-// The Trajectory tab's single-key shortcuts (`TRAJECTORY_KEYS`). They answer
-// only while focus is outside every field, dialog and menu, and outside the
-// workspace and its terminals, which keep their own keys.
-
 import { useEffect, useRef } from 'react';
 
 import {
@@ -57,7 +53,6 @@ export interface TrajectoryKeyTargets {
   onSelectStep: (key: string) => void;
   onCopyStep: (step: TrajectoryStep) => void;
   onHelp: () => void;
-  /** Focus the step search. */
   onSearch: () => void;
   /** Turn a filter chip on, or off when it is on. */
   onToggleFilter: (filter: StepFilter) => void;
@@ -116,8 +111,7 @@ export function useTrajectoryKeys(targets: TrajectoryKeyTargets, enabled: boolea
       }
       const action = trajectoryKeyAction(event, prefixed);
       if (action === null || (event.repeat && !REPEATS.has(action))) return;
-      // A key that has nothing to do here (no selection to copy, no step past
-      // the last) is left to whatever else listens for it.
+      // A key that has nothing to do here is left to whatever else listens for it.
       const focus = event.target instanceof Element ? event.target : null;
       if (act(action, latest.current, focus)) event.preventDefault();
     };

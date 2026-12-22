@@ -1,10 +1,7 @@
 'use client';
 
-// The assistant detail: what one native message produced.
-//
-// Everything here belongs to that message alone. Turn totals are deliberately
-// absent — a per-turn number placed on one step reads as this step's cost, and
-// the ledger already answers the per-turn question in Run details.
+// What one native message produced. Turn totals are deliberately absent: a per-turn number placed
+// on one step reads as this step's cost.
 
 import { useT } from '@/components/providers';
 import { Markdown } from '@/components/ui/Markdown';

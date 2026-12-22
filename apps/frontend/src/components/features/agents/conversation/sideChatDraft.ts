@@ -9,7 +9,6 @@ export function sideChatDraftKey(
   return userId ? sideChatKeys(userId, threadId, tabId).draft : '';
 }
 
-/** The draft kept under `draftKey`, or '' when there is none or storage cannot be read. */
 export function readSideChatDraft(draftKey: string): string {
   try {
     return draftKey ? (sessionStorage.getItem(draftKey) ?? '') : '';
@@ -18,7 +17,6 @@ export function readSideChatDraft(draftKey: string): string {
   }
 }
 
-/** Keep `draft` under `draftKey`, or remove the kept one when `draft` is empty. */
 export function storeSideChatDraft(draftKey: string, draft: string): void {
   if (!draftKey) return;
   try {

@@ -4,15 +4,10 @@ import { useT } from '@/components/providers';
 import type { TrajectoryStep } from './trajectorySteps';
 
 /**
- * The mark of a message the owner sent into a running turn, on its row in the
- * Trajectory and on its bubble in Chat: the agent's step it arrived during, as
- * `numberSteps` numbers the turn's steps, or only "Steer" when that cannot be
- * known. Nothing for any other message.
- *
- * `shrinks`: the mark shares a one-line row with the message's text, so on a
- * narrow screen it gives up width to that text and ends in an ellipsis; its
- * title keeps the whole text. `pending`: the step is about to be known, so the
- * mark keeps its line but is not shown, and appears once, with its final text.
+ * The mark of a message the owner sent into a running turn: the agent's step it arrived during, or
+ * only "Steer" when that cannot be known. `shrinks`: on a narrow screen it gives up width to the
+ * message's text beside it. `pending`: the step is about to be known, so the mark keeps its place
+ * but is not shown.
  */
 export function SteerBadge({
   steer,

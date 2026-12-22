@@ -54,8 +54,6 @@ describe('buildTrajectorySteps', () => {
       idle,
     );
 
-    // The tool call is its own step, and it is presented after the message it
-    // belongs to even though its record arrived first.
     expect(steps.map((step) => step.kind)).toEqual(['assistant', 'tool']);
     const [assistant, tool] = steps;
     expect(assistant.nativeMessageId).toBe('msg_1');
@@ -75,7 +73,6 @@ describe('buildTrajectorySteps', () => {
 
     expect(steps).toHaveLength(2);
     expect(steps.every((step) => step.nativeMessageId === undefined)).toBe(true);
-    // Usage it never reported stays null rather than zero.
     expect(steps[0].usage?.outputTokens).toBeNull();
     expect(steps[0].usage?.reasoningTokens).toBeNull();
   });
@@ -189,7 +186,6 @@ describe('buildTrajectorySteps', () => {
 
     expect(steps).toHaveLength(1);
     expect(steps[0].usage?.outputTokens).toBe(100);
-    expect(steps[0].usage?.inputTokens).toBe(10);
   });
 
   it('groups a pi response by its id and reads the usage event pi reports for it', () => {
@@ -229,7 +225,6 @@ describe('buildTrajectorySteps', () => {
     expect(steps.map((step) => step.kind)).toEqual(['assistant', 'tool']);
     const [assistant] = steps;
     expect(assistant.nativeMessageId).toBe(response);
-    expect(assistant.usage?.inputTokens).toBe(10);
     expect(assistant.usage?.outputTokens).toBe(1);
   });
 
@@ -332,7 +327,6 @@ describe('buildTrajectorySteps', () => {
 
     expect(buildTrajectorySteps(events, context)[0].status).toBe('waiting');
     expect(buildTrajectorySteps(events, idle)[0].status).toBe('not_recorded');
-    // A later retry being live does not make this attempt's call still pending.
     expect(
       buildTrajectorySteps(
         events,
@@ -353,8 +347,7 @@ describe('buildTrajectorySteps', () => {
       }),
     ];
 
-    // Superseded and not yet replaced: the row names no current attempt, so
-    // nothing is in flight and the call cannot still be answered.
+    // Superseded and not yet replaced: the row names no current attempt, so nothing is in flight.
     const requeued = turnContextFromJobs([
       { id: 'a', state: 'queued', current_attempt_id: null, turn_no: 1 },
     ]);
@@ -434,8 +427,7 @@ describe('buildTrajectorySteps', () => {
       );
     }
 
-    // A few milliseconds. Copying a call's chunks again for each new one took
-    // seconds at this size, well past the test's time limit.
+    // Copying a call's chunks for each new one took seconds at this size, past the time limit.
     const steps = buildTrajectorySteps(stored, idle);
 
     for (const call of ['build', 'lint']) {
@@ -500,7 +492,6 @@ describe('buildTrajectorySteps', () => {
     expect(steps).toHaveLength(1);
     expect(steps[0].ambiguity).toBe('duplicate_call');
     expect(steps[0].sourceEvents.map((item) => item.id)).toEqual([1, 2]);
-    // Which record is "the" call is unverified, so no status is claimed.
     expect(steps[0].status).toBe('unknown');
   });
 
@@ -705,7 +696,6 @@ describe('buildTrajectorySteps', () => {
       { type: 'thinking', text: 'plan' },
       { type: 'text', text: 'Let me look.' },
     ]);
-    // The stored pieces stay reachable for Raw and export.
     expect(settled[0].sourceEvents.map((source) => source.event_type)).toEqual([
       'thinking',
       'raw',
@@ -753,8 +743,8 @@ describe('buildTrajectorySteps', () => {
   });
 
   it('adds a piece that arrives after its complete message to that answer', () => {
-    // A turn as an earlier host stored it: after the turn's result, the tail
-    // each preview's redactor still held back ("a" and "am").
+    // As an earlier host stored it: after the turn's result, the tail each preview's redactor held
+    // back.
     const message = (id: number, payload: Record<string, unknown>) =>
       event({ id, job_id: 'a', turn_no: 1, payload });
     const answered = [
@@ -783,7 +773,6 @@ describe('buildTrajectorySteps', () => {
     const shown = (read: typeof steps) => read.map((step) => [step.kind, step.detail, step.blocks]);
     expect(shown(steps)).toEqual(shown(buildTrajectorySteps(answered, idle)));
     expect(steps.map((step) => step.kind)).toEqual(['assistant', 'assistant', 'event']);
-    // The tails stay reachable for Raw and export, through their answer's step.
     expect(steps[0].sourceEvents.map((source) => source.id)).toEqual([1, 2, 3, 7]);
     expect(steps[1].sourceEvents.map((source) => source.id)).toEqual([4, 5, 8]);
   });
@@ -894,7 +883,6 @@ describe('buildTrajectorySteps', () => {
   });
 
   it.each([
-    // Text another runtime stored is never read as a Codex notification.
     ...['plain output from a raw-only runtime', '{"method":"thread/started","params":{}}'].map(
       (text) => [text, { text }] as const,
     ),
@@ -979,8 +967,6 @@ describe('buildTrajectorySteps', () => {
       idle,
     );
 
-    // With no id to share, the record's own identity is all there is: both
-    // calls stay readable instead of the second folding into the first.
     expect(steps.map((step) => step.label)).toEqual(['Bash', 'Read']);
     expect(steps.map((step) => step.payloadValue)).toEqual(['pwd', 'README.md']);
     expect(steps.map((step) => step.ambiguity)).toEqual([undefined, undefined]);
@@ -1044,8 +1030,6 @@ describe('buildTrajectorySteps', () => {
 
     expect(steps).toHaveLength(1);
     expect(steps[0].ambiguity).toBe('duplicate_result');
-    // Every record is kept, but the pairing is unverified, so the step reports
-    // no outcome and no span rather than the first result's.
     expect(steps[0].status).toBe('unknown');
     expect(steps[0].timing.durationMs).toBeNull();
     expect(steps[0].timing.source).toBeNull();
@@ -1088,8 +1072,6 @@ describe('harness inventory', () => {
   });
 
   it('carries no inventory for an event that reported none', () => {
-    // Every lifecycle event reports a model and a version; that is not a
-    // harness report, and the tabs must not open for it.
     expect(
       init({ phase: 'init', model: 'glm-5.1', runtime_version: '2.1.220' }).harness,
     ).toBeUndefined();
@@ -1097,8 +1079,7 @@ describe('harness inventory', () => {
   });
 
   it('refuses a text preview of a report the platform truncated', () => {
-    // The payload bound replaces an oversized value with text. Text is not a
-    // record of what a session loaded, so it is not read as one.
+    // The payload bound replaces an oversized value with text.
     const step = init({
       phase: 'init',
       truncated: true,

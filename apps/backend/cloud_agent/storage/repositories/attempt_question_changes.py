@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
+
+from cloud_agent.ports.attempt_commands import AttemptCommands
 
 if TYPE_CHECKING:
     import asyncpg
@@ -51,15 +53,15 @@ async def notify_question_change(
     return True
 
 
-class AttemptQuestionChanges:
+class AttemptQuestionChanges(AttemptCommands):
     """Mixin for the attempt repository's fenced owner-question notification."""
 
     _pool: asyncpg.Pool
 
+    @override
     async def notify_question_change(
         self, *, job_id: str, attempt_id: int, lease_generation: int
     ) -> bool:
-        """Notify owners of a question change if this attempt still holds its lease."""
         return await notify_question_change(
             self._pool, job_id=job_id, attempt_id=attempt_id, lease_generation=lease_generation
         )

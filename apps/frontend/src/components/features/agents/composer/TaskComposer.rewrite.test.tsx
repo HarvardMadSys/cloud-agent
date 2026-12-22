@@ -14,6 +14,7 @@ import { listSkills } from '@/lib/api/skills';
 import { listSshServers } from '@/lib/api/sshServers';
 import { getUserProfile } from '@/lib/api/userProfile';
 import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { deferred } from '@/test/deferred';
 
 import { TaskComposer } from './TaskComposer';
 
@@ -49,14 +50,6 @@ const OPTIMIZED = Array.from(
   { length: 29 },
   (_, line) => `${line + 1}. Check the login flow step ${line + 1} and record what fails.`,
 ).join('\n');
-
-function deferred() {
-  let resolve!: (result: RewritePromptResult) => void;
-  const promise = new Promise<RewritePromptResult>((yes) => {
-    resolve = yes;
-  });
-  return { promise, resolve };
-}
 
 function taskBox() {
   return screen.getByRole('textbox', { name: 'What shall we build?' });
@@ -131,7 +124,7 @@ afterEach(() => {
 
 describe('Improve prompt in the new-task composer', () => {
   it('keeps Run enabled while it works, and Run sends the draft as it is and drops the late result', async () => {
-    const request = deferred();
+    const request = deferred<RewritePromptResult>();
     vi.mocked(rewritePrompt).mockReturnValueOnce(request.promise);
     render(<TaskComposer />);
     await readyToRun();

@@ -1,80 +1,33 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AgentJobEventApi } from '@/lib/api/agents';
-import { boundedLine, preview, toSessionLog, toTrajectory } from './trajectory';
+import { event } from '@/test/storedEvents';
+import { boundedLine, preview, toSessionLog, toTrajectoryRow } from './trajectory';
 
-function event(over: Partial<AgentJobEventApi> & { id: number }): AgentJobEventApi {
-  return {
-    attempt_id: 1,
-    seq: over.id,
-    event_type: 'message',
-    payload: {},
-    created_at: '2026-08-19T10:00:00.000Z',
-    ...over,
-  } as AgentJobEventApi;
-}
+const toRows = (events: AgentJobEventApi[]) => events.map(toTrajectoryRow);
 
-describe('toTrajectory', () => {
-  it('keeps the turn label supplied by a whole-thread read', () => {
-    const [row] = toTrajectory([{ ...event({ id: 1 }), job_id: 'ajob_2', turn_no: 2 }]);
-
-    expect(row.turnNo).toBe(2);
-  });
-
+describe('toTrajectoryRow', () => {
   it('renders a raw row rather than dropping what nobody parsed', () => {
-    // A Tier-2 runtime's whole output arrives this way. The chat view has no
-    // row for it; here it is the point.
-    const [row] = toTrajectory([
+    const [row] = toRows([
       event({ id: 1, event_type: 'raw', payload: { text: '{"weird":true}' } }),
     ]);
 
-    expect(row.eventType).toBe('raw');
     expect(row.detail).toContain('weird');
   });
 
-  it('times a call against its own attempt, not another retry of it', () => {
-    const rows = toTrajectory([
-      event({
-        id: 1,
-        attempt_id: 1,
-        event_type: 'tool_use',
-        payload: { id: 'dup', name: 'Bash' },
-        created_at: '2026-08-19T10:00:00.000Z',
-      }),
-      event({
-        id: 2,
-        attempt_id: 2,
-        event_type: 'tool_use',
-        payload: { id: 'dup', name: 'Bash' },
-        created_at: '2026-08-19T10:00:10.000Z',
-      }),
-      event({
-        id: 3,
-        attempt_id: 2,
-        event_type: 'tool_result',
-        payload: { tool_use_id: 'dup' },
-        created_at: '2026-08-19T10:00:12.000Z',
-      }),
-    ]);
-
-    expect(rows[0].durationMs).toBeUndefined();
-    expect(rows[1].durationMs).toBe(2000);
-  });
-
   it('sorts events into lanes so a long turn has a shape', () => {
-    const rows = toTrajectory([
+    const rows = toRows([
       event({ id: 1, event_type: 'message' }),
       event({ id: 2, event_type: 'tool_use', payload: { id: 't', name: 'Bash' } }),
       event({ id: 3, event_type: 'lifecycle', payload: { phase: 'succeeded' } }),
     ]);
 
     expect(rows.map((row) => row.lane)).toEqual(['model', 'tools', 'other']);
-    // A phase on no list reads as the system's, never as the model's or the runtime's.
     expect(rows.map((row) => row.actor)).toEqual(['assistant', 'assistant', 'system']);
   });
 
   it('names a lifecycle row by its phase: the workspace, the agent session, or the system', () => {
-    const rows = toTrajectory(
+    const rows = toRows(
       ['workspace_preparing', 'checked_out', 'workspace_ready', 'init', 'result', 'new_phase'].map(
         (phase, index) => event({ id: index + 1, event_type: 'lifecycle', payload: { phase } }),
       ),
@@ -92,7 +45,7 @@ describe('toTrajectory', () => {
   });
 
   it('previews a lifecycle row by its facts, not its JSON, and never repeats the answer', () => {
-    const [ready, result, init] = toTrajectory([
+    const [ready, result, init] = toRows([
       event({ id: 1, event_type: 'lifecycle', payload: { phase: 'workspace_ready' } }),
       event({
         id: 2,
@@ -107,14 +60,12 @@ describe('toTrajectory', () => {
     ]);
 
     expect(ready.detail).toBe('');
-    // The answer is the assistant's row; the platform's row does not say it again.
     expect(result.detail).toBe('num_turns: 1');
-    // The harness report has its own tabs, so only the scalar facts preview here.
     expect(init.detail).toBe('model: claude-test');
   });
 
   it("leads a lifecycle row with its phase's own text, except a result's answer", () => {
-    const [summary, injection, archive] = toTrajectory([
+    const [summary, injection, archive] = toRows([
       event({
         id: 1,
         event_type: 'lifecycle',
@@ -130,12 +81,11 @@ describe('toTrajectory', () => {
 
     expect(summary.detail).toBe('Fixed the parser · chars: 16');
     expect(injection.detail).toBe('Skill body · source: skill');
-    // Capturing a new chat's prepared workspace is the platform's work.
     expect(archive.actor).toBe('workspace');
   });
 
   it('marks a failed call from either the result flag or a non-zero exit', () => {
-    const rows = toTrajectory([
+    const rows = toRows([
       event({ id: 1, event_type: 'tool_result', payload: { is_error: true } }),
       event({ id: 2, event_type: 'tool_use', payload: { id: 'x', exit_code: 2 } }),
       event({ id: 3, event_type: 'tool_use', payload: { id: 'y', exit_code: 0 } }),

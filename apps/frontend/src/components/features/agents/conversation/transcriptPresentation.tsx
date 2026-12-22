@@ -15,9 +15,7 @@ import { usePopupMenu } from '@/components/ui/usePopupMenu';
 
 export type TranscriptPresentation = 'compact' | 'standard' | 'detailed';
 
-/** What a task shows, and whether that is the account's default or the task's own. */
 export interface TranscriptPresentationState {
-  /** The level this task shows. */
   mode: TranscriptPresentation;
   /** The level of every task of the account that has none of its own. */
   defaultMode: TranscriptPresentation;
@@ -28,12 +26,7 @@ export interface TranscriptPresentationState {
 /** Choosing a level, or making the shown level this task's own. */
 export type TranscriptPresentationChange = { mode: TranscriptPresentation } | { taskOnly: boolean };
 
-/**
- * What an account that has chosen no level shows: Compact, which folds a
- * finished run's steps behind one line, so a task opens on what was asked and
- * what was answered.
- */
-export const DEFAULT_PRESENTATION: TranscriptPresentation = 'compact';
+const DEFAULT_PRESENTATION: TranscriptPresentation = 'compact';
 
 const INITIAL: TranscriptPresentationState = {
   mode: DEFAULT_PRESENTATION,
@@ -48,11 +41,10 @@ export const transcriptPresentationTaskKey = (userId: string, threadId: string) 
   `agents.transcript.presentation.task:${encodeURIComponent(userId)}:${encodeURIComponent(threadId)}`;
 
 /**
- * A level chosen in a task without its own becomes the default for every such
- * task; in a task with its own, it changes only that task. Clearing a task's
- * own level returns it to the default.
+ * A level chosen in a task without its own becomes the account's default; in a task with its own,
+ * it changes only that task.
  */
-export function nextPresentation(
+function nextPresentation(
   state: TranscriptPresentationState,
   change: TranscriptPresentationChange,
 ): TranscriptPresentationState {
@@ -94,13 +86,10 @@ function writeStored(key: string, mode: TranscriptPresentation | null) {
   }
 }
 
-/**
- * The default chosen in this page's life, by default key. It stands in when
- * storage is blocked, so a level chosen in one task still reaches the next.
- */
+/** Stands in when storage is blocked, so a level chosen in one task still reaches the next. */
 const rememberedDefaults = new Map<string, TranscriptPresentation>();
 
-/** Forgets the defaults kept in memory; tests call this between cases. */
+/** For tests. */
 export const forgetRememberedDefaults = () => rememberedDefaults.clear();
 
 function readState(defaultKey: string | null, taskKey: string | null) {
@@ -113,10 +102,6 @@ function readState(defaultKey: string | null, taskKey: string | null) {
 
 const ownMode = (state: TranscriptPresentationState) => (state.taskOnly ? state.mode : null);
 
-/**
- * The level an account shows in every task, unless a task keeps its own. A
- * task's own level covers the whole conversation, including all its turns.
- */
 export function useTranscriptPresentation(userId: string | undefined, threadId: string) {
   const defaultKey = userId ? transcriptPresentationDefaultKey(userId) : null;
   const taskKey = userId ? transcriptPresentationTaskKey(userId, threadId) : null;
@@ -131,7 +116,7 @@ export function useTranscriptPresentation(userId: string | undefined, threadId: 
   latest.current = current;
 
   useLayoutEffect(() => {
-    // Before the first paint, so the task never shows Standard and then the stored level.
+    // Before the first paint, so the task never shows the default and then the stored level.
     const read = () => setSaved({ key: taskKey, state: readState(defaultKey, taskKey) });
     read();
     const onStorage = (event: StorageEvent) => {
@@ -161,7 +146,6 @@ export function useTranscriptPresentation(userId: string | undefined, threadId: 
   return [current, update] as const;
 }
 
-/** Keeps the shown level for this task only; the line under it says which rule applies. */
 function TaskOnlyItem({
   id,
   value,
@@ -253,7 +237,7 @@ export function TranscriptPresentationControl({
         onClick={() => setOpen(!open)}
         onKeyDown={popup.triggerKeyDown}
         title={label}
-        className="ui-focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-secondary transition-colors hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-hover aria-expanded:text-foreground [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+        className="ui-focus-ring ui-press inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-secondary hover:bg-surface-hover hover:text-foreground aria-expanded:bg-surface-hover aria-expanded:text-foreground [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
       >
         <svg
           aria-hidden="true"
@@ -268,8 +252,6 @@ export function TranscriptPresentationControl({
           <circle cx="17" cy="12" r="2" />
           <circle cx="8" cy="18" r="2" />
         </svg>
-        {/* The header shows the icon alone, at every width: the label is the
-            button's name and its tooltip, and the menu names the level. */}
         <span className="sr-only">{label}</span>
       </button>
       {open &&

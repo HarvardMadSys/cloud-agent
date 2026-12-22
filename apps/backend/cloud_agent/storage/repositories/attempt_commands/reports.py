@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, override
 
-from cloud_agent.ports.attempt_commands import AppendedEvents
+from cloud_agent.ports.attempt_commands import AppendedEvents, AttemptCommands
 from cloud_agent.ports.change_wakes import OwnerChange
 from cloud_agent.storage._sql.event_batches import append_attempt_events
 from cloud_agent.storage._sql.events import mirrors_answer
@@ -28,9 +28,10 @@ if TYPE_CHECKING:
 TurnSummaryDecision = Literal["accept", "duplicate", "conflict"]
 
 
-class ReportsMixin(AttemptCommandsBase):
+class ReportsMixin(AttemptCommandsBase, AttemptCommands):
     """Record what a running attempt reports."""
 
+    @override
     async def append_event(
         self,
         *,
@@ -40,16 +41,6 @@ class ReportsMixin(AttemptCommandsBase):
         payload: dict[str, Any] | None = None,
         event_seq: int | None = None,
     ) -> int | None:
-        """Append one event, fenced by the live lease.
-
-        Returns the global event id (the SSE ``Last-Event-ID`` cursor), or
-        ``None`` when the caller lost the lease. The row lock on the attempt
-        serializes ``seq`` assignment for the single legitimate writer.
-
-        An append the database aborted as a deadlock's victim is tried again:
-        its runner takes a refused append as a lost turn, and marks the chat's
-        retained context lost.
-        """
         stored = await retry_deadlock_victim(
             "append_event",
             lambda: self._append_events(
@@ -60,6 +51,7 @@ class ReportsMixin(AttemptCommandsBase):
         )
         return None if stored is None else stored.event_ids[0]
 
+    @override
     async def append_events(
         self,
         *,
@@ -67,16 +59,6 @@ class ReportsMixin(AttemptCommandsBase):
         lease_generation: int,
         events: Sequence[tuple[str, dict[str, Any] | None, int | None]],
     ) -> AppendedEvents | None:
-        """Append a runner's batch of events in order, in one transaction.
-
-        One fence check and one commit, so one wake-up, for the whole batch,
-        where each event used to cost all three. Each event is stored as
-        :meth:`append_event` stores it, replays and side effects included, so a
-        batch is retried whole: the events it already stored answer with their
-        ids. Returns the ids in the order given, with whether the job has been
-        asked to stop, or ``None`` when the caller lost the lease. A deadlock's
-        victim is tried again, as a single append is.
-        """
         return await retry_deadlock_victim(
             "append_events",
             lambda: self._append_events(
@@ -136,6 +118,7 @@ class ReportsMixin(AttemptCommandsBase):
         await self._wakes.committed(job_events=(job["id"],), owner_changes=owner_changes)
         return AppendedEvents(event_ids=event_ids, cancel_requested=bool(job["cancel_requested"]))
 
+    @override
     async def record_continuity_mode(
         self,
         *,
@@ -144,7 +127,6 @@ class ReportsMixin(AttemptCommandsBase):
         mode: str | None,
         context_status: str | None = None,
     ) -> bool:
-        """Stamp the diagnostic rung and optional product context semantic."""
         async with self._pool.acquire() as conn, conn.transaction():
             if not await self._lock_live_attempt(conn, attempt_id, lease_generation):
                 return False
@@ -164,6 +146,7 @@ class ReportsMixin(AttemptCommandsBase):
                 )
             )
 
+    @override
     async def record_attempt_resources(
         self,
         *,
@@ -171,24 +154,6 @@ class ReportsMixin(AttemptCommandsBase):
         lease_generation: int,
         rollup: dict[str, Any],
     ) -> bool:
-        """Store one attempt's resource rollup, lease-fenced and idempotent.
-
-        Fenced like every other worker write: a superseded attempt must not be
-        able to overwrite what the live one consumed. Idempotent because the
-        runner may retry the post — a rollup describes a closed window, so a
-        repeat is the same window said twice, never a second window to add.
-
-        Absent counters stay NULL. Current shared-member writers intentionally
-        cannot assign whole-container totals to one member; historical sampler
-        failures likewise must not be reported as a machine that used nothing.
-
-        The per-call rows ride the same fence and the same transaction: they
-        describe spans inside this window, so a caller that could not write
-        the window must not be able to write its parts. They are replaced
-        rather than merged, because the list is one statement about the whole
-        attempt — a retry reporting fewer calls than a previous post means
-        fewer calls, not a set to union with.
-        """
         tool_calls = rollup.get("tool_calls") or []
         processes = rollup.get("processes") or []
         async with self._pool.acquire() as conn, conn.transaction():
@@ -343,6 +308,7 @@ class ReportsMixin(AttemptCommandsBase):
                 )
             return True
 
+    @override
     async def record_attempt_turn_summary(
         self,
         *,
@@ -353,55 +319,6 @@ class ReportsMixin(AttemptCommandsBase):
         state: str,
         summary: dict[str, Any],
     ) -> TurnSummaryWrite:
-        """Store one cumulative ``member_execution_window`` snapshot per attempt.
-
-        Fenced like every other worker write: a superseded attempt must not be
-        able to relabel what the live one consumed. The fence predicate is
-        evaluated against the locked attempt row and the database clock, so a
-        lease that expired a microsecond ago cannot write even if the reaper
-        has not noticed it yet.
-
-        Unlike :meth:`record_attempt_resources`, this body is a cumulative
-        snapshot rather than a closed window. The runner posts checkpoints
-        while the turn runs and a final one when it ends, and a delivery can be
-        duplicated, reordered, or replayed after a retry. ``report_seq`` is
-        therefore the ordering key and ``turn_summary_seq`` is what it was
-        accepted at: a lower or equal-and-different sequence must never win,
-        because that would let a stale checkpoint roll a measured window
-        backwards. Equal sequences with a byte-identical payload are the same
-        snapshot arriving twice, which is what a retry of an acknowledged post
-        looks like.
-
-        The first accepted snapshot fixes the attempt's ``measurement_id``.
-        A later report naming a different measurement is not an update to the
-        same window — it is a different window claiming the same attempt, and
-        accepting it would silently splice two measurements together.
-
-        This never touches the attempt's sampler totals or the tool-call and
-        process child rows. Those describe what the container sampler and the
-        process observer saw, which is independent evidence; this snapshot
-        describes the member's own window. Neither replaces the other, so a
-        turn may have either, both, or neither.
-
-        When this runs first it inserts the attempt's base resource row — the
-        same "no container totals were attributed to this member" statement
-        ``shared-member-v1`` already makes, never a fabricated measurement.
-
-        Args:
-            attempt_id: The attempt the snapshot describes.
-            lease_generation: The caller's fencing generation for that attempt.
-            measurement_id: The window identity fixed at the first accepted report.
-            report_seq: Strictly monotonic per ``measurement_id``.
-            state: ``collecting`` or ``final`` as the guest reported it.
-            summary: The canonical snake_case snapshot to store.
-
-        Returns:
-            ``stored`` when this call accepted the snapshot, ``duplicate`` when
-            the identical snapshot was already stored, ``conflict`` when the
-            ordering rules refuse it, and ``lease_lost`` when the attempt is
-            not running under this lease. Only ``stored`` and ``duplicate`` are
-            success for the caller; the other two are not retryable.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             # Lock the attempt before reading its resource row. The lock is
             # what makes the read-decide-write below atomic: two concurrent

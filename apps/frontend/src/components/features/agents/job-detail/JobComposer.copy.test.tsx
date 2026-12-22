@@ -7,10 +7,6 @@ import { RUNNING_JOB } from '@/test/agentJobs';
 import { toDisplayJob } from '../adapt/jobAdapter';
 import { runtimeNote } from './JobComposer';
 
-// The follow-up composer's standing words: the note on what the next message
-// runs with names the agent as people know it, and the box asks for a message
-// for the agent while a run is in progress as well as after it.
-
 const english: Translator = (key, vars) => translate('en', key, vars);
 const chinese: Translator = (key, vars) => translate('zh-CN', key, vars);
 

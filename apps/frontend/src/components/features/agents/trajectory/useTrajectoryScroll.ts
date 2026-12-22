@@ -1,11 +1,9 @@
 'use client';
 
-// Where the Trajectory's step list stands while its steps change. It follows
-// new steps at its end or holds the reader's place, by the rules Chat's
-// transcript has (`useConversationScroll`): only the reader's own scroll to the
-// end resumes following, and every scroll made here is instant. That hook
-// pauses while this view is shown, so the two never write to the page's one
-// scroller at the same time.
+// Where the Trajectory's step list stands while its steps change. It follows new steps at its end
+// or holds the reader's place, by the rules Chat's transcript has (`useConversationScroll`): only
+// the reader's own scroll to the end resumes following. That hook pauses while this view is shown,
+// so the two never write to the page's one scroller at once.
 
 import {
   useCallback,
@@ -58,7 +56,6 @@ interface Rows {
   selected?: HTMLElement;
 }
 
-/** What a place names: a step's key, or a to-do section's for its header. */
 function placeKey(row: HTMLElement): string {
   return row.dataset.stepKey ?? row.dataset.sectionKey ?? '';
 }
@@ -70,9 +67,8 @@ function rowsOf(section: HTMLElement | null, selectedKey: string | null): Rows {
 }
 
 /**
- * Where the list's sticky header ends once it sticks: rows are placed relative
- * to it. At the top of the page the header itself is lower, by the padding
- * above it, so its own position would change with the scroll.
+ * Where the list's sticky header ends once it sticks. At the top of the page the header itself is
+ * lower, by the padding above it, so its own position would change with the scroll.
  */
 function headerBottom(section: HTMLElement, scroller: HTMLElement): number {
   const header = section.querySelector('[data-trajectory-header]');
@@ -87,7 +83,6 @@ function dockOf(scroller: HTMLElement): HTMLElement | null {
   return scroller.querySelector<HTMLElement>('[data-composer-dock]');
 }
 
-/** The rows' places on screen, read before a change so it can be answered after it. */
 /** Where rows show: from the list's sticky header down to the composer. */
 function viewOf(section: HTMLElement, scroller: HTMLElement): { edge: number; foot: number } {
   const dock = dockOf(scroller);
@@ -96,9 +91,8 @@ function viewOf(section: HTMLElement, scroller: HTMLElement): { edge: number; fo
 }
 
 /**
- * What stays in place when a click on `target` opens or folds something in the
- * list: what opens, from its top, or the button that folds it. A section's
- * header is held by `holdSection`, and the list's own header does not scroll.
+ * What stays in place when a click on `target` opens or folds something in the list: what opens,
+ * or the button that folds it. A section's header is held by `holdSection`.
  */
 function toggledBy(target: Element): HTMLElement | null {
   const button = target.closest<HTMLElement>('[aria-expanded]');
@@ -108,6 +102,7 @@ function toggledBy(target: Element): HTMLElement | null {
   return opens && content ? content : button;
 }
 
+/** The rows' places on screen, read before a change so it can be answered after it. */
 interface Places {
   top: RowPlace | null;
   selected: RowPlace | null;
@@ -164,8 +159,8 @@ export interface TrajectoryScroll {
   /** Bring a row or a turn's header into view, for the page rather than by the reader. */
   bringIntoView: (node: HTMLElement) => void;
   /**
-   * Keep a section's header where it is on screen, or bring it to the nearest
-   * edge, through the fold about to be drawn.
+   * Keep a section's header where it is on screen, or bring it to the nearest edge, through the
+   * fold about to be drawn.
    */
   holdSection: (sectionKey: string) => void;
   /** Whether a row or a section's header shows between the list's header and the composer. */
@@ -188,7 +183,6 @@ export function useTrajectoryScroll({
   sectionOf,
   topKey,
 }: {
-  /** Every step, in order. */
   steps: readonly TrajectoryStep[];
   /** The steps with a row in the list: none folded into a section. */
   shown: readonly TrajectoryStep[];
@@ -216,11 +210,10 @@ export function useTrajectoryScroll({
   const [newSteps, setNewSteps] = useState(0);
   const [dockHeight, setDockHeight] = useState(0);
 
-  // A live run opens following its end, as Chat does.
   const following = useRef(live && selectedKey === null && !opensElsewhere);
   /**
-   * The list was scrolled, or a step was opened: its rows are held. Until then
-   * it stays at its top while steps join above, as a fork's inherited ones do.
+   * The list was scrolled, or a step was opened: its rows are held. Until then it stays at its top
+   * while steps join above, as a fork's inherited ones do.
    */
   const placed = useRef(selectedKey !== null || opensElsewhere);
   /** The list's rows as last drawn, so that a scroll does not look for them again. */
@@ -246,7 +239,6 @@ export function useTrajectoryScroll({
 
   const scrollTo = useCallback((scroller: HTMLElement, top: number) => {
     const from = scroller.scrollTop;
-    // `behavior: 'auto'` is instant here: nothing styles this scroller to be smooth.
     scroller.scrollTo({ top, behavior: 'auto' });
     // Only a write that moved the list has a scroll event to come.
     if (scroller.scrollTop !== from) wrote.current = true;
@@ -320,8 +312,8 @@ export function useTrajectoryScroll({
   );
 
   /**
-   * Hold `top`, or after a section opened or folded, its header; the end is
-   * then followed on only while the list still reaches it.
+   * Hold `top`, or after a section opened or folded, its header; the end is then followed on only
+   * while the list still reaches it.
    */
   const hold = useCallback(
     (node: HTMLElement, scroller: HTMLElement, top: RowPlace | null) => {
@@ -335,9 +327,8 @@ export function useTrajectoryScroll({
   );
 
   /**
-   * After a click opened or folded something inside a row or a card: hold it
-   * where it was, and follow the end on only while the list still reaches it.
-   * Whether there was such a click.
+   * After a click opened or folded something inside a row or a card, hold it where it was. Returns
+   * whether there was such a click.
    */
   const holdToggled = useCallback(
     (node: HTMLElement, scroller: HTMLElement): boolean => {
@@ -366,8 +357,8 @@ export function useTrajectoryScroll({
     [],
   );
 
-  // Before the browser paints a changed list: follow its end, or put the row
-  // the reader was on back where it was.
+  // Before the browser paints a changed list: follow its end, or put the reader's row back where it
+  // was.
   useLayoutEffect(() => {
     const was = before.current;
     before.current = { narrowed, live, selectedKey, source };
@@ -416,8 +407,7 @@ export function useTrajectoryScroll({
     restoreCleared,
   ]);
 
-  // Every other change of height: the line of the step in progress, a call's
-  // output under it, the composer, the window.
+  // Every other change of height: the step in progress, a call's output, the composer, the window.
   useEffect(() => {
     const scroller = section && scrollerOf(section);
     if (!section || !scroller || typeof ResizeObserver === 'undefined') return undefined;

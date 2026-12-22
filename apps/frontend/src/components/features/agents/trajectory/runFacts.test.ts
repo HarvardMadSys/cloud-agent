@@ -28,11 +28,9 @@ function loadedTurn(overrides: Partial<AgentJob> = {}): AgentJob {
     branch: 'agent/checkout',
     runtime: 'claude-code',
     model: 'qwen-test',
-    sandbox: 'container',
     attempts: [{ no: 1, status: 'live' }],
     events: [],
     diffFiles: [],
-    gates: [],
     ...overrides,
   };
 }

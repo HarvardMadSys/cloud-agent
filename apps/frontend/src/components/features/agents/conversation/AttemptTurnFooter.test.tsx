@@ -8,7 +8,8 @@ import { getAgentAttemptTelemetry, type AgentAttemptTelemetryApi } from '@/lib/a
 import { readAnswered } from '@/lib/api/serverReach';
 import { APIError } from '@/lib/utils/errors';
 
-import { AttemptTurnFooter } from './AttemptTurnFooter';
+import { AttemptTurnFooter as Footer } from './AttemptTurnFooter';
+import { useFooterDisclosure } from './useFooterDisclosure';
 import type { AgentJob } from '../types';
 
 vi.mock('@/lib/api/agents', () => ({ getAgentAttemptTelemetry: vi.fn() }));
@@ -44,6 +45,10 @@ function telemetry(attemptId: number): AgentAttemptTelemetryApi {
     duration_ms: attemptId * 100,
     resources: null,
   };
+}
+
+function AttemptTurnFooter(props: { job: AgentJob; attemptNo: number }) {
+  return <Footer {...props} variant="settled" disclosure={useFooterDisclosure('turn')} />;
 }
 
 describe('AttemptTurnFooter', () => {

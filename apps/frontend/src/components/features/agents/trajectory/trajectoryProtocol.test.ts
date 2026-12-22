@@ -1,28 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentThreadEventApi } from '@/lib/api/agents';
+import { storedOnClock } from '@/test/storedEvents';
 import { buildTrajectorySteps } from './trajectorySteps';
 import { turnContextFromJobs } from './conversationSteps';
 import { toSessionLog } from './trajectory';
 import { asRecord } from './payload';
 import { projectProtocolEvents } from './trajectoryProtocol';
 
-function event(
-  id: number,
-  event_type: string,
-  payload: Record<string, unknown>,
-  attempt_id = 1,
-): AgentThreadEventApi {
-  return {
-    id,
-    seq: id,
-    job_id: 'job',
-    turn_no: 1,
-    attempt_id,
-    event_type,
-    payload,
-    created_at: `2026-09-17T00:00:${String(id).padStart(2, '0')}.000Z`,
-  };
-}
+const event = (id: number, type: string, payload: Record<string, unknown>, attempt_id = 1) =>
+  storedOnClock(id, type, payload, { job_id: 'job', attempt_id });
 function notification(id: number, method: string, params: Record<string, unknown>, attempt = 1) {
   const value = { method, params };
   return event(

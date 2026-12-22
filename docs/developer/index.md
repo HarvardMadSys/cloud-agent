@@ -16,6 +16,18 @@ deployment, how it works, and contributing. The source is at
 under the MIT license; bugs and questions go to its
 [issue tracker](https://github.com/HarvardMadSys/cloud-agent/issues).
 
+## The web interface
+
+A task starts on the new-task page: a prompt, the repository and branch it
+works on, and the agent and model that run it.
+
+![The new-task page: the task list on the left, and in the middle a prompt box with the project, branch, agent and model under it and a Run button](images/new-task.png)
+
+A task's page shows the conversation beside its workspace, here the Git
+diff of the agent's change.
+
+![A task's page: the prompt, the agent's tool calls and its summary on the left, and the workspace on the right showing the Git diff of its change](../../.github/readme/chat-workspace-light.png)
+
 ## Where to start
 
 | If you want to | Start here |

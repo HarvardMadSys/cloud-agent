@@ -164,8 +164,6 @@ beforeEach(() => {
     change_count: 0,
   });
   vi.mocked(streamAgentJob).mockResolvedValue(undefined);
-  // A message to an idle side chat is its next turn at once; one sent while a
-  // side turn runs waits in the queue, as the control plane answers.
   vi.mocked(submitThreadMessage).mockImplementation(async (threadId, body) => {
     const live = jobs.some(
       (job) => job.thread_id === threadId && (job.state === 'running' || job.state === 'queued'),
@@ -1104,9 +1102,7 @@ it('an open side chat keeps a deleted source unavailable instead of sending to a
   expect(submitThreadMessage).not.toHaveBeenCalled();
 });
 
-// A change of language re-renders the side chat from what it holds. Opening it
-// again read the conversation a second time, showed it as preparing, cleared an
-// error on screen and started its wait for a busy turn over.
+// A change of language re-renders the side chat from what it holds, without opening it again.
 describe('Side Chat through a change of language', () => {
   // Chinese loads on demand, and these tests read it synchronously.
   beforeAll(async () => {

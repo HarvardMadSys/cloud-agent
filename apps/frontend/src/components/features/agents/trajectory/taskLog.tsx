@@ -1,16 +1,10 @@
 import toast from 'react-hot-toast';
 
-import type { AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
 import { saveFile } from '@/lib/saveFile';
+import type { StoredEvent } from './trajectorySteps';
 import { toSessionLog } from './trajectory';
 
-// The task log: every stored event of a conversation as one NDJSON file, saved
-// from the Trajectory's toolbar and from the task's menu. Both buttons name the
-// action and carry the download icon, and both show a notice when the file goes
-// to the browser, since a download otherwise changes nothing on the page.
-
-/** A downward arrow onto a tray: the icon of every button that saves a file. */
 export function DownloadIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
   return (
     <svg
@@ -26,12 +20,11 @@ export function DownloadIcon({ className = 'h-3.5 w-3.5' }: { className?: string
   );
 }
 
-/** Hand the events to the browser's download as `filename`, and say the download started. */
-export function saveTaskLog(
-  events: (AgentJobEventApi | AgentThreadEventApi)[],
-  filename: string,
-  t: Translator,
-): void {
+/**
+ * Save the events as one NDJSON file, and say so, since a download otherwise changes nothing on
+ * the page.
+ */
+export function saveTaskLog(events: StoredEvent[], filename: string, t: Translator): void {
   saveFile(new Blob([toSessionLog(events)], { type: 'application/x-ndjson' }), filename);
   toast.success(t('taskActions.downloadLogStarted', { file: filename }));
 }

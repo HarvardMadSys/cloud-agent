@@ -2,20 +2,23 @@
 
 import { useCallback, useSyncExternalStore } from 'react';
 
-// An on or off choice kept per account in this browser and shared with every
-// tab, such as whether the task list folds as a run starts.
+// Choices kept per account in this browser and shared with every tab.
 
-export interface AccountFlag {
-  storageKey: (userId: string) => string;
-  /** The account's choice, or `initial` until it makes one, and the way to change it. */
-  useFlag: (userId?: string) => [boolean, (next: boolean) => void];
-}
+type Setting<T> = [T, (change: (current: T) => T) => void];
 
-export function accountFlag(keyPrefix: string, initial: boolean): AccountFlag {
+/** One stored choice; `parse` reads the saved text, null when the account made none. */
+export function accountSetting<T>(
+  keyPrefix: string,
+  parse: (saved: string | null) => T,
+  format: (value: T) => string,
+) {
   const storageKey = (userId: string) => `${keyPrefix}${encodeURIComponent(userId)}`;
+  const initial = parse(null);
   const listeners = new Set<() => void>();
   /** A choice the browser would not store, kept for the rest of this visit. */
-  const unsaved = new Map<string, boolean>();
+  const unsaved = new Map<string, string>();
+  /** The last text read of each key with its value, which keeps its identity until that changes. */
+  const parsed = new Map<string, { saved: string | null; value: T }>();
 
   function notify(): void {
     for (const listener of listeners) listener();
@@ -23,7 +26,6 @@ export function accountFlag(keyPrefix: string, initial: boolean): AccountFlag {
 
   function handleStorage(event: StorageEvent): void {
     if (event.key !== null && !event.key.startsWith(keyPrefix)) return;
-    // Another tab's saved choice replaces one this tab could only hold in memory.
     if (event.key === null) unsaved.clear();
     else unsaved.delete(event.key);
     notify();
@@ -38,39 +40,55 @@ export function accountFlag(keyPrefix: string, initial: boolean): AccountFlag {
     };
   }
 
-  function read(key: string): boolean {
-    const held = unsaved.get(key);
-    if (held !== undefined) return held;
+  function read(key: string): T {
+    let saved = unsaved.get(key) ?? null;
     try {
-      const saved = window.localStorage.getItem(key);
-      return saved === '1' || (saved !== '0' && initial);
-    } catch {
-      return initial;
-    }
+      saved ??= window.localStorage.getItem(key);
+    } catch {}
+    const last = parsed.get(key);
+    if (last?.saved === saved) return last.value;
+    const value = parse(saved);
+    parsed.set(key, { saved, value });
+    return value;
   }
 
-  function useFlag(userId?: string): [boolean, (next: boolean) => void] {
+  function useSetting(userId?: string): Setting<T> {
     const key = userId ? storageKey(userId) : null;
-    const flag = useSyncExternalStore(
+    const value = useSyncExternalStore(
       subscribe,
       () => (key ? read(key) : initial),
       () => initial,
     );
     const update = useCallback(
-      (next: boolean) => {
+      (change: (current: T) => T) => {
         if (!key) return;
+        const saved = format(change(read(key)));
         try {
-          window.localStorage.setItem(key, next ? '1' : '0');
+          window.localStorage.setItem(key, saved);
           unsaved.delete(key);
         } catch {
-          unsaved.set(key, next);
+          unsaved.set(key, saved);
         }
         notify();
       },
       [key],
     );
-    return [flag, update];
+    return [value, update];
   }
 
+  return { storageKey, useSetting };
+}
+
+/** An on or off choice, `initial` until the account makes one. */
+export function accountFlag(keyPrefix: string, initial: boolean) {
+  const { storageKey, useSetting } = accountSetting(
+    keyPrefix,
+    (saved) => saved === '1' || (saved !== '0' && initial),
+    (on) => (on ? '1' : '0'),
+  );
+  function useFlag(userId?: string): [boolean, (next: boolean) => void] {
+    const [flag, update] = useSetting(userId);
+    return [flag, useCallback((next: boolean) => update(() => next), [update])];
+  }
   return { storageKey, useFlag };
 }

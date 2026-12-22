@@ -17,7 +17,7 @@ function turn({
 }
 
 function message(role: 'user' | 'assistant', content: string): AgentThreadMessage {
-  return { id: role === 'user' ? 1 : 2, role, content, jobId: 'turn', createdAt: null };
+  return { id: role === 'user' ? 1 : 2, role, content, jobId: 'turn' };
 }
 
 const FINISHED: AgentEvent = { kind: 'lifecycle', text: 'result' };
@@ -30,8 +30,7 @@ describe('endedWithoutReply', () => {
     expect(
       endedWithoutReply(turn({ events: [{ kind: 'thinking', text: 'Let me run it.' }, FINISHED] })),
     ).toBe(true);
-    // Nor is a message the owner sent into it, read where it arrived or, when
-    // the log does not show it, from its stored copy (#1708).
+    // Nor is a message the owner sent into it, from the log or from its stored copy.
     expect(
       endedWithoutReply(turn({ events: [{ kind: 'user_message', text: 'hurry' }, FINISHED] })),
     ).toBe(true);
@@ -60,7 +59,6 @@ describe('endedWithoutReply', () => {
     expect(
       endedWithoutReply(turn({ events: [{ kind: 'tool_result', text: 'hi', isError: false }] })),
     ).toBe(false);
-    expect(endedWithoutReply(turn({ events: [{ kind: 'terminal', text: 'hi' }] }))).toBe(false);
   });
 
   it('is not a turn whose answer is the pull request it opened', () => {

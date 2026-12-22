@@ -2,6 +2,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { listThreadQuestions, type AgentQuestionsApi } from '@/lib/api/questions';
+import { deferred } from '@/test/deferred';
 import { resetAgentPush } from '../agentPush';
 import { QUESTION_BACKGROUND_POLL_MS, QUESTION_POLL_MS } from '../conversation/useNativeQuestions';
 import { useSessionReview } from './useSessionReview';
@@ -27,13 +28,6 @@ function questionSnapshot(overrides: Partial<AgentQuestionsApi> = {}): AgentQues
     questions: [{ request_id: 'question-1', questions: [] }],
     ...overrides,
   };
-}
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
 }
 function App({ currentJob = job }: { currentJob?: ReviewJob }) {
   return <span data-testid="review">{useSessionReview(currentJob) ? 'question' : 'none'}</span>;

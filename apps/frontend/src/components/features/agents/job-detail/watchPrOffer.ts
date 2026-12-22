@@ -9,7 +9,6 @@ export interface WatchPrOfferInputs {
   job: Pick<AgentJob, 'id' | 'state' | 'prUrl' | 'workspacePrUrl' | 'conversationState'>;
   isArchived: boolean;
   contextLost: boolean;
-  /** What the composer is sending, if anything. */
   submitting: FollowUpSubmission | null;
   mcp: { saving: boolean };
   ssh: { saving: boolean };
@@ -41,8 +40,8 @@ function composerAllowsWatchPr({
   return !submitting && !mcp.saving && !ssh.saving && watchPrAcceptedJobId !== job.id;
 }
 
-// An idle send resumes a paused queue oldest-first. This action must start
-// its own request, so wait until the queue is known to have no other work.
+// An idle send resumes a paused queue oldest-first, so wait until the queue is known to have no
+// other work.
 function queueAllowsWatchPr({ job, queue }: WatchPrOfferInputs) {
   const conversationBusy = isActiveConversationState(job.conversationState);
   return (
@@ -55,7 +54,6 @@ function queueAllowsWatchPr({ job, queue }: WatchPrOfferInputs) {
   );
 }
 
-/** Whether the turn on screen offers Watch PR: every condition holds, checked in this order. */
 export function offersWatchPr(inputs: WatchPrOfferInputs): boolean {
   return Boolean(
     turnAllowsWatchPr(inputs) && composerAllowsWatchPr(inputs) && queueAllowsWatchPr(inputs),

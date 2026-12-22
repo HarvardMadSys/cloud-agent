@@ -7,18 +7,9 @@ import { MODEL_CONNECTIONS_CHANGED } from './modelConnectionEvents';
 import { RETURN_DEDUPE_MS, RETURN_REFRESH_MS, useComposerConfig } from './useComposerConfig';
 import { SOURCE_CONTROL_RECHECK_MS } from '../sourceControlRecovery';
 import { agentConfig } from '@/test/connectionConfig';
+import { deferred } from '@/test/deferred';
 
 vi.mock('@/lib/api/agents', () => ({ getAgentConfig: vi.fn() }));
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (cause: unknown) => void;
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-}
 
 /** A config told apart by its one repository. */
 function snapshot(model: string): AgentConfigApi {

@@ -1,10 +1,7 @@
 'use client';
 
-// The subagent pane: the shown turn's subagents beside the conversation, one
-// box each, so there are as many boxes as subagents. A box reads its subagent
-// as Chat reads the main agent: its reasoning, its messages and its calls, a
-// run of them folded to the latest two. While the pane shows them, the main
-// conversation leaves those calls to it (`useSubagentPane`).
+// The shown turn's subagents beside the conversation, one box each. While the pane shows them, the
+// main conversation leaves their calls to it (`useSubagentPane`).
 
 import { useId, useLayoutEffect, useRef, type CSSProperties } from 'react';
 
@@ -16,7 +13,7 @@ import type { ResizablePane } from '../useResizablePane';
 import type { AgentEvent } from '../types';
 import { Chevron, ToolIcon } from './activityIcons';
 import { subagentReturn, subagentStatus, type OverviewSubagent } from './activityOverview';
-import { EventList, EventRow } from './ChatMessages';
+import { EventList } from './ChatMessages';
 import type { InspectTranscriptEvent } from './ToolCallChip';
 import type { DelegationReply } from './toolActivity';
 import { DelegationReplyDetails, Status, activityTitle } from './ToolActivityDetails';
@@ -26,7 +23,6 @@ import { formatDuration } from '@/lib/metricFormat';
 /** The element the pane is, which its toggle and resizer control. */
 export const SUBAGENT_PANE_ID = 'job-subagent-pane';
 
-/** A subagent's box: the subagent, and what it recorded. */
 export interface SubagentRecord {
   agent: OverviewSubagent;
   events: AgentEvent[];
@@ -36,11 +32,8 @@ export interface SubagentRecord {
 const END_EPSILON_PX = 2;
 
 /**
- * A box's own scroller, which keeps the newest record in view while the reader
- * is at its end. A reader who scrolled up in one box is left where they are.
- * The reply the box shows counts as a record too: the main agent records it,
- * not the subagent, so it can arrive while the subagent's own records stay the
- * same array.
+ * Keeps the newest record in view while the reader is at its end. The reply counts too: the main
+ * agent records it, so it can arrive while the subagent's own records stay the same array.
  */
 function useFollowEnd(events: readonly AgentEvent[], reply: DelegationReply | undefined) {
   const ref = useRef<HTMLDivElement>(null);
@@ -73,7 +66,6 @@ function SubagentBox({
   record: SubagentRecord;
   jobId: string;
   presentation?: TranscriptPresentation;
-  /** Whether Chat is showing this subagent's own conversation. */
   current: boolean;
   onOpen: () => void;
   onInspectEvent?: InspectTranscriptEvent;
@@ -84,15 +76,15 @@ function SubagentBox({
   const title = activity.description ?? activityTitle(t, activity.title);
   const status = subagentStatus(agent);
   const duration = formatDuration(agent.sourceEvent.durationMs);
-  // Its last message is what it returned; the reply is shown only when the
-  // transcript did not record one, as in the subagent's own conversation.
+  // As in the subagent's own conversation, the reply is shown only when the transcript did not
+  // record one.
   const answered = events.some((event) => event.kind === 'message');
   const returned = answered ? undefined : subagentReturn(agent);
   const calls = events.filter((event) => event.kind === 'tool_use').length;
   const body = useFollowEnd(events, returned);
   const titleId = useId();
-  // An article, not a region: a box is one item of the pane's list, and the
-  // subagent's own conversation in Chat is the region that carries its name.
+  // An article, not a region: the subagent's own conversation in Chat is the region that carries
+  // its name.
   return (
     <article
       aria-labelledby={titleId}
@@ -133,7 +125,7 @@ function SubagentBox({
             onClick={onOpen}
             aria-label={t('activityWindow.switch', { title })}
             title={t('activityWindow.switchTitle')}
-            className="ui-focus-ring shrink-0 rounded-md p-1 text-muted transition-colors hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-white/10 dark:hover:text-gray-200"
+            className="ui-focus-ring ui-press shrink-0 rounded-md p-1 text-muted hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-white/10 dark:hover:text-gray-200"
           >
             <Chevron />
           </button>
@@ -162,15 +154,6 @@ function SubagentBox({
           presentation={presentation}
           completed={status === 'completed'}
           onInspectEvent={onInspectEvent}
-          renderEvent={(event, _index, blockKey) => (
-            <EventRow
-              event={event}
-              presentation={presentation}
-              jobId={jobId}
-              onInspectEvent={onInspectEvent}
-              blockKey={blockKey}
-            />
-          )}
         />
         {returned ? (
           <div className="mt-2">
@@ -185,7 +168,6 @@ function SubagentBox({
   );
 }
 
-/** The pane, with the seam that sizes it. Drawn only while it shows. */
 export function SubagentPane({
   pane,
   records,
@@ -200,10 +182,8 @@ export function SubagentPane({
   pane: ResizablePane;
   records: SubagentRecord[];
   turnNo: number;
-  /** The turn that started them. */
   jobId: string;
   presentation?: TranscriptPresentation;
-  /** The subagent Chat is showing, if it is one of these. */
   openKey: string | null;
   onOpen: (key: string) => void;
   onClose: () => void;
@@ -235,7 +215,7 @@ export function SubagentPane({
             type="button"
             onClick={onClose}
             aria-label={t('subagentPane.close')}
-            className="ui-focus-ring ml-auto rounded-md p-1 text-muted transition-colors hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-white/5 dark:hover:text-gray-200"
+            className="ui-focus-ring ui-press ml-auto rounded-md p-1 text-muted hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-white/5 dark:hover:text-gray-200"
           >
             <svg
               aria-hidden="true"
@@ -249,7 +229,6 @@ export function SubagentPane({
             </svg>
           </button>
         </header>
-        {/* As many boxes as there are subagents; a wider pane sets them side by side. */}
         <ul
           role="list"
           aria-label={t('subagentPane.list')}
@@ -291,13 +270,12 @@ export function BoxesIcon() {
   );
 }
 
-/** The header's way to the pane, which counts its boxes. Nothing while there is no pane to show. */
+/** Nothing while there is no pane to show. */
 export function SubagentPaneToggle({
   count,
   open,
   onToggle,
 }: {
-  /** How many subagents the pane would show; 0 when it cannot show. */
   count: number;
   open: boolean;
   onToggle: () => void;
@@ -313,7 +291,7 @@ export function SubagentPaneToggle({
         aria-label={label}
         aria-expanded={open}
         aria-controls={SUBAGENT_PANE_ID}
-        className={`ui-focus-ring inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-[13px] font-medium tabular-nums transition-colors [@media(pointer:coarse)]:h-11 ${
+        className={`ui-focus-ring inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-[13px] font-medium tabular-nums ui-press [@media(pointer:coarse)]:h-11 ${
           open
             ? 'border-gray-300 bg-gray-100 text-gray-900 dark:border-white/20 dark:bg-white/10 dark:text-gray-100'
             : 'border-gray-200 bg-white text-gray-500 hover:bg-gray-100 dark:border-white/10 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-white/5'

@@ -1,9 +1,7 @@
 'use client';
 
-// The commands a settled turn started in the background with no end
-// recorded, shown under the turn. It says what the records prove (started,
-// and no end recorded), never that a command still runs: the platform does
-// not watch the process. The Terminal is where to look further.
+// The commands a settled turn started in the background with no end recorded. It never says a
+// command still runs: the platform does not watch the process.
 
 import { useMemo } from 'react';
 import { useT } from '@/components/providers';
@@ -16,7 +14,6 @@ const SHOWN = 3;
 
 interface TurnBackgroundCommandsProps {
   state: AgentJobState | undefined;
-  /** The turn's rows, as the transcript draws them. */
   events: readonly AgentEvent[];
   onOpenTerminal: () => void;
 }
@@ -100,8 +97,6 @@ export function TurnBackgroundCommands({
           {t('backgroundCommands.more', { count: commands.length - SHOWN })}
         </p>
       ) : null}
-      {/* What the records prove, and why the output path is the agent's to read. The
-          Open terminal button above is where to look further. */}
       <p className="border-t border-border px-3 py-2 text-xs leading-5 text-secondary">
         {t(one ? 'backgroundCommands.status.one' : 'backgroundCommands.status.other')}
         {anyOutputFile ? ` ${t('backgroundCommands.askAgent')}` : null}

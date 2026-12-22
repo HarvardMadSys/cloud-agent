@@ -130,6 +130,15 @@
       0.997,
       1
     );
+    /* How far a control gives way under a press, and a wide one (a tab, a
+       picker, a chip), whose edges would otherwise travel too far. */
+    --ui-press-scale: 0.97;
+    --ui-press-scale-wide: 0.985;
+    /* How far a row or a label settles as it arrives, how far a side panel
+       travels from its edge, and the time between the parts of a group. */
+    --ui-shift-sm: 4px;
+    --ui-shift-lg: 24px;
+    --ui-stagger: 30ms;
     /* The faintest a live state's pulse gets. */
     --ui-pulse-dim: 0.7;
     /*
@@ -273,14 +282,23 @@
   .ui-button:active:not(:disabled),
   .ui-icon-button:active:not(:disabled),
   .ui-press:active:not(:disabled, [aria-disabled='true']) {
-    transform: scale(0.97);
+    transform: scale(var(--ui-press-scale));
+    transition-duration: var(--ui-duration-fast);
+  }
+
+  /* A wide control gives way less, so its ends travel about as far as an icon
+     button's do. */
+  .ui-press-wide:active:not(:disabled, [aria-disabled='true']) {
+    transform: scale(var(--ui-press-scale-wide));
     transition-duration: var(--ui-duration-fast);
   }
 
   /* The same press for a control that is not a `ui-button`: a sidebar's icon
      button, a chip, a segment. It adds the transform to whatever colours the
-     control already eases, so it replaces `transition-colors` there. */
-  .ui-press {
+     control already eases, so it replaces `transition-colors` there.
+     `ui-press-wide` is the same for a tab, a picker or a chip with words. */
+  .ui-press,
+  .ui-press-wide {
     transition:
       color var(--ui-duration-fast) var(--ui-ease),
       background-color var(--ui-duration-fast) var(--ui-ease),
@@ -594,6 +612,38 @@
       ui-arrive-in var(--ui-duration-gentle) var(--ui-spring-gentle) backwards;
   }
 
+  /* One state's words giving way to the next's in the same place
+     (`CrossfadeLabel`): the old rises out as the new rises in. */
+  .ui-label-in {
+    animation:
+      ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
+      ui-arrive-in var(--ui-duration-enter) var(--ui-ease) backwards;
+  }
+
+  .ui-label-out {
+    animation: ui-label-out var(--ui-duration-fast) var(--ui-ease) forwards;
+  }
+
+  /* A mark taking another's place: a spinner's check, a copy's tick. */
+  .ui-icon-in {
+    animation:
+      ui-fade-in var(--ui-duration-fast) var(--ui-ease) backwards,
+      ui-icon-in var(--ui-duration-snappy) var(--ui-spring-snappy) backwards;
+  }
+
+  @keyframes ui-icon-in {
+    from {
+      transform: scale(0.8);
+    }
+  }
+
+  @keyframes ui-label-out {
+    to {
+      opacity: 0;
+      transform: translateY(calc(-1 * var(--ui-shift-sm)));
+    }
+  }
+
   @keyframes ui-pop-in {
     from {
       transform: scale(0.96);
@@ -608,19 +658,19 @@
 
   @keyframes ui-sheet-in {
     from {
-      transform: translateX(24px);
+      transform: translateX(var(--ui-shift-lg));
     }
   }
 
   @keyframes ui-drawer-in {
     from {
-      transform: translateX(-24px);
+      transform: translateX(calc(-1 * var(--ui-shift-lg)));
     }
   }
 
   @keyframes ui-arrive-in {
     from {
-      transform: translateY(4px);
+      transform: translateY(var(--ui-shift-sm));
     }
   }
 
@@ -662,6 +712,12 @@
     }
     to {
       opacity: 1;
+    }
+  }
+
+  @keyframes ui-fade-out {
+    to {
+      opacity: 0;
     }
   }
 
@@ -771,8 +827,28 @@
 
   .ui-button:active:not(:disabled),
   .ui-icon-button:active:not(:disabled),
-  .ui-press:active:not(:disabled, [aria-disabled='true']) {
+  .ui-press:active:not(:disabled, [aria-disabled='true']),
+  .ui-press-wide:active:not(:disabled, [aria-disabled='true']) {
     transform: none;
+  }
+
+  /* With no scale, a press shows as a tint laid over whatever ground the
+     control has. A filled button keeps its own ground, which already darkens. */
+  .ui-icon-button:active:not(:disabled),
+  .ui-press:active:not(:disabled, [aria-disabled='true'], .ui-button-primary),
+  .ui-press-wide:active:not(:disabled, [aria-disabled='true'], .ui-button-primary) {
+    background-image: linear-gradient(
+      rgb(var(--ui-foreground) / 0.08),
+      rgb(var(--ui-foreground) / 0.08)
+    );
+  }
+
+  .ui-label-in {
+    animation: ui-fade-in var(--ui-duration-fast) var(--ui-ease) backwards !important;
+  }
+
+  .ui-label-out {
+    animation: ui-fade-out var(--ui-duration-fast) var(--ui-ease) forwards !important;
   }
 
   /*
@@ -1093,4 +1169,11 @@
     opacity: 0;
     transform: translateY(4px);
   }
+}
+
+/* While parts of the page glide to their new places (`lib/glide.ts`), one
+   sliding in from below does not make the page longer. Sideways nothing is
+   cut. */
+[data-gliding] {
+  overflow-y: clip;
 }
