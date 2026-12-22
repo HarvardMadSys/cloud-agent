@@ -77,3 +77,32 @@ export async function pressTwice(button: Locator, row: Locator): Promise<[Press,
     await row.elementHandle(),
   );
 }
+
+/**
+ * Clicks `link` in the sidebar and tells where the current row's bar was drawn at the click, and
+ * where its slide starts and ends, by the slide's own clock. `scrolls` is how much further the
+ * menu the bar is in can scroll at the start of the slide than at its end.
+ */
+export async function barSlide(
+  link: Locator,
+): Promise<{ pressedAt: number; startsAt: number; endsAt: number; scrolls: number }> {
+  return link.evaluate(async (element) => {
+    const bar = () => document.querySelector<HTMLElement>('#agents-sidebar [data-active-row-bar]');
+    const top = () => bar()!.getBoundingClientRect().top;
+    const height = () => bar()!.closest('nav')?.scrollHeight ?? 0;
+    const pressedAt = top();
+    const deadline = performance.now() + 5_000;
+    (element as HTMLElement).click();
+    let slide: Animation | undefined;
+    while (!slide) {
+      if (performance.now() > deadline) throw new Error('The click started no slide.');
+      await new Promise(requestAnimationFrame);
+      slide = element.contains(bar()) ? bar()!.getAnimations()[0] : undefined;
+    }
+    slide.pause();
+    slide.currentTime = 0;
+    const [startsAt, atStart] = [top(), height()];
+    slide.finish();
+    return { pressedAt, startsAt, endsAt: top(), scrolls: atStart - height() };
+  });
+}

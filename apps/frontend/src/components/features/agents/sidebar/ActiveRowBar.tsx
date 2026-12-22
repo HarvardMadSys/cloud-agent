@@ -11,10 +11,11 @@ import {
 const BAR = 'data-active-row-bar';
 
 /**
- * The short crimson bar at the leading edge of the open task's row. It is part
- * of that row, so it goes wherever the row goes: pinned, moved up by an
- * archive, faded with its project, scrolled. `ActiveRowSlide` draws it coming
- * from the row that was open before.
+ * The short crimson bar at the leading edge of the open task's row, or of the
+ * current page's in the settings and admin menus. It is part of that row, so it
+ * goes wherever the row goes: pinned, moved up by an archive, faded with its
+ * project, scrolled. `ActiveRowSlide` draws it coming from the row that was
+ * open before.
  */
 export function ActiveRowBar() {
   return (
@@ -33,7 +34,25 @@ function drawnBar(list: HTMLElement | null): HTMLElement | null {
   return [...bars].find((bar) => !bar.closest('[data-exit-ghost]')) ?? null;
 }
 
-function slideFrom(list: HTMLElement, from: DOMRect) {
+/** Where a bar was drawn. */
+interface Place {
+  top: number;
+  height: number;
+}
+
+/**
+ * `place` as seen in what `bar`'s row scrolls in: a row out of view is at the edge it left by. That
+ * is the `nav`, which in the settings menu is only part of the list. The lower edge is a bar's
+ * height inside, since below it the bar would give rows that fit something to scroll.
+ */
+function inView(place: Place, bar: HTMLElement, list: HTMLElement): Place {
+  const view = (bar.closest('nav') ?? list).getBoundingClientRect();
+  const lowest = view.bottom - place.height;
+  const top = Math.max(view.top - place.height, Math.min(place.top, lowest));
+  return { top, height: place.height };
+}
+
+function slideFrom(list: HTMLElement, from: Place) {
   const bar = drawnBar(list);
   if (!bar) return;
   if (!motionAllowed(bar)) {
@@ -46,9 +65,7 @@ function slideFrom(list: HTMLElement, from: DOMRect) {
   }
   const to = bar.getBoundingClientRect();
   if (!from.height || !to.height) return;
-  // From a row that is out of view it comes in from the list's edge.
-  const view = list.getBoundingClientRect();
-  const top = Math.max(view.top - from.height, Math.min(from.top, view.bottom));
+  const { top } = inView(from, bar, list);
   bar.animate(
     [
       { transform: `translateY(${top - to.top}px) scaleY(${from.height / to.height})` },
@@ -59,7 +76,7 @@ function slideFrom(list: HTMLElement, from: DOMRect) {
 }
 
 interface ActiveRowSlideProps {
-  /** The key of the open task's row. */
+  /** The key of the open task's row, or of the current page's. */
   on: string | null;
   list: RefObject<HTMLElement | null>;
 }
@@ -72,12 +89,14 @@ interface ActiveRowSlideProps {
  * sliding or not, is found.
  */
 export class ActiveRowSlide extends Component<ActiveRowSlideProps> {
-  getSnapshotBeforeUpdate(previous: ActiveRowSlideProps): DOMRect | null {
-    if (previous.on === this.props.on) return null;
-    return drawnBar(this.props.list.current)?.getBoundingClientRect() ?? null;
+  getSnapshotBeforeUpdate(previous: ActiveRowSlideProps): Place | null {
+    const list = this.props.list.current;
+    if (!list || previous.on === this.props.on) return null;
+    const bar = drawnBar(list);
+    return bar && inView(bar.getBoundingClientRect(), bar, list);
   }
 
-  componentDidUpdate(_props: ActiveRowSlideProps, _state: unknown, from: DOMRect | null): void {
+  componentDidUpdate(_props: ActiveRowSlideProps, _state: unknown, from: Place | null): void {
     const list = this.props.list.current;
     // After the rows themselves have been set moving (`useFlipRows`, whose
     // observer answers first), so the bar starts from where it was on screen.
