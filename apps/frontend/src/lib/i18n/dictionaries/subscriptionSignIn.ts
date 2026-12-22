@@ -1,18 +1,7 @@
-// An agent on its owner's own vendor subscription: the new-task composer's
-// mode for it (the plan's section of the Model menu, its badge and the line
-// under the controls), how its models read in the pickers, and the sign-in
-// that runs the agent's own login in the chat's sandbox (the Terminal tab of
-// the chat's workspace), the same sign-in offered on a turn that failed for
-// want of it, and the sign-ins a deployment keeps for the owner's chats
-// (Settings → Models).
-
 export const subscriptionSignInEn = {
   'subscription.plan': 'Your {account} plan',
   'subscription.own': 'Your own plan',
   'subscription.planOnly': 'Runs only on your own {account} plan',
-  // Whether the owner is signed in before a task starts (`PlanSignIn`): short
-  // beside an agent and a plan's label, whole on hover over the plan and under
-  // the controls.
   'subscription.signInToUse': 'Sign in to use',
   'subscription.signedIn': 'Signed in',
   'subscription.planKept':

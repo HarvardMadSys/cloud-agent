@@ -7,7 +7,6 @@ import { AdminSidebar } from './AdminSidebar';
 
 const location = vi.hoisted(() => ({ pathname: '/admin/usage' }));
 vi.mock('next/navigation', () => ({ usePathname: () => location.pathname }));
-// The account menu reads the session; it has its own tests.
 vi.mock('@/components/features/agents/sidebar/AccountMenu', () => ({
   AccountMenu: () => <div data-testid="account-menu" />,
 }));

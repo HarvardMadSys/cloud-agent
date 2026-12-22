@@ -1,8 +1,5 @@
-// What withdrawing access, suspending, closing or erasing an account would
-// reach, counted when its confirmation opens, and the table that compares the
-// four. People follows the administrator's language, so these have Chinese in
-// `./accountImpact.zh-CN.ts`. Each count has a string for none, for one and
-// for any other number; the caller picks by the count (see `./counts.ts`).
+// Each count has a string for none, for one and for any other number; the caller picks (see
+// `./counts.ts`).
 
 export const accountImpactEn = {
   'adminAccounts.impact.title': 'What this affects, counted now',

@@ -10,33 +10,27 @@ import { ExitGhost } from '@/lib/exitGhost';
 
 const BUTTON_CLASS = 'ui-button ui-button-secondary min-h-11';
 
-/** One change as the review shows it: what is saved now, and what applying saves. */
 export interface ReviewRow {
   key: string;
   label: string;
   current: ReactNode;
   next: ReactNode;
-  /** The heading over `next`: "New value" unless the change restores a default. */
+  /** "New value" unless the change restores a default. */
   nextHeading?: string;
-  /** What else the change does, said under its values. */
   note?: ReactNode;
 }
 
-/** Why a review cannot be applied once a value it shows as current was saved again. */
 export const CHANGED_SINCE_REVIEW =
   'Settings changed after this review. Go back to editing to see the current values, then review the changes again.';
 
-/** What applying a review came to: saved, or refused with the server's reason. */
 export interface ReviewOutcome {
   saved: boolean;
   refusal?: string;
 }
 
 /**
- * The one review every settings change goes through before it is saved: each
- * change's current and new value side by side, then Apply changes, or Back to
- * editing with the drafts kept. A reset (a default restored, a secret cleared)
- * is confirmed the same way, in red.
+ * The one review every settings change goes through before it is saved. A reset (a default
+ * restored, a secret cleared) is confirmed the same way, in red.
  */
 export function ReviewChangesDialog({
   rows,
@@ -61,7 +55,6 @@ export function ReviewChangesDialog({
   description: string;
   /** Why the review can no longer be applied: what it shows as current has changed since. */
   stale?: string | null;
-  /** Why the server refused applying it. */
   refusal?: string | null;
   reset?: boolean;
   /** Apply waits, as while what a change reaches is still being counted. */

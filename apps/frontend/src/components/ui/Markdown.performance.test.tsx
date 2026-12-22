@@ -93,7 +93,6 @@ describe('Markdown rendering work', () => {
         `\n\n- one\n- two\n\n\`\`\`ts\nexport const step${index} = ${index};\n\`\`\``,
     ).join('\n\n');
     const { container, rerender } = render(<Markdown text={answer.slice(0, 60)} />);
-    // The first growth splits what was already there into blocks, once.
     rerender(<Markdown text={answer.slice(0, 120)} />);
     let widest = 0;
     for (let end = 180; end < answer.length + 60; end += 60) {

@@ -8,17 +8,6 @@ import type { Translator } from '@/lib/i18n/translate';
 import type { AttachmentEntry } from './useAttachments';
 import { useCollapseHeight } from './useCollapseHeight';
 
-/**
- * What is attached to this message, above the text inside the composer body.
- *
- * Not in the control row. The row answers "how does this run" — one value per
- * control, always present. An attached file is part of what the user is
- * sending, so it lives with the text, where it can be read and removed one by
- * one. A picture is drawn as the picture: a pasted screenshot is what the agent
- * will look at, and its generated upload name says nothing a reader wants.
- */
-
-/** A folder's file count, with one file named as one. */
 export function fileCountText(t: Translator, count: number): string {
   return count === 1 ? t('attach.fileCountOne') : t('attach.fileCount', { count });
 }
@@ -37,9 +26,7 @@ export function groupAttachments(entries: AttachmentEntry[]): Group[] {
   const byFolder = new Map<string, Group>();
   for (const entry of entries) {
     const slash = entry.path.indexOf('/');
-    // A rejected file is always its own chip: the reason belongs beside the
-    // file that caused it, and folding it into "specs/ · 12 files" would hide
-    // the one thing the user needs to read.
+    // A rejected file is always its own chip, so the reason stays beside the file that caused it.
     if (slash < 0 || entry.status === 'rejected') {
       groups.push({
         key: entry.key,
@@ -70,58 +57,40 @@ export function groupAttachments(entries: AttachmentEntry[]): Group[] {
   return groups;
 }
 
-/**
- * Whether this group is one picture with a preview still alive.
- *
- * A rejected image is a chip instead: the reason it was refused is the part
- * worth reading, and there is no local preview left to draw anyway.
- */
+/** Whether to draw the group as a picture. A rejected image is a chip, which says why. */
 function previewable(group: Group): boolean {
-  const entry = group.members[0];
+  const entry = group.members[0]!;
+  return !group.folder && entry.status !== 'rejected' && Boolean(entry.previewUrl);
+}
+
+function StrokeIcon({ d }: { d: string }) {
   return (
-    entry !== undefined && !group.folder && entry.status !== 'rejected' && Boolean(entry.previewUrl)
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      aria-hidden="true"
+      className="h-3.5 w-3.5 shrink-0"
+    >
+      <path strokeLinecap="round" strokeLinejoin="round" d={d} />
+    </svg>
   );
 }
 
 export function FolderIcon() {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.6}
-      aria-hidden="true"
-      className="h-3.5 w-3.5 shrink-0"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M3 7a2 2 0 0 1 2-2h3.6l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"
-      />
-    </svg>
+    <StrokeIcon d="M3 7a2 2 0 0 1 2-2h3.6l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
   );
 }
 
 export function FileIcon() {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.6}
-      aria-hidden="true"
-      className="h-3.5 w-3.5 shrink-0"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M14 3v5h5M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"
-      />
-    </svg>
+    <StrokeIcon d="M14 3v5h5M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" />
   );
 }
 
-function RemoveIcon({ className = 'h-3 w-3' }: { className?: string }) {
+function RemoveIcon({ className }: { className: string }) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -139,7 +108,6 @@ function RemoveIcon({ className = 'h-3 w-3' }: { className?: string }) {
 /** Remove every file a strip item stands for; the button is where focus was. */
 type Remove = (group: Group, button: HTMLButtonElement) => void;
 
-/** The chip a folder, a plain file, or an unreadable image falls back to. */
 function FileChip({
   group,
   onRemove,
@@ -194,20 +162,15 @@ function FileChip({
         onClick={(event) => onRemove(group, event.currentTarget)}
         className="shrink-0 rounded text-muted hover:text-gray-700 disabled:opacity-50 dark:hover:text-gray-200"
       >
-        <RemoveIcon />
+        <RemoveIcon className="h-3 w-3" />
       </button>
     </li>
   );
 }
 
 /**
- * One picture, large enough to recognise what is in it.
- *
- * It is decoded from the local object URL the composer made when the file
- * arrived, so it is on screen before the upload lands and stays readable
- * afterwards. Bytes that turn out not to be a decodable image are reported
- * through `onBroken`, and the strip draws them as a plain chip: the entry is
- * still valid and still sends, only its preview lied.
+ * One picture. Bytes that do not decode are reported through `onBroken`: the entry still sends, but
+ * the strip draws it as a chip.
  */
 function ImageThumb({
   group,
@@ -228,7 +191,6 @@ function ImageThumb({
       data-attachment-key={group.key}
       className="relative h-28 w-28 shrink-0 overflow-hidden rounded-xl border border-border bg-surface-muted sm:h-32 sm:w-32"
     >
-      {/* The picture is named by its upload path, as its remove button is. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={entry.previewUrl}
@@ -243,7 +205,6 @@ function ImageThumb({
         }`}
       />
       {uploading ? (
-        // Read out as well as shown: a chip says it in text, so must this.
         <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-surface/85 px-1.5 py-1 text-center text-[12px] leading-4 text-secondary">
           {t('attach.uploading')}
         </span>
@@ -271,28 +232,20 @@ export function AttachmentStrip({
   onRemove: (key: string) => void;
   disabled?: boolean;
 }) {
-  // Where keyboard focus goes once a removed item's button is gone: the
-  // button now in its place, the one before it, or — when nothing is left —
-  // the message box this strip sits above. Losing focus to the page would
-  // leave the next key press (Escape stops a running task) aimed at the page.
+  // Where focus goes once the removed item's button is gone: the button now in its place, the one
+  // before it, or the message box. Lost to the page, the next Escape would stop a running task.
   const pending = useRef<{ scope: HTMLElement; index: number } | null>(null);
   const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
   const markBroken = useCallback(
     (key: string) => setBroken((old) => (old.has(key) ? old : new Set(old).add(key))),
     [],
   );
-  // Pictures first, as one row of their own, then everything else as chips:
-  // mixing a short chip into a row of tall pictures leaves both ragged.
   const groups = useMemo(() => groupAttachments(entries), [entries]);
   const shown = (group: Group) => previewable(group) && !broken.has(group.key);
   const pictures = groups.filter(shown);
   const files = groups.filter((group) => !shown(group));
-  // What the rows are drawn from can change their height without a change in
-  // count: a picture that cannot be decoded becomes a chip, an upload that
-  // lands or is refused changes what its chip says. A new value on each such
-  // change lets the space ease to the new height in the same commit, instead
-  // of a frame after it is drawn. A composer's entries change only when a file
-  // is added, lands, is refused or removed, or all are cleared.
+  // A new value whenever the rows' height may change without a change in count, so the space starts
+  // to ease in the same commit instead of a frame later.
   const drawnFrom = useMemo(() => ({ entries, broken }), [entries, broken]);
   const { frameRef, contentRef, mounted } = useCollapseHeight(groups.length, drawnFrom);
   // A file added to the message fades in as its room opens; one that was
@@ -304,16 +257,12 @@ export function AttachmentStrip({
     const next = pending.current;
     pending.current = null;
     if (!next) return;
-    // Only a caret that has nowhere to be is moved. A user who has already put
-    // focus somewhere else since the click keeps it.
+    // A user who has already put focus somewhere else since the click keeps it.
     const active = document.activeElement;
     if (active && active !== document.body && active.isConnected) return;
     const buttons = next.scope.querySelectorAll<HTMLButtonElement>('[data-attachment-remove]');
     const target =
       buttons[Math.min(next.index, buttons.length - 1)] ?? next.scope.querySelector('textarea');
-    // The clicked button was focused when it was removed, so the caret is on
-    // its way to the page; put it back in the composer before the next key
-    // press (Escape there stops a running task) can land.
     target?.focus();
   }, [entries]);
   const remove: Remove = (group, button) => {
@@ -324,11 +273,6 @@ export function AttachmentStrip({
     }
     group.members.forEach((member) => onRemove(member.key));
   };
-  // The strip is a block in a column, so adding the first picture or removing
-  // the last one used to move the message box by a full row in one frame. One
-  // height, animated, keeps that growth and shrinkage continuous; nothing about
-  // when an entry is really attached, removed or sent changes. While the space
-  // closes there is simply nothing inside it — the entries are already gone.
   if (!mounted) return null;
   return (
     <div ref={frameRef} data-attachment-strip="">

@@ -10,11 +10,9 @@ function startOf(menu: HTMLElement): HTMLElement | null {
 }
 
 /**
- * Keeps focus inside the + menu's open submenu, where Escape works.
- *
- * Opening one focuses `startOf` it. A list still loading then has only Back,
- * so focus moves on once the list is there, unless the user has moved it. An
- * update that removes the focused control sends focus to `startOf` again.
+ * Keeps focus inside the + menu's open submenu, where Escape works. Opening one focuses `startOf`
+ * it; focus moves on once a loading list is there, unless the user has moved it, and returns to
+ * `startOf` when an update removes the focused control.
  */
 export function useSubmenuFocus(
   menuRef: RefObject<HTMLElement | null>,

@@ -75,7 +75,7 @@ describe('turn screenshots', () => {
 
     const open = await screen.findByRole('button', { name: 'Open page.png' });
     await waitFor(() => expect(open).toBeEnabled());
-    expect(listAgentJobArtifactImages).toHaveBeenCalledExactlyOnceWith('turn-2', 0);
+    expect(listAgentJobArtifactImages).toHaveBeenCalledExactlyOnceWith('turn-2');
     expect(getAgentJobImage).toHaveBeenCalledWith(
       'turn-2',
       '.cloud-agent-artifacts/playwright-mcp/page.png',

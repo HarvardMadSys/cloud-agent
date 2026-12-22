@@ -23,7 +23,6 @@ import { failure, say, type Message } from '@/lib/i18n/translate';
 import { DeferredCreateRepositoryDialog } from '../composer/DeferredCreateRepositoryDialog';
 import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
 
-/** The panel's own tab stops, in the order Tab walks them. */
 function tabStops(panel: HTMLElement): HTMLElement[] {
   return [...panel.querySelectorAll<HTMLElement>('button, input, a[href]')].filter(
     (element) => !element.matches(':disabled'),
@@ -94,8 +93,7 @@ export function AddWorkspace({
       )
         setOpenFor(null);
     };
-    // Escape is `useTopLayerEscape`'s, so a menu opened above this panel
-    // closes first instead of this panel taking the key.
+    // Escape is `useTopLayerEscape`'s, so a menu opened above this panel closes first.
     document.addEventListener('pointerdown', outside);
     return () => document.removeEventListener('pointerdown', outside);
   }, [open]);
@@ -149,10 +147,8 @@ export function AddWorkspace({
             className={`${MENU_SURFACE} ${MENU_POSITIONED} w-72 max-w-[calc(100vw-16px)]`}
             onKeyDown={(event) => {
               if (event.key === 'Tab') {
-                // The panel is portalled, away from its button. Tab past its
-                // last control, or Shift+Tab before its first, leaves it as the
-                // composer's pickers do: it closes, and the tab order resumes
-                // from the button (Shift+Tab stops on the button itself).
+                // The panel is portalled, so tabbing out of it closes it and the tab order resumes
+                // from its button.
                 const stops = tabStops(panel.current!);
                 if (document.activeElement !== (event.shiftKey ? stops[0] : stops.at(-1))) return;
                 if (event.shiftKey) event.preventDefault();

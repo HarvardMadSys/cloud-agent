@@ -45,7 +45,6 @@ const UNREPORTED: Partial<AgentThreadStatsApi> = {
 };
 
 const TOKENS = {
-  basis: 'chars_cjk_v1',
   recorded: [
     { key: 'user', tokens: 9_907, items: 2 },
     { key: 'tool_results', tokens: 49_493, items: 3 },
@@ -55,19 +54,7 @@ const TOKENS = {
   turns_read: 3,
   turns: 3,
   truncated: false,
-  provider: {
-    requests: 12,
-    input_tokens: 59_400,
-    cache_read_tokens: 0,
-    cache_write_tokens: 0,
-    output_tokens: 900,
-    output_unreported: 0,
-    subagent_requests: 0,
-    subagent_input_tokens: 0,
-    subagent_output_tokens: 0,
-    cache_hit: 0,
-  },
-  reported_by: 'provider',
+  provider: {},
 } as SessionTokensApi;
 
 function show(
@@ -126,7 +113,6 @@ describe('TokenStats, reported', () => {
     expect(row(card, 'Cache read')).toContain('9k');
     expect(row(card, 'Cache write')).toContain('500');
     expect(within(card).getByText('Cache hit 86%')).toBeInTheDocument();
-    // Each part says on hover how it relates to the input tokens other screens show.
     const tip = (label: string) => within(card).getByText(label).closest('li')!.title;
     expect(tip('Input, not cached')).toMatch(/Input tokens elsewhere include both/);
     expect(tip('Cache read')).toMatch(/part of the input tokens, not added to them/);
@@ -141,7 +127,6 @@ describe('TokenStats, reported', () => {
       /do not say whether its input includes cache reads/,
     );
     expect(within(card).queryByText('Cache read')).not.toBeInTheDocument();
-    // Without a split there is no cache hit to state, not a 0% one.
     expect(within(card).queryByText(/Cache hit/)).not.toBeInTheDocument();
   });
 
@@ -178,7 +163,6 @@ describe('TokenStats, reported', () => {
     const card = show(null, TOKENS, 'loading');
     expect(within(card).getByText('Loading context…')).toBeInTheDocument();
     expect(within(card).queryByText('Nothing recorded yet.')).not.toBeInTheDocument();
-    // The estimate does not wait for the totals.
     fireEvent.click(within(card).getByRole('button', { name: 'Estimated' }));
     expect(within(card).getByText('59.4k')).toBeInTheDocument();
   });

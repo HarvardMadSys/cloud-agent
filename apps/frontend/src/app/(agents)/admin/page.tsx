@@ -1,22 +1,10 @@
 'use client';
 
-// Admin → Overview, what `/admin` and the account menu's Admin item open: what may
-// need an administrator now, each area linking to the page where they act.
-// First what needs attention, then the headline figures, then each area.
-//
-// Each area reads on its own, so one that fails says so and offers Retry
-// while the rest still show. The waiting applications, the failed turns and
-// the sensitive actions come from one route (`GET /admin/agent/overview`),
-// which counts what no other read counts. The top token users come from
-// `GET /admin/agent/overview/top-users`, which sums a week too large for one
-// Usage read in batches and says which window it counted. The servers come
-// from the routes the Servers page reads. The security checklist comes from
-// its own route (`GET /admin/agent/overview/security-checks`).
+// Each area reads on its own, so one that fails says so and offers Retry while the rest still show.
 
 import { useCallback, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
-import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { getAgentRunnerHosts } from '@/lib/api/admin';
 import {
   getAdminOverview,
@@ -43,9 +31,6 @@ import {
 import { SecurityChecklist } from './overview/SecurityChecklist';
 import { AdminRequired } from './shared';
 
-const ADMINS_ONLY = 'The overview is visible to admins only.';
-
-/** The servers as the Servers page lists them, and the setting names audit sentences use. */
 async function readServers(signal: AbortSignal) {
   const [inventory, pool] = await Promise.all([
     getComputeServers(signal),
@@ -57,7 +42,6 @@ async function readServers(signal: AbortSignal) {
   };
 }
 
-/** One area's read, with its own Retry. */
 function useAreaRead<T>(read: (signal: AbortSignal) => Promise<T>, onDenied: () => void) {
   const [nonce, setNonce] = useState(0);
   const state = useAdminRead(read, nonce, onDenied);
@@ -66,14 +50,7 @@ function useAreaRead<T>(read: (signal: AbortSignal) => Promise<T>, onDenied: () 
 }
 
 export default function AdminOverviewPage() {
-  const { state } = useAuth();
-  if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) {
-    return <AdminRequired message={ADMINS_ONLY} />;
-  }
-  return <OverviewView key={state.user?.id ?? 'admin'} userId={state.user?.id ?? null} />;
-}
-
-function OverviewView({ userId }: { userId: string | null }) {
+  const userId = useAuth().state.user?.id ?? null;
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
   const [overview, retryOverview] = useAreaRead(getAdminOverview, onDenied);
@@ -81,7 +58,7 @@ function OverviewView({ userId }: { userId: string | null }) {
   const [topUsers, retryTopUsers] = useAreaRead(getAdminOverviewTopUsers, onDenied);
   const [security, retrySecurity] = useAreaRead(getSecurityChecks, onDenied);
 
-  if (denied) return <AdminRequired message={ADMINS_ONLY} />;
+  if (denied) return <AdminRequired message="The overview is visible to admins only." />;
   const serverList = { ...servers, data: servers.data?.servers ?? null };
 
   return (

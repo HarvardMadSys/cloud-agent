@@ -14,8 +14,8 @@ export interface SelectedConversation {
 }
 
 /**
- * The open conversation: the one read for this route and user, with the pins
- * set since, or else a loaded row that holds the route's job.
+ * The open conversation: the one read for this route and user, or else a loaded row that holds the
+ * route's job.
  */
 export function currentConversation({
   selected,
@@ -38,18 +38,17 @@ export function currentConversation({
     selected?.path === pathname && selected.userId === userId
       ? reconcileSidebarPins([selected.row], pinUpdates, selected.refresh)[0]
       : undefined;
-  const loadedCurrent =
-    [...pinnedList.rows, ...list.rows].find((row) =>
+  return (
+    selectedRow ??
+    [...pinnedList.rows, ...list.rows, ...knownRows.values()].find((row) =>
       row.jobIds.some((id) => pathname === `/${id}`),
-    ) ?? [...knownRows.values()].find((row) => row.jobIds.some((id) => pathname === `/${id}`));
-  return selectedRow ?? loadedCurrent;
+    )
+  );
 }
 
 /**
- * Read the conversation a route opens, so the sidebar shows it and expands its
- * project before a list loads it. A read that a later route or a change to the
- * owner's conversations overtook is dropped, and the detail page reports a
- * failed one.
+ * Read the conversation a route opens, so the sidebar shows it and expands its project before a
+ * list loads it. The detail page reports a failed read.
  */
 export function useSelectedConversation({
   active,

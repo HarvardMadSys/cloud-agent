@@ -1,24 +1,9 @@
 // @vitest-environment jsdom
-//
-// The invariant the same-origin deployment rests on.
-//
-// This app is mounted at `/agents` under the gateway's own hostname, so it
-// shares an origin with it — and the gateway keeps its access token in
-// `sessionStorage`, which is scoped to an origin and nothing finer. A script
-// that runs here can read it.
-//
-// A port was tried and does not work on this deployment: public traffic
-// arrives through a Cloudflare Tunnel whose ingress rules match on hostname,
-// so `:443` and `:8443` reach the same service. A distinct hostname is the
-// only real separation available and this deployment has none.
-//
-// So the boundary is not the origin. It is this: **model output and terminal
-// contents never become script.** Today they do not — react-markdown escapes
-// raw HTML and strips dangerous URL schemes, and nothing in the app writes
-// raw HTML. That is a property of the current dependency defaults rather than
-// of anything we wrote, which is exactly why it is pinned here: the day
-// someone adds `rehype-raw` for a legitimate-looking reason, this fails
-// instead of quietly handing over the gateway's session.
+// This app is mounted under the gateway's own hostname, and the gateway keeps its access token in
+// `sessionStorage`, so a script that runs here could read it. The boundary is therefore this: model
+// output and terminal contents never become script. That rests on react-markdown's defaults (it
+// escapes raw HTML and strips dangerous URL schemes), so it is pinned here: adding `rehype-raw`
+// must fail these tests.
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';

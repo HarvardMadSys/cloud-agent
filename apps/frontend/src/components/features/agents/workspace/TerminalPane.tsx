@@ -16,10 +16,8 @@ import {
   type OpenedTerminalStream,
 } from '@/lib/api/agents';
 
-// xterm paints to a canvas from a JS palette, so it is the one surface a
-// `dark:` class cannot reach. Both palettes live here, and the effect below
-// swaps them on the live terminal rather than rebuilding it — a rebuild would
-// drop the scrollback and re-open the PTY stream just to change a colour.
+// xterm paints to a canvas from a JS palette, which `dark:` classes cannot reach. Theme changes
+// swap the palette on the live terminal: a rebuild would drop the scrollback.
 const TERMINAL_THEMES: Record<ResolvedTheme, ITheme> = {
   light: {
     background: '#ffffff',
@@ -45,8 +43,7 @@ const TERMINAL_THEMES: Record<ResolvedTheme, ITheme> = {
     brightWhite: '#ffffff',
   },
   dark: {
-    // Matches the pane's own `dark:bg-gray-900`, so the canvas does not sit as
-    // a visibly different rectangle inside its frame.
+    // The pane's own `dark:bg-gray-900`.
     background: '#111827',
     foreground: '#e5e7eb',
     cursor: '#e5e7eb',
@@ -71,8 +68,7 @@ const TERMINAL_THEMES: Record<ResolvedTheme, ITheme> = {
   },
 };
 
-// The window size the API accepts. A size outside it is refused, which would
-// leave the shell at its previous size, so it is clamped instead.
+// The API refuses a size outside these, which would leave the shell at its previous size.
 const MIN_ROWS = 2;
 const MAX_ROWS = 200;
 const MIN_COLS = 20;
@@ -82,10 +78,9 @@ function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(maximum, Math.max(minimum, value));
 }
 
-// What xterm sends on its own, in answer to a query in its output: device
-// attributes, status and cursor reports, mode and window reports (CSI ... c,
-// n, R, $y, t, u), and DCS or OSC reports such as its version or a colour.
-// Keystrokes take other shapes, so they still pass while history replays.
+// What xterm sends on its own in answer to a query in its output: device attributes, status,
+// cursor, mode and window reports (CSI ... c, n, R, $y, t, u), and DCS or OSC reports. Keystrokes
+// take other shapes, so they still pass while history replays.
 const TERMINAL_REPLY =
   /^(?:\x1b\[[?>]?[\d;]*(?:\$y|[cnRtu])|\x1bP[\s\S]*\x1b\\|\x1b\][\s\S]*(?:\x07|\x1b\\))$/;
 
@@ -160,13 +155,11 @@ interface TerminalPaneProps {
   jobId: string;
   terminal: AgentTerminalApi;
   /**
-   * The stream the terminal was just opened with, for this pane's first
-   * connection. Without one, or once it is taken, the pane attaches as to any
-   * terminal. Whoever opened it releases it if no pane takes it.
+   * The stream the terminal was just opened with, for this pane's first connection. Whoever opened
+   * it releases it if no pane takes it.
    */
   openedStream?: OpenedTerminalStream;
   sessions: AgentTerminalApi[];
-  /** Terminals whose shell has ended, so their tabs can say so. */
   exitedIds?: ReadonlySet<string>;
   paneIndex: number;
   idPrefix: string;
@@ -209,10 +202,9 @@ export function TerminalPane({
   const mountRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const { resolved } = useTheme();
-  // The creation effect runs once per terminal and reads everything else
-  // through these. A new turn of the same chat changes `jobId` without
-  // changing the terminal, and must not rebuild it: that would drop the
-  // screen and replay the whole stream.
+  // The creation effect runs once per terminal and reads everything else through refs. A new turn
+  // of the chat changes `jobId` but must not rebuild the terminal: that would drop the screen and
+  // replay the stream.
   const themeRef = useRef(resolved);
   themeRef.current = resolved;
   const jobIdRef = useRef(jobId);
@@ -225,7 +217,6 @@ export function TerminalPane({
   inputLimitRef.current = maxInputBytes;
   const openedStreamRef = useRef(openedStream);
   openedStreamRef.current = openedStream;
-  // What the terminal writes itself, in the reader's language as it is then.
   const tRef = useRef(t);
   tRef.current = t;
   // Set once the shell has exited or its stream is gone for good.
@@ -238,8 +229,7 @@ export function TerminalPane({
   inputEnabledRef.current = inputEnabled;
 
   useEffect(() => {
-    // Deliberately no focus here: readiness changes while someone may be
-    // typing in the chat, and keystrokes meant for it must not reach a shell.
+    // No focus here: keystrokes meant for the chat must not reach a shell.
     if (terminalRef.current) {
       terminalRef.current.options.disableStdin = !inputEnabled || endedRef.current;
     }
@@ -247,7 +237,6 @@ export function TerminalPane({
     if (inputEnabled) resizeRef.current?.();
   }, [inputEnabled]);
 
-  // Repaint an already-open terminal when the theme changes.
   useEffect(() => {
     if (terminalRef.current) terminalRef.current.options.theme = TERMINAL_THEMES[resolved];
   }, [resolved]);
@@ -279,16 +268,14 @@ export function TerminalPane({
   }, [sessions.length, terminal.id]);
 
   useEffect(() => {
-    // xterm is mounted in an unpadded box: FitAddon measures the box it was
-    // opened in, and padding there was counted as room for more cells, which
-    // hid the bottom line (the prompt) under the pane's edge.
+    // xterm is mounted in an unpadded box: FitAddon counts padding as room for more cells, which
+    // hid the bottom line.
     const mount = mountRef.current;
     if (!mount) return;
 
     const terminalId = terminal.id;
-    // Taken by the stream below as its first connection, once xterm is up: a
-    // pane unmounted before then, as React's development remount is, leaves
-    // it for the next.
+    // Taken once xterm is up: a pane unmounted before then, as React's development remount is,
+    // leaves it for the next.
     const opened = openedStreamRef.current;
     const controller = new AbortController();
     let disposed = false;
@@ -296,16 +283,12 @@ export function TerminalPane({
     let resizeTimer: ReturnType<typeof setTimeout> | undefined;
     let inputTimer: ReturnType<typeof setTimeout> | undefined;
     const disposables: Array<{ dispose: () => void }> = [];
-    // Text and binary input in arrival order; adjacent input of one kind is
-    // sent as one request.
+    // In arrival order; adjacent input of one kind is sent as one request.
     let pendingInput: Array<{ binary: boolean; data: string }> = [];
     let flushingInput = false;
-    // Output up to `replayThrough` predates this screen: the first attach,
-    // which opens every stream, names it. While xterm is still parsing it, a
-    // reply xterm sends answers a query in that history — for a program long
-    // past waiting, or gone. A reconnect's backlog is not history: it arrived
-    // late, but for this screen, so its queries are answered as over any slow
-    // link.
+    // Output up to `replayThrough`, which the first attach names, predates this screen. While xterm
+    // parses it, its replies answer queries in history, for a program long past waiting. A
+    // reconnect's backlog was meant for this screen, so its queries are answered.
     let replayThrough = 0;
     let attached = false;
     let replayWrites = 0;
@@ -353,8 +336,7 @@ export function TerminalPane({
           if (size === lastSize) return;
           lastSize = size;
           void resizeAgentTerminal(jobIdRef.current, terminalId, rows, cols).catch(() => {
-            // Not applied: send it again on the next resize, or once the
-            // workspace unlocks.
+            // Not applied: send it again on the next resize, or once the workspace unlocks.
             if (lastSize === size) lastSize = null;
           });
         };
@@ -380,16 +362,12 @@ export function TerminalPane({
             while (!disposed && acceptsInput() && pendingInput.length) {
               const segment = pendingInput.shift()!;
               const data = segment.binary ? binaryBytes(segment.data) : segment.data;
-              if (inputLimitRef.current === undefined) {
-                await writeAgentTerminalInput(jobIdRef.current, terminalId, data);
-              } else {
-                await writeAgentTerminalInput(
-                  jobIdRef.current,
-                  terminalId,
-                  data,
-                  inputLimitRef.current,
-                );
-              }
+              await writeAgentTerminalInput(
+                jobIdRef.current,
+                terminalId,
+                data,
+                inputLimitRef.current,
+              );
             }
           } catch (cause: unknown) {
             pendingInput = [];
@@ -410,8 +388,7 @@ export function TerminalPane({
 
         const queueInput = (data: string, binary: boolean) => {
           if (!acceptsInput()) return;
-          // Only xterm's replies to replayed queries are dropped; anything
-          // typed meanwhile goes to the shell.
+          // Drop xterm's replies to replayed queries, never typed input.
           if (replayWrites > 0 && !binary && TERMINAL_REPLY.test(data)) return;
           const last = pendingInput[pendingInput.length - 1];
           if (last && last.binary === binary) last.data += data;
@@ -427,8 +404,7 @@ export function TerminalPane({
         disposables.push(xterm.onData((data) => queueInput(data, false)));
         disposables.push(xterm.onBinary((data) => queueInput(data, true)));
 
-        // Written in-band, unlike `reset()`, so it lands after output that
-        // xterm has queued but not yet drawn.
+        // Written in-band, unlike `reset()`, so it lands after output xterm has queued.
         const write = (data: Uint8Array | string, seq: number) => {
           if (seq <= replayThrough) {
             replayWrites += 1;
@@ -465,8 +441,7 @@ export function TerminalPane({
           },
         }).catch((cause: unknown) => {
           if (disposed || controller.signal.aborted) return;
-          // The stream will not come back (the terminal is gone), so neither
-          // will any reply to input.
+          // The terminal is gone, so no reply to input will come either.
           end();
           const message = say(tRef.current, failure(cause, 'terminal.streamLost'));
           xterm.writeln(`\r\n\x1b[31m${message}\x1b[0m`);
@@ -476,8 +451,7 @@ export function TerminalPane({
         if (disposed) return;
         // Nothing here will read the stream this terminal was opened with.
         opened?.release();
-        // The terminal's own code did not load or start. The browser's words
-        // for that name a script file, nothing the reader can act on.
+        // The browser's own words name a script file, nothing the reader can act on.
         mount.textContent = tRef.current('terminal.runtimeFailed');
       });
 

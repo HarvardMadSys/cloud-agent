@@ -21,20 +21,17 @@ export interface ComposerDraftSnapshot {
 }
 
 /**
- * A chat's draft without its text: what a page needs to send it.
- *
- * Holding this does not draw anything again when the text changes. Only the
- * component that shows the text reads it, with `useComposerDraftValue`, so a
- * keystroke redraws the composer and not the conversation around it.
+ * A chat's draft without its text. Holding this does not draw anything again when the text changes:
+ * only the component that shows it reads it, with `useComposerDraftValue`.
  */
 export interface ComposerDraftStore {
   setValue: Dispatch<SetStateAction<string>>;
   capture: () => ComposerDraftSnapshot;
   acknowledge: (sent: ComposerDraftSnapshot) => void;
   /**
-   * The draft went out with a send the page shows elsewhere: the box is empty
-   * at once, while storage keeps the text until `acknowledge` or `restore`,
-   * so a reload during the send still has it.
+   * The draft went out with a send the page shows elsewhere: the box is empty at once, while
+   * storage keeps the text until `acknowledge` or `restore`, so a reload during the send still has
+   * it.
    */
   hold: (sent: ComposerDraftSnapshot) => void;
   /** The held send failed: its text is the draft again, ahead of anything typed since. */
@@ -50,7 +47,6 @@ interface DraftEntry {
   held: ComposerDraftSnapshot | null;
 }
 
-/** Whether nothing was typed since `sent`: the draft is still it, or the box its send emptied. */
 function unchangedSince(entry: DraftEntry | undefined, sent: ComposerDraftSnapshot): boolean {
   if (!entry) return false;
   const { snapshot } = entry;
@@ -58,7 +54,6 @@ function unchangedSince(entry: DraftEntry | undefined, sent: ComposerDraftSnapsh
   return entry.held === sent && snapshot.revision === sent.revision + 1 && snapshot.value === '';
 }
 
-/** Every key `composerDraftStorageKey` gives one account starts with this. */
 function draftKeyPrefix(userId: string): string {
   return `agents.composer.draft.${encodeURIComponent(userId)}:`;
 }
@@ -70,9 +65,8 @@ export function composerDraftStorageKey(userId: string, threadId: string): strin
 const DRAFTS_CLEARED = 'agents:composer-drafts-cleared';
 
 /**
- * Forget an account's unsent drafts as it signs out. This browser keeps them
- * past the session otherwise, for whoever uses it next: each chat's draft,
- * the copy noted for a trip to GitHub, and the text a composer on screen holds.
+ * Forget an account's unsent drafts as it signs out, so whoever uses this browser next does not
+ * find them.
  */
 export function clearComposerDrafts(userId?: string): void {
   if (!userId) return;
@@ -137,9 +131,7 @@ function persist(entry: DraftEntry): void {
 }
 
 /**
- * Change an account's stored draft for one chat from outside its composer, as
- * the next revision, for the composer that opens it next to read. `update`
- * gets the stored text, or '' when there is none.
+ * Change an account's stored draft for one chat from outside its composer, as the next revision.
  */
 export function updateStoredComposerDraft(
   userId: string,
@@ -152,15 +144,13 @@ export function updateStoredComposerDraft(
     storageKey,
     snapshot: { scope: storageKey, value: update(stored.value), revision: stored.revision + 1 },
     persisted: stored.persisted,
-    // Written from outside any composer, so no send of its is out.
     held: null,
   });
 }
 
 /**
- * The mounted composers. A composer left while its send was out is not the
- * one on screen when that send answers: the chat opened again read the draft
- * before the answer, so the one that sent tells these that it went.
+ * The mounted composers. One left while its send was out tells these when that send answers: the
+ * chat opened again read the draft before the answer.
  */
 const mountedComposers = new Set<
   (sent: ComposerDraftSnapshot, cleared: ComposerDraftSnapshot) => void
@@ -170,14 +160,12 @@ interface ComposerDraftOptions {
   userId?: string;
   threadId: string;
   /**
-   * For a caller that keeps its own copy of the text: the draft it shows is
-   * gone. It went with a send made by a composer that has since been left, or
-   * its account signed out.
+   * The draft shown is gone: it went with a send made by a composer since left, or its account
+   * signed out.
    */
   onSentElsewhere?: () => void;
 }
 
-/** Text only. Uploads keep their existing lifecycle outside the draft store. */
 export function useComposerDraft(options: ComposerDraftOptions) {
   const draft = useComposerDraftStore(options);
   const value = useComposerDraftValue(draft);
@@ -186,32 +174,18 @@ export function useComposerDraft(options: ComposerDraftOptions) {
 }
 
 /**
- * The draft's current text, for the component that draws it.
- *
- * Each keystroke draws that component once, and nothing it runs after a
- * keystroke may set state again unless something changed. React counts a
- * commit that leaves another update waiting as a nested update and, after 50
- * in a row, refuses the next update with error #185 ("Maximum update depth
- * exceeded"). The React that Next.js ships with the app counts default
- * priority updates too, so effects that set state on every keystroke made
- * such a chain while a turn streamed, and the keystroke React refused
- * vanished from the box.
+ * The draft's current text, for the component that draws it. Nothing that component runs after a
+ * keystroke may set state again unless something changed: React refuses an update after 50 nested
+ * ones in a row (error #185), and the refused keystroke vanished from the box.
  */
 export function useComposerDraftValue(draft: ComposerDraftStore): string {
-  // Each change replaces the snapshot, so a new one is exactly a change.
   return useSyncExternalStore(draft.subscribe, draft.capture, draft.capture).value;
 }
 
 /**
- * A ref that binds a text box to the draft, with the box holding the text
- * while the owner types; `forward` also receives the box.
- *
- * The box is not given a controlled `value`. After each input event React sets
- * a controlled box back to the value it last drew, so a keystroke it did not
- * draw was erased and the next one typed after it. Here the box keeps what was
- * typed and its `onChange` writes it to the draft. Only a change made elsewhere,
- * such as a send, a rewrite, a command, or a draft restored or cleared, is
- * written into the box, when the draft changes.
+ * A ref that binds a text box to the draft; `forward` also receives the box. The box is not
+ * controlled: React resets a controlled box to the value it last drew, so a keystroke it did not
+ * draw was erased. Only a change made elsewhere is written into it.
  */
 export function useDraftTextBox(
   draft: ComposerDraftStore,
@@ -221,8 +195,8 @@ export function useDraftTextBox(
   const show = useCallback(() => {
     const element = box.current;
     const { value } = draft.capture();
-    // Typing leaves the two equal, so this never touches a box being typed
-    // in, or text an input method is still composing.
+    // Typing leaves the two equal, so this never touches a box being typed in, or text an input
+    // method is still composing.
     if (element && element.value !== value) element.value = value;
   }, [draft]);
   useLayoutEffect(() => {
@@ -239,10 +213,7 @@ export function useDraftTextBox(
   );
 }
 
-/**
- * `useComposerDraft` without the text: its owner is not drawn again on every
- * keystroke. The composer that shows the text subscribes to it instead.
- */
+/** `useComposerDraft` without the text: its owner is not drawn again on every keystroke. */
 export function useComposerDraftStore({
   userId,
   threadId,
@@ -250,7 +221,6 @@ export function useComposerDraftStore({
 }: ComposerDraftOptions): ComposerDraftStore {
   const entries = useRef(new Map<string, DraftEntry>());
   const listeners = useRef(new Set<() => void>());
-  // Redraws what shows the text — the subscribers — and nothing else.
   const rerender = useCallback(() => {
     for (const listener of [...listeners.current]) listener();
   }, []);
@@ -269,8 +239,7 @@ export function useComposerDraftStore({
   onSentElsewhereRef.current = onSentElsewhere;
 
   useEffect(() => {
-    // Still holding exactly what was sent, this copy is that message rather
-    // than a new draft, and showing it would offer the message a second time.
+    // Still exactly what was sent, this copy is that message rather than a new draft.
     const clearIfSent = (sent: ComposerDraftSnapshot, cleared: ComposerDraftSnapshot) => {
       const current = entries.current.get(sent.scope);
       if (
@@ -286,8 +255,8 @@ export function useComposerDraftStore({
     };
     mounted.current = true;
     mountedComposers.add(clearIfSent);
-    // A send this composer shows may have answered after the render that read
-    // the draft and before it listened here: storage then holds a newer one.
+    // A send may have answered between the render that read the draft and this listener: storage
+    // then holds a newer one.
     const current = entries.current.get(activeScope.current);
     if (current?.storageKey) {
       const saved = readDraft(current.storageKey);
@@ -309,8 +278,6 @@ export function useComposerDraftStore({
   }, [rerender]);
 
   useEffect(() => {
-    // The account signed out and its saved drafts are gone. The copies held
-    // here go too, so a composer still on screen neither shows nor saves one.
     const forget = (event: Event) => {
       const { detail } = event as CustomEvent<unknown>;
       if (typeof detail !== 'string') return;
@@ -353,8 +320,7 @@ export function useComposerDraftStore({
     [rerender, scope],
   );
 
-  // The ref also sees typing and functional updates in the same event, before
-  // React has committed another render.
+  // The ref also sees updates in the same event, before React commits another render.
   const capture = useCallback(
     (): ComposerDraftSnapshot => entries.current.get(scope)!.snapshot,
     [scope],
@@ -369,8 +335,8 @@ export function useComposerDraftStore({
 
       if (current.persisted && current.storageKey) {
         const saved = readDraft(current.storageKey);
-        // Another mounted composer or browser tab may have edited this draft
-        // while the request was in flight. Its stored revision wins.
+        // Another composer or browser tab may have edited this draft meanwhile. Its stored revision
+        // wins.
         if (saved.persisted && (saved.revision !== sent.revision || saved.value !== sent.value)) {
           current.snapshot = { scope: sent.scope, value: saved.value, revision: saved.revision };
           if (activeScope.current === sent.scope) rerender();

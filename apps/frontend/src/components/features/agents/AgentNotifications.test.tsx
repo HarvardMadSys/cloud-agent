@@ -75,7 +75,6 @@ function page(
   overrides: Partial<AgentNotificationStateApi> = {},
 ): AgentNotificationStateApi {
   return {
-    mode: 'snapshot',
     jobs: jobs.map((job) => ({
       id: job.id,
       thread_id: job.thread_id!,
@@ -199,7 +198,7 @@ describe('owner-wide agent notifications', () => {
     expect(notify).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ jobId: 'job-1', kind: 'succeeded' }),
     );
-    list.mockResolvedValue(page([older, terminal], null, { mode: 'delta' }));
+    list.mockResolvedValue(page([older, terminal], null, {}));
     await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS * 2));
     expect(list).toHaveBeenLastCalledWith('bootstrap-tail');
     expect(notify).toHaveBeenCalledTimes(1);
@@ -250,7 +249,7 @@ describe('owner-wide agent notifications', () => {
     await mount({ ...preferences, questions: false });
     expect(list).toHaveBeenCalledExactlyOnceWith(undefined);
     for (let n = 1; n <= 3; n += 1) {
-      list.mockResolvedValueOnce(page([], null, { mode: 'delta', change_cursor: `tail-${n}` }));
+      list.mockResolvedValueOnce(page([], null, { change_cursor: `tail-${n}` }));
       await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS));
       expect(list).toHaveBeenCalledTimes(n + 1);
       expect(list).toHaveBeenLastCalledWith(`tail-${n - 1}`);
@@ -272,17 +271,13 @@ describe('owner-wide agent notifications', () => {
       revision: 2,
       finished_at: new Date().toISOString(),
     });
-    list.mockResolvedValueOnce(
-      page([terminal], null, { mode: 'delta', change_cursor: 'finished-tail' }),
-    );
+    list.mockResolvedValueOnce(page([terminal], null, { change_cursor: 'finished-tail' }));
     await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS));
     expect(list).toHaveBeenLastCalledWith('queued-tail');
     expect(notify).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ kind: 'succeeded', attemptId: 10 }),
     );
-    list.mockResolvedValueOnce(
-      page([terminal], null, { mode: 'delta', change_cursor: 'resynced-tail' }),
-    );
+    list.mockResolvedValueOnce(page([terminal], null, { change_cursor: 'resynced-tail' }));
     await act(async () => {
       receiveSync();
       await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
@@ -304,7 +299,6 @@ describe('owner-wide agent notifications', () => {
           [job({ state: 'succeeded', revision: 2, finished_at: new Date().toISOString() })],
           null,
           {
-            mode: 'delta',
             deleted_job_ids: kind === 'job' ? ['job-1'] : [],
             deleted_thread_ids: kind === 'thread' ? ['thread-1'] : [],
           },
@@ -328,9 +322,7 @@ describe('owner-wide agent notifications', () => {
     });
     get.mockRejectedValueOnce(new APIError('not_found', 'Deleted', 404));
     list
-      .mockResolvedValueOnce(
-        page([], null, { mode: 'delta', reset_required: true, change_cursor: null }),
-      )
+      .mockResolvedValueOnce(page([], null, { reset_required: true, change_cursor: null }))
       .mockResolvedValueOnce(page([], null, { change_cursor: 'rebuilt-tail' }));
     await act(async () => {
       receiveSync();
@@ -355,7 +347,7 @@ describe('owner-wide agent notifications', () => {
 
     expect(list).toHaveBeenNthCalledWith(2, 'changes');
     expect(list).toHaveBeenNthCalledWith(3, undefined);
-    list.mockResolvedValueOnce(page([], null, { mode: 'delta', change_cursor: 'next-tail' }));
+    list.mockResolvedValueOnce(page([], null, { change_cursor: 'next-tail' }));
     await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS));
     expect(list).toHaveBeenNthCalledWith(4, 'rebuilt-tail');
   });
@@ -366,7 +358,7 @@ describe('owner-wide agent notifications', () => {
 
     await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS));
     expect(list).toHaveBeenNthCalledWith(2, 'changes');
-    list.mockResolvedValueOnce(page([], null, { mode: 'delta', change_cursor: 'next-tail' }));
+    list.mockResolvedValueOnce(page([], null, { change_cursor: 'next-tail' }));
     await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS));
     expect(list).toHaveBeenNthCalledWith(3, 'changes');
   });
@@ -400,11 +392,11 @@ describe('owner-wide agent notifications', () => {
             }),
           ],
           null,
-          { mode: 'delta', change_cursor: 'stale-owner-tail' },
+          { change_cursor: 'stale-owner-tail' },
         ),
       ),
     );
-    list.mockResolvedValueOnce(page([], null, { mode: 'delta', change_cursor: 'other-next' }));
+    list.mockResolvedValueOnce(page([], null, { change_cursor: 'other-next' }));
     await act(async () => {
       receiveSync();
       await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
@@ -439,9 +431,7 @@ describe('owner-wide agent notifications', () => {
         : { ...queued, state: 'cancelled', revision: 2 },
     );
     list
-      .mockResolvedValueOnce(
-        page([], null, { mode: 'delta', reset_required: true, change_cursor: null }),
-      )
+      .mockResolvedValueOnce(page([], null, { reset_required: true, change_cursor: null }))
       .mockResolvedValueOnce(page([], null, { change_cursor: 'after-reset' }));
     await act(async () => {
       receiveSync();
@@ -452,7 +442,7 @@ describe('owner-wide agent notifications', () => {
       ['job-1', 'succeeded'],
       ['queued', 'cancelled'],
     ]);
-    list.mockResolvedValue(page([], null, { mode: 'delta', change_cursor: 'after-reset' }));
+    list.mockResolvedValue(page([], null, { change_cursor: 'after-reset' }));
     await act(async () => {
       receiveSync();
       await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
@@ -479,7 +469,7 @@ describe('owner-wide agent notifications', () => {
     expect(notify).not.toHaveBeenCalled();
     expect(questions).toHaveBeenCalledTimes(1);
     get.mockResolvedValueOnce(job({ revision: 2 }));
-    list.mockResolvedValueOnce(page([], null, { mode: 'delta' }));
+    list.mockResolvedValueOnce(page([], null, {}));
     await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS));
     expect(get).toHaveBeenCalledTimes(2);
     // Already watched, the conversation is read again on its clock's next tick.
@@ -500,13 +490,12 @@ describe('owner-wide agent notifications', () => {
       });
       list.mockResolvedValueOnce(
         page([], null, {
-          mode: 'delta',
           deleted_job_ids: kind === 'job' ? ['job-1'] : [],
           deleted_thread_ids: kind === 'thread' ? ['thread-1'] : [],
         }),
       );
       await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS));
-      list.mockResolvedValue(page([], null, { mode: 'delta' }));
+      list.mockResolvedValue(page([], null, {}));
       await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS));
       expect(get).toHaveBeenCalledTimes(1);
       expect(notify).not.toHaveBeenCalled();
@@ -540,7 +529,6 @@ describe('owner-wide agent notifications', () => {
           ],
           null,
           {
-            mode: 'delta',
             threads: [{ id: 'thread-1', title: 'Stale delta title', revision: 2 }],
             change_cursor: 'new-tail',
           },
@@ -567,7 +555,7 @@ describe('owner-wide agent notifications', () => {
           }),
         ],
         'thread-page',
-        { mode: 'delta' },
+        {},
       ),
     );
     const threadPage = deferred<AgentNotificationStateApi>();
@@ -583,7 +571,6 @@ describe('owner-wide agent notifications', () => {
     await act(async () =>
       threadPage.resolve(
         page([], null, {
-          mode: 'delta',
           threads: [{ id: 'thread-1', title: 'Fresh title', revision: 2 }],
           change_cursor: 'new-tail',
         }),
@@ -601,7 +588,7 @@ describe('owner-wide agent notifications', () => {
     });
     await changed(job({ state: 'succeeded', revision: 3 }));
     questions.mockResolvedValue(snapshot());
-    await act(async () => pending.resolve(page([job({ revision: 2 })], null, { mode: 'delta' })));
+    await act(async () => pending.resolve(page([job({ revision: 2 })], null, {})));
     await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_QUESTION_POLL_MS));
     expect(notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'succeeded' }));
     expect(questions).toHaveBeenCalledTimes(1);
@@ -632,9 +619,7 @@ describe('owner-wide agent notifications', () => {
       if (deleted) get.mockRejectedValueOnce(new APIError('not_found', 'Deleted', 404));
       else get.mockResolvedValueOnce(terminal);
       list
-        .mockResolvedValueOnce(
-          page([], null, { mode: 'delta', reset_required: true, change_cursor: null }),
-        )
+        .mockResolvedValueOnce(page([], null, { reset_required: true, change_cursor: null }))
         .mockResolvedValueOnce(page([], null, { change_cursor: 'rebuilt-tail' }));
       await act(async () => {
         receiveSync();
@@ -653,7 +638,7 @@ describe('owner-wide agent notifications', () => {
         );
       }
 
-      list.mockResolvedValue(page([], null, { mode: 'delta', change_cursor: 'next-tail' }));
+      list.mockResolvedValue(page([], null, { change_cursor: 'next-tail' }));
       await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS * 2));
       expect(list).toHaveBeenLastCalledWith('rebuilt-tail');
       expect(get).toHaveBeenCalledTimes(2);
@@ -798,7 +783,7 @@ describe('owner-wide agent notifications', () => {
       page(
         [job({ id: 'job-2', state: 'queued', turn_no: 2 }), job({ state: 'failed', revision: 2 })],
         null,
-        { mode: 'delta' },
+        {},
       ),
     );
     await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS));
@@ -883,7 +868,7 @@ describe('owner-wide agent notifications', () => {
     expect(notify).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ kind: 'cancelled', jobId: 'job-1', attemptId: null }),
     );
-    list.mockResolvedValue(page([older, terminal], null, { mode: 'delta' }));
+    list.mockResolvedValue(page([older, terminal], null, {}));
     await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS * 2));
     expect(notify).toHaveBeenCalledTimes(1);
     expect(get).not.toHaveBeenCalled();
@@ -899,7 +884,7 @@ describe('owner-wide agent notifications', () => {
       updated_at: new Date().toISOString(),
       revision: 2,
     });
-    list.mockResolvedValue(page([terminal], null, { mode: 'delta' }));
+    list.mockResolvedValue(page([terminal], null, {}));
     await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS));
     expect(get).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledExactlyOnceWith(
@@ -915,7 +900,6 @@ describe('owner-wide agent notifications', () => {
     list
       .mockResolvedValueOnce(
         page([], null, {
-          mode: 'delta',
           change_cursor: null,
           reset_required: true,
         }),
@@ -998,7 +982,7 @@ describe('owner-wide agent notifications', () => {
     });
     questions.mockClear().mockResolvedValue(snapshot('job-2', 20));
     list.mockResolvedValueOnce(
-      page([job({ id: 'job-2', turn_no: 2, current_attempt_id: 20 })], null, { mode: 'delta' }),
+      page([job({ id: 'job-2', turn_no: 2, current_attempt_id: 20 })], null, {}),
     );
     await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS));
     expect(questions).toHaveBeenCalledOnce();

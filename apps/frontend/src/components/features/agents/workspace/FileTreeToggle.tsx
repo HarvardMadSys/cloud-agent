@@ -2,7 +2,6 @@
 
 import { useT } from '@/components/providers';
 
-/** The Files pane header's button that shows or hides the file tree beside the preview. */
 export function FileTreeToggle({ shown, onToggle }: { shown: boolean; onToggle: () => void }) {
   const t = useT();
   return (

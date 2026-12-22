@@ -5,11 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
-import { connectionList } from '@/test/modelConnections';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
-
-// Models the sign-in provider keeps for this service, offered on the card of
-// the connection that can add them. The calls are mocked; the rest is real.
+import { connectionList, modelConnection, readyModel } from '@/test/modelConnections';
 
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
@@ -20,33 +17,18 @@ vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
 }));
 
 function ready(model: string): api.ModelStatus {
-  return {
-    model,
-    status: 'ready',
-    category: null,
-    message: '',
-    runtimes: ['codex'],
-    paths: [],
-    protocols: {},
-    checked_at: '2026-10-28T00:00:00Z',
-    efforts: {},
-    efforts_checked_at: null,
-  };
+  return readyModel(model);
 }
 
-const connection: api.ModelConnection = {
+const connection = modelConnection({
   id: 'mconn_01234567890123456789012345678901',
   name: 'Example Inference',
   base_url: 'https://models.example/v1',
   models: ['listed-a'],
-  enabled: true,
-  has_api_key: true,
-  runtimes: ['codex'],
   model_status: [ready('listed-a')],
-  created_at: '2026-10-27T00:00:00Z',
   updated_at: '2026-10-27T00:00:00Z',
   relayed: true,
-};
+});
 
 const offer: api.KeptModelOffer = {
   connection_id: connection.id,
@@ -88,7 +70,6 @@ describe('models the provider keeps for this service', () => {
     const group = await screen.findByRole('group', {
       name: 'Also available on Example Inference',
     });
-    // On the card of the connection that can add them.
     expect(card()).toContainElement(group);
     fireEvent.click(within(group).getByRole('button', { name: 'Add kept-b' }));
 

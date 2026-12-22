@@ -2,13 +2,9 @@ import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './network-change';
 import { NO_SESSION } from './session';
 
-// The signed-out home page's demo moves on transforms, so only a real browser
-// can say whether a click on one of its tabs reaches that tab. When the window
-// was tilted in 3D, Chromium painted it flat but hit-tested it in perspective:
-// a click on Files landed on the conversation, and Files stayed unselected.
+// Tilted in 3D, Chromium painted the demo flat but hit-tested it in perspective, so a click on a
+// tab missed it.
 
-// The fixture names the deployment (AGENT_WEB_APP_NAME in e2e/server.mjs), and
-// the demo's accessible name says whose workspace it shows.
 const DEMO =
   'The Browser Regression Fixture workspace: a task list, the chat with the agent, and the changes it made';
 
@@ -25,11 +21,9 @@ const OPTIONS = {
   max_accounts_per_browser: 5,
 };
 
-// A visitor who has not signed in holds no session cookie.
 test.use({ storageState: NO_SESSION });
 
-test.beforeEach(async ({ request, page }) => {
-  await request.post('/__fixture/reset');
+test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/session/me', (route) =>
     route.fulfill({ status: 401, json: { detail: 'Not signed in' } }),
   );
@@ -39,7 +33,7 @@ test.beforeEach(async ({ request, page }) => {
   );
 });
 
-/** Whether the point a pointer would press, the tab's visible centre, hits the tab itself. */
+/** Whether the tab's visible centre, which a pointer would press, hits the tab itself. */
 async function hitsItself(tab: Locator) {
   return tab.evaluate((element) => {
     const box = element.getBoundingClientRect();
@@ -50,7 +44,6 @@ async function hitsItself(tab: Locator) {
   });
 }
 
-/** Hold the demo on its finished first task: chosen by hand, it does not move on. */
 async function openFinishedDemo(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: /Review the result/ }).click();
@@ -66,8 +59,6 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
       test('a normal click selects each workspace view', async ({ page }) => {
         const demo = await openFinishedDemo(page);
         const window = demo.locator('[data-demo="window"]');
-        // The window stands under the headline, so part of it starts below the
-        // fold. Brought into view, all of it fits on the screen.
         await window.scrollIntoViewIfNeeded();
         await expect(window).toBeInViewport({ ratio: 0.99 });
         const views = demo.getByRole('tablist', { name: 'Workspace views' });
@@ -91,7 +82,6 @@ test.describe('the demo from the keyboard', () => {
     const views = demo.getByRole('tablist', { name: 'Workspace views' });
     const tab = (name: string) => views.getByRole('tab', { name });
 
-    // The replay button comes just before the demo; one Tab reaches the selected view.
     await page.getByRole('button', { name: 'See it work' }).focus();
     await page.keyboard.press('Tab');
     await expect(tab('Git')).toBeFocused();
@@ -112,7 +102,6 @@ test.describe('the demo from the keyboard', () => {
     await expect(demo.getByRole('tabpanel')).toHaveAccessibleName('Files');
     await page.screenshot({ path: info.outputPath('demo-keyboard.png') });
 
-    // The list is one stop; the next Tab reaches the selected view's panel.
     await page.keyboard.press('Tab');
     await expect(demo.getByRole('tabpanel', { name: 'Files' })).toBeFocused();
   });
@@ -142,9 +131,7 @@ for (const width of [320, 375, 390]) {
         const box = await up.boundingBox();
         expect(box && box.x + box.width).toBeLessThanOrEqual(width);
         const product = await page.locator('[data-demo="window"]').boundingBox();
-        // The hero shows a substantial part of the product before visitors have to scroll.
         expect(product && product.y).toBeLessThan(500);
-        // The header holds only the brand and the account links.
         await expect(page.locator('header').getByRole('button')).toHaveCount(0);
 
         for (const path of ['/login', '/signup', '/forgot-password']) {

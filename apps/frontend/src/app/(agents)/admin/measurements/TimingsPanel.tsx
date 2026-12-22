@@ -1,15 +1,9 @@
 'use client';
 
-// The Admin measurements page's timings over one run.
-
 import { useCallback } from 'react';
 
 import { Select } from '@/components/ui/Select';
-import {
-  summarizeProfilingRun,
-  type MeasurementSummaryResponse,
-  type ProfilingRun,
-} from '@/lib/api/adminMeasurements';
+import { summarizeProfilingRun, type ProfilingRun } from '@/lib/api/adminMeasurements';
 
 import {
   DATA_ROW,
@@ -40,15 +34,8 @@ export function TimingsPanel({
   onDenied: () => void;
   refreshKey: number;
 }) {
-  const read = useCallback(
-    (signal: AbortSignal, _nonce: number) => summarizeProfilingRun(runId, [], signal),
-    [runId],
-  );
-  const { data, error, loading, stale } = useAdminRead<MeasurementSummaryResponse>(
-    read,
-    refreshKey,
-    onDenied,
-  );
+  const read = useCallback((signal: AbortSignal) => summarizeProfilingRun(runId, signal), [runId]);
+  const { data, error, loading, stale } = useAdminRead(read, refreshKey, onDenied);
   const rows = data ? timingRows(data) : [];
   const run = runs.find((entry) => entry.run_id === runId) ?? null;
 

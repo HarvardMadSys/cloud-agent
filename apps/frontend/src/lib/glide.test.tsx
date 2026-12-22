@@ -1,0 +1,186 @@
+// @vitest-environment jsdom
+
+import { render } from '@testing-library/react';
+import { useRef } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { glideAround, GlideOnChange, glideShift } from './glide';
+
+/** Where each element is drawn, by its id: jsdom lays nothing out. */
+const tops = new Map<string, number>();
+let laidOut: (() => void)[] = [];
+let animated: { id: string; from: string }[] = [];
+let cancelled: string[] = [];
+
+class Observer {
+  constructor(private readonly callback: () => void) {}
+  observe() {
+    laidOut.push(this.callback);
+  }
+  disconnect() {}
+}
+
+function layOut() {
+  const callbacks = laidOut;
+  laidOut = [];
+  callbacks.forEach((callback) => callback());
+}
+
+beforeEach(() => {
+  tops.clear();
+  laidOut = [];
+  animated = [];
+  cancelled = [];
+  vi.stubGlobal('CSS', { escape: (text: string) => text });
+  vi.stubGlobal('ResizeObserver', Observer);
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const top = tops.get(this.id) ?? 0;
+    return { top, left: 0, width: 100, height: 20 } as DOMRect;
+  });
+  Object.defineProperty(HTMLElement.prototype, 'checkVisibility', {
+    configurable: true,
+    value(this: HTMLElement) {
+      return this.isConnected && this.closest('[hidden]') === null;
+    },
+  });
+  HTMLElement.prototype.getAnimations = () => [];
+  HTMLElement.prototype.animate = function (this: HTMLElement, frames: unknown) {
+    const [first] = frames as { transform?: string }[];
+    let end = () => {};
+    if (first.transform) animated.push({ id: this.id, from: first.transform });
+    return {
+      playState: 'finished',
+      cancel: () => {
+        cancelled.push(this.id);
+        end();
+      },
+      finished: new Promise<void>((_, reject) => {
+        end = reject;
+      }),
+    } as unknown as Animation;
+  };
+});
+
+afterEach(() => {
+  // Ends what the test left moving.
+  window.dispatchEvent(new Event('wheel'));
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(HTMLElement.prototype, 'checkVisibility');
+  Reflect.deleteProperty(HTMLElement.prototype, 'animate');
+  Reflect.deleteProperty(HTMLElement.prototype, 'getAnimations');
+  document.body.innerHTML = '';
+});
+
+function page() {
+  document.body.innerHTML = `
+    <main id="page">
+      <p id="before"></p>
+      <section id="box"><div data-block-key="row" id="row"></div></section>
+      <p id="after"></p>
+    </main>`;
+  tops.set('row', 20).set('after', 40);
+  return document.getElementById('box')!;
+}
+
+describe('glideAround', () => {
+  it('slides what moved from where it was, and leaves the rest alone', () => {
+    glideAround(page());
+    tops.set('after', 140);
+    layOut();
+    expect(animated).toEqual([{ id: 'after', from: 'translateY(-100px)' }]);
+  });
+
+  it('draws a copy of a row that left, which takes no input', () => {
+    const box = page();
+    glideAround(box);
+    document.getElementById('row')!.remove();
+    tops.set('after', 20);
+    layOut();
+    expect(animated).toEqual([{ id: 'after', from: 'translateY(20px)' }]);
+    const copy = document.querySelector('[data-exit-ghost]')!;
+    expect(copy.hasAttribute('inert')).toBe(true);
+    expect(copy.getAttribute('aria-hidden')).toBe('true');
+    expect(copy.querySelector('[data-block-key]')).toBeNull();
+  });
+
+  it('draws two changes made before either is painted as one, from what was on screen', () => {
+    const box = page();
+    glideAround(box);
+    tops.set('after', 90);
+    glideAround(box);
+    tops.set('after', 140);
+    layOut();
+    expect(animated).toEqual([{ id: 'after', from: 'translateY(-100px)' }]);
+    glideAround(box);
+    tops.set('after', 40);
+    layOut();
+    expect(animated).toHaveLength(2);
+  });
+
+  it('ends every glide when the reader scrolls', () => {
+    glideAround(page());
+    tops.set('after', 140);
+    layOut();
+    window.dispatchEvent(new Event('wheel'));
+    expect(cancelled).toEqual(['after']);
+  });
+
+  it('brings in a new section with what slides above it', () => {
+    const box = page();
+    glideAround(box);
+    const added = document.createElement('p');
+    added.id = 'added';
+    document.getElementById('after')!.after(added);
+    tops.set('after', 10).set('added', 60);
+    layOut();
+    expect(animated).toEqual([
+      { id: 'after', from: 'translateY(30px)' },
+      { id: 'added', from: 'translateY(30px)' },
+    ]);
+  });
+
+  it('does nothing with reduced motion', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    glideAround(page());
+    expect(laidOut).toHaveLength(0);
+  });
+
+  it('reads no shift where nothing is moving', () => {
+    expect(glideShift(page())).toBe(0);
+  });
+});
+
+describe('GlideOnChange', () => {
+  function List({ on, enabled, scope }: { on: number; enabled: boolean; scope: string }) {
+    const target = useRef<HTMLDivElement>(null);
+    return (
+      <main>
+        <GlideOnChange target={target} on={on} enabled={enabled} scope={scope} />
+        <div ref={target} />
+        <p id="after" />
+      </main>
+    );
+  }
+
+  it('glides a change the reader watches, and the one just after they stopped', () => {
+    const { rerender } = render(<List on={1} enabled scope="a" />);
+    rerender(<List on={2} enabled scope="a" />);
+    expect(laidOut).toHaveLength(1);
+    layOut();
+    // The run is over in one commit and its steps fold in the next.
+    rerender(<List on={2} enabled={false} scope="a" />);
+    rerender(<List on={3} enabled={false} scope="a" />);
+    expect(laidOut).toHaveLength(1);
+  });
+
+  it('does not glide while history is read, nor to another page', () => {
+    const { rerender } = render(<List on={1} enabled={false} scope="a" />);
+    rerender(<List on={2} enabled scope="a" />);
+    expect(laidOut).toHaveLength(0);
+    rerender(<List on={3} enabled scope="b" />);
+    expect(laidOut).toHaveLength(0);
+  });
+});

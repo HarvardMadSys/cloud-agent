@@ -6,7 +6,6 @@ import type { AgentJobFileApi, AgentJobFileEntryApi, AgentJobSymlinkApi } from '
 import { useMountedRef } from '@/lib/useMountedRef';
 import { filesError, isMissing } from '../readFailures';
 
-/** One directory of the workspace tree, as far as it has been loaded. */
 export interface WorkspaceDirectory {
   entries: AgentJobFileEntryApi[] | null;
   /** Set when the listing leaves entries out, so `entries` is not the whole folder. */
@@ -15,15 +14,12 @@ export interface WorkspaceDirectory {
   error: string | null;
 }
 
-/** A listing's incompleteness, carried only when it is set. */
 const partialListing = (truncated: boolean | undefined) =>
   truncated ? { truncated: true as const } : {};
 
 /**
- * A path-keyed record with no prototype, holding the entries of `sources`.
- * Workspace paths are the agent's to choose. On a plain object, a folder named
- * `constructor` or `__proto__` reads back an Object.prototype member: shown
- * open before anyone opened it, with that member standing in for its listing.
+ * A path-keyed record with no prototype: on a plain object, an agent's folder named `constructor`
+ * or `__proto__` would read back an Object.prototype member as its listing.
  */
 const byPath = <T>(...sources: Array<Record<string, T>>): Record<string, T> =>
   Object.assign(Object.create(null) as Record<string, T>, ...sources);
@@ -51,12 +47,8 @@ interface WorkspaceFilesState {
 }
 
 /**
- * Browse the workspace as a lazily expanded tree, only while the tab is active.
- *
- * Each directory is one request, cached under its path, so expanding a folder
- * never discards the rest of the tree. A refresh (job state change, or a save)
- * refetches the root, every open folder and the open file. Closed folders are
- * marked stale and refetched when they are next opened.
+ * A lazily expanded tree, read only while the tab is active. A refresh refetches the root, every
+ * open folder and the open file; closed folders are refetched when next opened.
  */
 export function useWorkspaceFiles(
   jobId: string,
@@ -155,8 +147,7 @@ export function useWorkspaceFiles(
         const node = await getAgentJobFiles(jobId, path);
         if (!isCurrent()) return;
         if (node.kind === 'directory') {
-          // A typed folder may have parents that the tree has never loaded.
-          // Reveal them too, using the path accepted by the workspace API.
+          // A typed folder may have parents the tree has never loaded: reveal them too.
           const parts = node.path.split('/').filter(Boolean);
           const ancestors = parts.map((_, index) => parts.slice(0, index + 1).join('/'));
           directoryRequests.current.delete(node.path);
@@ -200,11 +191,8 @@ export function useWorkspaceFiles(
   useEffect(() => {
     if (!enabled || !jobId) return;
     generation.current += 1;
-    // Deliberately not `setDirectories({})`. `loadDirectory` already keeps the
-    // entries it has while it reloads, so clearing here bought nothing except
-    // a full blank-and-repaint of the tree on every refresh — and the refresh
-    // fires while the agent is writing, which is exactly when the user is
-    // watching. A stale row for one round trip beats an empty panel.
+    // `loadDirectory` keeps the entries it has while it reloads. Clearing them here would blank the
+    // tree on every refresh while the agent is writing.
     const open = expandedRef.current;
     for (const path of ['', ...Object.keys(open).filter((path) => open[path])]) {
       void loadDirectory(path);
@@ -254,9 +242,8 @@ export function useWorkspaceFiles(
   }, [loadFile]);
   const showRootDirectory = useCallback(() => {
     setDirectoryPath(null);
-    // A path read can resolve to either a file or a folder. Returning to the
-    // root supersedes that navigation, so a late folder must not focus the
-    // tree again. Keep an already loaded preview beside the root tree.
+    // A late folder answer must not focus the tree again. Keep an already loaded preview beside the
+    // root tree.
     fileRequest.current += 1;
     setFileLoading(false);
     if (!file) {

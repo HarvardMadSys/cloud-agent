@@ -12,7 +12,7 @@ const LINE_STYLE = {
   del: 'bg-red-50 text-status-error dark:bg-red-500/10',
 } as const;
 
-/** Recorded result review never substitutes the shared workspace's current diff. */
+/** A recorded turn's own diff, never the shared workspace's current one. */
 export function RecordedDiffPanel({
   selection,
   turnNo,

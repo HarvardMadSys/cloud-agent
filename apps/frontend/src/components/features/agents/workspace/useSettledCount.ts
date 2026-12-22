@@ -6,24 +6,17 @@ import { useEffect, useState } from 'react';
 const DIFF_SETTLE_MS = 1500;
 
 /**
- * The diff count, but only once it stops moving.
- *
- * The agent adds files to the diff one at a time, and this count is part of
- * the workspace refresh key — so every single addition used to reload the
- * root, every expanded directory and the open file, each its own request over
- * a link where one round trip is several hundred milliseconds. A turn touching
- * twenty files with four directories open issued around a hundred and twenty.
- *
- * Collapsing a burst into one reload leaves the tree briefly stale while the
- * agent is mid-write, which is the right trade: `job.state` is also in the key,
- * so a settled turn still reloads immediately regardless of this delay.
+ * The diff count once it stops moving. It is part of the workspace refresh key,
+ * and the agent adds files one at a time: reloading the tree for each addition
+ * cost over a hundred requests in a twenty-file turn. `job.state` is in the key
+ * too, so a settled turn still reloads at once.
  */
-export function useSettledCount(value: number, delayMs: number = DIFF_SETTLE_MS): number {
+export function useSettledCount(value: number): number {
   const [settled, setSettled] = useState(value);
   useEffect(() => {
     if (settled === value) return;
-    const timer = setTimeout(() => setSettled(value), delayMs);
+    const timer = setTimeout(() => setSettled(value), DIFF_SETTLE_MS);
     return () => clearTimeout(timer);
-  }, [value, delayMs, settled]);
+  }, [value, settled]);
   return settled;
 }

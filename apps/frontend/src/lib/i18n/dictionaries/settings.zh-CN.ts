@@ -1,6 +1,3 @@
-// The Chinese for `./settings.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { settingsEn } from './settings';
 
 export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
@@ -20,7 +17,6 @@ export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.ssh': 'SSH 连接',
   'settings.integrationsDescription': '连接代码托管账号，管理仓库访问权限。',
   'settings.environments': '环境',
-  'settings.environmentsDescription': '管理仓库环境、初始化脚本和个人变量。',
   'settings.helpDescription': '连接模型和仓库、准备环境，然后开始你的第一个任务。',
   'settings.helpEnvironment': '可选：配置仓库环境',
   'settings.title': '我的设置',
@@ -142,10 +138,6 @@ export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.notifications.browser': '浏览器通知',
   'settings.notifications.description':
     'Agent 提问或完成一次运行时接收浏览器通知。请保持应用打开以接收通知。',
-  'settings.notifications.enable': '启用通知',
-  'settings.notifications.enabling': '正在启用…',
-  'settings.notifications.disable': '关闭通知',
-  'settings.notifications.events': '通知类型',
   'settings.notifications.questions': 'Agent 提问',
   'settings.notifications.turns': '运行完成',
   'settings.notifications.enabled': '已为此账户启用浏览器通知。',
@@ -162,7 +154,6 @@ export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
 
   'settings.language.title': '语言',
 
-  'settings.gettingStarted.about': '新手指引是什么',
   'settings.gettingStarted.help': '带你连上模型，跑出第一个任务。',
   'settings.gettingStarted.show': '重新显示',
   'settings.gettingStarted.shown': '已显示',

@@ -1,5 +1,4 @@
-// Adapted from HybridInference 321e9a6c4 lib/schemas/auth.ts.
-// The backend remains authoritative; the form mirrors its password rules.
+// Mirrors the backend's password rules, which remain authoritative.
 export function validNewPassword(value: string): boolean {
   return (
     value.length >= 8 &&

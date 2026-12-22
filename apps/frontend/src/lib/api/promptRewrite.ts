@@ -1,7 +1,6 @@
-import { config } from '@/config/env';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { jsonRequest, requestJson } from './request';
 import { worded } from '@/lib/utils/errors';
-import { fetchWithAuth, jsonOrThrow } from './client';
 
 export interface PromptClarificationAnswer {
   question: string;
@@ -10,7 +9,6 @@ export interface PromptClarificationAnswer {
 
 interface RewritePromptRequest {
   prompt: string;
-  /** The model the composer has selected, and the connection it is on. */
   model: string;
   model_connection_id: string;
   clarify: boolean;
@@ -22,10 +20,8 @@ export type RewritePromptResult =
   | { kind: 'prompt'; prompt: string };
 
 /**
- * The service's refusals of a rewrite, said in the reader's language: each of
- * these codes has one sentence (`application/prompt_rewrite.py`).
- * `rewrite_provider_failed` is not here: its sentence says what the provider
- * did, which its code does not, so it keeps the service's words.
+ * The refusals said in the reader's language, by code. `rewrite_provider_failed` keeps the
+ * service's words, which say what the provider did.
  */
 const REFUSALS: Readonly<Record<string, TranslationKey>> = {
   rewrite_in_progress: 'rewrite.refused.running',
@@ -38,16 +34,12 @@ const REFUSALS: Readonly<Record<string, TranslationKey>> = {
   invalid_rewrite_request: 'rewrite.refused.request',
 };
 
-/** Improve a draft without creating a job or sending a conversation message. */
 export async function rewritePrompt(
   body: RewritePromptRequest,
   signal?: AbortSignal,
 ): Promise<RewritePromptResult> {
-  const response = await fetchWithAuth(config.apiBase, '/v1/agent/prompts/rewrite', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal,
-  });
-  return jsonOrThrow<RewritePromptResult>(response).catch(worded(REFUSALS));
+  return requestJson<RewritePromptResult>(
+    '/v1/agent/prompts/rewrite',
+    jsonRequest('POST', body, signal),
+  ).catch(worded(REFUSALS));
 }

@@ -8,8 +8,7 @@ import { SupporterLogo } from './SupporterLogos';
 /** The page's column: every section starts and ends on the same two edges. */
 export const COLUMN = 'mx-auto w-full max-w-[1120px] px-5 sm:px-8';
 
-// Every agent a task can run on, named as the app's own model connection pages
-// spell them. The names are proper nouns and stay as written in every language.
+// Proper nouns, as the app's own model connection pages spell them, in every language.
 const AGENTS = [
   'Claude Code',
   'Codex',
@@ -24,11 +23,6 @@ const AGENTS = [
 // The course whose teaching the agentability portrait draws on.
 const COURSE_URL = 'https://cs2680.com';
 
-/**
- * One claim: its two sentences as the heading, and beside them (under them on
- * a narrow screen) what backs it. Every row is set the same, so the eye reads
- * down the headings first.
- */
 function Claim({
   id,
   lead,
@@ -62,12 +56,6 @@ function Claim({
   );
 }
 
-/**
- * What the product is, as five claims. The first two back the headline: the
- * agents a task can run on, and the sandbox it keeps wherever its owner opens
- * it. Then what agents learn and how their owner does, as the README leads
- * with them, and last what a task costs.
- */
 export function Claims() {
   const t = useT();
   return (
@@ -120,7 +108,6 @@ export function Claims() {
   );
 }
 
-/** The way in, once more, for a visitor who read to the end. */
 export function ClosingSection({ actions }: { actions: ReactNode }) {
   const t = useT();
   return (
@@ -139,10 +126,7 @@ export function ClosingSection({ actions }: { actions: ReactNode }) {
   );
 }
 
-// Who supports the project, each shown by its logo. Organization names are
-// proper nouns and stay as written in every language; they name each link for
-// screen readers. Heights differ so the marks look the same size: the SEAS
-// logo has three lines of text beside its shield.
+// Heights differ so the marks look the same size.
 const SUPPORTERS = [
   { id: 'seas', name: 'Harvard SEAS', href: 'https://seas.harvard.edu/', size: 'h-9 sm:h-11' },
   { id: 'nvidia', name: 'NVIDIA', href: 'https://www.nvidia.com/', size: 'h-[18px] sm:h-[22px]' },

@@ -11,19 +11,10 @@ import {
   withGoalCommand,
 } from './composerCommands';
 
-// The composer takes prose and commands in the same box, so the rule that tells
-// them apart is the whole feature. Every case here is a message someone could
-// plausibly type and would be furious to lose.
-
 describe('parseGoalCommand', () => {
   it('recognises the bare command, with or without an argument', () => {
-    // `empty` is not an objective. The composer consumes it and asks for the
-    // rest of the sentence rather than creating a goal with no content or
-    // sending the token to the model as prose.
     expect(parseGoalCommand('/goal')).toEqual({ kind: 'empty' });
     expect(parseGoalCommand('/goal   ')).toEqual({ kind: 'empty' });
-    // Leading whitespace is still the start of the input: refusing it would be
-    // a rule about a stray space rather than about what the input is.
     expect(parseGoalCommand('  /goal')).toEqual({ kind: 'empty' });
     expect(parseGoalCommand('/goal fix the flaky test')).toEqual({
       kind: 'set',
@@ -44,8 +35,6 @@ describe('parseGoalCommand', () => {
   });
 
   it('does not match a longer word that merely starts the same way', () => {
-    // `/goals` is a name no command has. Reading it as `/goal` would swallow a
-    // message about goals.
     expect(parseGoalCommand('/goals are tracked per conversation')).toBeNull();
     expect(parseGoalCommand('/goalfish')).toBeNull();
     expect(parseGoalCommand('/ goal of this task')).toBeNull();
@@ -54,8 +43,6 @@ describe('parseGoalCommand', () => {
   it('does not match the command anywhere but the start of the input', () => {
     expect(parseGoalCommand('please run /goal when you are done')).toBeNull();
     expect(parseGoalCommand('first line\n/goal second line')).toBeNull();
-    // A quoted or fenced example is text the owner is *showing* the model, not
-    // an instruction to the platform.
     expect(parseGoalCommand('```\n/goal make pytest pass\n```')).toBeNull();
     expect(parseGoalCommand('> /goal make pytest pass')).toBeNull();
   });
@@ -87,14 +74,11 @@ describe('composerCommandMatches', () => {
   });
 
   it('stands down once the command has been chosen', () => {
-    // A space ends the choice and starts the argument: the box is prose now,
-    // and the menu has nothing left to offer.
     expect(composerCommandMatches('/goal ')).toEqual([]);
     expect(composerCommandMatches('/goal fix the flaky test')).toEqual([]);
   });
 
   it('offers nothing when the slash is not the whole input', () => {
-    // `/` in the middle of a sentence is a path, a division, or an address.
     expect(composerCommandMatches('run /')).toEqual([]);
     expect(composerCommandMatches('src/lib/api/')).toEqual([]);
     expect(composerCommandMatches('')).toEqual([]);
@@ -145,7 +129,6 @@ describe('the commands that act on the task', () => {
     expect(parseActionCommand('```\n/diff\n```', ACTION_COMMANDS)).toBeNull();
     expect(parseActionCommand('/goal ship it', ACTION_COMMANDS)).toBeNull();
     expect(parseActionCommand('/compact', ACTION_COMMANDS)).toBeNull();
-    // Only the commands this composer was given an action for.
     expect(parseActionCommand('/stop', ['diff'])).toBeNull();
   });
 });
@@ -164,7 +147,6 @@ describe('withGoalCommand', () => {
   });
 
   it('leaves a box that already holds the command alone', () => {
-    // Prefixing again would make `/goal /goal …` an objective nobody wrote.
     expect(withGoalCommand('/goal ship it')).toBe('/goal ship it');
     expect(withGoalCommand('  /Goal ship it')).toBe('  /Goal ship it');
     expect(withGoalCommand('/goal\nship it')).toBe('/goal\nship it');
@@ -175,7 +157,6 @@ describe('withGoalCommand', () => {
     expect(withGoalCommand('ship it\n\nand leave the tree clean')).toBe(
       '/goal ship it\n\nand leave the tree clean',
     );
-    // A longer word that starts the same way is prose, so it is prefixed too.
     expect(withGoalCommand('/goals are tracked')).toBe('/goal /goals are tracked');
   });
 });

@@ -1,11 +1,9 @@
-import { moveBefore, type SidebarPreferences } from './sidebarPreferences';
+import type { SidebarPreferences } from './sidebarPreferences';
 import { byPinnedThenRecent } from './sidebarSort';
 import type { SidebarConversation } from './useConversationList';
 
 /**
- * Move `source` just before `target` among a group's peers, or just after it
- * when `after` is set. The peers come back unchanged when the two are the same
- * or either is missing.
+ * Move `source` just before `target` among a group's peers, or just after it when `after` is set.
  */
 export function moveBeside(
   ids: string[],
@@ -13,19 +11,15 @@ export function moveBeside(
   target: string,
   after: boolean,
 ): string[] {
-  let next = moveBefore(ids, source, target);
-  if (after && source !== target && ids.includes(source) && ids.includes(target)) {
-    next = ids.filter((id) => id !== source);
-    next.splice(next.indexOf(target) + 1, 0, source);
-  }
+  if (source === target || !ids.includes(source) || !ids.includes(target)) return ids;
+  const next = ids.filter((id) => id !== source);
+  next.splice(next.indexOf(target) + (after ? 1 : 0), 0, source);
   return next;
 }
 
 /**
- * Save a group's new order. `projects` replaces the project order. A task
- * group's saved list keeps the rows that are not among the peers in their
- * places. The peers, in their new order, fill the places peers held in it,
- * and any left over join its end.
+ * Save a group's new order. A task group's saved list keeps the rows that are not among the peers
+ * in their places; the peers fill the places peers held, and any left over join its end.
  */
 export function withGroupOrder(
   old: SidebarPreferences,
@@ -43,14 +37,14 @@ export function withGroupOrder(
 }
 
 /**
- * Once the order has been manual, a row seen for the first time joins the end
- * of its groups: `pinned`, or `flat` and its project's.
+ * Once the order has been manual, a row seen for the first time joins the end of its groups:
+ * `pinned`, or `flat` and its project's.
  */
 export function withNewTasks(
   old: SidebarPreferences,
   rows: SidebarConversation[],
 ): SidebarPreferences {
-  if (!old.manualInitialized && old.order !== 'manual') return old;
+  if (!old.manualInitialized) return old;
   const tasks = { ...old.tasks };
   let changed = false;
   for (const row of rows)
@@ -69,15 +63,13 @@ export function withNewProjects(
   old: SidebarPreferences,
   baseFolders: { repo: string }[],
 ): SidebarPreferences {
-  if (!old.manualInitialized && old.order !== 'manual') return old;
+  if (!old.manualInitialized) return old;
   const added = baseFolders.map((p) => p.repo).filter((repo) => !old.projects.includes(repo));
   return added.length ? { ...old, projects: [...old.projects, ...added] } : old;
 }
 
 /**
- * Apply a choice from the view menu. The first switch to manual order starts
- * from the order shown: pinned rows by pin, the other rows by activity, and the
- * projects as listed.
+ * Apply a choice from the view menu. The first switch to manual order starts from the order shown.
  */
 export function withViewOption(
   old: SidebarPreferences,

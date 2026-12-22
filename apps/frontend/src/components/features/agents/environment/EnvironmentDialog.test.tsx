@@ -12,9 +12,10 @@ import {
   suggestEnvironmentScript,
   testEnvironment,
 } from '@/lib/api/environments';
-import type { EnvironmentConfig, EnvironmentRun, SavedEnvironment } from '@/lib/api/environments';
+import type { EnvironmentConfig, EnvironmentRun } from '@/lib/api/environments';
 import { setPageHidden } from '@/test/pageVisibility';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+import { globalEnvironment, savedEnvironment } from '@/test/environments';
 vi.mock('@/components/providers', () => ({ useT: () => (key: string) => key }));
 vi.mock('@/lib/api/environments', () => ({
   cancelEnvironmentRun: vi.fn(),
@@ -35,18 +36,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const config: SavedEnvironment = {
-  id: 'env',
-  repo: 'org/repo',
-  name: 'Dev',
-  revision: 1,
-  variables: [],
-  setup_script: '',
-  start_script: '',
-  verify_script: '',
-  actions: [],
-};
-const globals: EnvironmentConfig = { ...config, id: null, repo: null, name: 'Global', revision: 0 };
+const config = savedEnvironment({ name: 'Dev' });
+const globals = globalEnvironment();
 
 function open(initial: EnvironmentConfig = config, onClose = vi.fn()) {
   render(
@@ -64,14 +55,12 @@ it('requires explicit Plain classification before importing a short value', asyn
   fireEvent.click(screen.getByRole('button', { name: 'environment.importEnv' }));
   fireEvent.change(screen.getByLabelText('environment.dotenv'), { target: { value: 'DEBUG=1' } });
   fireEvent.click(screen.getByRole('button', { name: 'environment.previewImport' }));
-  // One variable: the button says "Import 1 variable", not "1 variables".
   const confirm = await screen.findByRole('button', { name: 'environment.confirmImportOne' });
   expect(confirm).toBeDisabled();
   expect(screen.getByRole('alert')).toHaveTextContent('environment.shortSecret');
   chooseOption(screen.getByLabelText('environment.type DEBUG'), 'environment.ordinary');
   expect(confirm).toBeEnabled();
   fireEvent.click(confirm);
-  // Nothing unsaved, so the import applies to the saved version as it is.
   await waitFor(() =>
     expect(importEnvironmentVariables).toHaveBeenCalledWith('env', 1, 0, 'DEBUG=1', ['DEBUG']),
   );
@@ -156,7 +145,6 @@ it('saves pending edits, then tests that version and shows its progress', async 
 
 const running: EnvironmentRun = { id: 'run', state: 'running', steps: [], base_sha: 'abc' };
 
-/** Start a test of the saved version, whose reads of the run wait to be answered. */
 async function startTest() {
   vi.useFakeTimers();
   const answers: ((run: EnvironmentRun) => void)[] = [];
@@ -210,7 +198,6 @@ it('drops a late answer to a read the page was hidden during, and reads once mor
   expect(screen.getAllByText('environment.state.suspended').length).toBeGreaterThan(0);
   await act(async () => vi.advanceTimersByTimeAsync(999));
   expect(getEnvironmentRun).toHaveBeenCalledTimes(2);
-  // A run still working is read again each second.
   await act(async () => vi.advanceTimersByTimeAsync(1));
   expect(getEnvironmentRun).toHaveBeenCalledTimes(3);
 });
@@ -298,7 +285,6 @@ it('creates an environment for a team you administer when you choose it', async 
       onClose={vi.fn()}
     />,
   );
-  // Your own globals are shown as part of your own environment only.
   expect(screen.getByText('MINE')).toBeInTheDocument();
   const owner = screen.getByLabelText('environment.owner');
   expect(optionNames(owner)).toEqual(['environment.ownerSelf', 'environment.ownerTeam']);
@@ -316,7 +302,6 @@ it('creates an environment for a team you administer when you choose it', async 
       team: platform,
     }),
   );
-  // Once created, its owner is fixed.
   expect(screen.queryByLabelText('environment.owner')).toBeNull();
   expect(screen.getByText('environment.teamShared')).toBeInTheDocument();
 });

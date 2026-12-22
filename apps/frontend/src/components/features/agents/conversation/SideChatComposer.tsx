@@ -35,7 +35,6 @@ export function SideChatComposer({
   effort,
   effortChoice,
   config,
-  runtime,
   modelUnavailable,
   running,
   stopping,
@@ -65,7 +64,6 @@ export function SideChatComposer({
   effort: string;
   effortChoice: ReturnType<typeof useOfferedEffort>;
   config: AgentConfigApi | null;
-  runtime: string;
   modelUnavailable: boolean;
   running: boolean;
   stopping: boolean;
@@ -123,7 +121,7 @@ export function SideChatComposer({
           </>
         ) : (
           <span className="min-w-0 flex-1 truncate text-xs text-secondary">
-            {choiceLabel(config, model, t, { runtime, unavailable: modelUnavailable })}
+            {choiceLabel(config, model, t, { unavailable: modelUnavailable })}
           </span>
         )}
         {running ? <span className="text-xs text-muted">{t('sideChat.queued')}</span> : null}

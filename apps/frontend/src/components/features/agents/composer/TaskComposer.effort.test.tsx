@@ -24,11 +24,6 @@ import {
   runSettingsChip,
 } from '@/test/runSettings';
 
-// The reasoning control offers Auto and the levels the model's provider
-// declares for the chosen agent (`/config` `model_efforts`), sends only what was
-// chosen, keeps it in a draft, and never swaps an unavailable level for another.
-// The regression it replaces: the offered levels were `[]` for every model.
-
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/' }));
 vi.mock('@/components/providers/AuthProvider', () => ({
@@ -63,7 +58,6 @@ function baseConfig(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
   return agentConfig({
     repos: ['owner/repository'],
     runtimes: ['claude-code', 'codex'],
-    runtime_reasoning_efforts: { 'claude-code': ['high'], codex: ['high'] },
     default_model: 'shared',
     default_model_connection_id: OTHER,
     model_connections_enabled: true,
@@ -200,15 +194,11 @@ describe('TaskComposer reasoning levels', () => {
   it('offers Auto and the declared levels, and starts on Auto', async () => {
     await onSharedWithCodex();
     expect(chosen('Reasoning')).toHaveAccessibleName('Auto');
-    // A bare level does not say what it is: the chip's sentence ends with it,
-    // and in the panel its segments sit under their label. Assistive
-    // technology names the group instead.
     expect(runSettingsChip()).toHaveAccessibleDescription(expect.stringMatching(/ · Auto$/));
     expect(
       composerControl('Reasoning').closest('[data-run-setting="reasoning"]'),
     ).toHaveTextContent(/^Reasoning\s*AutoHighMax$/);
     expect(choiceNames('Reasoning')).toEqual(['Auto', 'High', 'Max']);
-    // Auto sends nothing: the provider's default, as before.
     expect(await submittedBody()).not.toHaveProperty('reasoning_effort');
   });
 
@@ -237,7 +227,6 @@ describe('TaskComposer reasoning levels', () => {
     expect(screen.getByText(/does not declare which reasoning levels/)).toHaveTextContent(
       'Refresh its reasoning levels in Settings',
     );
-    // A provided model's undeclared levels are its administrator's to refresh.
     chooseIn('Model', 'house-model');
     expect(choiceNames('Reasoning')).toEqual(['Auto']);
     const note = screen.getByText(/does not declare which reasoning levels/);

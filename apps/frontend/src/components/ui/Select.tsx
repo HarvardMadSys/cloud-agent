@@ -48,17 +48,13 @@ interface SelectProps<T extends string> {
   onValueChange: (value: T) => void;
   options: readonly SelectItem<T>[];
   id?: string;
-  name?: string;
   disabled?: boolean;
   /** Blocks form submission while the value is empty, as on a native select. */
   required?: boolean;
-  /** Shown when the value matches no option. */
   placeholder?: string;
-  /** Filter long menus by typing. Defaults to menus of more than ten options. */
+  /** Filter by typing; the default for menus of more than ten options. */
   searchable?: boolean;
-  /** Trigger classes. Defaults to the shared `ui-input` field. */
   className?: string;
-  /** A decorative icon before the value. */
   icon?: ReactNode;
   title?: string;
   'aria-label'?: string;
@@ -85,7 +81,7 @@ function Chevron({ open }: { open: boolean }) {
   );
 }
 
-/** The trigger's content: the chosen label, sized like a native select to its longest option. */
+/** The chosen label, sized like a native select to its longest option. */
 function TriggerValue({
   icon,
   shown,
@@ -210,8 +206,6 @@ function SelectMenu<T extends string>({
 }: MenuProps<T>) {
   const { locale, t } = useLocale();
   const activeId = current ? `${ids.base}option-${current.index}` : undefined;
-  // The menu's own words (its search box, "no results") are the interface's;
-  // its options are the page's.
   const own = LOCALE_HTML_LANG[locale];
   return (
     <div
@@ -222,7 +216,7 @@ function SelectMenu<T extends string>({
       className={POPUP_CLASS}
       onKeyDown={onKeyDown}
       onPointerDown={(event) => {
-        // Keep focus in the menu while pointing at it; only the search box takes focus.
+        // Only the search box takes focus from pointing.
         if (event.target !== refs.search.current) event.preventDefault();
       }}
       onClick={(event) => event.stopPropagation()}
@@ -259,11 +253,7 @@ function SelectMenu<T extends string>({
                 if (!entry.disabled && entry !== current) onActive(entry.value);
               }}
               onClick={() => onChoose(entry)}
-              className={menuOptionClass(
-                entry.value === value,
-                entry === current,
-                !!entry.disabled,
-              )}
+              className={menuOptionClass(entry.value === value, entry === current, entry.disabled)}
             >
               <span className="min-w-0 flex-1 break-words">{entry.label}</span>
               {entry.value === value ? <Check /> : null}
@@ -290,10 +280,6 @@ function SelectMenu<T extends string>({
   );
 }
 
-/**
- * Focus the open menu, keep its active option in view, and close it when
- * focus or a pointer goes elsewhere.
- */
 function useMenuBehaviour(
   visible: boolean,
   placed: boolean,
@@ -311,7 +297,7 @@ function useMenuBehaviour(
   onDismiss.current = dismiss;
 
   useLayoutEffect(() => {
-    // A hidden popup cannot take focus; only focus it once placement has run.
+    // A hidden popup cannot take focus, so wait for placement.
     if (visible && placed) (search.current ?? list.current)?.focus({ preventScroll: true });
   }, [visible, placed, search, list]);
 
@@ -343,31 +329,22 @@ function useMenuBehaviour(
   }, [visible, popup, trigger]);
 }
 
-/**
- * Preserve named form values and native required validation. The browser
- * reports a missing selection here, and focus goes on to the trigger.
- */
+/** Native required validation: the browser reports a missing selection here. */
 function ValidationProxy({
   value,
-  name,
-  required,
   disabled,
   onFocus,
 }: {
   value: string | undefined;
-  name?: string;
-  required: boolean;
   disabled: boolean;
   onFocus: () => void;
 }) {
-  if (!required && !name) return null;
   return (
     <input
-      type={required ? 'text' : 'hidden'}
-      name={name}
+      type="text"
       tabIndex={-1}
       aria-hidden
-      required={required}
+      required
       disabled={disabled}
       value={value ?? ''}
       onChange={() => {}}
@@ -411,7 +388,7 @@ function SelectImpl<T extends string>(
     activeId,
     () => setOpen(false),
   );
-  useTopLayerEscape(visible, () => close(true), trigger);
+  useTopLayerEscape(visible, () => close(), trigger);
 
   useEffect(() => {
     if (disabled) setOpen(false);
@@ -422,8 +399,7 @@ function SelectImpl<T extends string>(
     if (!node || disabled) return;
     setListLabel(menuName(node, props['aria-label']));
     setListLang(pageLanguage(node));
-    // Inside a modal dialog the menu stays in its panel, so the dialog's
-    // isolation and focus containment treat it as the dialog's own.
+    // Inside a modal dialog the menu stays in its panel, for the dialog's focus containment.
     setContainer(popoverContainer(node));
     setQuery(seed);
     setActive(startValue(entries, value, initial));
@@ -431,15 +407,15 @@ function SelectImpl<T extends string>(
     setOpen(true);
   }
 
-  function close(restoreFocus: boolean) {
+  function close() {
     setOpen(false);
-    if (restoreFocus) trigger.current?.focus({ preventScroll: true });
+    trigger.current?.focus({ preventScroll: true });
   }
 
   function choose(entry: Entry<T>) {
     if (entry.disabled) return;
     if (entry.value !== value) onValueChange(entry.value);
-    close(true);
+    close();
   }
 
   function typeahead(key: string, from: Entry<T>[], position: number) {
@@ -460,18 +436,15 @@ function SelectImpl<T extends string>(
       event.preventDefault();
       // A long menu starts searching with the letter; a short one jumps to it.
       show('value', searchable ? event.key : '');
-      const choices = entries.filter((entry) => !entry.disabled);
-      if (!searchable) typeahead(event.key, choices, -1);
+      if (!searchable) typeahead(event.key, view.enabled, -1);
     }
   }
 
-  /** Escape, Tab and choosing; returns whether the key was one of them. */
   function command(event: KeyboardEvent<HTMLDivElement>): boolean {
     const typing = Date.now() - typed.current.at < TYPEAHEAD_MS && typed.current.text !== '';
     if (event.key === 'Tab') {
-      // The menu is portalled. Resume the tab order from the trigger; inside a
-      // modal dialog, the dialog moves focus on from the trigger itself.
-      close(true);
+      // The menu is portalled: resume the tab order from the trigger.
+      close();
       return true;
     }
     const dismiss = event.key === 'Escape' || (event.key === 'ArrowUp' && event.altKey);
@@ -479,7 +452,7 @@ function SelectImpl<T extends string>(
     if (!dismiss && !commit) return false;
     event.preventDefault();
     event.stopPropagation();
-    if (dismiss) close(true);
+    if (dismiss) close();
     else if (view.current) choose(view.current);
     return true;
   }
@@ -544,7 +517,7 @@ function SelectImpl<T extends string>(
         aria-required={required || undefined}
         disabled={disabled}
         title={props.title}
-        onClick={() => (visible ? close(true) : show())}
+        onClick={() => (visible ? close() : show())}
         onKeyDown={onTriggerKeyDown}
         className={`ui-select ${props.className ?? 'ui-input'}`}
       >
@@ -556,22 +529,19 @@ function SelectImpl<T extends string>(
           open={visible}
         />
       </button>
-      <ValidationProxy
-        value={selected?.value}
-        name={props.name}
-        required={required}
-        disabled={disabled}
-        onFocus={() => trigger.current?.focus()}
-      />
+      {required ? (
+        <ValidationProxy
+          value={selected?.value}
+          disabled={disabled}
+          onFocus={() => trigger.current?.focus()}
+        />
+      ) : null}
       {menu}
     </>
   );
 }
 
-/**
- * The shared themed select: a trigger with a keyboard-accessible listbox menu
- * that works inside modal dialogs. Values are strings, as on a native select.
- */
+/** A themed select with a keyboard-accessible listbox that works inside modal dialogs. */
 export const Select = forwardRef(SelectImpl) as <T extends string>(
   props: SelectProps<T> & { ref?: Ref<HTMLButtonElement> },
 ) => ReactElement;

@@ -1,17 +1,11 @@
 'use client';
 
-// File Activity: what a conversation's own agent read, wrote, edited,
-// searched and viewed, derived from the tool calls and results the platform
-// already recorded across every turn and attempt. It is a new section of the
-// main Context view, below its dashboard and events, and it reads on demand —
-// never at send, settlement, cancellation or fork time.
-//
-// The wording keeps four kinds of number apart: a count of successfully
-// recorded operations, cumulative recorded line churn (not the workspace's
-// current Git diff), a bounded scan window (never all history), and a delta
-// the record did not carry, which is a dash, never a zero.
+// What a conversation's own agent read, wrote, edited, searched and viewed, from the tool calls the
+// platform recorded. A number says what it is: recorded operations, recorded line churn (not the
+// workspace's Git diff), the scan's window (never all history). A delta the record did not carry is
+// a dash, never a zero.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import {
   FILE_ACTIVITY_FILTERS,
@@ -19,7 +13,6 @@ import {
   getAgentFileActivity,
   type FileActivityApi,
   type FileActivityFilter,
-  type FileActivityRowApi,
   type FileActivitySort,
 } from '@/lib/api/agents';
 import { compactCount } from '@/components/features/settings/usagePresent';
@@ -27,12 +20,12 @@ import type { Translator } from '@/lib/i18n/translate';
 import { CardInfo } from './CardInfo';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import { FileRow } from './FileActivityRows';
-import { FILTER_LABEL, SORT_LABEL, filterCount } from './fileActivityPresent';
+import { FilterChip } from './FilterChip';
+import { FILTER_LABEL, SORT_LABEL } from './fileActivityPresent';
+import { usePagedRead } from './usePagedRead';
 import { CHANGE_INK } from '@/components/features/agents/changeInks';
 
-/** Rows one page reads; the column scrolls, the totals stay the scan's own. */
 const PAGE = 25;
-/** A search is sent once typing has paused, as the other lists do. */
 const FILE_SEARCH_DEBOUNCE_MS = 250;
 /** How often a shown section re-reads while its conversation has a running turn. */
 const ACTIVE_REFRESH_MS = 60_000;
@@ -45,129 +38,27 @@ interface Query {
 
 const DEFAULT_QUERY: Query = { sort: 'active', filter: 'all', q: '' };
 
-/**
- * Read the first page, and later pages as the reader asks.
- *
- * Every request is fenced by a generation ref that advances whenever the
- * conversation, the filters, a refresh or a retry replaces the list, and by an
- * `AbortController` per request that is aborted on that same change and on
- * unmount. A late response therefore cannot append an older list's page, and
- * an old `finally` cannot clear a newer request's loading state. Failures are
- * surfaced with a retry rather than swallowed; `refreshTick` re-reads when the
- * page's own Context view is read again.
- */
-function useFileActivity(
-  jobId: string,
-  conversationKey: string,
-  query: Query,
-  refreshTick: number,
-) {
-  //: Advances on every replacement; compared by identity, never by closure.
-  const generation = useRef(0);
-  const listAbort = useRef<AbortController | null>(null);
-  const pagesAbort = useRef<AbortController | null>(null);
-  const [loaded, setLoaded] = useState<{
-    key: string;
-    generation: number;
-    view: FileActivityApi | null;
-    error: boolean;
-  } | null>(null);
-  const [more, setMore] = useState<{ generation: number; pages: FileActivityApi[] }>({
-    generation: -1,
-    pages: [],
-  });
-  const [pagesError, setPagesError] = useState(false);
-  const [retryCount, setRetryCount] = useState(0);
-  const [loadingMore, setLoadingMore] = useState<{ generation: number; on: boolean }>({
-    generation: -1,
-    on: false,
-  });
-  const stateKey = `${conversationKey}\u0000${query.sort}\u0000${query.filter}\u0000${query.q}`;
-  const current = loaded && loaded.key === stateKey ? loaded : null;
-  const pages = useMemo(() => (more.generation === generation.current ? more.pages : []), [more]);
-  const loading = loadingMore.generation === generation.current && loadingMore.on;
-
+/** Advances once a minute while a turn runs; a tick due while the page is hidden waits for it. */
+function useRefreshTick(active: boolean): number {
+  const [tick, setTick] = useState(0);
   useEffect(() => {
-    // A new query, conversation, refresh or retry replaces the whole list.
-    generation.current += 1;
-    const mine = generation.current;
-    listAbort.current?.abort();
-    pagesAbort.current?.abort();
-    const controller = new AbortController();
-    listAbort.current = controller;
-    setMore({ generation: mine, pages: [] });
-    setPagesError(false);
-    setLoadingMore({ generation: mine, on: false });
-    getAgentFileActivity(jobId, { ...query, limit: PAGE }, controller.signal).then(
-      (view) => {
-        if (controller.signal.aborted || generation.current !== mine) return;
-        setLoaded({ key: stateKey, generation: mine, view, error: false });
-      },
-      () => {
-        if (controller.signal.aborted || generation.current !== mine) return;
-        setLoaded({ key: stateKey, generation: mine, view: null, error: true });
-      },
-    );
-    return () => {
-      controller.abort();
-      // A next page in flight belongs to the list this effect replaced.
-      pagesAbort.current?.abort();
-      pagesAbort.current = null;
+    if (!active) return undefined;
+    let pending = false;
+    const bump = () => {
+      pending = document.visibilityState !== 'visible';
+      if (!pending) setTick((value) => value + 1);
     };
-  }, [jobId, stateKey, query, refreshTick, retryCount]);
-
-  const retry = useCallback(() => {
-    // A new generation replaces the failed list; the effect below re-reads.
-    generation.current += 1;
-    setLoaded(null);
-    setPagesError(false);
-    setRetryCount((value) => value + 1);
-  }, []);
-
-  const loadMore = useCallback(async () => {
-    const tail = pages.length > 0 ? pages[pages.length - 1] : current?.view;
-    if (!tail?.next_cursor || loading) return;
-    const mine = generation.current;
-    const controller = new AbortController();
-    pagesAbort.current?.abort();
-    pagesAbort.current = controller;
-    setLoadingMore({ generation: mine, on: true });
-    setPagesError(false);
-    try {
-      const next = await getAgentFileActivity(
-        jobId,
-        { ...query, limit: PAGE, cursor: tail.next_cursor },
-        controller.signal,
-      );
-      // A page that resolved after the list changed belongs to the old one.
-      if (controller.signal.aborted || generation.current !== mine) return;
-      if (!next) return;
-      setMore((value) => ({
-        generation: mine,
-        pages: (value.generation === mine ? value.pages : []).concat(next),
-      }));
-    } catch {
-      if (!controller.signal.aborted && generation.current === mine) setPagesError(true);
-    } finally {
-      // Only this generation's own request may clear its loading state.
-      if (generation.current === mine) setLoadingMore({ generation: mine, on: false });
-    }
-  }, [jobId, pages, current, query, loading]);
-
-  const allPages = current?.view ? [current.view, ...pages] : pages;
-  const rows = allPages.flatMap((page) => page.files);
-  const lastPage = allPages[allPages.length - 1];
-  return {
-    view: current?.view ?? null,
-    rows,
-    error: current?.error ?? false,
-    loading: current === null,
-    pagesError,
-    retry,
-    hasMore: Boolean(lastPage?.next_cursor),
-    loadMore,
-    loadingMore: loading,
-  };
+    const onVisible = () => {
+      if (pending) bump();
+    };
+    const timer = window.setInterval(bump, ACTIVE_REFRESH_MS);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [active]);
+  return tick;
 }
 
 export function FileActivity({
@@ -175,17 +66,16 @@ export function FileActivity({
   conversationKey,
   onOpenPoint,
   onOpenTurn,
-  refreshTick = 0,
-  active = false,
+  revision,
+  active,
 }: {
   jobId: string;
   conversationKey: string;
   onOpenPoint: OpenPoint;
   onOpenTurn: OpenTurn;
-  /** Bumped by the page when the conversation's own view is read again. */
-  refreshTick?: number;
-  /** A turn is running: read again on a slow clock, never faster than a minute. */
-  active?: boolean;
+  /** Changes when the conversation's recorded history does; the section then reads again. */
+  revision: string;
+  active: boolean;
 }) {
   const { t } = useLocale();
   const [query, setQuery] = useState<Query>(DEFAULT_QUERY);
@@ -198,50 +88,22 @@ export function FileActivity({
     );
     return () => window.clearTimeout(timer);
   }, [typed, query.q]);
-  // A running turn adds operations; a slow re-read keeps the section current
-  // without polling the conversation. Hidden pages are skipped, and one read
-  // is queued for when the page becomes visible again so the time spent hidden
-  // is not lost. The timer is cleaned up when the turn ends.
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    if (!active) return undefined;
-    let pending = false;
-    const bump = () => {
-      if (document.visibilityState === 'visible') {
-        pending = false;
-        setTick((value) => value + 1);
-      } else {
-        pending = true;
-      }
-    };
-    const timer = window.setInterval(bump, ACTIVE_REFRESH_MS);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible' && pending) {
-        pending = false;
-        setTick((value) => value + 1);
-      }
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [active]);
-  const { view, rows, error, loading, pagesError, retry, hasMore, loadMore, loadingMore } =
-    useFileActivity(jobId, conversationKey, query, refreshTick + tick);
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const nowMs = view ? Date.parse(view.generated_at) : Date.now();
+  const readRevision = `${jobId}:${revision}:${useRefreshTick(active)}`;
+  const list = usePagedRead<FileActivityApi>(
+    [conversationKey, query.sort, query.filter, query.q].join('\u0000'),
+    readRevision,
+    (cursor, signal) => getAgentFileActivity(jobId, { ...query, limit: PAGE, cursor }, signal),
+  );
+  const view = list.pages[0] ?? null;
+  const count = (filter: FileActivityFilter) => view?.filter_counts[filter] ?? 0;
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
 
   const toggle = (path: string) =>
     setExpanded((open) => {
       const next = new Set(open);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
+      if (!next.delete(path)) next.add(path);
       return next;
     });
-
-  // The list is one bounded panel: the header and controls stay put and only
-  // the rows scroll, so a long conversation never grows the page without end.
   return (
     <section className="mt-6" aria-labelledby="file-activity-title">
       <div className="overflow-hidden rounded-xl border border-border bg-surface-raised">
@@ -271,14 +133,14 @@ export function FileActivity({
             className="flex flex-wrap items-center gap-1"
           >
             {FILE_ACTIVITY_FILTERS.map((filter) => (
-              <Chip
+              <FilterChip
                 key={filter}
                 active={query.filter === filter}
                 onClick={() => setQuery((q) => ({ ...q, filter }))}
-                label={t(FILTER_LABEL[filter])}
-                count={filterCount(view?.filter_counts ?? {}, filter)}
-                testId={`file-filter-${filter}`}
-              />
+              >
+                {t(FILTER_LABEL[filter])}
+                <span className="text-[12px]">{count(filter).toLocaleString('en-US')}</span>
+              </FilterChip>
             ))}
           </div>
         </div>
@@ -302,7 +164,6 @@ export function FileActivity({
                 type="button"
                 aria-pressed={query.sort === sort}
                 onClick={() => setQuery((q) => ({ ...q, sort }))}
-                data-testid={`file-sort-${sort}`}
                 className={`ui-focus-ring whitespace-nowrap rounded px-1.5 py-0.5 text-[12px] ${
                   query.sort === sort
                     ? 'bg-surface font-medium text-foreground shadow-subtle'
@@ -314,28 +175,18 @@ export function FileActivity({
             ))}
           </div>
           <span className="sr-only" aria-live="polite">
-            {t('files.filtered', {
-              count: filterCount(view?.filter_counts ?? {}, query.filter),
-              total: filterCount(view?.filter_counts ?? {}, 'all'),
-            })}
+            {t('files.filtered', { count: count(query.filter), total: count('all') })}
           </span>
         </div>
         <FileList
-          rows={rows}
-          query={query}
-          error={error}
-          loading={loading}
-          pagesError={pagesError}
-          hasMore={hasMore}
-          loadingMore={loadingMore}
-          retry={retry}
-          loadMore={loadMore}
+          list={list}
+          narrowed={query.q !== '' || query.filter !== 'all'}
           expanded={expanded}
           onToggle={toggle}
           jobId={jobId}
           conversationKey={conversationKey}
-          nowMs={nowMs}
-          revision={refreshTick + tick}
+          nowMs={view ? Date.parse(view.generated_at) : Date.now()}
+          revision={readRevision}
           onOpenPoint={onOpenPoint}
           onOpenTurn={onOpenTurn}
         />
@@ -347,43 +198,26 @@ export function FileActivity({
 
 /** The bounded, internally scrolling list, with its empty, error and more states. */
 function FileList({
-  rows,
-  query,
-  error,
-  loading,
-  pagesError,
-  hasMore,
-  loadingMore,
-  retry,
-  loadMore,
+  list,
+  narrowed,
   expanded,
   onToggle,
-  jobId,
-  conversationKey,
-  nowMs,
-  revision,
-  onOpenPoint,
-  onOpenTurn,
+  ...row
 }: {
-  rows: FileActivityRowApi[];
-  query: Query;
-  error: boolean;
-  loading: boolean;
-  pagesError: boolean;
-  hasMore: boolean;
-  loadingMore: boolean;
-  retry: () => void;
-  loadMore: () => Promise<void>;
-  expanded: Set<string>;
+  list: ReturnType<typeof usePagedRead<FileActivityApi>>;
+  /** A search or a filter is on. */
+  narrowed: boolean;
+  expanded: ReadonlySet<string>;
   onToggle: (path: string) => void;
   jobId: string;
   conversationKey: string;
   nowMs: number;
-  revision: number;
+  revision: string;
   onOpenPoint: OpenPoint;
   onOpenTurn: OpenTurn;
 }) {
   const { t } = useLocale();
+  const { pages, error, loading, moreError, hasMore, loadingMore, retry, loadMore } = list;
   if (error) {
     return (
       <p className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2 text-xs text-secondary">
@@ -403,68 +237,47 @@ function FileList({
       <p className="border-t border-border px-3 py-2 text-xs text-muted">{t('common.loading')}</p>
     );
   }
-  if (rows.length === 0) {
+  const files = pages.flatMap((page) => page.files);
+  if (files.length === 0) {
     return (
       <p className="border-t border-border px-3 py-2 text-xs text-secondary">
-        {query.q || query.filter !== 'all' ? t('files.noneMatching') : t('files.none')}
+        {t(narrowed ? 'files.noneMatching' : 'files.none')}
       </p>
     );
   }
   return (
     <ul
       aria-label={t('files.title')}
-      data-testid="file-list"
       className="flex max-h-80 flex-col gap-0.5 overflow-y-auto border-t border-border p-1 text-xs"
     >
-      {rows.map((row) => (
+      {files.map((file) => (
         <FileRow
-          key={row.path}
-          row={row}
-          jobId={jobId}
-          conversationKey={conversationKey}
-          open={expanded.has(row.path)}
-          onToggle={() => onToggle(row.path)}
-          nowMs={nowMs}
-          onOpenPoint={onOpenPoint}
-          onOpenTurn={onOpenTurn}
-          revision={revision}
+          key={file.path}
+          row={file}
+          open={expanded.has(file.path)}
+          onToggle={() => onToggle(file.path)}
+          {...row}
         />
       ))}
-      {hasMore || pagesError ? (
+      {hasMore ? (
         <li className="sticky bottom-0 flex shrink-0 items-center justify-center gap-2 bg-surface-raised/95 px-2 py-1 backdrop-blur">
-          {pagesError ? (
-            <>
-              <span className="text-[12px] text-secondary">{t('files.moreError')}</span>
-              {/* A failed page must stay retryable: only the in-flight read
-                  disables the control, never the failure it reported. */}
-              <button
-                type="button"
-                onClick={() => void loadMore()}
-                disabled={loadingMore}
-                data-testid="file-show-more-retry"
-                className="ui-button ui-button-ghost min-h-7 px-2 text-[12px] [@media(pointer:coarse)]:min-h-11"
-              >
-                {loadingMore ? t('files.loadingMore') : t('common.retry')}
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void loadMore()}
-              disabled={loadingMore}
-              data-testid="file-show-more"
-              className="ui-button ui-button-ghost min-h-7 px-2 text-[12px] [@media(pointer:coarse)]:min-h-11"
-            >
-              {loadingMore ? t('files.loadingMore') : t('files.loadMore')}
-            </button>
-          )}
+          {moreError ? (
+            <span className="text-[12px] text-secondary">{t('files.moreError')}</span>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => void loadMore()}
+            disabled={loadingMore}
+            className="ui-button ui-button-ghost min-h-7 px-2 text-[12px] [@media(pointer:coarse)]:min-h-11"
+          >
+            {t(loadingMore ? 'files.loadingMore' : moreError ? 'common.retry' : 'files.loadMore')}
+          </button>
         </li>
       ) : null}
     </ul>
   );
 }
 
-/** The compact summary: files, recorded churn, and anything unattributed. */
 function Headline({ view }: { view: FileActivityApi }) {
   const { t } = useLocale();
   const totals = view.totals;
@@ -494,37 +307,6 @@ function Headline({ view }: { view: FileActivityApi }) {
   );
 }
 
-function Chip({
-  active,
-  onClick,
-  label,
-  count,
-  testId,
-}: {
-  active: boolean;
-  onClick: () => void;
-  label: string;
-  count: number;
-  testId: string;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      data-testid={testId}
-      className={`ui-focus-ring inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1 tabular-nums [@media(pointer:coarse)]:min-h-11 ${
-        active
-          ? 'border-accent bg-surface font-medium text-foreground'
-          : 'border-border text-muted hover:bg-surface-hover'
-      }`}
-    >
-      {label}
-      <span className="text-[12px]">{count.toLocaleString('en-US')}</span>
-    </button>
-  );
-}
-
 function coverageDetail(view: FileActivityApi, t: Translator): string {
   const { events_scanned: events, turns, attempts } = view.coverage;
   return t('files.coverage.detail', {
@@ -534,7 +316,6 @@ function coverageDetail(view: FileActivityApi, t: Translator): string {
   });
 }
 
-/** What the totals describe: one short line, the detail in the card's notes. */
 function Coverage({ view }: { view: FileActivityApi }) {
   const { t } = useLocale();
   const coverage = view.coverage;

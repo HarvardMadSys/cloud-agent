@@ -1,6 +1,3 @@
-// The Chinese for `./usage.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { usageEn } from './usage';
 
 export const usageZhCN: Record<keyof typeof usageEn, string> = {
@@ -64,7 +61,6 @@ export const usageZhCN: Record<keyof typeof usageEn, string> = {
     'CPU 和内存只覆盖了 {running} 运行时长中的 {measured}；这项统计刚开始记录。',
   'settings.usage.chartLabel': '每天的{metric}',
   'settings.usage.chartMetric': '图表',
-  'settings.usage.chart.cost': '费用',
   'settings.usage.chart.tokens': 'Token',
   'settings.usage.chart.running': '运行小时',
   'settings.usage.chart.cpu': 'CPU 核·小时',

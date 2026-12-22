@@ -1,4 +1,5 @@
 import type { SidebarProject } from '../useAgentProjects';
+import { newestFirst } from './sidebarSort';
 import type { SidebarConversation } from './useConversationList';
 
 /** Keep persisted empty projects and the selected repository in the folder tree. */
@@ -9,27 +10,14 @@ export function sidebarFolders(
   activeRepo: string | null,
 ) {
   const repos = new Map(projects.map((project) => [project.repo, project]));
-  for (const repo of added)
-    if (!repos.has(repo))
-      repos.set(repo, { repo, task_count: 0, active_count: 0, last_activity_at: null });
-  for (const row of rows)
-    if (!repos.has(row.job.repo))
-      repos.set(row.job.repo, {
-        repo: row.job.repo,
-        task_count: 1,
-        active_count: 0,
-        last_activity_at: row.lastActivityAt,
-      });
-  if (activeRepo && !repos.has(activeRepo))
-    repos.set(activeRepo, {
-      repo: activeRepo,
-      task_count: 0,
-      active_count: 0,
-      last_activity_at: null,
-    });
+  const add = (repo: string, task_count = 0, last_activity_at: string | null = null) => {
+    if (!repos.has(repo)) repos.set(repo, { repo, task_count, active_count: 0, last_activity_at });
+  };
+  for (const repo of added) add(repo);
+  for (const row of rows) add(row.job.repo, 1, row.lastActivityAt);
+  if (activeRepo) add(activeRepo);
   return [...repos.values()].sort(
     (a, b) =>
-      (Date.parse(b.pinned_at ?? '') || 0) - (Date.parse(a.pinned_at ?? '') || 0) ||
-      (Date.parse(b.last_activity_at ?? '') || 0) - (Date.parse(a.last_activity_at ?? '') || 0),
+      newestFirst(a.pinned_at, b.pinned_at) || newestFirst(a.last_activity_at, b.last_activity_at),
   );
 }

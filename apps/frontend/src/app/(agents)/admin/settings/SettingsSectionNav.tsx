@@ -10,7 +10,6 @@ import type { SettingsTab } from './settingsSections';
 const LINK_CLASS =
   'ui-focus-ring rounded font-medium text-accent underline underline-offset-2 hover:text-accent-hover';
 
-/** Arrow keys move through every tab in the order shown, and wrap. */
 function keyTarget(key: string, index: number, count: number): number | undefined {
   const next = (index + 1) % count;
   const previous = (index - 1 + count) % count;
@@ -25,10 +24,6 @@ function keyTarget(key: string, index: number, count: number): number | undefine
   return targets[key];
 }
 
-/**
- * The admin settings sections, one list: beside the content on wide screens,
- * wrapped rows above it on narrow ones. Each tab selects one panel.
- */
 export function SettingsSectionNav({
   tabs,
   selected,
@@ -39,9 +34,8 @@ export function SettingsSectionNav({
   tabs: SettingsTab[];
   selected: string;
   onSelect: (tab: string) => void;
-  /** Every tab's button, in the order shown, for moving focus with the keyboard. */
+  /** In the order shown, for moving focus with the keyboard. */
   tabButtons: MutableRefObject<(HTMLButtonElement | null)[]>;
-  /** The tab that has focus, if one does. */
   focusedTab: MutableRefObject<HTMLButtonElement | null>;
 }) {
   return (
@@ -98,7 +92,6 @@ const SERVERS_LINK = (
   </Link>
 );
 
-/** What each English section configures, said once under its title. */
 const DESCRIPTIONS = new Map<string, ReactNode>([
   [
     applicationCategoryTab('General'),
@@ -147,11 +140,7 @@ const DESCRIPTIONS = new Map<string, ReactNode>([
   ],
 ]);
 
-/**
- * The selected section's title and what it configures, said once for the whole
- * section: the tab's own description, for a section in another language, or the
- * English one. `action` sits beside the title.
- */
+/** The tab's own description is for a section in another language. */
 export function SettingsSectionHeader({ tab, action }: { tab: SettingsTab; action?: ReactNode }) {
   const description = tab.description ?? DESCRIPTIONS.get(tab.id);
   return (

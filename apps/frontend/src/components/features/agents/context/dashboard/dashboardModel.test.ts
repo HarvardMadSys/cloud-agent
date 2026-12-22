@@ -116,10 +116,10 @@ describe('coverageOf', () => {
 
 describe('trend model', () => {
   const points = [
-    point(0, { turn_no: 1, prompt_tokens: 100, categories: [10, 20], usage_id: 'r0' }),
+    point(0, { turn_no: 1, prompt_tokens: 100, categories: [10, 20] }),
     point(1, { turn_no: 1, prompt_tokens: 300, categories: [30, 40], step_ms: 500 }),
     point(2, { turn_no: 2, prompt_tokens: 200, categories: null, after_compaction: true }),
-    point(3, { turn_no: 2, prompt_tokens: 250, categories: [5, 60], usage_id: 'r3' }),
+    point(3, { turn_no: 2, prompt_tokens: 250, categories: [5, 60] }),
   ];
   it('takes step time from the events', () => {
     const columns = trendColumns(points, 'step');
@@ -146,7 +146,6 @@ describe('trend model', () => {
     const columns = trendColumns(points, 'step');
     expect(maxima(columns).total).toBe(300);
     expect(maxima(columns, 2, 3).total).toBe(250);
-    // The duration overlay is the events' step time now; latency is gone.
     expect(maxima(columns).durationMs).toBe(500);
     const delta = maxima(deltaColumns(columns));
     expect(delta.up).toBe(200);
@@ -154,8 +153,8 @@ describe('trend model', () => {
   });
 
   it('opens on the latest columns and keeps a moved window in range', () => {
-    expect(initialWindow(10, 4)).toEqual({ from: 6, to: 9 });
-    expect(initialWindow(3, 4)).toEqual({ from: 0, to: 2 });
+    expect(initialWindow(130)).toEqual({ from: 10, to: 129 });
+    expect(initialWindow(3)).toEqual({ from: 0, to: 2 });
     expect(clampWindow(8, 12, 10)).toEqual({ from: 5, to: 9 });
     expect(clampWindow(-3, 1, 10)).toEqual({ from: 0, to: 4 });
   });
@@ -192,7 +191,6 @@ describe('trend model', () => {
     const kept = savedRangeOf(steps, 2, 4, 'step')!;
     // 195 retained columns, all after the saved range: the latest 120, not all.
     expect(restoreBrowsingWindow(kept, steps.slice(5), 'step')).toEqual(initialWindow(195));
-    // Retained history entirely before it, and partially overlapping it.
     expect(restoreBrowsingWindow(kept, steps.slice(0, 2), 'step')).toEqual(initialWindow(2));
     expect(restoreBrowsingWindow(kept, steps.slice(3), 'step')).toEqual({ from: 0, to: 1 });
   });
@@ -212,21 +210,17 @@ describe('trend model', () => {
     expect(columnOf(turns, points, 1)).toBe(0);
     expect(columnOf(turns, points, 3)).toBe(1);
     expect(columnOf(turns, points, 2)).toBe(1);
-    // Not in this chart, and nothing selected.
     expect(columnOf(turns, points, 9)).toBe(-1);
     expect(columnOf(turns, points, null)).toBe(-1);
   });
 
   it('moves one column with the arrow keys, and nowhere on an empty chart', () => {
-    // From a selection, bounded at both ends.
     expect(stepColumn(3, 10, 1)).toBe(4);
     expect(stepColumn(3, 10, -1)).toBe(2);
     expect(stepColumn(0, 10, -1)).toBe(0);
     expect(stepColumn(9, 10, 1)).toBe(9);
-    // No selection starts from the latest column.
     expect(stepColumn(-1, 10, 1)).toBe(9);
     expect(stepColumn(-1, 10, -1)).toBe(8);
-    // Nothing drawn: no column to move to.
     expect(stepColumn(-1, 0, 1)).toBe(-1);
   });
 
@@ -239,12 +233,9 @@ describe('trend model', () => {
   });
 
   it('moves the window just far enough to show a selection made elsewhere', () => {
-    // Already shown: unchanged.
     expect(windowAround(10, 19, 15, 100)).toEqual({ from: 10, to: 19 });
-    // Before it: the selection becomes its first column; after it: its last.
     expect(windowAround(10, 19, 3, 100)).toEqual({ from: 3, to: 12 });
     expect(windowAround(10, 19, 40, 100)).toEqual({ from: 31, to: 40 });
-    // Never past either end, and a missing selection moves nothing.
     expect(windowAround(10, 19, 99, 100)).toEqual({ from: 90, to: 99 });
     expect(windowAround(10, 19, -1, 100)).toEqual({ from: 10, to: 19 });
   });
@@ -258,7 +249,6 @@ describe('trend model', () => {
       (v) => -v,
     );
     expect(runs[0].polygons).toHaveLength(2);
-    // The second category stacks on the first.
     expect(runs[1].polygons[0].split(' ')[0]).toBe('0.00,-30.00');
     expect(
       lineRuns(
@@ -338,7 +328,7 @@ describe('timingRows', () => {
   }
 
   it('lists unmeasured splits as not recorded, never as 0', () => {
-    const rows = timingRows(timing(), t);
+    const rows = timingRows(timing(), t, null);
     expect(rows.find((row) => row.key === 'reasoning')?.count).toBe('not recorded');
     expect(rows.find((row) => row.key === 'tools')?.pct).toBe('40%');
   });
@@ -350,6 +340,7 @@ describe('timingRows', () => {
         totals: { reasoning: 200, text: 0, toolarg: 0, tools: 400, unsplit: 400 },
       }),
       t,
+      null,
     );
     expect(rows.map((row) => row.key)).toEqual(['reasoning', 'tools', 'unsplit']);
     expect(rows[0].pct).toBe('20%');
@@ -452,7 +443,6 @@ describe('layoutFor', () => {
   it('uses two columns at a wide panel, a top pair at ~850px sidebar width', () => {
     expect(layoutFor(1100)).toBe('wide');
     expect(layoutFor(TWO_COLUMNS_PX)).toBe('wide');
-    // The side panel at ~850px leaves ~800px of content.
     expect(layoutFor(800)).toBe('wide');
     expect(layoutFor(TWO_COLUMNS_PX - 1)).toBe('medium');
     expect(layoutFor(TOP_PAIR_PX)).toBe('medium');
@@ -481,10 +471,8 @@ describe('withFolded', () => {
       event_id: 9,
       items: [['e1', 'user', 5]] as [string, string, number][],
     };
-    expect(withFolded({ ...request, folded_items: 0, folded_tokens: 0 })).toEqual([
-      ['e1', 'user', 5],
-    ]);
-    expect(withFolded({ ...request, folded_items: 300, folded_tokens: 4200 })).toEqual([
+    expect(withFolded({ ...request, folded_tokens: 0 })).toEqual([['e1', 'user', 5]]);
+    expect(withFolded({ ...request, folded_tokens: 4200 })).toEqual([
       [FOLDED_KEY, FOLDED_KEY, 4200],
       ['e1', 'user', 5],
     ]);

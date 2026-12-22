@@ -1,11 +1,7 @@
-// What Admin → Settings → Admin tokens says about a token, kept apart from the
-// components so each can be read, and tested, on its own.
-
 import type { AdminToken, AdminTokenScope } from '@/lib/api/adminTokens';
 
 import type { StatusTone } from '../console';
 
-/** Each scope as the Create dialog offers it: what a token with it may do. */
 export const SCOPES: { value: AdminTokenScope; label: string; description: string }[] = [
   {
     value: 'read',
@@ -27,7 +23,6 @@ export const SCOPES: { value: AdminTokenScope; label: string; description: strin
   },
 ];
 
-/** What no scope reaches, said under the choice. */
 export const OUT_OF_REACH =
   'No token can change accounts, settings or admin tokens, or read accounts, conversations or sandbox trajectories. Those need an administrator signed in.';
 
@@ -35,26 +30,24 @@ export function scopeLabel(scope: AdminTokenScope): string {
   return SCOPES.find((item) => item.value === scope)?.label ?? scope;
 }
 
-/** How long a new token may live, in days, up to the server's longest. */
 export function expiryChoices(defaultDays: number, maxDays: number): number[] {
   return [...new Set([7, 30, defaultDays, 180, maxDays])]
     .filter((days) => days >= 1 && days <= maxDays)
     .sort((first, second) => first - second);
 }
 
-/** "90 days", or "1 year" for 365. */
 export function daysLabel(days: number): string {
   if (days === 365) return '1 year';
   return days === 1 ? '1 day' : `${days} days`;
 }
 
-/** A name the Audit log can show as it is; the server checks the same rule. */
+/** The server checks the same rule. */
 export const NAME_RULE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 export const NAME_HINT =
   'Up to 64 letters, digits, dots, dashes and underscores, starting with a letter or digit. The Audit log shows it.';
 
-/** A day as every admin page gives one: in UTC, such as "Mar 21, 2027". */
+/** In UTC, such as "Mar 21, 2027". */
 export function day(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
 }
@@ -73,7 +66,6 @@ const BADGES: Record<string, { label: string; tone: StatusTone }> = {
   },
 };
 
-/** Where a token stands, in words, and the tone of the dot in front of them. */
 export function stateBadge(token: AdminToken): { label: string; tone: StatusTone } {
   return (
     (token.state && BADGES[token.state]) ?? {
@@ -83,7 +75,6 @@ export function stateBadge(token: AdminToken): { label: string; tone: StatusTone
   );
 }
 
-/** Why a token that is not active is refused, said under it. */
 export function stateNote(token: AdminToken): string | null {
   if (token.state === 'revoked' && token.revoked_at) {
     return `Revoked ${day(token.revoked_at)}. Its requests are refused.`;

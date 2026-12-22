@@ -6,9 +6,10 @@ import { createRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Tooltip, TOOLTIP_DELAY_MS } from './Tooltip';
+import { press } from '@/test/heldRequest';
 
-// jsdom has no focus heuristics, so each test says whether the browser would
-// show the focus as visible: true for the keyboard, false for a click.
+// jsdom has no focus heuristics, so each test says whether the browser would show the focus as
+// visible.
 let keyboard = false;
 const matches = Element.prototype.matches;
 
@@ -40,7 +41,6 @@ function IconButton({ label, tip = label }: { label: string; tip?: string }) {
   );
 }
 
-/** The tooltip on screen, whether or not it is in the accessibility tree. */
 function shownTooltip() {
   return screen.queryAllByRole('tooltip', { hidden: true }).find((tip) => !tip.hidden) ?? null;
 }
@@ -140,7 +140,6 @@ describe('Tooltip', () => {
     act(() => button.focus());
     expect(shownTooltip()).toHaveTextContent('View options');
 
-    // The pointer leaving does not take away what focus showed.
     hover(button);
     fireEvent.pointerLeave(button, { pointerType: 'mouse' });
     wait(200);
@@ -173,7 +172,6 @@ describe('Tooltip', () => {
       expect(stopRun).not.toHaveBeenCalled();
       expect(closeInspector).not.toHaveBeenCalled();
 
-      // With no tooltip on screen, Escape is the page's again.
       fireEvent.keyDown(button, { key: 'Escape' });
       expect(closeInspector).toHaveBeenCalledTimes(1);
       expect(stopRun).toHaveReturnedWith('stopped');
@@ -258,7 +256,6 @@ describe('Tooltip', () => {
     expect(shownTooltip()).toHaveTextContent('Task actions');
     fireEvent.keyDown(actions, { key: 'ArrowDown' });
     expect(shownTooltip()).toBeNull();
-    // Escape is the open menu's, not spent on the hidden tooltip.
     expect(fireEvent.keyDown(actions, { key: 'Escape' })).toBe(true);
 
     const workspace = screen.getByRole('button', { name: 'Close workspace' });
@@ -279,14 +276,12 @@ describe('Tooltip', () => {
     expect(options).not.toHaveAttribute('aria-describedby');
     expect(options).not.toHaveAttribute('title');
 
-    // A description is there before any hover, for those who never hover.
     const workspace = screen.getByRole('button', { name: 'Open workspace' });
     expect(workspace).toHaveAccessibleDescription('Open workspace (Ctrl + Shift + E)');
     expect(shownTooltip()).toBeNull();
 
     hover(options);
     wait(TOOLTIP_DELAY_MS);
-    // Shown, but not read out a second time.
     expect(shownTooltip()).toHaveAttribute('aria-hidden', 'true');
     expect(screen.queryByRole('tooltip')).toBeNull();
     expect(options).toHaveAccessibleName('Prompt options');
@@ -301,7 +296,6 @@ describe('Tooltip', () => {
       </Tooltip>,
     );
     const button = screen.getByRole('button', { name: 'Search tasks' });
-    // The name is read once, and the keys come from aria-keyshortcuts.
     expect(button).not.toHaveAttribute('aria-describedby');
     expect(button).toHaveAccessibleDescription('');
     expect(button).toHaveAttribute('aria-keyshortcuts', 'Meta+K');
@@ -311,7 +305,6 @@ describe('Tooltip', () => {
     const tip = shownTooltip();
     expect(tip).toHaveAttribute('aria-hidden', 'true');
     expect(tip?.querySelector('kbd')?.textContent).toBe('⌘K');
-    // No parentheses or plus signs around it, as "Search tasks (⌘ + K)" had.
     expect(tip?.textContent).toBe('Search tasks ⌘K');
   });
 
@@ -338,8 +331,7 @@ describe('Tooltip', () => {
     expect(button).toHaveAttribute('aria-describedby', 'hint');
 
     hover(button);
-    act(() => button.focus());
-    fireEvent.click(button);
+    press(button);
     expect(onPointerEnter).toHaveBeenCalledTimes(1);
     expect(onFocus).toHaveBeenCalledTimes(1);
     expect(onClick).toHaveBeenCalledTimes(1);

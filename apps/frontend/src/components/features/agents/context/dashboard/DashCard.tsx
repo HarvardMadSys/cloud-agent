@@ -4,30 +4,25 @@ import type { ReactNode } from 'react';
 import { TERM_CLASS } from '@/components/ui/Term';
 import { CardInfo, type CardNote } from '../CardInfo';
 
-/**
- * One dashboard section: a title over a hairline, with an optional control on
- * the right. It has no frame of its own: the space around it sets it apart.
- */
+/** One dashboard section, set apart by the space around it. */
 export function DashCard({
   title,
-  notes = [],
+  notes,
   aside,
   children,
-  className = '',
 }: {
   title: string;
   /** The card's longer notes, behind its (i). */
   notes?: CardNote[];
   aside?: ReactNode;
   children: ReactNode;
-  className?: string;
 }) {
   return (
-    <section className={`min-w-0 border-t border-border pt-4 ${className}`}>
+    <section className="min-w-0 border-t border-border pt-4">
       <div className="mb-3 flex min-h-7 flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <div className="flex items-center gap-1">
           <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-foreground">{title}</h3>
-          <CardInfo card={title} notes={notes} />
+          <CardInfo card={title} notes={notes ?? []} />
         </div>
         {aside}
       </div>
@@ -64,7 +59,6 @@ export function Toggle<T extends string>({
               : 'text-secondary hover:text-foreground'
           } disabled:cursor-not-allowed disabled:opacity-50`}
         >
-          {/* An option that explains itself on hover says so with the dotted underline. */}
           {option.tip ? <span className={TERM_CLASS}>{option.label}</span> : option.label}
         </button>
       ))}

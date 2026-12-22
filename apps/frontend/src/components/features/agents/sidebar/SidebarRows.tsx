@@ -7,6 +7,7 @@ import { projectLabel, projectTitle } from './conversations';
 import { ConversationStatusIcon, useRowStatus } from './ConversationStatusIcon';
 import { activityLabel } from './relativeTime';
 import type { ConversationReader } from './sidebarReadQueue';
+import { byRecentActivity } from './sidebarSort';
 import { useConversationList, type SidebarConversation } from './useConversationList';
 import { useSessionReview } from './useSessionReview';
 import { SessionReviewBadge } from './SessionReviewBadge';
@@ -49,51 +50,35 @@ function DropIndicator({ position }: { position?: 'before' | 'after' }) {
   ) : null;
 }
 /**
- * A row's actions are Pin (or Unpin), Archive and More, whose menu holds the
- * same two and permanent deletion. With a mouse the three show on hover or
- * focus, over the row's time, and never narrow the title: the time, the state
- * mark and the unread dot keep their places, hidden (`GIVES_WAY_TO_ACTIONS`),
- * and the end of the row fades out under them (`FADE_UNDER_ACTIONS`). Pin and
- * Archive are for the pointer only: the keyboard reaches both through More,
- * so a row stays two tab stops. In the narrow drawer and on a touch screen
- * there is room for one button: More always shows, touch-sized, beside the
- * title, and a long press on the row opens its menu. A disabled button is
- * dimmed only where it shows: a bare `disabled:opacity-60` outranks
- * `opacity-0`, and drew a hidden button over the row's title and time.
- *
- * The buttons fade in (the icon button eases its opacity) and leave at once:
- * the time and the state mark come back the moment the pointer leaves, and a
- * button still fading out would be drawn over them.
+ * With a mouse, a row's Pin, Archive and More show on hover or focus over the row's time, without
+ * narrowing the title. Pin and Archive are for the pointer only: the keyboard reaches both through
+ * More. In the narrow drawer and on a touch screen More always shows, and a long press opens its
+ * menu. A disabled button is dimmed only where it shows: a bare `disabled:opacity-60` outranks
+ * `opacity-0`. The buttons fade in and leave at once, or they would be drawn over the time that
+ * comes back.
  */
 const SHOWN_ON_HOVER =
   'opacity-0 group-[:not(:hover):not(:focus-within)]:transition-none focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 disabled:cursor-wait group-hover:disabled:opacity-60 group-focus-within:disabled:opacity-60';
 /**
- * Each is the sidebar's one icon button: 32 px to hit, 28 px painted. Pin and
- * Archive give up the 4 px of unpainted edge they share with the next button,
- * so the three painted squares touch.
+ * 32 px to hit, 28 px painted. Pin and Archive give up the 4 px of edge they share with the next
+ * button, so the painted squares touch.
  */
 const ROW_QUICK_ACTION = `${SIDEBAR_ICON_BUTTON} ${SHOWN_ON_HOVER} -mr-1 max-md:hidden [@media(pointer:coarse)]:hidden`;
 const ROW_MORE = `${SIDEBAR_ICON_BUTTON} ${SHOWN_ON_HOVER} max-md:h-11 max-md:w-11 max-md:opacity-100 max-md:disabled:opacity-60 [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:disabled:opacity-60`;
 /**
- * The buttons' place at the end of the row. It is not moved with a transform:
- * More's menu is drawn inside it at a fixed position, which a transformed
+ * Not moved with a transform: More's menu is drawn inside at a fixed position, which a transformed
  * ancestor would re-anchor.
  */
 const ROW_ACTIONS = 'absolute inset-y-0 right-0 flex items-center';
-/**
- * Where the actions show only on hover or focus, the row's content fades to
- * nothing under them: clear for the 80 px the three buttons cover past the
- * row's padding, then solid 16 px further in.
- */
+/** Where the actions show only on hover or focus, the row's content fades out under them. */
 const GIVES_WAY_TO_ACTIONS =
   'md:[@media(pointer:fine)]:group-hover:invisible md:[@media(pointer:fine)]:group-focus-within:invisible';
 const FADE_UNDER_ACTIONS =
   'md:[@media(pointer:fine)]:group-hover:[mask-image:linear-gradient(to_left,transparent_5rem,#000_6rem)] md:[@media(pointer:fine)]:group-focus-within:[mask-image:linear-gradient(to_left,transparent_5rem,#000_6rem)]';
 
 /**
- * Whether a copied conversation's title still says it is a copy. A source
- * title near the 160-character limit loses the "(fork)" suffix when it is
- * copied, and then only the mark says so.
+ * A title near the 160-character limit loses its "(fork)" suffix when it is copied; then only the
+ * mark says so.
  */
 function titleSaysFork(title: string): boolean {
   return title.endsWith('(fork)');
@@ -106,11 +91,8 @@ function rowTitle(row: SidebarConversation, t: ReturnType<typeof useT>): string 
 }
 
 /**
- * A copied conversation's mark, a fork glyph before its title, where
- * truncation cannot hide it. Screen readers take the row's name from the
- * link's `aria-label`, which `rowTitle` gives "(Fork)" when the title lost its
- * suffix; the mark is hidden from them when the title already ends in
- * "(fork)".
+ * A copied conversation's mark, before its title, where truncation cannot hide it. Hidden from
+ * screen readers when the title already says so.
  */
 function ForkMark({ forked, title }: { forked?: boolean; title: string }) {
   const t = useT();
@@ -136,15 +118,13 @@ function ForkMark({ forked, title }: { forked?: boolean; title: string }) {
 }
 
 /**
- * Where a row's text starts. A task under a project starts under the project's
- * name, past its chevron; a row of a flat list starts at the list's edge.
+ * A task under a project starts under the project's name; a row of a flat list at the list's edge.
  */
 const ROW_INDENT = { flat: 'pl-2', project: 'pl-[26px]' } as const;
 
 /**
- * The ink of a row: the current one is filled and carries a short crimson bar
- * at its leading edge (`ActiveRowBar`), a stopped one steps back. Pressed, a row takes the
- * tint one step past its hover. It is not scaled: More's menu is drawn inside
+ * The ink of a row: the current one is filled with a crimson bar at its edge (`ActiveRowBar`), a
+ * stopped one steps back. A press changes the tint and not the scale: More's menu is drawn inside
  * the row at a fixed position.
  */
 function rowTone(isActive: boolean, stopped: boolean): string {
@@ -210,8 +190,8 @@ export interface RowActions {
   deleting: string | null;
   /** Rows are still moving under the pointer after an archive (`useRowGuard`). */
   held?: boolean;
-  onArchive: (key: string, jobId: string, jobIds: string[]) => void;
-  onSetPinned: (key: string, jobId: string, repo: string, pinned: boolean) => void;
+  onArchive: (key: string, jobId: string) => void;
+  onSetPinned: (key: string, jobId: string, pinned: boolean) => void;
   onDelete: (row: SidebarConversation) => void;
 }
 /** Which of a row's actions are off: while one is in flight, or rows move under the pointer. */
@@ -240,11 +220,10 @@ export function TaskRow({
 }) {
   const t = useT();
   const { activeKey, isUnread, onRead, onArchive, onSetPinned, onDelete } = actions;
-  const { key, job, jobIds } = row;
+  const { key, job } = row;
   const isActive = key === activeKey;
-  const { conversationState } = job;
-  const inProgress = isActiveConversationState(conversationState);
-  const review = useSessionReview(job);
+  const inProgress = isActiveConversationState(job.conversationState);
+  const needsReview = useSessionReview(job);
   const status = useRowStatus(job);
   const statusId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -256,14 +235,10 @@ export function TaskRow({
   useEffect(() => {
     if (isActive && !inProgress) onRead(row);
   }, [isActive, inProgress, row, onRead]);
-  // When the conversation last moved — the one thing that tells a dozen rows
-  // with the same truncated title apart.
   const activity = activityLabel(row.lastActivityAt, Date.now(), t);
-  const pin = () => onSetPinned(key, job.id, job.repo, !job.pinnedAt);
-  const archive = () => onArchive(key, job.id, jobIds);
+  const pin = () => onSetPinned(key, job.id, !job.pinnedAt);
+  const archive = () => onArchive(key, job.id);
   return (
-    // While its Pin or Archive is in flight the row is busy, and its content
-    // pulses; its buttons are disabled meanwhile.
     <div
       className="group relative"
       aria-busy={off.busy}
@@ -273,9 +248,8 @@ export function TaskRow({
       <DropIndicator position={reorderProps?.['data-drop-position']} />
       <Link
         href={`/${job.id}`}
-        // No prefetch. Every route is dynamic and none has a `loading.tsx`, so
-        // it would fetch only the route tree: no data and none of the page's
-        // JavaScript, for a request to the web server per row in view.
+        // No prefetch: every route is dynamic and none has a `loading.tsx`, so it would fetch only
+        // the route tree, one request per row in view.
         prefetch={false}
         {...press.handlers}
         onPointerEnter={opening.onPointerEnter}
@@ -291,7 +265,7 @@ export function TaskRow({
             : rowTitle(row, t)
         }
         aria-current={isActive ? 'page' : undefined}
-        aria-describedby={review ? undefined : statusId}
+        aria-describedby={needsReview ? undefined : statusId}
         data-search-result={search ? 'true' : undefined}
         title={`${projectTitle(job.repo, t)} · ${job.title}`}
         className={`ui-focus-ring flex min-h-[34px] w-full items-center rounded-md py-1 pr-2 text-left text-[13.5px] leading-5 transition-colors max-md:min-h-12 max-md:pr-12 [@media(pointer:coarse)]:min-h-12 [@media(pointer:coarse)]:select-none [@media(pointer:coarse)]:pr-12 [@media(pointer:coarse)]:[-webkit-touch-callout:none] ${ROW_INDENT[flat ? 'flat' : 'project']} ${rowTone(isActive, status === 'stopped')}`}
@@ -303,7 +277,7 @@ export function TaskRow({
           <ForkMark forked={row.forked} title={job.title} />
           <span className="min-w-0 flex-1 truncate">
             <Highlight text={job.title} query={query} />
-            <SessionReviewBadge review={review} className="block truncate text-[12px]" />
+            <SessionReviewBadge shown={needsReview} className="block truncate text-[12px]" />
             {flat && (
               <span className="mt-0.5 block truncate text-[12px] font-normal text-secondary">
                 <Highlight text={projectTitle(job.repo, t)} query={query} />
@@ -311,9 +285,7 @@ export function TaskRow({
               </span>
             )}
           </span>
-          {/* What is not ordinary about the row sits at its end, before the
-              time: a finished task carries no mark at all. */}
-          {review ? (
+          {needsReview ? (
             <span
               aria-hidden="true"
               className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-status-warning/10 text-[10px] font-bold text-status-warning"
@@ -333,8 +305,7 @@ export function TaskRow({
           {activity && (
             <span
               aria-hidden="true"
-              // One column for every row's time, so the times line up; a date
-              // or a longer word widens its own row only.
+              // One column for every row's time, so the times line up.
               className={`min-w-7 shrink-0 whitespace-nowrap text-right text-[12px] font-normal tabular-nums text-muted ${GIVES_WAY_TO_ACTIONS} max-md:hidden [@media(pointer:coarse)]:hidden`}
             >
               {activity}
@@ -352,8 +323,7 @@ export function TaskRow({
         />
         <TaskRowMenu
           title={job.title}
-          // Not held while its confirmation is open: that is modal, and focus
-          // goes back here when it closes, which a disabled button cannot take.
+          // Not held while its confirmation is open: focus goes back here when that closes.
           disabled={off.more}
           open={menuOpen}
           onOpenChange={setMenuOpen}
@@ -447,19 +417,18 @@ export function reconcileSidebarPins(
 
 export function ProjectFolder({
   repo,
-  enabled = true,
+  enabled,
   active,
   activeCount,
   expanded,
   onToggle,
-  initial,
   selected,
   userId,
   refresh,
-  activityMoved = 0,
+  activityMoved,
   refreshKey,
   retryKey,
-  managedRefresh = false,
+  managedRefresh,
   readPage,
   hiddenThreads,
   pinUpdates,
@@ -470,23 +439,22 @@ export function ProjectFolder({
   ...actions
 }: RowActions & {
   repo: string;
-  enabled?: boolean;
+  enabled: boolean;
   active: boolean;
   activeCount: number;
   expanded: boolean;
   onToggle: () => void;
-  initial: SidebarConversation[];
   selected?: SidebarConversation;
   userId?: string;
   refresh: number;
   /** Bumped when only activity moved: the section reads its first page. */
-  activityMoved?: number;
+  activityMoved: number;
   refreshKey?: string;
   retryKey?: number;
-  managedRefresh?: boolean;
-  readPage?: ConversationReader;
+  managedRefresh: boolean;
+  readPage: ConversationReader;
   hiddenThreads: Set<string>;
-  pinUpdates?: ReadonlyMap<string, SidebarPinUpdate>;
+  pinUpdates: ReadonlyMap<string, SidebarPinUpdate>;
   registerRows: (rows: SidebarConversation[], loadedRefresh: number | null) => void;
   orderRows: (rows: SidebarConversation[]) => SidebarConversation[];
   taskReorder: (rows: SidebarConversation[], row: SidebarConversation) => SidebarReorderProps;
@@ -509,15 +477,14 @@ export function ProjectFolder({
   useEffect(() => {
     registerRows(list.rows, list.loadedRefresh);
   }, [list.rows, list.loadedRefresh, registerRows]);
-  // Keep pagination and loaded rows while settings replaces the chat sidebar,
-  // or while it is collapsed: shown again, it draws them and refreshes quietly.
-  // Unmount the rows themselves so hidden sessions do not keep polling reviews.
+  // Keep pagination and loaded rows while settings replaces the chat sidebar or it is collapsed,
+  // but unmount the rows themselves so hidden sessions do not keep polling.
   if (!enabled) return null;
-  const byKey = new Map(initial.map((row) => [row.key, row]));
-  for (const row of list.rows) byKey.set(row.key, row);
-  if (selected && !selected.archived && !byKey.has(selected.key)) byKey.set(selected.key, selected);
+  const loaded = [...list.rows];
+  if (selected && !selected.archived && !loaded.some((row) => row.key === selected.key))
+    loaded.push(selected);
   const rows = orderRows(
-    reconcileSidebarPins([...byKey.values()], pinUpdates ?? new Map(), list.loadedRefresh, true)
+    reconcileSidebarPins(loaded, pinUpdates, list.loadedRefresh, true)
       .filter(
         (row) =>
           row.job.repo === repo &&
@@ -525,22 +492,15 @@ export function ProjectFolder({
           !row.archived &&
           !hiddenThreads.has(row.key),
       )
-      .sort(
-        (a, b) =>
-          (Date.parse(b.lastActivityAt ?? '') || 0) - (Date.parse(a.lastActivityAt ?? '') || 0),
-      ),
+      .sort(byRecentActivity),
   );
   const selectedIndex = rows.findIndex((row) => row.key === actions.activeKey);
   const visible = rows.slice(0, Math.max(shown, selectedIndex + 1));
   const listId = `project-${encodeURIComponent(repo)}`;
   return (
     <div data-flip-key={`project:${repo}`}>
-      {/* A project is a heading for the rows under it, not a destination, so
-          it is never painted as selected: the selected row is inside it. The
-          one that holds the current page has its chevron in the foreground
-          ink, which still reads when the project is collapsed. A press on
-          the heading steps its tint, and one on its New task button does
-          not: that button answers for itself. */}
+      {/* A project is a heading for the rows under it, never painted as selected. The one that
+          holds the current page has its chevron in the foreground ink. */}
       <div
         className="group relative flex items-center gap-0.5 rounded-md transition-colors hover:bg-surface-hover has-[[data-reorder-project]:active]:bg-border"
         {...reorderProps}

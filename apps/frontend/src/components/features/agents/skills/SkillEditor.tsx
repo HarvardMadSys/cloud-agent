@@ -32,7 +32,7 @@ export function SkillEditor({
   const [name, setName] = useState(skill?.name ?? '');
   const [description, setDescription] = useState(skill?.description ?? '');
   const [instructions, setInstructions] = useState(skill?.instructions ?? '');
-  const [defaultEnabled, setDefaultEnabled] = useState(editing ? !!skill?.default_enabled : false);
+  const [defaultEnabled, setDefaultEnabled] = useState(skill?.default_enabled ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,10 +52,9 @@ export function SkillEditor({
       default_enabled: defaultEnabled,
     };
     try {
-      const result =
-        editing && skill
-          ? await updateSkill(skill.id, { ...content, revision: skill.revision })
-          : await createSkill({ ...content, source: 'created' });
+      const result = skill
+        ? await updateSkill(skill.id, { ...content, revision: skill.revision })
+        : await createSkill({ ...content, source: 'created' });
       onSaved(result);
     } catch (cause) {
       setError(getErrorMessage(cause));
@@ -89,8 +88,8 @@ export function SkillEditor({
       <form id={formId} onSubmit={(event) => void save(event)} className="space-y-4">
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
           Name
-          {/* Read-only, not disabled, while the skill is saved: Enter here
-              submits it, and a disabled field would lose focus. */}
+          {/* Read-only, not disabled, while the skill is saved: Enter here submits it, and a
+              disabled field would lose focus. */}
           <input
             required
             maxLength={limits?.max_name_length}

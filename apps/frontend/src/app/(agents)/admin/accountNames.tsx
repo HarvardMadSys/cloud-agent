@@ -1,13 +1,6 @@
 'use client';
-// Admin pages name an account one way wherever they name one: `AccountName`,
-// its name, then its email (or login name or phone), linking to the account's
-// page in Admin → Users, with a card on hover, on keyboard focus and from a tap
-// on its initial that shows the full id and the other accounts with the same
-// name. Most admin pages
-// carry only an account id (Activity, Sandboxes, Usage, the Audit log, a
-// review's reviewer). Ids asked for in one render are looked up together, once
-// per page load; an id with no account, or a lookup that fails, shows the end
-// of the id, and the card shows all of it.
+// Names accounts by id on admin pages. Ids asked for in one render are looked up together, once per
+// page load; an id with no account, or a failed lookup, shows the end of the id.
 import { useCallback, useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
@@ -20,10 +13,10 @@ import type { SameName, Shown } from './AccountCard';
 import { adminUserHref } from './adminLinks';
 import { accountLabel, accountName, signInLabel } from './users/naming';
 
-/** The most ids one lookup asks for; the server accepts as many. */
+/** The most ids the server accepts in one lookup. */
 const BATCH = 200;
 
-/** `null`: asked for, and no account has the id. A failed lookup records nothing. */
+/** `null`: no account has the id. A failed lookup records nothing. */
 const known = new Map<string, AccountEntry | null>();
 const queued = new Set<string>();
 const listeners = new Set<() => void>();
@@ -35,7 +28,7 @@ function changed() {
   for (const listener of listeners) listener();
 }
 
-/** The account an id or an `admin:` actor names, without the prefix. */
+/** The account an id or an `admin:` actor names. */
 export function accountIdOf(value: string): string {
   return value.startsWith('admin:') ? value.slice('admin:'.length) : value;
 }
@@ -53,12 +46,9 @@ async function flush() {
       for (const id of chunk) known.set(id, found.get(id) ?? null);
       learned = true;
     } catch {
-      // Names are a convenience: the ids stay on the page as they were, and
-      // the next page that shows them asks again, so one failed read during
-      // a deploy does not leave them unnamed for the rest of the visit.
+      // The ids stay as they were, and the next page that shows them asks again.
     }
   }
-  // A failed read learned nothing, so pages keep what they show and do not redraw.
   if (learned) changed();
 }
 
@@ -69,7 +59,6 @@ function request(ids: Iterable<string>) {
     queued.add(id);
     added = true;
   }
-  // Ids asked for by the components of one render are read together, right after it.
   if (added && !flushing) {
     flushing = true;
     queueMicrotask(() => void flush());
@@ -81,7 +70,7 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-/** Forget every name, for tests. */
+/** For the test setup. */
 export function resetAccountNames() {
   known.clear();
   queued.clear();
@@ -89,17 +78,18 @@ export function resetAccountNames() {
   changed();
 }
 
-/**
- * The account behind each id once it is known: `undefined` while it is being
- * looked up, `null` when there is none.
- */
-export function useAccounts(values: (string | null | undefined)[]) {
-  // The functions below change only when a name arrives, so a page may memoize on them.
-  const seen = useSyncExternalStore(
+/** Re-renders the caller when a name arrives. */
+function useVersion(): number {
+  return useSyncExternalStore(
     subscribe,
     () => version,
     () => version,
   );
+}
+
+export function useAccounts(values: (string | null | undefined)[]) {
+  // The callback changes only when a name arrives, so a page may memoize on it.
+  const seen = useVersion();
   const ids = values.filter((value): value is string => !!value).map(accountIdOf);
   const key = ids.join('\n');
   useEffect(() => {
@@ -107,13 +97,12 @@ export function useAccounts(values: (string | null | undefined)[]) {
   }, [key]);
   return useCallback(
     (value: string): AccountEntry | null | undefined => known.get(accountIdOf(value)),
-    // `seen` stands for the names known: a new one changes it.
+    // `seen` stands for the names known.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [seen],
   );
 }
 
-/** How Admin → Users names the account an id or actor names, or `null` without one. */
 export function useAccountNames(values: (string | null | undefined)[]) {
   const { t } = useLocale();
   const accountOf = useAccounts(values);
@@ -127,8 +116,7 @@ export function useAccountNames(values: (string | null | undefined)[]) {
 }
 
 /**
- * Accounts a page has read in full, such as People's list, so that names on
- * the page compare against them too and are not looked up again.
+ * Accounts a page has read in full, so its names compare against them and are not looked up again.
  */
 export function rememberAccounts(accounts: AccountEntry[]) {
   if (accounts.length === 0) return;
@@ -136,14 +124,13 @@ export function rememberAccounts(accounts: AccountEntry[]) {
   changed();
 }
 
-/** A name as the server compares two names: without case, trimmed, runs of spaces as one. */
+/** A name as the server compares two names. */
 export function sameNameKey(name: string): string {
   return name.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
 let index: { version: number; byName: Map<string, AccountEntry[]> } | null = null;
 
-/** The accounts this page knows, by their name; rebuilt when one arrives. */
 function byName(): Map<string, AccountEntry[]> {
   if (index?.version === version) return index.byName;
   const names = new Map<string, AccountEntry[]>();
@@ -157,13 +144,11 @@ function byName(): Map<string, AccountEntry[]> {
   return names;
 }
 
-/** How many other accounts the card names. */
 const SAME_NAME_SHOWN = 3;
 
 /**
- * The other accounts with `account`'s name. An application waiting for review
- * carries the server's answer, which counts every account; for any other
- * account it is those this page has loaded, so no read scans every account.
+ * An application waiting for review carries the server's answer, which counts every account; for
+ * any other account it is those this page has loaded, so no read scans every account.
  */
 export function sameNameAs(account: AccountEntry): SameName | null {
   const server = account.same_name;
@@ -186,27 +171,13 @@ export function sameNameAs(account: AccountEntry): SameName | null {
   };
 }
 
-/** {@link sameNameAs}, for a component that shows it as accounts arrive. */
-export function useSameName(account: AccountEntry): SameName | null {
-  useSyncExternalStore(
-    subscribe,
-    () => version,
-    () => version,
-  );
-  return sameNameAs(account);
-}
-
-/**
- * The words around a name, and the language they are in: the administrator's
- * on a page that follows it (People), else English, as the rest of such a page.
- */
+/** The administrator's language on a page that follows it (People), else English. */
 function useWords(localized: boolean): { t: Translator; lang: string } {
   const { locale, t } = useLocale();
   if (localized) return { t, lang: LOCALE_HTML_LANG[locale] };
   return { t: (key, vars) => translate('en', key, vars), lang: 'en' };
 }
 
-/** How the element names an account, from what is known of it. */
 function describe(
   account: AccountEntry | null | undefined,
   id: string,
@@ -226,10 +197,7 @@ function describe(
   return { primary: t('adminAccounts.unnamed'), secondary: shortId(id), idOnly: true };
 }
 
-/**
- * The account's state in words when it cannot act; an active one says nothing.
- * An erased account keeps the closed state, so erased is read first.
- */
+/** An erased account keeps the closed state, so erased is read first. */
 function stateOf(
   account: AccountEntry | null | undefined,
   gone: { deleted: boolean; erased: boolean },
@@ -241,13 +209,9 @@ function stateOf(
   return null;
 }
 
-/**
- * What the name's link or button says: the name and how it signs in, or the
- * end of the id. Where they do not fit, the second gives way first.
- */
+/** Where the two do not fit, the second gives way first. */
 function Words({ shown, label }: { shown: Shown; label?: string }) {
   const secondary = label ? null : shown.secondary;
-  // With nothing else to name it by, the end of its id stands alone.
   const idAlone = !label && shown.idOnly && !shown.secondary;
   return (
     <>
@@ -267,12 +231,8 @@ function Words({ shown, label }: { shown: Shown; label?: string }) {
 }
 
 /**
- * One account, as every admin page names it: a letter for it, its name, then
- * how it signs in, linking to its page; a mark when another account the page
- * knows has the same name; and, on hover, on keyboard focus and from a tap on
- * its initial, a card with the full id to copy. Until the account is known,
- * and when no account has the id any more, it shows `recorded` (the name a
- * record kept) or the end of the id; the card then opens from a button.
+ * One account, as every admin page names it. Until it is known, and when no account has the id any
+ * more, it shows `recorded` or the end of the id, and the card opens from a button.
  */
 export function AccountName({
   id,
@@ -284,19 +244,16 @@ export function AccountName({
   withState = true,
   className = '',
 }: {
-  /** The account's id, or an `admin:` actor. */
   id: string;
-  /** The name a record kept for the account, for when it cannot be read. */
+  /** The name a record kept, for when the account cannot be read. */
   recorded?: string | null;
-  /** The record says the account was closed since (true for an erased one too). */
+  /** Whether the record says the account was closed since (true for an erased one too). */
   deleted?: boolean;
-  /** The record says the account was erased since. */
   erased?: boolean;
   /** What to call the account in place of its name, such as "You". */
   label?: string;
-  /** The page follows the administrator's language (People). */
   localized?: boolean;
-  /** Off where the page shows the account's status itself, as Usage's pills do. */
+  /** Off where the page shows the account's status itself. */
   withState?: boolean;
   className?: string;
 }) {
@@ -327,11 +284,7 @@ export function AccountName({
   );
 }
 
-/**
- * An account a page has read in full and names in its own columns, as
- * People's rows do: the initial, the same-name mark and the card with the
- * full id are AccountName's, and the words follow the administrator's language.
- */
+/** An account a page has read in full and names in its own columns, as People's rows do. */
 export function ListedAccountName({
   account,
   href,
@@ -342,7 +295,6 @@ export function ListedAccountName({
   children,
 }: {
   account: AccountEntry;
-  /** The account's page, with whatever the list adds to it. */
   href: string;
   name: ReactNode;
   nameLabel?: string;
@@ -351,7 +303,7 @@ export function ListedAccountName({
   children?: ReactNode;
 }) {
   const { t, lang } = useWords(true);
-  const same = useSameName(account);
+  useVersion();
   return (
     <AccountAnchor
       id={account.id}
@@ -359,7 +311,7 @@ export function ListedAccountName({
       href={href}
       missing={false}
       state={stateOf(account, { deleted: false, erased: false }, t)}
-      same={same}
+      same={sameNameAs(account)}
       t={t}
       lang={lang}
       name={name}

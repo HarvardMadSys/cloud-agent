@@ -1,6 +1,3 @@
-// How the Context events read: who produced each one, and why a runtime
-// cannot show a kind of event. Pure, so the wording rules are tested apart.
-
 import type {
   ContextCompactionApi,
   ContextEventApi,
@@ -60,7 +57,6 @@ export function supportReasonKey(reason: string): TranslationKey {
   return `context.events.reason.${known}` as TranslationKey;
 }
 
-/** One kind's events, or all, in conversation order. */
 export function filterEvents<T extends { event: ContextEventApi }>(
   items: T[],
   kind: ContextEventKind | null,
@@ -68,7 +64,6 @@ export function filterEvents<T extends { event: ContextEventApi }>(
   return kind ? items.filter((item) => item.event.kind === kind) : items;
 }
 
-/** An event row, with the reported compaction it shows when it is one. */
 interface EventItem {
   event: ContextEventApi;
   /** The view's record of the same compaction, with the requests observed around it. */
@@ -111,7 +106,7 @@ function compactionEvent(compaction: ContextCompactionApi): ContextEventApi {
   };
 }
 
-/** Whether `a` comes after `b` in the conversation: by turn, then attempt, then stream order. */
+/** Whether `a` comes after `b` in the conversation. */
 function after(a: ContextEventApi, b: ContextEventApi): boolean {
   if (a.turn_no !== b.turn_no) return a.turn_no > b.turn_no;
   if (a.job_id !== b.job_id) return false;
@@ -121,10 +116,9 @@ function after(a: ContextEventApi, b: ContextEventApi): boolean {
 }
 
 /**
- * The events, each compaction joined to the view's record of it by evidence
- * identity (attempt and sequence, else stored event), and every reported
- * compaction the events do not carry, such as one past the listed events,
- * added once, in its place. Nothing is inferred from a drop.
+ * The events, each compaction joined to the view's record of it by evidence identity, and every
+ * reported compaction the events do not carry added once, in its place. Nothing is inferred from a
+ * drop.
  */
 export function mergeCompactions(
   events: ContextEventApi[],

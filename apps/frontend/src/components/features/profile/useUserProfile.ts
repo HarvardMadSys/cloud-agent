@@ -16,8 +16,7 @@ export function useUserProfile(userId?: string) {
 
   useEffect(() => {
     if (!userId) return;
-    // Another view saving the profile in this tab: take its answer rather
-    // than showing the old name until the next page load.
+    // Another view saved the profile in this tab: take its answer.
     return onProfileSaved((profile) => cacheUserProfile(userId, profile));
   }, [userId]);
 

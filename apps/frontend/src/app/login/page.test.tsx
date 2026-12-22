@@ -1,10 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-// The login page is the account sign-in form, whatever the deployment: there
-// is no other authority to send a visitor to, and an outage reading the sign-in
-// settings says so instead of guessing.
-
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 

@@ -21,7 +21,6 @@ describe('terminal bundle recovery', () => {
     // failed chunk load at this boundary, regardless of its error wording.
     await expect(first).rejects.toThrow();
 
-    // The bundle server recovered. A new pane may now import the module.
     vi.doMock('@xterm/xterm', () => ({ Terminal: class Terminal {} }));
     const retry = loadTerminalRuntime();
     await expect(retry).resolves.toHaveLength(2);

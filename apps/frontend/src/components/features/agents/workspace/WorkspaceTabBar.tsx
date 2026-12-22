@@ -10,7 +10,6 @@ import {
 import { useChangeCount } from './changeCount';
 import type { SideChatTab, WorkspaceTab } from './useWorkspaceTabs';
 
-/** Fill the window with the workspace, or give the page back: the corners out, or in. */
 function FullScreenButton({ fullScreen, onToggle }: { fullScreen: boolean; onToggle: () => void }) {
   const t = useT();
   return (
@@ -40,7 +39,6 @@ function FullScreenButton({ fullScreen, onToggle }: { fullScreen: boolean; onTog
 
 type FixedTab = 'git' | 'terminal' | 'files' | 'environment';
 
-// One outline glyph per fixed view, drawn on a 24-unit grid like the bar's buttons.
 const TAB_GLYPHS: Record<FixedTab, string[]> = {
   git: [
     'M6 3.5v11',
@@ -170,8 +168,7 @@ export function WorkspaceTabBar({
                     setFocusTab(tabs[target].key);
                   }
                 }}
-                // Named by its label, which a narrow bar keeps for screen readers
-                // and this tooltip while it shows only the icon.
+                // Names the tab while a narrow bar shows only its icon.
                 title={tab.fixed ? tab.label : undefined}
                 className={`ui-tab relative inline-flex min-h-11 items-center py-3 group-data-[sliding]/strip:aria-selected:border-b-transparent ${tab.fixed ? 'agent-workspace-tab' : 'pl-3 pr-1'}`}
               >

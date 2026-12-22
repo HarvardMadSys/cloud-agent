@@ -11,18 +11,13 @@ import {
   MENU_SCROLL,
   MENU_SEARCH,
   MENU_SEARCH_INPUT,
-  MENU_SURFACE,
 } from '@/components/ui/menuStyles';
 import { SkillSwitch } from '../skills/SkillDialog';
 import type { McpChoice } from './useComposerMcp';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-// Which servers this one task may call, chosen the same way the servers
-// themselves are listed elsewhere: by label, with a switch.
-//
-// Connecting a server and letting a task call it are two separate decisions,
-// which is why nothing here is on by default — the control plane reads an
-// omitted selection as none rather than as "all of them".
+// Connecting a server and letting a task call it are separate decisions, so nothing here is on by
+// default.
 
 /** A list shorter than this shows whole, so it needs no search field. */
 const SEARCH_FROM = 6;
@@ -38,7 +33,6 @@ function ServerMark({ label }: { label: string }) {
   );
 }
 
-/** No server yet: adding one is the only thing to do here, so it is the main action. */
 function NoServers() {
   const t = useT();
   return (
@@ -54,7 +48,7 @@ function NoServers() {
   );
 }
 
-/** Tool permissions, and adding a server once the list above is known not to offer it. */
+/** Adding a server is offered here once the list above is known not to offer it. */
 function SubmenuFooter({
   onPermissions,
   addServer,
@@ -112,10 +106,8 @@ export function McpSubmenu({
   onToggle,
   onRetry,
   onPermissions,
-  embedded = false,
 }: {
-  embedded?: boolean;
-  /** Opens this conversation's per-tool Allow and Deny; absent hides it. */
+  /** Absent hides this conversation's per-tool Allow and Deny. */
   onPermissions?: () => void;
   choices: McpChoice[];
   loading: boolean;
@@ -125,8 +117,8 @@ export function McpSubmenu({
 }) {
   const t = useT();
   const [query, setQuery] = useState('');
-  // Once shown the field stays until the submenu closes: a list that shrinks
-  // must not take it from under the text or the focus in it.
+  // Once shown the field stays until the submenu closes: a shrinking list must not take it from
+  // under the text or focus in it.
   const [searchable, setSearchable] = useState(false);
   if (!searchable && choices.length >= SEARCH_FROM) setSearchable(true);
   const empty = !loading && !error && choices.length === 0;
@@ -137,9 +129,7 @@ export function McpSubmenu({
   }, [choices, query]);
 
   return (
-    <div
-      className={`flex max-h-[320px] flex-col overflow-hidden ${embedded ? 'w-full' : `w-[280px] ${MENU_SURFACE}`}`}
-    >
+    <div className="flex max-h-[320px] w-full flex-col overflow-hidden">
       {searchable ? (
         <div className={`${MENU_SEARCH} !m-0 rounded-none border-0 border-b border-border`}>
           <input

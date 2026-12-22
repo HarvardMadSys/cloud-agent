@@ -1,9 +1,3 @@
-// A conversation's composer: its send, queue and steer actions, the options
-// that hold its secondary prompt controls, and the status line on top of it; and
-// the task page's frame around it: the view switcher, run controls, workspace
-// toggle and tabs, the line a queued turn shows before it starts, and what the
-// page says while a task loads or when it cannot.
-
 export const composerEn = {
   'composer.send': 'Send',
   'composer.sendHint': 'Send — Enter to send, Shift+Enter for a new line',
@@ -14,10 +8,8 @@ export const composerEn = {
   'composer.options': 'Prompt options',
   'composer.followUp': 'Add a follow-up',
   'composer.followUpPlaceholder': 'Add a message for the agent, / for commands',
-  // Above the box while the sandbox is stopped for inactivity (`TaskContinuity.tsx`).
   'composer.sandboxAsleep':
     'Sandbox stopped after inactivity. Your next message restarts it with its files and conversation.',
-  // In place of the box once the agent's session is lost.
   'composer.continueRepository':
     'This task can’t take more messages. A new task keeps its repository, agent and model, but not this conversation or changes that weren’t pushed.',
   'composer.continueScratch':
@@ -27,9 +19,7 @@ export const composerEn = {
   'composer.runtimeInherits': 'Continues with {runtime}',
   'composer.todos': 'To-dos',
   'composer.todosProgress': '{done} of {total}',
-  // The to-dos' accessible name: it starts with what is shown, "To-dos 6 of 6".
   'composer.todosLabel': 'To-dos {done} of {total} done',
-  // Improve prompt (`composer/PromptRewrite.tsx`), in both composers.
   'rewrite.button': 'Improve prompt',
   'rewrite.hint': 'Improves this draft with the selected model. Nothing is sent to the agent.',
   'rewrite.clarify': 'Ask clarification questions first',
@@ -42,8 +32,6 @@ export const composerEn = {
   'rewrite.error': 'Could not improve your prompt. Please try again.',
   'rewrite.invalidResponse': "The model's answer was incomplete. Please try again.",
   'rewrite.applied': 'Prompt improved. Review it before sending.',
-  // Why the service would not improve a prompt, by its codes
-  // (`lib/api/promptRewrite.ts`): in English, as the service says it.
   'rewrite.refused.running':
     'Another prompt of yours is still being improved. Wait for it or cancel it.',
   'rewrite.refused.limit': 'Too many prompt improvements in the last hour. Try again later.',
@@ -56,7 +44,6 @@ export const composerEn = {
   'rewrite.refused.incomplete':
     'The model did not return a complete improved prompt. Please try again.',
   'rewrite.refused.request': 'Check the draft, the model and the answers.',
-  // The improved prompt, offered beside the draft it would replace
   'rewrite.previewTitle': 'Improved prompt',
   'rewrite.previewHint': 'Your draft is unchanged until you choose Use this.',
   'rewrite.use': 'Use this',
@@ -64,12 +51,10 @@ export const composerEn = {
   'rewrite.revert': 'Revert',
   'rewrite.revertHint': 'Put your own draft back',
   'jobPage.views': 'Run views',
-  // The buttons capitalize these with CSS, so their accessible names stay
-  // lowercase, as people's screen readers and the page's tests already know them.
+  // CSS capitalizes these, so accessible names stay lowercase.
   'jobPage.view.chat': 'chat',
   'jobPage.view.trajectory': 'trajectory',
   'jobPage.view.context': 'context',
-  // `{name}` is the list the toggle opens: `activityWindow.name.*`.
   'jobPage.showActivity': 'Show {name}',
   'jobPage.hideActivity': 'Hide {name}',
   'jobPage.changes': 'Changes',

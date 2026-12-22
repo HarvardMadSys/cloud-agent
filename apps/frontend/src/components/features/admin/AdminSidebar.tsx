@@ -10,11 +10,6 @@ import type { ResizablePane } from '@/components/features/agents/useResizablePan
 import { AdminSectionLinks } from './AdminSectionLinks';
 import { adminSectionAt } from './adminSections';
 
-/**
- * The admin sections, in place of the task list on every admin page. The
- * section the address belongs to is marked; an admin address that matches no
- * page marks none. The console's own names are English, so the list says so.
- */
 export function AdminSidebar({
   collapsed,
   headerAction,
@@ -36,9 +31,6 @@ export function AdminSidebar({
         style={{ width: pane.width }}
         className="flex min-h-0 shrink-0 flex-col bg-surface-muted"
       >
-        {/* The task list's own top row, so the app's name and the toggle stay
-            in the same place when the sections replace the list. A phone's
-            header holds them instead. */}
         <SidebarBrand action={headerAction} />
         <div className={`px-2 pb-3 ${headerAction ? '' : 'pt-2'}`}>
           <Link

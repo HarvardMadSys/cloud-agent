@@ -1,8 +1,7 @@
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 import { agentConfig, offers } from './modelConnectionFixtures';
 
-// One model id on two of the owner's connections: the picker must keep the
-// two sources apart, and a turn names the connection it was given.
 const connectionId = `mconn_${'a'.repeat(32)}`;
 const otherId = `mconn_${'b'.repeat(32)}`;
 const personalLabel = 'fixture-model · Personal inference';
@@ -15,14 +14,11 @@ const personal = {
 };
 const other = { ...personal, id: otherId, name: 'Second provider' };
 
-test.beforeEach(async ({ request, page }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
 });
 
-test.afterEach(async ({ request }) => {
-  expect((await (await request.get('/__fixture/state')).json()).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 for (const unavailable of [false, true]) {
   test(`personal source survives reload ${unavailable ? 'and becomes unavailable' : 'and can switch to the same model on another connection'}`, async ({
@@ -47,15 +43,13 @@ for (const unavailable of [false, true]) {
     await page.route('**/api/v1/agent/jobs', async (route) => {
       if (route.request().method() !== 'POST') return route.continue();
       submitted.push(route.request().postDataJSON());
-      // Refuse execution deliberately: this test checks the real composer's
-      // outbound choice, without fabricating a running upstream provider.
+      // Refused, so that no running upstream provider is fabricated.
       await route.fulfill({
         status: 422,
         json: { detail: 'Browser fixture captured the choice.' },
       });
     });
     await page.goto('/?repo=fixture%2Frepository');
-    // The models are listed in the run settings panel; the chip names the model it holds.
     const chip = page.getByRole('button', { name: 'Agent, model and reasoning' });
     const picker = page.getByRole('listbox', { name: 'Model', exact: true });
     await chip.click();
@@ -75,11 +69,9 @@ for (const unavailable of [false, true]) {
     if (unavailable) {
       await expect(chip).toContainText('unavailable');
       await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeDisabled();
-      // Run points at the model it is waiting for, in the panel.
       await page.locator('#new-task-prompt').press('Enter');
       await expect(picker).toBeFocused();
       expect(submitted).toEqual([]);
-      // Never swapped for the other connection's same model, now its only label.
       const kept = picker.getByRole('option', { selected: true });
       await expect(kept).toContainText('unavailable');
       await expect(kept).not.toHaveText('fixture-model');

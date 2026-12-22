@@ -1,10 +1,10 @@
 'use client';
 
 import { useT } from '@/components/providers';
-import type { AgentJobFileEntryApi } from '@/lib/api/agents';
+import type { AgentJobFileEntryApi, AgentJobFileStatus } from '@/lib/api/agents';
 
 import type { WorkspaceDirectory } from './useWorkspaceFiles';
-import { statusClass, type FileStatus } from './WorkspaceFileView';
+import { statusClass } from './WorkspaceFileView';
 import { FileGlyph } from './FileGlyph';
 import { ErrorText } from '@/components/ui/ErrorText';
 
@@ -33,7 +33,7 @@ function Caret({ open }: { open: boolean }) {
   );
 }
 
-function StatusMark({ status }: { status?: FileStatus | null }) {
+function StatusMark({ status }: { status?: AgentJobFileStatus | null }) {
   if (!status) return null;
   return (
     <span
@@ -90,8 +90,7 @@ export function TreeLevel({
       </p>
     ) : null;
   }
-  // The host leaves out entries past its limit and names that are not UTF-8,
-  // and says so; without this a partial folder reads as the whole of it.
+  // The host leaves out entries past its limit and names that are not UTF-8.
   const incomplete = state.truncated ? (
     <p style={indent} className="py-1 pr-2 text-[12px] text-secondary">
       {t('workspaceFiles.listingIncomplete')}

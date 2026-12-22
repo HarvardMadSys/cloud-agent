@@ -19,8 +19,8 @@ export function SettingsSearch({
   onSelect: (item: SettingsSearchItem) => void;
 }) {
   const [query, setQuery] = useState('');
-  // An item that names itself does so in the interface's language, which the
-  // page around the results need not be in.
+  // An item that names itself does so in the interface's language, which the page around the
+  // results need not be in.
   const ownLang = LOCALE_HTML_LANG[useLocale().locale];
   const input = useRef<HTMLInputElement>(null);
   const searching = query.trim() !== '';
@@ -31,9 +31,7 @@ export function SettingsSearch({
   };
 
   return (
-    // At the far end of the page head; its results open under it, over the page.
     <div className="relative w-full sm:w-80 sm:flex-none">
-      {/* The box says what it is; its label and help are for screen readers. */}
       <label htmlFor="admin-settings-search" className="sr-only">
         Search settings
       </label>

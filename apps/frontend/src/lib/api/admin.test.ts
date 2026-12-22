@@ -14,6 +14,7 @@ import {
   undrainAgentRunnerHost,
 } from './admin';
 import { fetchWithAuth } from './client';
+import { lastCall } from './responseTestSupport';
 
 vi.mock('./client', async (original) => ({
   ...(await original<typeof import('./client')>()),
@@ -21,11 +22,6 @@ vi.mock('./client', async (original) => ({
 }));
 
 const pool = { hosts: [], active_host: null, runtime_versions: {}, observed_at: null };
-
-function lastCall() {
-  const [, path, init] = vi.mocked(fetchWithAuth).mock.calls.at(-1)!;
-  return { path, init: init ?? {}, body: init?.body ? JSON.parse(String(init.body)) : undefined };
-}
 
 describe('admin runner host API client', () => {
   beforeEach(() => {

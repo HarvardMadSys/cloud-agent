@@ -1,12 +1,4 @@
-// Models a deployment provides: the read-only list an owner sees in
-// Settings → Models (`provided.*`), and the Admin → Settings → Models section
-// where an administrator sets them up (`adminModels.*`). Nothing here names a
-// provider or a deployment: the connection's own name is the only name shown.
-// The owner's list says nothing of where its models come from: `provided.title`
-// is its accessible name, and is not drawn.
-//
-// Amounts are US dollars, written by `@/lib/money` (`{amount}`, `{input}`,
-// `{output}`): a price per million tokens, as the provider's listing gives it.
+// Nothing here names a provider: the connection's own name is the only one shown.
 
 export const providedModelsEn = {
   'provided.title': 'Available models',

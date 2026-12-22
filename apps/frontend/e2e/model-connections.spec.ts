@@ -1,14 +1,9 @@
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
 import { chatOnly, connectionList, connectionView, offers } from './modelConnectionFixtures';
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-
-test.afterEach(async ({ request }) => {
-  expect((await (await request.get('/__fixture/state')).json()).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 for (const viewport of [
   { width: 1440, height: 1000 },
@@ -73,7 +68,6 @@ for (const viewport of [
     await page.getByLabel('Connection name', { exact: true }).fill('Renamed connection');
     await section.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByRole('article', { name: 'Renamed connection' })).toBeVisible();
-    // A rename sends the name alone: the key, processes and verification stay.
     expect(submitted).toEqual({ name: 'Renamed connection' });
     await section.screenshot({
       path: testInfo.outputPath('personal-connection-saved.png'),
@@ -121,11 +115,8 @@ test('personal connections fold beneath available models and keep a half-filled 
   const heading = section.getByRole('button', { name: 'Personal model connections', exact: true });
   const key = page.getByLabel('API key', { exact: true });
   await expect(heading).toHaveAttribute('aria-expanded', 'false');
-  // Never opened, the section has asked the server for nothing.
   expect(reads).toBe(0);
 
-  // Add connection is the page's action, in its header: pressed while the
-  // section is folded, it opens the section, reads the list, then opens the form.
   await page.getByRole('button', { name: 'Add connection', exact: true }).click();
   await expect(heading).toHaveAttribute('aria-expanded', 'true');
   await key.fill('browser-test-not-a-real-key');
@@ -138,7 +129,6 @@ test('personal connections fold beneath available models and keep a half-filled 
   await expect(key).toHaveValue('browser-test-not-a-real-key');
   expect(reads).toBe(1);
 
-  // Folded again, an address that comes to name the section opens it.
   await heading.click();
   await expect(key).toBeHidden();
   await page.evaluate(() => {

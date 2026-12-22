@@ -3,12 +3,8 @@
 import { useEffect, useState } from 'react';
 
 /**
- * The current time, read again every second while `active`.
- *
- * It is also read on the render where `active` turns on. The last reading is
- * from the last tick, or from the first render, which can be long past by
- * then: a turn that starts on a page left open for an hour would otherwise
- * count from an hour ago, and show no time at all until the next tick.
+ * The current time, read every second while `active`, and on the render where `active` turns on:
+ * the last reading can be long past by then.
  */
 export function useNow(active: boolean): number {
   const [now, setNow] = useState(() => Date.now());

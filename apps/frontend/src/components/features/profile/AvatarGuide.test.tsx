@@ -52,10 +52,8 @@ describe('how the avatar is generated', () => {
     expect(screen.queryByText('How your avatar is generated')).not.toBeInTheDocument();
   });
 
-  // The image on Profile is the account's fixed companion
-  // (`companion_data_url`), which no work area reaches. Only New task's avatar
-  // has a habitat and badges that follow recent work, so the guide says that
-  // before it explains them.
+  // The image on Profile is the account's fixed companion. Only New task's avatar has a habitat and
+  // badges that follow recent work, so the guide says that first.
   it('says, before the habitat and badges, that New task’s avatar shows them and this page’s does not', () => {
     render(
       <LocaleProvider>
@@ -124,7 +122,6 @@ describe('how the avatar is generated', () => {
     expect(
       within(guide).getByText(/account-specific default habitat with decorative details/),
     ).toBeVisible();
-    // It is read in Settings, so it names the page where the habitat is drawn.
     expect(
       within(guide).getByText(/worked out from your latest requests each time you open New task/),
     ).toHaveTextContent(

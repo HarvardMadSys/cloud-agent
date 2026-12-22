@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from '@/components/providers/AuthProvider';
 import { AUTH_EXPIRED_EVENT } from '@/lib/api/client';
 import { endSession, getSessionUser } from '@/lib/api/session';
 import { createAccountResource } from './accountResource';
+import { held } from '@/test/heldRequest';
 
 vi.mock('@/lib/api/session', () => ({ getSessionUser: vi.fn(), endSession: vi.fn() }));
 
@@ -83,12 +84,8 @@ describe('account cache session lifetime', () => {
 
   it('clears previous accounts and rejects a response from a superseded account', async () => {
     await open();
-    let resolveBob!: (value: string) => void;
-    load.mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveBob = resolve;
-      }),
-    );
+    const resolveBob = held<string>();
+    load.mockReturnValueOnce(resolveBob.promise);
     vi.mocked(getSessionUser).mockResolvedValueOnce({ id: 'bob' });
     fireEvent.click(screen.getByText('Refresh'));
     await waitFor(() => expect(screen.getByTestId('account')).toHaveTextContent('bob'));
@@ -99,7 +96,7 @@ describe('account cache session lifetime', () => {
     await waitFor(() => expect(screen.getByTestId('account')).toHaveTextContent('alice'));
     expect(bobSignal.aborted).toBe(true);
     expect(screen.getByTestId('cached')).toHaveTextContent('empty');
-    await act(async () => resolveBob('Bob private data'));
+    await resolveBob.answer('Bob private data');
     expect(screen.getByTestId('cached')).toHaveTextContent('empty');
   });
 });

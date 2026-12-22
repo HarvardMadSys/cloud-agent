@@ -1,28 +1,19 @@
-import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
+import {
+  box,
+  configure,
+  emitEvents as emit,
+  event as stored,
+  fromEnd,
+  newSteps,
+  noUnknownCalls,
+  view,
+} from './fixture';
 import { expect, test } from './network-change';
-
-// Where the Trajectory's step list stands while a run adds steps and while a
-// filter narrows it: it follows its end, holds the reader's place, and keeps a
-// row where it was. Only a browser scrolls, so all of it is measured here, at
-// the size where the list had the least room.
 
 const COMMAND = 'npm run build';
 
-/** One stored event, recorded `secondsAgo` before now. */
-function stored(id: number, event_type: string, payload: object, secondsAgo = 0) {
-  return {
-    id,
-    seq: id,
-    attempt_id: 1,
-    job_id: 'source',
-    turn_no: 1,
-    event_type,
-    payload,
-    created_at: new Date(Date.now() - secondsAgo * 1000).toISOString(),
-  };
-}
-
-/** Call `index` and its result. Ids leave room for later events. */
+/** Ids leave room for later events. */
 function call(index: number, { failed = false, secondsAgo = 0 } = {}) {
   const id = 100 + index * 2;
   return [
@@ -34,7 +25,6 @@ function call(index: number, { failed = false, secondsAgo = 0 } = {}) {
   }));
 }
 
-/** Forty calls, of which the twentieth and the thirtieth fail. */
 const CALLS = 40;
 function history() {
   return [
@@ -53,44 +43,17 @@ const running = {
   started_at: new Date(Date.now() - 300_000).toISOString(),
 };
 
-async function configure(request: APIRequestContext, config: object) {
-  expect((await request.post('/__fixture/config', { data: config })).ok()).toBe(true);
-}
-
-async function emit(request: APIRequestContext, events: unknown[]) {
-  await expect(async () => {
-    const response = await request.post('/__fixture/emit', { data: { job: 'source' } });
-    expect((await response.json()).streams).toBeGreaterThan(0);
-  }).toPass();
-  const response = await request.post('/__fixture/emit', { data: { job: 'source', events } });
-  expect(response.ok()).toBe(true);
-}
-
-const view = (page: Page) => page.getByRole('region', { name: 'Task progress', exact: true });
 const row = (page: Page, index: number) =>
   page.locator(`[data-step-key="tool:source:1:c${index}"]`);
-const newSteps = (page: Page) => page.getByRole('button', { name: /new steps?$/ });
 const chip = (page: Page, name: RegExp) =>
   page.getByRole('group', { name: 'Show only' }).getByRole('button', { name });
 
-async function box(locator: Locator) {
-  const found = await locator.boundingBox();
-  if (!found) throw new Error(`Not laid out: ${locator}`);
-  return found;
-}
-
-/** How far the list is from its end, in px. */
-const fromEnd = (page: Page) =>
-  view(page).evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop);
-
-/** Scroll the list with the wheel, over its rows. */
 async function wheel(page: Page, by: number) {
   const { x, y, width, height } = await box(view(page));
   await page.mouse.move(x + width / 2, y + height / 2);
   await page.mouse.wheel(0, by);
 }
 
-/** Scroll up from the list's end, until the scroll has come to rest. */
 async function leaveEnd(page: Page) {
   await wheel(page, -500);
   await expect.poll(() => fromEnd(page)).toBeGreaterThanOrEqual(498);
@@ -107,12 +70,7 @@ async function openTrajectory(page: Page, path = '/source') {
 
 test.use({ viewport: { width: 1084, height: 685 } });
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-test.afterEach(async ({ request }) => {
-  expect((await (await request.get('/__fixture/state')).json()).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test.describe('while a run is live', () => {
   test.beforeEach(async ({ request }) => {
@@ -147,7 +105,6 @@ test.describe('while a run is live', () => {
     await expect(newSteps(page)).toHaveText(/3 new steps$/);
     expect((await box(held)).y).toBeCloseTo(before.y, 0);
 
-    // The button is clear of the composer, goes to the end, and following resumes.
     const composer = await box(page.locator('[data-composer-dock]'));
     const button = await box(newSteps(page));
     expect(button.y + button.height).toBeLessThan(composer.y);
@@ -198,7 +155,6 @@ test.describe('while a run is live', () => {
       await expect(newSteps(page)).toHaveText(/2 new steps$/);
       const before = await box(row(page, 24));
 
-      // The page reads the conversation again, which has a step its stream never sent.
       const events = [...history(), ...call(CALLS), ...call(CALLS + 1), ...call(CALLS + 2)];
       const conversation_state = state === 'running' ? 'running' : 'idle';
       await configure(request, {
@@ -208,7 +164,7 @@ test.describe('while a run is live', () => {
       await page.route('**/jobs/source/artifacts/images**', (route) =>
         route.fulfill({ json: { images: [], truncated: false } }),
       );
-      // Id 0: the frame is not a stored event, and the read leaves it out.
+      // Id 0: the frame is not a stored event.
       await emit(request, [
         { id: 0, event_type: 'job_finished', state: 'succeeded', published_pr_url: null },
       ]);
@@ -241,7 +197,6 @@ test.describe('while a run is live', () => {
       await configure(request, { threadEvents: { source } });
     });
 
-    /** List the steps of the agent named `option`. */
     async function choose(page: Page, option: string | RegExp) {
       await page.getByRole('combobox', { name: 'Show steps from' }).click();
       await page.getByRole('option', { name: option }).click();
@@ -257,7 +212,7 @@ test.describe('while a run is live', () => {
       await choose(page, 'All agents');
       await expect(row(page, CALLS - 1)).toBeAttached();
       await expect(newSteps(page)).toHaveCount(0);
-      // The shorter list took the view to its end, and that is no scroll of the reader's.
+      // The shorter list took the view to its end, which is no scroll of the reader's.
       expect(await fromEnd(page)).toBeGreaterThan(100);
       await emit(request, call(CALLS));
       await expect(newSteps(page)).toHaveText(/1 new step$/);
@@ -274,7 +229,6 @@ test.describe('while a run is live', () => {
       await choose(page, /Read the parser/);
       await expect(row(page, 24)).toHaveCount(0);
       for (let index = CALLS; index < CALLS + 10; index += 1) await emit(request, call(index));
-      // The page has the steps, which this list leaves out: 42 calls, and these ten.
       await expect(page.getByRole('button', { name: /52 tool calls$/ })).toBeVisible();
       await expect(newSteps(page)).toHaveCount(0);
 
@@ -357,7 +311,6 @@ test.describe('while a run is live', () => {
   }) => {
     await openTrajectory(page);
     const status = page.getByRole('status', { name: 'Agent status' });
-    // Between calls the agent thinks: a row of its own ends the list.
     await expect(status).toHaveText('Thinking…');
     await expect(page.locator('[data-live-row="own"]')).toBeInViewport();
     await expect(page.locator('[data-composer-dock]').getByText('Thinking…')).toHaveCount(0);
@@ -369,7 +322,6 @@ test.describe('while a run is live', () => {
     await expect(running).toBeInViewport();
     await expect(running).toHaveText(/npm run build.*1\ds$/);
     await expect(status).toHaveText(`Running ${COMMAND}`);
-    // Its own row shows it, so the line for screen readers takes no room.
     expect((await box(page.locator('[data-live-row="step"]'))).height).toBeLessThanOrEqual(1);
     await expect(page.getByText(COMMAND)).toHaveCount(2);
   });
@@ -393,7 +345,6 @@ test.describe('with a filter on', () => {
     await expect(row(page, 19)).toHaveCSS('opacity', '0.6');
     await expect(row(page, 20)).toHaveCSS('opacity', '1');
 
-    // The keys go from match to match.
     await page.keyboard.press('j');
     await page.keyboard.press('j');
     await expect(row(page, 30)).toHaveAttribute('aria-current', 'true');
@@ -427,7 +378,6 @@ test.describe('with a filter on', () => {
   });
 });
 
-/** What a reader may do before the inherited steps are there, without scrolling the list. */
 const BEFORE_INHERITED: [string, (page: Page) => Promise<void>][] = [
   ['', async () => {}],
   [
@@ -452,7 +402,6 @@ for (const [when, act] of BEFORE_INHERITED) {
     page,
     request,
   }) => {
-    // A fork of the conversation's turn, and the turn that then ran in the fork.
     await request.post('/api/v1/agent/jobs/source/fork', { data: {} });
     const own = history().map((event) => ({
       ...event,
@@ -464,7 +413,6 @@ for (const [when, act] of BEFORE_INHERITED) {
       jobs: { own: { thread_id: 'thread-fork-1', parent_job_id: 'fork-1', turn_no: 2 } },
       threadEvents: { source: history(), own },
     });
-    // The source's events answer late, once the fork's own steps are on screen.
     let release = () => {};
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -506,7 +454,6 @@ test('the open overview takes at most 160px and leaves the list most of the room
   expect((await box(header)).height).toBeLessThanOrEqual(160 + 48);
   expect(await listHeight()).toBeGreaterThan(200);
 
-  // Folded, the strip and the one row of controls leave more than half the window.
   await page.getByRole('button', { name: 'Execution overview', expanded: true }).click();
   await expect.poll(listHeight).toBeGreaterThan(685 / 2);
 });

@@ -39,7 +39,6 @@ describe('the SSH key every server signs in with', () => {
     const picker = screen.getByLabelText('SSH key every server signs in with');
     expect(optionNames(picker)).toEqual(['Select a saved SSH key', 'Lab key', 'Spare key']);
     expect(picker).toHaveTextContent('Lab key');
-    // Named below the picker as everywhere else, with its fingerprint.
     expect(screen.getByText('SHA256:labKey').parentElement).toHaveTextContent(
       /^Lab keySHA256:labKey$/,
     );
@@ -84,7 +83,6 @@ describe('the SSH key every server signs in with', () => {
     const dialog = screen.getByRole('dialog', { name: 'Review changes' });
     expect(dialog).toHaveTextContent(/Current value\s*None/);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Apply changes' }));
-    // The refusal stays in the review, and under the picker once back to editing.
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Choose a saved SSH key.');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

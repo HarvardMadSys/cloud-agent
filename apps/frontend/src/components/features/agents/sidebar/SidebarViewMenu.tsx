@@ -15,16 +15,31 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
 import { DEFAULT_PREFERENCES, type SidebarPreferences } from './sidebarPreferences';
 
+const FIELDS = [
+  {
+    field: 'group',
+    label: 'sidebar.groupBy',
+    options: [
+      ['project', 'sidebar.byProject'],
+      ['flat', 'sidebar.inOneList'],
+    ],
+  },
+  {
+    field: 'order',
+    label: 'sidebar.orderBy',
+    options: [
+      ['manual', 'sidebar.manual'],
+      ['updated', 'sidebar.lastUpdated'],
+    ],
+  },
+] as const;
+
 /** Whether the list's grouping or order is not the default one. */
 export function viewChanged(value: SidebarPreferences): boolean {
   return value.group !== DEFAULT_PREFERENCES.group || value.order !== DEFAULT_PREFERENCES.order;
 }
 
-/**
- * The list's grouping and order. Most readers set them once, so the button
- * sits in the search panel, beside the field, and not in the section's header.
- * It is drawn in the foreground ink while the view is not the default one.
- */
+/** The list's grouping and order, in the search panel, since most readers set them once. */
 export function SidebarViewMenu({
   value,
   onChange,
@@ -86,20 +101,11 @@ export function SidebarViewMenu({
           className={`${MENU_ACTIONS} ${MENU_POSITIONED}`}
           onKeyDown={popup.onKeyDown}
         >
-          {(['group', 'order'] as const).map((field, index) => (
-            <div
-              role="group"
-              aria-label={t(field === 'group' ? 'sidebar.groupBy' : 'sidebar.orderBy')}
-              key={field}
-            >
+          {FIELDS.map(({ field, label, options }, index) => (
+            <div role="group" aria-label={t(label)} key={field}>
               {index > 0 ? <div className={MENU_DIVIDER} role="presentation" /> : null}
-              <div className={MENU_HEADING}>
-                {t(field === 'group' ? 'sidebar.groupBy' : 'sidebar.orderBy')}
-              </div>
-              {(field === 'group'
-                ? (['project', 'flat'] as const)
-                : (['manual', 'updated'] as const)
-              ).map((option) => {
+              <div className={MENU_HEADING}>{t(label)}</div>
+              {options.map(([option, optionLabel]) => {
                 const checked = value[field] === option;
                 return (
                   <button
@@ -114,17 +120,7 @@ export function SidebarViewMenu({
                       trigger.current?.focus();
                     }}
                   >
-                    <span className="min-w-0 flex-1 truncate">
-                      {t(
-                        option === 'project'
-                          ? 'sidebar.byProject'
-                          : option === 'flat'
-                            ? 'sidebar.inOneList'
-                            : option === 'manual'
-                              ? 'sidebar.manual'
-                              : 'sidebar.lastUpdated',
-                      )}
-                    </span>
+                    <span className="min-w-0 flex-1 truncate">{t(optionLabel)}</span>
                     {checked ? <span aria-hidden="true">✓</span> : null}
                   </button>
                 );

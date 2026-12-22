@@ -1,10 +1,4 @@
-// The image's browser API prefix, asserted where it is written.
-//
-// `next.config.js` is plain CommonJS loaded before any TypeScript exists, so
-// this test runs the real file in a subprocess instead of restating the rule.
-// A copy would keep passing after the file it copies has changed. The throw
-// under test happens while the module reads `process.env` at load time, so a
-// fresh `node` per case is the cheap way to see it.
+// Runs the real `next.config.js` in a subprocess: the rule throws while the module loads.
 
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -18,12 +12,7 @@ interface Loaded {
   output: string;
 }
 
-/**
- * Load `next.config.js` with exactly the build argument an image sets.
- *
- * The inherited environment is not used: a developer shell that happens to
- * export one of these would otherwise decide what this test proves.
- */
+/** The inherited environment is not used: a developer's own exports must not decide the result. */
 function loadVariant(apiUrl: string): Loaded {
   try {
     const output = execFileSync(
@@ -70,8 +59,7 @@ describe('the browser API-prefix assertion', () => {
   });
 
   it('leaves an absolute prefix alone', () => {
-    // The cross-origin shape: it needs CORS with credentials on the control
-    // plane, which is a deployment's decision, not this file's.
+    // Needs CORS with credentials on the control plane, which is the deployment's decision.
     expect(loadVariant('https://api.example.org').ok).toBe(true);
   });
 

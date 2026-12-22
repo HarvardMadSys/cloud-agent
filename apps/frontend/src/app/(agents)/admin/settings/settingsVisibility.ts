@@ -1,6 +1,6 @@
 import type { AdminSettingValue, AgentAdminSettings } from '@/lib/api/adminSettings';
 
-/** Reads a setting as its editor shows it: an unsaved draft first, then the saved value. */
+/** Reads an unsaved draft first, then the saved value. */
 type SettingReader = (key: string) => string;
 
 const EMAIL_PROVIDER = 'accounts.email_provider';
@@ -13,9 +13,8 @@ const TENCENT_CREDENTIALS = new Set([
 ]);
 
 /**
- * Settings whose value decides which other settings apply. Their editors share
- * unsaved drafts with the page, so choosing a provider shows its fields at once,
- * including fields in another group (the shared Tencent Cloud credentials).
+ * Settings whose value decides which others apply. Their editors share unsaved drafts with the
+ * page, so choosing a provider shows its fields at once, in other groups too.
  */
 export const GOVERNING_SETTINGS: ReadonlySet<string> = new Set([
   EMAIL_PROVIDER,
@@ -23,8 +22,8 @@ export const GOVERNING_SETTINGS: ReadonlySet<string> = new Set([
   SMS_PROVIDER,
 ]);
 
-// Match the server's readers: delivery.py strips the email provider and treats
-// empty as smtp; sms.py compares the SMS provider exactly.
+// Match the server's readers: delivery.py strips the email provider and treats empty as smtp;
+// sms.py compares the SMS provider exactly.
 function emailProvider(read: SettingReader): string {
   return read(EMAIL_PROVIDER).trim() || 'smtp';
 }
@@ -34,11 +33,9 @@ function tencentSmsActive(read: SettingReader): boolean {
 }
 
 /**
- * The setting to change before `key` applies, or `null` when it applies now.
- *
- * Fields of a provider that is not selected, or of phone sign-in while it is
- * off, are not shown, counted or searched; a link to one opens this setting
- * instead. Hidden values stay saved and are never written by hiding them.
+ * The setting to change before `key` applies, or null when it applies now. Fields that do not apply
+ * are not shown, counted or searched, and a link to one opens this setting. Hiding a value never
+ * writes it.
  */
 export function inactiveSettingGovernor(key: string, read: SettingReader): string | null {
   if (key.startsWith('accounts.smtp_')) {
@@ -65,7 +62,6 @@ export const GOVERNING_SEARCH_KEYWORDS: ReadonlyMap<string, string[]> = new Map(
   [SMS_PROVIDER, ['SMS', 'Tencent SMS']],
 ]);
 
-/** A reader over the saved snapshot with unsaved governing drafts laid on top. */
 export function settingReader(
   snapshot: AgentAdminSettings | null,
   drafts: Record<string, string>,

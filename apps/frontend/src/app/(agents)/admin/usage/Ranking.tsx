@@ -1,11 +1,5 @@
 'use client';
 
-// The Usage page's two rankings, Users and Models, each a table on the page:
-// a ranked group with a meter for its share of the selection, its turns and
-// tokens, an account's status where it can no longer run agents, and the
-// provided models' estimated cost where the deployment has any. Each table
-// downloads as CSV with the numbers it shows.
-
 import Link from 'next/link';
 
 import type {
@@ -45,7 +39,6 @@ import {
 
 export type RankedDimension = 'user_id' | 'model';
 
-/** The dot in front of an account's status, per tone. */
 const DOTS: Record<StatusTone, DotTone> = {
   info: 'active',
   warning: 'warning',
@@ -54,11 +47,9 @@ const DOTS: Record<StatusTone, DotTone> = {
 };
 
 // Two rankings sit side by side, so a cell is padded less than a full-width table's.
-// The columns of figures have set widths and the name takes the rest, wrapping inside it.
 const HEAD = `${DATA_TH} !px-2`;
 const CELL = `${DATA_TD} !px-2`;
 const FIGURE = `${CELL} ${NUMERIC} whitespace-nowrap`;
-// The meter and the cost column are left out on a phone, where the table would not fit.
 const WIDE_ONLY = 'hidden sm:table-cell';
 
 interface RankingProps {
@@ -68,11 +59,8 @@ interface RankingProps {
   breakdown: AdminUsageBreakdown;
   whole: AdminUsageAggregate;
   filters: AdminUsageFilters;
-  /** The ranked accounts' states; the Users ranking only. */
   accounts?: Record<string, AdminUsageAccount>;
-  /** The estimated provided-model cost column, or null to leave it out. */
   costs: RankedCosts | null;
-  /** What the cost column counts, on its heading. */
   costHint: string;
   onNarrow: (dimension: RankedDimension, key: string) => void;
 }
@@ -81,7 +69,6 @@ export function Ranking(props: RankingProps) {
   const { title, noun, dimension, breakdown, filters, onNarrow } = props;
   const rows = rankingRows(breakdown, noun);
   const headingId = `ranking-${dimension}`;
-  // A user is an account id; show the account's name, as Admin → Users does.
   const nameOf = useAccountNames(dimension === 'user_id' ? rows.map((row) => row.key) : []);
   return (
     <section aria-labelledby={headingId} className="min-w-0">
@@ -149,7 +136,7 @@ export function Ranking(props: RankingProps) {
   );
 }
 
-/** Why a row offers no filter, said in its tooltip rather than left unexplained. */
+/** Why a row offers no filter, for its tooltip. */
 function unfilterable(row: RankingRow, noun: RankedNoun, ranked: number): string {
   if (row.rest) {
     return `The ${noun}s after the first ${ranked}, added together; they are not one filter.`;
@@ -159,7 +146,6 @@ function unfilterable(row: RankingRow, noun: RankedNoun, ranked: number): string
     : 'Too long to filter by exactly. It is still counted.';
 }
 
-/** A row's numbers in its tooltip: `3 turns · 30,413 tokens reported · 75% of the selection`. */
 function rowDetail(usage: AdminUsageAggregate, tokens: number | null, part: number): string {
   return [
     `${number(usage.run_count)} turn${usage.run_count === 1 ? '' : 's'}`,
@@ -180,7 +166,6 @@ function RankRow({
   onNarrow,
 }: {
   row: RankingRow;
-  /** The row's name on the page: an account's name where it is known. */
   name: string;
   ranking: RankingProps;
   identity: string | null;
@@ -242,11 +227,6 @@ function RankRow({
   );
 }
 
-/**
- * The row's name: a button that narrows the page to it, and the account's
- * status after it. A user is named as every admin page names an account, and
- * the rest of the name's cell is the button.
- */
 function RowName({
   name,
   account,
@@ -262,7 +242,6 @@ function RowName({
   status: { label: string; tone: StatusTone } | null;
   onNarrow: (key: string) => void;
 }) {
-  // A long user or model name wraps rather than being cut off.
   const text = `min-w-0 text-left [overflow-wrap:anywhere] ${
     muted ? 'text-sm text-secondary' : 'font-mono text-xs text-foreground'
   }`;
@@ -296,10 +275,6 @@ function RowName({
 const ROW_LINK =
   'relative z-10 rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus group-hover:opacity-100';
 
-/**
- * The row's link, shown on hover and focus: its turns in Activity. A user's
- * name links to the account.
- */
 function RowLinks({ name, activity }: { name: string; activity: string | null }) {
   return (
     <span className="flex w-5 justify-end">
@@ -319,8 +294,8 @@ function RowLinks({ name, activity }: { name: string; activity: string | null })
 }
 
 /**
- * The ranking as a CSV file. The page reads only the largest groups, so when
- * it combined the rest into Other, the button says the file has the rows shown.
+ * The page reads only the largest groups, so when it combined the rest into Other the button says
+ * the file has the rows shown.
  */
 function DownloadRows({ ranking, rows }: { ranking: RankingProps; rows: RankingRow[] }) {
   const { noun, breakdown, filters } = ranking;

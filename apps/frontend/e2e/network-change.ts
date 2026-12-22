@@ -1,14 +1,11 @@
-// Chromium fails every request still waiting for a connection with
-// net::ERR_NETWORK_CHANGED when the host's addresses change, as they do on a
-// shared CI runner when other jobs start or stop containers. That abort says
-// nothing about the app. A spec that uses this `test` and allows one retry
-// reruns an attempt that saw such an abort; the retry of any other failure
-// fails at once, so that failure still fails the run.
+// Chromium fails every request still waiting for a connection with net::ERR_NETWORK_CHANGED when
+// the host's addresses change, as they do on a shared CI runner when other jobs start or stop
+// containers. A spec that uses this `test` and allows one retry reruns an attempt that saw such an
+// abort; the retry of any other failure fails at once.
 //
-// Every spec takes `test` from here, so this is also where a worker is pointed
-// at its own API fixture: the worker of parallel index N talks to the Nth port
-// of CLOUD_AGENT_E2E_PORTS, for its pages, its `request` calls and any context
-// a test opens with `baseURL`. Two workers never share a fixture's state.
+// Every spec takes `test` from here, so this is also where a worker is pointed at its own API
+// fixture: the worker of parallel index N talks to the Nth port of CLOUD_AGENT_E2E_PORTS,
+// reset before each test.
 import { access, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test as base, type BrowserContext } from '@playwright/test';
@@ -16,7 +13,7 @@ import { browserTestBaseURL, parseBrowserTestPorts } from '../scripts/browser-te
 
 const ports = parseBrowserTestPorts(process.env.CLOUD_AGENT_E2E_PORTS);
 
-export const test = base.extend<{ networkChange: void }>({
+export const test = base.extend<{ networkChange: void; freshFixture: void }>({
   baseURL: async ({}, provide, testInfo) => {
     const port = ports[testInfo.parallelIndex];
     if (port === undefined) {
@@ -50,6 +47,13 @@ export const test = base.extend<{ networkChange: void }>({
         await mkdir(path.dirname(evidence), { recursive: true });
         await writeFile(evidence, '');
       }
+    },
+    { auto: true },
+  ],
+  freshFixture: [
+    async ({ request }, use) => {
+      expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+      await use();
     },
     { auto: true },
   ],

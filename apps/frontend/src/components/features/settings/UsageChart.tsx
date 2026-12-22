@@ -17,7 +17,6 @@ import {
 import { SEGMENTED, segmentClass } from './UsageParts';
 
 const CHART_LABEL: Record<ChartMetric, TranslationKey> = {
-  cost: 'settings.usage.chart.cost',
   tokens: 'settings.usage.chart.tokens',
   running: 'settings.usage.chart.running',
   cpu: 'settings.usage.chart.cpu',
@@ -30,11 +29,7 @@ const CHART_TITLE: Record<UsageBucket, TranslationKey> = {
   month: 'usage.chart.byMonth',
 };
 
-/**
- * One bar per bucket the server returned: a day, a week or a month. The bars
- * are drawn as given; nothing here adds buckets together, so an amount shown
- * is always one the server summed.
- */
+/** One bar per bucket, drawn as the server summed it; nothing here adds buckets together. */
 export function UsageChart({ days, bucket }: { days: ChartDay[]; bucket: UsageBucket }) {
   const { t, locale } = useLocale();
   const [metric, setMetric] = useState<ChartMetric>('tokens');

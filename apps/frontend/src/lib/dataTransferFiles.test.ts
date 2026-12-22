@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 
 import { filesFromDataTransfer } from './dataTransferFiles';
 
-/** A `FileSystemEntry` for one file, as the browser hands it to a drop. */
 function fileEntry(fullPath: string, body = 'x') {
   const name = fullPath.split('/').pop()!;
   return {
@@ -29,7 +28,6 @@ function directoryEntry(fullPath: string, pages: unknown[][]) {
   };
 }
 
-/** An entry the browser cannot read: a file it lost access to, or a folder it cannot list. */
 function unreadableEntry(fullPath: string, isFile: boolean) {
   const refuse = (_ok: unknown, fail: (error: unknown) => void) =>
     fail(new DOMException('A requested file or directory could not be found.', 'NotFoundError'));
@@ -75,8 +73,6 @@ describe('filesFromDataTransfer', () => {
   });
 
   it('keeps reading a directory until its reader is empty', async () => {
-    // readEntries returns a page at a time; stopping at the first would
-    // silently drop everything past roughly a hundred files.
     const found = await filesFromDataTransfer(
       transfer([
         directoryEntry('/big', [
@@ -103,8 +99,7 @@ describe('filesFromDataTransfer', () => {
   });
 
   it('follows a tree exactly as deep as the cap, and counts each item past it', async () => {
-    // d0 is the dropped folder, so kept.txt in d15 is inside 16 folders and is
-    // followed; what d16 holds is inside 17 and is not.
+    // d15 is inside 16 folders and is followed; what d16 holds is inside 17 and is not.
     const d16 = directoryEntry('/d16', [[fileEntry('/d16/lost.txt'), fileEntry('/d16/too.txt')]]);
     let entry = directoryEntry('/d15', [[fileEntry('/d15/kept.txt'), d16]]);
     for (let depth = 14; depth >= 0; depth -= 1) {

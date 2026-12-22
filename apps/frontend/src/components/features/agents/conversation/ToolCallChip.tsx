@@ -15,6 +15,7 @@ import { startsSubagent } from './activityOverview';
 import { SubagentSwitch } from './SubagentSwitch';
 import { toolKind, toolSummary } from './toolSummary';
 import type { TranscriptPresentation } from './transcriptPresentation';
+import { useChanged } from './useArrivals';
 import { formatDuration } from '@/lib/metricFormat';
 
 export type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
@@ -139,6 +140,7 @@ export function ToolCallChip({
   const outcome = callOutcome(event);
   const resultLabel = t(OUTCOME_LABELS[outcome]);
   const duration = callDuration(event);
+  const timed = useChanged(duration);
   const { summary, name, server, subject } = chipLabel(event, presentation);
   const label = (
     <>
@@ -182,7 +184,11 @@ export function ToolCallChip({
           {event.diffStat}
         </span>
       ) : null}
-      {duration ? <span className="shrink-0 tabular-nums text-muted">{duration}</span> : null}
+      {duration ? (
+        <span className={`shrink-0 tabular-nums text-muted ${timed ? 'ui-enter' : ''}`}>
+          {duration}
+        </span>
+      ) : null}
       <OutcomeMark outcome={outcome} label={resultLabel} showLabel={SAID_OUTCOMES.has(outcome)} />
       <SubagentSwitch event={event} jobId={jobId} compact />
     </li>

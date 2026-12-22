@@ -1,14 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  renderHook,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
@@ -18,6 +10,7 @@ import {
   useNotificationPreferences,
 } from '@/components/features/agents/notificationPreferences';
 import { NotificationSettings } from './NotificationSettings';
+import { held } from '@/test/heldRequest';
 
 const auth = vi.hoisted(() => ({ userId: 'notification-settings-user' as string | undefined }));
 vi.mock('@/components/providers/AuthProvider', () => ({
@@ -121,7 +114,6 @@ describe('notification settings', () => {
     renderSettings();
     const monitor = renderHook(() => useNotificationPreferences(auth.userId));
     fireEvent.click(browser());
-    // Waiting on the browser, the switch ignores presses but keeps focus.
     expect(browser()).toHaveAttribute('aria-disabled', 'true');
     await waitFor(() => expect(browser()).not.toHaveAttribute('aria-disabled'));
     expect(browser()).toBeEnabled();
@@ -149,8 +141,8 @@ describe('notification settings', () => {
   });
 
   it('ignores a permission response after the active account changes', async () => {
-    let finish!: (value: NotificationPermission) => void;
-    requestPermission.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+    const finish = held<NotificationPermission>();
+    requestPermission.mockReturnValue(finish.promise);
     const view = renderSettings();
     const originalUser = auth.userId!;
     fireEvent.click(browser());
@@ -160,7 +152,7 @@ describe('notification settings', () => {
         <NotificationSettings />
       </LocaleProvider>,
     );
-    await act(async () => finish('granted'));
+    await finish.answer('granted');
     const otherAccount = renderHook(() => useNotificationPreferences(auth.userId));
     const originalAccount = renderHook(() => useNotificationPreferences(originalUser));
     expect(otherAccount.result.current[0].enabled).toBe(false);

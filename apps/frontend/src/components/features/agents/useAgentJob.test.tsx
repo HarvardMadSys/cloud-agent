@@ -950,7 +950,6 @@ describe('useAgentJob live turn rows', () => {
       model: 'test',
       title_source: 'generated',
       goal: {
-        goal_id: 'goal_1',
         objective: 'make the tests pass',
         state: 'active',
         revision: 2,
@@ -959,9 +958,6 @@ describe('useAgentJob live turn rows', () => {
         pause_reason: null,
         pause_detail: null,
         completion_basis: null,
-        completed_by_job_id: null,
-        created_at: null,
-        updated_at: null,
       },
     });
     vi.mocked(getAgentJob)
@@ -1003,7 +999,6 @@ describe('useAgentJob live turn rows', () => {
       model: 'test',
       title_source: 'generated',
       goal: {
-        goal_id: 'goal_1',
         objective: 'make the tests pass',
         state: 'complete',
         revision: 3,
@@ -1012,9 +1007,6 @@ describe('useAgentJob live turn rows', () => {
         pause_reason: null,
         pause_detail: null,
         completion_basis: 'model_reported',
-        completed_by_job_id: 'finished-goal',
-        created_at: null,
-        updated_at: null,
       },
     });
     vi.mocked(getAgentJob).mockResolvedValue(initial);

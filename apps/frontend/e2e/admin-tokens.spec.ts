@@ -1,14 +1,9 @@
 import { type Page } from '@playwright/test';
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
-// Admin → Settings → Admin tokens and the Audit log's token entries in the
-// production build, wide and on a phone: the list, the Create dialog and the
-// secret shown once fit the screen, and an entry by a named token shows its
-// name and owner in full, where an entry by the shared recovery token warns
-// that no person is attached.
-
 const OWNER = { account_id: '01KQGM0E6VEG598F', label: 'grace@example.test', deleted: false };
-// Built here, so no committed file holds a string of a real token's shape.
+// Built here, so that no committed file holds a string of a real token's shape.
 const SECRET = ['caat1', 'BrowserFixture'.padEnd(43, '0')].join('.');
 
 function token(over: Record<string, unknown> = {}) {
@@ -59,7 +54,6 @@ const TOKENS = [
   }),
 ];
 
-/** The owner as the account lookup answers, so the Audit log names it as every admin page does. */
 const OWNER_ACCOUNT = {
   id: OWNER.account_id,
   email: OWNER.label,
@@ -149,8 +143,7 @@ const ENTRIES = [
   }),
 ];
 
-test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/session/me', (route) =>
     route.fulfill({
       json: {
@@ -188,12 +181,8 @@ test.beforeEach(async ({ page, request }) => {
   );
 });
 
-test.afterEach(async ({ request }) => {
-  const state = await (await request.get('/__fixture/state')).json();
-  expect(state.unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
-/** Whether `selector`'s first match fits its own box, cutting nothing off. */
 async function fits(page: Page, selector: string) {
   return page
     .locator(selector)
@@ -275,11 +264,9 @@ for (const width of [1100, 404]) {
       route.fulfill({ json: { accounts: [OWNER_ACCOUNT] } }),
     );
     await page.goto('/admin/audit');
-    // Each record is a row group of the log's table: its row, and its details.
     const rows = page.getByRole('rowgroup');
     const byToken = rows.filter({ hasText: 'Paused new work on gpu-node-a' });
     await expect(byToken).toContainText('Admin token · deploy-bot');
-    // The owner is named as every admin page names an account, with its card.
     const owner = { name: 'Grace Example grace@example.test' };
     await expect(byToken.getByRole('link', owner)).toHaveAttribute(
       'href',
@@ -287,7 +274,6 @@ for (const width of [1100, 404]) {
     );
     const shared = rows.filter({ hasText: 'Used the shared recovery token' });
     await expect(shared.getByText('No person attached')).toBeVisible();
-    // Each actor line is shown whole, never cut off by the column.
     for (const row of [byToken, shared]) {
       const actor = row.getByRole('rowheader').locator(':scope > span').first();
       expect(await actor.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
@@ -297,7 +283,6 @@ for (const width of [1100, 404]) {
     await noSidewaysScroll(page);
     await page.screenshot({ path: testInfo.outputPath('audit.png'), fullPage: true });
 
-    // One row opens at a time; each one's details wrap inside the row.
     const wraps = (row: typeof byToken) =>
       row.locator('dl').evaluate((element) => element.scrollWidth <= element.clientWidth);
     await byToken.getByRole('button', { name: /Paused new work/ }).click();

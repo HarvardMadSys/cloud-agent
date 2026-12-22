@@ -1,17 +1,11 @@
-// The marks of the organizations that support the project, in one colour.
-//
-// Each comes from its owner: the Harvard SEAS logo from seas.harvard.edu, the
-// Lambda logo from lambda.ai, and the NVIDIA and Google wordmarks as Wikimedia
-// Commons records them. They are redrawn in the current text colour, so they
-// sit on the page in light and dark mode alike. The SEAS shield keeps its
-// three tones: crimson becomes a lighter shade of the text colour, and the
-// white of the books and the outline becomes the page's surface. The marks are
-// their owners' trademarks, shown here to thank them, as the link names do.
+// The marks of the organizations that support the project, redrawn in the current text colour.
+// Harvard SEAS and Lambda come from their owners' sites, NVIDIA and Google as Wikimedia Commons
+// records them. The marks are their owners' trademarks.
 
 type SupporterId = 'seas' | 'nvidia' | 'google' | 'lambda';
 
-// `ink` is the text colour, `shade` a lighter tone of it, and `ground` the
-// page's surface, which a mark draws over its own darker parts.
+// `ink` is the text colour, `shade` a lighter tone, and `ground` the page's surface, which a mark
+// draws over its own darker parts.
 type Tone = 'ink' | 'shade' | 'ground';
 
 const TONE_PROPS: Record<Tone, { fillOpacity?: number; className?: string }> = {

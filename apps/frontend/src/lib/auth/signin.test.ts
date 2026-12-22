@@ -1,5 +1,3 @@
-// Where sign-in returns the browser to, and how another account signs in.
-
 import { describe, expect, it } from 'vitest';
 
 import { accountSignInUrl, safeReturnTo } from './signin';

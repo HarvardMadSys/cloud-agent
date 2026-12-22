@@ -11,14 +11,9 @@ interface TurnGitRead {
 }
 
 /**
- * Whether `read`, of a turn that has not started, leaves on screen the status
- * an earlier turn of its conversation read.
- *
- * The turns of a conversation share one workspace, and a turn no host has
- * taken has none to ask yet: the server answers `available: false`. Until the
- * turn leaves the queue, or a read of it finds the workspace, the earlier
- * turn's status is the newest there is, and dropping it would hide the
- * conversation's changes while the next message waits.
+ * Whether `read`, of a queued turn, leaves the status an earlier turn read on screen. The turns
+ * share one workspace, and a turn no host has taken answers `available: false`; dropping the
+ * earlier status would hide the conversation's changes while the next message waits.
  */
 function keepsEarlier(earlier: TurnGitRead | undefined, read: TurnGitRead, state: string) {
   return (
@@ -31,8 +26,7 @@ function keepsEarlier(earlier: TurnGitRead | undefined, read: TurnGitRead, state
 }
 
 /**
- * The live workspace's Git status as the turn `jobId` reads it, read again
- * whenever the turn's state changes: `undefined` until a turn of its
+ * The live workspace's Git status as the turn `jobId` reads it: `undefined` until a turn of its
  * conversation has been read, `null` when the read failed.
  */
 export function useTurnGitMetadata({
@@ -46,9 +40,8 @@ export function useTurnGitMetadata({
   jobId: string;
   /** The conversation of the turn on screen, which may still be the previous turn. */
   threadId: string | undefined;
-  /** The turn's state, once its row is on screen; nothing is read before. */
+  /** Nothing is read before the turn's row is on screen. */
   state: string | undefined;
-  /** A reload of the turn reads it again. */
   tick: number;
 }): AgentGitWorkspaceMetadataApi | null | undefined {
   const [read, setRead] = useState<TurnGitRead>();
