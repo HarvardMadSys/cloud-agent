@@ -15,14 +15,15 @@ import type { TimelineModel } from './trajectoryTimeline';
 import { elapsedNote, useTimeBreakdown } from './useTimeBreakdown';
 
 /**
- * The lanes' tones, for the strip's small marks and the card's. A lane is told
- * by its row and its name, so the marks need two greys only, model work dark
- * and the rest light, and red is left for a failed step alone.
+ * The lanes' tones, for the strip's small marks, the card's and the filter
+ * chips': blue for the user, violet for the assistant and amber for tools, the
+ * colours the list's rows name their steps in (`ACTOR_INK`). Red is left for a
+ * failed step alone.
  */
 export const LANE_TONE: Record<TrajectoryLane, string> = {
-  input: 'bg-gray-700 dark:bg-gray-300',
-  model: 'bg-gray-700 dark:bg-gray-300',
-  tools: 'bg-gray-400 dark:bg-gray-500',
+  input: 'bg-sky-400',
+  model: 'bg-violet-400',
+  tools: 'bg-amber-400',
   other: 'bg-gray-300 dark:bg-gray-600',
 };
 const LANE_ORDER: TrajectoryLane[] = ['input', 'model', 'tools', 'other'];

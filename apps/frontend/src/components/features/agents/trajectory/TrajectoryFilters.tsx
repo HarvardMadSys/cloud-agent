@@ -8,6 +8,7 @@
 
 import { useT } from '@/components/providers';
 import { Tooltip } from '@/components/ui/Tooltip';
+import { LANE_TONE } from './OverviewStrip';
 import type { TrajectoryLane } from './trajectory';
 import { STEP_FILTERS, filterName, type StepFilter } from './trajectoryNavigation';
 
@@ -53,6 +54,13 @@ export function StepFilterChips({
             onClick={() => onChange(pressed ? null : item)}
             className={`${CHIP} shrink-0 ${chipTone(item, pressed, counts[item])}`}
           >
+            {item === 'errors' ? null : (
+              <span
+                aria-hidden="true"
+                data-lane-dot={item}
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${LANE_TONE[item]}`}
+              />
+            )}
             {filterName(t, item)}{' '}
             <span className="font-normal tabular-nums opacity-80">{counts[item]}</span>
           </button>

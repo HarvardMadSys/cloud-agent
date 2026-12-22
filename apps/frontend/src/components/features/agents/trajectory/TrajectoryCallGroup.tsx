@@ -8,6 +8,7 @@ import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
 import type { CallGroup } from './callGroups';
 import { failedCount, sectionDuration } from './planSections';
+import { TOOL_INK } from './TrajectoryStepRow';
 import { stepLabel } from './trajectoryStepText';
 
 export function CallGroupHeader({
@@ -41,7 +42,7 @@ export function CallGroupHeader({
       >
         {/* The role column of a step's row, empty as a call's is. */}
         <span aria-hidden="true" className="w-[68px] shrink-0" />
-        <span className="max-w-48 shrink-0 truncate font-mono font-medium text-gray-800 dark:text-gray-200">
+        <span className={`max-w-48 shrink-0 truncate font-mono font-medium ${TOOL_INK}`}>
           {stepLabel(t, first)}
         </span>
         <span className="flex min-w-0 flex-1 items-center gap-2">

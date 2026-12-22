@@ -132,9 +132,29 @@ function frameTone(grouped: boolean, range?: 'inside' | 'outside'): string {
 }
 
 /** Whose step it is, as a badge, with its steer and delegation marks and its label. */
+/**
+ * The ink a step's role is named in, which the overview's lanes and the filter
+ * chips share (`LANE_TONE`). The 700 shades and the dark 400s clear AA on the
+ * page and on a hovered row.
+ */
+const ACTOR_INK: Record<TrajectoryStep['actor'], string> = {
+  user: 'text-sky-700 dark:text-sky-400',
+  assistant: 'text-violet-700 dark:text-violet-400',
+  tool: 'text-amber-700 dark:text-amber-400',
+  context: 'text-emerald-700 dark:text-emerald-400',
+  system: 'text-muted',
+  runtime: 'text-muted',
+  workspace: 'text-muted',
+};
+
+/** A call's tool in the tools' ink; another event's name in the text's. */
+export const TOOL_INK = ACTOR_INK.tool;
+
 function StepName({ step }: { step: TrajectoryStep }) {
   const t = useT();
-  const labelTone = STATUS_TONE[step.status] ?? 'text-gray-800 dark:text-gray-200';
+  const labelTone =
+    STATUS_TONE[step.status] ??
+    (step.kind === 'tool' ? TOOL_INK : 'text-gray-800 dark:text-gray-200');
   return (
     <>
       {/* Whose step it is, in one quiet column. A call is named by its tool,
@@ -142,7 +162,12 @@ function StepName({ step }: { step: TrajectoryStep }) {
           readers and the column stays empty: calls read as indented under the
           message that made them. */}
       <span className="w-[68px] shrink-0 truncate" data-role-slot>
-        <span className={step.actor === 'tool' ? 'sr-only' : 'font-medium capitalize text-muted'}>
+        <span
+          data-actor={step.actor}
+          className={
+            step.actor === 'tool' ? 'sr-only' : `font-medium capitalize ${ACTOR_INK[step.actor]}`
+          }
+        >
           {t(`trajectory.actor.${step.actor}`)}
         </span>
       </span>
