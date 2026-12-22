@@ -20,12 +20,10 @@ describe('DisclosureChevron', () => {
     );
     const chevron = container.querySelector('[data-disclosure-chevron]')!;
     expect(chevron).toHaveAttribute('aria-hidden', 'true');
-    expect(chevron).toHaveClass(
-      'transition-transform',
-      'duration-[var(--ui-duration-fast)]',
-      'ease-[var(--ui-ease)]',
-      '[details[open]>summary_&]:rotate-90',
-    );
+    expect(chevron).toHaveClass('transition-transform', '[details[open]>summary_&]:rotate-90');
+    // No duration or easing of its own: a transition's default is the short
+    // motion time on the shared easing.
+    expect(chevron.getAttribute('class')).not.toMatch(/(^|\s)(duration|ease)-/);
     // The browser's own triangle is hidden, so only the chevron shows.
     expect(container.querySelector('summary')).toHaveClass(
       'list-none',
