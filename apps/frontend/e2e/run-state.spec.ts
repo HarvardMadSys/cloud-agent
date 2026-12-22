@@ -1,5 +1,14 @@
 import { type APIRequestContext, type Page } from '@playwright/test';
-import { STANDARD_ACTIVITY, ago, box, configure, event, noUnknownCalls, pill } from './fixture';
+import {
+  ago,
+  box,
+  configure,
+  event,
+  noUnknownCalls,
+  pill,
+  STANDARD_ACTIVITY,
+  taskHeader,
+} from './fixture';
 import { expect, test } from './network-change';
 
 async function run(
@@ -168,7 +177,7 @@ for (const width of [1440, 1084, 884, 404, 320]) {
     await page.setViewportSize({ width, height: 685 });
     await page.goto('/source');
     await expect(pill(page)).toHaveText('Done');
-    const header = page.locator('header.agent-conversation-header');
+    const header = taskHeader(page);
     const titleRow = page.locator('.agent-conversation-context');
     const idle = await box(header);
     const idleTitleRow = await box(titleRow);

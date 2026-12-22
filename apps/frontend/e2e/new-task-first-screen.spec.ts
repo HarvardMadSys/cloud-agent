@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { state } from './fixture';
+import { messageBox, state } from './fixture';
 import { expect, test } from './network-change';
 
 // Everything that can stand above or around the box is on: a first visit, no GitHub connection, and
@@ -89,7 +89,7 @@ test('the task box starts in the top two fifths of a laptop window, Run above th
   ]) {
     await expect(control).toBeInViewport({ ratio: 1 });
   }
-  const composer = (await page.locator('.ui-composer').boundingBox())!;
+  const composer = (await messageBox(page).boundingBox())!;
   expect(composer.y + composer.height).toBeLessThanOrEqual(FIRST_SCREEN.height);
   const dot = page
     .getByRole('button', { name: 'Agent, model and reasoning' })

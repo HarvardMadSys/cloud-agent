@@ -2,6 +2,7 @@ import { type Page, type Route } from '@playwright/test';
 import { chatOnly, connectionList, connectionView, refusedStatus } from './modelConnectionFixtures';
 import { settled } from './motion';
 import { expect, test } from './network-change';
+import { taskHeader } from './fixture';
 
 // How the pages around a task answer: Copy's check, where toasts stand and
 // how long they stay, what a load that is slow or fast draws meanwhile, and
@@ -81,7 +82,7 @@ test('toasts stand under the header, slide as others come, and wait under the po
 }) => {
   await clipboard(page, false);
   const copy = await openMessage(page);
-  const header = (await page.locator('.agent-conversation-header').boundingBox())!;
+  const header = (await taskHeader(page).boundingBox())!;
 
   await copy.click();
   await expect(toasts(page)).toHaveCount(1);
@@ -182,7 +183,7 @@ test('a task that is slow to open shows its outline after a moment, then fades i
   page,
 }) => {
   await openMessage(page);
-  await slowTask(page, 260);
+  await slowTask(page, 220);
   const seen = frames<Outline | null>(page, 1300, OUTLINE);
   await page.locator('#agents-sidebar').getByRole('link', { name: 'Other conversation' }).click();
   const all = await seen;

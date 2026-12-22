@@ -7,7 +7,17 @@ import {
   ONE_ROW_FITS_REM,
   ONE_ROW_FROM_REM,
 } from '../src/components/features/agents/job-detail/useHeaderRows';
-import { ago, box, configure, emit, emitEvents, event, noUnknownCalls, pill } from './fixture';
+import {
+  ago,
+  box,
+  configure,
+  emit,
+  emitEvents,
+  event,
+  noUnknownCalls,
+  pill,
+  taskHeader,
+} from './fixture';
 import { expect, test } from './network-change';
 
 const TODOS = [
@@ -100,7 +110,7 @@ for (const width of [1680, 1084, 884, 404]) {
     await page.setViewportSize({ width, height: 685 });
     await page.goto('/source');
     await expect(pill(page)).toHaveText(/^Done/);
-    const header = page.locator('header.agent-conversation-header');
+    const header = taskHeader(page);
     const height = (await box(header)).height;
     const chat = await tabs(page);
     const shownActivity = await place(activity(page));
@@ -174,7 +184,7 @@ for (const width of [700, 404]) {
     await run(request, [], false);
     await page.goto('/source');
     await expect(stop(page)).toBeVisible();
-    const header = page.locator('header.agent-conversation-header');
+    const header = taskHeader(page);
     const height = (await box(header)).height;
     const controls = [activity(page), stop(page), workspace(page)];
     const before = await Promise.all(controls.map(place));
@@ -355,7 +365,7 @@ for (const { width, list, rows } of [
     if (list) await listAt(page, list);
     await page.goto('/source');
     await expect(pill(page)).toHaveText(/^Done/);
-    const header = page.locator('header.agent-conversation-header');
+    const header = taskHeader(page);
     await expect(header).toHaveAttribute('data-rows', rows);
     const before = await box(header);
     const title = await box(page.getByRole('heading', { level: 1 }));
@@ -393,7 +403,7 @@ test('beside the widest list a 1680px window has two rows, and one once the list
   const reported = await recordErrors(page);
   await page.goto('/source');
   await expect(pill(page)).toHaveText(/^Done/);
-  const header = page.locator('header.agent-conversation-header');
+  const header = taskHeader(page);
   await expect(header).toHaveAttribute('data-rows', 'two');
   const two = (await box(header)).height;
   const toggle = page.locator('#agents-sidebar-toggle');
@@ -476,7 +486,7 @@ for (const locale of ['en', 'zh-CN']) {
     await busiest(request);
     const reported = await recordErrors(page);
     await page.goto('/source');
-    const header = page.locator('header.agent-conversation-header');
+    const header = taskHeader(page);
     await expect(header).toHaveAttribute('data-rows', 'one');
     await expect(header.locator('button[aria-controls="job-subagent-pane"]')).toHaveText('12');
     await expect(header.locator('[data-activity-toggle="todos"]')).toBeVisible();
@@ -548,7 +558,7 @@ test('a larger root font size gives two rows where one no longer fits, without a
   const reported = await recordErrors(page);
   await page.goto('/source');
   await expect(pill(page)).toHaveText(/^Done/);
-  const header = page.locator('header.agent-conversation-header');
+  const header = taskHeader(page);
   await expect(header).toHaveAttribute('data-rows', 'one');
 
   const rootFont = (size: string) =>
@@ -574,7 +584,7 @@ test('controls drawn wider than measured give two rows, not a title cut below 10
   const reported = await recordErrors(page);
   await page.goto('/source');
   await expect(pill(page)).toBeVisible();
-  const header = page.locator('header.agent-conversation-header');
+  const header = taskHeader(page);
   const rem = 16;
   await resizeHeader(header, ONE_ROW_FROM_REM * rem);
   await expect(header).toHaveAttribute('data-rows', 'one');

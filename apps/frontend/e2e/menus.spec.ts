@@ -1,4 +1,5 @@
-import { state } from './fixture';
+import { state, taskHeader } from './fixture';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 import { agentConfig, offers } from './modelConnectionFixtures';
 
@@ -6,14 +7,6 @@ async function openRunSettings(page: import('@playwright/test').Page) {
   const chip = page.getByRole('button', { name: 'Agent, model and reasoning' });
   if ((await chip.getAttribute('aria-expanded')) !== 'true') await chip.click();
   await expect(page.getByRole('dialog', { name: 'Agent, model and reasoning' })).toBeVisible();
-}
-
-async function settled(page: import('@playwright/test').Page) {
-  await page.locator('main').evaluate(async (element) => {
-    await Promise.all(
-      element.getAnimations({ subtree: true }).map((animation) => animation.finished),
-    );
-  });
 }
 
 const variants = [
@@ -46,7 +39,7 @@ for (const variant of variants) {
     await page.addInitScript((theme) => localStorage.setItem('agents.theme', theme), variant.theme);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
-    await settled(page);
+    await settled(page.locator('main'));
     const repository = page.getByRole('button', { name: /^Project:/ });
     await expect(repository).toBeVisible();
 
@@ -95,7 +88,7 @@ for (const variant of variants) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/source');
     await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
-    await settled(page);
+    await settled(page.locator('main'));
 
     if (variant.name === 'mobile dark') {
       await page.getByRole('button', { name: 'Expand task list', exact: true }).click();
@@ -183,7 +176,7 @@ for (const variant of variants) {
     );
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/admin/database');
-    await settled(page);
+    await settled(page.locator('main'));
     const table = page.getByRole('combobox', { name: 'Table', exact: true });
     await table.click();
     const listbox = page.getByRole('listbox').first();
@@ -209,7 +202,7 @@ for (const variant of variants) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/source');
     await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
-    await settled(page);
+    await settled(page.locator('main'));
 
     const actions = page.getByRole('button', { name: 'Task actions', exact: true });
     await actions.click();
@@ -246,7 +239,7 @@ test('a long repository list scrolls inside its bounded panel above the footer',
   await page.setViewportSize({ width: 390, height: 480 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
-  await settled(page);
+  await settled(page.locator('main'));
   const repository = page.getByRole('button', { name: /^Project:/ });
   await repository.click();
   const panel = page.getByRole('dialog', { name: 'Project', exact: true });
@@ -285,7 +278,7 @@ test.describe('on a short touch screen', () => {
   test('the command list leaves the line with the caret uncovered', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
-    await settled(page);
+    await settled(page.locator('main'));
     const box = page.getByRole('textbox', { name: 'What shall we build?' });
     await expect(page.getByRole('button', { name: /^Project:/ })).toBeVisible();
     await box.tap();
@@ -317,10 +310,10 @@ test('a real containing block does not displace the task actions menu', async ({
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
-  await settled(page);
+  await settled(page.locator('main'));
   // `will-change: transform` makes the header the containing block of its inline fixed-position
   // menu without moving anything.
-  await page.locator('header.agent-conversation-header').evaluate((element) => {
+  await taskHeader(page).evaluate((element) => {
     (element as HTMLElement).style.willChange = 'transform';
   });
   const actions = page.getByRole('button', { name: 'Task actions', exact: true });
@@ -372,7 +365,7 @@ test('scrolling keeps a fixed picker beside its trigger without overshoot', asyn
     }),
   );
   await page.goto('/');
-  await settled(page);
+  await settled(page.locator('main'));
   await openRunSettings(page);
 
   const samples = await page.evaluate(async () => {
@@ -441,7 +434,7 @@ test('hovering one model and arrowing to another highlights only the active row'
     }),
   );
   await page.goto('/');
-  await settled(page);
+  await settled(page.locator('main'));
   await openRunSettings(page);
   const panel = page.getByRole('listbox', { name: 'Model', exact: true });
   const option = (name: string) => panel.getByRole('option', { name, exact: true });
@@ -471,7 +464,7 @@ for (const theme of ['light', 'dark']) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/source');
     await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
-    await settled(page);
+    await settled(page.locator('main'));
 
     const account = page.getByRole('button', { name: /^Account menu/ }).first();
     const menu = page.getByRole('menu', { name: 'Account menu', exact: true });
@@ -520,7 +513,7 @@ test('account navigation links and repository footer anchors highlight on hover'
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
-  await settled(page);
+  await settled(page.locator('main'));
 
   const account = page.getByRole('button', { name: /^Account menu/ }).first();
   await account.click();
@@ -539,7 +532,7 @@ test('account navigation links and repository footer anchors highlight on hover'
 
   await page.goto('/');
   await expect(page.getByRole('button', { name: /^Project:/ })).toBeVisible();
-  await settled(page);
+  await settled(page.locator('main'));
   await page.getByRole('button', { name: /^Project:/ }).click();
   const repository = page.getByRole('dialog', { name: 'Project', exact: true });
   const footer = repository.getByRole('link', {
@@ -561,7 +554,7 @@ test('action rows keep a common inset and open from trigger arrows', async ({ pa
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
-  await settled(page);
+  await settled(page.locator('main'));
 
   const actions = page.getByRole('button', { name: 'Task actions', exact: true });
   await actions.focus();
@@ -587,7 +580,7 @@ test('the embedded SSH list draws one card, unlike the outer add menu', async ({
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
-  await settled(page);
+  await settled(page.locator('main'));
   await page.getByRole('button', { name: 'Add to message' }).click();
   await page.getByRole('menuitem', { name: /SSH servers/ }).click();
   const panel = page.getByRole('dialog', { name: 'SSH servers' });

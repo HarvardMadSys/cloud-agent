@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { state } from './fixture';
+import { messageBox, state } from './fixture';
 import { expect, test } from './network-change';
 import { agentConfig, offers } from './modelConnectionFixtures';
 
@@ -42,7 +42,7 @@ test.afterEach(async ({ request }) => {
 });
 
 async function controls(page: Page) {
-  return page.locator('.ui-composer').evaluate((composer) => {
+  return messageBox(page).evaluate((composer) => {
     const toolbar = composer.lastElementChild as HTMLElement;
     const boxes = [...toolbar.querySelectorAll<HTMLButtonElement>('button')]
       .filter((button) => button.getClientRects().length > 0)
@@ -115,7 +115,7 @@ test('with short names every control shares one 36px row inside the surface', as
   ];
   const run = (await page.getByRole('button', { name: /^Run/ }).boundingBox())!;
   expect(run.height).toBe(36);
-  const surface = (await page.locator('.ui-composer').boundingBox())!;
+  const surface = (await messageBox(page).boundingBox())!;
   // 8px of padding and the 1px border.
   expect(surface.x + surface.width - (run.x + run.width)).toBeCloseTo(9, 0);
   expect(surface.y + surface.height - (run.y + run.height)).toBeCloseTo(9, 0);
@@ -221,14 +221,14 @@ test('a panel opened while the box fades in stays under the box, by its chip', a
   await chip.click();
   const settings = page.getByRole('dialog', { name: chipName });
   await expect(settings).toBeVisible();
-  await page
-    .locator('.ui-composer')
-    .evaluate((box) => Promise.all(box.getAnimations().map((animation) => animation.finished)));
+  await messageBox(page).evaluate((box) =>
+    Promise.all(box.getAnimations().map((animation) => animation.finished)),
+  );
   await expect(settings).toBeInViewport({ ratio: 1 });
   const [chipBox, panelBox, composer] = [
     (await chip.boundingBox())!,
     (await settings.boundingBox())!,
-    (await page.locator('.ui-composer').boundingBox())!,
+    (await messageBox(page).boundingBox())!,
   ];
   const right = composer.x + composer.width;
   expect(Math.abs(panelBox.x - Math.min(chipBox.x, right - panelBox.width))).toBeLessThan(1);
@@ -243,7 +243,7 @@ test('a composer narrower than the viewport wraps by its own width', async ({ pa
     'value',
     branch,
   );
-  await page.locator('.ui-composer').evaluate((composer) => {
+  await messageBox(page).evaluate((composer) => {
     (composer as HTMLElement).style.width = '280px';
   });
   await expectLaidOut(page);

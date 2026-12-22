@@ -1,5 +1,5 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { box, configure, noUnknownCalls } from './fixture';
+import { box, configure, messageBox, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
 // The column is 48rem at every width of Chat that has room for it, centred, and takes all of Chat
@@ -107,7 +107,7 @@ test.describe('at 1880 px', () => {
     const back = page.getByRole('button', { name: 'Back to bottom' });
     await expect(back).toBeVisible();
     const button = await box(back);
-    const field = page.locator('.ui-composer');
+    const field = messageBox(page);
     const composer = await box(field);
     const line = await box(field.locator('xpath=preceding-sibling::*[1]'));
     expect(line.height).toBeCloseTo(28, 0);

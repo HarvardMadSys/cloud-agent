@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { box, configure, emit, noUnknownCalls } from './fixture';
+import { box, configure, emit, messageBox, noUnknownCalls } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 
@@ -310,7 +310,7 @@ test.describe('the status line on the composer', () => {
     await expect(totals).toHaveText('Elapsed 2m 48s · 1 tool call');
 
     const line = await box(todos.locator('xpath=..'));
-    const card = await box(page.locator('.ui-composer'));
+    const card = await box(messageBox(page));
     expect(line.height).toBeCloseTo(28, 0);
     expect(Math.abs(line.y + line.height - card.y)).toBeLessThanOrEqual(1);
     const column = page.getByRole('region', { name: 'Task progress', exact: true });
