@@ -18,7 +18,8 @@ import type { TranscriptPresentation } from './transcriptPresentation';
 import { LifecycleRow, ModelRetryRow, OverlaidAnchors, SandboxSetupRow } from './StatusRows';
 import { filesSentWith } from './SentAttachments';
 import { chatBlocks, chatRows, standardRows } from './steps/chatRows';
-import { drawsLiveCall, liveSpeaker } from './steps/liveSpeaker';
+import { backgroundCaller, drawsLiveCall, liveSpeaker } from './steps/liveSpeaker';
+import { useRowDisclosure } from './steps/rowDisclosure';
 import { ReasoningLine } from './steps/ReasoningLine';
 import { StepRow } from './steps/StepRow';
 import { SubagentStep } from './steps/SubagentStep';
@@ -121,7 +122,11 @@ export function EventList({
     return chatBlocks(chatRows(events, options), presentation, options);
   }, [events, jobId, live, completed, presentation]);
   const status = live && running ? liveStatusOf(running.job, running.run) : null;
-  const speaker = live ? liveSpeaker(blocks, status?.tool) : undefined;
+  const background = backgroundCaller(blocks, status?.tool);
+  const { open } = useRowDisclosure(background?.key ?? '', presentation === 'detailed');
+  const speaker = live
+    ? liveSpeaker(blocks, status?.tool, open ? undefined : background)
+    : undefined;
 
   const drawRow = (row: ChatRow): ReactNode => {
     if (row.kind === 'event') {

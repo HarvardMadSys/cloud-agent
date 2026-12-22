@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { displayJob } from '@/test/displayJob';
@@ -92,4 +92,50 @@ describe('what the running agent does, read out', () => {
       expect(region).toHaveTextContent('Thinking…');
     },
   );
+});
+
+describe('a call a running subagent makes', () => {
+  const launch = (change: Partial<ToolUseEvent> = {}) =>
+    waiting(1, {
+      tool: 'Agent',
+      input: { description: 'Review the backend', prompt: 'Read it.' },
+      at: '2026-12-22T09:59:00Z',
+      ...change,
+    });
+  const nested = waiting(2, { parentToolUseId: 'call_1' });
+  const row = () => screen.getByRole('button', { name: /Review the backend/ });
+  /** The words at the end of the list, which show only where no row says them. */
+  const endLine = () => regions()[0].closest('.sr-only') === null;
+
+  it('is named by the closed row that holds it, with its time', () => {
+    const { rerender } = render(view([launch(), nested], calling(nested), 'standard'));
+    expect(row()).toHaveTextContent('Do step 2');
+    expect(row()).toHaveTextContent('12s');
+    expect(endLine()).toBe(false);
+
+    fireEvent.click(row());
+    expect(row()).not.toHaveTextContent('Do step 2');
+    expect(screen.getByRole('button', { name: /Do step 2/ })).toBeVisible();
+    fireEvent.click(row());
+
+    rerender(view([launch(), call(2, { parentToolUseId: 'call_1' })], thinking(), 'standard'));
+    expect(row()).not.toHaveTextContent('Do step 2');
+  });
+
+  it('is left to the end line by the closed row of one sent to the background', () => {
+    const started = launch({
+      input: { description: 'Review the backend', prompt: 'Read it.', run_in_background: true },
+      resultState: 'received',
+      output: ['Async agent launched successfully.'],
+    });
+    render(view([started, nested], calling(nested), 'standard'));
+    expect(row()).not.toHaveTextContent('Do step 2');
+    expect(endLine()).toBe(true);
+    expect(regions()[0]).toHaveTextContent('Running step 2');
+
+    // Open, its own row shows the call.
+    fireEvent.click(row());
+    expect(endLine()).toBe(false);
+    expect(screen.getByRole('button', { name: /Do step 2/ })).toBeVisible();
+  });
 });
