@@ -8,7 +8,7 @@ import { usePendingMessages, type PendingQueue } from '../composer/usePendingMes
 import { showTurn } from '../conversation/turnAddress';
 import { isActiveJobState } from '../conversationJob';
 import { hasLiveWork } from '../goal/liveWork';
-import type { AgentJob } from '../types';
+import type { AgentJob, AttachedFile } from '../types';
 import type { OutgoingMessageView } from './OutgoingMessage';
 
 /**
@@ -71,7 +71,8 @@ function arrived(job: AgentJob, outgoing: Outgoing | null): boolean {
  * A follow-up that starts the conversation's next turn, shown at the end of the transcript from
  * Enter until the page shows that turn. The box is emptied at once and storage keeps its text
  * until the server answers (`ComposerDraftStore.hold`); a failed send puts it back. A message sent
- * while the conversation is busy goes to the queue above the box instead.
+ * while the conversation is busy, or while another waits here for its turn, goes to the queue above
+ * the box instead.
  */
 export function useOutgoingMessage({
   job,
@@ -89,14 +90,27 @@ export function useOutgoingMessage({
   useEffect(() => {
     if (shownTurn) setOutgoing(null);
   }, [shownTurn]);
+  const waiting = shownTurn ? null : outgoing;
 
-  async function send(sent: ComposerDraftSnapshot, request: Promise<ThreadMessageResultApi>) {
-    const prompt = sent.value.trim();
+  /** `attachments` are the files `request` sends with the draft. */
+  async function send(
+    sent: ComposerDraftSnapshot,
+    request: Promise<ThreadMessageResultApi>,
+    attachments: AttachedFile[] = [],
+  ) {
+    const message: Outgoing = { prompt: sent.value.trim(), attachments, sending: true };
+    // The queue read can be older than the turn a waiting message started.
     const startsTurn =
-      !hasLiveWork(job) && queue.messages.length === 0 && !isActiveJobState(queue.latestJobState);
+      !waiting &&
+      !hasLiveWork(job) &&
+      queue.messages.length === 0 &&
+      !isActiveJobState(queue.latestJobState);
+    // An earlier message still waiting for its turn to be read keeps its place.
+    const settle = (next: Outgoing | null) =>
+      setOutgoing((current) => (current === null || current === message ? next : current));
     if (startsTurn) {
       draft.hold(sent);
-      setOutgoing({ prompt, sending: true });
+      setOutgoing(message);
       followLatest();
     }
     try {
@@ -104,13 +118,13 @@ export function useOutgoingMessage({
       draft.acknowledge(sent);
       // A message the server queued is the queue's card now.
       const turn = result.pending ? null : result.job;
-      setOutgoing(turn ? { prompt, sending: false, jobId: turn.id, turnNo: turn.turn_no } : null);
+      settle(turn ? { ...message, sending: false, jobId: turn.id, turnNo: turn.turn_no } : null);
       return result;
     } catch (cause) {
       draft.restore(sent);
-      setOutgoing(null);
+      settle(null);
       throw cause;
     }
   }
-  return { shown: shownTurn ? null : outgoing, send };
+  return { shown: waiting, send };
 }

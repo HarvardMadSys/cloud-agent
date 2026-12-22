@@ -202,7 +202,9 @@ export function useFollowUpSend({
         // Omitted controls inherit from the latest turn, which need not be the one on screen.
         ...composerOverrides(inherited, choice, effort),
       });
-      const result = await attachments.whileSending(outgoing.send(snapshot, request));
+      const result = await attachments.whileSending(
+        outgoing.send(snapshot, request, attachments.sent),
+      );
       if (!composerMounted.current || currentDraftScope.current !== snapshot.scope) return result;
       queue.apply(result);
       // The queued message retains its uploads.

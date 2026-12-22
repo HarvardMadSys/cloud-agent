@@ -1,0 +1,64 @@
+'use client';
+
+import type { ReactNode, Ref } from 'react';
+
+export interface TurnParts {
+  /** Its number in the conversation. */
+  displayNo: number;
+  /** What the rail and the reading position find it by. A message being sent has none. */
+  turnKey?: string;
+  className?: string;
+  /** It is a message being sent, whose turn is not on the page yet. */
+  outgoing?: boolean;
+  /** The message it opens with. */
+  opening: ReactNode;
+  activityLabel?: string;
+  activityRef?: Ref<HTMLDivElement>;
+  /** The rows of what the agent did. */
+  rows?: ReactNode;
+  /** What stands under them: a status, a notice or the stored replies. */
+  underRows?: ReactNode;
+  measurements?: ReactNode;
+  /** The files and images it left. */
+  results?: ReactNode;
+  /** Its last row. */
+  end: ReactNode;
+}
+
+/**
+ * One turn of the transcript. A message being sent, the newest turn and a stored one draw the same
+ * elements in the same places, so a turn that becomes the next of these stays on the page: its
+ * reply is not drawn again, its images are not read again, and what the reader opened stays open.
+ */
+export function TurnSection({
+  displayNo,
+  turnKey,
+  className,
+  outgoing,
+  opening,
+  activityLabel,
+  activityRef,
+  rows,
+  underRows,
+  measurements,
+  results,
+  end,
+}: TurnParts) {
+  return (
+    <section
+      aria-label={`Run ${displayNo}`}
+      data-turn-key={turnKey}
+      data-outgoing-message={outgoing ? '' : undefined}
+      className={className}
+    >
+      {opening}
+      <div ref={activityRef} aria-label={activityLabel} className="mt-2">
+        {rows}
+        {underRows}
+      </div>
+      {measurements}
+      {results}
+      {end}
+    </section>
+  );
+}

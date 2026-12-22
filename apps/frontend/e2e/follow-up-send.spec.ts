@@ -34,7 +34,8 @@ test('a follow-up shows at once, once, and the changes stay until its run starts
   await held(request, 'message');
   const sent = transcript.getByText(PROMPT, { exact: true });
   await expect(sent).toHaveCount(1);
-  await expect(transcript.getByText('Sending…', { exact: true })).toBeVisible();
+  const outgoing = transcript.locator('[data-outgoing-message]');
+  await expect(outgoing.getByText('Sending…', { exact: true })).toBeVisible();
   await expect(box).toHaveValue('');
   await expect(changes).toBeVisible();
   await expect(viewChanges).toBeVisible();

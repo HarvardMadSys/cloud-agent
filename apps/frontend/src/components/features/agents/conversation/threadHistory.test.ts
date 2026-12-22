@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AgentJobApi, AgentThreadApi } from '@/lib/api/agents';
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
 import { RUNNING_JOB } from '@/test/agentJobs';
-import { createThreadHistoryReader, mergeThreadHistory } from './threadHistory';
+import { createThreadHistoryReader, mergeThreadHistory, withWholePrompts } from './threadHistory';
 
 /** A stored turn. The reader looks only at its id, number, revision and preview flag. */
 function turnRow(turn: number, fields: Partial<AgentJobApi> = {}): AgentJobApi {
@@ -180,5 +180,29 @@ describe('bounded thread history cache', () => {
     const independent = createThreadHistoryReader(other);
     expect((await independent.read('job-5'))?.messages).toHaveLength(3);
     await expect(independent.read('job-5')).rejects.toThrow('did not advance');
+  });
+});
+
+describe('withWholePrompts', () => {
+  const cut = (content: string) => ({ content, content_truncated: true, next_offset: 4 });
+  const thread = page([1, 2], null);
+  const [prompt, , steer, later] = thread.messages;
+
+  it('puts a known prompt in place of its preview', () => {
+    const cutThread = { ...thread, messages: [{ ...prompt, ...cut('prom') }, later] };
+    expect(withWholePrompts(cutThread, new Map([['job-1', 'prompt 1']])).messages).toEqual([
+      { ...prompt, content_truncated: false, next_offset: null },
+      later,
+    ]);
+  });
+
+  it('leaves a message sent into the turn, and one that does not begin the prompt', () => {
+    const messages = [
+      { ...steer, ...cut('prom') },
+      { ...prompt, ...cut('else') },
+    ];
+    expect(
+      withWholePrompts({ ...thread, messages }, new Map([['job-1', 'prompt 1']])).messages,
+    ).toEqual(messages);
   });
 });

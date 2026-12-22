@@ -37,6 +37,23 @@ export function mergeThreadHistory(
   };
 }
 
+/**
+ * `thread` with the whole prompt of each turn in `prompts`, by job id, where its own copy is a
+ * preview: a prompt the page showed in full stays so once its turn is history.
+ */
+export function withWholePrompts(
+  thread: AgentThreadApi,
+  prompts: ReadonlyMap<string, string>,
+): AgentThreadApi {
+  const messages = thread.messages.map((message) => {
+    const prompt = message.role === 'user' && !message.mid_turn && prompts.get(message.job_id);
+    return message.content_truncated && prompt && prompt.startsWith(message.content)
+      ? { ...message, content: prompt, content_truncated: false, next_offset: null }
+      : message;
+  });
+  return { ...thread, messages };
+}
+
 async function withCurrent(reads: AgentReadScope, snapshot: AgentThreadApi | null) {
   const currentId = snapshot?.current_job_id;
   if (

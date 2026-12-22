@@ -686,8 +686,8 @@ and size, and an uploaded folder as one chip with its file count. The chips
 come from the job's `attachments`, which the conversation's history also
 returns for its earlier turns. The agent reads the files under the sandbox's
 `/uploads`, which the workspace browser does not list, so a chip gives that
-path in its hover text and opens nothing. A follow-up that is still being sent
-shows no chips until the page has read its turn.
+path in its hover text and opens nothing. A follow-up that starts the next turn
+shows its chips from the moment it is sent.
 
 Sources: [`SentAttachments.tsx`](../../apps/frontend/src/components/features/agents/conversation/SentAttachments.tsx)
 and [`attachedFiles.ts`](../../apps/frontend/src/components/features/agents/adapt/attachedFiles.ts).

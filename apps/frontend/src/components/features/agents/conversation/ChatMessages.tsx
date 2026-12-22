@@ -34,6 +34,7 @@ import {
 } from './transcriptStatus';
 import { filesSentWith } from './SentAttachments';
 import { TurnActionRow } from './TurnActionRow';
+import { TurnSection, type TurnParts } from './TurnSection';
 import { NoReplyNotice } from './NoReplyNotice';
 import { endedWithoutReply } from './turnReply';
 import { useSteerStep } from '../job-detail/conversationMetrics';
@@ -487,22 +488,7 @@ function EventRowView({
 /** Drawn again only when its own props change (see `RichToolActivity`). */
 export const EventRow = memo(EventRowView);
 
-export function HistoryTurn({
-  turn,
-  rewindAnchorJobId,
-  busy,
-  onFork,
-  onRewind,
-  onOpenRun,
-  showActivityDetails = true,
-  presentation,
-  onInspectEvent,
-  results,
-  actions,
-  className,
-  live = false,
-  startedAt = turn.startedAt,
-}: {
+interface HistoryTurnProps {
   turn: ConversationTurnDescription;
   rewindAnchorJobId?: string;
   busy: boolean;
@@ -518,65 +504,96 @@ export function HistoryTurn({
   live?: boolean;
   /** When the turn's newest run started: the newest turn's own job says it. */
   startedAt?: string | null;
-}) {
+}
+
+export function HistoryTurn(props: HistoryTurnProps) {
+  return <TurnSection {...historyTurnParts(props)} />;
+}
+
+export function historyTurnParts({
+  turn,
+  rewindAnchorJobId,
+  busy,
+  onFork,
+  onRewind,
+  onOpenRun,
+  showActivityDetails = true,
+  presentation,
+  onInspectEvent,
+  results,
+  actions,
+  className,
+  live = false,
+  startedAt = turn.startedAt,
+}: HistoryTurnProps): TurnParts {
   const { jobId } = turn;
   const lastEventMessageIndex = turn.events.findLastIndex((event) => event.kind === 'message');
   const lastFallbackMessageId = turn.fallbackResponses.at(-1)?.id;
   const ended = !live && !isActiveJobState(turn.state);
 
-  return (
-    <section aria-label={`Run ${turn.displayNo}`} data-turn-key={turn.key} className={className}>
-      {turn.promptCard !== null ? (
-        <UserMessage
-          text={turn.promptCard}
-          blockKey={`${jobId}:prompt`}
-          attachments={turn.attachments}
-        />
-      ) : null}
-      {turn.messages
-        .filter((message) => message.role === 'user' && !message.midTurn)
-        .map((message) => (
-          <ThreadTurn
-            key={message.id}
-            message={message}
-            goalTurn={turn.goalTurn}
-            attachments={filesSentWith(turn, message)}
-            blockKey={messageBlockKey(jobId, message.id)}
-            busy={busy}
-            onRewind={
-              rewindAnchorJobId && onRewind
-                ? (content) => onRewind(rewindAnchorJobId, content ?? message.content)
-                : undefined
-            }
+  return {
+    displayNo: turn.displayNo,
+    turnKey: turn.key,
+    className,
+    opening: (
+      <>
+        {turn.promptCard !== null ? (
+          <UserMessage
+            text={turn.promptCard}
+            blockKey={`${jobId}:prompt`}
+            attachments={turn.attachments}
           />
-        ))}
-      <div aria-label={`Run ${turn.displayNo} agent activity`} className="mt-2">
-        <EventList
-          events={turn.events}
-          jobId={jobId}
-          showActivityDetails={showActivityDetails}
-          presentation={presentation}
-          completed={isSuccessfulState(turn.state)}
-          live={live}
-          startedAt={startedAt}
-          onInspectEvent={onInspectEvent}
-          renderEvent={(event, index, blockKey) => (
-            <EventRow
-              event={event}
-              blockKey={blockKey}
+        ) : null}
+        {turn.messages
+          .filter((message) => message.role === 'user' && !message.midTurn)
+          .map((message) => (
+            <ThreadTurn
+              key={message.id}
+              message={message}
+              goalTurn={turn.goalTurn}
+              attachments={filesSentWith(turn, message)}
+              blockKey={messageBlockKey(jobId, message.id)}
               busy={busy}
-              presentation={presentation}
-              jobId={jobId}
-              onInspectEvent={onInspectEvent}
-              endsTurn={ended && index === lastEventMessageIndex}
-              onFork={
-                event.kind === 'message' && index === lastEventMessageIndex && onFork
-                  ? () => onFork(turn.jobId)
+              onRewind={
+                rewindAnchorJobId && onRewind
+                  ? (content) => onRewind(rewindAnchorJobId, content ?? message.content)
                   : undefined
               }
             />
-          )}
-        />
+          ))}
+      </>
+    ),
+    activityLabel: `Run ${turn.displayNo} agent activity`,
+    rows: (
+      <EventList
+        events={turn.events}
+        jobId={jobId}
+        showActivityDetails={showActivityDetails}
+        presentation={presentation}
+        completed={isSuccessfulState(turn.state)}
+        live={live}
+        startedAt={startedAt}
+        onInspectEvent={onInspectEvent}
+        renderEvent={(event, index, blockKey) => (
+          <EventRow
+            event={event}
+            blockKey={blockKey}
+            busy={busy}
+            presentation={presentation}
+            jobId={jobId}
+            onInspectEvent={onInspectEvent}
+            endsTurn={ended && index === lastEventMessageIndex}
+            onFork={
+              event.kind === 'message' && index === lastEventMessageIndex && onFork
+                ? () => onFork(turn.jobId)
+                : undefined
+            }
+          />
+        )}
+      />
+    ),
+    underRows: (
+      <>
         {turn.fallbackResponses.map((message) => (
           <ThreadTurn
             key={message.id}
@@ -590,14 +607,16 @@ export function HistoryTurn({
           />
         ))}
         {endedWithoutReply(turn) ? <NoReplyNotice followUp={false} /> : null}
-      </div>
-      {results}
+      </>
+    ),
+    results,
+    end: (
       <TurnActionRow
         jobId={jobId}
         actions={actions}
         onOpenRun={onOpenRun ? () => onOpenRun(jobId, turn.displayNo) : undefined}
         className="mb-4"
       />
-    </section>
-  );
+    ),
+  };
 }

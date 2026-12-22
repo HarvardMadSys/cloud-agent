@@ -37,6 +37,12 @@ describe('showsTurnRail', () => {
     expect(showsTurnRail(inputs({ navigationEntries: [] }))).toBe(false);
   });
 
+  it('counts the turn a message being sent is starting', () => {
+    const one = TWO_TURNS.slice(0, 1);
+    expect(showsTurnRail(inputs({ navigationEntries: one, sending: true }))).toBe(true);
+    expect(showsTurnRail(inputs({ navigationEntries: [], sending: true }))).toBe(false);
+  });
+
   it('hides it in a column narrower than 720px, a band lower than 200px, or for a coarse pointer', () => {
     expect(showsTurnRail(inputs({}, { width: 719 }))).toBe(false);
     expect(showsTurnRail(inputs({}, { readingHeight: 199 }))).toBe(false);

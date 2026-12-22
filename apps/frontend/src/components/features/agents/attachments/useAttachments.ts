@@ -211,6 +211,10 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
     remove,
     reset,
     whileSending,
+    /** The files `ids` names, as their turn's prompt shows them. */
+    sent: live.flatMap((entry) =>
+      entry.id === undefined ? [] : [{ path: entry.path, sizeBytes: entry.size }],
+    ),
     /** What the create request sends. Empty until every upload has landed. */
     ids: live.flatMap((entry) => (entry.id === undefined ? [] : [entry.id])),
     uploading: live.some((entry) => entry.status === 'uploading'),

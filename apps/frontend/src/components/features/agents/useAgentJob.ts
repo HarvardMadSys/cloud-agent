@@ -5,7 +5,7 @@ import { getAgentJob, listAllAgentThreadEvents, streamAgentJob } from '@/lib/api
 import type { AgentJobApi, AgentThreadApi, AgentThreadEventApi } from '@/lib/api/agents';
 import { createDisplayJobAdapter } from './adapt/jobAdapter';
 import { useStreamLog } from './conversation/useStreamLog';
-import { resumeAfter, type HeldThreadLog } from './conversation/threadHistory';
+import { resumeAfter, withWholePrompts, type HeldThreadLog } from './conversation/threadHistory';
 import { useThreadHistory, type ThreadHistoryControl } from './conversation/useThreadHistory';
 import { useAgentReads } from './AgentReadProvider';
 import { announceAgentSessionsChanged, onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
@@ -79,6 +79,30 @@ function pollRow(
   };
 }
 
+/** The turn whose log was last read in full, and how far its stream has got since. */
+interface LoadedTurn {
+  jobId: string;
+  reads: ReturnType<typeof useAgentReads>;
+  cursor: number;
+  /** Every event of that turn is in the log: it had ended when read, or its stream said so. */
+  ended: boolean;
+}
+
+/**
+ * The last turn whose events are all in the log. While a later turn is read, the turns up to it
+ * stay as they were drawn.
+ */
+function lastTurnRead(
+  loaded: LoadedTurn | null,
+  reads: LoadedTurn['reads'],
+  thread: AgentThreadApi | null,
+): number {
+  if (loaded?.reads !== reads) return 0;
+  const turnNo = thread?.jobs.find((job) => job.id === loaded.jobId)?.turn_no;
+  if (turnNo === undefined) return 0;
+  return loaded.ended ? turnNo : turnNo - 1;
+}
+
 /** One job, its event log, and its patch, kept live over SSE. */
 export function useAgentJob(
   jobId: string,
@@ -125,11 +149,9 @@ export function useAgentJob(
   // The conversation's log as of its last complete read: reading again reads only what was added
   // since and what could still change.
   const heldLog = useRef<HeldThreadLog | null>(null);
-  const loadedStreamCursor = useRef<{
-    jobId: string;
-    reads: typeof reads;
-    cursor: number;
-  } | null>(null);
+  const loadedStreamCursor = useRef<LoadedTurn | null>(null);
+  /** The prompts of the turns read here, by job id. The conversation has previews of long ones. */
+  const prompts = useRef(new Map<string, string>());
 
   const moveToNewer = useRef(onNewerTurn);
   moveToNewer.current = onNewerTurn;
@@ -184,6 +206,7 @@ export function useAgentJob(
         stream.reset();
         setThread(null);
         heldLog.current = null;
+        prompts.current.clear();
       }
       seen.current = new Map();
       seenScope.current = { jobId, reads };
@@ -228,6 +251,7 @@ export function useAgentJob(
           moveToNewer.current(newest);
           return null;
         }
+        prompts.current.set(job.id, job.task_prompt);
         // Keep a live same-turn row until the complete snapshot below can end it with all of its
         // final events.
         setApi((current) =>
@@ -240,8 +264,10 @@ export function useAgentJob(
             ? heldLog.current
             : null;
         const held = kept?.events ?? [];
+        // The turn's row, its conversation and its log reach the page in one commit, so the turn
+        // before it goes from the live view to the history once.
         if (progressive && seen.current.size === 0) {
-          stream.publish({ live: held.filter((event) => event.job_id === jobId), thread: held });
+          stream.open(held, new Set(foundThread?.jobs.map((row) => row.id)));
         } else stream.focus();
         setThread(foundThread);
         const added = await listAllAgentThreadEvents(jobId, {
@@ -274,7 +300,7 @@ export function useAgentJob(
         const ownEvents = completeEvents.filter((event) => event.job_id === jobId);
         let cursor = 0;
         for (const event of ownEvents) cursor = Math.max(cursor, event.id);
-        loadedStreamCursor.current = { jobId, reads, cursor };
+        loadedStreamCursor.current = { jobId, reads, cursor, ended: !isActiveJobState(job.state) };
         let latest = overlayPushed(job);
         // An active row can predate a lifecycle frame received during this read. Apply new frames
         // in stream order, but leave a terminal row and a newer attempt alone.
@@ -340,6 +366,12 @@ export function useAgentJob(
   }, [api]);
   const applyRow = useCallback(
     (latest: AgentJobApi) => {
+      // Until the turn asked for is read with its conversation, the page shows the one before it,
+      // and this row alone would be drawn with that turn's events. A failed read is made again.
+      if (shownApi.current && shownApi.current.id !== latest.id) {
+        if (!historyRead.current) reload();
+        return;
+      }
       if (!streaming.current && endsStreamingTurn(shownApi.current, latest)) return reload();
       setApi((current) =>
         endsStreamingTurn(current, latest)
@@ -389,6 +421,7 @@ export function useAgentJob(
         if (controller.signal.aborted) return;
         finished = true;
         streamFailures.current = 0;
+        if (loadedStreamCursor.current?.jobId === jobId) loadedStreamCursor.current.ended = true;
         // Commit the frames received in this window before the reload replaces the log.
         stream.flush();
         reload();
@@ -479,13 +512,15 @@ export function useAgentJob(
   }, [active, applyRow, jobId, metadataActive, metadataInterval, tick]);
 
   const visibleThread = useMemo(() => {
-    if (!hideForkedHistory || !thread) return thread;
-    const jobs = thread.jobs.filter((row) => !row.forked_from_job_id);
+    if (!thread) return thread;
+    const whole = withWholePrompts(thread, prompts.current);
+    if (!hideForkedHistory) return whole;
+    const jobs = whole.jobs.filter((row) => !row.forked_from_job_id);
     const own = new Set(jobs.map((row) => row.id));
     return {
-      ...thread,
+      ...whole,
       jobs,
-      messages: thread.messages.filter((message) => own.has(message.job_id)),
+      messages: whole.messages.filter((message) => own.has(message.job_id)),
     };
   }, [hideForkedHistory, thread]);
   const adapter = useMemo(
@@ -493,6 +528,7 @@ export function useAgentJob(
     [jobId, reads],
   );
   const historyLoading = !(loadedCursor?.jobId === api?.id && loadedCursor?.reads === reads);
+  const readThroughTurn = lastTurnRead(loadedCursor, reads, thread);
   const job = useMemo(() => {
     if (!api) return null;
     return adapter.project(api, {
@@ -502,8 +538,9 @@ export function useAgentJob(
       thread: visibleThread,
       threadEvents: log.thread,
       historyLoading,
+      readThroughTurn,
     });
-  }, [adapter, api, gitMetadata, historyLoading, log, visibleThread]);
+  }, [adapter, api, gitMetadata, historyLoading, log, readThroughTurn, visibleThread]);
   // The thread read is a snapshot, so the current turn's row comes from the live one.
   const threadJobs = useMemo(() => {
     const rows = thread?.jobs ?? [];

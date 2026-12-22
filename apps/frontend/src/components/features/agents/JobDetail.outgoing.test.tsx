@@ -55,6 +55,15 @@ function heldSend() {
   };
 }
 
+const pendingMessage = (prompt: string): PendingMessageApi => ({
+  id: 'message-1',
+  thread_id: 'thread',
+  position: 1,
+  state: 'queued',
+  revision: 1,
+  prompt,
+});
+
 const nextTurn = { id: 'job-2', turn_no: 2 } as NonNullable<ThreadMessageResultApi['job']>;
 const transcript = () => screen.getByRole('region', { name: 'Task progress' });
 const savedDraft = () =>
@@ -112,19 +121,63 @@ describe('a follow-up that starts the next turn', () => {
     expect(transcript().querySelector('[data-outgoing-message]')).toBeNull();
   });
 
+  it('keeps the finished turn on the page, whole, as the next one takes its place', async () => {
+    vi.mocked(getThreadQueue).mockResolvedValue(queue('succeeded'));
+    const request = heldSend();
+    const REPLY = 'The parser reads every field';
+    const events: AgentJob['events'] = [{ kind: 'message', text: REPLY }];
+    const { rerender } = render(<JobDetail job={turn(1, { events })} userId="alice" />);
+    const pill = screen.getByRole('group', { name: 'Run status' });
+    const finished = transcript().querySelector('[data-turn-key="job-1"]')!;
+    const reply = within(transcript()).getByText(REPLY);
+    expect(pill).toHaveTextContent('Done');
+
+    await send(PROMPT);
+    expect(pill).toHaveTextContent('Queued');
+    expect(within(transcript()).getAllByText('Write the parser')).toHaveLength(1);
+    const starting = transcript().querySelector('[data-outgoing-message]')!;
+    expect(finished.nextElementSibling).toBe(starting);
+
+    await request.answer({ pending: null, job: nextTurn });
+    const history: NonNullable<AgentJob['historyTurns']> = [
+      {
+        jobId: 'job-1',
+        turnNo: 1,
+        state: 'done',
+        forkable: false,
+        messages: [{ id: 1, role: 'user', content: 'Write the parser', jobId: 'job-1' }],
+        events,
+      },
+    ];
+    const next = { prompt: PROMPT, state: 'queued', attempts: [], historyTurns: history } as const;
+    rerender(<JobDetail job={turn(2, { ...next, attempts: [] })} userId="alice" />);
+    expect(pill).toHaveTextContent('Queued');
+    expect(within(transcript()).getByText(REPLY)).toBe(reply);
+    expect(transcript().querySelector('[data-turn-key="job-1"]')).toBe(finished);
+    expect(transcript().querySelector('[data-turn-key="job-2"]')).toBe(starting);
+    expect(within(transcript()).getAllByText('Write the parser')).toHaveLength(1);
+  });
+
   it('puts a failed send back in the box with the reason, and sends it as it was', async () => {
     vi.mocked(getThreadQueue).mockResolvedValue(queue('succeeded'));
     const first = heldSend();
-    render(<JobDetail job={turn(1)} userId="alice" />);
+    const events: AgentJob['events'] = [{ kind: 'message', text: 'The parser reads every field' }];
+    render(<JobDetail job={turn(1, { events })} userId="alice" />);
+    const finished = transcript().querySelector('[data-turn-key="job-1"]')!;
+    const before = finished.innerHTML;
 
     const box = await send(PROMPT);
     expect(box).toHaveValue('');
     expect(within(transcript()).getAllByText(PROMPT)).toHaveLength(1);
+    expect(screen.getByRole('group', { name: 'Run status' })).toHaveTextContent('Queued');
 
     await first.refuse(new Error('The server did not answer'));
     expect(await screen.findByRole('alert')).toHaveTextContent('The server did not answer');
     expect(box).toHaveValue(PROMPT);
     expect(within(transcript()).queryByText(PROMPT)).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Run status' })).toHaveTextContent('Done');
+    expect(transcript().querySelector('[data-turn-key="job-1"]')).toBe(finished);
+    expect(finished.innerHTML).toBe(before);
 
     const retry = heldSend();
     fireEvent.keyDown(box, { key: 'Enter' });
@@ -140,6 +193,74 @@ describe('a follow-up that starts the next turn', () => {
   });
 });
 
+describe.each([
+  ['has not said so yet', 'succeeded'],
+  ['says it waits for a host', 'queued'],
+])(
+  'a second follow-up, sent before the page shows the first one’s turn, when the queue %s',
+  (_, state) => {
+    const SECOND = 'And then the empty file';
+    const REPLY = 'The parser reads every field';
+    const pill = () => screen.getByRole('group', { name: 'Run status' });
+
+    /** The first message is a turn on the server; the page still shows the finished one. */
+    async function firstWaits() {
+      vi.mocked(getThreadQueue).mockResolvedValue(queue('succeeded'));
+      const first = heldSend();
+      const finished = turn(1, { events: [{ kind: 'message', text: REPLY }] });
+      const { rerender } = render(<JobDetail job={finished} userId="alice" />);
+      await send(PROMPT);
+      await first.answer({ pending: null, job: nextTurn });
+      await waitFor(() => expect(window.location.pathname).toBe('/job-2'));
+      vi.mocked(getThreadQueue).mockResolvedValue({ ...queue(state), latest_job_id: 'job-2' });
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+      expectFirst();
+
+      const second = heldSend();
+      const box = await send(SECOND);
+      await waitFor(() => expect(submitThreadMessage).toHaveBeenCalledTimes(2));
+      // It is not a turn of its own: the box keeps it until the server says where it went.
+      expect(box).toHaveValue(SECOND);
+      expectFirst();
+      return { second, box, rerender };
+    }
+
+    /** The first message alone stands as the next turn, after the finished one. */
+    function expectFirst() {
+      expect(within(transcript()).getAllByText(PROMPT)).toHaveLength(1);
+      const [starting, ...others] = transcript().querySelectorAll('[data-outgoing-message]');
+      expect(others).toEqual([]);
+      expect(starting).toHaveTextContent(PROMPT);
+      expect(starting).not.toHaveTextContent('Sending…');
+      expect(within(transcript()).getAllByText(REPLY)).toHaveLength(1);
+      expect(pill()).toHaveTextContent('Queued');
+    }
+
+    it('leaves the first in place when the server queues it', async () => {
+      const { second, box, rerender } = await firstWaits();
+      const pending = pendingMessage(SECOND);
+      await second.answer({ pending, job: null });
+      await waitFor(() => expect(box).toHaveValue(''));
+      expectFirst();
+      const queued = screen.getByRole('region', { name: 'Queued messages' });
+      expect(within(queued).getByText(SECOND)).toBeInTheDocument();
+
+      const read = turn(2, { prompt: PROMPT, state: 'queued', attempts: [] });
+      rerender(<JobDetail job={read} userId="alice" />);
+      expect(within(transcript()).getAllByText(PROMPT)).toHaveLength(1);
+      expect(transcript().querySelector('[data-outgoing-message]')).toBeNull();
+    });
+
+    it('leaves the first in place when it fails, and keeps its own text in the box', async () => {
+      const { second, box } = await firstWaits();
+      await second.refuse(new Error('The server did not answer'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('The server did not answer');
+      expect(box).toHaveValue(SECOND);
+      expectFirst();
+    });
+  },
+);
+
 describe('a follow-up sent while a turn runs', () => {
   it('stays in the box until the queue shows it, and only there', async () => {
     vi.mocked(getThreadQueue).mockResolvedValue(queue('running'));
@@ -151,15 +272,7 @@ describe('a follow-up sent while a turn runs', () => {
     expect(within(transcript()).queryByText(PROMPT)).not.toBeInTheDocument();
     expect(screen.queryByText('Sending…')).not.toBeInTheDocument();
 
-    const pending: PendingMessageApi = {
-      id: 'message-1',
-      thread_id: 'thread',
-      position: 1,
-      state: 'queued',
-      revision: 1,
-      prompt: PROMPT,
-    };
-    await request.answer({ pending, job: null });
+    await request.answer({ pending: pendingMessage(PROMPT), job: null });
     await waitFor(() => expect(box).toHaveValue(''));
     expect(
       within(screen.getByRole('region', { name: 'Queued messages' })).getByText(PROMPT),
