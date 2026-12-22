@@ -3,15 +3,6 @@
 Every side effect has a preceding checkpoint. A recovered acquisition is
 queried, never blindly recreated. The execution lease fences database writes;
 fixed resource identity and request parameters bound the external effects.
-
-The reconciler schedules the periodic work, claims and dispatches each
-operation, and holds the step primitives every workflow shares (checkpoint,
-finish, fence, observation). Renewal and Host rollout run here; acquisition
-(:mod:`~cloud_agent.application.compute_acquisition`), retirement
-(:mod:`~cloud_agent.application.compute_retirement`), the provider release
-(:mod:`~cloud_agent.application.compute_release`) and node rotation
-(:mod:`~cloud_agent.application.compute_rotation`) each run in their own
-collaborator.
 """
 
 from __future__ import annotations
@@ -74,46 +65,31 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-# A host release must not run beside another deployment of the same machine.
 _RELEASE_MUTATIONS = {"acquire", "import", "upgrade", "retire", "rotate", "discard"}
 _RELEASE_ACTIVE = {"pending", "running", "waiting", "unknown"}
-# Prepare can fail without draining. Stop retrying a release that keeps failing
-# that way; an administrator retry clears the counter and tries again.
+# Prepare can fail without draining. An administrator's retry clears the counter.
 _RELEASE_ATTEMPTS = 3
-# A deployment drain fence normally lasts one rollout. Kept this long on a Host
-# that is off the control plane's commit, it is reported: the Host can neither
-# take work nor be rolled forward until someone resumes it.
+# A deployment drain fence normally lasts one rollout. One kept this long on a Host
+# off the control plane's commit is reported: someone has to resume it.
 _RELEASE_FENCE_ALERT_AFTER = timedelta(minutes=30)
-
-
 # How long past its recorded deadline a missing resource is taken as ended.
 _EXPIRY_GRACE = timedelta(minutes=10)
-# How long an extension the provider neither applies nor refuses is awaited.
-# Every other operation of the allocation waits for it meanwhile; afterwards
-# it blocks, so a move can start and a retry can send the same target again.
+# How long an extension the provider neither applies nor refuses is awaited. The
+# allocation's other operations wait meanwhile, so it then blocks.
 _EXTENSION_CONFIRMATION = timedelta(minutes=10)
-# How often an operation that found no node free checks again. Nothing is
-# reserved meanwhile, and each check asks the provider about every preferred
-# node type, so it waits longer than other retryable refusals.
+# An operation that found no node free checks again this often: each check asks the
+# provider about every preferred node type.
 _CAPACITY_RECHECK_SECONDS = 300
-# How soon an operation refused for a retryable reason is tried again: 30 s,
-# then twice as long after each further refusal with the same code at the same
-# step, up to the cap. A Host whose sandbox manager the control plane could not
-# reach kept an upgrade retrying every 30 s for ten hours, each try an SSH
-# readiness check and a provider inspection; at the cap that is six an hour.
+# A refusal for a retryable reason is tried again after 30 s, then twice as long
+# after each further one with the same code at the same step, up to the cap.
 _RETRY_FIRST_SECONDS = 30
 _RETRY_BACKOFF_CAP_SECONDS = 600
-# How long an ended server whose records the store keeps waits for the next
-# try: 10 minutes, then twice as long after each further refusal for the same
-# reason, up to an hour. Each try holds the runner-policy and compute-topology
-# locks exclusively, as Remove server does, so every claim, heartbeat and Fork
-# waits for it; a server kept until an administrator acts, such as one whose
-# Host is the placement pin, is tried about once an hour.
+# An ended server whose records the store keeps is tried again after 10 minutes,
+# doubling per refusal for the same reason up to an hour: each try holds the
+# runner-policy and compute-topology locks that every claim and heartbeat needs.
 _ENDED_REMOVAL_RETRY = timedelta(minutes=10)
 _ENDED_REMOVAL_RETRY_CAP = timedelta(hours=1)
-# At most this many ended servers are tried in one pass, as the renewals and
-# reads of the servers still running wait behind each try in that pass. The
-# rest are tried on the next pass, as after a deploy that finds a backlog.
+# Renewals and reads of the running servers wait behind each try in a pass.
 _ENDED_REMOVALS_PER_PASS = 5
 
 
@@ -135,20 +111,13 @@ def _kept_again(kept: _Kept | None, now: datetime, reason: str) -> _Kept:
     return _Kept(now, reason, refusals)
 
 
-# How long a server released before its lease end stays listed once its
-# provider confirms it gone, so an administrator sees the release through. A
-# server whose lease ran out goes as soon as its provider confirms it gone.
+# How long a server released before its lease end stays listed once found gone, so an
+# administrator sees the release through.
 _RELEASED_KEPT_FOR = timedelta(hours=1)
 
 
 def _end_is_behind(row: dict[str, Any], now: datetime) -> bool:
-    """Whether an ended server's lease end has passed, or it was released an hour ago.
-
-    A release reports no lease end, so a released server is timed from the
-    later of its release and the read that found it gone: one whose provider
-    took long to confirm the release keeps the full hour too. Any later read
-    of it starts the hour again.
-    """
+    """Whether an ended server's lease end has passed, or it was released an hour ago."""
     expires = _moment(row.get("expires_at"))
     if expires is not None and row.get("expiration_known") and expires <= now:
         return True
@@ -156,6 +125,7 @@ def _end_is_behind(row: dict[str, Any], now: datetime) -> bool:
     if released is None:
         return False
     found_gone = _moment(row.get("observed_at"))
+    # A provider that took long to confirm the release keeps the full hour too.
     since = released if found_gone is None else max(released, found_gone)
     return now - since >= _RELEASED_KEPT_FOR
 
@@ -198,26 +168,17 @@ class ComputeReconciler:
         self._move_out_blocked_reported: set[str] = set()
         self._release_fenced_since: dict[str, datetime] = {}
         self._release_fence_reported: set[str] = set()
-        # Ended servers whose removal the store refused. Kept in memory: a
-        # restarted or second worker tries each once more, then waits again.
+        # In memory: a restarted or second worker tries each once more, then waits again.
         self._ended_kept: dict[str, _Kept] = {}
-        # Removals tried in the current pass, at most _ENDED_REMOVALS_PER_PASS.
         self._ended_tries = 0
 
     async def schedule(self) -> None:
-        """Observe leases and submit renewals even while retirement is blocked.
-
-        A released resource not yet seen gone is still read, and only read;
-        one seen gone is removed once its lease has run out or, if it was
-        released, an hour after it was found gone; a pass tries at most
-        ``_ENDED_REMOVALS_PER_PASS`` of them.
-        """
+        """Observe leases and submit renewals even while retirement is blocked."""
         now = _now()
         observation_seconds = compute_config.current_observation_seconds(
             self.commands.configuration
         )
         snapshot = await self.repository.scheduling_inventory()
-        # A kept server removed meanwhile, by an administrator or another worker.
         present = {row["id"] for row in snapshot.allocations}
         self._ended_kept = {key: kept for key, kept in self._ended_kept.items() if key in present}
         release = await load_host_release_for_allocations(
@@ -231,10 +192,8 @@ class ComputeReconciler:
                 await self._remove_ended(row, now)
                 continue
             operations = snapshot.operations.get(row["id"], [])
-            # A rejected credential is most likely refused again, so its
-            # servers are read hourly rather than at every interval. A read
-            # the provider answers clears a refusal that was passing, and
-            # saving a new credential queues one at once (update_connection).
+            # A rejected credential is most likely refused again: read hourly. An answered
+            # read clears the refusal, and saving a new credential queues one at once.
             rejected = row.get("connection_status") == CONNECTION_REJECTED
             if row.get("external_id"):
                 await self._queue_due_inspection(
@@ -252,14 +211,11 @@ class ComputeReconciler:
             if expires is not None and row.get("expiration_known"):
                 await self._report_blocked_move_out(row, policy, now, expires)
                 await self._remind_unfinished_move_out(row, policy, now, expires)
-            # Renewal and node replacement wait for a working credential: a
-            # renewal refused now would use up its request, so none would be
-            # sent once the account works again.
+            # A renewal refused for its credential would use up its request.
             if rejected or not policy.enabled or expires is None or not row.get("expiration_known"):
                 continue
-            # An extension is tried, and granted or given up, before the
-            # move-out window opens, so a granted one keeps the groups where
-            # they are.
+            # An extension is granted or given up before the move-out window opens, so a
+            # granted one keeps the groups where they are.
             window = move_out_window_seconds(policy.model_dump())
             renew_before = max(
                 policy.renew_before_seconds,
@@ -271,8 +227,7 @@ class ComputeReconciler:
                 continue
             lifecycle = snapshot.lifecycle_operations.get(row["id"], [])
             trigger = self.rotation.due(row, policy, lifecycle, now, expires)
-            # A rollout already occupies this machine. Keep renewing the lease
-            # it is still serving; do not start a node replacement beside it.
+            # A rollout already occupies this machine: do not start a replacement beside it.
             release_moving = host_release_blocks_rotation(operations, release)
             started = (
                 trigger is not None
@@ -285,17 +240,14 @@ class ComputeReconciler:
                 and not release_moving
                 and (started or await self.rotation.replaces_in_time(lifecycle, now, expires))
             ):
-                # A node at its maximum age is replaced rather than extended
-                # while its move can finish in time. A stuck, cancelled or late
-                # move, or none at all, still needs the lease.
+                # Replaced rather than extended while its move can finish in time.
                 continue
             request_id = f"renew:{row['id']}:{int(expires.timestamp())}:{row['revision']}"
             if any(op["request_id"] == request_id for op in operations):
                 continue
             request = ExtendComputeRequest(
                 request_id=request_id,
-                # Whole seconds: a provider that keeps expirations to the
-                # second can then report exactly the target it was sent.
+                # Whole seconds: some providers report expirations only to the second.
                 target_expires_at=(
                     now + timedelta(seconds=policy.extend_to_horizon_seconds)
                 ).replace(microsecond=0),
@@ -329,13 +281,7 @@ class ComputeReconciler:
     async def _report_blocked_move_out(
         self, row: dict[str, Any], policy: RenewalPolicy, now: datetime, expires: datetime
     ) -> None:
-        """Alert once, inside the move-out window, when groups will stay with the machine.
-
-        Either the move cannot start (or continue) and the reason code says
-        why, or it runs but some groups can never move: no checkpoint covers
-        them, or their image cannot be pulled elsewhere. Reported while there
-        is still time to act, unlike the reminder just before the lease ends.
-        """
+        """Alert once, inside the move-out window, when groups will stay with the machine."""
         window = move_out_window_seconds(policy.model_dump())
         if window == 0 or expires <= now or expires - now > timedelta(seconds=window):
             return
@@ -352,12 +298,7 @@ class ComputeReconciler:
         else:
             return
         self._move_out_blocked_reported.add(key)
-        hosts = row.get("hosts") or []
-        await self.rotation._notify(
-            "compute_move_out_blocked",
-            host=hosts[0]["host"] if hosts else row["name"],
-            reason=reason,
-        )
+        await self.rotation.notify_server("compute_move_out_blocked", row, reason)
 
     async def _lose_reclaimed_groups(self, row: dict[str, Any]) -> None:
         """End the chats whose sandboxes went with a machine its provider reclaimed."""
@@ -366,34 +307,15 @@ class ComputeReconciler:
         )
         if not lost:
             return
-        hosts = row.get("hosts") or []
-        await self.rotation._notify(
-            "compute_groups_lost_with_server",
-            host=hosts[0]["host"] if hosts else row["name"],
-            reason=f"{len(lost)} groups lost",
+        await self.rotation.notify_server(
+            "compute_groups_lost_with_server", row, f"{len(lost)} groups lost"
         )
 
     async def _remove_ended(self, row: dict[str, Any], now: datetime) -> None:
         """Forget a server its provider confirms gone, once its end is behind it.
 
-        That is once its recorded lease end has passed or, if it was released,
-        ``_RELEASED_KEPT_FOR`` after the later of its release and the read that
-        found it gone (``_end_is_behind``). Nothing is left to
-        release, and its records would otherwise stay in Admin → Servers until
-        an administrator removed them. The removal goes through the store's
-        guards, as **Remove server** does: they keep the records while anything
-        still needs them, such as groups the machine took with it that are not
-        yet marked lost, and a later pass tries again (see
-        ``_ENDED_REMOVAL_RETRY``). The autoscaler counts no released server,
-        and the read that found an autoscaled server gone already released it
-        and returned its slot to the pool, unless an operation of its was still
-        queued; the removal then does both.
-
-        A server that ended before its lease end without a release stays until
-        that has passed, so an administrator can see why; one never released
-        and without a known lease end, such as an attached server, stays for
-        an administrator to remove. A pass tries at most
-        ``_ENDED_REMOVALS_PER_PASS``; the rest wait for the next.
+        The store's guards keep the records while anything still needs them, such as
+        groups not yet marked lost, and a later pass tries again.
         """
         if self._ended_tries >= _ENDED_REMOVALS_PER_PASS or not _end_is_behind(row, now):
             return
@@ -405,7 +327,7 @@ class ComputeReconciler:
             await self.commands.remove_server(row["id"], expected_revision=row["revision"])
         except StorageConflict as exc:
             if exc.code in {ConflictCode.REVISION_CONFLICT, ConflictCode.ALLOCATION_NOT_FOUND}:
-                # Changed or removed since this pass read it: the next pass reads it again.
+                # Changed or removed since this pass read it.
                 return
             again = _kept_again(kept, now, exc.code.value)
             if again.refusals == 1:
@@ -416,8 +338,7 @@ class ComputeReconciler:
             self._ended_kept[row["id"]] = again
             return
         except Exception as exc:
-            # Best effort: a failed removal must not hold up renewals and reads
-            # of the servers still running.
+            # A failed removal must not hold up the servers still running.
             logger.warning(
                 "compute_ended_server_removal_failed",
                 extra={"allocation_id": row["id"], "error_type": type(exc).__name__},
@@ -430,11 +351,7 @@ class ComputeReconciler:
     async def _remind_unfinished_move_out(
         self, row: dict[str, Any], policy: RenewalPolicy, now: datetime, expires: datetime
     ) -> None:
-        """Alert once when groups are still on a Host this close to its lease end.
-
-        They are still running a turn, have no checkpoint, or had nowhere to
-        go. Whatever has not moved when the lease ends stays with the machine.
-        """
+        """Alert once when groups are still on a Host this close to its lease end."""
         if (
             move_out_window_seconds(policy.model_dump()) == 0
             or expires - now > timedelta(seconds=max(policy.stop_claims_before_seconds, 300))
@@ -448,11 +365,8 @@ class ComputeReconciler:
         if remaining == 0:
             return
         self._move_out_reminded.add(key)
-        hosts = row.get("hosts") or []
-        await self.rotation._notify(
-            "compute_move_out_unfinished",
-            host=hosts[0]["host"] if hosts else row["name"],
-            reason=f"{remaining} groups not moved",
+        await self.rotation.notify_server(
+            "compute_move_out_unfinished", row, f"{remaining} groups not moved"
         )
 
     async def execute(self, operation: dict[str, Any]) -> None:  # noqa: PLR0912 complexity baseline, #771
@@ -485,46 +399,35 @@ class ComputeReconciler:
         except ValueError as exc:
             if isinstance(exc, StorageConflict) and exc.code is ConflictCode.OPERATION_LEASE_LOST:
                 return
-            # Only the store's typed refusals have a code; a provider's identity
-            # change or missing registration URL arrives as a ProviderError above.
             code = exc.code if isinstance(exc, StorageConflict) else None
             if code is ConflictCode.RESOURCE_IDENTITY_CHANGED and operation.get("allocation_id"):
-                await self.repository.set_admission_hold(
-                    allocation_id=operation["allocation_id"],
-                    purpose="lease_deadline",
-                    source_id=f"identity:{operation['allocation_id']}",
-                    scope="all_claims",
-                    **self._fence(operation),
-                )
-            pre_submit = code is ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED
-            await self._finish(
-                operation,
-                "blocked",
-                operation["step"],
-                (
-                    "Autoscaling prerequisites changed before provider submission."
-                    if pre_submit
-                    else "Resource state changed; inspect the operation before retrying."
-                ),
-                result={
-                    # An earlier create still unresolved may yet land: its hold stays.
-                    **(
-                        {"external_pending": False}
-                        if pre_submit and not operation.get("result", {}).get("unresolved_creates")
-                        else {}
-                    ),
-                    "blocked_reasons": [
-                        {
-                            "code": str(code) if pre_submit else "resource_state_conflict",
-                            "message": (
-                                "Revalidate autoscaling connections and retry."
-                                if pre_submit
-                                else "Resource identity or state no longer matches this operation."
-                            ),
-                        }
-                    ],
-                },
-            )
+                await self._hold_changed_identity(operation)
+            message = "Resource state changed; inspect the operation before retrying."
+            reason = {
+                "code": "resource_state_conflict",
+                "message": "Resource identity or state no longer matches this operation.",
+            }
+            result: dict[str, Any] = {}
+            if code is ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED:
+                message = "Autoscaling prerequisites changed before provider submission."
+                reason = {
+                    "code": str(code),
+                    "message": "Revalidate autoscaling connections and retry.",
+                }
+                # An earlier create still unresolved may yet land: its hold stays.
+                if not operation.get("result", {}).get("unresolved_creates"):
+                    result["external_pending"] = False
+            result["blocked_reasons"] = [reason]
+            await self._finish(operation, "blocked", operation["step"], message, result=result)
+
+    async def _hold_changed_identity(self, operation: dict[str, Any]) -> None:
+        await self.repository.set_admission_hold(
+            allocation_id=operation["allocation_id"],
+            purpose="lease_deadline",
+            source_id=f"identity:{operation['allocation_id']}",
+            scope="all_claims",
+            **self._fence(operation),
+        )
 
     async def _bootstrap_blocked(
         self,
@@ -534,7 +437,6 @@ class ComputeReconciler:
         observation: ResourceObservation | None = None,
         provider_id: str | None = None,
     ) -> None:
-        # Public diagnostics use our vocabulary, never remote exception/output text.
         blocked = bootstrap_reasons(reasons)
         if not blocked:
             blocked = [
@@ -570,12 +472,8 @@ class ComputeReconciler:
     ) -> None:
         """Queue one rollout when a host this control plane installed is not on its commit.
 
-        Whatever its resource lifecycle: a provisioned server it manages, or an
-        attached SSH server it only observes. Both were installed from a
-        deployment profile, and the exact-SHA claim fence keeps a host off any
-        other commit from taking new chats, so a host left behind would never
-        serve again. An observation-only import has no deployment profile: this
-        control plane installed nothing there, and it never upgrades it.
+        The exact-SHA claim fence keeps such a host from taking new chats until then. An
+        observation-only import has no deployment profile and is never upgraded.
         """
         if not row.get("external_id"):
             return
@@ -633,15 +531,8 @@ class ComputeReconciler:
         profile: dict[str, Any],
         now: datetime,
     ) -> None:
-        """Alert once when a deployment drain fence keeps a Host off this release.
-
-        The rollout waits for the fence, which a deployment normally clears
-        within one run. Left behind, it keeps the Host from taking work and
-        from being rolled forward, so it never gains what a newer release
-        adds, such as checkpoints its groups would need to move out.
-        """
-        hosts = row.get("hosts") or []
-        host = await self.host_pool.get_host(host=hosts[0]["host"])
+        """Alert once when a deployment drain fence keeps a Host off this release."""
+        host = await self.host_pool.get_host(host=row["hosts"][0]["host"])
         if host is None or not host.get("enrolled") or self._on_release(host, profile, release):
             self._release_fenced_since.pop(row["id"], None)
             return
@@ -650,26 +541,16 @@ class ComputeReconciler:
         if now - since < _RELEASE_FENCE_ALERT_AFTER or key in self._release_fence_reported:
             return
         self._release_fence_reported.add(key)
-        await self.rotation._notify(
-            "compute_host_release_blocked",
-            host=hosts[0]["host"],
-            reason="deployment drain fence active",
+        await self.rotation.notify_server(
+            "compute_host_release_blocked", row, "deployment drain fence active"
         )
 
     async def _upgrade(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:  # noqa: PLR0912 complexity baseline, #771
-        """Deploy this control plane's host bundle and record that release.
-
-        The host recipe builds the replacement before it drains runners, and it
-        lets in-flight turns finish. Enrollment and package installation stay
-        as they are. A rollout that stops advertising a generation is put back
-        on the stored bundle before this operation gives up.
-        """
+        """Deploy this control plane's host bundle and record that release."""
         release = load_control_plane_host_release()
         target = (operation.get("parameters") or {}).get("deployment_sha")
         if release is not None and target and release.sha != target:
-            # A newer control plane replaced the one that queued this update,
-            # and queues its own once this one ends. Not a refusal: the reason
-            # this update was still waiting stays in its result as it was.
+            # Not a refusal: the newer control plane queues its own update.
             await self._finish(
                 operation,
                 "cancelled",
@@ -696,12 +577,10 @@ class ComputeReconciler:
         profile = DeploymentProfile.model_validate(allocation["deployment_profile"])
         observation = await self._inspect(operation, allocation)
         if observation.state != "ready" or len(observation.nodes) != 1:
-            await self._finish(
+            await self._wait(
                 operation,
-                "waiting",
                 "waiting_for_resource",
                 "Waiting for the server to be ready before updating its host.",
-                retry=30,
             )
             return
         allocation = await self._allocation(allocation["id"])
@@ -714,39 +593,32 @@ class ComputeReconciler:
         intent = self._bootstrap_intent(operation, allocation, node)
         host = await self.host_pool.get_host(host=intent.host)
         if host is None or not host.get("enrolled"):
-            await self._finish(
+            await self._wait(
                 operation,
-                "waiting",
                 "waiting_for_heartbeat",
                 "Waiting for the Host to register before updating it.",
-                retry=30,
             )
             return
         if host.get("drain_fence_active"):
-            await self._finish(
+            await self._wait(
                 operation,
-                "waiting",
                 "waiting_for_drain",
                 "Waiting for the current deployment drain to finish.",
                 retry=60,
             )
             return
-        # The release goes to the Host as the bytes read beside this control
-        # plane: the bootstrap deploys only a stored profile's bundle by its
-        # reference, and the stored profile records this release only once the
-        # Host runs it, so a failed rollout can still restore the stored bundle.
+        # Sent as bytes: the stored profile records this release only once the Host runs it,
+        # so a failed rollout can still restore the stored bundle.
         release_profile = profile.model_copy(
             update={"source_sha256": release.digest, "deployment_sha": release.sha}
         )
         advertises = shared_deployment_capability(release.sha) in (host.get("capabilities") or [])
         if not advertises:
             if host.get("status") != "online":
-                await self._finish(
+                await self._wait(
                     operation,
-                    "waiting",
                     "waiting_for_heartbeat",
                     "Waiting for the Host to be online before updating it.",
-                    retry=30,
                 )
                 return
             if not operation.get("result", {}).get("deployed"):
@@ -779,15 +651,14 @@ class ComputeReconciler:
                 or not host.get("enrolled")
                 or shared_deployment_capability(release.sha) not in (host.get("capabilities") or [])
             ):
-                await self._finish(
+                await self._wait(
                     operation,
-                    "waiting",
                     "waiting_for_heartbeat",
                     "Waiting for the Host to advertise the control-plane release.",
                     retry=15,
                 )
                 return
-        await self._require_fresh_host(host)
+        await self.require_fresh_host(host)
         await self.repository.advance_host_release(
             allocation_id=allocation["id"],
             previous_sha=profile.deployment_sha,
@@ -816,16 +687,14 @@ class ComputeReconciler:
     ) -> None:
         """Retry a rollout that left the previous generation up; otherwise restore it."""
         reasons = deployed.blocked_reasons
-        # Only an explicit dark host is restored. A missing flag is not evidence
-        # that the previous generation was taken down, and restoring would drain it.
+        # Only an explicit dark host is restored: restoring one that still serves drains it.
         replaced = deployed.advertising is False
         if not replaced:
             if deployed.advertising is True:
                 attempts = int(operation.get("result", {}).get("release_attempts") or 0) + 1
                 if attempts < _RELEASE_ATTEMPTS:
-                    await self._finish(
+                    await self._wait(
                         operation,
-                        "waiting",
                         "deploying",
                         "The rollout stopped before replacing the running generation.",
                         result={"release_attempts": attempts},
@@ -854,26 +723,23 @@ class ComputeReconciler:
             result={"restored": True},
         )
 
-    async def _require_fresh_host(self, host: dict[str, Any] | None) -> None:
+    async def require_fresh_host(self, host: dict[str, Any] | None) -> None:
         """Refuse to record a release the control plane cannot currently reach."""
         last = None if host is None else _moment(host.get("last_heartbeat_at"))
         if host is None or last is None or _now() - last > timedelta(seconds=90):
             raise ProviderError("host_stale", "The Host heartbeat is stale", retryable=True)
         sandbox_manager = sandbox_manager_for_host(host)
-        if sandbox_manager is None:
-            raise ProviderError(
-                "sandbox_manager_unreachable",
-                "The control plane cannot reach the Host sandbox manager",
-                retryable=True,
-            )
         try:
-            await sandbox_manager.health()
+            if sandbox_manager is not None:
+                await sandbox_manager.health()
+                return
         except SandboxManagerError:
-            raise ProviderError(
-                "sandbox_manager_unreachable",
-                "The control plane cannot reach the Host sandbox manager",
-                retryable=True,
-            ) from None
+            pass
+        raise ProviderError(
+            "sandbox_manager_unreachable",
+            "The control plane cannot reach the Host sandbox manager",
+            retryable=True,
+        )
 
     async def _inspect(
         self, operation: dict[str, Any], allocation: dict[str, Any]
@@ -887,7 +753,7 @@ class ComputeReconciler:
                 raise
             observation = expired
         await self._save_observation(operation, allocation, observation)
-        # Either way the provider accepted the credential: an absence is a 404.
+        # An absence is also an answer: the provider accepted the credential.
         await self._record_account_answer(allocation, None)
         return observation
 
@@ -896,16 +762,9 @@ class ComputeReconciler:
     ) -> None:
         """Keep on the provider account whether the provider refused its credential.
 
-        ``code`` is None when the provider answered, which clears a rejection,
-        and ``credential_invalid`` when it refused the credential, which marks
-        the account rejected; any other failure says nothing about it. The
-        revision is the one read with the allocation, before any provider
-        call, so a credential saved since is never marked by this answer.
-        The status read with it may be out of date (an answered read earlier
-        in this operation, or another operation, may have changed it), so
-        every answer goes to the repository, which changes only a status
-        that differs. Best effort, after the observation or the operation's
-        outcome is saved: a storage failure here never replaces that.
+        ``code`` is None when the provider answered. Uses the revision read before the
+        provider call, so a credential saved since is never marked by this answer. A
+        storage failure here never replaces the observation or the operation's outcome.
         """
         if allocation is None or code not in {None, "credential_invalid"}:
             return
@@ -932,9 +791,7 @@ class ComputeReconciler:
     ) -> ResourceObservation | None:
         """Treat a missing resource as ended only once its own recorded lease has run out.
 
-        Absence alone never proves deletion: visibility or credentials can
-        change. Past the lease the provider has ended it regardless, so the
-        recorded deadline is the evidence.
+        Absence alone never proves deletion: visibility or credentials can change.
         """
         expires = _moment(allocation.get("expires_at"))
         if (
@@ -960,25 +817,12 @@ class ComputeReconciler:
             {key: operation["parameters"][key] for key in ("target_expires_at", "reason")}
         )
         observation = await self._inspect(operation, allocation)
-        if observation.expires_at is not None and request.granted_by(observation.expires_at):
-            await self._finish(
-                operation,
-                "succeeded",
-                "extended",
-                "Provider confirmed the requested expiration.",
-                result={
-                    "target_expires_at": request.target_expires_at.isoformat(),
-                    "actual_expires_at": observation.expires_at.isoformat(),
-                    "external_pending": False,
-                    "blocked_reasons": [],
-                },
-            )
+        if await self._extension_granted(operation, request, observation):
             return
         if observation.state == "terminated":
             raise ProviderError("resource_terminated", "The resource can no longer be renewed")
         if operation.get("result", {}).get("extension_requested"):
-            # Query before any retry. A known smaller deadline is a partial
-            # approval, not success and not a reason to silently add more time.
+            # A known smaller deadline is a partial approval, not a reason to add more time.
             initial = _moment(operation.get("result", {}).get("extension_initial_expires_at"))
             progressed = (
                 initial is not None
@@ -1002,8 +846,7 @@ class ComputeReconciler:
                     },
                 )
             elif _now() - requested_at >= _EXTENSION_CONFIRMATION:
-                # The deadline has not moved since the request. Stop holding
-                # the allocation's other work: the target is absolute, so a
+                # Stop holding the allocation's other work: the target is absolute, so a
                 # retry may safely send the same request again.
                 message = (
                     "The provider neither applied nor refused the extension. "
@@ -1022,13 +865,11 @@ class ComputeReconciler:
                     },
                 )
             else:
-                await self._finish(
+                await self._wait(
                     operation,
-                    "waiting",
                     "confirming_extension",
                     "Waiting to confirm the previous extension request.",
                     result={"external_pending": True},
-                    retry=30,
                 )
             return
         await self._checkpoint(
@@ -1062,28 +903,33 @@ class ComputeReconciler:
         )
         observed = receipt.observation or await provider.inspect(self._ref(allocation))
         await self._save_observation(operation, allocation, observed)
-        if observed.expires_at is not None and request.granted_by(observed.expires_at):
-            await self._finish(
+        if not await self._extension_granted(operation, request, observed):
+            await self._wait(
                 operation,
-                "succeeded",
-                "extended",
-                "Provider confirmed the requested expiration.",
-                result={
-                    "target_expires_at": request.target_expires_at.isoformat(),
-                    "actual_expires_at": observed.expires_at.isoformat(),
-                    "external_pending": False,
-                    "blocked_reasons": [],
-                },
-            )
-        else:
-            await self._finish(
-                operation,
-                "waiting",
                 "confirming_extension",
                 "Extension submitted; waiting for the actual expiration.",
                 result={"external_pending": True},
-                retry=30,
             )
+
+    async def _extension_granted(
+        self, operation: dict[str, Any], request: ExtendRequest, observation: ResourceObservation
+    ) -> bool:
+        """Finish the extension if the observed lease end satisfies the request."""
+        if observation.expires_at is None or not request.granted_by(observation.expires_at):
+            return False
+        await self._finish(
+            operation,
+            "succeeded",
+            "extended",
+            "Provider confirmed the requested expiration.",
+            result={
+                "target_expires_at": request.target_expires_at.isoformat(),
+                "actual_expires_at": observation.expires_at.isoformat(),
+                "external_pending": False,
+                "blocked_reasons": [],
+            },
+        )
+        return True
 
     async def _save_observation(
         self,
@@ -1135,7 +981,7 @@ class ComputeReconciler:
             saved.get("observed_state") in {"terminated", "absent"}
             and observation.state != "terminated"
         ):
-            # The resource's terminal proof stood; this stale read sets no holds.
+            # The resource's terminal proof stood.
             return
         policy = RenewalPolicy.model_validate(allocation.get("policy") or {})
         scope = None
@@ -1152,9 +998,8 @@ class ComputeReconciler:
             scope=scope,
             **self._fence(operation),
         )
-        # Within the move-out window every claim stops here, so each chat's
-        # next turn is taken by another Host from its group's checkpoint, and
-        # the move-out sweep stops and hands over the idle groups.
+        # Every claim stops here within the window, so another Host takes each chat's next
+        # turn from its checkpoint and the move-out sweep hands over the idle groups.
         window = move_out_window_seconds(policy.model_dump())
         await self.repository.set_move_out_hold(
             allocation_id=allocation["id"],
@@ -1237,19 +1082,12 @@ class ComputeReconciler:
         code = getattr(exc, "code", "credential_unavailable")
         retryable = bool(getattr(exc, "retryable", False))
         if operation.get("allocation_id") and operation["kind"] not in {"rotate", "upgrade"}:
-            # A failed move says nothing about the old node's lease; recording
-            # it would stop new chats there until the next observation.
+            # A failed move says nothing about the old node's lease.
             await self.repository.record_observation_error(
                 allocation_id=operation["allocation_id"], message=code, **self._fence(operation)
             )
             if code in {"resource_identity_changed", "machine_identity_changed"}:
-                await self.repository.set_admission_hold(
-                    allocation_id=operation["allocation_id"],
-                    purpose="lease_deadline",
-                    source_id=f"identity:{operation['allocation_id']}",
-                    scope="all_claims",
-                    **self._fence(operation),
-                )
+                await self._hold_changed_identity(operation)
         streak = await self._finish_refusal(
             operation,
             exc,
@@ -1257,8 +1095,7 @@ class ComputeReconciler:
             retryable=retryable,
             provider_id=(allocation or {}).get("provider_id"),
         )
-        # Once a run of refusals for the same reason, not on every retry:
-        # the operation itself shows that it is still waiting.
+        # Once a run of refusals for the same reason, not on every retry.
         if streak is None or streak["count"] == 1:
             logger.warning(
                 "compute_operation_needs_attention",
@@ -1278,30 +1115,27 @@ class ComputeReconciler:
         code: str,
         *,
         retryable: bool,
-        provider_id: str | None = None,
+        provider_id: str | None,
     ) -> dict[str, Any] | None:
         """Finish a refused operation; return its retry streak when it will be retried."""
         streak: dict[str, Any] | None = None
         if code == "result_unknown" and operation["kind"] in {"extend", "retire"}:
-            await self._finish(
+            await self._wait(
                 operation,
-                "waiting",
                 "confirming",
                 "The provider outcome is being checked.",
                 result={
                     "external_pending": True,
                     **provider_diagnostic_result(exc, operation, outcome="waiting"),
                 },
-                retry=30,
             )
         elif code == "result_unknown" and (
             operation.get("result", {}).get("resource_ref")
             or operation.get("step") in {"deploying", "verifying_host", "waiting_for_heartbeat"}
         ):
             streak = _retry_streak(operation, code)
-            await self._finish(
+            await self._wait(
                 operation,
-                "waiting",
                 operation["step"],
                 "Connection and deployment readiness will be checked again.",
                 result={
@@ -1327,8 +1161,7 @@ class ComputeReconciler:
                     and operation.get("step") == "failed_resource_released"
                 )
             )
-            # A server being created keeps its progress while its provider
-            # misses a few reads (compute_creation_progress).
+            state = "failed" if terminal_acquire else "waiting" if retryable else "blocked"
             held = missed_read(operation, code, provider_id) if retryable else None
             message, shown = held or (
                 str(exc),
@@ -1336,18 +1169,12 @@ class ComputeReconciler:
             )
             await self._finish(
                 operation,
-                "failed" if terminal_acquire else "waiting" if retryable else "blocked",
+                state,
                 operation["step"],
                 message,
                 result={
                     **({"external_pending": False} if terminal_acquire else {}),
-                    **provider_diagnostic_result(
-                        exc,
-                        operation,
-                        outcome=(
-                            "failed" if terminal_acquire else "waiting" if retryable else "blocked"
-                        ),
-                    ),
+                    **provider_diagnostic_result(exc, operation, outcome=state),
                     **shown,
                     **({"retry_streak": streak} if streak is not None else {}),
                 },
@@ -1394,3 +1221,15 @@ class ComputeReconciler:
             result=progress_result(operation, result),
             retry_after_seconds=retry,
         )
+
+    async def _wait(
+        self,
+        operation: dict[str, Any],
+        step: str,
+        message: str,
+        *,
+        result: dict[str, Any] | None = None,
+        retry: float = 30,
+    ) -> None:
+        """Release the operation and look at it again in ``retry`` seconds."""
+        await self._finish(operation, "waiting", step, message, result=result, retry=retry)

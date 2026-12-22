@@ -1,30 +1,7 @@
-"""The protocol host: what the relay drives to reach one server.
+"""The protocol host: what the relay drives to reach one remote server.
 
-The relay used to be a forwarder. It took a JSON-RPC body from a sandbox, put
-the owner's credential on it and posted it upstream, because the *runtime* owned
-the protocol: the CLI spoke MCP, and the relay was a pipe with a filter in it.
-
-That only works while every server speaks the shape the CLI speaks. A generic
-connection can be a stateless-era server that refuses ``initialize``, a stdio
-program, or a server that answers a tool call with ``InputRequiredResult`` and
-expects the caller to come back with the answers.
-None of those are a pipe. So the platform speaks the protocol itself and
-presents one surface to the runtimes -- which is also what makes "all five
-coding agents" a statement about adapters rather than about five separate
-integrations.
-
-This module is that surface. It owns:
-
-- **Connecting**, including which era the server turned out to speak, and the
-  session record that ties a live protocol session to one member and one owner
-  lease generation.
-- **Discovery**, turning what a server advertises into the snapshot the
-  authorization layer reads.
-- **Calling**, including the multi-round-trip continuation, and normalizing a
-  result into the bounded, honest shape the runtimes render.
-- **Refusing stdio it cannot run.** A stdio server is a program in the task's
-  sandbox, started by the sandbox's MCP gateway, not by this process. Rather
-  than pretending, the host raises and says where it runs.
+It connects, discovers, calls, and normalizes a result into the bounded shape
+the runtimes render. A stdio server runs in the task's sandbox instead.
 """
 
 from __future__ import annotations
@@ -35,7 +12,7 @@ import contextlib
 import hashlib
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 from weakref import WeakValueDictionary
 
@@ -47,7 +24,7 @@ from cloud_agent.mcp.models import (
     McpConnection,
     Transport,
 )
-from cloud_agent.mcp.net_policy import EgressPolicy, protected_policy
+from cloud_agent.mcp.net_policy import EgressPolicy, normalize_url, protected_policy
 from cloud_agent.mcp.transports import (
     RemoteTransportConfig,
     TransportError,
@@ -56,40 +33,34 @@ from cloud_agent.mcp.transports import (
 
 logger = get_logger(__name__)
 
-#: A single text or base64 block the runtimes will render. Bounded because a
-#: tool result is on its way into a model's context, and an unbounded one is a
-#: job that dies of context exhaustion three calls later.
+#: A larger text block is truncated, and larger binary or structured content refused: a tool result
+#: goes into a model's context.
 MAX_CONTENT_BYTES = 512 * 1024
 MAX_CONTENT_BLOCKS = 64
 SESSION_CLOSE_TIMEOUT_S = 2.0
 SESSION_CHECK_TIMEOUT_S = 5.0
 SESSION_REAP_DEADLINE_S = 5.0
-#: The longest one discovery may take, connecting included, whatever the
-#: per-request timeout allows. A catalogue is many requests across four
-#: surfaces, each bounded by the connection's own timeout, and a server that
-#: answered each just in time could otherwise hold a test open for hours.
+#: The longest one discovery may take, connecting included. It is many requests, each bounded by the
+#: connection's own timeout.
 DISCOVERY_TIMEOUT_S = 240.0
 _CLEANUP_CONCURRENCY = 8
-
-#: Content types the platform can carry through unchanged.
-_RENDERABLE_BLOCKS = frozenset({"text", "image", "audio", "resource_link", "resource"})
+#: How many times one call answers a server that asks for input.
+_MAX_CONTINUATIONS = 3
 
 
 class HostError(RuntimeError):
     """Raised when a host operation cannot proceed, with a diagnosis kind."""
 
     def __init__(self, message: str, *, kind: str = "unreachable") -> None:
-        """Record the diagnosis kind alongside the message."""
         super().__init__(message)
         self.kind = kind
 
 
 def _unreadable(exc: Exception, *, connection_id: str) -> HostError:
-    """The host error for a failure no handler anticipated, logged with its cause.
+    """The host error for a failure no handler anticipated.
 
-    The message carries no detail of the failure: a server's reply is what
-    produced it, and echoing it would put that server's bytes into the relay's
-    answer and a model's context. The log keeps the cause for an operator.
+    Its cause goes to the log alone: a server's reply produced it, and the message
+    reaches a model's context.
     """
     logger.warning(
         "agent_mcp_unreadable_reply",
@@ -103,13 +74,11 @@ class SandboxProgram(HostError):
     """Raised for a stdio connection: it runs in the task's sandbox, not here."""
 
     def __init__(self, connection_id: str) -> None:
-        """Name the connection and where it runs instead."""
         super().__init__(
             f"connection {connection_id} is a program that runs in the chat's sandbox, "
             "not through the MCP relay",
             kind="launch_failed",
         )
-        self.connection_id = connection_id
 
 
 @dataclass(frozen=True)
@@ -121,7 +90,7 @@ class ContentBlock:
     data: str = ""
     mime_type: str = ""
     uri: str = ""
-    #: Set when the block was shortened, so a model is told rather than misled.
+    #: Told to the model rather than hidden from it.
     truncated: bool = False
     resource: dict[str, Any] | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
@@ -139,10 +108,8 @@ class ContentBlock:
         if self.type == "resource_link":
             payload["uri"] = self.uri
             payload.setdefault("name", self.uri)
-        if self.mime_type and self.type != "resource":
-            payload["mimeType"] = self.mime_type
-        if self.uri and self.type != "resource":
-            payload["uri"] = self.uri
+            if self.mime_type:
+                payload["mimeType"] = self.mime_type
         if self.truncated:
             payload["truncated"] = True
         return payload
@@ -150,14 +117,7 @@ class ContentBlock:
 
 @dataclass(frozen=True)
 class ToolResult:
-    """A normalized ``tools/call`` result.
-
-    ``unsupported`` is the honest part. A content block type this platform
-    cannot represent is named rather than dropped: a tool that returns an
-    image to a runtime with no image support has still returned something, and
-    reporting an empty result would tell the model the call succeeded with
-    nothing in it.
-    """
+    """A normalized ``tools/call`` result; ``unsupported`` names the block types that were left out."""
 
     content: tuple[ContentBlock, ...] = ()
     structured: dict[str, Any] | None = None
@@ -179,14 +139,7 @@ class ToolResult:
 
 @dataclass(frozen=True)
 class SessionKey:
-    """Which member owns one live protocol session.
-
-    ``member`` is the job-and-attempt identity the session belongs to. A
-    session is never shared between members: two turns of one conversation are
-    two members, and handing the second the first's protocol session would leak
-    the first's upstream state across an attempt boundary the platform treats
-    as a security boundary everywhere else.
-    """
+    """Which member (``job:attempt``) and lease own one live session; it is never shared between them."""
 
     connection_id: str
     member: str
@@ -228,19 +181,10 @@ class Session:
     key: SessionKey
     transport: Any
     handshake: protocol.Handshake
-    snapshot: CapabilitySnapshot | None = None
-    #: Server requests that arrived with no handler, kept so a caller can see
-    #: them rather than have them silently dropped.
-    pending_questions: list[dict[str, Any]] = field(default_factory=list)
     _active_operations: int = field(default=0, init=False, repr=False)
     _retired: bool = field(default=False, init=False, repr=False)
     _closed: bool = field(default=False, init=False, repr=False)
     _close_task: asyncio.Task[None] | None = field(default=None, init=False, repr=False)
-
-    @property
-    def protocol_version(self) -> str:
-        """The revision this session agreed."""
-        return self.handshake.protocol_version
 
     @property
     def reusable(self) -> bool:
@@ -259,14 +203,10 @@ class Session:
             raise
 
     async def _cleanup(self) -> None:
-        """Bound graceful termination separately from releasing local resources."""
-        self._closed = True
-        for method in ("terminate", "aclose"):
-            operation = getattr(self.transport, method, None)
-            if operation is not None:
-                with contextlib.suppress(Exception, asyncio.CancelledError):
-                    async with asyncio.timeout(SESSION_CLOSE_TIMEOUT_S):
-                        await operation()
+        for operation in (self.transport.terminate, self.transport.aclose):
+            with contextlib.suppress(Exception, asyncio.CancelledError):
+                async with asyncio.timeout(SESSION_CLOSE_TIMEOUT_S):
+                    await operation()
 
     async def retire(self) -> None:
         """Stop reuse after rotation while letting already dispatched calls finish."""
@@ -276,15 +216,12 @@ class Session:
 
     @contextlib.asynccontextmanager
     async def using(self) -> AsyncIterator[None]:
-        """Keep the transport alive and expose upstream failures as host errors.
+        """Keep the transport alive, and raise every failure as a :class:`HostError`.
 
-        Every failure leaves as a :class:`HostError`, including one nothing here
-        anticipated: the relay records an approved call's outcome only for the
-        errors it handles, and anything else leaves that call dispatched with
-        no terminal state. An unanticipated failure also retires the session,
-        because nothing says what state it left the connection in.
+        The relay handles no other error. One that leaves the connection in an unknown
+        state also retires the session.
         """
-        if self._closed or self._retired:
+        if not self.reusable:
             raise HostError("the upstream session was replaced; start a new request")
         self._active_operations += 1
         try:
@@ -313,27 +250,11 @@ class HostLimits:
     """Bounds applied to everything a server can send back."""
 
     max_content_bytes: int = MAX_CONTENT_BYTES
-    max_content_blocks: int = MAX_CONTENT_BLOCKS
-    max_continuations: int = 3
 
 
 @dataclass(frozen=True)
 class SessionFingerprint:
-    """What a live session was opened with, for deciding whether it still fits.
-
-    None of this can live in the key: the key is a digest of the connection, the
-    member and the owner lease generation, and every field here changes while
-    that key stays the same. So the host records the fingerprint and compares it
-    on the way back in, because a cache that answers anyway drives a transport
-    opened for something else -- an old credential, an old bound, or an old
-    *target*.
-
-    ``config_revision`` is the target: a connection's URL, transport, launch spec
-    and authentication profile all move it, and none of them touch
-    ``credential_version``. ``authorization_epoch`` moves when the authorization
-    behind the credential is replaced. Both matter here and neither is a secret,
-    which is why they are compared rather than assumed.
-    """
+    """What a live session was opened with, compared because its key carries none of it."""
 
     secret: str | None
     request_timeout_s: float | None
@@ -354,41 +275,18 @@ class SessionFingerprint:
 
 
 class McpHost:
-    """Opens sessions and drives the protocol for one connection at a time.
-
-    Stateless between calls except for the sessions it holds: a caller asks for
-    a session by key, and gets the same one back while the key still matches.
-    That is what keeps a stateless-era server's ``subscriptions/listen`` stream
-    -- or a handshake-era server's GET stream -- from being reopened on every
-    call.
-    """
+    """Opens sessions and drives the protocol for one connection at a time."""
 
     def __init__(
         self,
         *,
         policy: EgressPolicy | None = None,
         limits: HostLimits | None = None,
-        store: Any | None = None,
     ) -> None:
-        """Build a host with an egress policy, result bounds and a session record.
-
-        ``store`` is optional because a host is also useful without a database --
-        a diagnostic opens one connection and closes it. With a store, every
-        session it opens is *recorded*: the row names the connection, the member,
-        the owner lease generation and the revisions the session was opened
-        under, which is what lets a superseded owner's session be found and
-        closed. The record is not the session: the socket cannot be handed back
-        by a table, and no attempt is made to pretend otherwise.
-        """
         self._policy = policy or protected_policy()
         self._limits = limits or HostLimits()
-        self._store = store
         self._sessions: dict[str, Session] = {}
         self._closed = False
-        #: What each live session was opened with, so a caller that arrives with
-        #: a rotated token, a changed timeout or a repointed connection is not
-        #: silently handed the old transport. Kept beside the sessions rather
-        #: than on them because it is the *caller's* state, not the protocol's.
         self._opened_with: dict[str, SessionFingerprint] = {}
         self._session_locks: WeakValueDictionary[tuple[str, str], asyncio.Lock] = (
             WeakValueDictionary()
@@ -398,11 +296,7 @@ class McpHost:
         """Serialize lifecycle changes for one member, without blocking other members."""
         job, attempt = key.job_attempt
         identity = (key.connection_id, job if attempt.isdecimal() else key.member)
-        lock = self._session_locks.get(identity)
-        if lock is None:
-            lock = asyncio.Lock()
-            self._session_locks[identity] = lock
-        return lock
+        return self._session_locks.setdefault(identity, asyncio.Lock())
 
     def session(self, key: SessionKey) -> Session | None:
         """The live session for one member, if any."""
@@ -411,11 +305,6 @@ class McpHost:
     def session_keys(self) -> list[SessionKey]:
         """The key of every session open now."""
         return [session.key for session in self._sessions.values()]
-
-    def forget(self, key: SessionKey) -> None:
-        """Drop a session record without closing it, for a superseded owner."""
-        self._sessions.pop(key.handle(), None)
-        self._opened_with.pop(key.handle(), None)
 
     async def open(
         self,
@@ -431,13 +320,7 @@ class McpHost:
     async def _open(
         self, connection: McpConnection, *, secret: str | None, key: SessionKey
     ) -> Session:
-        """Open a protocol session, replacing any session with the same key.
-
-        A replacement is deliberate rather than a reuse: the key includes the
-        owner lease generation, so a takeover produces a *new* key and leaves
-        the old session to be reaped. Reusing it would let a worker whose lease
-        expired keep driving a connection the platform has already reassigned.
-        """
+        """Return the key's session while it still fits what the caller passed, or replace it."""
         if self._closed:
             raise HostError("the MCP host is shutting down")
         if any(session.key.supersedes(key) for session in self._sessions.values()):
@@ -446,12 +329,8 @@ class McpHost:
         if existing is not None and self._still_describes(existing, connection, secret):
             return existing
         if existing is not None:
-            # The key is unchanged -- same connection, same member, same owner --
-            # but something the session was *opened with* is not. A refreshed
-            # token, a widened timeout and a repointed connection all arrive
-            # under the same key, and a cache that answers with the old transport
-            # sends the old credential to the old address under the old bound,
-            # none of which the caller asked for.
+            # A refreshed token, a changed timeout and a repointed connection all arrive under the
+            # same key.
             del self._sessions[key.handle()]
             previous = self._opened_with.pop(key.handle(), None)
             if (
@@ -461,8 +340,8 @@ class McpHost:
             ):
                 await existing.retire()
             else:
-                # A new target or revoked authorization must close the old
-                # session; only routine credential refresh drains in-flight calls.
+                # Only a routine credential refresh drains in-flight calls; a new target or revoked
+                # authorization closes the session.
                 await existing.aclose()
         await self._reap_superseded(key)
         transport, handshake = await self._connect(connection, secret=secret)
@@ -472,69 +351,25 @@ class McpHost:
             raise HostError("the MCP host is shutting down")
         self._sessions[key.handle()] = session
         self._opened_with[key.handle()] = SessionFingerprint.of(connection, secret=secret)
-        try:
-            await self._record(connection, session)
-        except BaseException:
-            self._sessions.pop(key.handle(), None)
-            self._opened_with.pop(key.handle(), None)
-            await session.aclose()
-            raise
         return session
 
     def _still_describes(
         self, session: Session, connection: McpConnection, secret: str | None
     ) -> bool:
-        """Whether a cached session was opened with what the caller just passed.
+        return session.reusable and self._opened_with.get(
+            session.key.handle()
+        ) == SessionFingerprint.of(connection, secret=secret)
 
-        Compared rather than assumed, because the key carries none of it: the
-        credential is a secret the caller holds for this call, the timeout is a
-        property of the connection row, and the revisions are how a connection
-        says its target or its authorization moved. Leaving the revisions out is
-        what let a session opened against one address keep answering after the
-        owner repointed the connection -- an update that deliberately does not
-        move ``credential_version``, so the two fields that would have caught it
-        are the ones that have to be compared.
-        """
-        if not session.reusable:
-            return False
-        recorded = self._opened_with.get(session.key.handle())
-        if recorded is None:
-            return False
-        return recorded == SessionFingerprint.of(connection, secret=secret)
-
-    async def _reap_superseded(self, key: SessionKey) -> int:
-        """Close what this member held under an older owner, and forget it.
-
-        The design's "rebuild the protocol session when the owner is superseded"
-        is this and only this. A takeover produces a new key -- the lease
-        generation is part of it -- so the old session is a socket the platform
-        will never drive again: it is closed here, its record removed, and any
-        record another instance left under the same member goes with it. Left
-        alone, the map grows for the lifetime of the process and a superseded
-        owner stays one dictionary lookup away from being handed its own session
-        back.
-        """
-        closed = 0
-        for handle, session in list(self._sessions.items()):
+    async def _reap_superseded(self, key: SessionKey) -> None:
+        """Close what this member's older attempts and leases held."""
+        for session in list(self._sessions.values()):
             if key.supersedes(session.key):
-                del self._sessions[handle]
-                self._opened_with.pop(handle, None)
-                await session.aclose()
-                closed += 1
-                if self._store is not None:
-                    await self._store.close_mcp_transport_session(handle=handle)
-        if self._store is not None:
-            await self._store.reap_mcp_transport_sessions(
-                connection_id=int(key.connection_id),
-                member=key.member,
-                keep_handle=key.handle(),
-            )
-        return closed
+                await self._close(session.key)
 
-    async def close(self, key: SessionKey) -> bool:
-        """Close one session and remove its record."""
+    async def close(self, key: SessionKey) -> None:
+        """Close one session and forget it."""
         async with self._session_lock(key):
-            return await self._close(key)
+            await self._close(key)
 
     async def reap_inactive(self, is_live: Callable[[SessionKey], Awaitable[bool]]) -> int:
         """Release ended members without closing a concurrently replaced session."""
@@ -564,8 +399,7 @@ class McpHost:
             async with asyncio.timeout(SESSION_REAP_DEADLINE_S):
                 for offset in range(0, len(sessions), _CLEANUP_CONCURRENCY):
                     batch = sessions[offset : offset + _CLEANUP_CONCURRENCY]
-                    # Rotate before awaiting: even a cancelled batch cannot
-                    # monopolize the next pass. Preserve replacement identity.
+                    # Rotate before awaiting, so a cancelled batch cannot monopolize the next pass.
                     for session in batch:
                         handle = session.key.handle()
                         if self._sessions.get(handle) is session:
@@ -587,7 +421,7 @@ class McpHost:
         return closed
 
     async def aclose(self) -> None:
-        """Stop accepting sessions and release every remaining upstream socket."""
+        """Finish bounded cleanup even when the disconnecting caller is cancelled."""
         self._closed = True
         sessions = list(self._sessions.values())
         self._sessions.clear()
@@ -597,74 +431,27 @@ class McpHost:
                 *(session.aclose() for session in sessions[offset : offset + _CLEANUP_CONCURRENCY])
             )
 
-    async def _close(self, key: SessionKey) -> bool:
-        """Close a session while holding its lifecycle lock."""
+    async def _close(self, key: SessionKey) -> None:
         session = self._sessions.pop(key.handle(), None)
         self._opened_with.pop(key.handle(), None)
         if session is not None:
             await session.aclose()
-        if self._store is not None:
-            return bool(await self._store.close_mcp_transport_session(handle=key.handle()))
-        return session is not None
-
-    async def _record(self, connection: McpConnection, session: Session) -> None:
-        """Write the session's record, if this host has somewhere to write it.
-
-        A record that cannot be written does not fail the call it describes. The
-        socket is process-local, so what is lost is the ability to *find* this
-        session from elsewhere -- a diagnostic says less, and a reaper on another
-        instance has one fewer row to clean. Nothing about the call's safety
-        depends on it, which is exactly why it must not take the call down.
-        """
-        if self._store is None:
-            return
-        job_id, _, attempt = session.key.member.partition(":")
-        try:
-            await self._store.open_mcp_transport_session(
-                handle=session.key.handle(),
-                connection_id=int(session.key.connection_id),
-                member=session.key.member,
-                job_id=job_id or None,
-                attempt_id=int(attempt) if attempt.isdigit() else None,
-                owner_lease_generation=session.key.owner_lease_generation,
-                protocol_version=session.protocol_version,
-                upstream_session_id=getattr(session.transport, "session_id", None),
-                config_revision=connection.config_revision,
-                authorization_epoch=connection.authorization_epoch,
-            )
-        except Exception:
-            logger.warning(
-                "agent_mcp_session_record_failed",
-                extra={
-                    "event": "agent_mcp_session_record_failed",
-                    "connection_id": session.key.connection_id,
-                    "member": session.key.member,
-                },
-                exc_info=True,
-            )
 
     async def _connect(
         self, connection: McpConnection, *, secret: str | None
     ) -> tuple[Any, protocol.Handshake]:
-        """Build and connect the transport one connection's config implies."""
         config = connection.config
         if config.transport is Transport.STDIO:
             raise SandboxProgram(connection.connection_id)
         if not config.url:
             raise HostError("this connection has no address", kind="unreachable")
 
-        from cloud_agent.mcp.net_policy import normalize_url
-
-        endpoint = normalize_url(config.url)
         remote = RemoteTransportConfig(
-            endpoint=endpoint,
+            endpoint=normalize_url(config.url),
             auth=connection.auth,
             policy=self._policy,
             secret=secret,
-            headers={},
-            protocol_version="",
             request_timeout=connection.request_timeout_s,
-            allow_plain_http=self._policy.allow_plain_http,
         )
         try:
             return await connect_streamable(remote)
@@ -673,8 +460,6 @@ class McpHost:
         except (JsonRpcError, protocol.ProtocolError) as exc:
             raise HostError(str(exc), kind="protocol_incompatible") from exc
         except Exception as exc:
-            # Connecting is part of dispatching a call, so it keeps the same
-            # contract as using a session: nothing leaves but a host error.
             raise _unreadable(exc, connection_id=connection.connection_id) from exc
 
     async def discover(
@@ -684,19 +469,17 @@ class McpHost:
         secret: str | None,
         key: SessionKey,
         capability_revision: int,
-    ) -> tuple[Session, CapabilitySnapshot]:
-        """Open a session if needed and read everything the server offers.
+    ) -> CapabilitySnapshot:
+        """Open a session if needed and read everything the server offers, under one deadline.
 
-        Connecting and reading share one deadline, :data:`DISCOVERY_TIMEOUT_S`.
-        A session cut off by it is closed rather than kept: a request was
-        abandoned mid-flight, and nothing says what state that left it in.
+        A session the deadline cut off is closed: a request was abandoned mid-flight.
         """
         deadline = asyncio.timeout(DISCOVERY_TIMEOUT_S)
         try:
             async with deadline:
                 session = await self.open(connection, secret=secret, key=key)
                 async with session.using():
-                    snapshot = await protocol.discover(
+                    return await protocol.discover(
                         session.transport,
                         session.handshake,
                         connection_id=connection.connection_id,
@@ -712,18 +495,6 @@ class McpHost:
                 f"{DISCOVERY_TIMEOUT_S:g} seconds",
                 kind="unreachable",
             ) from exc
-        session.snapshot = snapshot
-        return session, snapshot
-
-    def _tool_schema(self, session: Session, name: str) -> Mapping[str, Any] | None:
-        """The input schema discovered for one tool, when this session has it."""
-        snapshot = session.snapshot
-        if snapshot is None:
-            return None
-        for tool in snapshot.tools:
-            if tool.name == name and isinstance(tool.input_schema, Mapping):
-                return tool.input_schema
-        return None
 
     async def call_tool(
         self,
@@ -731,96 +502,26 @@ class McpHost:
         *,
         name: str,
         arguments: Mapping[str, Any] | None = None,
-        input_responses: Mapping[str, Any] | None = None,
-        request_state: str | None = None,
         input_schema: Mapping[str, Any] | None = None,
     ) -> ToolResult:
-        """Call a tool without closing its transport during concurrent credential rotation."""
+        """Call one tool, answering a bounded number of requests for input."""
+        base = {"name": name, "arguments": dict(arguments or {})}
+        params: dict[str, Any] = base
         async with session.using():
-            return await self._call_tool(
-                session,
-                name=name,
-                arguments=arguments,
-                input_responses=input_responses,
-                request_state=request_state,
-                input_schema=input_schema,
-            )
-
-    async def _call_tool(
-        self,
-        session: Session,
-        *,
-        name: str,
-        arguments: Mapping[str, Any] | None = None,
-        input_responses: Mapping[str, Any] | None = None,
-        request_state: str | None = None,
-        input_schema: Mapping[str, Any] | None = None,
-    ) -> ToolResult:
-        """Call one tool, answering a multi-round-trip request when asked.
-
-        The continuation loop is bounded. A server that keeps asking for input
-        is either broken or being driven by something that will never satisfy
-        it, and either way the platform stops rather than looping until the
-        job's wall clock runs out.
-        """
-        params: dict[str, Any] = {"name": name, "arguments": dict(arguments or {})}
-        responses = dict(input_responses or {})
-        state = request_state
-        for _ in range(self._limits.max_continuations + 1):
-            if responses or state is not None:
-                params = protocol.continuation_params(
-                    input_responses=responses,
-                    request_state=state,
-                    base={"name": name, "arguments": dict(arguments or {})},
-                )
-            schema = (
-                input_schema
-                if isinstance(input_schema, Mapping)
-                else self._tool_schema(session, name)
-            )
-            if schema is None:
-                result = await session.transport.request(protocol.TOOLS_CALL, params)
-            else:
+            for _ in range(_MAX_CONTINUATIONS + 1):
                 result = await session.transport.request(
-                    protocol.TOOLS_CALL, params, input_schema=schema
+                    protocol.TOOLS_CALL, params, input_schema=input_schema
                 )
-            if not protocol.input_required(result):
-                return self.render_result(result)
-            requests = protocol.input_requests(result)
-            answered = await self._answer_input_requests(requests)
-            if answered is None:
-                raise HostError(
-                    "the server asked for input this platform cannot supply",
-                    kind="protocol_incompatible",
-                )
-            responses = answered
-            # Echoed verbatim from the result that carried it, never invented.
-            raw_state = result.get("requestState") if isinstance(result, Mapping) else None
-            state = str(raw_state) if isinstance(raw_state, str) and raw_state else None
+                if not protocol.input_required(result):
+                    return self.render_result(result)
+                params = {**base, "inputResponses": _input_responses(result.get("inputRequests"))}
+                # Echoed verbatim, never invented: an opaque value of the server's.
+                if state := result.get("requestState"):
+                    params["requestState"] = state
         raise HostError(
-            f"the server kept asking for input after {self._limits.max_continuations} rounds",
+            f"the server kept asking for input after {_MAX_CONTINUATIONS} rounds",
             kind="protocol_incompatible",
         )
-
-    async def _answer_input_requests(self, requests: Mapping[str, Any]) -> dict[str, Any] | None:
-        """Answer what this platform can, or report that it cannot.
-
-        Only roots are answerable here, and only with the empty set: the
-        platform does not expose a workspace root to a server it is calling,
-        because a root is a filesystem claim and this host has no workspace.
-        Elicitation and sampling belong to the session's own UI and model
-        authorization, which is a caller's job rather than a transport's.
-        """
-        responses: dict[str, Any] = {}
-        for key, request in requests.items():
-            if not isinstance(request, Mapping):
-                return None
-            method = request.get("method")
-            if method == protocol.ROOTS_LIST:
-                responses[str(key)] = {"roots": []}
-                continue
-            return None
-        return responses
 
     async def read_resource(self, session: Session, *, uri: str) -> dict[str, Any]:
         """Read one resource, bounded and honestly rendered."""
@@ -837,7 +538,7 @@ class McpHost:
         return {
             "contents": [
                 self._render_resource(item, fallback_uri=uri)
-                for item in contents[: self._limits.max_content_blocks]
+                for item in contents[:MAX_CONTENT_BLOCKS]
             ],
         }
 
@@ -856,18 +557,13 @@ class McpHost:
         if not isinstance(messages, list):
             raise HostError("the server's prompt reply does not contain messages")
         rendered: list[dict[str, Any]] = []
-        for message in messages[: self._limits.max_content_blocks]:
+        for message in messages[:MAX_CONTENT_BLOCKS]:
             if not isinstance(message, Mapping) or message.get("role") not in {"user", "assistant"}:
                 raise HostError("the server returned an invalid prompt message")
             content = self._render_content(message.get("content"))
             if content is None:
                 raise HostError("the server returned unsupported prompt content")
-            rendered.append(
-                {
-                    "role": message["role"],
-                    "content": content.as_dict(),
-                }
-            )
+            rendered.append({"role": message["role"], "content": content.as_dict()})
         return {
             "description": str(result.get("description") or ""),
             "messages": rendered,
@@ -876,15 +572,11 @@ class McpHost:
     def render_result(self, result: Any) -> ToolResult:
         """Normalize a ``tools/call`` result into the bounded shape runtimes see."""
         if not isinstance(result, Mapping):
-            return ToolResult(
-                content=(ContentBlock(type="text", text=str(result or "")),), is_error=False
-            )
+            return ToolResult(content=(ContentBlock(type="text", text=str(result or "")),))
         raw_content = result.get("content")
         blocks: list[ContentBlock] = []
         unsupported: list[str] = []
-        for item in (raw_content if isinstance(raw_content, list) else [])[
-            : self._limits.max_content_blocks
-        ]:
+        for item in raw_content[:MAX_CONTENT_BLOCKS] if isinstance(raw_content, list) else ():
             block = self._render_content(item)
             if block is None:
                 if isinstance(item, Mapping):
@@ -894,18 +586,15 @@ class McpHost:
         structured = None
         if "structuredContent" in result:
             value = result["structuredContent"]
-            # The 2026 revision permits any JSON value, but native clients
-            # speaking the 2025 revisions require an object. Keep the value
-            # intact inside an object instead of forwarding a list/scalar that
-            # causes those clients to reject the entire successful tool call.
+            # The 2026 revision permits any JSON value, but clients of the 2025 ones reject anything
+            # but an object.
             structured = dict(value) if isinstance(value, Mapping) else {"result": value}
             serialized = json.dumps(structured, ensure_ascii=False)
             if self._oversized(serialized):
                 raise HostError(
                     "the server returned structured content larger than the platform limit"
                 )
-            # Some CLIs only render content. A structured-only response must
-            # still carry the data into the model's context, including []/0/false.
+            # Some CLIs render only content.
             if not blocks:
                 blocks.append(ContentBlock(type="text", text=serialized))
         return ToolResult(
@@ -916,22 +605,14 @@ class McpHost:
         )
 
     def _render_content(self, item: Any) -> ContentBlock | None:
-        """Convert one content block, or ``None`` when it cannot be carried."""
         if isinstance(item, str):
             return self._bounded_text(item)
         if not isinstance(item, Mapping):
             return None
         block_type = str(item.get("type") or "")
-        if block_type not in _RENDERABLE_BLOCKS:
-            return None
         if block_type == "text":
             block = self._bounded_text(str(item.get("text") or ""))
-            return ContentBlock(
-                type="text",
-                text=block.text,
-                truncated=block.truncated,
-                metadata=self._content_metadata(item),
-            )
+            return replace(block, metadata=_only(item, "annotations", "_meta"))
         if block_type in ("image", "audio"):
             data = str(item.get("data") or "")
             if self._oversized(data):
@@ -940,43 +621,26 @@ class McpHost:
                 type=block_type,
                 data=data,
                 mime_type=str(item.get("mimeType") or ""),
-                metadata=self._content_metadata(item),
+                metadata=_only(item, "annotations", "_meta"),
             )
         if block_type == "resource_link":
             return ContentBlock(
                 type=block_type,
                 uri=str(item.get("uri") or ""),
                 mime_type=str(item.get("mimeType") or ""),
-                metadata={
-                    key: item[key]
-                    for key in (
-                        "name",
-                        "title",
-                        "description",
-                        "size",
-                        "icons",
-                        "annotations",
-                        "_meta",
-                    )
-                    if key in item
-                },
+                metadata=_only(
+                    item, "name", "title", "description", "size", "icons", "annotations", "_meta"
+                ),
             )
-        resource = item.get("resource")
-        if isinstance(resource, Mapping):
+        if block_type == "resource" and isinstance(item.get("resource"), Mapping):
             return ContentBlock(
                 type="resource",
-                resource=self._render_resource(resource),
-                metadata=self._content_metadata(item),
+                resource=self._render_resource(item["resource"]),
+                metadata=_only(item, "annotations", "_meta"),
             )
         return None
 
-    @staticmethod
-    def _content_metadata(item: Mapping[str, Any]) -> dict[str, Any]:
-        """Preserve MCP annotations and metadata alongside the normalized content."""
-        return {key: item[key] for key in ("annotations", "_meta") if key in item}
-
     def _render_resource(self, item: Any, *, fallback_uri: str = "") -> dict[str, Any]:
-        """Preserve the resource envelope expected by native MCP clients."""
         if not isinstance(item, Mapping):
             raise HostError("the server returned invalid resource content")
         resource = dict(item)
@@ -993,29 +657,35 @@ class McpHost:
             raise HostError("the server returned resource content without text or a blob")
         return resource
 
-    def _bounded_text(self, text: str, *, uri: str = "") -> ContentBlock:
-        """Truncate text at the block bound, saying so when it did."""
-        limit = self._limits.max_content_bytes
-        truncated = len(text.encode()) > limit
-        return ContentBlock(
-            type="text",
-            text=text.encode()[:limit].decode("utf-8", errors="ignore") if truncated else text,
-            uri=uri,
-            truncated=truncated,
-        )
+    def _bounded_text(self, text: str) -> ContentBlock:
+        if not self._oversized(text):
+            return ContentBlock(type="text", text=text)
+        kept = text.encode()[: self._limits.max_content_bytes].decode("utf-8", errors="ignore")
+        return ContentBlock(type="text", text=kept, truncated=True)
 
     def _oversized(self, value: str) -> bool:
-        """Whether a base64 or text payload exceeds the block bound."""
         return len(value.encode()) > self._limits.max_content_bytes
 
 
-def arguments_digest(arguments: Mapping[str, Any] | None) -> str:
-    """A stable digest of a call's arguments.
+def _only(item: Mapping[str, Any], *keys: str) -> dict[str, Any]:
+    return {key: item[key] for key in keys if key in item}
 
-    It binds an approval to what the owner was shown. JSON with sorted keys, so
-    the same arguments always produce the same digest regardless of the order a
-    client happened to serialise them in.
-    """
+
+def _input_responses(requests: Any) -> dict[str, Any]:
+    """Answer a server's requests for roots with none; refuse any other request."""
+    asked = requests if isinstance(requests, Mapping) else {}
+    if any(
+        not isinstance(request, Mapping) or request.get("method") != protocol.ROOTS_LIST
+        for request in asked.values()
+    ):
+        raise HostError(
+            "the server asked for input this platform cannot supply", kind="protocol_incompatible"
+        )
+    return {str(key): {"roots": []} for key in asked}
+
+
+def arguments_digest(arguments: Mapping[str, Any] | None) -> str:
+    """A digest of a call's arguments that does not depend on their key order."""
     payload = json.dumps(arguments or {}, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(payload.encode()).hexdigest()
 
@@ -1032,21 +702,3 @@ def decode_arguments(payload: str) -> dict[str, Any]:
     raw = base64.b64decode(payload.encode())
     document = json.loads(raw)
     return document if isinstance(document, dict) else {}
-
-
-__all__ = [
-    "MAX_CONTENT_BLOCKS",
-    "MAX_CONTENT_BYTES",
-    "ContentBlock",
-    "HostError",
-    "HostLimits",
-    "McpHost",
-    "SandboxProgram",
-    "Session",
-    "SessionFingerprint",
-    "SessionKey",
-    "ToolResult",
-    "arguments_digest",
-    "decode_arguments",
-    "encode_arguments",
-]

@@ -19,7 +19,6 @@ _REGISTRY = "https://registry.example"
 
 
 def _entry(index: int) -> dict[str, object]:
-    """An entry in the shape a sync stores, its keys in the order a sync writes them."""
     return {
         "name": f"com.example/server-{index}",
         "label": f"Server {index} Straße 🚀" if index % 7 == 0 else f"Server {index}",
@@ -47,7 +46,6 @@ async def _store(pool, entries: list[dict[str, object]]) -> None:
 
 
 async def _no_session_left_in_a_transaction(pool) -> None:
-    """Every other session on this database is idle: none is in a transaction or a statement."""
     for _ in range(50):
         async with pool.acquire() as conn:
             busy = await conn.fetch(

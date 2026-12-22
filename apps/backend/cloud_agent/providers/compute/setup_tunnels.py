@@ -72,9 +72,8 @@ TUNNEL_POLICY_PREFIX = "00-cloud-agent-tunnels-"
 #: (``AutomaticComputeSetup._reserve``), and so the ports the control-plane
 #: machine's firewall keeps on its Docker bridge.
 REVERSE_PORTS = range(20000, 50000)
-#: That firewall (the remote script's ``ensure_firewall``): an nftables table
-#: of its own, the file that holds it, and the systemd unit that loads the file
-#: at boot. One serves every setup on the machine, so removing a setup leaves it.
+#: That firewall: an nftables table, its file, and the unit that loads it at boot. One serves every
+#: setup on the machine, so removing a setup leaves it.
 FIREWALL_TABLE = "cloud_agent_tunnels"
 FIREWALL_RULES = "/etc/cloud-agent-tunnels.nft"
 FIREWALL_UNIT = "/etc/systemd/system/cloud-agent-tunnels-firewall.service"

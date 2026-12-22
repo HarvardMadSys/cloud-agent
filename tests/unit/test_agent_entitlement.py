@@ -1,11 +1,4 @@
-"""Which repositories a deployment will run agent jobs against.
-
-The hole this closes is a confused deputy: the requester picks the repository
-string, and the platform later mints a real GitHub installation token for it —
-a read token to clone with and a write token to push with. Neither asked whose
-repository it was, so any authenticated user could name any repo the App
-reached and read it back through their own job's events and retained workspace.
-"""
+"""Which repositories a deployment will run agent jobs against."""
 
 from __future__ import annotations
 
@@ -25,12 +18,7 @@ from cloud_agent.source_control.entitlement import (
 
 
 async def test_an_unconfigured_deployment_allows_nothing():
-    """Unset must mean "no repositories", not "every repository".
-
-    This is the whole posture: a deployment nobody configured has to refuse
-    jobs. Reading an empty allowlist as "unrestricted" would reproduce the bug
-    with extra steps.
-    """
+    """Unset must mean "no repositories", not "every repository"."""
     assert allowed_repos({}) == []
     assert repo_is_allowed("owner/name", {}) is False
     with pytest.raises(RepoNotAllowed, match="allowlist"):
@@ -87,12 +75,7 @@ async def test_a_malformed_repo_is_refused_whatever_the_allowlist_says(repo: str
 
 
 async def test_a_trailing_newline_is_not_part_of_an_owner_and_name():
-    """``owner/name`` and a newline passed the shape check as ``owner/name``.
-
-    Under a rule for every repository of its owner it was then entitled, and
-    went on into GitHub API paths the HTTP client refuses: the branch picker
-    was answered with no branches, or a 503, instead of a refusal.
-    """
+    """``owner/name`` and a newline passed the shape check as ``owner/name``."""
     env = {"AGENT_REPO_ALLOWLIST": "owner/*"}
     assert repo_is_allowed("owner/name\n", env) is False
     with pytest.raises(RepoNotAllowed, match="must be 'owner/name'"):
@@ -130,12 +113,7 @@ def test_a_list_is_read_with_whitespace_and_blanks_tolerated():
 
 
 async def test_a_repository_listed_and_connected_is_offered_once_as_github_spells_it():
-    """The allowlist is read lowercased, the connection keeps GitHub's spelling.
-
-    Offered under both, the picker showed the repository twice, and a job
-    started from the lowercased one missed what was saved for it under the
-    other, such as its default environment.
-    """
+    """The allowlist is read lowercased, the connection keeps GitHub's spelling."""
     store = SimpleNamespace(list_repo_grants=AsyncMock(return_value=[{"installation_id": 1}]))
     app = SimpleNamespace(cached_user_repositories=lambda *args: ["Example-Org/Repo"])
     env = {"AGENT_REPO_ALLOWLIST": "Example-Org/Repo,Example-Org/Listed"}

@@ -22,7 +22,6 @@ import pytest_asyncio
 from tests.support.independent_accounts import ADMIN as ADMIN_TOKEN, mail_token as _mail_token
 from tests.support.local_accounts import LOCAL_SECRET, PASSWORD, close_pool, open_pool
 from tests.unit.test_model_connection_anthropic_check import _KEY as ROTATED_PROVIDER_KEY
-from tests.unit.test_model_connection_compat_check import _KEY as PROVIDER_KEY, _chunk, _sse
 
 from cloud_agent.app import create_app
 from cloud_agent.application import model_connection_check
@@ -43,6 +42,16 @@ _CONFIG = "/v1/agent/config"
 _MODEL = "same-model"
 _BASE = "https://freeinference.example/v1"
 _OTHER_BASE = "https://models.example/v1"
+PROVIDER_KEY = "fixture-chat-key-0123456789"
+
+
+def _sse(*payloads: dict[str, Any]) -> httpx.Response:
+    body = "".join(f"data: {json.dumps(p)}\n\n" for p in payloads) + "data: [DONE]\n\n"
+    return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=body)
+
+
+def _chunk(delta: dict[str, Any], finish: str | None = None) -> dict[str, Any]:
+    return {"choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
 
 
 class _Provider:

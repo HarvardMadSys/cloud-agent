@@ -116,7 +116,6 @@ async def _goal_round(store: FakeStorage, job_id: str, *, round_number: int = 1)
         client_request_id=client_request_id_for(
             thread_id=thread_id,
             goal_id=str(goal["goal_id"]),
-            kind="work",
             trigger_ref=f"test:{round_number}",
         ),
         client_request_fingerprint=f"goal-round:work:{round_number}",

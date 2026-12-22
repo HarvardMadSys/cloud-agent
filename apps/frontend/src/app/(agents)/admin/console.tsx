@@ -1,7 +1,8 @@
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import { Children, type ReactNode } from 'react';
 
 import { CopyableId } from './CopyableId';
+import styles from './StatStrip.module.css';
 
 // What the admin pages are drawn with: flat tables on the page itself, a strip
 // of headline figures, underlined view tabs and one row of filters. A page
@@ -50,12 +51,16 @@ export type StatusTone = keyof typeof DOT_INK;
 
 /**
  * A state in words, with a dot in front that repeats it in colour. The words
- * carry the state; the dot is hidden from a screen reader.
+ * carry the state; the dot is hidden from a screen reader, and out of the
+ * baseline, so the words line up with the text beside them.
  */
 export function Status({ tone, children }: { tone: StatusTone; children: ReactNode }) {
   return (
-    <span className={`inline-flex items-center gap-2 ${tone === 'off' ? 'text-secondary' : ''}`}>
-      <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_INK[tone]}`} />
+    <span className={`inline-flex items-baseline gap-2 ${tone === 'off' ? 'text-secondary' : ''}`}>
+      <span
+        aria-hidden="true"
+        className={`h-1.5 w-1.5 shrink-0 self-center rounded-full ${DOT_INK[tone]}`}
+      />
       {children}
     </span>
   );
@@ -81,12 +86,15 @@ export function Meter({ share, className = 'w-14' }: { share: number; className?
 /** A strip of headline figures, divided by hairlines, with no frame. */
 export function StatStrip({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <dl
-      aria-label={label}
-      className="grid grid-cols-2 gap-y-5 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]"
-    >
-      {children}
-    </dl>
+    <div className={styles.strip}>
+      <dl
+        aria-label={label}
+        data-count={Children.toArray(children).length}
+        className={styles.figures}
+      >
+        {children}
+      </dl>
+    </div>
   );
 }
 
@@ -103,7 +111,7 @@ export function Stat({
   note?: ReactNode;
 }) {
   return (
-    <div className="border-l border-border px-5 first:border-l-0 first:pl-0 max-sm:odd:border-l-0 max-sm:odd:pl-0">
+    <div>
       <dt className="text-xs leading-5 text-secondary">{label}</dt>
       <dd className="mt-1">
         <span className="text-2xl font-semibold leading-8 tracking-[-0.02em] tabular-nums text-foreground">
@@ -123,15 +131,47 @@ export const VIEW_TABS = 'flex flex-wrap gap-x-5 border-b border-border';
  * or `aria-selected="true"` on a tab, and takes the underline from either.
  */
 export const VIEW_TAB =
-  '-mb-px inline-flex min-h-11 items-center border-b-2 border-transparent text-sm text-secondary transition-colors hover:text-foreground aria-[current=page]:border-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-selected:border-foreground aria-selected:font-medium aria-selected:text-foreground';
+  '-mb-px inline-flex min-h-11 items-center border-b-2 border-transparent text-sm text-secondary transition-colors hover:text-foreground aria-[current=page]:border-accent aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-selected:border-accent aria-selected:font-medium aria-selected:text-foreground';
 
 /** A quiet filter chip, for a quick view with its count. Pressed when chosen. */
 export const QUICK_VIEW =
-  'ui-press inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-secondary hover:bg-surface-hover hover:text-foreground aria-pressed:bg-surface-muted aria-pressed:font-medium aria-pressed:text-foreground';
+  'ui-press inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-secondary hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11 aria-pressed:bg-surface-muted aria-pressed:font-medium aria-pressed:text-foreground';
 
 // A detail page (one account, one sandbox, one turn) is drawn the same way: a
 // head row with the thing's name, its state and its actions; its facts as
 // label-and-value rows; then sections, each under a hairline.
+
+/** The arrow in front of a way back. */
+export function BackArrow() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      className="h-3.5 w-3.5 shrink-0"
+    >
+      <path d="m10 4-4 4 4 4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** The cross in a button that takes something away. */
+export function RemoveIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      className={`shrink-0 ${className}`}
+    >
+      <path strokeLinecap="round" d="M4.5 4.5l7 7m0-7l-7 7" />
+    </svg>
+  );
+}
 
 /** The quiet way back to the list, over a detail page's heading. */
 export function BackLink({ href, children }: { href: string; children: ReactNode }) {
@@ -140,16 +180,7 @@ export function BackLink({ href, children }: { href: string; children: ReactNode
       href={href}
       className="ui-focus-ring -my-2.5 inline-flex min-h-11 items-center gap-1 self-start rounded text-sm text-secondary transition-colors hover:text-foreground"
     >
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.6}
-        className="h-3.5 w-3.5 shrink-0"
-      >
-        <path d="m10 4-4 4 4 4" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
+      <BackArrow />
       {children}
     </Link>
   );

@@ -170,12 +170,7 @@ async def test_reaper_bounds_concurrent_database_lookups(monkeypatch):
 async def test_maintenance_keeps_a_session_only_while_its_attempts_read_names_it(
     monkeypatch, named
 ):
-    """The fenced read decides; which attempts and bindings it refuses, the store's tests pin.
-
-    That read applies the job fence and the binding checks the reaper once
-    applied to each attempt's own credential read, so this tier only pins
-    what the reaper does with its answer.
-    """
+    """The fenced read decides; which attempts and bindings it refuses, the store's tests pin."""
     built, (current,) = await _opened(monkeypatch, "job:1")
     read = AsyncMock(return_value={("job", 1, 0): {7}} if named else {})
     store = SimpleNamespace(credential_queries=SimpleNamespace(live_mcp_connections=read))
@@ -201,12 +196,7 @@ def _sessions_of(built, attempts: int, per_attempt: int, *, generation: int = 3)
 
 
 async def test_maintenance_asks_one_fenced_read_for_every_attempt_in_a_pass(monkeypatch):
-    """One read a pass, however many attempts hold sessions, never one for each.
-
-    Each attempt asked its own credential read, eight at a time, every 30 s;
-    within the pass's deadline, attempts past the first few waited for a later
-    pass. The answers serve one pass only: disabling a connection takes effect.
-    """
+    """One read a pass, however many attempts hold sessions, never one for each."""
     built = host.McpHost()
     _sessions_of(built, attempts=10, per_attempt=10)
     attempts = {(f"job-{attempt}", attempt + 1, 3) for attempt in range(10)}
@@ -257,12 +247,7 @@ async def test_a_member_that_names_no_attempt_is_kept_and_left_out_of_the_read(m
 
 
 async def test_after_a_failed_read_the_pass_reads_no_more_and_reaps_nothing(monkeypatch, caplog):
-    """A failed authority lookup is not evidence of revocation, and one is enough for a pass.
-
-    Every later check that needs a read fails at once, in the first batch and
-    in the second, so each session is kept and its failed check logged, with
-    no wait for the pass's deadline. The next pass reads afresh, for all.
-    """
+    """A failed authority lookup is not evidence of revocation, and one is enough for a pass."""
     built, sessions = await _opened(monkeypatch, *(f"job-{index}:1" for index in range(9)))
     read = AsyncMock(side_effect=[RuntimeError("database restarting"), {}])
     store = SimpleNamespace(credential_queries=SimpleNamespace(live_mcp_connections=read))
@@ -282,13 +267,7 @@ async def test_after_a_failed_read_the_pass_reads_no_more_and_reaps_nothing(monk
 
 
 async def test_a_check_the_pass_answered_before_its_read_failed_is_still_decided(monkeypatch):
-    """A failed read stops the pass's reads, not the answers it already has.
-
-    The first read answers for two attempts. The read for the third, which
-    the first did not cover, fails. That attempt's other session then fails
-    at once, with no third read, while the answered attempts' sessions are
-    still decided by the first answer, a refusal included.
-    """
+    """A failed read stops the pass's reads, not the answers it already has."""
     built = host.McpHost()
     _sessions_of(built, attempts=3, per_attempt=2)
     everything = list(built._sessions.values())
@@ -311,11 +290,7 @@ async def test_a_check_the_pass_answered_before_its_read_failed_is_still_decided
 
 
 async def test_a_read_its_checks_timeout_cancels_fails_the_pass_as_one_that_raised(monkeypatch):
-    """Cancelled by its check's timeout, the read answered nothing, and no later check reads.
-
-    The checks queued behind it in its batch, and the one in the next batch,
-    are kept without a second read, which would have refused them all.
-    """
+    """Cancelled by its check's timeout, the read answered nothing, and no later check reads."""
     built, sessions = await _opened(monkeypatch, *(f"job-{index}:1" for index in range(9)))
     monkeypatch.setattr(host, "SESSION_CHECK_TIMEOUT_S", 0.02)
     reads = 0
@@ -363,12 +338,7 @@ async def test_reaping_deadline_rotates_past_a_stalled_prefix(monkeypatch):
 async def test_only_the_background_listener_runs_the_global_approval_passes(
     monkeypatch, background
 ):
-    """Every listener reaps its own sessions; the global passes run in one of them.
-
-    All four listeners ran both passes over every conversation's calls every
-    30 s, racing each other for the same rows. That listener runs them again
-    after one failed, and every listener stops on cancel.
-    """
+    """Every listener reaps its own sessions; the global passes run in one of them."""
     reaped = asyncio.Event()
     sweeps = 0
 

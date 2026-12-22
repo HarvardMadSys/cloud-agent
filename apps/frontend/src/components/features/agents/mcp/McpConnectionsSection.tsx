@@ -77,7 +77,7 @@ function needsSignIn(connection: McpConnectionApi) {
 const COARSE = '[@media(pointer:coarse)]:min-h-11';
 const BUTTON = `ui-button ui-button-secondary min-h-8 ${COARSE}`;
 const QUIET = `ui-button ui-button-ghost min-h-8 ${COARSE}`;
-const ICON = `ui-icon-button ui-button-ghost min-h-8 min-w-8 ${COARSE} [@media(pointer:coarse)]:min-w-11`;
+const ICON = `ui-icon-button ui-button-ghost ui-ghost-end min-h-8 min-w-8 [--ui-glyph:0.75rem] ${COARSE} [@media(pointer:coarse)]:min-w-11`;
 
 function ServerDetails({
   id,

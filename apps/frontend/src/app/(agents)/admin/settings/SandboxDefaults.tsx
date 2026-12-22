@@ -57,8 +57,8 @@ interface Draft {
 }
 
 const INPUT_CLASS =
-  'ui-input min-h-11 w-24 shrink-0 px-2 tabular-nums aria-[invalid=true]:border-status-error';
-const UNIT_CLASS = 'ui-input min-h-11 w-20 shrink-0 px-2';
+  'ui-input w-24 shrink-0 px-2 tabular-nums aria-[invalid=true]:border-status-error';
+const UNIT_CLASS = 'ui-input w-20 shrink-0 px-2';
 
 function shownValue(definition: HostSettingDefinition, value: number | null): string {
   return value === null
@@ -444,7 +444,7 @@ function AmountEditor({
             type="button"
             disabled={busy}
             onClick={() => onDraft({ ...draft, amount: '' })}
-            className="ui-button ui-button-ghost min-h-11 text-xs"
+            className="ui-button ui-button-ghost text-xs"
           >
             Use deployment default
           </button>

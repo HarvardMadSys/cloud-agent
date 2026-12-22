@@ -1,27 +1,17 @@
 """A ``sandbox`` connection, as a claim hands it to the host.
 
-The relay never dials one: the host admits it to the sandbox's MCP gateway
-for the member that runs the claimed turn (cloud_agent_shared.sandbox_mcp).
-Its launch was checked when it was saved; it is checked again here, against
-the same policy, because a row is only as current as the rules it was saved
-under, and the gateway refuses anything the policy would.
-
-Its keys (``secret://NAME`` values, stored sealed) are opened here, for this
-claim only, and travel with it to the host, which hands them to the slot's
-runner alone. A key shorter than an environment Secret may be is refused when
-it is saved (`short_key_refusal`); opening a stored key does not check its
-length again.
+The relay never dials one. Its launch is checked again here, as a row is only as
+current as the rules it was saved under, and its sealed keys are opened for this
+claim only.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from pydantic import ValidationError
-
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.launch import LaunchPlanError, build_launch_plan
+from cloud_agent.mcp.launch import LaunchPlanError, check_launch, declared_secret_names
 from cloud_agent.mcp.models import (
     AuthKind,
     ConnectionErrorKind,
@@ -33,7 +23,6 @@ from cloud_agent.mcp.registry import mcp_cipher, resolve_connection
 from cloud_agent_shared.sandbox_mcp import (
     ARTIFACTS_DIR,
     BROWSER_CDP_PLACEHOLDER,
-    SECRET_PREFIX,
     SandboxMcpServer,
 )
 from cloud_agent_shared.secret_redaction import MIN_SECRET_CHARS
@@ -48,10 +37,8 @@ logger = get_logger(__name__)
 
 _SANDBOX_NOTE = "It drives the browser the chat and its Forks share."
 
-#: Presets for the sandbox browser, offered beside the remote templates. Each
-#: binds a browser MCP server to the managed browser through the placeholder
-#: the gateway fills in, and points its files at the artifacts directory,
-#: which is kept out of Git. Versions are exact, as the sandbox requires.
+#: Presets for the sandbox browser, bound to it through the placeholder the gateway fills in. Their
+#: files go to the artifacts directory, which is kept out of Git.
 TEMPLATES: tuple[dict[str, Any], ...] = (
     {
         "name": "playwright-sandbox",
@@ -98,23 +85,15 @@ TEMPLATES: tuple[dict[str, Any], ...] = (
     },
 )
 
-#: What testing a sandbox connection says: it starts in a chat's sandbox, so
-#: it is checked there, when a chat first lists its tools.
+#: A sandbox server starts in a chat, so it is tested there.
 TEST_MESSAGE = "This server starts with a chat. Its tools appear here once a chat has used it."
-#: What testing one says when its launch no longer passes the sandbox policy.
 REFUSED_MESSAGE = "This command can no longer run in a chat: pin an exact npx or uvx package."
 
 
 async def checked_in_place(store: Any, row: Mapping[str, Any], *, record: bool) -> tuple[bool, str]:
-    """Test a sandbox connection the only way the control plane can; whether it passed.
+    """Check a sandbox connection's launch and keys as a claim does; whether it passed.
 
-    Nothing here can reach a server that starts in a chat's sandbox. What can
-    be checked is what a claim checks: its launch against the sandbox policy,
-    and that its sealed keys open. A connection that passes is ready to turn on
-    in a chat (``active``), which a saved one never was: ``draft`` means never
-    tested, and nothing else would ever test it. One that fails is ``error``
-    and says why. ``record`` publishes the verdict, fenced to the revisions
-    read, as every other test does.
+    ``record`` publishes the verdict, fenced to the revisions read.
     """
     resolved = await resolve_connection(store, row=row, load_snapshot=False)
     passed = sandbox_mcp_server(resolved.connection, "check") is not None
@@ -135,30 +114,24 @@ async def checked_in_place(store: Any, row: Mapping[str, Any], *, record: bool) 
 
 
 def sandbox_mcp_server(connection: McpConnection, alias: str) -> SandboxMcpServer | None:
-    """The host's copy of a sandbox connection, or ``None`` for any other location.
-
-    A sandbox connection that no longer passes the policy is left out, with a
-    log line, rather than sent to the relay, which could not reach it either.
-    """
+    """The host's copy of a sandbox connection, or ``None`` for another location or a refused launch."""
     if connection.config.location is not ExecutionLocation.SANDBOX:
         return None
     launch = connection.config.launch
     try:
         if launch is None:
             raise LaunchPlanError("no launch")
-        build_launch_plan(
-            launch, connection_id=connection.connection_id, location=ExecutionLocation.SANDBOX
-        )
+        check_launch(launch)
         return SandboxMcpServer.model_validate(
             {
                 "alias": alias,
                 "command": launch.command,
                 "args": launch.args,
-                "env": dict(launch.env),
+                "env": launch.env,
                 "secret_env": _opened(launch.env, launch.sealed_env),
             }
         )
-    except (LaunchPlanError, ValidationError, ValueError, CredentialCipherError) as exc:
+    except (ValueError, CredentialCipherError) as exc:
         logger.warning(
             "agent_mcp_sandbox_server_refused",
             extra={
@@ -171,30 +144,20 @@ def sandbox_mcp_server(connection: McpConnection, alias: str) -> SandboxMcpServe
 
 
 def _opened(env: Mapping[str, str], sealed: Mapping[str, str]) -> dict[str, str]:
-    """The values of ``env``'s ``secret://NAME`` entries, decrypted for this claim."""
-    names = {
-        value.removeprefix(SECRET_PREFIX)
-        for value in env.values()
-        if value.startswith(SECRET_PREFIX)
-    }
+    names = declared_secret_names(env)
     if not names:
         return {}
-    missing = sorted(names - set(sealed))
+    missing = [name for name in names if name not in sealed]
     if missing:
         raise LaunchPlanError(f"no stored value for {', '.join(missing)}")
     cipher = mcp_cipher()
-    return {name: cipher.decrypt(sealed[name]) for name in sorted(names)}
+    return {name: cipher.decrypt(sealed[name]) for name in names}
 
 
 def split_bindings(
     bindings: Sequence[tuple[ResolvedConnection, ThreadBinding]],
 ) -> tuple[list[str], list[SandboxMcpServer]]:
-    """A conversation's usable bindings: relay aliases, and sandbox servers.
-
-    A binding counts when it is enabled and its connection is usable and not
-    failing. A sandbox server is not behind the relay, so its alias is not
-    among the relay's, and its launch goes to the host instead.
-    """
+    """A conversation's usable bindings: relay aliases, and sandbox servers."""
     aliases: list[str] = []
     servers: list[SandboxMcpServer] = []
     for resolved, binding in bindings:
@@ -214,26 +177,16 @@ def split_bindings(
 
 
 def refusal(location: ExecutionLocation, auth_kind: AuthKind | str) -> str | None:
-    """Why a connection cannot be saved for the sandbox, or ``None``.
-
-    A program's keys are environment values (sealed with its launch); a
-    sign-in, a header the platform sends, has nothing to send to.
-    """
+    """Why a connection cannot be saved for the sandbox, or ``None``."""
     if location is not ExecutionLocation.SANDBOX:
         return None
-    if AuthKind(auth_kind) is not AuthKind.NONE:
+    if auth_kind != AuthKind.NONE:
         return "a command takes its keys as environment values, not a sign-in"
     return None
 
 
 def short_key_refusal(location: ExecutionLocation, keys: Mapping[str, str]) -> str | None:
-    """Why a program's keys, about to be sealed, cannot be saved, or ``None``.
-
-    The runner masks a program's keys in the turn's durable output only from
-    ``MIN_SECRET_CHARS`` up (``SandboxMcpServer.secrets``), as it masks an
-    environment Secret, so a shorter key is refused on the same terms. Asked
-    only when a key is saved, not when a stored one is opened for a claim.
-    """
+    """Why a program's keys, about to be sealed, cannot be saved: a short one cannot be masked."""
     if location is not ExecutionLocation.SANDBOX:
         return None
     for name in sorted(keys):

@@ -1,20 +1,8 @@
 """What the platform adds to a turn's prompt at claim, and how much of it.
 
-A claimed turn's prompt is the owner's task wrapped, in a fixed order, in the
-platform's own context: the uploaded files' paths, durable memories, the
-selected skills, the chat's SSH servers, what it should know about its sandbox
-(the browser at its first turn, and incidents it was not yet told of) and an
-active goal. Each wrapper only
-adds text around the prompt it is given, so what one added is exactly the
-difference it made. That difference is recorded per wrapper -- which one, how
-many items, how many characters (with the ASCII and CJK counts the token
-estimate needs) and, for skills, their names -- and never the text itself.
-
-The runner stores the record on the attempt's ``started`` event, which it
-writes anyway, so recording costs the turn nothing (see the context design
-record, section 7.2). Installed plugins reach the CLI as plugins, not through
-the prompt: they are listed by id with no size, because the platform cannot
-see what each one adds.
+Each wrapper only adds text around the prompt, so what it added is the difference it
+made: recorded per wrapper as counts and names, never the text. The runner stores
+the record on the attempt's ``started`` event.
 """
 
 from __future__ import annotations

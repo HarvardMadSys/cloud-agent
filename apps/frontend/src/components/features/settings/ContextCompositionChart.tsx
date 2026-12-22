@@ -7,7 +7,7 @@ import { useLocale } from '@/components/providers';
 import type { ContextComposition } from '@/lib/api/ownerUsage';
 import { CATEGORY_COLOR, categoryLabel } from '../agents/context/requestPresent';
 import { recordedSlices, type CompositionSlice } from './contextInsightsPresent';
-import { compactCount } from './usagePresent';
+import { compactCount, formatShare } from './usagePresent';
 
 function sliceColor(slice: CompositionSlice): string {
   return CATEGORY_COLOR[slice.key] ?? CATEGORY_COLOR.other;
@@ -92,7 +92,7 @@ function Legend({ parts }: { parts: CompositionSlice[] }) {
             <span className="truncate">{t(categoryLabel(part.key))}</span>
           </span>
           <span className="shrink-0 tabular-nums text-foreground">
-            {compactCount(part.tokens)} · {Math.round(part.share * 100)}%
+            {compactCount(part.tokens)} · {formatShare(part.share)}
           </span>
         </li>
       ))}

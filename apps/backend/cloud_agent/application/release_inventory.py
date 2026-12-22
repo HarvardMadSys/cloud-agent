@@ -1,8 +1,4 @@
-"""Stop a released node's runner, read what the node still holds, and decide.
-
-The release workflow (:mod:`cloud_agent.application.compute_reconcile`) runs
-:func:`quiesce_and_scan` for each node it must prove empty.
-"""
+"""Stop a released node's runner, read what the node still holds, and decide."""
 
 from __future__ import annotations
 
@@ -22,10 +18,8 @@ if TYPE_CHECKING:
         HostInventory,
     )
 
-#: Set before the first runner is stopped, and never cleared. From then on the
-#: release cannot be cancelled: cancelling reopens the Host to new work, and
-#: nothing would start its runner again. Set first, so a stop whose answer was
-#: lost still counts.
+#: Set before the first runner is stopped, and never cleared: cancelling a release
+#: would reopen the Host to new work with nothing to start its runner again.
 RUNNERS_STOPPING = "runners_stopping"
 
 
@@ -43,14 +37,12 @@ async def quiesce_and_scan(
     """Stop the node's runner, scan it, keep the scan, and refuse unless it is empty."""
     if not (operation.get("result") or {}).get(RUNNERS_STOPPING):
         await checkpoint({RUNNERS_STOPPING: True})
-    # A runner left to its restart policy keeps starting and creating
-    # self-test sandboxes, which the inventory would count.
+    # Left to its restart policy a runner keeps creating self-test sandboxes,
+    # which the inventory would count.
     probes_removed = await bootstrap.quiesce(node, profile, intent)
-    # Only receipts of what the control plane recorded are not retained state.
     receipts = RecordedHostState.model_validate(await recorded_host_state(intent.host))
     proof = await bootstrap.inventory(node, profile, intent, receipts)
     scans.append(scan_record(node_id, probes_removed, proof))
-    # Kept with the operation, so a refusal says which node refused and why.
     await checkpoint({"inventory": scans})
     require_empty(proof)
 

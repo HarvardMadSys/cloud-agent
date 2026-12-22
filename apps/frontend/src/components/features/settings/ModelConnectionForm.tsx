@@ -218,7 +218,7 @@ export function ModelConnectionForm({
     <SettingsGroup>
       <form onSubmit={(event) => void save(event)} noValidate className="space-y-4 p-4">
         {/* Read-only and aria-disabled rather than disabled while saving, so focus stays. */}
-        <fieldset className="space-y-4">
+        <fieldset className="flex flex-col gap-4">
           <legend className="sr-only">
             {t(connection ? 'connections.edit' : 'connections.add')}
           </legend>

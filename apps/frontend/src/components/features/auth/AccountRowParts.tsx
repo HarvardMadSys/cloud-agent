@@ -57,7 +57,8 @@ export function AccountRow({
   initialNotice,
   form,
 }: {
-  label: string;
+  /** Left out where the section's own heading already says it. */
+  label?: string;
   value?: ReactNode;
   description?: ReactNode;
   action?: string;

@@ -1,11 +1,6 @@
-"""Sandbox incidents on the control plane: stored from heartbeats, then told.
+"""Sandbox incidents: stored from host heartbeats, then told to users and agents.
 
-A host reports what went wrong in its sandboxes with each heartbeat
-(``cloud_agent_shared.sandbox_incidents``). This module stores those rows,
-shows the ones that break a turn in the running turns they concern, and turns
-what a chat has not been told into the note its next prompt carries. The
-browser note is here too: it is the same kind of statement about the sandbox
-the agent runs in. See "Sandbox incidents" in ``docs/developer/operations.md``.
+See "Sandbox incidents" in ``docs/developer/operations.md``.
 """
 
 from __future__ import annotations
@@ -81,11 +76,8 @@ async def record_heartbeat_incidents(
 ) -> bool:
     """Store each reported group's incidents, and show new ones in the turns they broke.
 
-    Whether every row was stored, which is what the answer confirms: a host
-    forgets its rows only on that confirmation. A group's rows and their
-    notices commit together, so a group that failed is stored and notified
-    again whole by the retry, and one that committed is a no-op then. It never
-    raises into the heartbeat; diagnostics must never cost a host its liveness.
+    Whether every row was stored: a host forgets its rows only on that answer. A
+    group's rows and notices commit together. Never raises into the heartbeat.
     """
     complete = True
     for group in retained:
@@ -145,7 +137,6 @@ class SandboxNotes:
     browser: bool = False
     incident_lines: tuple[str, ...] = ()
     untold: int = 0
-    through_id: int | None = None
 
     def incidents_text(self) -> str:
         """The incident note, prepended to the prompt; empty when there is nothing to tell."""
@@ -165,11 +156,8 @@ class SandboxNotes:
 async def sandbox_notes(store: SandboxIncidentRepository, claim: Mapping[str, Any]) -> SandboxNotes:
     """What this claim tells the agent about its sandbox; marks what it told.
 
-    The browser note at a chat's first turn. The incidents the chat has not
-    been told, at any turn: the mark moves the chat's cursor only once this
-    attempt's ``turn_started`` event is stored, which the runner writes once
-    the prompt was dispatched, so a claim whose prompt never went out tells
-    them again.
+    The mark moves the chat's cursor only once this attempt's ``turn_started`` event
+    is stored, so a claim whose prompt never went out tells the incidents again.
     """
     thread_id = str(claim["thread_id"])
     attempt_id = int(claim["attempt_id"])
@@ -195,14 +183,4 @@ async def sandbox_notes(store: SandboxIncidentRepository, claim: Mapping[str, An
             incident_line(row["event_type"], row["details"]) for row in told[:MAX_TOLD]
         ),
         untold=int(untold["total"]),
-        through_id=int(untold["through_id"]),
     )
-
-
-__all__ = [
-    "BROWSER_NOTE",
-    "SandboxNotes",
-    "incident_line",
-    "record_heartbeat_incidents",
-    "sandbox_notes",
-]

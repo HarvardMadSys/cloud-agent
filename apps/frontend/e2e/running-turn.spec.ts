@@ -132,7 +132,7 @@ for (const { width, view } of [
     await expect(page.getByRole('region', { name: 'Usage', exact: true })).toHaveText(
       /^Ran on a model this deployment provides/,
     );
-    await expect(page.getByText('12k input tokens')).toHaveCount(0);
+    await expect(page.getByText('12K input tokens')).toHaveCount(0);
     const after = await box(toggle);
     expect(after.y).toBeCloseTo(before.y, 0);
     expect(after.x).toBeCloseTo(before.x, 0);

@@ -1,9 +1,8 @@
 """Durable autoscaling of the CloudLab or Chameleon server pool.
 
-The browser edits one revisioned policy; this controller observes queue and
-Host state from Postgres and only queues the existing durable compute
-operations.  It never calls a provider directly, and every decision that can
-create or retire a machine is fenced by the policy and runtime generations.
+The controller observes queue and Host state from Postgres and only queues the
+existing durable compute operations. Every decision that can create or retire a
+machine is fenced by the policy and runtime generations.
 """
 
 from __future__ import annotations
@@ -13,6 +12,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.application.compute_clock import moment as _moment
 from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
 from cloud_agent.domain.chameleon import DEFAULT_CHAMELEON_NODE_TYPES
 from cloud_agent.domain.compute import fingerprint
@@ -31,31 +31,18 @@ if TYPE_CHECKING:
 _GIB = 1024**3
 _MIN_SLOTS = 2
 _MAX_SLOTS = 128
-_ACQUIRE_IN_FLIGHT = frozenset(
-    {
-        # Public autoscaling projection.
-        "queued",
-        "running",
-        "retry_wait",
-        # Raw durable-operation vocabulary, accepted defensively so a
-        # projection change can never turn into duplicate provider creates.
-        "pending",
-        "waiting",
-    }
-)
-_ACQUIRE_CIRCUIT_BREAKERS = frozenset({"blocked", "unknown", "failed"})
+_IN_FLIGHT = frozenset({"queued", "running", "retry_wait"})
+_NEEDS_RESOLUTION = frozenset({"blocked", "unknown", "failed"})
 _PROVIDER_LABELS = {"cloudlab": "CloudLab", "chameleon": "Chameleon"}
 _LIVE_MEMBER_STATES = frozenset({"provisioning", "active", "retiring", "blocked"})
 _CAPACITY_MEMBER_STATES = frozenset({"provisioning", "active", "blocked"})
 
 
 def desired_slots_v1(snapshot: object) -> tuple[int | None, str | None]:
-    """Return the reviewed v1 concurrency limit from CPU and total RAM.
+    """Return the v1 concurrency limit: two logical CPUs and 4 GiB per turn.
 
-    Version 1 reserves 25% of logical CPUs, uses two logical CPUs per turn,
-    reserves 8 GiB for the host, and uses 4 GiB per turn.  Both dimensions
-    must support at least two slots; malformed or partial telemetry is not
-    evidence for raising a host limit.
+    25% of the CPUs and 8 GiB are reserved for the host. Partial telemetry is no
+    evidence for raising a limit.
     """
     if not isinstance(snapshot, dict):
         return None, "capacity_missing"
@@ -78,38 +65,8 @@ def desired_slots_v1(snapshot: object) -> tuple[int | None, str | None]:
     return desired, None
 
 
-def _moment(value: object) -> datetime | None:
-    if isinstance(value, datetime):
-        return value.replace(tzinfo=UTC) if value.tzinfo is None else value
-    if not isinstance(value, str):
-        return None
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed
-
-
-def _operation_state(member: Mapping[str, Any]) -> str | None:
-    value = member.get("latest_operation_state")
-    return value if isinstance(value, str) else None
-
-
-def _operation_kind(member: Mapping[str, Any]) -> str | None:
-    value = member.get("latest_operation_kind")
-    return value if isinstance(value, str) else None
-
-
-def _acquire_state(member: Mapping[str, Any]) -> str | None:
-    value = member.get("latest_acquire_state")
-    return value if isinstance(value, str) else None
-
-
 def _seconds(policy: Mapping[str, Any], key: str) -> float:
-    value = policy.get(key, 0)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return 0.0
-    return max(0.0, float(value))
+    return max(0.0, float(policy.get(key) or 0))
 
 
 def _autoscale_gate(
@@ -120,68 +77,50 @@ def _autoscale_gate(
     Returns the blocker code and message, the decision to record, and the
     member whose operation is still in flight.
     """
-    blocker_code: str | None = None
-    blocker_message: str | None = None
-    decision: dict[str, Any] = {"action": "disabled" if not enabled else "steady"}
-    actionable_members = [member for member in members if member.get("state") != "released"]
-    acquire_failure = next(
-        (
-            member
-            for member in actionable_members
-            if _acquire_state(member) in _ACQUIRE_CIRCUIT_BREAKERS
-        ),
-        None,
-    )
-    acquire_in_flight = next(
-        (member for member in actionable_members if _acquire_state(member) in _ACQUIRE_IN_FLIGHT),
-        None,
-    )
-    retire_failure = next(
-        (
-            member
-            for member in actionable_members
-            if _operation_kind(member) in {"retire", "discard"}
-            and _operation_state(member) in _ACQUIRE_CIRCUIT_BREAKERS
-        ),
-        None,
-    )
-    retire_in_flight = next(
-        (
-            member
-            for member in actionable_members
-            if _operation_kind(member) == "retire"
-            and _operation_state(member) in _ACQUIRE_IN_FLIGHT
-        ),
-        None,
-    )
-    in_flight = acquire_in_flight or retire_in_flight
-    in_flight_kind = "acquire" if acquire_in_flight is not None else "retire"
-    if enabled and active_host is not None:
-        blocker_code = "placement_pinned"
-        blocker_message = "Set server placement to Automatic before enabling autoscaling."
-        decision = {"action": "blocked", "reason": blocker_code}
-    elif enabled and acquire_failure is not None:
-        operation_state = _acquire_state(acquire_failure) or "blocked"
-        blocker_code = f"acquire_{operation_state}"
-        blocker_message = (
+    live = [member for member in members if member.get("state") != "released"]
+
+    def acquire(states: frozenset[str]) -> dict[str, Any] | None:
+        return next((m for m in live if m.get("latest_acquire_state") in states), None)
+
+    def retire(states: frozenset[str], kinds: set[str]) -> dict[str, Any] | None:
+        return next(
+            (
+                m
+                for m in live
+                if m.get("latest_operation_kind") in kinds
+                and m.get("latest_operation_state") in states
+            ),
+            None,
+        )
+
+    acquiring = acquire(_IN_FLIGHT)
+    in_flight = acquiring or retire(_IN_FLIGHT, {"retire"})
+    if not enabled:
+        return None, None, {"action": "disabled"}, in_flight
+    if active_host is not None:
+        code = "placement_pinned"
+        message = "Set server placement to Automatic before enabling autoscaling."
+    elif (failed := acquire(_NEEDS_RESOLUTION)) is not None:
+        code = f"acquire_{failed['latest_acquire_state']}"
+        message = (
             "An autoscaled acquisition needs administrator resolution before another "
             "server can be created."
         )
-        decision = {"action": "blocked", "reason": blocker_code}
-    elif enabled and retire_failure is not None:
-        operation_state = _operation_state(retire_failure) or "blocked"
-        blocker_code = f"retire_{operation_state}"
-        blocker_message = (
+    elif (failed := retire(_NEEDS_RESOLUTION, {"retire", "discard"})) is not None:
+        code = f"retire_{failed['latest_operation_state']}"
+        message = (
             "An autoscaled retirement needs administrator resolution before another "
             "server can be created."
         )
-        decision = {"action": "blocked", "reason": blocker_code}
-    elif enabled and in_flight is not None:
+    elif in_flight is not None:
         decision = {
-            "action": f"{in_flight_kind}_in_progress",
-            "allocation_id": in_flight.get("allocation_id"),
+            "action": "acquire_in_progress" if acquiring else "retire_in_progress",
+            "allocation_id": in_flight["allocation_id"],
         }
-    return blocker_code, blocker_message, decision, in_flight
+        return None, None, decision, in_flight
+    else:
+        return None, None, {"action": "steady"}, None
+    return code, message, {"action": "blocked", "reason": code}, in_flight
 
 
 def _host_slot_target(
@@ -247,34 +186,17 @@ class CloudLabAutoscaler:
             expected_policy_revision=int(policy["revision"]),
             expected_runtime_generation=int(runtime["generation"]),
         )
-        runnable = max(0, int(observation.get("runnable_new_group_jobs") or 0))
-        # A turn in claim backoff is no demand for a new Host, since no claim
-        # hands it out yet, but the pool is not idle while it waits.
-        backoff = max(0, int(observation.get("backoff_new_group_jobs") or 0))
-        free = max(0, int(observation.get("fresh_effective_free_slots") or 0))
-        unmatched = observation.get("unmatched_new_group_jobs")
-        pressure = (
-            max(0, int(unmatched or 0))
-            if "unmatched_new_group_jobs" in observation
-            else max(0, runnable - free)
-        )
+        runnable = int(observation["runnable_new_group_jobs"])
+        # A turn in claim backoff is no demand for a new Host, but the pool is not idle.
+        idle_queue = runnable + int(observation["backoff_new_group_jobs"]) == 0
+        pressure = int(observation["unmatched_new_group_jobs"])
 
-        template_hosts = {
-            str(host) for host in observation.get("autoscaling_template_hosts") or [] if host
-        }
         unresolved_slot_sizing = any(item.get("blocker_code") is not None for item in slot_status)
 
-        pressure_since = _moment(runtime.get("pressure_since")) if pressure else None
-        if pressure and pressure_since is None:
-            pressure_since = now
+        pressure_since = (_moment(runtime.get("pressure_since")) or now) if pressure else None
         owned_idle = self._all_owned_capacity_idle(members, list(observation.get("hosts") or []))
-        idle_since = (
-            _moment(runtime.get("idle_since"))
-            if runnable + backoff == 0 and pressure == 0 and owned_idle
-            else None
-        )
-        if runnable + backoff == 0 and pressure == 0 and owned_idle and idle_since is None:
-            idle_since = now
+        idle = idle_queue and pressure == 0 and owned_idle
+        idle_since = (_moment(runtime.get("idle_since")) or now) if idle else None
         cooldown_until = _moment(runtime.get("cooldown_until"))
 
         blocker_code, blocker_message, decision, in_flight = _autoscale_gate(
@@ -291,9 +213,7 @@ class CloudLabAutoscaler:
             "queue_pressure": pressure,
             "slot_status": slot_status,
         }
-        # This write is also the controller heartbeat shown to administrators.
-        # Keep it moving even when the semantic decision is unchanged so a
-        # healthy steady state cannot look like a stopped worker.
+        # Also the controller heartbeat administrators see, so written every pass.
         updated = await self._update_runtime(runtime, updates)
         if updated is None:
             return
@@ -303,8 +223,7 @@ class CloudLabAutoscaler:
             return
 
         live_members = [member for member in members if member.get("state") in _LIVE_MEMBER_STATES]
-        # A member whose groups are moving out is leaving: its replacement is
-        # acquired now, while it still serves, not after its lease has ended.
+        # The replacement of a member moving out is acquired while it still serves.
         capacity_members = [
             member
             for member in members
@@ -313,9 +232,7 @@ class CloudLabAutoscaler:
         minimum = max(0, int(policy.get("min_hosts") or 0))
         maximum = max(minimum, int(policy.get("max_hosts") or minimum))
 
-        # Minimum capacity bypasses demand sustain and cooldown, but never the
-        # placement/circuit/in-flight gates above. A replacement for a member
-        # moving out waits for room under the maximum: that member is still live.
+        # Minimum capacity bypasses demand sustain and cooldown, never the gates above.
         if len(capacity_members) < minimum and len(live_members) < maximum:
             await self._queue_scale_up(
                 policy=policy,
@@ -323,13 +240,15 @@ class CloudLabAutoscaler:
                 decision="scale_up_minimum",
             )
             return
-        # Pressure must not fan out a pool whose first member has not yet
-        # demonstrated a safe, applied slot limit. Before any eligible owned
-        # Host exists, allow exactly one probe above a zero minimum so the
-        # matcher can learn the pool's capability shape.
+        # Pressure must not fan out a pool before its first member shows a safe applied
+        # slot limit: allow one probe above a zero minimum until then.
         if pressure > 0 and unresolved_slot_sizing:
             return
-        if pressure > 0 and not template_hosts and len(live_members) >= max(minimum, 1):
+        if (
+            pressure > 0
+            and not observation["autoscaling_template_hosts"]
+            and len(live_members) >= max(minimum, 1)
+        ):
             return
 
         cooling_down = cooldown_until is not None and cooldown_until > now
@@ -351,7 +270,7 @@ class CloudLabAutoscaler:
         if (
             bool(policy.get("scale_down_enabled"))
             and len(capacity_members) > minimum
-            and runnable + backoff == 0
+            and idle_queue
             and pressure == 0
             and not cooling_down
             and idle_since is not None
@@ -419,9 +338,6 @@ class CloudLabAutoscaler:
             if not apply and blocker is None:
                 blocker = "autoscaling_inactive"
             if apply:
-                # The repository reasserts the all-claims hold before it
-                # changes the desired limit and clears only after rechecking
-                # this exact policy/runtime, binding, and capacity sample.
                 fenced = await self.repository.apply_cloudlab_autoscaling_slot_target(
                     expected_revision=expected_policy_revision,
                     expected_generation=expected_runtime_generation,
@@ -483,7 +399,7 @@ class CloudLabAutoscaler:
             str(member["allocation_id"]): member
             for member in members
             if member.get("state") == "active"
-            and _operation_state(member) not in _ACQUIRE_IN_FLIGHT
+            and member.get("latest_operation_state") not in _IN_FLIGHT
         }
         candidates = [
             host
@@ -496,14 +412,13 @@ class CloudLabAutoscaler:
         if not candidates:
             return None
         # Shed the newest idle member first, preserving older stable capacity.
-        candidates.sort(
+        return max(
+            candidates,
             key=lambda host: (
                 _moment(active[str(host["allocation_id"])].get("created_at"))
                 or datetime.min.replace(tzinfo=UTC)
             ),
-            reverse=True,
         )
-        return candidates[0]
 
     async def _queue_scale_up(
         self,
@@ -529,15 +444,11 @@ class CloudLabAutoscaler:
             )
             effective_configuration.setdefault("node_types", list(defaults.node_types))
             effective_configuration.setdefault("node_type_binding", defaults.node_type_binding)
-        # Freeze effective preferences in each newly queued operation. Changes
-        # to provider defaults affect the next allocation, never one in flight.
+        # Frozen per operation: changed defaults affect only the next allocation.
         supplied = dict(effective_configuration)
-        # A name derived from the new allocation id identifies each node's
-        # experiment or lease; the adapter derives it when none is given.
+        # The adapter derives a name from the new allocation id.
         supplied.pop("name", None)
         supplied["credential_ref"] = policy["connection_id"]
-        # Every server signs in with the one SSH key named in Settings; the
-        # repository reads it again where it records the server.
         ssh_connection_id = await self.repository.sign_in_key()
         if ssh_connection_id:
             supplied["ssh_credential_ref"] = ssh_connection_id
@@ -630,9 +541,7 @@ class CloudLabAutoscaler:
             "generation_conflict",
         }:
             return
-        code = re.sub(r"[^a-z0-9_]+", "_", raw_code.lower()).strip("_")[:64]
-        if not code:
-            code = "action_refused"
+        code = re.sub(r"[^a-z0-9_]+", "_", raw_code.lower()).strip("_")[:64] or "action_refused"
         await self._update_runtime(
             runtime,
             {
@@ -654,21 +563,10 @@ class CloudLabAutoscaler:
         self, runtime: Mapping[str, Any], updates: Mapping[str, Any]
     ) -> dict[str, Any] | None:
         try:
-            result = await self.repository.update_cloudlab_autoscaling_runtime(
-                expected_generation=int(runtime["generation"]),
-                runtime=dict(updates),
+            return await self.repository.update_cloudlab_autoscaling_runtime(
+                expected_generation=int(runtime["generation"]), runtime=dict(updates)
             )
         except StorageConflict as exc:
-            if exc.code in {
-                ConflictCode.AUTOSCALING_RUNTIME_CONFLICT,
-                ConflictCode.REVISION_CONFLICT,
-            }:
+            if exc.code is ConflictCode.AUTOSCALING_RUNTIME_CONFLICT:
                 return None
             raise
-        if result is None:
-            return None
-        nested = result.get("runtime") if isinstance(result, dict) else None
-        return nested if isinstance(nested, dict) else result
-
-
-__all__ = ["CloudLabAutoscaler", "desired_slots_v1"]

@@ -116,7 +116,7 @@ describe('row actions on a touch screen and in the narrow drawer', () => {
 
     fireEvent.click(more());
     fireEvent.click(screen.getByRole('menuitem', { name: 'Archive task' }));
-    expect(props.onArchive).toHaveBeenCalledWith(ROW.key, JOB.id);
+    expect(props.onArchive).toHaveBeenCalledWith(ROW.key, JOB.id, JOB.title);
     expect(props.onDelete).not.toHaveBeenCalled();
   });
 
@@ -225,7 +225,7 @@ describe('row actions with a mouse on a wide screen', () => {
     fireEvent.click(more());
     expect(items()).toEqual(['Pin task', 'Archive task', 'Permanently delete…']);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Archive task' }));
-    expect(props.onArchive).toHaveBeenCalledWith(ROW.key, JOB.id);
+    expect(props.onArchive).toHaveBeenCalledWith(ROW.key, JOB.id, JOB.title);
     expect(more()).toHaveFocus();
   });
 

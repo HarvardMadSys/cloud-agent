@@ -39,7 +39,7 @@ from cloud_agent.ports.change_wakes import (
 )
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.workers.change_wakes import NotifyOutbox, ProcessWakes
-from cloud_agent.workers.job_event_signal import CHANNEL, JobEventSignal
+from cloud_agent.workers.job_event_signal import JobEventSignal
 from cloud_agent.workers.notifications import listen
 from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
 
@@ -65,7 +65,7 @@ class Heard:
         return await asyncio.wait_for(self.payloads.get(), 5)
 
 
-async def _listen(channel: str = CHANNEL) -> Heard:
+async def _listen(channel: str = JOB_EVENTS_CHANNEL) -> Heard:
     heard = Heard(await asyncpg.connect(**db_config()))
     await heard.connection.add_listener(
         channel, lambda _c, _pid, _channel, payload: heard.payloads.put_nowait(payload)
@@ -73,7 +73,7 @@ async def _listen(channel: str = CHANNEL) -> Heard:
     return heard
 
 
-async def _nothing_heard_since(heard: Heard, pool, channel: str = CHANNEL) -> bool:
+async def _nothing_heard_since(heard: Heard, pool, channel: str = JOB_EVENTS_CHANNEL) -> bool:
     async with pool.acquire() as conn:
         await conn.execute("SELECT pg_notify($1, $2)", channel, _SENTINEL)
     return await heard.next() == _SENTINEL

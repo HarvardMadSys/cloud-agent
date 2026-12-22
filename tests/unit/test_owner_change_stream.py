@@ -1,31 +1,4 @@
-"""An owner's change stream: one connection per tab, pushed on change.
-
-What has to hold:
-
-* a tab is told ``hello`` only once its changes are being collected, so a list
-  it reads after that misses nothing;
-* a changed job or thread reaches it at once, with its revision and values;
-* a thread's values are flat, so a tab can compare two of its pushes;
-* the owner's tabs told of the same changes share one read of them; a tab told
-  of other or newer changes, or opened meanwhile, reads its own and gets
-  exactly its own; a tab that goes away leaves the read to the others; a
-  shared read that fails is made once more, and ends every tab that waited on
-  it only if that fails too;
-* a job's changed usage reaches it with its value, from this process's store
-  as from a notification; the queue and tool approvals as hints to read again;
-* a row that is gone is reported as deleted, not silently skipped;
-* another owner's change costs this stream nothing;
-* a reset of the listening connection tells it to resynchronise, and whether
-  pushes are flowing;
-* where nothing pushes, the endpoint says so (404) and the tab polls;
-* no stream outlives the owner-stream cap: the tab's reconnect is admitted
-  again, and its ``hello`` has it read its lists. Each ends at the deadline
-  drawn for it within the cap, so tabs that connected together do not all
-  reconnect together.
-
-The endpoint's generator is driven directly: an HTTP client test transport
-collects the whole body before returning.
-"""
+"""An owner's change stream: one connection per tab, pushed on change."""
 
 from __future__ import annotations
 
@@ -228,12 +201,7 @@ async def test_a_changed_job_and_thread_reach_the_tab_at_once_with_their_revisio
 
 
 def test_a_conversation_is_pushed_as_flat_values():
-    """A tab compares two pushes of a conversation field by field with ``===``.
-
-    That compares a string, a number, a boolean or ``null`` whole, and anything
-    else by identity: a nested value would differ in every push, and the tab
-    would read for each stored answer again.
-    """
+    """A tab compares two pushes of a conversation field by field with ``===``."""
     pushed = changes._thread(
         {
             "id": "athr_1",
@@ -606,10 +574,7 @@ async def test_a_stream_ends_at_the_cap_and_delivers_what_changed_before_it(monk
 
 
 async def test_a_stream_ends_at_the_deadline_drawn_within_its_cap(monkeypatch):
-    """The stream asks for its own end within this module's cap, and keeps to it.
-
-    The cap is left long, so only the drawn deadline can end the stream in time.
-    """
+    """The stream asks for its own end within this module's cap, and keeps to it."""
     asked: list[float] = []
 
     def closes_at(opened_at: float, cap: float) -> float:

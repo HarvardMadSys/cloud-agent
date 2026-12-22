@@ -516,9 +516,6 @@ async def test_a_directory_the_size_of_the_public_registry_completes(monkeypatch
     scan counts them, each entry's compact JSON plus 256 bytes. A scan then held at most 64 MiB,
     so every sync failed at the 83,562nd server: a new deployment never got a directory, and an
     existing one kept an ever older copy.
-
-    Each server here stands in for one at least as large as the Registry's average, so the scan
-    holds what that directory holds without normalizing 87,600 records.
     """
     from cloud_agent.mcp import catalog as catalog_module
 
@@ -1316,9 +1313,6 @@ async def test_a_name_later_pages_repeat_counts_and_stays_resident_once():
 def test_a_page_replacing_checkpointed_names_adds_none_to_the_entry_bound(monkeypatch):
     """The entry bound counts names: a page that replaces checkpointed entries adds only its new
     names to it.
-
-    Driven through the checkpoint itself. A scan first bounds each page alone, counting every
-    name on it as new, so through a scan the checkpoint's own count never decides.
     """
     from cloud_agent.mcp import catalog as catalog_module
 

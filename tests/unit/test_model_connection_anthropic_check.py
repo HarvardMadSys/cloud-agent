@@ -1,9 +1,4 @@
-"""The native Messages check and model list: the CLI's URL and headers, and honest failures.
-
-Complements ``test_model_connection_anthropic_review`` (framing and
-correlation faults) with the HTTP-level outcomes, the authentication the CLI
-itself uses, and where the model list is asked for.
-"""
+"""The native Messages check and model list: the CLI's URL and headers, and honest failures."""
 
 from __future__ import annotations
 
@@ -90,8 +85,7 @@ async def test_a_round_trip_uses_the_cli_url_and_headers_and_no_bearer_token():
         return _tool_answer(nonce) if len(seen) == 1 else _text_answer(nonce)
 
     result = await _check(respond)
-    assert result.status == "supported", result.as_dict()
-    assert (result.streaming, result.tool_call, result.final_answer) == (True, True, True)
+    assert result.status == "supported", result
     for request in seen:
         assert str(request.url) == "https://api.example.com/v1/messages?beta=true"
         assert request.headers["x-api-key"] == _KEY
@@ -140,7 +134,7 @@ async def test_an_http_refusal_is_its_own_category_and_never_echoes_the_body(
 
     result = await _check(respond)
     assert (result.status, result.category, result.http_status) == (outcome, category, status)
-    assert _KEY not in json.dumps(result.as_dict())
+    assert _KEY not in str(result)
 
 
 async def test_a_json_answer_is_not_a_stream():
@@ -168,7 +162,7 @@ async def test_a_final_answer_without_the_tool_result_is_not_certified():
         return _tool_answer(_nonce(seen[0])) if len(seen) == 1 else _text_answer("done")
 
     result = await _check(respond)
-    assert result.category == "no_final_answer" and result.tool_call
+    assert result.category == "no_final_answer"
 
 
 async def test_a_truncated_byte_stream_is_incomplete():

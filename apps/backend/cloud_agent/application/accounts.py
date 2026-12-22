@@ -1,24 +1,15 @@
 """Local sign-up, sign-in, email verification and password recovery.
 
-Adapted from HybridInference's ``auth_routes.py`` behaviour at
-``321e9a6c457dcc80d35977aaac472d54041204a8`` and, for the features added
-since, ``8b49872d1dcbed5c4bc8132b026b6740c3437aa7`` (MIT License, Copyright
-(c) 2026 Harvard SEAS), against this service's own ports. What deliberately
-differs:
+Adapted from HybridInference (MIT License, Copyright (c) 2026 Harvard SEAS).
 
 - **Identity is not admission.** A verified account signs in whatever its
-  application says; HybridInference refused sign-in while approval was
-  pending. Here the waiting-list page needs a session.
+  application says: the waiting-list page needs a session.
 - **No answer says whether an email has an account.** Sign-up, resend and
-  forgot-password always answer the same; sign-in says "invalid email or
-  password" for an unknown identifier, a wrong password and an account
-  without a password alike, and only after the right password says the email
-  is unverified or the account suspended or deleted.
-- **Signing up again with a registered address changes nothing.** Its owner is
-  sent a password-reset link instead, so a stranger who signs up first with
-  somebody else's address cannot keep the password: only the mailbox can.
-- Every emailed credential and session is stored as a keyed hash, single-use
-  where it is a token, and never logged.
+  forgot-password always answer the same; sign-in says "invalid email or password"
+  alike for an unknown identifier, a wrong password and an account without one.
+- **Signing up again with a registered address changes nothing.** Its owner is sent a
+  password-reset link instead, so only the mailbox can take the account.
+- Every emailed credential and session is stored as a keyed hash and never logged.
 """
 
 from __future__ import annotations
@@ -65,8 +56,6 @@ if TYPE_CHECKING:
         PasswordLogin,
     )
 
-#: Login names as HybridInference accepts them: 3-32 lowercase letters,
-#: digits, ``.``, ``_`` or ``-``, starting with a letter or digit. Never ``@``.
 LOGIN_NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9_.-]{2,31}")
 
 
@@ -87,11 +76,7 @@ class WeakPassword(ValueError):
 
 
 class InvalidCredentials(Exception):
-    """Unknown identifier or wrong password; the client is never told which.
-
-    ``account_id`` is for this service's own sign-in events only: the
-    account a wrong password was given for, or ``None`` for no account.
-    """
+    """Unknown identifier or wrong password; the client is never told which."""
 
     def __init__(self, account_id: str | None = None) -> None:
         """Remember which account, if any, for the event log."""
@@ -177,12 +162,7 @@ class Redeemed:
 
 
 def normalize_email(raw: str) -> tuple[str, str]:
-    """Return ``(display, normalized)`` for an address, or raise :class:`InvalidEmail`.
-
-    The normalized form is the lowercased address, which is what makes two
-    spellings of one mailbox one account, and the key every abuse counter
-    for it uses.
-    """
+    """Return ``(display, normalized)`` for an address, or raise :class:`InvalidEmail`."""
     try:
         valid = validate_email(raw.strip(), check_deliverability=False)
     except EmailNotValidError:
@@ -214,11 +194,7 @@ def parse_identifier(raw: str) -> tuple[IdentifierKind, str] | None:
 def identifier_key(raw: str) -> str:
     """The abuse-counter key of what a client signs in or asks mail for.
 
-    An email is keyed by its normalized address, so every spelling of one
-    mailbox shares its windows. Anything else is keyed as typed, trimmed and
-    lowercased, as ``raw:<value>``: for a login name that is exactly its
-    normalized form, and for input that names nothing it is a key apart from
-    every real one. No email key starts with ``raw:``, so the two never meet.
+    Anything but an email is ``raw:<value>``, which no email key starts with.
     """
     parsed = parse_identifier(raw)
     if parsed is not None and parsed[0] == "email":
@@ -234,12 +210,7 @@ def require_strong_password(password: str) -> None:
 
 
 def refuse_unusable_account(account: AccountRecord) -> None:
-    """Refuse a sign-in whose proof was right but whose account cannot sign in.
-
-    Raises:
-        AccountDeleted, AccountSuspended, EmailNotVerified: In that order:
-            the account's state is reported before an address it cannot use.
-    """
+    """Refuse a sign-in whose proof was right but whose account cannot sign in."""
     if account.status == "deleted":
         raise AccountDeleted(account_id=account.id)
     if account.status != "active":
@@ -286,20 +257,13 @@ class LocalAccountFlows:
         *,
         pending_normalized: str | None = None,
     ) -> None:
-        """Issue a single-use token and mail its link to ``email``.
-
-        A verification link also has a six-digit code, mailed with it, which
-        proves the mailbox as the link does (:meth:`redeem_email_code`). Its
-        mail shows it where the transport can.
-        """
+        """Issue a single-use token and mail its link to ``email``."""
         token = tokens.new_email_token()
         purpose = {
             "verify_email": "verify_email",
             "bind_email": "bind_email",
         }.get(kind, "reset_password")
-        # No code for an address only its link proves (a listed administrator
-        # address, or one whose domain approves automatically:
-        # :meth:`redeem_email_code`), so its mail shows none.
+        # No code for an address only its link proves, so its mail shows none.
         code = (
             tokens.new_email_code()
             if purpose == "verify_email" and not await self._proven_by_link_alone(email)
@@ -322,12 +286,10 @@ class LocalAccountFlows:
     async def _proven_by_link_alone(self, email: str) -> bool:
         """Whether no code may prove ``email``, only its link.
 
-        A listed administrator address, which proving makes an administrator
-        (:meth:`promote_if_listed`), and an address on a domain the ``domains``
-        policy lists: proving it approves the account, and whoever signs up
-        many addresses on such a domain must not get guesses at each one's
-        code. An empty list approves every account unproven, so proving an
-        address there grants nothing and its mail keeps its code.
+        Proving a listed administrator address makes an administrator, and one on a
+        domain the ``domains`` policy lists approves the account: whoever signs up many
+        such addresses must not get guesses at each one's code. An empty list approves
+        every account unproven, so proving an address there grants nothing.
         """
         if email.lower() in admin_emails():
             return True
@@ -347,13 +309,8 @@ class LocalAccountFlows:
     ) -> SignUpOutcome:
         """Create an account and mail its verification link, or notify the existing owner.
 
-        ``use_case`` submits the Agent application with the sign-up, as
-        HybridInference's registration is its request for approval. Without
-        one (``None``) the account applies later from the waiting list.
-
-        Raises:
-            InvalidEmail, BlockedEmailDomain, WeakPassword: Refused before
-                anything is looked up.
+        ``use_case`` submits the Agent application with the sign-up; without one the
+        account applies later from the waiting list.
         """
         display, normalized = normalize_email(email)
         if is_email_domain_blocked(normalized):
@@ -383,15 +340,11 @@ class LocalAccountFlows:
         return await self.after_verified_identity(account_id, applied=use_case is not None)
 
     async def _answer_taken_address(self, account: AccountRecord) -> None:
-        """Answer a sign-up with an address an account already has: mail the address.
+        """Mail the address a reset link rather than make a second account.
 
-        The address gets a reset link (``account_exists``) rather than a
-        second account. While the address is not yet proven, whoever signed
-        up with it first chose the account's password, and a verification
-        link they had sent to it would prove the address for that password.
-        Someone signing up with the address now is likely its holder, who
-        would take that earlier link for their own: it stops working, so the
-        reset link is the one way in left to them.
+        While the address is unproven, whoever signed up with it first chose the password,
+        and a verification link they had sent would prove the address for it: that link
+        stops working.
         """
         if not account.email_proven:
             await self._accounts.consume_email_tokens(account_id=account.id, purpose="verify_email")
@@ -401,12 +354,8 @@ class LocalAccountFlows:
     async def after_verified_identity(self, account_id: str, *, applied: bool) -> SignUpOutcome:
         """Apply the approval policy once an identity is (or may be) verified.
 
-        An account the policy admits is approved at once, audited as
-        ``signup-policy``. One waiting with an application tells the
-        administrators, if they asked to be told, exactly once: when its
-        identity becomes verified (at sign-up when it already is, otherwise
-        when its link is followed), since only then can it be approved.
-        ``applied`` is false for a re-check that must not notify again.
+        A waiting application tells the administrators once, when its identity becomes
+        verified. ``applied`` is false for a re-check that must not notify again.
         """
         account = await self._accounts.get_account(account_id)
         if account is None:
@@ -427,14 +376,11 @@ class LocalAccountFlows:
     async def sign_in(self, identifier: str, password: str) -> SignedIn:
         """Check the password and open a server-side session.
 
-        ``identifier`` is an email address, or the login name of an account
-        created without one.
-
         Raises:
-            InvalidCredentials: Unknown identifier, wrong password, or an
-                account with no password at all.
-            EmailNotVerified, AccountSuspended, AccountDeleted: The right
-                password, an account that cannot sign in.
+            InvalidCredentials: Unknown identifier, wrong password, or an account
+                without one.
+            EmailNotVerified, AccountSuspended, AccountDeleted: The right password,
+                an account that cannot sign in.
         """
         parsed = parse_identifier(identifier)
         login = await self._accounts.find_login(*parsed) if parsed is not None else None
@@ -463,12 +409,8 @@ class LocalAccountFlows:
     async def promote_if_listed(self, account: AccountRecord) -> AccountRecord:
         """Make an account administrator when its proven email is a configured admin address.
 
-        HybridInference's ``ADMIN_EMAILS`` seed, applied when the account signs
-        in. Only a **proven** address counts: one whose link was followed (to
-        verify it, bind it or reset the password) or that the operator set.
-        An address accepted unproven because email verification is off does
-        not, so listing one cannot hand the console to whoever signs up with
-        it first; its real owner proves it with a password reset.
+        An address accepted unproven, because email verification is off, does not count, so
+        listing one cannot hand the console to whoever signs up with it first.
         """
         if not (account.email and account.email_proven) or account.is_admin:
             return account
@@ -482,14 +424,8 @@ class LocalAccountFlows:
     async def _current_hash(self, login: PasswordLogin, password: str, stored_hash: str) -> str:
         """The hash to open the session against, upgrading an outdated one.
 
-        Two sign-ins racing to upgrade the same hash both verified the old
-        one; the one whose compare-and-swap loses re-reads the hash the winner
-        stored and checks the password against it, rather than presenting a
-        hash the row no longer holds and being refused.
-
-        Raises:
-            InvalidCredentials: The password changed meanwhile and this one no
-                longer matches.
+        When a racing sign-in upgraded it first, the password is checked against the hash
+        that one stored.
         """
         if not needs_rehash(stored_hash):
             return stored_hash
@@ -506,11 +442,8 @@ class LocalAccountFlows:
     async def open_email_link(self, token: str) -> EmailLink:
         """The verification or address-binding link a token is, spending nothing.
 
-        The caller asks who follows it before :meth:`redeem_email_link`: the
-        link proves the mailbox, not that its follower is the account's own.
-
-        Raises:
-            InvalidToken: Unknown, expired, used or superseded, or a reset link.
+        The caller asks who follows it before :meth:`redeem_email_link`: the link proves
+        the mailbox, not that its follower is the account's own.
         """
         if not tokens.looks_like_email_token(token):
             raise InvalidToken
@@ -523,21 +456,13 @@ class LocalAccountFlows:
         return EmailLink(purpose=purpose, account_id=account_id)
 
     async def password_matches(self, account_id: str, password: str) -> bool:
-        """Whether ``password`` is the account's; ``False`` for an account without one.
-
-        Takes as long either way, as a sign-in does.
-        """
+        """Whether ``password`` is the account's; ``False`` for an account without one."""
         return await verify_password(
             password, await self._accounts.stored_password_hash(account_id)
         )
 
     async def redeem_email_link(self, token: str) -> Redeemed:
-        """Redeem a verification or address-binding link. Raises :class:`InvalidToken`.
-
-        A binding link makes its address the account's email and tells the
-        address it replaced, as HybridInference's ``verify_email`` does. Who
-        may follow it is the caller's to ask first (:meth:`open_email_link`).
-        """
+        """Redeem a verification or address-binding link. Raises :class:`InvalidToken`."""
         if not tokens.looks_like_email_token(token):
             raise InvalidToken
         token_hash = tokens.email_token_hash(token)
@@ -547,9 +472,6 @@ class LocalAccountFlows:
             return Redeemed(account_id=account_id, kind="verified")
         binding = await self._accounts.bind_email(token_hash=token_hash)
         if binding is None:
-            # A spent link is refused, never reported on: HybridInference
-            # answers "already verified", which says something about the
-            # account to whoever holds an old link.
             raise InvalidToken
         previous = binding.previous_email
         if previous and previous.lower() != binding.email.lower():
@@ -567,10 +489,7 @@ class LocalAccountFlows:
     async def code_account(self, email: str) -> str | None:
         """The account a verification code typed with ``email`` would be for, or ``None``.
 
-        An address that does not parse, has no account or belongs to a
-        deleted one names none. The caller asks who typed the code before
-        :meth:`redeem_email_code`, as for a link, and answers the same for an
-        address that names no account.
+        The caller answers the same for an address that names no account.
         """
         login = await self._find(email)
         if login is None or login.account.status == "deleted":
@@ -580,28 +499,14 @@ class LocalAccountFlows:
     async def redeem_email_code(self, account_id: str, code: str) -> None:
         """Verify the account's address with the code its verification mail showed.
 
-        The code is its link's: it proves the mailbox as following the link
-        does, and is spent, superseded and expires with it. Each check counts,
-        and after :data:`~cloud_agent.accounts.config.EMAIL_CODE_MAX_ATTEMPTS`
-        the code matches nothing more; its link still works. Each wrong code
-        also counts against the account for good, and after
-        :data:`~cloud_agent.accounts.config.EMAIL_CODE_MAX_FAILURES` no code
-        is checked for it again.
-
-        A listed administrator address is never proven by a code: proving it
-        makes the account an administrator (:meth:`promote_if_listed`), which
-        a six-digit code guessed by whoever signed up with the address first
-        must never do. Nor is an address whose domain the approval policy
-        approves automatically: proving it approves the account, and a code
-        would give whoever signs up many addresses there guesses at each. The
-        link carries 256 random bits.
+        The code is spent, superseded and expires with its link. After
+        ``EMAIL_CODE_MAX_ATTEMPTS`` checks it matches nothing more, and after
+        ``EMAIL_CODE_MAX_FAILURES`` wrong codes the account has none checked again.
 
         Raises:
-            InvalidEmailCode: Wrong, expired, used or superseded, or checked
-                too often.
-            EmailCodeLinkOnly: An administrator address, one whose domain
-                approves automatically, or an account that has entered too
-                many wrong codes; only the link proves it.
+            InvalidEmailCode: Wrong, expired, used or superseded, or checked too often.
+            EmailCodeLinkOnly: Only the link proves the address
+                (:meth:`_proven_by_link_alone`), or too many wrong codes.
         """
         if not tokens.looks_like_email_code(code):
             raise InvalidEmailCode
@@ -644,13 +549,8 @@ class LocalAccountFlows:
     async def reset_password(self, token: str, password: str) -> bool:
         """Set a new password from a reset link and end every session.
 
-        Whether the reset was the address's holder taking the account back
-        (see ``PasswordReset.reclaimed``): the holder is then told, here and
-        by mail, what was cleared and to apply again.
-
-        Raises:
-            WeakPassword: The new password breaks the policy.
-            InvalidToken: The link is unknown, expired, used or superseded.
+        Returns whether the address's holder took the account back
+        (``PasswordReset.reclaimed``).
         """
         require_strong_password(password)
         if not tokens.looks_like_email_token(token):
@@ -661,10 +561,7 @@ class LocalAccountFlows:
         )
         if reset is None:
             raise InvalidToken
-        # A reset link proves the mailbox as a verification link does, so the
-        # approval policy applies here too. The administrators hear of an
-        # application only when this reset is what verified the identity: an
-        # applicant resetting again tells them nothing new.
+        # The administrators hear of an application only when this reset verified it.
         await self.after_verified_identity(reset.account_id, applied=reset.verified_identity)
         if reset.reclaimed:
             account = await self._accounts.get_account(reset.account_id)
@@ -678,30 +575,3 @@ class LocalAccountFlows:
         except InvalidEmail:
             return None
         return await self._accounts.password_login(normalized)
-
-
-__all__ = [
-    "LOGIN_NAME_PATTERN",
-    "AccountDeleted",
-    "AccountSuspended",
-    "BlockedEmailDomain",
-    "EmailCodeLinkOnly",
-    "EmailLink",
-    "EmailNotVerified",
-    "InvalidCredentials",
-    "InvalidEmail",
-    "InvalidEmailCode",
-    "InvalidLoginName",
-    "InvalidToken",
-    "LocalAccountFlows",
-    "Redeemed",
-    "SignUpOutcome",
-    "SignedIn",
-    "WeakPassword",
-    "identifier_key",
-    "normalize_email",
-    "normalize_login_name",
-    "parse_identifier",
-    "refuse_unusable_account",
-    "require_strong_password",
-]

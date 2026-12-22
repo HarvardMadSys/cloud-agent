@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.send_now import recover_handoffs
 from cloud_agent.domain.host_pool import HEARTBEAT_INTERVAL_S, MISSED_HEARTBEATS_BEFORE_OFFLINE
@@ -12,76 +12,28 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import integer_setting
 from cloud_agent.workers.terminal_replay import (
     ReplayCursor,
-    TerminalReplayStore,
     _reconcile_settled_terminals,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from cloud_agent.ports import (
-        AttachmentRepository,
-        AttemptCommands,
-        ConversationCommands,
-        ConversationQueries,
-        HostPoolRepository,
-        PendingMessageRepository,
-        ResidencyRepository,
-        SandboxRepository,
-        SessionForkRepository,
-        SkillRepository,
-        SourceControlRepository,
-    )
+    from cloud_agent.ports import HostPoolRepository, ResidencyRepository
+    from cloud_agent.storage.assembly import Storage
 
-#: The moved loop keeps logging under the module it came from: the deployment's
-#: log selection is on ``cloud_agent.app``, and a relocation must not move these
-#: records to a logger nobody watches.
 logger = get_logger("cloud_agent.app")
 
 
-class _Reaping(Protocol):
-    """Capabilities used by one attempt-recovery pass."""
-
-    attachments: AttachmentRepository
-    attempt_commands: AttemptCommands
-    conversation_commands: ConversationCommands
-    conversation_queries: ConversationQueries
-    source_control: SourceControlRepository
-    host_pool: HostPoolRepository
-    pending_messages: PendingMessageRepository
-    residency: ResidencyRepository
-    sandbox: SandboxRepository
-    session_fork: SessionForkRepository
-    skills: SkillRepository
-
-
-#: How often the reaper looks for expired leases and stalled publishes.
 REAP_INTERVAL_S = 30.0
-
-
-#: Member cleanups one reaper pass runs at once.
 RESIDENCY_CLEANUP_CONCURRENCY = 16
-
-
-#: How long the reaper waits for a host's sandbox manager to stop one member
-#: process it has fenced out. The store has already closed that residency
-#: generation, and the host's next heartbeat is told so and stops the process
-#: itself, so the call only makes that prompt. Most attempts the reaper ends
-#: expired because their host went away, and a host that no longer answers
-#: must not hold the pass -- every other host's reaping -- for a whole request
-#: timeout per member.
+#: How long to wait for a host to stop one fenced-out member process. The call
+#: only makes prompt what the host's next heartbeat would do, and most hosts
+#: asked here have gone away: they must not hold up the pass.
 RESIDENCY_CLEANUP_TIMEOUT_S = 5.0
 
 
 async def _reap_offline_hosts(store: HostPoolRepository) -> None:
-    """Move hosts that stopped heartbeating to ``offline``; finish pending removals.
-
-    Runs on the same loop as the attempt reaper rather than on its own, because
-    the two are one recovery story told in order: a host disappears, it stops
-    being claimable, and then the work it was holding comes back. Splitting
-    them into two schedules would make the interval between them a race that
-    only shows up under load.
-    """
+    """Move hosts that stopped heartbeating to ``offline``; finish pending removals."""
     from cloud_agent.sandbox_manager.sandbox_manager_routing import (
         retire_sandbox_manager_hosts,
         sweep_sandbox_manager_clients,
@@ -97,8 +49,7 @@ async def _reap_offline_hosts(store: HostPoolRepository) -> None:
             "agent_hosts_offline",
             extra={"event": "agent_hosts_offline", "hosts": offline},
         )
-    # A removal the operator asked for while the host was busy completes here,
-    # once the pass that ended its last attempt has given the slot back.
+    # After the pass that ended the host's last attempt has given the slot back.
     removed = await store.finish_host_removals()
     retire_sandbox_manager_hosts(removed)
     if removed:
@@ -123,22 +74,11 @@ async def _reap_lapsed_residencies(store: ResidencyRepository) -> None:
 
 
 async def _cleanup_reaped_shared_residencies(
-    store: HostPoolRepository,
-    actions: list[dict[str, Any]],
+    store: HostPoolRepository, actions: list[dict[str, Any]]
 ) -> None:
-    """Fence exact shared member processes orphaned by attempt expiry.
-
-    The members a pass reaps mostly share the host that went away, so each
-    member's cleanup runs beside the others, at most
-    :data:`RESIDENCY_CLEANUP_CONCURRENCY` at once, and waits for its host for at
-    most :data:`RESIDENCY_CLEANUP_TIMEOUT_S`. Taken one after another, with
-    only the client's own timeout, an unanswering host would hold the rest of
-    the pass for that whole timeout per member.
-    """
-    cleanups: list[tuple[Any, Any]] = [
-        (action, residency_cleanup)
-        for action in actions
-        if (residency_cleanup := action.get("cleanup_residency"))
+    """Fence exact shared member processes orphaned by attempt expiry."""
+    cleanups = [
+        (action, cleanup) for action in actions if (cleanup := action.get("cleanup_residency"))
     ]
     if not cleanups:
         return
@@ -158,9 +98,8 @@ async def _cleanup_reaped_shared_residencies(
                             generation=int(cleanup["generation"]),
                         )
             except Exception:
-                # The durable residency generation is already closed. A later
-                # host heartbeat echoes the dead generation and retries local
-                # process cleanup, so sandbox manager reachability cannot block reaping.
+                # The residency generation is already closed, so the host's next
+                # heartbeat retries this.
                 logger.warning(
                     "agent_reaped_shared_residency_cleanup_failed",
                     extra={
@@ -179,16 +118,11 @@ async def _cleanup_failed_session_fork(
 ) -> None:
     """Fence the member processes one failed Fork left behind.
 
-    The store failed the operation and closed these residencies in its own
-    commit, and it never returns that operation again, so this is the only
-    cleanup it gets. A sandbox manager that cannot be resolved or reached is
-    left to a later host heartbeat, which is told the residency was lost and
-    stops its process. One that does not answer is given
-    :data:`RESIDENCY_CLEANUP_TIMEOUT_S` per member, like a reaped attempt's.
+    The store never returns this operation again. A sandbox manager that cannot be
+    reached is left to the host's next heartbeat.
     """
     from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_job
 
-    sandbox_manager = None
     try:
         sandbox_manager = await sandbox_manager_for_job(store, operation["source_job_id"])
     except Exception:
@@ -200,54 +134,34 @@ async def _cleanup_failed_session_fork(
             },
             exc_info=True,
         )
+        return
+    if sandbox_manager is None:
+        return
     for residency in operation.get("cleanup_residencies") or []:
-        if sandbox_manager is not None:
-            with contextlib.suppress(Exception):
-                async with asyncio.timeout(RESIDENCY_CLEANUP_TIMEOUT_S):
-                    await sandbox_manager.shared_residency_lost(
-                        str(residency["thread_id"]),
-                        generation=int(residency["generation"]),
-                    )
+        with contextlib.suppress(Exception):
+            async with asyncio.timeout(RESIDENCY_CLEANUP_TIMEOUT_S):
+                await sandbox_manager.shared_residency_lost(
+                    str(residency["thread_id"]),
+                    generation=int(residency["generation"]),
+                )
 
 
 async def _run_attempt_reaper(
-    store: _Reaping,
-    *,
-    interval_seconds: float = REAP_INTERVAL_S,
-    max_attempts: int | None = None,
+    store: Storage, *, interval_seconds: float = REAP_INTERVAL_S, max_attempts: int | None = None
 ) -> None:
     """Recover attempts and related resources whose leases or work stalled.
 
-    Owners' waiting queues are not settled here. A queue's check can wait on
-    GitHub, so the sweep is a task of its own with its own deadline
-    (``run_pending_message_maintenance``), and a slow one cannot delay the
-    next lease pass.
-
-    Each pass runs in order and alone: one that fails is logged and never
-    keeps the passes after it from running.
-
-    Args:
-        store: The agent store.
-        interval_seconds: Delay between passes.
-        max_attempts: How many attempts a job gets before it fails for good.
+    Each pass runs alone: one that fails is logged and the ones after it still run.
     """
     passes: tuple[tuple[str, Callable[[], Awaitable[None]]], ...] = (
-        # Hosts first. A machine that stopped heartbeating should be out of
-        # the claim gate before the pass that requeues its work, otherwise the
-        # requeued job can be handed straight back to the host that just lost
-        # it: the retry budget burns down while nothing moves.
+        # Hosts first, or requeued work goes straight back to the host that lost it.
         ("Host reaper pass", lambda: _reap_offline_hosts(store.host_pool)),
-        # Residencies after hosts, before attempts: a lapsed hot sandbox must
-        # lose its generation (heartbeats, affinity) before the attempt pass
-        # requeues anything that might route back to it.
+        # Before attempts: a lapsed sandbox must lose its generation before
+        # anything that might route back to it is requeued.
         ("Residency reaper pass", lambda: _reap_lapsed_residencies(store.residency)),
         ("Agent attempt reaper pass", lambda: _reap_expired_attempts(store, max_attempts)),
-        # Stalled Forks after attempts: one that fails on every pass must not
-        # stop the attempt pass from running.
         ("Stalled Fork reaper pass", lambda: _reconcile_stalled_session_forks(store)),
-        # Abandoned staged uploads count against staging quota until
-        # collected. Pending-message and job-claimed rows are kept by the
-        # repository predicate.
+        # Abandoned staged uploads count against the staging quota.
         ("Staged upload purge", lambda: _purge_stale_staged_uploads(store)),
     )
     while True:
@@ -259,7 +173,7 @@ async def _run_attempt_reaper(
                 logger.warning("%s failed", description, exc_info=True)
 
 
-async def _reap_expired_attempts(store: _Reaping, max_attempts: int | None) -> None:
+async def _reap_expired_attempts(store: Storage, max_attempts: int | None) -> None:
     """Requeue or fail attempts whose leases expired, and clean up their residencies."""
     actions = await store.attempt_commands.reap_expired(
         max_attempts=max_attempts if max_attempts is not None else integer_setting("max_attempts")
@@ -272,18 +186,17 @@ async def _reap_expired_attempts(store: _Reaping, max_attempts: int | None) -> N
         )
 
 
-async def _reconcile_stalled_session_forks(store: _Reaping) -> None:
+async def _reconcile_stalled_session_forks(store: Storage) -> None:
     """Finalize or clean up each Fork that stalled, each on its own."""
-    stalled_session_forks = await store.session_fork.reap_stalled_session_forks()
-    if not stalled_session_forks:
+    stalled = await store.session_fork.reap_stalled_session_forks()
+    if not stalled:
         return
     recovered: list[str] = []
     cleaned: list[str] = []
-    for operation in stalled_session_forks:
+    for operation in stalled:
         operation_id = str(operation["id"])
-        # Each operation in a try of its own. The failed ones are never
-        # returned again, so an error on one must not leave the processes of
-        # the ones after it running.
+        # A failed operation is never returned again, so one's error must not
+        # leave the processes of the ones after it running.
         try:
             if operation.get("recovery_action") == "finalize":
                 if await store.session_fork.finalize_session_fork(operation_id=operation_id):
@@ -311,14 +224,14 @@ async def _reconcile_stalled_session_forks(store: _Reaping) -> None:
     )
 
 
-async def _purge_stale_staged_uploads(store: _Reaping) -> None:
+async def _purge_stale_staged_uploads(store: Storage) -> None:
     """Collect staged uploads nobody claimed within the retention."""
     await store.attachments.purge_stale_staged(
         older_than_hours=integer_setting("attachments.staged_retention_hours")
     )
 
 
-async def _recover_send_now_handoffs(store: _Reaping, *, interval_seconds: float) -> None:
+async def _recover_send_now_handoffs(store: Storage, *, interval_seconds: float) -> None:
     """Recover durable handoffs without delaying attempt safety passes."""
     while True:
         try:
@@ -328,14 +241,8 @@ async def _recover_send_now_handoffs(store: _Reaping, *, interval_seconds: float
         await asyncio.sleep(interval_seconds)
 
 
-async def _replay_settled_terminals(store: TerminalReplayStore, *, interval_seconds: float) -> None:
-    """Replay settled-terminal markers without delaying attempt safety passes.
-
-    A marker stays set until its owning sandbox manager confirms. The cursor
-    advances across dispatched candidates even when the bounded pass times
-    out, then wraps to retry failures. This task remains independent of lease
-    reaping, and owns all of its replay calls.
-    """
+async def _replay_settled_terminals(store: Storage, *, interval_seconds: float) -> None:
+    """Replay settled-terminal markers; the cursor advances across timed-out passes."""
     cursor = ReplayCursor()
     while True:
         try:
@@ -346,21 +253,13 @@ async def _replay_settled_terminals(store: TerminalReplayStore, *, interval_seco
 
 
 async def reap_expired_attempts(
-    store: _Reaping,
-    *,
-    interval_seconds: float = REAP_INTERVAL_S,
-    max_attempts: int | None = None,
+    store: Storage, *, interval_seconds: float = REAP_INTERVAL_S, max_attempts: int | None = None
 ) -> None:
-    """Run attempt maintenance beside independent handoff and terminal loops.
+    """Run attempt maintenance, with handoff recovery and terminal replay beside it.
 
-    Send-now handoff recovery and settled-terminal replay each run in an owned
-    task, once at startup and then on the same cadence, so a slow host sandbox
-    manager cannot hold up attempt reaping. Cancelling this worker cancels and
-    joins both owned tasks, including work they own.
+    Those two run in tasks of their own, so a slow host cannot hold up reaping.
     """
-    # Created first, so a restarted control plane still replays settled
-    # terminals before anything else, as it did when that replay ran ahead of
-    # the first pass.
+    # Created first, so a restarted control plane replays settled terminals at once.
     terminals = asyncio.create_task(
         _replay_settled_terminals(store, interval_seconds=interval_seconds),
         name="agent-settled-terminal-replay",

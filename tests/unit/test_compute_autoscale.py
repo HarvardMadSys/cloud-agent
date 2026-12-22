@@ -257,11 +257,12 @@ class HostPool:
             "runnable_new_group_jobs": self.runnable,
             "backoff_new_group_jobs": self.backoff,
             "fresh_effective_free_slots": self.free,
+            "unmatched_new_group_jobs": (
+                max(0, self.runnable - self.free) if self.unmatched is None else self.unmatched
+            ),
             "autoscaling_template_hosts": list(self.templates),
             "hosts": deepcopy(self.hosts),
         }
-        if self.unmatched is not None:
-            observation["unmatched_new_group_jobs"] = self.unmatched
         return observation
 
     async def set_host_slots_desired(self, *, host: str, slots: int | None) -> str:
@@ -867,11 +868,7 @@ async def test_busy_or_retained_capacity_resets_the_idle_window() -> None:
 
 @pytest.mark.asyncio
 async def test_a_turn_in_claim_backoff_blocks_scale_down() -> None:
-    """No member is retired under a turn that is waiting out a claim backoff.
-
-    Through an outage each claim is given back with a backoff, so the turn is
-    claimable for only seconds at a time.
-    """
+    """No member is retired under a turn that is waiting out a claim backoff."""
     old = member("old", created_at=NOW - timedelta(days=2))
     newest = member("new", created_at=NOW - timedelta(days=1))
     repository = Repository(

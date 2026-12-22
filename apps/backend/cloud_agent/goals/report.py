@@ -1,21 +1,8 @@
-"""Reading a turn's self-reported goal outcome out of its final message.
+"""Reads a turn's self-reported goal outcome out of its final message.
 
-The report is a fenced JSON block at the very end of the turn's final assistant
-message. It replaces the two-line text convention: a block has a version, a
-closed set of fields and a parser that can *refuse*, which is what makes
-``invalid`` — and therefore "ask the model once more, then stop" — expressible
-at all. A convention that guesses never fails, and never terminates either.
-
-The parse is deliberately strict. Unknown fields, duplicate keys, a wrong
-version, an over-long reason, more than eight evidence items, a second block, a
-block that is not last, or any trailing prose are all *invalid*: a model that
-produces one of those gets exactly one bounded chance to restate the report,
-and then the goal pauses with a reason that names the problem. Nothing is
-salvaged by fuzzy matching, and nothing is truncated into acceptance.
-
-``evidence`` is what the model *says* it ran. The platform never executes a
-command because it appeared in a report; a report is a declaration, and the
-field is recorded and displayed as one.
+The report is one fenced JSON block at the very end. The parse is strict: anything
+unexpected is *invalid* and pauses the goal, never salvaged by guessing. What the
+report says is a declaration; the platform never runs a command it names.
 """
 
 from __future__ import annotations
@@ -25,51 +12,22 @@ import json
 from typing import Any
 
 from cloud_agent.domain.goals import GoalReport, ParsedGoalReport
+from cloud_agent.goals.models import MAX_REASON_CHARS
 
-#: The fence that opens and closes the block. A model that emits one of these
-#: has made a report attempt, whether or not the JSON inside is valid — which is
-#: exactly the distinction between ``invalid`` (the platform saw an attempt)
-#: and ``absent`` (it saw none).
 GOAL_REPORT_FENCE = "cloud-agent-goal-report"
 _FENCE = f"```{GOAL_REPORT_FENCE}"
 
-#: The only report protocol this server reads. A block carrying another version
-#: is invalid rather than "close enough": the fields may mean something else.
 REPORT_VERSION = 1
 MAX_EVIDENCE_ITEMS = 8
 MAX_EVIDENCE_CHARS = 1000
 MAX_REPORT_BYTES = 8 * 1024
-MAX_REASON_CHARS = 2000
 
 
 def source_digest(text: str | None) -> str | None:
-    """A short, stable name for the message a report was read out of.
-
-    The report's *provenance*, not its content: the digest is what the audit
-    trail points at when it says which final message a completion came from.
-    """
+    """A short, stable name for the message a report was read out of."""
     if text is None:
         return None
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]
-
-
-#: Every way a report can be refused. Machine-readable because the pause detail
-#: shown to an owner is built from it, and because a test asserting "this was
-#: rejected for the right reason" should not match on prose.
-REPORT_INVALID_REASONS = (
-    "duplicate_block",
-    "unclosed_block",
-    "trailing_content",
-    "too_large",
-    "malformed_json",
-    "duplicate_key",
-    "unknown_field",
-    "missing_field",
-    "bad_version",
-    "bad_outcome",
-    "bad_reason",
-    "bad_evidence",
-)
 
 
 def unavailable(detail: str | None = None) -> ParsedGoalReport:
@@ -77,53 +35,31 @@ def unavailable(detail: str | None = None) -> ParsedGoalReport:
     return ParsedGoalReport(result="unavailable", detail=detail)
 
 
-def absent() -> ParsedGoalReport:
-    """A complete final message that simply made no report."""
-    return ParsedGoalReport(result="absent")
-
-
 def invalid(detail: str) -> ParsedGoalReport:
-    """A report attempt the platform refuses, and will ask once to restate."""
+    """A report attempt the platform refuses."""
     return ParsedGoalReport(result="invalid", detail=detail)
 
 
 def parse_goal_report(text: str | None) -> ParsedGoalReport:
-    """Read the report block at the end of a turn's final message.
+    """Read the report block at the end of a turn's complete final message.
 
-    ``text`` is the *final assistant message* of one turn, and nothing else.
-    ``None`` means the turn produced no assistant text at all, which is
-    ``absent``: a turn that ran and said nothing made no report. A caller that
-    cannot prove it has the complete final message must call
-    :func:`unavailable` instead of guessing from a prefix.
+    ``None`` is a turn that said nothing, which is ``absent``. A caller that cannot
+    prove the message is complete must call :func:`unavailable` instead.
     """
-    if text is None:
-        return absent()
-    # The *fence* is what makes a block, not the protocol's name: a message that
-    # merely mentions the name in prose has made no attempt at a report, and
-    # searching for the name alone found nothing to open and raised.
-    start = text.find(_FENCE)
-    if start == -1:
-        return absent()
+    # The fence makes a report attempt, not the protocol's name in prose.
+    start = -1 if text is None else text.find(_FENCE)
+    if text is None or start == -1:
+        return ParsedGoalReport(result="absent")
     if text.find(_FENCE, start + len(_FENCE)) != -1:
         return invalid("duplicate_block")
     open_end = text.find("\n", start)
-    if open_end == -1:
+    # A fence with an info string is a different fence.
+    if open_end == -1 or text[start:open_end].rstrip() != _FENCE:
         return invalid("unclosed_block")
-    open_line = text[start:open_end].rstrip()
-    # A fence carrying an info string is a different fence, and the protocol
-    # spells the block as a bare fence: an HTML-style ``json`` suffix is not
-    # accepted rather than guessed at, so a model that invents one is told.
-    if open_line != _FENCE:
-        return invalid("unclosed_block")
-    # The closing fence has to be a fence, not the first three backticks
-    # anywhere: the body is JSON, and a run of three inside a string would end
-    # the block inside the value that contains it.
     close = _closing_fence(text, open_end + 1)
     if close == -1:
         return invalid("unclosed_block")
     if text[close + 3 :].strip():
-        # Something follows the block. The protocol puts the report last so
-        # that a reader never has to decide which of two statements was final.
         return invalid("trailing_content")
     payload = text[open_end + 1 : close]
     if len(payload.encode("utf-8")) > MAX_REPORT_BYTES:
@@ -132,13 +68,13 @@ def parse_goal_report(text: str | None) -> ParsedGoalReport:
 
 
 def _closing_fence(text: str, search_from: int) -> int:
-    """Where the block's closing fence starts, or ``-1`` when it never does."""
+    """Where the closing fence starts, alone on its line, or ``-1``.
+
+    Three backticks inside a JSON string do not end the block.
+    """
     index = text.find("```", search_from)
     while index != -1:
-        rest = text[index + 3 :]
-        line_end = rest.find("\n")
-        line = rest if line_end == -1 else rest[:line_end]
-        if not line.strip():
+        if not text[index + 3 :].split("\n", 1)[0].strip():
             return index
         index = text.find("```", index + 3)
     return -1
@@ -154,7 +90,7 @@ def _decode(payload: str) -> ParsedGoalReport:
         )
     except _DuplicateKey as exc:
         return invalid(f"duplicate_key:{exc.key}")
-    except (ValueError, TypeError, json.JSONDecodeError):
+    except ValueError:
         return invalid("malformed_json")
     if not isinstance(document, dict):
         return invalid("malformed_json")
@@ -171,9 +107,7 @@ def _decode(payload: str) -> ParsedGoalReport:
     if outcome not in ("complete", "needs_input"):
         return invalid("bad_outcome")
     reason = document["reason"]
-    if not isinstance(reason, str) or not reason.strip():
-        return invalid("bad_reason")
-    if len(reason) > MAX_REASON_CHARS:
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > MAX_REASON_CHARS:
         return invalid("bad_reason")
     evidence = _evidence(document.get("evidence"))
     if evidence is None:
@@ -189,29 +123,21 @@ def _decode(payload: str) -> ParsedGoalReport:
 
 
 def _evidence(value: Any) -> list[str] | None:
-    """The evidence list, or ``None`` when it is not one.
-
-    Absent is fine — evidence is optional, and a model with nothing to cite is
-    more honest for leaving it out than for inventing a command. Present but
-    wrong is not: an over-long or non-text item is the same class of protocol
-    error as a missing field, and is answered the same way.
-    """
+    """The optional evidence list, or ``None`` when it is not one."""
     if value is None:
         return []
     if not isinstance(value, list) or len(value) > MAX_EVIDENCE_ITEMS:
         return None
     items: list[str] = []
     for item in value:
-        if not isinstance(item, str) or not item.strip():
-            return None
-        if len(item) > MAX_EVIDENCE_CHARS:
+        if not isinstance(item, str) or not item.strip() or len(item) > MAX_EVIDENCE_CHARS:
             return None
         items.append(item.strip())
     return items
 
 
 class _DuplicateKey(ValueError):
-    """Raised by the JSON hook so the duplicate's name reaches the detail."""
+    """Carries the duplicate's name out of the JSON hook."""
 
     def __init__(self, key: str) -> None:
         super().__init__(key)
@@ -237,10 +163,9 @@ __all__ = [
     "MAX_EVIDENCE_CHARS",
     "MAX_EVIDENCE_ITEMS",
     "MAX_REPORT_BYTES",
-    "REPORT_INVALID_REASONS",
     "REPORT_VERSION",
-    "absent",
     "invalid",
     "parse_goal_report",
+    "source_digest",
     "unavailable",
 ]

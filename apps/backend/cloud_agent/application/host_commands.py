@@ -1,9 +1,4 @@
-"""Host administration shared by HTTP handlers and resource orchestration.
-
-These commands own execution-pool decisions only. Provider lifecycle changes
-and cloud credentials never enter this module. HTTP authentication, audit and
-snapshot formatting remain with the existing administrative routes.
-"""
+"""Host administration shared by HTTP handlers and resource orchestration."""
 
 from __future__ import annotations
 
@@ -184,9 +179,8 @@ class HostCommands:
     async def remove(self, *, host: str, force: bool = False, allow_unmoved: bool = False) -> bool:
         """Revoke Host access without releasing any underlying machine.
 
-        Returns whether the removal was deferred: the Host stops taking work
-        now, moves its sandboxes to other Hosts when they can move, and is
-        revoked once they have and its running attempts end.
+        Returns whether the removal was deferred, until its sandboxes have moved and
+        its running attempts end.
         """
         outcome = await self.repository.remove_host(
             host=host, force=force, allow_unmoved=allow_unmoved

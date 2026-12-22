@@ -215,7 +215,7 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
                 {removable ? (
                   <button
                     type="button"
-                    className={GHOST}
+                    className={`${GHOST} ${actions.length ? '' : 'ui-ghost-end'}`}
                     disabled={busy}
                     onClick={() => setConfirming({ kind: 'remove', userId: member.user_id })}
                   >
@@ -282,7 +282,7 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
           action={
             <button
               type="button"
-              className={GHOST}
+              className={`${GHOST} ui-ghost-end`}
               disabled={busy}
               onClick={() =>
                 run(async () => {
@@ -516,7 +516,7 @@ function NewLink({ link, onDone }: { link: string; onDone: () => void }) {
           {state === 'copied' ? t('teams.invitations.copied') : t('teams.invitations.copy')}
         </CrossfadeLabel>
       </button>
-      <button type="button" className={GHOST} onClick={onDone}>
+      <button type="button" className={`${GHOST} ui-ghost-end`} onClick={onDone}>
         {t('teams.invitations.done')}
       </button>
     </SettingsRow>
@@ -566,7 +566,7 @@ function InvitationList({
         {revocable ? (
           <button
             type="button"
-            className={GHOST}
+            className={`${GHOST} ui-ghost-end`}
             disabled={busy}
             onClick={() => onRevoke(invitation)}
           >

@@ -1,11 +1,4 @@
-"""Sandbox incidents on the control plane: stored from beats, shown, and told.
-
-- **A beat is never refused for its incidents**, and it confirms them only
-  when every row was stored, since the host forgets rows on that word alone.
-- **The user sees a line only for what broke a turn, in the chat it concerns.**
-- **The agent hears what it was not told**, through a cursor the claim only
-  marks: the first prompt also says the sandbox has a browser.
-"""
+"""Sandbox incidents on the control plane: stored from beats, shown, and told."""
 
 from __future__ import annotations
 
@@ -213,9 +206,7 @@ def test_each_incident_reads_plainly() -> None:
 
 
 def test_the_prompt_records_both_notes_by_size() -> None:
-    notes = SandboxNotes(
-        browser=True, incident_lines=("The browser stopped.",), untold=1, through_id=3
-    )
+    notes = SandboxNotes(browser=True, incident_lines=("The browser stopped.",), untold=1)
     prompt, injections = claim_prompt(
         "task",
         attachments=None,

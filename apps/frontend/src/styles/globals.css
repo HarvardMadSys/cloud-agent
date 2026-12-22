@@ -348,6 +348,23 @@
     @apply text-secondary;
   }
 
+  /* A ghost button that ends a row or a section's header. Its padding shows
+     only under the pointer, so it hangs past the edge, and the label or icon
+     ends where the column does. An icon that is not 16px says its size in
+     `--ui-glyph`. */
+  .ui-ghost-end {
+    margin-inline-end: -0.75rem;
+  }
+
+  .ui-icon-button.ui-ghost-end {
+    margin-inline-end: calc((var(--ui-glyph, 1rem) - 2rem) / 2);
+  }
+
+  /* Its edge can be at its group's, which would cut a ring drawn outside it. */
+  .ui-icon-button.ui-ghost-end:focus-visible {
+    outline-offset: -2px;
+  }
+
   .ui-button-danger {
     @apply bg-red-600 text-white;
     background-image: linear-gradient(180deg, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0));
@@ -474,6 +491,12 @@
     min-height: 44px;
     border-radius: 10px;
     font-size: 15px;
+  }
+
+  /* Flat, as Run is on the new-task page: the accent alone marks the action. */
+  .account-form .ui-button-primary:not(:disabled):not([aria-disabled='true']) {
+    background-image: none;
+    box-shadow: none;
   }
 
   .auth-method-tabs {
@@ -840,6 +863,10 @@
     .ui-icon-button {
       min-width: 44px;
     }
+
+    .ui-icon-button.ui-ghost-end {
+      margin-inline-end: calc((var(--ui-glyph, 1rem) - 44px) / 2);
+    }
   }
 
   /* Keeps mobile Safari from zooming when a field is focused. */
@@ -972,6 +999,41 @@
   flex-shrink: 1000;
 }
 
+/* The repository, a fork's source and its badge are one line, beside the title or under it. The row
+   has the height of both lines from the start, so the view tabs are at one height in every task. */
+.agent-conversation-header[data-rows='two'] .agent-conversation-context {
+  min-height: 3rem;
+}
+
+.agent-conversation-details {
+  display: contents;
+}
+
+.agent-conversation-header[data-rows='two'] .agent-conversation-details {
+  display: flex;
+  align-items: baseline;
+  column-gap: 0.5rem;
+  max-width: 100%;
+}
+
+/* A phone's header has no width for all three, so the badge can take a third line there. */
+@container conversation-header (width < 26rem) {
+  .agent-conversation-header[data-rows='two'] .agent-conversation-details {
+    flex-wrap: wrap;
+  }
+
+  .agent-conversation-header[data-rows='two'] .agent-conversation-fork {
+    flex: 1 1 10rem;
+    max-width: max-content;
+  }
+}
+
+@container conversation-header (26rem <= width < 56rem) {
+  .agent-conversation-badge-label {
+    @apply sr-only;
+  }
+}
+
 .agent-conversation-header[data-rows='one'] .agent-conversation-badge-label {
   @apply sr-only;
 }
@@ -1051,7 +1113,7 @@
 
 /*
  * No room here for a control that is not shown or counts nothing yet (`HeaderControls.tsx`): below
- * 34rem Changes takes none before the turn has changed a file, and below 22.5rem neither do the
+ * 34rem Changes takes none before the turn has changed a file, and below 22rem neither do the
  * activity control nor Stop, and the context meter is left out.
  */
 @container conversation-header (width < 34rem) {
@@ -1060,7 +1122,7 @@
   }
 }
 
-@container conversation-header (width < 22.5rem) {
+@container conversation-header (width < 22rem) {
   .agent-conversation-meter,
   .agent-conversation-slot[data-shown='false'] {
     display: none;

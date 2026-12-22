@@ -1,9 +1,4 @@
-"""A turn on an owner's connection to the sign-in provider, while the deployment holds a secret.
-
-The provider must be sent a secret no sandbox may hold, so the turn is relayed
-like one on a provided connection: no key in the claim, a placeholder in the
-residency. The connection stays the owner's own in every other way.
-"""
+"""A turn on an owner's connection to the sign-in provider, while the deployment holds a secret."""
 
 from __future__ import annotations
 

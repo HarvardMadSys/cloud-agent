@@ -1,10 +1,10 @@
-"""Retain notification change markers independently of owner reads."""
+"""Prune expired notification change markers independently of owner reads."""
 
 from __future__ import annotations
 
 from typing import Protocol
 
-from cloud_agent.workers.periodic import run_every, run_pass
+from cloud_agent.workers.periodic import Pass, run_every
 
 
 class NotificationPruning(Protocol):
@@ -15,32 +15,22 @@ class NotificationPruning(Protocol):
         ...
 
 
-NOTIFICATION_MAINTENANCE_INTERVAL_S = 60.0
-NOTIFICATION_MAINTENANCE_DEADLINE_S = 10.0
-NOTIFICATION_MAINTENANCE_BATCH_SIZE = 500
+BATCH_SIZE = 500
 
 
-async def run_notification_maintenance(
-    maintenance: NotificationPruning,
-    *,
-    interval_seconds: float = NOTIFICATION_MAINTENANCE_INTERVAL_S,
-    deadline_seconds: float = NOTIFICATION_MAINTENANCE_DEADLINE_S,
-    batch_size: int = NOTIFICATION_MAINTENANCE_BATCH_SIZE,
-) -> None:
+async def run_notification_maintenance(maintenance: NotificationPruning) -> None:
     """Drain expired markers within each periodic pass's deadline."""
-    if batch_size <= 0:
-        raise ValueError("notification maintenance batch size must be positive")
 
     async def drain() -> None:
-        while await maintenance.prune_notification_changes(limit=batch_size) >= batch_size:
+        while await maintenance.prune_notification_changes(limit=BATCH_SIZE) >= BATCH_SIZE:
             pass
 
-    async def prune() -> None:
-        await run_pass(
+    await run_every(
+        60.0,
+        Pass(
             drain,
-            deadline_seconds=deadline_seconds,
+            deadline_seconds=10.0,
             description="Notification marker maintenance sweep",
             event="agent_notification_maintenance",
-        )
-
-    await run_every(interval_seconds, prune)
+        ),
+    )

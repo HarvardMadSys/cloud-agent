@@ -1,9 +1,4 @@
-"""MCP connections that run in the sandbox, against a real database.
-
-What only Postgres settles: the location check constraint admits ``sandbox``,
-and the relay's fenced identity read never names a sandbox binding, which the
-relay could not dial.
-"""
+"""MCP connections that run in the sandbox, against a real database."""
 
 from __future__ import annotations
 

@@ -1,11 +1,4 @@
-"""A sandbox digest is used only once an attestation proves who built it, from what.
-
-Every test here runs sigstore-python's real ``Verifier``: the bundles are
-signed by a Sigstore made for the test (``tests/support/sigstore_signing.py``)
-and the verifier trusts that one instead of the public-good instance, so a
-certificate, a signature, an inclusion proof or a checkpoint that does not
-hold is refused by the same code that refuses one in production.
-"""
+"""A sandbox digest is used only once an attestation proves who built it, from what."""
 
 from __future__ import annotations
 
@@ -74,7 +67,6 @@ def _attested(sigstore: Sigstore, digest: str = _DIGEST, commit: str = _COMMIT, 
 def _github(
     items: list[object], bundles: Callable[[httpx.Request], httpx.Response]
 ) -> tuple[httpx.MockTransport, list[httpx.Request]]:
-    """GitHub answering any listing with ``items``; ``bundles`` answers for the bundle host."""
     seen: list[httpx.Request] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -98,8 +90,6 @@ def _counted(load: Callable[[], Verifier], loads: list[None]) -> Callable[[], Ve
 
 
 def _bundle_host(behaviour: str) -> Callable[[httpx.Request], httpx.Response]:
-    """A bundle host that answers with ``behaviour``: an HTTP status, or a failure by name."""
-
     def answer(request: httpx.Request) -> httpx.Response:
         if behaviour == "unreachable":
             raise httpx.ConnectError("no route", request=request)
@@ -610,11 +600,7 @@ async def test_nothing_is_asked_about_a_malformed_digest_or_commit(digest, commi
 async def test_by_default_only_sigstore_s_public_good_instance_is_trusted(
     sigstore, tmp_path, monkeypatch
 ):
-    """Production verifies against the public-good trusted root, refreshed over TUF.
-
-    The root that ships with sigstore-python stands in for the refreshed one
-    here; a bundle signed by any other Sigstore, such as the tests', fails it.
-    """
+    """Production verifies against the public-good trusted root, refreshed over TUF."""
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     assert SandboxProvenance()._load_root == Verifier.production

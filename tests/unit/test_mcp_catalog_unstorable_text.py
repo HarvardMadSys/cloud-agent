@@ -1,17 +1,4 @@
-"""Registry text Postgres refuses never reaches the saved directory or an offered configuration.
-
-Postgres takes neither U+0000 nor a surrogate code point: jsonb refuses their
-escapes and a text column refuses both characters. A Registry sends them as the
-ASCII escapes "\\u0000" and "\\ud800", which json.loads decodes into the
-string. The directory is saved as one jsonb document, so one such string failed
-every sync while its record stayed listed. And importing a configuration stores
-its address and environment in the connection row.
-
-A record's display text (its title, description and version) is kept with each
-such character replaced by U+FFFD. Its name is its identity, so a name holding
-one drops the record. A link, header value or environment value holding one is
-refused like any other value the directory cannot use.
-"""
+"""Registry text Postgres refuses never reaches the saved directory or an offered configuration."""
 
 from __future__ import annotations
 
@@ -53,19 +40,16 @@ def _record(name: str, **server: Any) -> dict[str, Any]:
 
 
 def _page(*records: dict[str, Any]) -> bytes:
-    """One Registry page as a Registry sends it: JSON with ASCII escapes."""
     return json.dumps({"servers": list(records), "metadata": {}}).encode()
 
 
 async def _sync(body: bytes) -> list[dict[str, Any]]:
-    """The entries a complete sync of that one page saves."""
     transport = httpx.MockTransport(lambda _: httpx.Response(200, content=body))
     async with httpx.AsyncClient(transport=transport) as client:
         return list(await fetch_catalog(client))
 
 
 async def _one(**server: Any) -> dict[str, Any]:
-    """The entry a sync saves for one record holding ``server``'s fields."""
     entries = await _sync(_page(_record("com.example/docs", **server)))
     assert [entry["name"] for entry in entries] == ["com.example/docs"]
     assert _storable(entries)
@@ -73,7 +57,6 @@ async def _one(**server: Any) -> dict[str, Any]:
 
 
 def _storable(value: Any) -> bool:
-    """What Postgres takes: no string, key or value, holds U+0000 or a surrogate."""
     if isinstance(value, str):
         try:
             value.encode()  # UTF-8 has no form for a surrogate code point
@@ -246,12 +229,9 @@ async def test_an_astral_character_sent_as_a_surrogate_pair_is_kept():
 
 
 # The catalog refuses this text in layers, and a layer behind each check gives the
-# same result, so the tests above pass with any one of the four checks below
-# removed: _config's backstop, catalog_entry's backstop, the name check and
-# _header_value's NUL check. Each test below opens a gap on purpose so that the
-# check it names is the only one left to refuse. Only a gap in a validator reaches
-# a backstop, so the backstops also warn: once per record, however many
-# configurations they leave out.
+# same result. Each test below opens a gap on purpose so that the check it names
+# is the only one left to refuse. A gap in a validator reaches the entry's
+# backstop, which also warns.
 
 
 def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
@@ -262,21 +242,6 @@ def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
     ]
 
 
-async def test_the_configuration_backstop_leaves_out_a_package_a_validator_let_through(
-    monkeypatch, caplog
-):
-    """With the environment check letting a NUL through, the record keeps its remote."""
-    monkeypatch.setattr(catalog, "_package_environment", lambda variables: {"MODE": "a\x00b"})
-
-    entry = await _one(remotes=[_REMOTE], packages=[_PACKAGE])
-
-    assert [item["label"] for item in entry["configurations"]] == [_REMOTE_LABEL]
-    assert _warnings(caplog) == [
-        "MCP directory left out 1 configuration(s) of 'com.example/docs': a validator let "
-        "through text Postgres refuses"
-    ]
-
-
 async def test_the_entry_backstop_drops_a_record_a_replacement_missed(monkeypatch, caplog):
     """With display text left as it came, the record is dropped and the others still save."""
     monkeypatch.setattr(catalog, "storable_text", lambda value: value)
@@ -284,8 +249,6 @@ async def test_the_entry_backstop_drops_a_record_a_replacement_missed(monkeypatc
     entries = await _sync(
         _page(
             _record("com.example/first"),
-            # The label names the server in each configuration's document, so
-            # _config's backstop refuses all three as well.
             _record(
                 "com.example/docs",
                 title="bad \x00 text",

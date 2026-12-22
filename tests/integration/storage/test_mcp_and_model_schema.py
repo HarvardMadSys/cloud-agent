@@ -1,8 +1,4 @@
-"""MCP connections and provided models against Postgres: what the schema refuses and indexes.
-
-What the provided-model tables refuse whatever a flow writes, and the
-indexes MCP history pages and the Admin runs list read through.
-"""
+"""MCP connections and provided models against Postgres: what the schema refuses and indexes."""
 
 from __future__ import annotations
 
@@ -149,11 +145,6 @@ _TOOL_CALLS = _EVENTS // 4
 async def _seed(
     pool: asyncpg.Pool, store: Storage, *, threads: int, calls: int, events: int
 ) -> None:
-    """``threads`` one-turn conversations of one owner, newest first a minute apart.
-
-    Each turn has one finished attempt, ``calls`` held MCP calls and
-    ``events`` events, every fourth of them a tool call.
-    """
     connection = await store.mcp.create_mcp_connection(
         user_id=_MCP_HISTORY_TOOL_COUNTS_OWNER,
         label="History",
@@ -236,12 +227,10 @@ async def _seed(
 
 
 def _plan_nodes(node: dict[str, Any]) -> list[dict[str, Any]]:
-    """Every node of one ``EXPLAIN (FORMAT JSON)`` plan, subplans included."""
     return [node, *(item for child in node.get("Plans", []) for item in _plan_nodes(child))]
 
 
 async def _plan(pool: asyncpg.Pool, statement: Any) -> list[dict[str, Any]]:
-    """The executed plan of one captured statement, with its arguments."""
     async with pool.acquire() as conn:
         plan = await conn.fetchval(
             f"EXPLAIN (ANALYZE, FORMAT JSON) {statement.query}", *statement.args
@@ -250,7 +239,6 @@ async def _plan(pool: asyncpg.Pool, statement: Any) -> list[dict[str, Any]]:
 
 
 def _rows_read(nodes: list[dict[str, Any]], table: str) -> int:
-    """Rows the plan read from ``table``, kept or filtered out, across all loops."""
     return sum(
         (
             node["Actual Rows"]
@@ -268,7 +256,6 @@ def _index_names(nodes: list[dict[str, Any]]) -> set[str]:
 
 
 async def _capturing_pool() -> tuple[asyncpg.Pool, list[Any]]:
-    """A one-connection pool that records every statement it sends."""
     captured: list[Any] = []
 
     async def capture_queries(conn: asyncpg.Connection) -> None:

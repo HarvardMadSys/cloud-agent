@@ -1,19 +1,7 @@
 """Collect, per owner, which of their jobs and threads changed, and wake their tabs.
 
-Triggers notify ``agent_owner_changes`` with the owner, the kind of row and its
-id, and the process's shared listener
-(``notifications``) hands it here. A model call's usage is the exception: the
-store hands it to this process's :class:`~cloud_agent.workers.change_wakes.ProcessWakes`
-once the upload that carried it has committed, which calls :meth:`changed`
-directly and notifies the other processes. Each open
-stream of that owner adds the id to its own pending set and is woken; it then
-reads changed jobs and threads and sends their current values, and forwards
-the other kinds as hints.
-
 A stream subscribes before it says hello, so anything that changes after the
-tab's own snapshot is in its pending set. When the listening connection opens
-or is lost, whatever was notified meanwhile is unknown, so every stream is told
-to resynchronise: its tab reads its lists again.
+tab's own snapshot is in its pending set.
 """
 
 from __future__ import annotations
@@ -35,10 +23,8 @@ logger = get_logger(__name__)
 
 _T = TypeVar("_T")
 
-CHANNEL = OWNER_CHANGES_CHANNEL
-#: Kinds the stream forwards as a hint, without reading anything: the tab reads
-#: that one thing again. ``usage`` and ``mcp`` name a job; ``queue`` and
-#: ``question`` name a conversation.
+#: Kinds the stream forwards without reading anything: the tab reads that one
+#: thing again.
 HINT_KINDS = ("usage", "queue", "mcp", "question")
 
 
@@ -50,8 +36,7 @@ class OwnerChanges:
     threads: set[str] = field(default_factory=set)
     hints: dict[str, set[str]] = field(default_factory=dict)
     resync: bool = False
-    #: The newest notification among these changes, by the signal's count: a
-    #: read made for them must have started at or after it.
+    #: The newest notification among these changes, by the signal's count.
     sequence: int = 0
 
 
@@ -63,7 +48,7 @@ class OwnerSubscription:
         self.woken = asyncio.Event()
         self._pending = OwnerChanges()
 
-    def add(self, kind: str, row_id: str, sequence: int = 0) -> None:
+    def add(self, kind: str, row_id: str, sequence: int) -> None:
         """Record one changed row, notified as the signal's ``sequence``-th."""
         if kind == "job":
             self._pending.jobs.add(row_id)
@@ -98,23 +83,12 @@ class OwnerSubscription:
 
 
 class SharedReads:
-    """One read per key at a time, shared by the streams that need it.
+    """One read per key at a time, shared by the streams one notification woke.
 
-    Every tab an owner has open is woken by the same notification, and each
-    would otherwise make the same read. A stream joins a read already under way
-    only if that read started at or after the newest notification the stream
-    is answering: one that started earlier may not include what it was told
-    changed. The read runs as its own task, so a stream that goes away does not
-    cancel it for the others.
-
-    A read that fails is made once more before its error reaches the streams.
-    Shared, one failure (a dropped connection, say) would otherwise end every
-    tab waiting on it at once, and each would reconnect and read its lists
-    again. If the second read fails too, the trouble is more than one read,
-    and its error ends them.
-
-    Every stream that shares a read gets the same answer, so they only read it
-    and never change it.
+    A stream joins a read under way only if it started at or after the newest
+    notification the stream is answering. The read is its own task, so a stream
+    that goes away does not cancel it, and it is made once more on failure, so one
+    dropped connection does not end every tab at once. Nobody changes the answer.
     """
 
     def __init__(self, clock: Callable[[], int]) -> None:
@@ -139,8 +113,7 @@ class SharedReads:
         if running is not None and running[1] is task:
             del self._running[key]
         if not task.cancelled():
-            # Every stream that wanted it may be gone; the error is not lost
-            # on them, so do not report it as never retrieved.
+            # Retrieved, though every stream that wanted it may be gone.
             task.exception()
 
 
@@ -160,17 +133,14 @@ async def _read_again_on_failure(read: Callable[[], Awaitable[_T]]) -> _T:
 class OwnerChangeSignal:
     """Per-owner change sets for the change streams of this process."""
 
-    channel = CHANNEL
+    channel = OWNER_CHANGES_CHANNEL
 
     def __init__(self) -> None:
         """Start with nobody subscribed and no connection listening yet."""
         self._waiting: dict[str, set[OwnerSubscription]] = {}
-        #: Whether a connection is listening now. While it is not, nothing can
-        #: be pushed, and tabs keep reading on their own clocks.
+        #: While no connection listens, tabs keep reading on their own clocks.
         self.listening = False
-        #: How many notifications this process has been handed.
         self.sequence = 0
-        #: Reads the owner's streams share; see :class:`SharedReads`.
         self.reads = SharedReads(lambda: self.sequence)
 
     @contextlib.contextmanager

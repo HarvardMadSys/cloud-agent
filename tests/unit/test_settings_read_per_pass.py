@@ -1,10 +1,4 @@
-"""Workers read the saved settings on every pass and hand them to the store.
-
-The repositories take these values as parameters, so the tests that pin the
-SQL no longer show where they come from. These pin the other half: the
-worker reads the named setting each time it calls the store, so a saved
-change applies on the next pass.
-"""
+"""Workers read the saved settings on every pass and hand them to the store."""
 
 from __future__ import annotations
 
@@ -85,13 +79,13 @@ async def test_goal_scheduling_passes_the_saved_goal_settings_on_every_sweep(mon
         "goals.stalled_after_seconds": 1800.0,
     }
 
-    async def two_passes(_name: str, sweep: Any, **_kwargs: Any) -> None:
+    async def two_passes(_interval: float, sweep: Any) -> None:
         await sweep()
         saved["goals.arm_after_seconds"] = 30.0
         await sweep()
 
     monkeypatch.setattr(recovery_maintenance, "number_setting", saved.__getitem__)
-    monkeypatch.setattr(recovery_maintenance, "_run_periodic_loop", two_passes)
+    monkeypatch.setattr(recovery_maintenance, "run_every", two_passes)
     goals = SimpleNamespace(
         sweep_goal_scheduling=AsyncMock(return_value={"rearmed": [], "stalled": []})
     )

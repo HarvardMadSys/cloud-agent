@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 
+import { formatShare } from '@/components/features/settings/usagePresent';
 import type {
   AdminUsageAccount,
   AdminUsageAggregate,
@@ -152,7 +153,7 @@ function rowDetail(usage: AdminUsageAggregate, tokens: number | null, part: numb
     tokens === null
       ? 'no usage reported yet'
       : `${number(tokens)} token${tokens === 1 ? '' : 's'} reported`,
-    `${Math.round(part * 100)}% of the selection`,
+    `${formatShare(part)} of the selection`,
   ].join(' · ');
 }
 
@@ -321,7 +322,7 @@ function DownloadRows({ ranking, rows }: { ranking: RankingProps; rows: RankingR
     <div className="mt-2">
       <button
         type="button"
-        className="ui-button ui-button-ghost min-h-11 text-secondary"
+        className="ui-button ui-button-ghost text-secondary"
         title={title}
         onClick={download}
       >

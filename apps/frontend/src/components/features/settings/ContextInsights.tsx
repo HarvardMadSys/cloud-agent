@@ -235,12 +235,14 @@ function ConversationList({
   return (
     <>
       {rows.length > 0 ? (
-        <ul ref={rowList} className="divide-y divide-border">
+        <>
           <ColumnHeads />
-          {rows.map((row) => (
-            <ConversationRow key={row.thread_id} row={row} widest={widest} nowMs={nowMs} />
-          ))}
-        </ul>
+          <ul ref={rowList} className="divide-y divide-border">
+            {rows.map((row) => (
+              <ConversationRow key={row.thread_id} row={row} widest={widest} nowMs={nowMs} />
+            ))}
+          </ul>
+        </>
       ) : null}
       {more ? (
         <button
@@ -442,8 +444,10 @@ function RowComposition({ row }: { row: ConversationContext }) {
   );
 }
 
+// Each row is a grid of its own, so the columns of numbers have fixed widths,
+// as wide as their names; the task takes the rest.
 const ROW_GRID =
-  'sm:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_repeat(3,minmax(0,1fr))] sm:items-center sm:gap-3';
+  'lg:grid-cols-[minmax(0,1fr)_9rem_5.25rem_3.75rem_3.75rem] lg:items-center lg:gap-3';
 
 /** The list's column names, on screens wide enough to lay it out as columns. */
 function ColumnHeads() {
@@ -456,23 +460,23 @@ function ColumnHeads() {
     'contextInsights.col.cache',
   ];
   return (
-    <li
+    <div
       aria-hidden="true"
-      className={`hidden bg-surface px-4 py-2 text-[13px] leading-5 text-secondary sm:grid ${ROW_GRID}`}
+      className={`hidden bg-surface px-4 py-2 text-[13px] leading-5 text-secondary lg:grid ${ROW_GRID}`}
     >
       {heads.map((key, index) => (
         <span key={key} className={index > 1 ? 'text-right' : ''}>
           {t(key)}
         </span>
       ))}
-    </li>
+    </div>
   );
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <p className="flex items-baseline justify-between gap-2 text-[13px] sm:block sm:text-right">
-      <span className="text-secondary sm:hidden">{label}</span>
+    <p className="flex items-baseline justify-between gap-2 text-[13px] lg:block lg:text-right">
+      <span className="text-secondary lg:hidden">{label}</span>
       <span className="tabular-nums text-sm text-foreground">{value}</span>
     </p>
   );

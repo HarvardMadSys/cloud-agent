@@ -184,7 +184,7 @@ export function JobComposer({
   /** The commands that act on the task (`useJobCommandActions`); this box adds `/model`. */
   commands?: ComposerActions;
   run: RunState;
-  /** Shown on the top edge, where the turn rail does not show. */
+  /** Back to bottom on the top edge, for a Chat with no room beside it (`ComposerBackToBottom`). */
   backToBottom?: ReactNode;
 }) {
   const t = useT();
@@ -301,10 +301,7 @@ export function JobComposer({
                 threadId={threadId}
                 goal={job.goal}
                 limits={config?.goal_limits}
-                state={{
-                  live: hasLiveWork(job),
-                  repairing: job.goalTurn?.kind === 'repair' && isActive,
-                }}
+                state={{ live: hasLiveWork(job) }}
                 onChanged={() => {
                   onReload?.();
                 }}

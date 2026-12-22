@@ -50,10 +50,10 @@ def open_changes(signal: WorkSignal) -> int:
 
 def kept_wake_ups(signal: WorkSignal) -> int:
     """How many wake-ups are kept for hosts whose claims were in flight."""
-    return len(signal._spares) + len(signal._tried)
+    return len(signal._spares) + (signal._tried is not None)
 
 
-def parked_waits(signal: WorkSignal, host: str | None) -> int:
+def parked_waits(signal: WorkSignal, host: str) -> int:
     """How many of ``host``'s waits are parked."""
     return len(signal._waits.get(host, ()))
 

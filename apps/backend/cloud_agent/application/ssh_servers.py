@@ -1,18 +1,8 @@
 """Owners' SSH servers: their keys, their checks, and the state each sandbox group is sent.
 
-The sandbox reaches a server directly with OpenSSH; the platform never runs a
-command on one. What the platform does is here:
-
-* generate the key pair a server trusts, and keep the private half encrypted;
-* check a server once when its owner asks: resolve the address to one public
-  IPv4, read the host keys for the owner to confirm, and log in once with the
-  platform's key;
-* build a sandbox group's whole SSH state for the claim, and push it to a
-  running group's host when the owner changes something, so a removal takes
-  effect at once instead of at the next turn, and again when a turn marks its
-  group running, so a change made while the group started reaches that turn.
-
-See "SSH servers" in ``docs/developer/operations.md``.
+The sandbox reaches a server directly with OpenSSH; the platform never runs a command on
+one, apart from the one login of a check. See "SSH servers" in
+``docs/developer/operations.md``.
 """
 
 from __future__ import annotations
@@ -63,7 +53,6 @@ logger = get_logger(__name__)
 SSH_SERVER_KEY_DOMAIN = b"hybridinference/ssh-server-key/v1"
 _CONNECT_TIMEOUT_S = 10
 _CHECK_TIMEOUT_S = 30
-#: What a check keeps of each output stream; a server sending more fails the check.
 _MAX_OUTPUT_BYTES = 64 * 1024
 _KEY_ORDER = {key_type: index for index, key_type in enumerate(HOST_KEY_TYPES)}
 _PUSH_BATCH_SIZE = 100
@@ -88,11 +77,9 @@ class SshStorage(Protocol):
     host_pool: HostPoolRepository
 
 
-def ssh_key_cipher(secret: str | None = None) -> CredentialCipher:
+def ssh_key_cipher() -> CredentialCipher:
     """The cipher server private keys are stored under."""
-    material = (
-        secret if secret is not None else setting_env(USER_CREDENTIAL_ENCRYPTION_KEY, "") or ""
-    )
+    material = setting_env(USER_CREDENTIAL_ENCRYPTION_KEY, "") or ""
     return CredentialCipher(material, domain=SSH_SERVER_KEY_DOMAIN)
 
 
@@ -129,11 +116,8 @@ def install_command(public_key: str) -> str:
 async def resolve_public_ipv4(address: str) -> str:
     """The one public IPv4 address a server is pinned to.
 
-    Every address the name resolves to is checked: a name that resolves to
-    anything private, reserved or protected is refused whole, rather than
-    raced, and a name with no IPv4 address cannot be reached from a sandbox.
-    A name is resolved only if a save would accept it now, so one saved before
-    a name ending in a number was refused (``8.8``) is not.
+    A name with any private, reserved or protected address is refused whole. Only a name a
+    save would accept now is resolved.
     """
     try:
         extra = protected_cidrs()
@@ -212,10 +196,8 @@ async def _drain(
 ) -> bytes | None:
     """One output stream of a check, read to its end; None once it passed the cap.
 
-    The server is the owner's, so the server decides how much arrives: the cap
-    holds while reading, not after. Past it the check is killed and the rest
-    is read and dropped, because a pipe nobody reads never closes, and
-    asyncio's ``wait()`` returns only once the pipes have.
+    Past the cap the check is killed and the rest dropped, because asyncio's ``wait()``
+    returns only once the pipes close.
     """
     data = bytearray()
     over = False
@@ -245,8 +227,6 @@ async def _run(argv: list[str], *, env: dict[str, str]) -> tuple[int, bytes, byt
             code = await process.wait()
     except TimeoutError:
         _kill(process)
-        # Once the process is gone its pipes end; give the readers a moment
-        # to see that rather than leave them reading.
         with contextlib.suppress(TimeoutError):
             async with asyncio.timeout(_CONNECT_TIMEOUT_S):
                 await readers
@@ -360,10 +340,8 @@ async def check_login(
 def build_ssh_access(state: dict[str, Any] | None, cipher: CredentialCipher) -> SshAccess | None:
     """A group state from the store, with its keys decrypted, as the host receives it.
 
-    Only chats with a usable server are listed. The host clears every slot the
-    state keeps nothing in, listed or not, so the others change nothing there,
-    and a group keeps a membership for every Fork it ever made, deleted or
-    failed, which could otherwise outgrow the protocol's member bound.
+    Only chats with a usable server are listed, since a group keeps a membership for every
+    Fork it ever made and could outgrow the protocol's member bound.
     """
     if state is None:
         return None
@@ -438,17 +416,11 @@ async def push_ssh_access(
     thread_ids: list[str] | None = None,
     server_id: str | None = None,
 ) -> None:
-    """Send every running group a change reaches its new state, now.
+    """Send every running group a change reaches its new state, now. Best effort.
 
-    A push only takes access away from a running member: a server turned off,
-    deleted or given a new key stops working at once, while one turned on
-    arrives with the member's next turn, whose runner masks its key. Each
-    group's state goes to the host the group is on, addressed to a chat of
-    that group its sandbox manager knows. Best effort by design. A group that
-    is not running is sent its state when a turn marks it running
-    (``worker_mark_thread_sandbox_running``), because the claim's own state is
-    read before then and can miss a change made in between. A host that
-    cannot be reached gets the state with its next turn.
+    A push only takes access away: a server turned on arrives with the member's next turn,
+    whose runner masks its key. A group that is not running is sent its state when a turn
+    marks it running, because the claim's state is read before then.
     """
     try:
         cipher = ssh_key_cipher()
@@ -545,21 +517,3 @@ async def _push_ssh_host(
                     "detail": str(exc)[:200],
                 },
             )
-
-
-__all__ = [
-    "SSH_SERVER_KEY_DOMAIN",
-    "CheckFailed",
-    "SshStorage",
-    "build_ssh_access",
-    "check_login",
-    "generate_key_pair",
-    "install_command",
-    "key_comment",
-    "prompt_with_ssh_servers",
-    "push_ssh_access",
-    "resolve_public_ipv4",
-    "scan_host_keys",
-    "servers_for_thread",
-    "ssh_key_cipher",
-]

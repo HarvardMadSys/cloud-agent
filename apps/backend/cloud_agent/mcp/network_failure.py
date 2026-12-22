@@ -1,22 +1,11 @@
-"""Plain words for a request that failed on the network.
-
-A dial or a read that fails raises operating-system and library wording:
-``[Errno 111] Connect call failed ('203.0.113.7', 443)``, ``[Errno -2] Name or
-service not known``, ``All connection attempts failed``, ``[SSL:
-CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed certificate
-(_ssl.c:1006)``. A connection's owner reads it on the connection's card and in a
-failed tool call, where it looks like a crash, differs by platform, and buries
-the one fact they can act on. :func:`network_failure` inspects the exception and
-every exception it was raised from to choose a fixed phrase, and never quotes
-them. Callers raise their own error *from* the original, so a log that records
-the traceback keeps every detail; a failure no phrase covers is logged here.
-"""
+"""Plain words for a request that failed on the network."""
 
 from __future__ import annotations
 
 import errno
 import socket
 import ssl
+from typing import Literal
 
 import httpx
 
@@ -32,10 +21,16 @@ _CERTIFICATE_UNTRUSTED = frozenset({18, 19, 20, 21})
 #: A lookup that answered: the name has no address. Any other failure is the lookup's own.
 _NO_SUCH_NAME = frozenset({socket.EAI_NONAME, getattr(socket, "EAI_NODATA", socket.EAI_NONAME)})
 _NO_ROUTE = frozenset({errno.EHOSTUNREACH, errno.ENETUNREACH, errno.EHOSTDOWN, errno.ENETDOWN})
+_CERTIFICATE_PROBLEMS = {
+    "expired": "its certificate has expired",
+    "name_mismatch": "its certificate is not valid for that name",
+    "untrusted": "its certificate is self-signed or from an authority this platform does not trust",
+    "unverified": "its certificate could not be verified",
+}
 _CUT_OFF = (ConnectionResetError, ConnectionAbortedError, BrokenPipeError)
 
 
-def _causes(error: BaseException) -> list[BaseException]:
+def failure_causes(error: BaseException) -> list[BaseException]:
     """The error and every exception it was raised from or while handling, once each."""
     found: list[BaseException] = []
     seen: set[int] = set()
@@ -54,12 +49,14 @@ def _causes(error: BaseException) -> list[BaseException]:
     return found
 
 
-def _certificate_problem(causes: list[BaseException]) -> str | None:
-    """What is wrong with the server's certificate, when that is why the dial failed."""
+def certificate_problem(
+    causes: list[BaseException],
+) -> Literal["expired", "name_mismatch", "untrusted", "unverified"] | None:
+    """What is wrong with the peer's certificate, or None when it was not the cause."""
     verification = next(
         (cause for cause in causes if isinstance(cause, ssl.SSLCertVerificationError)), None
     )
-    # httpx can carry an OpenSSL failure as text alone, without the SSL error.
+    # httpx can carry an OpenSSL failure as text alone.
     reported = [
         text
         for text in (str(cause).lower() for cause in causes)
@@ -70,18 +67,17 @@ def _certificate_problem(causes: list[BaseException]) -> str | None:
         return None
     code = verification.verify_code if verification is not None else None
     if code == _CERTIFICATE_EXPIRED or (code is None and any("expired" in t for t in reported)):
-        return "its certificate has expired"
+        return "expired"
     if code in _CERTIFICATE_NAME_MISMATCH:
-        return "its certificate is not valid for that name"
+        return "name_mismatch"
     if code in _CERTIFICATE_UNTRUSTED or (
         code is None and any("self-signed" in t or "unknown ca" in t for t in reported)
     ):
-        return "its certificate is self-signed or from an authority this platform does not trust"
-    return "its certificate could not be verified"
+        return "untrusted"
+    return "unverified"
 
 
 def _lookup_problem(failure: socket.gaierror) -> str:
-    """Why a name did not turn into an address."""
     if failure.errno in _NO_SUCH_NAME:
         return "that name does not exist or has no address"
     if failure.errno == socket.EAI_AGAIN:
@@ -90,26 +86,17 @@ def _lookup_problem(failure: socket.gaierror) -> str:
 
 
 def network_failure(error: BaseException) -> str:
-    """Why ``error`` stopped a request, in fixed plain words.
+    """Why ``error`` stopped a request, in fixed plain words that never quote it.
 
-    The phrase follows a caller's own lead -- "the server could not be reached:
-    ...", "mcp.example.com could not be resolved: ..." -- so it starts in lower
-    case and names no subject of its own. The order matters where two readings
-    meet: a certificate failure is checked first, because the handshake that
-    refused it also ended the connection, and a connect timeout before other TLS
-    errors, because a handshake cut short by the timeout leaves an SSL error
-    behind that is no certificate problem.
-
-    One reply is refused rather than lost: a compressed body, which the
-    platform's own reader (:mod:`cloud_agent.mcp.http_body`) refuses before any
-    decoder runs, in words of its own that are kept.
+    The order matters where two readings meet: a refused certificate also ended the
+    connection, and a handshake cut short by a connect timeout leaves an SSL error.
     """
     if isinstance(error, httpx.DecodingError):
         return str(error)
-    causes = _causes(error)
-    certificate = _certificate_problem(causes)
+    causes = failure_causes(error)
+    certificate = certificate_problem(causes)
     if certificate is not None:
-        return certificate
+        return _CERTIFICATE_PROBLEMS[certificate]
     lookup = next((cause for cause in causes if isinstance(cause, socket.gaierror)), None)
     if lookup is not None:
         return _lookup_problem(lookup)
@@ -137,6 +124,3 @@ def network_failure(error: BaseException) -> str:
         exc_info=error,
     )
     return "the network connection failed"
-
-
-__all__ = ["network_failure"]

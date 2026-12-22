@@ -1,5 +1,6 @@
 import { type Page } from '@playwright/test';
 import { noUnknownCalls } from './fixture';
+import { hintRoom } from './hintRoom';
 import { expect, test } from './network-change';
 
 const now = Date.UTC(2026, 11, 20, 12);
@@ -227,6 +228,38 @@ test.describe('beside the task list at 1,100px', () => {
     await expect(page.getByLabel('Turn result')).toHaveText('All sessions');
   });
 
+  test('an email with room for only a few letters is left out, and the card has it', async ({
+    page,
+  }) => {
+    await page.goto('/admin/activity');
+    const table = page.getByRole('region', { name: 'Sessions table' });
+    // The email stays in the link's name, for a screen reader.
+    const link = table.getByRole('link', { name: 'Ada Lovelace ada@example.com' });
+    await expect(link).toBeVisible();
+    const email = () =>
+      link.evaluate((element) => {
+        const [name, contact] = element.children;
+        const box = contact.getBoundingClientRect();
+        const text = contact.firstElementChild!.getBoundingClientRect();
+        return {
+          sizes: [name, contact].map((part) => getComputedStyle(part).fontSize),
+          drawn: text.top < box.bottom && text.width > 0,
+        };
+      });
+    expect(await email()).toEqual({ sizes: ['12px', '12px'], drawn: false });
+    await link.focus();
+    await expect(page.getByRole('group', { name: 'About Ada Lovelace' })).toContainText(
+      'ada@example.com',
+    );
+    // With room for all of it, it is drawn again.
+    await link.evaluate((element) => {
+      element.closest('td')!.style.minWidth = '24rem';
+      element.closest('td')!.style.maxWidth = 'none';
+      element.closest('table')!.style.tableLayout = 'auto';
+    });
+    await expect.poll(async () => (await email()).drawn).toBe(true);
+  });
+
   test('a failed turn says why, links its people and places, and names its server', async ({
     page,
   }) => {
@@ -250,4 +283,39 @@ test.describe('beside the task list at 1,100px', () => {
       page.getByText('Unavailable: the turn recorded no agent activity to estimate them from.'),
     ).toBeVisible();
   });
+});
+
+test.describe('beside the task list at 1,280px', () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
+  test('the Sandboxes search shows its whole hint, and its row stays within the page', async ({
+    page,
+  }) => {
+    await page.route('**/api/admin/agent/sandboxes?*', (route) =>
+      route.fulfill({
+        json: { sandboxes: [], next_cursor: null, total_count: 0, observed_at: iso(now) },
+      }),
+    );
+    await page.goto('/admin/sandboxes');
+    const search = page.getByRole('searchbox', { name: 'Search sandboxes' });
+    expect(await hintRoom(search)).toBeGreaterThanOrEqual(0);
+    const row = search.locator('..');
+    expect(await row.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  });
+});
+
+test('the Sandboxes sort and its direction wrap to the next row together', async ({ page }) => {
+  await page.route('**/api/admin/agent/sandboxes?*', (route) =>
+    route.fulfill({
+      json: { sandboxes: [], next_cursor: null, observed_at: iso(now), total_count: 0 },
+    }),
+  );
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/admin/sandboxes');
+  await expect(page.getByText(/^Showing 0 of 0/)).toBeVisible();
+  const top = async (role: 'searchbox' | 'combobox' | 'button', name: string) =>
+    (await page.getByRole(role, { name }).boundingBox())!.y;
+  const sort = await top('combobox', 'Sort sandboxes');
+  expect(sort).toBeGreaterThan(await top('searchbox', 'Search sandboxes'));
+  expect(await top('button', 'Sort descending')).toBe(sort);
 });

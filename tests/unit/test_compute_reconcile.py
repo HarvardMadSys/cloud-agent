@@ -1,9 +1,4 @@
-"""Recovery semantics across real reconciler steps and worker lease loss.
-
-External ports are controlled so tests can stop exactly between a provider
-mutation, its durable receipt, and the next observation. Assertions are on
-observable requests and admission outcomes, not implementation-only counters.
-"""
+"""Recovery semantics across real reconciler steps and worker lease loss."""
 
 from __future__ import annotations
 
@@ -254,7 +249,7 @@ def harness(monkeypatch, *, kind="acquire", identified=False):
         get_host=AsyncMock(return_value=allocation["hosts"][0]), issue_enroll_token=AsyncMock()
     )
     sandbox_manager = SimpleNamespace(health=AsyncMock(), list_sandboxes=AsyncMock(return_value=[]))
-    for module in (compute_reconcile, compute_acquisition, compute_retirement):
+    for module in (compute_reconcile, compute_retirement):
         monkeypatch.setattr(module, "sandbox_manager_for_host", lambda _host: sandbox_manager)
     reconciler = ComputeReconciler(commands=commands, host_pool=host_pool, bootstrap=bootstrap)
     return SimpleNamespace(
@@ -563,7 +558,7 @@ async def test_automatic_renewal_requests_a_whole_second(monkeypatch):
 async def test_worker_journals_unexpected_error_without_remote_output_or_propagation(monkeypatch):
     h = harness(monkeypatch)
     h.provider.acquire.side_effect = RuntimeError("credential-canary in private remote output")
-    worker = ComputeResourceWorker(h.reconciler)
+    worker = ComputeResourceWorker(h.reconciler, autoscaler=AsyncMock())
     await worker.execute_claimed(h.operation)
     assert h.operation["state"] == "unknown"
     finish = h.repository.finish_operation.await_args.kwargs
@@ -606,7 +601,8 @@ async def test_worker_cancels_local_external_work_when_lease_is_lost(monkeypatch
         ),
     )
     await asyncio.wait_for(
-        ComputeResourceWorker(h.reconciler).execute_claimed(h.operation), timeout=1
+        ComputeResourceWorker(h.reconciler, autoscaler=AsyncMock()).execute_claimed(h.operation),
+        timeout=1,
     )
     assert cancelled.is_set()
     h.repository.finish_operation.assert_not_awaited()
@@ -1908,11 +1904,7 @@ def _move_out_hold(h):
 
 @pytest.mark.asyncio
 async def test_a_host_in_its_move_out_window_asks_to_hold_every_claim(monkeypatch):
-    """Each chat's next turn is then claimed elsewhere, from its group's checkpoint.
-
-    Whether the hold is set is the repository's decision: it needs working
-    checkpoints and a Host that would take the groups.
-    """
+    """Each chat's next turn is then claimed elsewhere, from its group's checkpoint."""
     h = harness(monkeypatch, kind="inspect", identified=True)
     h.provider.inspect.return_value = observed(expires=NOW + timedelta(minutes=90))
 

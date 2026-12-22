@@ -227,7 +227,6 @@ def _job_response(
         # never rewrites.
         turn_source=job.get("turn_source") or "human",
         goal_round=job.get("goal_round"),
-        goal_round_kind=job.get("goal_round_kind"),
         goal_report_parse=job.get("goal_report_parse"),
         goal_report_outcome=job.get("goal_report_outcome"),
         goal_report_detail=job.get("goal_report_reason") or job.get("goal_report_detail"),

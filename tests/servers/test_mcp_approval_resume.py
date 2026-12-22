@@ -423,6 +423,12 @@ async def test_upstream_failure_finishes_approval_and_returns_a_protocol_error(
             calls.append(method)
             raise failure
 
+        async def terminate(self):
+            pass
+
+        async def aclose(self):
+            pass
+
     async def connect(connection, *, secret):
         return BrokenTransport(), Handshake(protocol_version="2025-11-25")
 

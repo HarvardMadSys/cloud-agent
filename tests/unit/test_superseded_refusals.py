@@ -1,10 +1,4 @@
-"""A Host refusing to remove a left-behind container: what release does and says.
-
-Staging, 2026-10-23: the first of two left-behind containers was refused 279
-times over three hours. The second was never asked for, and every refusal
-reached the operation as the same generic sentence, so nobody could tell
-what the Host was waiting for.
-"""
+"""A Host refusing to remove a left-behind container: what release does and says."""
 
 from __future__ import annotations
 
@@ -114,6 +108,7 @@ def test_unknown_manager_detail_never_reaches_operation_or_logs(caplog, detail):
         {"host": "test-host"},
         {"sandbox_id": "asbx_test", "generation": 1},
         SandboxManagerError(409, detail),
+        operation_id="op",
     )
 
     assert detail not in str(error)

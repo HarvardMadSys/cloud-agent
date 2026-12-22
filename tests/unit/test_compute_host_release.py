@@ -1,13 +1,4 @@
-"""The control-plane host release, loaded once per file state.
-
-The reconciler's schedule pass runs every ``compute.poll_seconds`` (30 s
-default) and used to re-read, re-hash, and re-validate the whole 2 MB host
-archive on every pass — synchronous event-loop work in a process serving
-requests (issue #770). The bundle never changes while a release is running;
-what can change is the file on disk, so the memo is keyed by the stats of
-``release.json`` and ``source.tar.gz`` and validation re-runs whenever
-either moves.
-"""
+"""The control-plane host release, loaded once per file state."""
 
 from __future__ import annotations
 
@@ -62,9 +53,9 @@ def _counting_load(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     calls: list[int] = []
     original = compute_setup.load_host_release
 
-    def counting(directory: Path, *, expected_sha: str):
+    def counting(directory):
         calls.append(1)
-        return original(directory, expected_sha=expected_sha)
+        return original(directory)
 
     monkeypatch.setattr(compute_setup, "load_host_release", counting)
     return calls

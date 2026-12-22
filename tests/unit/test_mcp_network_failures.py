@@ -1,11 +1,4 @@
-"""A network failure reaches an MCP connection's owner in plain words.
-
-The owner reads these on the connection's card, in a test's result and in a
-failed tool call. They used to end in the operating system's or a library's
-text -- ``[Errno -2] Name or service not known``, ``All connection attempts
-failed``, ``[SSL: CERTIFICATE_VERIFY_FAILED] ... (_ssl.c:1006)`` -- which reads
-as a crash and names nothing the owner can change.
-"""
+"""A network failure reaches an MCP connection's owner in plain words."""
 
 from __future__ import annotations
 
@@ -13,6 +6,7 @@ import errno
 import json
 import socket
 import ssl
+from functools import partial
 from typing import Any
 
 import httpx
@@ -26,11 +20,11 @@ from cloud_agent.mcp.models import AuthKind, AuthProfile
 from cloud_agent.mcp.net_policy import EgressPolicy, normalize_url
 from cloud_agent.mcp.network_failure import network_failure
 from cloud_agent.mcp.transports import (
-    HttpMetadataFetcher,
     RemoteTransportConfig,
     StreamableHttpTransport,
     TransportError,
     build_client,
+    fetch_metadata,
 )
 
 #: Wording that belongs to the operating system or a library, never to a message.
@@ -48,19 +42,16 @@ _NOT_JSON = (
 
 
 def _plain(message: str) -> str:
-    """The message, once it is known to quote nothing raw."""
     assert not any(raw in message.lower() for raw in _RAW), message
     return message
 
 
 def _from(error: BaseException, cause: BaseException) -> BaseException:
-    """``error`` as it arrives, raised from ``cause``."""
     error.__cause__ = cause
     return error
 
 
 def _verification(code: int, reason: str) -> ssl.SSLCertVerificationError:
-    """The certificate failure OpenSSL reports, with its verify result."""
     failure = ssl.SSLCertVerificationError(
         1, f"[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: {reason} (_ssl.c:1006)"
     )
@@ -70,7 +61,6 @@ def _verification(code: int, reason: str) -> ssl.SSLCertVerificationError:
 
 
 def _closed_port() -> int:
-    """A loopback port nothing listens on, so a dial is refused."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.bind(("127.0.0.1", 0))
         return int(probe.getsockname()[1])
@@ -79,20 +69,16 @@ def _closed_port() -> int:
 def _transport(
     url: str, policy: EgressPolicy, client: httpx.AsyncClient | None = None
 ) -> StreamableHttpTransport:
-    """A connection to ``url`` with ``client``, or else the client production builds for it."""
     config = RemoteTransportConfig(
         endpoint=normalize_url(url),
         auth=AuthProfile(kind=AuthKind.NONE),
         policy=policy,
         secret=None,
-        headers={},
-        protocol_version="",
     )
     return StreamableHttpTransport(config, client or build_client(config), owns_client=True)
 
 
 def _refused_dial() -> BaseException:
-    """What httpx raises when every address refused the dial."""
     inner = _from(
         OSError("All connection attempts failed"),
         ConnectionRefusedError(errno.ECONNREFUSED, "Connect call failed ('127.0.0.1', 9)"),
@@ -193,9 +179,7 @@ async def test_a_server_that_refuses_the_connection() -> None:
 async def test_a_metadata_document_on_a_port_that_refuses() -> None:
     origin = f"http://127.0.0.1:{_closed_port()}"
     with pytest.raises(TransportError) as raised:
-        await HttpMetadataFetcher().fetch_json(
-            f"{origin}/.well-known/oauth-protected-resource", policy=_LOCAL
-        )
+        await fetch_metadata(f"{origin}/.well-known/oauth-protected-resource", policy=_LOCAL)
     assert _plain(str(raised.value)) == f"{origin} could not be reached: {_REFUSED}"
 
 
@@ -207,7 +191,7 @@ async def test_a_metadata_document_that_is_not_json(body: bytes) -> None:
     ) as client:
         with pytest.raises(oauth.OAuthError) as raised:
             await oauth.discover_authorization_server(
-                HttpMetadataFetcher(client=client),
+                partial(fetch_metadata, client=client),
                 resource_url="https://127.0.0.1:9/mcp",
                 policy=EgressPolicy(allow_private=True),
             )
@@ -224,7 +208,7 @@ async def test_a_token_endpoint_that_refuses_the_connection() -> None:
         client=oauth.ClientIdentity(client_id="c", registration="preregistered"),
     )
     with pytest.raises(refresh.RefreshRefused) as raised:
-        await refresh._post(request, policy=_LOCAL, fetcher=None)
+        await refresh._post(request, policy=_LOCAL)
     assert _plain(str(raised.value)) == f"the token endpoint could not be reached: {_REFUSED}"
     assert not raised.value.uncertain
 
@@ -245,7 +229,7 @@ async def test_a_registration_endpoint_that_refuses_the_connection() -> None:
     body: dict[str, Any] = {"client_name": "Cloud Agent"}
     with pytest.raises(Refused) as raised:
         await oauth_authorization.post_json(
-            None, f"http://127.0.0.1:{_closed_port()}/register", body, policy=_LOCAL
+            f"http://127.0.0.1:{_closed_port()}/register", body, policy=_LOCAL
         )
     assert _plain(str(raised.value.message)) == (
         f"the authorization server could not be reached: {_REFUSED}"
@@ -253,7 +237,6 @@ async def test_a_registration_endpoint_that_refuses_the_connection() -> None:
 
 
 def _answering(body: bytes) -> httpx.AsyncClient:
-    """A client whose every request is answered 200 with ``body``, as a web server answers."""
     return httpx.AsyncClient(
         transport=httpx.MockTransport(
             lambda _request: httpx.Response(

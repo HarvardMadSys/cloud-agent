@@ -35,7 +35,10 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
   ];
 
   return (
-    <section aria-label={t('trajectory.time.title')} className="border-t border-border px-4 py-3">
+    <section
+      aria-label={t('trajectory.time.title')}
+      className="border-t border-border px-4 pb-3 pt-2"
+    >
       <h3 className="text-[12px] font-medium text-secondary">{t('trajectory.time.title')}</h3>
       {attempts.length === 0 ? (
         <p className="mt-1 text-[12px] text-secondary">{t('trajectory.time.none')}</p>

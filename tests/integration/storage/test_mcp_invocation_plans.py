@@ -1,9 +1,4 @@
-"""How Postgres plans the owner's read of all their MCP calls, against a real database.
-
-Every tab polls the owner's pending calls, every three seconds without a push
-channel. A pooled connection that has served that read five times still plans
-it for the owner it reads.
-"""
+"""How Postgres plans the owner's read of all their MCP calls, against a real database."""
 
 from __future__ import annotations
 
@@ -24,13 +19,7 @@ _PENDING = ["ajob_heavy_1_5", "ajob_heavy_2_5", "ajob_heavy_3_5"]
 
 
 async def test_the_owners_pending_calls_are_planned_for_that_owner_on_every_read(db) -> None:
-    """The pending inbox is planned for its owner on every read.
-
-    Its generic plan gathered every job the owner had run before reading a
-    call: with 50,000 jobs, 150 ms instead of half a millisecond. Seven reads
-    on one connection: planned for the owner every time, and nothing the read
-    sets stays on the connection.
-    """
+    """The pending inbox is planned for its owner on every read."""
     async with db.acquire() as conn:
         await _seed_one_heavy_owner(conn)
         await conn.execute(

@@ -1,31 +1,4 @@
-"""A native Fork: the anchor's eligibility, prepare, materialize and finalize.
-
-The handler resolves the owner's job and maps what happens here onto HTTP;
-`fork_settled_turn` does the rest. It refuses an anchor that is not a
-successfully settled turn of a shared-native sandbox, asks the store to
-prepare the operation and answers the store's refusals, and drives a PREPARING
-operation through `materialize_session_fork` — claim the coordinator lease,
-establish both residencies, mint their credentials, ask the retaining host to
-fork, and record the receipt — before the store finalizes the child. The
-materialization was 186 lines in the middle of `fork_agent_job`, and the
-eligibility rules sat above it there; a flow that can only be reached through
-an HTTP request is a flow whose failure branches can only be tested through
-one.
-
-Nothing about the steps changed. The order, the transaction boundaries the
-store owns, the error mapping — every branch still refuses with the same type
-and message, now as ``Refused`` or ``Unavailable``, and the retaining host's
-own failure comes back as ``ForkHostFailed`` for the handler to map — and the
-worker-fenced cleanup a failed mint performs is the same nested helper, moved
-with the block that calls it. `release_failed_fork_residencies` stays nested for exactly that
-reason: as a module function it would need three closure variables as
-parameters, and the call inside the block would stop being the same line.
-
-The reaper reaches `finalize_session_fork` too, and does something different
-with it — it collects ids instead of refusing, and releases residencies through
-the sandbox manager rather than the store. §5.2 keeps that difference: only steps whose
-semantics really match are shared, and these do not.
-"""
+"""A native Fork: the anchor's eligibility, prepare, materialize and finalize."""
 
 from __future__ import annotations
 
@@ -65,7 +38,7 @@ if TYPE_CHECKING:
     from cloud_agent.ports.environments import EnvironmentBindingRepository
 
 
-#: The fork logs under the aggregator's logger name, as the handler it left did.
+#: The routes' logger name, which the deployment's log pipeline selects on.
 logger = get_logger("cloud_agent.api.routes")
 
 
@@ -83,20 +56,16 @@ class _ForkMaterializationStorage(Protocol):
         ...
 
 
-# Keep a short recovery margin past the host request's deadline so a second API
-# worker cannot take over while the first is recording its receipt. Plugin
-# installation needs a longer request and lease; the stalled-saga reconciler
-# also respects that live lease.
-SESSION_FORK_COORDINATOR_LEASE_S = SHARED_SESSION_FORK_TIMEOUT_S + 30.0
+# Past the host request's deadline, so a second API worker cannot take over while the
+# first records its receipt.
+_LEASE_MARGIN_S = 30.0
 
 
 def _recorded_group(operation: dict[str, Any]) -> dict[str, Any]:
     """The group as this Fork recorded it, not whatever the group holds now.
 
-    The operation's own ``generation`` counts the Fork's row; the group's is
-    ``sandbox_generation``. Its container is required: the host reads a null
-    expected container as no expectation, and would skip its check or create
-    a container.
+    Its container is required: the host reads a null one as no expectation, and would
+    skip its check or create a container.
     """
     if not operation.get("container_id"):
         raise KeyError("container_id")
@@ -104,11 +73,7 @@ def _recorded_group(operation: dict[str, Any]) -> dict[str, Any]:
 
 
 class ForkHostFailed(Exception):
-    """The retaining host failed the native fork request; ``failure`` is its answer.
-
-    Its own exception so the handler maps it the way it maps every sandbox
-    manager failure, without catching the ones raised before the fork request.
-    """
+    """The retaining host failed the native fork request; ``failure`` is its answer."""
 
     def __init__(self, failure: SandboxManagerError) -> None:
         super().__init__(failure.message)
@@ -124,15 +89,9 @@ def _credential_refused(exc: Exception) -> Refused | Unavailable:
 async def _fork_source_job(
     job_store: _ForkMaterializationStorage, operation: dict[str, Any]
 ) -> dict[str, Any]:
-    """The anchor turn, refused if it runs on a connection that can no longer serve it.
-
-    Asked before any lease, residency or host call: the side chat would start
-    two processes on that connection, and a Fork never moves a chat elsewhere.
-    """
+    """The anchor turn, refused if it runs on a connection that can no longer serve it."""
     source_job: dict[str, Any] = operation.get("source_job") or {}
     try:
-        if not source_job.get("model_connection_id"):
-            raise ModelConnectionUnusable("no_connection")
         await access_for_job(job_store.model_connections, source_job)
     except (ModelConnectionUnusable, CredentialCipherError) as exc:
         raise _credential_refused(exc) from None
@@ -144,13 +103,7 @@ async def _fork_credentials(
     source_job: dict[str, Any],
     residencies: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Each member's own launch fields: its credential and where it runs.
-
-    Each residency is bound to the connection's current revision and handed
-    its key, and each launch names the connection's exact endpoint, protocol
-    and revision; on a translated plan each member also gets its own loopback
-    token.
-    """
+    """Each member's own launch fields: its credential and where it runs."""
     source_access = await connection_residency_credential(
         job_store, source_job, row=residencies["source"]
     )
@@ -197,9 +150,7 @@ async def materialize_session_fork(
             "sandbox_host_unavailable",
             "The host retaining this chat is not reachable for native Fork.",
         )
-    # Validate every immutable host input before rotating either residency. A
-    # malformed manifest is a control-plane defect, not a reason to start two
-    # members in an uncallable saga.
+    # Validate every immutable host input before rotating either residency.
     source_job = await _fork_source_job(job_store, operation)
     source_thread_id = str(operation["source_thread_id"])
     members = member_manifest(operation.get("group_members") or [])
@@ -217,8 +168,7 @@ async def materialize_session_fork(
         "model": str(source_job.get("model") or ""),
         "reasoning_effort": source_job.get("reasoning_effort"),
         "plugins": source_job.get("plugins") or [],
-        # Fork-only does not need a tool credential. A later turn whose
-        # MCP set is non-empty performs a member-only native restart.
+        # A later turn with MCP servers restarts the member with its credential.
         "mcp_server_ids": [],
         "mcp_base_url": "",
         "mcp_credential": "",
@@ -235,9 +185,12 @@ async def materialize_session_fork(
         operation_id=operation_id,
         coordinator_token=coordinator_token,
         lease_seconds=(
-            SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S + 30.0
-            if source_job.get("plugins")
-            else SESSION_FORK_COORDINATOR_LEASE_S
+            (
+                SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S
+                if source_job.get("plugins")
+                else SHARED_SESSION_FORK_TIMEOUT_S
+            )
+            + _LEASE_MARGIN_S
         ),
     )
     if not claimed:
@@ -297,9 +250,7 @@ async def materialize_session_fork(
             },
         )
     except SandboxManagerError as exc:
-        # PREPARING is intentionally retained: a retry with the same key
-        # recovers the in-container journal or safely resumes before the
-        # native mutation was reached.
+        # PREPARING is kept: a retry with the same key recovers the in-container journal.
         raise ForkHostFailed(exc) from exc
     materialized = await job_store.session_fork.record_session_fork_materialized(
         operation_id=operation_id,
@@ -377,19 +328,11 @@ _PREPARE_REFUSAL_FALLBACK = (
 
 
 def refuse_ineligible_anchor(job: dict[str, Any]) -> None:
-    """Refuse a Fork anchor that is not a settled success in a shared-native sandbox.
-
-    Asked of the owner's job as read, before the store prepares anything; the
-    store asks its own version of each question again under its locks.
-
-    Raises:
-        Refused: a conflict naming the first rule the anchor fails.
-    """
+    """Refuse a Fork anchor that is not a settled success in a shared-native sandbox."""
     if not runtime_forks(str(job.get("runtime") or "")):
         raise Refused("conflict", "fork_unsupported", "This chat's agent cannot be forked.")
     if is_subscription_source(job.get("model_connection_id")):
-        # A Fork child is a new chat, which needs its own sign-in before its
-        # CLI can start, and a Fork starts the child's at once.
+        # The child is a new chat, which needs its own sign-in before its CLI can start.
         raise Refused(
             "conflict",
             "fork_unsupported",
@@ -452,14 +395,11 @@ async def fork_settled_turn(
     job_id: str,
     user_id: str,
     idempotency_key: str | None,
-    side_chat: bool = False,
+    side_chat: bool,
 ) -> dict[str, Any]:
     """Fork the owner's settled turn ``job`` (``job_id``) into the same shared workspace.
 
-    Returns the child job as the store finalized it. A retry with the same
-    idempotency key returns the same child. ``side_chat`` makes the child a
-    side chat of ``job``'s conversation: the owner's lists leave it out, and
-    archiving or deleting that conversation does the same to it.
+    A retry with the same idempotency key returns the same child.
 
     Raises:
         Refused: an ineligible anchor, a store refusal, a failed operation,
@@ -478,10 +418,8 @@ async def fork_settled_turn(
     )
     operation_id = str(operation["id"])
     if operation["state"] == "preparing":
-        # Resolve the host only for the state that still needs a native
-        # mutation.  READY and MATERIALIZED are durable control-plane states:
-        # a retry after a lost HTTP response must return/finalize the same
-        # child even when the retaining host has since become unreachable.
+        # Later states need no host: a retry must finalize the same child even when the
+        # retaining host has since become unreachable.
         await materialize_session_fork(operation, job_id=job_id, job_store=job_store)
 
     forked = await job_store.session_fork.finalize_session_fork(operation_id=operation_id)
@@ -499,8 +437,6 @@ async def fork_settled_turn(
             "thread_id": forked.get("thread_id"),
             "source_job_id": job_id,
             "sandbox_clone": False,
-            # Whether the child is a side chat, as it was made: a replay of
-            # the key returns that child whatever this request asked for.
             "side_chat": operation.get("target_side_chat_of") is not None,
             "workspace_shared": True,
             "fork_operation_id": operation_id,

@@ -118,7 +118,7 @@ function CreateForm() {
   }
 
   const configured = current.appId !== '';
-  const inputClass = 'ui-input min-h-11 w-full';
+  const inputClass = 'ui-input w-full';
   return (
     <form onSubmit={(event) => void submit(event)}>
       <Section id="github-app-create-heading" title="Create the GitHub App">
@@ -224,7 +224,7 @@ function CreateForm() {
           <button
             type="submit"
             disabled={busy || (configured && !replace)}
-            className="ui-button ui-button-primary min-h-11 px-5 disabled:opacity-50"
+            className="ui-button ui-button-primary px-5 disabled:opacity-50"
           >
             {busy ? 'Opening GitHub…' : 'Continue on GitHub'}
           </button>
@@ -294,7 +294,7 @@ function Finish({ code, state }: { code: string; state: string }) {
           href={created.install_url}
           target="_blank"
           rel="noopener noreferrer"
-          className="ui-button ui-button-primary min-h-11 px-5"
+          className="ui-button ui-button-primary px-5"
         >
           Install the App
         </a>

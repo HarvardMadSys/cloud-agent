@@ -98,7 +98,6 @@ export function storedGoalTurn(job: AgentJobApi): GoalTurn | undefined {
   if (job.turn_source !== 'goal') return undefined;
   return {
     ...(typeof job.goal_round === 'number' ? { round: job.goal_round } : {}),
-    ...(job.goal_round_kind ? { kind: job.goal_round_kind } : {}),
     ...(job.goal_report_parse ? { reportParse: job.goal_report_parse } : {}),
     ...(job.goal_report_outcome ? { reportOutcome: job.goal_report_outcome } : {}),
     ...(job.goal_report_detail ? { reportDetail: job.goal_report_detail } : {}),

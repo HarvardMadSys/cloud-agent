@@ -171,7 +171,9 @@ describe('choosing a batch action', () => {
     for (const action of Object.keys(ACTION_LABELS)) {
       expect(actionButton(action)).toBeEnabled();
       expect(actionButton(action)).toHaveAttribute('aria-pressed', 'false');
-      expect(actionButton(action)).toHaveClass('min-h-11');
+      // The shared button's own height, 44px on touch: a height utility here would override it.
+      expect(actionButton(action)).toHaveClass('ui-button');
+      expect(actionButton(action).className).not.toMatch(/\b(min-)?h-\d/);
     }
     expect(screen.queryByRole('list', { name: 'Sandbox batch review' })).not.toBeInTheDocument();
     expect(getAdminSandbox).not.toHaveBeenCalled();

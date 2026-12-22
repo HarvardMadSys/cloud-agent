@@ -41,10 +41,8 @@ class _PreferredNodeSpec:
     memory_gib: int
 
 
-# Deliberately conservative. These are general-purpose, non-GPU CloudLab node
-# families introduced in 2021 or later with at least 16 physical cores and
-# 128 GiB RAM. Hardware facts come from CloudLab's public hardware catalog;
-# total population and availability come from the live portal payload below.
+# General-purpose, non-GPU families that meet the minimums above, with facts from
+# CloudLab's public hardware catalog. Counts come from the live portal payload.
 _PREFERRED_NODE_SPECS: Final[dict[str, _PreferredNodeSpec]] = {
     "c6525-25g": _PreferredNodeSpec(
         "Utah", "urn:publicid:IDN+utah.cloudlab.us+authority+cm", 2021, 16, 32, 128
@@ -219,8 +217,7 @@ class CloudLabNodeInventory:
                 raise ValueError("CloudLab site inventory missing")
 
         nodes: list[dict[str, Any]] = []
-        # The default order also holds older fallback types; only the families
-        # that pass the filters above have reviewed specs and appear here.
+        # The default order also holds older types without a reviewed spec.
         for node_type in DEFAULT_CLOUDLAB_NODE_TYPES:
             spec = _PREFERRED_NODE_SPECS.get(node_type)
             if spec is None:

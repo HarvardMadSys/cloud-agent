@@ -8,6 +8,7 @@ import {
   DisclosureChevron,
   SettingsBadge,
   SettingsGroup,
+  SettingsLoading,
   SettingsRow,
   SettingsSection,
   StatusText,
@@ -138,9 +139,9 @@ function Teams() {
           </button>
         </ErrorText>
       ) : teams === null ? (
-        <p role="status" className="mt-10 text-[13px] leading-5 text-muted">
-          {t('teams.loading')}
-        </p>
+        <SettingsSection>
+          <SettingsLoading>{t('teams.loading')}</SettingsLoading>
+        </SettingsSection>
       ) : teams.length === 0 ? (
         <SettingsSection>
           <SettingsGroup>

@@ -1,10 +1,4 @@
-"""Lifespan startup and shutdown release the pool even when a step fails.
-
-After ``create_pool`` returns, every later failure — a startup stage, a request
-error, or a background task that already finished with an exception — must
-still close the pool and the shared HTTP client. A cleanup failure is reported,
-but it must not replace the error that started the teardown.
-"""
+"""Lifespan startup and shutdown release the pool even when a step fails."""
 
 from __future__ import annotations
 
@@ -516,11 +510,7 @@ class _Cycle:
 async def test_startup_freezes_the_heap_and_shutdown_releases_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Full collections skip what existed at startup, and nothing stays frozen after shutdown.
-
-    The suite starts the application many times in one process, so each
-    startup's freeze must end with its shutdown rather than pile up.
-    """
+    """Full collections skip what existed at startup, and nothing stays frozen after shutdown."""
     for _ in range(2):
         prepared = _prepare(monkeypatch, freeze_heap=True)
         garbage = _Cycle()
@@ -539,11 +529,7 @@ async def test_startup_freezes_the_heap_and_shutdown_releases_it(
 async def test_shutdown_waits_for_token_rotations_before_closing_their_client_and_pool(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, providers_answer: bool
 ) -> None:
-    """A rotation in flight may have spent its single-use refresh token: its write needs the pool.
-
-    The wait is bounded by the providers' request timeouts. A rotation still
-    running then is left to be cancelled as before, and shutdown goes on.
-    """
+    """A rotation in flight may have spent its single-use refresh token: its write needs the pool."""
     caplog.set_level("INFO", logger="cloud_agent.app")
     prepared = _prepare(monkeypatch)
     events = prepared.events
@@ -575,8 +561,8 @@ async def test_shutdown_waits_for_token_rotations_before_closing_their_client_an
             asyncio.create_task(rotation("gitlab_rotation")),
             asyncio.create_task(rotation("github_renewal")),
         ]
-        monkeypatch.setitem(gitlab_oauth._gitlab_rotations, "user-gitlab", rotations[0])
-        monkeypatch.setitem(github_user_token._renewals, "user-github", rotations[1])
+        monkeypatch.setitem(gitlab_oauth._gitlab_rotations.tasks, "user-gitlab", rotations[0])
+        monkeypatch.setitem(github_user_token._renewals.tasks, "user-github", rotations[1])
 
     drained = [
         record
@@ -665,23 +651,17 @@ async def test_shutdown_step_failure_does_not_mask_the_request_error(
     assert prepared.clients[0].closed == 1
 
 
-@pytest.mark.parametrize("request_error", [True])
 async def test_a_failed_background_task_cannot_skip_later_cleanup(
-    monkeypatch: pytest.MonkeyPatch, request_error: bool
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     prepared = _prepare(monkeypatch, maintenance_error="maintenance crashed")
 
-    if request_error:
-        with pytest.raises(Boom) as caught:
-            async with lifespan(prepared.app, background=False):
-                await asyncio.wait([prepared.app.state.mcp_maintenance_task])
-                raise Boom("request failed")
-        assert str(caught.value) == "request failed"
-        assert any("maintenance crashed" in note for note in caught.value.__notes__)
-    else:
-        with pytest.raises(RuntimeError, match="maintenance crashed"):
-            async with lifespan(prepared.app, background=False):
-                await asyncio.wait([prepared.app.state.mcp_maintenance_task])
+    with pytest.raises(Boom) as caught:
+        async with lifespan(prepared.app, background=False):
+            await asyncio.wait([prepared.app.state.mcp_maintenance_task])
+            raise Boom("request failed")
+    assert str(caught.value) == "request failed"
+    assert any("maintenance crashed" in note for note in caught.value.__notes__)
 
     assert prepared.app.state.settings_task.cancelled()
     assert prepared.app.state.notification_listener_task.cancelled()
@@ -725,7 +705,6 @@ async def test_shutdown_cancellation_joins_send_now_before_closing_resources() -
             pool=_Pool(events, None),
             http=None,
             writer=None,
-            writer_installed=False,
             log_stopped=False,
             close_host=close_host,
             close_sandbox_manager_clients=close_sandbox_managers,
@@ -770,7 +749,6 @@ async def test_measurement_writer_cancellation_propagates_after_later_cleanup() 
         pool=_Pool(events, None),
         http=_Client(events),
         writer=writer,
-        writer_installed=True,
         log_stopped=False,
         close_host=close_host,
         close_sandbox_manager_clients=close_sandbox_managers,
@@ -814,7 +792,6 @@ async def test_owner_cancellation_while_joining_a_resistant_child_finishes_clean
             pool=_Pool(events, None),
             http=_Client(events),
             writer=None,
-            writer_installed=False,
             log_stopped=False,
             close_host=close_host,
             close_sandbox_manager_clients=close_sandbox_managers,
@@ -860,7 +837,6 @@ async def test_primary_error_survives_owner_cancellation_during_cleanup() -> Non
                 pool=_Pool(events, None),
                 http=_Client(events),
                 writer=None,
-                writer_installed=False,
                 log_stopped=False,
                 close_host=lambda: None,
                 close_sandbox_manager_clients=lambda: None,
@@ -897,11 +873,7 @@ async def test_a_background_task_that_dies_is_reported_when_it_dies(
     attribute: str,
     target: str,
 ) -> None:
-    """A loop that stops with an error says so then, not first at shutdown.
-
-    Until shutdown re-raises it, nothing else would: the process goes on
-    serving with no reaper, or no session maintenance, and nothing in its log says why.
-    """
+    """A loop that stops with an error says so then, not first at shutdown."""
     caplog.set_level("INFO", logger="cloud_agent.app")
     prepared = _prepare(monkeypatch)
 

@@ -327,7 +327,7 @@ def test_a_check_that_could_not_finish_never_undoes_a_supported_api(category):
     merged = rechecked_entry(previous, fresh)
 
     assert merged["protocols"] == previous["protocols"]
-    assert check.CheckResult("chat_completions", "m", category).status == "failed"
+    assert check.CheckResult("chat_completions", category).status == "failed"
 
 
 @pytest.mark.parametrize("category", ["auth", "tls", "blocked_address", "redirected"])
@@ -344,7 +344,7 @@ def test_every_failed_category_is_either_inconclusive_or_a_verdict():
     failed = {
         category
         for category in check.CHECK_MESSAGES
-        if check.CheckResult("chat_completions", "m", category).status == "failed"
+        if check.CheckResult("chat_completions", category).status == "failed"
     }
     connection = {"auth", "tls", "blocked_address", "redirected"}
 

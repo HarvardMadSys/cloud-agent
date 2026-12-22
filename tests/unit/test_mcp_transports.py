@@ -1,26 +1,4 @@
-"""The HTTP transport, tested where it decides rather than where it dials.
-
-`transports.py` sits under every remote connection, and until now it was only
-covered *through* the layers above it — the relay tests, the host integration
-test and the external end-to-end run. Those prove the path works; they do not
-prove what happens at the edges, and the edges are where this module's decisions
-live:
-
-- **Which headers travel.** A connection's own headers are merged
-  case-insensitively, and the credential the platform resolved wins under the
-  same name. A naive dict update keeps both spellings, httpx sends both, and the
-  sandbox's own token rides along beside the credential meant to replace it.
-- **What a status means.** 401 is "reconnect this", 404 is "that address has
-  nothing", anything else is the server answering badly. Collapsing them gives
-  the owner an action that does not apply.
-- **How a reply is found.** A Streamable HTTP answer is one JSON object or a
-  request-scoped stream, and the answer may arrive after progress notifications.
-- **Which era the server speaks.** The probe's outcome decides, and a server
-  that has never heard of `server/discover` has to fall back to the handshake
-  rather than fail.
-
-The transport is mocked; everything above it is the code that ships.
-"""
+"""The HTTP transport, tested where it decides rather than where it dials."""
 
 from __future__ import annotations
 
@@ -67,31 +45,25 @@ _URL = "https://127.0.0.1:9/mcp"
 
 
 def _config(**overrides: Any) -> RemoteTransportConfig:
-    """One remote connection, with the loopback host the guard will accept."""
     settings: dict[str, Any] = {
         "endpoint": normalize_url(_URL),
         "auth": AuthProfile(kind=AuthKind.NONE),
         "policy": EgressPolicy(allow_private=True),
         "secret": None,
-        "headers": {},
-        "protocol_version": "",
     }
     settings.update(overrides)
     return RemoteTransportConfig(**settings)
 
 
 def _client(handler: Any) -> httpx.AsyncClient:
-    """An HTTP client whose every request is answered by ``handler``."""
     return httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
 
 def _json_body(request: httpx.Request) -> dict[str, Any]:
-    """The JSON-RPC request the transport sent."""
     return json.loads(request.content or b"{}")
 
 
 def _reply(request: httpx.Request, result: Any, **headers: str) -> httpx.Response:
-    """Answer one JSON-RPC request with a result."""
     body = json.loads(request.content or b"{}")
     return httpx.Response(
         200,
@@ -113,18 +85,17 @@ async def test_existing_transport_uses_updated_default_timeouts_and_keeps_overri
 
     async with _client(handle) as http:
         implicit = StreamableHttpTransport(_config(), http)
-        explicit = StreamableHttpTransport(_config(request_timeout=17, connect_timeout=3), http)
+        explicit = StreamableHttpTransport(_config(request_timeout=17), http)
         # A JSON reply, the common case, is read directly.
         assert await implicit.request("tools/list") == {"tools": []}
         values.update(mcp_request_timeout_s=31.0, mcp_connect_timeout_s=2.0)
         await implicit.request("tools/list")
         await explicit.request("tools/list")
     assert [timeout["read"] for timeout in timeouts] == [120, 31, 17]
-    assert [timeout["connect"] for timeout in timeouts] == [10, 2, 3]
+    assert [timeout["connect"] for timeout in timeouts] == [10, 2, 2]
 
 
 def _sse(payloads: list[Any], **headers: str) -> httpx.Response:
-    """Answer with a request-scoped SSE stream carrying ``payloads``."""
     frames = b"".join(b"data: " + json.dumps(payload).encode() + b"\n\n" for payload in payloads)
     return httpx.Response(
         200,
@@ -137,26 +108,15 @@ class TestHeaders:
     """What actually goes out, and what must not."""
 
     async def test_the_platform_credential_wins_under_the_same_name(self) -> None:
-        """Header names are case-insensitive; ``dict`` keys are not.
-
-        A connection configured with ``authorization`` while the platform writes
-        ``Authorization`` would otherwise send both, and the sandbox's own token
-        would ride along beside the credential meant to replace it.
-        """
+        """Header names are case-insensitive; ``dict`` keys are not."""
         config = _config(
-            auth=AuthProfile(kind=AuthKind.STATIC, header=HeaderAuth(header_name="Authorization")),
+            auth=AuthProfile(kind=AuthKind.STATIC, header=HeaderAuth(header_name="Accept")),
             secret="connection-credential",
-            headers={"authorization": "Bearer sandbox-token", "x-tenant": "harvard"},
         )
         headers = build_headers(config, body=True)
-        # One name, one entry: read back case-insensitively, because the point
-        # is that exactly one survives rather than which spelling it uses.
-        credential = next(value for key, value in headers.items() if key.lower() == "authorization")
-        assert credential == "Bearer connection-credential"
-        # And the ordinary user header survives.
-        assert headers["x-tenant"] == "harvard"
-        # Exactly one spelling of the credential name made it out.
-        assert len([key for key in headers if key.lower() == "authorization"]) == 1
+        sent = [value for key, value in headers.items() if key.lower() == "accept"]
+        assert sent == ["Bearer connection-credential"]
+        assert headers["content-type"] == "application/json"
 
     async def test_an_oauth_credential_is_a_bearer_token(self) -> None:
         """Whatever the profile, the header this platform sends is one form."""
@@ -199,7 +159,7 @@ class TestHeaders:
                 {"name": "get_file_contents", "arguments": {"owner": "acme", "repo": "demo"}},
                 input_schema=schema,
             )
-            transport.set_era("handshake")
+            transport.stateless = False
             await transport.request(
                 "tools/call",
                 {"name": "get_file_contents", "arguments": {"owner": "acme", "repo": "demo"}},
@@ -232,11 +192,7 @@ class TestStreamableReplies:
     """Finding the answer, whichever shape it arrives in."""
 
     async def test_the_answer_is_found_after_a_progress_notification(self) -> None:
-        """A stream carries everything the server has to say, not only the reply.
-
-        Scanning for the request's id rather than taking the first message is
-        what makes a call that reports progress before it answers work at all.
-        """
+        """A stream carries everything the server has to say, not only the reply."""
         seen: dict[str, Any] = {}
 
         def handler(request: httpx.Request) -> httpx.Response:
@@ -277,21 +233,7 @@ class TestEraDetection:
     """Which shape the server turned out to speak."""
 
     async def test_the_handshake_is_confirmed_before_any_other_request(self) -> None:
-        """A handshake-era server falls back to ``initialize``, which is then confirmed.
-
-        A plain "no such method" over a success status is a server describing
-        itself -- one that has never heard of ``server/discover`` answers with
-        the ordinary JSON-RPC code rather than an HTTP error. Reading it as a
-        modern refusal failed the connection against every server the
-        handshake era covers.
-
-        ``initialize`` alone does not finish the handshake era's lifecycle.
-        A server that enforces it -- the Python SDK in stateful mode -- refuses
-        every request but ``ping`` until ``notifications/initialized`` arrives,
-        so a client that never sends it can discover nothing and call nothing.
-        The notification carries the agreed revision and the session, like
-        every request after initialization.
-        """
+        """A handshake-era server falls back to ``initialize``, which is then confirmed."""
         methods: list[str] = []
         confirmed: list[httpx.Request] = []
 
@@ -334,7 +276,7 @@ class TestEraDetection:
         assert "id" not in _json_body(confirmed[0])
         assert confirmed[0].headers["mcp-protocol-version"] == "2025-06-18"
         assert confirmed[0].headers["mcp-session-id"] == "sess-7"
-        assert transport.era == "handshake"
+        assert not transport.stateless
         await client.aclose()
 
     async def test_an_unsupported_version_is_retried_once_with_one_it_offers(self) -> None:
@@ -384,7 +326,7 @@ class TestEraDetection:
         transport, handshake = await connect_streamable(_config(), client=client)
         assert attempted == ["2026-07-28", "2025-11-25"]
         assert handshake.protocol_version == "2025-11-25"
-        assert transport.era == "modern"
+        assert transport.stateless
         await client.aclose()
 
     async def test_a_modern_refusal_is_not_answered_with_a_handshake(self) -> None:
@@ -482,19 +424,11 @@ class _HeldOpenStream(httpx.AsyncByteStream):
 
 
 def _frame(payload: Any) -> bytes:
-    """One SSE frame, framed the way the decoder expects."""
     return b"data: " + json.dumps(payload).encode() + b"\n\n"
 
 
 class TestWhatTheTransportIsWillingToRead:
-    """The limit has to bound allocation, and the stream has to stay interactive.
-
-    Both come from the same mistake: a reply read on the caller's behalf. A
-    server that answers with a body nothing bounds chooses how much this
-    process allocates, and a server that asks a question mid-stream waits for
-    an answer the caller never gets to send, because it is still waiting for
-    the body to finish.
-    """
+    """The limit has to bound allocation, and the stream has to stay interactive."""
 
     async def test_an_oversized_reply_is_refused_while_it_is_still_arriving(
         self, monkeypatch: pytest.MonkeyPatch
@@ -554,7 +488,7 @@ class TestWhatTheTransportIsWillingToRead:
         # The handshake era is the one where a server may ask a question
         # mid-reply; the stateless revision forbids it and answers with an
         # input-required result instead of expecting an answer.
-        transport.set_era("handshake")
+        transport.stateless = False
         result = await asyncio.wait_for(transport.request("tools/list"), timeout=5)
         assert result == {"ok": True}
         assert answers, "the server's request was never answered"
@@ -586,12 +520,7 @@ class _KeptAlive(httpx.AsyncByteStream):
 
 
 class TestTheCallDeadline:
-    """A call ends at its answer, and in any case at the request timeout.
-
-    httpx's timeouts are per read, so a server that keeps a stream alive never
-    trips one: a call that waited for the stream to close held its socket and
-    its session for as long as the server liked.
-    """
+    """A call ends at its answer, and in any case at the request timeout."""
 
     async def test_a_streamed_answer_is_returned_while_the_stream_stays_open(self) -> None:
         """Reading on after the answer waited for a close the server never sends."""
@@ -635,8 +564,6 @@ class TestTheCallDeadline:
 
 
 def _serve_ok(served: list[int]) -> HTTPServer:
-    """A plain-HTTP server on loopback that answers every JSON-RPC POST with ``ok``."""
-
     class _Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
             length = int(self.headers.get("content-length") or 0)
@@ -652,7 +579,7 @@ def _serve_ok(served: list[int]) -> HTTPServer:
             self.wfile.write(payload)
 
         def log_message(self, *args: Any) -> None:
-            """Keep the test output to the test's own assertions."""
+            pass
 
     class _Server(socketserver.ThreadingMixIn, HTTPServer):
         daemon_threads = True
@@ -666,27 +593,12 @@ def _serve_ok(served: list[int]) -> HTTPServer:
 
 
 class TestAddressPinning:
-    """The dial goes where the check went, not to a second resolver answer.
-
-    A resolve-then-check is only a check if the connection is made to what was
-    checked. A name that answered with a public address the first time can
-    answer the second lookup with a loopback one, and the platform would have
-    validated one server while talking to another.
-    """
+    """The dial goes where the check went, not to a second resolver answer."""
 
     async def test_a_checked_name_is_dialled_at_the_address_it_was_checked_at(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A name is looked up to check it, and then dialled at what was checked.
-
-        The dial must not perform a lookup of its own: that second answer is
-        the one a rebinding name gets to choose, and it is an answer no policy
-        here has seen. So the resolver is made to answer for the name in a way
-        the real one cannot -- ``rebind.test`` does not exist -- and the checked
-        answer is a literal loopback address. A dial that looks the name up
-        again fails outright; a dial that pins reaches the server that passed
-        the check, which is the only one that may be reached.
-        """
+        """A name is looked up to check it, and then dialled at what was checked."""
         served: list[int] = []
         checked = _serve_ok(served)
 
@@ -766,7 +678,7 @@ class TestAddressPinning:
                 return None
 
             async def sleep(self, seconds: float) -> None:
-                """Nothing to wait for."""
+                pass
 
         backend = _PinnedNetworkBackend(_Inner())
         await backend.connect_tcp("mcp.example.com", 443)
@@ -785,13 +697,7 @@ class TestAddressPinning:
     async def test_a_unicode_name_is_dialled_at_the_address_checked_for_it(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The check spells the name one way and the dialler another.
-
-        A host with a non-ASCII label is validated as the text the user typed
-        and dialled after httpcore has encoded it, so a pin recorded under only
-        one of the two spellings is never found -- and a pin that is never found
-        is a second lookup, which is the whole attack.
-        """
+        """The check spells the name one way and the dialler another."""
         from cloud_agent.mcp.transports import _PinnedNetworkBackend
 
         real_getaddrinfo = socket.getaddrinfo
@@ -824,7 +730,7 @@ class TestAddressPinning:
                 return None
 
             async def sleep(self, seconds: float) -> None:
-                """Nothing to wait for."""
+                pass
 
         backend = _PinnedNetworkBackend(_Inner())
         # What httpcore asks for, which is the encoded spelling.
@@ -832,11 +738,7 @@ class TestAddressPinning:
         assert dialled == ["127.0.0.1"]
 
     async def test_a_read_timeout_arrives_as_a_transport_error(self) -> None:
-        """A failure while reading is the class of event callers already handle.
-
-        Left as the raw ``httpx`` error it skips every handler on the way up --
-        including the one that gives an approved call a terminal state.
-        """
+        """A failure while reading is the class of event callers already handle."""
 
         class _Stalling(httpx.AsyncByteStream):
             async def __aiter__(self) -> AsyncIterator[bytes]:
@@ -844,7 +746,7 @@ class TestAddressPinning:
                 raise httpx.ReadTimeout("the server stopped talking")
 
             async def aclose(self) -> None:
-                """Nothing to release."""
+                pass
 
         client = _client(
             lambda request: httpx.Response(
@@ -858,11 +760,7 @@ class TestAddressPinning:
         await client.aclose()
 
     async def test_the_addresses_tried_share_one_connect_budget(self) -> None:
-        """Three addresses are not three timeouts.
-
-        Each attempt taking the whole budget turns a 40ms connect into 120ms,
-        which the caller did not ask for and cannot see.
-        """
+        """Three addresses are not three timeouts."""
         from cloud_agent.mcp.net_policy import check_addresses
         from cloud_agent.mcp.transports import _PinnedNetworkBackend
 
@@ -887,7 +785,7 @@ class TestAddressPinning:
                 return None
 
             async def sleep(self, seconds: float) -> None:
-                """Nothing to wait for."""
+                pass
 
         check_addresses(
             "budget.example",
@@ -902,13 +800,7 @@ class TestAddressPinning:
         assert len(seen) == 1, f"each address got its own timeout: {seen}"
 
     async def test_the_fass_name_is_pinned_under_the_spelling_that_is_dialled(self) -> None:
-        """``str.encode("idna")`` is not what this stack dials.
-
-        It is the 2003 encoding: it maps ``faß.example`` to ``fass.example``
-        while httpx and anyio apply the 2008/UTS-46 rule and send
-        ``xn--fa-hia.example``. A pin under the wrong spelling is never found,
-        which is the same failure as having no pin at all.
-        """
+        """``str.encode("idna")`` is not what this stack dials."""
         from cloud_agent.mcp.net_policy import check_addresses, dial_spellings, pinned_addresses
         from cloud_agent.mcp.transports import _PinnedNetworkBackend
 
@@ -936,7 +828,7 @@ class TestAddressPinning:
                 return None
 
             async def sleep(self, seconds: float) -> None:
-                """Nothing to wait for."""
+                pass
 
         await _PinnedNetworkBackend(_Inner()).connect_tcp("xn--fa-hia.example", 443)
         assert dialled == ["198.51.100.4"]
@@ -944,12 +836,7 @@ class TestAddressPinning:
     async def test_terminating_a_session_checks_the_address_and_the_body(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The DELETE is the dial most likely to arrive without a pin.
-
-        Sessions are closed by whichever task notices they are superseded, not
-        by the one that opened them, so the check has to run in that task --
-        and its reply is a body like any other.
-        """
+        """The DELETE is the dial most likely to arrive without a pin."""
         from cloud_agent.mcp import transports as transports_module
 
         dialled: list[str] = []
@@ -965,13 +852,13 @@ class TestAddressPinning:
         refused = StreamableHttpTransport(
             _config(session_id="sess-1", policy=EgressPolicy()), client, owns_client=True
         )
-        refused.set_era("handshake")
+        refused.stateless = False
         await refused.terminate()
         assert dialled == [], "an unchecked target was dialled"
 
         monkeypatch.setattr(transports_module, "MAX_RESPONSE_BYTES", 1024)
         checked = StreamableHttpTransport(_config(session_id="sess-1"), client, owns_client=True)
-        checked.set_era("handshake")
+        checked.stateless = False
         await checked.terminate()
         assert dialled == ["DELETE"]
         # The reply is bounded like every other body: the DELETE is best-effort,
@@ -982,14 +869,7 @@ class TestAddressPinning:
     async def test_the_resolver_is_asked_for_the_name_that_will_be_dialled(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Resolve, check and dial have to name one host.
-
-        ``socket.getaddrinfo`` applies the 2003 IDNA codec, so looking up the
-        typed spelling of ``faß.example`` asks about ``fass.example`` -- a
-        different domain -- and the connection then dials
-        ``xn--fa-hia.example``. The addresses that passed the check would
-        belong to a host nobody connects to.
-        """
+        """Resolve, check and dial have to name one host."""
         served: list[int] = []
         server = _serve_ok(served)
 

@@ -93,11 +93,6 @@ describe('an automatic round', () => {
     expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument();
   });
 
-  it('names a repair round rather than calling it work', () => {
-    round({ round: 3, kind: 'repair' });
-    expect(screen.getByText('Repair round')).toBeInTheDocument();
-  });
-
   it('shows the reason a valid report carried', () => {
     round({
       round: 3,

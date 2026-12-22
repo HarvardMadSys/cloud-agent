@@ -1,11 +1,4 @@
-"""Control-plane recovery for terminal sessions left behind by settled jobs.
-
-The sandbox manager is passed in rather than read from the environment here.
-This runs for jobs that have already settled — including from the reaper's
-startup reconciliation, where there is no request and no attempt in hand — so
-"which sandbox manager" is a question only the caller can answer, by looking up the host
-that ran the attempt. See ``cloud_agent.sandbox_manager.sandbox_manager_routing``.
-"""
+"""Control-plane recovery for terminal sessions left behind by settled jobs."""
 
 from __future__ import annotations
 
@@ -26,12 +19,10 @@ async def resume_settled_terminal(
     job_id: str,
     sandbox_manager: SandboxManagerClient | None,
 ) -> bool:
-    """Authoritatively resume one settled workspace, reporting confirmation.
+    """Resume one settled workspace and report whether its owner confirmed it.
 
-    ``sandbox_manager=None`` reports failure. Every runnable chat has a retained
-    sandbox-manager-owned workspace; clearing the durable recovery marker without
-    reaching that owner would turn a routing/configuration fault into silent
-    state loss.
+    No sandbox manager is a failure: clearing the durable marker without reaching
+    the owner would turn a routing fault into silent state loss.
     """
     if sandbox_manager is None:
         return False

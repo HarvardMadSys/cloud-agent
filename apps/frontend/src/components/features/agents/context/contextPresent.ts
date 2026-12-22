@@ -25,7 +25,7 @@ export function contextBar(
   return { peak: fraction(peak, scale) ?? 0, latest: fraction(latest, scale) };
 }
 
-/** `+12.3k`, `−4.1k`, `0`: a signed change in compact tokens. */
+/** `+12.3K`, `−4.1K`, `0`: a signed change in compact tokens. */
 export function signedTokens(delta: number | null, compact: (value: number) => string): string {
   if (delta === null || !Number.isFinite(delta)) return '—';
   if (delta === 0) return '0';

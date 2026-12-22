@@ -32,7 +32,7 @@ function goal(overrides: Partial<AgentGoal> = {}): AgentGoal {
   };
 }
 
-const idle = { live: false, repairing: false };
+const idle = { live: false };
 
 beforeEach(() => {
   vi.mocked(pauseAgentGoal).mockReset();
@@ -83,18 +83,6 @@ describe('GoalBar', () => {
       />,
     );
     expect(screen.getByRole('status')).toHaveTextContent('Rounds: 2 of at most 10');
-  });
-
-  it('names a repair round as its own state, not as more work', () => {
-    render(
-      <GoalBar
-        threadId="thread_1"
-        goal={goal()}
-        state={{ live: true, repairing: true }}
-        onChanged={() => {}}
-      />,
-    );
-    expect(screen.getByRole('status')).toHaveTextContent('Updating report');
   });
 
   it('carries the reason a paused goal stopped, and the sentence behind it', () => {
@@ -206,12 +194,7 @@ describe('GoalBar', () => {
     expect(screen.queryByText(/use Stop/)).not.toBeInTheDocument();
 
     rerender(
-      <GoalBar
-        threadId="thread_1"
-        goal={paused}
-        state={{ live: true, repairing: false }}
-        onChanged={() => {}}
-      />,
+      <GoalBar threadId="thread_1" goal={paused} state={{ live: true }} onChanged={() => {}} />,
     );
     expect(
       screen.getByText('The round already running will finish; use Stop to end it now.'),
@@ -295,12 +278,7 @@ describe('GoalBar controls', () => {
   it('pauses the goal without stopping the round already running', async () => {
     const onChanged = vi.fn();
     render(
-      <GoalBar
-        threadId="thread_1"
-        goal={goal()}
-        state={{ live: true, repairing: false }}
-        onChanged={onChanged}
-      />,
+      <GoalBar threadId="thread_1" goal={goal()} state={{ live: true }} onChanged={onChanged} />,
     );
     // A round in flight is said, rather than looking idle.
     expect(screen.getByRole('status')).toHaveTextContent('In progress');
@@ -387,12 +365,7 @@ describe('GoalBar controls', () => {
 
   it('clears a goal that is still running, and nothing else', async () => {
     render(
-      <GoalBar
-        threadId="thread_1"
-        goal={goal()}
-        state={{ live: true, repairing: false }}
-        onChanged={() => {}}
-      />,
+      <GoalBar threadId="thread_1" goal={goal()} state={{ live: true }} onChanged={() => {}} />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Goal options' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Clear goal' }));

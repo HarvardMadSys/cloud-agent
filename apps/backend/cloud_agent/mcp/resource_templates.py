@@ -1,9 +1,4 @@
-"""Bounded matching of RFC 6570 resource-template URI expansions.
-
-RE2 rejects lexical mismatches before a bounded search verifies an actual
-expansion with consistent variables. Only URI text is matched; it is never
-treated as a network target. Requests go to the owner's configured MCP server.
-"""
+"""Bounded matching of RFC 6570 resource-template URI expansions."""
 
 from __future__ import annotations
 
@@ -29,7 +24,6 @@ _PERCENT = r"%[0-9A-Fa-f]{2}"
 
 
 def _variable_pattern(specification: str, operator: str) -> str:
-    """Describe the scalar or composite value of one expression variable."""
     parsed = _VARIABLE.fullmatch(specification)
     if parsed is None:
         raise ValueError("invalid URI-template variable")
@@ -67,7 +61,6 @@ def _variable_pattern(specification: str, operator: str) -> str:
 
 
 def _expression_pattern(expression: str) -> str:
-    """Allow omitted variables while retaining the expression's first delimiter."""
     operator = expression[0] if expression and expression[0] in "+#./;?&" else ""
     variables = expression[len(operator) :].split(",")
     if not variables or len(variables) > 8:
@@ -85,7 +78,6 @@ def _expression_pattern(expression: str) -> str:
 
 @lru_cache(maxsize=64)
 def _compile(template: str) -> tuple[Any, URITemplate, tuple[str | Variable, ...]] | None:
-    """Compile a bounded matcher, caching only the bounded template text."""
     if not template or len(template) > MAX_TEMPLATE_LENGTH:
         return None
     pattern = ""

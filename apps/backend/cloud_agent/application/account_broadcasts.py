@@ -1,20 +1,8 @@
 """Sending administrator mail to accounts, one claimed broadcast at a time.
 
-The pass claims a broadcast that is due (or whose sender stopped), mails its
-pending recipients through the configured account mail transport, and
-records each recipient's outcome as soon as that one message is handed over,
-before the next is sent, so a sender that dies mid-run leaves at most the one
-message in flight unrecorded: the pass that takes over resends only that
-one. Each claim has a token, held before every message: a sender that
-stalled until another took its claim over stops at its next message rather
-than finishing its batch beside the new holder. It closes the broadcast once none is pending, and runs in the process
-that owns background work, every :data:`BROADCAST_INTERVAL_S`;
-see :mod:`cloud_agent.storage.repositories.account_broadcasts`.
-
-A message the selected transport refuses by shape (a Tencent SES template
-bound, after the transport was changed since the message was created) is
-recorded failed for each recipient with that reason, rather than as a
-generic delivery failure.
+Each recipient's outcome is recorded before the next message is sent, and the claim
+is held before every message, so a sender that dies leaves at most one message
+unrecorded and one that stalled stops when another took its claim over.
 """
 
 from __future__ import annotations
@@ -33,7 +21,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 BROADCAST_INTERVAL_S = 30.0
-#: Recipients read per batch, and the pause between batches, as HybridInference.
+#: Recipients read per batch, and the pause between batches.
 BATCH_SIZE = 50
 BATCH_DELAY_S = 1.0
 
@@ -41,10 +29,7 @@ BATCH_DELAY_S = 1.0
 async def send_broadcast(
     accounts: AccountBroadcasts, mailer: AccountMailer, broadcast: dict[str, object]
 ) -> str:
-    """Mail every pending recipient of a claimed broadcast.
-
-    Its final status, or ``claim_lost`` when another sender took it over.
-    """
+    """Mail a claimed broadcast's pending recipients; its status, or ``claim_lost``."""
     broadcast_id = str(broadcast["id"])
     claim = str(broadcast["claim_token"])
     details = {
@@ -61,7 +46,6 @@ async def send_broadcast(
             ):
                 return _claim_lost(broadcast_id)
             outcome = await _deliver(mailer, recipient, details)
-            # Recorded before the next message goes: a takeover never resends it.
             if not await accounts.record_broadcast_results(
                 broadcast_id=broadcast_id, claim_token=claim, outcomes=[outcome]
             ):
@@ -111,6 +95,3 @@ async def send_due_broadcasts(accounts: AccountBroadcasts, mailer: AccountMailer
         await send_broadcast(accounts, mailer, broadcast)
         sent += 1
     return sent
-
-
-__all__ = ["BATCH_SIZE", "BROADCAST_INTERVAL_S", "send_broadcast", "send_due_broadcasts"]

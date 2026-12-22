@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
+from cloud_agent.ports.sandbox import SandboxRepository
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.hosts import (
     MOVING_OUT_HOST_SQL,
@@ -19,21 +20,13 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
-class CheckpointMixin(SandboxRepositoryBase):
+class CheckpointMixin(SandboxRepositoryBase, SandboxRepository):
     """Record the checkpoint receipts hosts report for a stopped group."""
 
+    @override
     async def recorded_sandbox_checkpoints(
         self, *, checkpoint_ids: Sequence[str]
     ) -> dict[str, str]:
-        """Return the host each of these checkpoint receipts is recorded from.
-
-        Read without locks. Hosts repeat their latest receipt until a beat's
-        answer says it is held, and on every full beat, and
-        :meth:`record_sandbox_checkpoint` takes the compute fence and the
-        group's lock only to find a recorded id changes nothing. A receipt is
-        never removed but with its group, and its host never changes, so what
-        this read finds stays true.
-        """
         if not checkpoint_ids:
             return {}
         async with self._pool.acquire() as conn:
@@ -43,6 +36,7 @@ class CheckpointMixin(SandboxRepositoryBase):
             )
         return {row["id"]: row["host"] for row in rows}
 
+    @override
     async def record_sandbox_checkpoint(
         self,
         *,
@@ -50,27 +44,6 @@ class CheckpointMixin(SandboxRepositoryBase):
         thread_id: str,
         checkpoint: dict[str, Any],
     ) -> bool:
-        """Record one host-reported checkpoint receipt for its current group.
-
-        The receipt must name the group's current host, generation and exact
-        container; anything else is a stale or foreign report and is ignored.
-        Hosts repeat the latest receipt on every beat, so an existing id is a
-        no-op. Returns whether a new receipt was stored.
-
-        A new receipt becomes the group's restore point only if nothing could
-        have started the container since it was captured: the group is still
-        stopped and its ``start_seq`` is the one the receipt carries. Every
-        path that may start the container advances the sequence and clears the
-        restore point first, so a receipt repeated by a later beat, or first
-        delivered after such a start, never covers the group again. A receipt
-        without a sequence, from a run that a request without a fence joined,
-        never covers it. The object is not verified here: the restoring host
-        checks size and digest against this receipt. Its key is: a restore is
-        signed a read of exactly the recorded key, so a receipt naming any key
-        but the one this sandbox, generation and checkpoint id name (another
-        sandbox's checkpoint, say) is refused, as is one without the version
-        S3 committed, which the read is signed for.
-        """
         if not _names_its_own_key(checkpoint) or not recorded_version_id(
             checkpoint.get("version_id")
         ):

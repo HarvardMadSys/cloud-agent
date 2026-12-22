@@ -9,7 +9,7 @@ export const usageEn = {
   'settings.usage.total': 'Total',
   'settings.usage.cpuNow': 'CPU now',
   'settings.usage.memoryNow': 'Memory now',
-  'settings.usage.cores': '{value} cores',
+  'settings.usage.cores': 'cores',
   'settings.usage.unmeasured':
     'Running containers without a recent reading are not in these sums: {count}.',
   'settings.usage.empty': 'You have no containers yet. One starts when a task first runs.',
@@ -53,10 +53,10 @@ export const usageEn = {
   'settings.usage.runningTime': 'Container running time',
   'settings.usage.cpuTime': 'CPU',
   'settings.usage.memoryTime': 'Memory',
-  'settings.usage.hours': '{value} h',
-  'settings.usage.minutes': '{value} min',
-  'settings.usage.coreHours': '{value} core-hours',
-  'settings.usage.gbHours': '{value} GB-hours',
+  'settings.usage.hours': 'h',
+  'settings.usage.minutes': 'min',
+  'settings.usage.coreHours': 'core-hours',
+  'settings.usage.gbHours': 'GB-hours',
   'settings.usage.partlyMeasured':
     'CPU and memory cover {measured} of {running} running time; measurement began recently.',
   'settings.usage.chartLabel': '{metric} by day',

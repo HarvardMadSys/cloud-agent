@@ -119,7 +119,7 @@ async def test_mcp_client_registration_names_the_configured_application(monkeypa
     _named("Free Agent")
     sent: list[dict[str, Any]] = []
 
-    async def post_json(_fetcher, _url, body, *, policy):
+    async def post_json(_url, body, *, policy):
         sent.append(dict(body))
         return {"client_id": "registered"}
 
@@ -131,6 +131,6 @@ async def test_mcp_client_registration_names_the_configured_application(monkeypa
         registration_endpoint="https://auth.example/register",
     )
     await oauth_authorization._register_client(
-        None, metadata, policy=None, base_url="https://agent.example.edu", connection_id=7
+        metadata, policy=None, base_url="https://agent.example.edu", connection_id=7
     )
     assert sent[0]["client_name"] == "Free Agent"

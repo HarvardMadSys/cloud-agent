@@ -81,6 +81,7 @@ export function SettingsRow({
   descriptionId,
   mono = false,
   plain = false,
+  fill = false,
   className = '',
   badge,
   children,
@@ -96,6 +97,11 @@ export function SettingsRow({
   mono?: boolean;
   /** The title is content, such as a saved memory, not a setting's name. */
   plain?: boolean;
+  /**
+   * The right side takes the whole line where it wraps under the title: a field in it can `grow`,
+   * and a chevron can sit at the end (`ml-auto`).
+   */
+  fill?: boolean;
   className?: string;
   badge?: React.ReactNode;
   children?: React.ReactNode;
@@ -114,7 +120,8 @@ export function SettingsRow({
       className={`bg-surface ${className}`}
     >
       <div className="flex min-h-[3.25rem] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5">
-        <div className="min-w-0 flex-[1_1_14rem]">
+        {/* Beside a `fill` side, whose share is 1, the title still takes the free width. */}
+        <div className="min-w-0 flex-[999_1_14rem]">
           {title ? (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span id={titleId} className={`min-w-0 break-words text-foreground ${titleClass}`}>
@@ -133,7 +140,11 @@ export function SettingsRow({
           ) : null}
         </div>
         {children ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">{children}</div>
+          <div
+            className={`flex min-w-0 items-center gap-x-2.5 gap-y-1.5 ${fill ? 'grow' : 'flex-wrap'}`}
+          >
+            {children}
+          </div>
         ) : null}
       </div>
       {details ? (
@@ -142,6 +153,15 @@ export function SettingsRow({
         </div>
       ) : null}
     </Disclosing>
+  );
+}
+
+/** What a section shows until it is read: its group, with one line that says so. */
+export function SettingsLoading({ children }: { children: React.ReactNode }) {
+  return (
+    <SettingsGroup>
+      <SettingsRow description={<span role="status">{children}</span>} />
+    </SettingsGroup>
   );
 }
 

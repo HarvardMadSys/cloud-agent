@@ -1,14 +1,4 @@
-"""What one pasted configuration costs to read is bounded.
-
-The import read a paste of any length, and reading a dotted key costs tomllib
-the square of its parts: a single TOML key of 16,000 parts, a 32 KB paste, took
-it seconds and about a gigabyte. A paste is now at most 65,536 characters, and
-a line of a TOML paste at most 64 dots, which bounds every key, since a key
-never spans lines. A configuration a person has fits both: every server they
-use fits in a few kilobytes, and a server's lines hold a few dots. A list of
-many addresses on one line does not fit, and its refusal says to split it, or
-to paste that server as JSON, which is read without the bound.
-"""
+"""What one pasted configuration costs to read is bounded."""
 
 from __future__ import annotations
 
@@ -35,7 +25,6 @@ _CROWDED = (
 
 @pytest.fixture(autouse=True)
 def _key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give the deployment a key, so a save can seal what it needs to."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _ENCRYPTION_KEY)
 
 

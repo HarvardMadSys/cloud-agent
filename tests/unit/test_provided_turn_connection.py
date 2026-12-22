@@ -227,10 +227,7 @@ async def test_a_connection_changed_while_the_turn_started_releases_the_residenc
 
 
 async def test_nothing_falls_back_between_the_two_kinds() -> None:
-    """A turn naming an owner's connection never reads a provided one.
-
-    The reverse is the missing-row case above: ``_Connections`` refuses an owner read.
-    """
+    """A turn naming an owner's connection never reads a provided one."""
 
     class _OwnerOnly:
         async def get_model_connection(self, *, user_id, connection_id):

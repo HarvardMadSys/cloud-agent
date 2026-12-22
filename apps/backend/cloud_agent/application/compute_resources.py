@@ -1,8 +1,7 @@
 """Administrator commands over compute resources; external work is queued.
 
 The HTTP router authenticates and audits. This layer validates capabilities,
-credential ownership, fixed request identity, and management scope. It never
-runs provider mutations inline with an HTTP request.
+credential ownership, fixed request identity and management scope.
 """
 
 from __future__ import annotations
@@ -23,7 +22,10 @@ from cloud_agent.application.cloudlab_inventory import (
     CloudLabInventoryUnavailable,
     CloudLabNodeInventory,
 )
-from cloud_agent.application.compute_setup import load_control_plane_host_release
+from cloud_agent.application.compute_setup import (
+    load_control_plane_host_release,
+    validate_host_bundle,
+)
 from cloud_agent.application.server_queries import ServerQueries
 from cloud_agent.domain.compute import (
     CONNECTION_REJECTED,
@@ -85,8 +87,12 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-# What a failed server check says when the machine could not be checked at
-# all. Other provider errors carry their own safe message.
+_PROVIDER_DEFAULTS: dict[str, type[ChameleonDefaults | CloudLabDefaults]] = {
+    "chameleon": ChameleonDefaults,
+    "cloudlab": CloudLabDefaults,
+}
+
+# Other provider errors carry their own safe message.
 _CHECK_FAILURES = {
     "ssh_connection_failed": (
         "Cloud Agent could not sign in over SSH. Check the address, port and user, that the "
@@ -99,8 +105,6 @@ _CHECK_FAILURES = {
         "The check could not run on the server. It needs Python 3 and a standard Ubuntu "
         "installation."
     ),
-    # Both usually mean the SSH user's shell startup files print text into
-    # every command's output, so what the check reads is not what it ran.
     "machine_identity_unavailable": (
         "Cloud Agent could not read the server's machine ID from /etc/machine-id. Check "
         "that the file exists and that the SSH user's shell startup files print nothing "
@@ -120,9 +124,10 @@ def control_plane_leftovers(row: dict[str, Any]) -> dict[str, list[str]] | None:
     return tunnel_leftovers(row["id"])
 
 
-#: The deploys that read a server's stored setup even once its machine was
-#: observed gone, as ``ProfilesMixin.remove_deployment_profile`` counts them.
-_DEPLOYING = ({"acquire", "upgrade", "rotate"}, {"pending", "running", "waiting", "unknown"})
+#: Deploys that read a server's stored setup even once its machine was observed gone,
+#: as ``ProfilesMixin.remove_deployment_profile`` counts them.
+_DEPLOY_KINDS = {"acquire", "upgrade", "rotate"}
+_UNFINISHED = {"pending", "running", "waiting", "unknown"}
 
 
 def setup_view(
@@ -135,7 +140,6 @@ def setup_view(
     """One saved setup, and whether a server, autoscaling or its own setup run keeps it."""
     automatic = row["configuration"].get("automatic_setup")
     ready = (automatic or {}).get("ready", True)
-    # The saved request's run is still preparing it; that run activates it.
     pending = bool(
         automatic
         and not ready
@@ -188,14 +192,13 @@ class ComputeCommands:
     async def catalog(self) -> dict[str, Any]:
         """Return enabled implementations and public profile names only."""
         profiles = await self.deployment_profiles()
-        providers = []
-        for entry in self.registry.entries.values():
-            providers.append(entry.catalog(await self.provider_defaults(entry.id)))
         return {
-            "providers": providers,
+            "providers": [
+                entry.catalog(await self.provider_defaults(entry.id))
+                for entry in self.registry.entries.values()
+            ],
             "deployment_profiles": [{"id": p.id, "label": p.label} for p in profiles.values()],
             "secret_store_configured": self.secrets.configured,
-            # The SSH key every server signs in with: forms show it, never ask.
             "ssh_connection_id": await self.repository.sign_in_key(),
         }
 
@@ -242,7 +245,7 @@ class ComputeCommands:
             raise ComputeRefusal(
                 "invalid_configuration", "The release bundle is invalid.", status=422
             ) from None
-        self._validate_bundle(bundle)
+        validate_host_bundle(bundle)
         files = {name: value.get_secret_value() for name, value in request.files.items()}
         if any(
             not name.startswith(".compute-secrets/")
@@ -289,27 +292,6 @@ class ComputeCommands:
         return {"id": row["id"], "label": row["label"]}
 
     @staticmethod
-    def _validate_bundle(bundle: bytes) -> None:
-        """Reject unsafe or incomplete archives before they become selectable."""
-        from cloud_agent.application.compute_setup import (
-            IncompleteHostBundle,
-            validate_host_bundle,
-        )
-
-        try:
-            validate_host_bundle(bundle)
-        except IncompleteHostBundle:
-            raise ComputeRefusal(
-                "invalid_configuration",
-                "The release bundle is missing the Host recipe.",
-                status=422,
-            ) from None
-        except ValueError:
-            raise ComputeRefusal(
-                "invalid_configuration", "The release bundle is invalid or unsafe.", status=422
-            ) from None
-
-    @staticmethod
     def _stored_profile(row: dict[str, Any]) -> DeploymentProfile:
         config = row["configuration"]
         profile_id = row["id"]
@@ -330,20 +312,16 @@ class ComputeCommands:
         )
 
     async def setups(self) -> dict[str, Any]:
-        """Every saved setup, ready or not, with whatever still keeps it.
-
-        Metadata only: never a bundle, an input or a key.
-        """
+        """Every saved setup's metadata, ready or not, with whatever still keeps it."""
         rows = await self.repository.list_deployment_profiles()
         autoscaling = set(await self.repository.list_reserved_deployment_profiles())
         policy = (await self.repository.get_cloudlab_autoscaling())["policy"]
         autoscaling.update(policy.get("deployment_profiles") or [])
         request = (await self.repository.provider_defaults("automatic_setup")).get("request")
-        kinds, states = _DEPLOYING
         deploying = {
             operation["allocation_id"]
             for operation in await self.repository.list_operations()
-            if operation["kind"] in kinds and operation["state"] in states
+            if operation["kind"] in _DEPLOY_KINDS and operation["state"] in _UNFINISHED
         }
         servers: dict[str, list[dict[str, Any]]] = {}
         for allocation in await self.repository.list_allocations():
@@ -368,11 +346,7 @@ class ComputeCommands:
         }
 
     async def remove_setup(self, profile_id: str, *, expected_revision: int) -> dict[str, Any]:
-        """Forget an unused setup; name what it left on the control-plane machine.
-
-        Nothing here reaches that machine: removing the accounts is the
-        administrator's, with the names this returns.
-        """
+        """Forget an unused setup; name what it left on the control-plane machine."""
         row = await self.repository.remove_deployment_profile(
             profile_id=profile_id, expected_revision=expected_revision
         )
@@ -380,36 +354,20 @@ class ComputeCommands:
 
     async def provider_defaults(self, provider_id: str) -> dict[str, Any]:
         """The saved defaults a provider's forms start from; none for one without."""
-        if provider_id == "cloudlab":
-            return await self.cloudlab_defaults()
-        if provider_id == "chameleon":
-            return await self.chameleon_defaults()
-        return {}
+        model = _PROVIDER_DEFAULTS.get(provider_id)
+        if model is None:
+            return {}
+        self.registry.get(provider_id)
+        stored = await self.repository.provider_defaults(provider_id)
+        return model.model_validate(stored).model_dump(mode="json")
 
-    async def chameleon_defaults(self) -> dict[str, Any]:
-        """Return validated effective defaults for new Chameleon servers."""
-        self.registry.get("chameleon")
-        stored = await self.repository.provider_defaults("chameleon")
-        return ChameleonDefaults.model_validate(stored).model_dump(mode="json")
-
-    async def set_chameleon_defaults(self, defaults: ChameleonDefaults) -> dict[str, Any]:
-        """Replace the non-secret defaults new Chameleon servers start from."""
-        self.registry.get("chameleon")
+    async def set_provider_defaults(
+        self, provider_id: str, defaults: ChameleonDefaults | CloudLabDefaults
+    ) -> dict[str, Any]:
+        """Replace the non-secret defaults new servers of this provider start from."""
+        self.registry.get(provider_id)
         return await self.repository.set_provider_defaults(
-            "chameleon", defaults.model_dump(mode="json")
-        )
-
-    async def cloudlab_defaults(self) -> dict[str, Any]:
-        """Return validated effective defaults for the configured CloudLab adapter."""
-        self.registry.get("cloudlab")
-        stored = await self.repository.provider_defaults("cloudlab")
-        return CloudLabDefaults.model_validate(stored).model_dump(mode="json")
-
-    async def set_cloudlab_defaults(self, defaults: CloudLabDefaults) -> dict[str, Any]:
-        """Replace the non-secret defaults used for new CloudLab requests."""
-        self.registry.get("cloudlab")
-        return await self.repository.set_provider_defaults(
-            "cloudlab", defaults.model_dump(mode="json")
+            provider_id, defaults.model_dump(mode="json")
         )
 
     async def set_sign_in_key(self, request: SignInKey) -> dict[str, Any]:
@@ -455,27 +413,22 @@ class ComputeCommands:
 
     async def cloudlab_preferred_nodes(self) -> dict[str, Any]:
         """Return fresh public availability for the conservative node shortlist."""
-        if self.cloudlab_inventory is None:
-            raise ComputeRefusal(
-                "cloudlab_availability_unavailable",
-                "CloudLab node availability is temporarily unavailable.",
-                status=503,
-            )
         try:
-            return await self.cloudlab_inventory.preferred_nodes()
+            if self.cloudlab_inventory is not None:
+                return await self.cloudlab_inventory.preferred_nodes()
         except CloudLabInventoryUnavailable:
-            raise ComputeRefusal(
-                "cloudlab_availability_unavailable",
-                "CloudLab node availability is temporarily unavailable.",
-                status=503,
-            ) from None
+            pass
+        raise ComputeRefusal(
+            "cloudlab_availability_unavailable",
+            "CloudLab node availability is temporarily unavailable.",
+            status=503,
+        )
 
     async def set_cloudlab_autoscaling(
         self, request: UpdateCloudLabAutoscaling, *, actor: str
     ) -> dict[str, Any]:
         """Validate the provider account, immutable routes and automatic placement."""
         policy = request.policy
-        requested_policy = policy.model_dump(mode="json")
         current_policy = self._cloudlab_autoscaling_view(
             await self.repository.get_cloudlab_autoscaling()
         )["policy"]
@@ -484,7 +437,7 @@ class ComputeCommands:
             and not policy.enabled
             and all(
                 current_policy.get(key) == value
-                for key, value in requested_policy.items()
+                for key, value in policy.model_dump(mode="json").items()
                 if key != "enabled"
             )
         )
@@ -503,7 +456,6 @@ class ComputeCommands:
                     f"Select a verified {label} account.",
                     status=422,
                 )
-            # Autoscaled servers sign in with the one key, as every server does.
             key = await self._one_key()
             account = await self._connection(policy.connection_id, policy.provider_id)
             ssh = await self._connection(key, "existing_ssh")
@@ -535,43 +487,31 @@ class ComputeCommands:
             canonical_configuration = {
                 key: value for key, value in validated.items() if key in allowed
             }
-        profiles = {} if pause_existing else await self.deployment_profiles()
-        missing = (
-            []
-            if pause_existing
-            else [
-                profile_id
-                for profile_id in policy.deployment_profiles
-                if profile_id not in profiles
-            ]
-        )
-        if missing:
-            raise ComputeRefusal(
-                "autoscaling_profile_unavailable",
-                "Every autoscaling deployment profile must be configured and ready.",
-                status=422,
-            )
-        normalized = policy.model_copy(
-            update={"configuration": canonical_configuration}
-        ).model_dump(mode="json")
-        snapshots = (
-            {}
-            if pause_existing
-            else {
+        snapshots: dict[str, Any] = {}
+        if not pause_existing:
+            profiles = await self.deployment_profiles()
+            if not set(policy.deployment_profiles) <= profiles.keys():
+                raise ComputeRefusal(
+                    "autoscaling_profile_unavailable",
+                    "Every autoscaling deployment profile must be configured and ready.",
+                    status=422,
+                )
+            snapshots = {
                 profile_id: profiles[profile_id].model_dump(mode="json")
                 for profile_id in policy.deployment_profiles
             }
-        )
         saved = await self.repository.update_cloudlab_autoscaling(
             expected_revision=request.expected_revision,
-            policy=normalized,
+            policy=policy.model_copy(update={"configuration": canonical_configuration}).model_dump(
+                mode="json"
+            ),
             profile_snapshots=snapshots,
             requested_by=actor,
         )
         return self._cloudlab_autoscaling_view(saved)
 
     async def connections(self) -> dict[str, Any]:
-        """List metadata with a second whitelist above the storage boundary."""
+        """List accounts and SSH keys without their credentials."""
         return {
             "connections": [public_connection(r) for r in await self.repository.list_connections()]
         }
@@ -594,11 +534,7 @@ class ComputeCommands:
         return public_connection(row)
 
     async def generate_ssh_key(self, name: str) -> dict[str, Any]:
-        """Save a new Ed25519 SSH key made here, for the nodes it will reach.
-
-        Its private half goes only to the encrypted store, as a pasted key's
-        does, and is never returned; the saved key carries its public half.
-        """
+        """Save a new Ed25519 SSH key made here; its private half is never returned."""
         private_key = (
             Ed25519PrivateKey.generate()
             .private_bytes(
@@ -637,8 +573,7 @@ class ComputeCommands:
             configuration=configuration,
             secret_ciphertext=self.secrets.encrypt(connection_id, entry.id, secret),
             masked_summary=f"{entry.secret_label} configured",
-            # The same credential keeps the provider's refusal; renaming the
-            # account must not make it usable again.
+            # Renaming the account must not make a refused credential usable again.
             status=(
                 CONNECTION_REJECTED
                 if request.secret is None and old.get("status") == CONNECTION_REJECTED
@@ -668,19 +603,13 @@ class ComputeCommands:
         return public_connection(row)
 
     async def validate_connection(self, connection_id: str) -> dict[str, Any]:
-        """Check credential material; cloud adapters may additionally verify access.
-
-        Check keeps the configuration the credential validates to, as a save
-        does, so an SSH key saved without its public half gains it.
-        """
+        """Check credential material; cloud adapters may additionally verify access."""
         row = await self._connection(connection_id)
         entry = self.registry.get(row["provider_id"])
         secret = self.secrets.decrypt(connection_id, entry.id, row["secret_ciphertext"])
         configuration = entry.validate_secret(
             row["configuration"], secret, saved_configuration=row["configuration"]
         )
-        # The validator is declared by the registration, not inferred from
-        # adapter names or overloaded acquisition requests.
         try:
             await entry.validate_connection(connection_id, configuration)
         except ProviderError as exc:
@@ -700,11 +629,7 @@ class ComputeCommands:
         return public_connection(saved)
 
     async def _keep_refusal(self, connection_id: str, revision: int) -> None:
-        """Keep a refusal on the account, not only in Check's answer.
-
-        Best effort: a storage failure here must not replace the provider's
-        answer, which tells the administrator what to do.
-        """
+        """Record a refusal on the account; a failure must not replace the provider's answer."""
         try:
             await self.repository.reject_connection(connection_id=connection_id, revision=revision)
         except Exception as exc:
@@ -736,14 +661,12 @@ class ComputeCommands:
         try:
             profile = await self._deployment_profile(request.deployment_profile)
         except ComputeRefusal:
-            # A duplicate request may have claimed the last free profile after
-            # our first lookup. Recover that operation before refusing capacity.
+            # A duplicate request may have claimed the last free profile meanwhile.
             existing = await self._existing(request.request_id, kind, parameters)
             if existing is not None:
                 return existing
             raise
-        # A node the provider prepares itself keeps sandboxes at the path it
-        # prepared, which Add server does not ask for.
+        # A node the provider prepares keeps sandboxes at the path it prepared.
         storage_path = request.sandbox_storage_path or (
             provisioned_storage_path(entry.id) if request.mode == "provision" else None
         )
@@ -780,12 +703,7 @@ class ComputeCommands:
         return await self.operation_view(operation)
 
     async def check_server(self, request: CheckServerRequest, *, actor: str) -> dict[str, Any]:
-        """Run server setup's read-only preflight on a machine before it is added.
-
-        It records nothing and changes nothing on the machine. The server it
-        would add is checked again before anything is installed there. A log
-        line, not an audit row, says who checked which address.
-        """
+        """Run server setup's read-only preflight on a machine before it is added."""
         if self.bootstrap is None:
             raise ComputeRefusal(
                 "check_unavailable", "Server checks are not available here.", status=503
@@ -927,15 +845,7 @@ class ComputeCommands:
             raise ComputeRefusal(
                 "invalid_expiration", "The requested expiration must be in the future.", status=422
             )
-        operation = await self.repository.create_operation(
-            request_id=request.request_id,
-            fingerprint=fingerprint("extend", parameters),
-            kind="extend",
-            allocation_id=allocation_id,
-            parameters=parameters,
-            requested_by=actor,
-        )
-        return await self.operation_view(operation)
+        return await self._queue("extend", request.request_id, parameters, actor)
 
     async def rotate(
         self, allocation_id: str, request: RotateComputeRequest, *, actor: str
@@ -969,21 +879,13 @@ class ComputeCommands:
                 "revision_conflict", "The allocation changed; refresh it before moving its Host."
             )
         try:
-            operation = await self.repository.create_operation(
-                request_id=request.request_id,
-                fingerprint=fingerprint("rotate", parameters),
-                kind="rotate",
-                allocation_id=allocation_id,
-                parameters=parameters,
-                requested_by=actor,
-            )
+            return await self._queue("rotate", request.request_id, parameters, actor)
         except StorageConflict as exc:
             if exc.code is ConflictCode.ROTATION_IN_PROGRESS:
                 raise ComputeRefusal(
                     "rotation_in_progress", "This server is already moving to a replacement node."
                 ) from None
             raise
-        return await self.operation_view(operation)
 
     @staticmethod
     def _require_movable(row: dict[str, Any], entry: ComputeProviderRegistration) -> None:
@@ -1021,27 +923,19 @@ class ComputeCommands:
             raise ComputeRefusal(
                 "revision_conflict", "The allocation changed; refresh its impact before retrying."
             )
-        operation = await self.repository.create_operation(
-            request_id=request.request_id,
-            fingerprint=fingerprint("retire", parameters),
-            kind="retire",
-            allocation_id=allocation_id,
-            parameters=parameters,
-            requested_by=actor,
-        )
-        return await self.operation_view(operation)
+        return await self._queue("retire", request.request_id, parameters, actor)
 
     async def register_node(self, token: str, host_keys: list[str]) -> None:
         """Record a new node's SSH host keys against its one-time token.
 
-        Every refusal for an unknown, expired, spent or superseded token looks
-        the same to the caller. Keys are compared as a set: the same keys again
-        succeed, a different set never replaces the registered one.
+        Every refusal for an unusable token looks the same. The same keys again succeed;
+        a different set never replaces the registered one.
         """
+        not_found = ComputeRefusal(
+            "registration_not_found", "No open registration matches this token.", status=404
+        )
         if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token):
-            raise ComputeRefusal(
-                "registration_not_found", "No open registration matches this token.", status=404
-            )
+            raise not_found
         keys = normalize_host_keys(host_keys)
         outcome = await self.repository.complete_node_registration(
             token_hash=hash_secret(token), host_keys=keys
@@ -1053,9 +947,7 @@ class ComputeCommands:
                 status=409,
             )
         if outcome not in {"registered", "replayed"}:
-            raise ComputeRefusal(
-                "registration_not_found", "No open registration matches this token.", status=404
-            )
+            raise not_found
 
     async def servers(self) -> dict[str, Any]:
         """Read inventory through the independent query surface."""
@@ -1076,17 +968,9 @@ class ComputeCommands:
     ) -> ConflictCode | None:
         """Remove a server whose machine an administrator states is gone.
 
-        For a machine its provider cannot confirm gone, so that its release
-        never completes. The statement ends the server without asking the
-        provider (``record_allocation_gone``), and ``on_ended`` runs as soon as
-        it is saved. The groups that went with the machine are then marked lost
-        as for a machine its provider reclaimed, and the records are removed
-        with every guard of an ordinary removal.
-
-        A refusal before the statement changes nothing and raises, as does one
-        of a server that had already ended. A removal refused after the
-        statement keeps the ended server's records: its refusal is returned,
-        and ``None`` once the records are gone.
+        The provider is not asked. ``on_ended`` runs as soon as the statement is saved.
+        A refusal before that raises; a removal refused after it keeps the ended
+        server's records and is returned.
         """
         revision = await self.repository.record_allocation_gone(
             allocation_id=allocation_id,
@@ -1157,8 +1041,7 @@ class ComputeCommands:
             and allocation.get("release_committed_at")
             and row["kind"] not in {"retire", "inspect", "discard"}
         ):
-            # The dispatcher will not claim ordinary mutations after release.
-            # Do not advertise an action that can only leave the operation queued.
+            # The dispatcher claims no ordinary mutation after release.
             result["allowed_actions"] = []
         return result
 
@@ -1202,6 +1085,19 @@ class ComputeCommands:
             requested_by=None,
         )
 
+    async def _queue(
+        self, kind: str, request_id: str, parameters: dict[str, Any], actor: str
+    ) -> dict[str, Any]:
+        operation = await self.repository.create_operation(
+            request_id=request_id,
+            fingerprint=fingerprint(kind, parameters),
+            kind=kind,
+            allocation_id=parameters["allocation_id"],
+            parameters=parameters,
+            requested_by=actor,
+        )
+        return await self.operation_view(operation)
+
     async def _existing(
         self, request_id: str, kind: str, parameters: dict[str, Any]
     ) -> dict[str, Any] | None:
@@ -1240,12 +1136,7 @@ class ComputeCommands:
         return row
 
     async def _running_release(self) -> str | None:
-        """The commit this control plane deploys, when its Host bundle ships with it.
-
-        Read off the event loop through the reconciler's memoized loader. Only
-        Add server's preference rests on it, so a bundle that cannot be read,
-        for whatever reason, means no release rather than a failed request.
-        """
+        """The commit this control plane deploys, or None when its Host bundle is unreadable."""
         if self.automatic_setup is None:
             return None
         try:
@@ -1264,17 +1155,18 @@ class ComputeCommands:
         profiles = await self.deployment_profiles()
         reserved = set(await self.repository.list_reserved_deployment_profiles())
         if requested is not None:
-            profile = profiles.get(requested)
-            if profile is not None:
-                if requested in reserved:
-                    raise ComputeRefusal(
-                        "deployment_profile_reserved",
-                        "The requested server setup is reserved for autoscaling.",
-                    )
-                return profile
-            raise ComputeRefusal(
-                "profile_unavailable", "The requested server setup is not configured.", status=422
-            )
+            if requested not in profiles:
+                raise ComputeRefusal(
+                    "profile_unavailable",
+                    "The requested server setup is not configured.",
+                    status=422,
+                )
+            if requested in reserved:
+                raise ComputeRefusal(
+                    "deployment_profile_reserved",
+                    "The requested server setup is reserved for autoscaling.",
+                )
+            return profiles[requested]
         if not profiles:
             raise ComputeRefusal(
                 "profile_unavailable",
@@ -1292,33 +1184,27 @@ class ComputeCommands:
             for profile in profiles.values()
             if profile.id not in occupied and profile.id not in reserved
         ]
-        if free:
-            # A setup keeps the release it was made from until a server on it
-            # upgrades, so an idle one can fall many releases behind, to one
-            # whose sandbox image cannot be proven any more. One on the running
-            # release comes first, then the oldest. The repository rechecks
-            # occupancy under its allocation lock; concurrent requests may
-            # safely refuse rather than share a route.
-            running = await self._running_release()
-            chosen = next(
-                (profile for profile in free if profile.deployment_sha == running), free[0]
+        if not free:
+            raise ComputeRefusal(
+                "profile_unavailable",
+                "All configured server setups are in use. Configure another setup before adding a server.",
+                status=409,
             )
-            if running is not None and chosen.deployment_sha != running:
-                # Its sandbox image may be refused only after the node boots.
-                logger.warning(
-                    "compute_setup_not_on_running_release",
-                    extra={
-                        "deployment_profile": chosen.id,
-                        "deployment_sha": chosen.deployment_sha,
-                        "running_sha": running,
-                    },
-                )
-            return chosen
-        raise ComputeRefusal(
-            "profile_unavailable",
-            "All configured server setups are in use. Configure another setup before adding a server.",
-            status=409,
-        )
+        # An idle setup keeps the release it was made from, whose sandbox image may no
+        # longer be provable: prefer one on the running release, then the oldest. The
+        # repository rechecks occupancy under its allocation lock.
+        running = await self._running_release()
+        chosen = next((profile for profile in free if profile.deployment_sha == running), free[0])
+        if running is not None and chosen.deployment_sha != running:
+            logger.warning(
+                "compute_setup_not_on_running_release",
+                extra={
+                    "deployment_profile": chosen.id,
+                    "deployment_sha": chosen.deployment_sha,
+                    "running_sha": running,
+                },
+            )
+        return chosen
 
     async def _configuration(
         self,
@@ -1329,12 +1215,7 @@ class ComputeCommands:
         *,
         deploy: bool,
     ) -> tuple[ComputeProviderRegistration, dict[str, Any]]:
-        """Validate a server's configuration with its account and the one SSH key.
-
-        An existing SSH server's credential is the key itself; a CloudLab or
-        Chameleon server's account is ``connection_id`` and, when it deploys,
-        it signs in with the key.
-        """
+        """Validate a server's configuration with its account and the one SSH key."""
         entry = self.registry.get(provider_id)
         if entry.credential_kind == "ssh_key":
             connection_id = await self._one_key()
@@ -1359,11 +1240,10 @@ class ComputeCommands:
             ssh_connection_id = await self._one_key()
             await self._connection(ssh_connection_id, "existing_ssh")
         effective = dict(supplied)
-        if provider_id in {"cloudlab", "chameleon"}:
-            # An administrator's saved defaults. Chameleon's leave its form's
-            # own for what they do not cover, such as host-key checking.
+        if provider_id in _PROVIDER_DEFAULTS:
             defaults = await self.provider_defaults(provider_id)
             if provider_id == "chameleon":
+                # Its saved defaults do not cover the whole form, such as host-key checking.
                 defaults = {
                     **{
                         field["key"]: field["default"]

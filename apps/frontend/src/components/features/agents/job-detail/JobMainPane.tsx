@@ -103,9 +103,7 @@ export function JobMainPane({
         <SubagentLinks.Provider value={subagentOfCall}>{transcript}</SubagentLinks.Provider>
       </EventsRead.Provider>
     );
-  return (
-    <div className={`${tab === 'context' ? '' : 'flex flex-1 flex-col'} min-w-0 ${stale}`}>
-      {view}
-    </div>
-  );
+  // Each view fills the height above the composer, so the composer stays at the
+  // bottom while a view loads and under one that is short.
+  return <div className={`flex min-w-0 flex-1 flex-col ${stale}`}>{view}</div>;
 }

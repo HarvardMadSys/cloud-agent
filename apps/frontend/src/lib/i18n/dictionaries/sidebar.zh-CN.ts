@@ -48,6 +48,8 @@ export const sidebarZhCN: Record<keyof typeof sidebarEn, string> = {
   'sidebar.unpinTask': '取消置顶',
   'sidebar.archiveTask': '归档任务',
   'sidebar.archiveFailed': '归档失败。',
+  'sidebar.taskArchived': '任务已归档',
+  'sidebar.undoArchive': '撤销',
   'sidebar.moreActions': '{title} 的更多操作',
   'sidebar.moreActionsTask': '更多操作',
   'sidebar.deleteForever': '永久删除…',

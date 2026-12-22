@@ -1,21 +1,4 @@
-"""Waking a process's streams the moment a change commits, and holding it for the others.
-
-A writer tells :class:`ProcessWakes` what its transaction stored once it has
-committed. What has to hold:
-
-* this process's streams of that job, and the owner's change streams, are woken
-  there and then, before anything is sent anywhere;
-* the change is held in the outbox with the channel and payload the trigger
-  used, so another process's receivers read it as they read a trigger's;
-* the outbox holds each notification once, sends at most once per window, and
-  holds again what a failed send may not have delivered;
-* while nothing can be sent it holds a bounded number, and says once that it
-  dropped some: their readers elsewhere read on their backstop clocks.
-
-The listening connection that sends the outbox is tested in
-``test_notifications.py``, and the whole path against Postgres in the
-``dbtest`` tier (``tests/integration/storage/test_job_event_notify.py``).
-"""
+"""Waking a process's streams the moment a change commits, and holding it for the others."""
 
 from __future__ import annotations
 
@@ -172,11 +155,7 @@ def test_past_its_limit_the_outbox_drops_and_says_so_once(monkeypatch):
 
 
 def test_every_module_that_stores_job_events_wakes_their_streams():
-    """No trigger tells a stream of a stored event any more: whoever stores it must.
-
-    A new place that stores job events belongs in ``EVENT_WRITERS`` once it
-    wakes their jobs after its commit, with a test that shows it does.
-    """
+    """No trigger tells a stream of a stored event any more: whoever stores it must."""
     writers, inserts = set(), set()
     for path in STORAGE.rglob("*.py"):
         relative = path.relative_to(STORAGE).as_posix()
@@ -193,11 +172,7 @@ def test_every_module_that_stores_job_events_wakes_their_streams():
 
 
 def test_every_module_that_queues_an_environment_run_announces_it():
-    """Idle hosts claim one when it is announced, and otherwise once a minute.
-
-    A new place that queues one belongs in ``ENVIRONMENT_RUN_WRITERS`` once it
-    announces the run after its commit, with a test that shows it does.
-    """
+    """Idle hosts claim one when it is announced, and otherwise once a minute."""
     writers = set()
     for path in STORAGE.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
@@ -238,12 +213,7 @@ class _Pool:
 
 
 async def test_an_append_whose_job_cannot_be_read_is_refused_and_wakes_nobody(monkeypatch):
-    """The job read names whom to wake; without it the upload rolls back, loudly.
-
-    It cannot happen while the fence holds the attempt and its foreign key
-    keeps the job, but an assertion would vanish under ``python -O`` and the
-    upload would fail on the missing row only after committing.
-    """
+    """The job read names whom to wake; without it the upload rolls back, loudly."""
 
     async def stored(*_args: Any, **_kwargs: Any) -> list[int]:
         return [1]
@@ -262,10 +232,7 @@ async def test_an_append_whose_job_cannot_be_read_is_refused_and_wakes_nobody(mo
 
 
 def test_the_trigger_function_reads_the_setting_the_mirror_makes():
-    """``agent_notify_owner_change`` skips the row the mirror names.
-
-    A different spelling brings the lock back.
-    """
+    """``agent_notify_owner_change`` skips the row the mirror names."""
     schema = (
         Path(__file__).resolve().parents[2] / "apps/backend/migrations/versions/baseline/common.py"
     ).read_text(encoding="utf-8")

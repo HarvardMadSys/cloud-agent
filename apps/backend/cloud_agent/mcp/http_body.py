@@ -1,8 +1,7 @@
-"""Read upstream HTTP bodies without allowing automatic decompression.
+"""Read upstream HTTP bodies without automatic decompression.
 
-MCP, OAuth and Registry requests negotiate identity encoding. A server that
-ignores that negotiation is refused before httpx can expand a compressed
-chunk: a size check after expansion does not bound the decoder's allocation.
+A size check after expansion does not bound the decoder's allocation, so a
+compressed reply is refused before httpx can expand it.
 """
 
 from __future__ import annotations
@@ -31,8 +30,7 @@ async def iter_response_bytes(response: httpx.Response) -> AsyncIterator[bytes]:
     """Yield identity-encoded body bytes without httpx's compression decoders."""
     require_identity_encoding(response)
     if response.is_stream_consumed:
-        # Local transports may supply an already-buffered response. Production
-        # callers use stream=True; this branch also preserves those test clients.
+        # A local transport (a test's) may supply an already-buffered response.
         content = response.content
         for start in range(0, len(content), 64 * 1024):
             yield content[start : start + 64 * 1024]
