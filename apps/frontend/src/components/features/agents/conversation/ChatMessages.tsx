@@ -123,8 +123,6 @@ export function EventList({
   const status = live && running ? liveStatusOf(running.job, running.run) : null;
   const speaker = live ? liveSpeaker(blocks, status?.tool) : undefined;
 
-  const byRow = speaker?.kind === 'row' && drawsLiveCall(speaker.row, status?.tool);
-
   const drawRow = (row: ChatRow): ReactNode => {
     if (row.kind === 'event') {
       return (
@@ -172,12 +170,12 @@ export function EventList({
   return (
     <>
       {blocks.map((block) => (block.kind === 'row' ? drawRow(block.row) : drawStretch(block)))}
-      {running ? (
+      {live && running ? (
         <LiveAgentStatus
           {...running}
           inline
-          hidden={!live || (speaker !== undefined && !byRow)}
-          byRow={byRow}
+          hidden={speaker?.kind === 'row' && speaker.row.kind === 'event'}
+          elsewhere={speaker !== undefined}
         />
       ) : null}
     </>

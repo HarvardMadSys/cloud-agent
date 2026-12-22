@@ -61,7 +61,10 @@ export function stretchAnchors({ rows }: WorkStretchBlock): string[] {
   ]);
 }
 
-/** What the agent does now, and after how many steps. The clock and the region are beside it. */
+/**
+ * What the agent does now, and after how many steps. The clock is beside it, and `LiveAgentStatus`
+ * reads the words out: nothing announces a button's content.
+ */
 function LiveLine({ words, done }: { words: string; done: number }) {
   const t = useT();
   // Left unfilled, the placeholder marks where the words that change in place go.
@@ -165,16 +168,6 @@ function StretchLineView({
               ·
             </span>
             <ActivityTimer key={live.doing} startedAt={live.startedAt} />
-            {/* Beside the toggle: a button's content is its name, which nothing announces. */}
-            <span
-              role="status"
-              aria-label={t('liveStatus.region')}
-              aria-live="polite"
-              aria-atomic="true"
-              className="sr-only"
-            >
-              {words}
-            </span>
           </>
         ) : null}
       </div>
