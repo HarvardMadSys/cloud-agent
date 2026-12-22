@@ -45,7 +45,8 @@ import { quietPointerFocus } from '@/lib/pointerFocus';
 import { Tooltip } from '@/components/ui/Tooltip';
 
 import { AdminSessionOutage } from './admin/AdminSessionOutage';
-import { useSidebarMotion } from './sidebarMotion';
+import { usePageEntrance } from './pageEntrance';
+import { useSidebarMotion, type Direction } from './sidebarMotion';
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from './sidebarStorage';
 
 // The signed-out home page, loaded only for a visitor who will see it. It is
@@ -81,14 +82,13 @@ function signedOutView(pathname: string): ReactNode {
 /**
  * The place of a header control that shows only while the task list is
  * closed: the control's width while it shows, none otherwise. While the list
- * opens or closes, the place grows or shrinks with it, so the name and the
- * navigation beside it glide with the list rather than jump.
+ * opens or closes, the place grows or shrinks with it, at its pace, so the
+ * name and the navigation beside it glide with the list rather than jump.
  */
-function headerSlot(shown: boolean, moving: boolean, hiddenMargin = ''): string {
+function headerSlot(shown: boolean, moving: Direction | null, hiddenMargin = ''): string {
   const width = shown ? 'w-8 [@media(pointer:coarse)]:w-11' : `w-0 ${hiddenMargin}`;
-  const motion = moving
-    ? 'overflow-hidden transition-[width,margin] duration-[var(--ui-duration-enter)] ease-[var(--ui-ease)]'
-    : '';
+  const pace = moving === 'open' ? 'duration-enter' : 'duration-exit';
+  const motion = moving ? `overflow-hidden transition-[width,margin] ${pace}` : '';
   return `flex shrink-0 items-center ${width} ${motion}`;
 }
 
@@ -144,8 +144,8 @@ function AgentsHeader({
   sidebarToggle?: React.ReactNode;
   /** The account menu, while the sidebar that normally holds it is hidden. */
   accountMenu: boolean;
-  /** The task list is opening or closing. */
-  moving: boolean;
+  /** Which way the task list is moving, while it opens or closes. */
+  moving: Direction | null;
 }) {
   const pathname = usePathname() ?? '/';
   const { state } = useAuth();
@@ -187,7 +187,7 @@ function AgentsHeader({
           href="/"
           className="ui-focus-ring group flex min-w-0 items-center gap-2 rounded-md text-sm font-semibold tracking-tight text-foreground"
         >
-          <BrandMark className="h-6 w-6 transition-transform duration-200 group-hover:-rotate-6" />
+          <BrandMark className="h-6 w-6 transition-transform group-hover:-rotate-6" />
           <span className="truncate">{branding.appName}</span>
         </Link>
         {branding.orgName && (
@@ -318,6 +318,7 @@ function AgentsShell({
   settingsNavigation?: { backHref: string };
 }) {
   const { state } = useAuth();
+  const workspace = usePageEntrance<HTMLElement>();
 
   // Current admission decides access; without it the account applies or waits.
   if (!hasAgentPermission(state.user?.agent_access, 'agent.use') && state.user) {
@@ -351,6 +352,7 @@ function AgentsShell({
             />
           </div>
           <main
+            ref={workspace}
             id="agents-workspace"
             hidden={mobileSidebarOpen}
             tabIndex={-1}
@@ -547,7 +549,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
               {t('nav.skipToWorkspace')}
             </a>
             <AgentsHeader
-              moving={motion.moving}
+              moving={motion.direction}
               accountMenu={!hasAgentPermission(state.user?.agent_access, 'agent.use') || collapsed}
               sidebarToggle={
                 mobile || collapsed ? (

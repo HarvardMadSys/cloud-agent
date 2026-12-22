@@ -76,6 +76,20 @@ export default {
         '2xl': 'var(--ui-shadow-xl)',
         card: 'var(--ui-shadow-card)',
       },
+      // Motion takes the tokens in globals.css. A `transition-*` utility with
+      // no duration of its own is a hover or a press, on the one easing;
+      // `duration-enter` and `duration-exit` time something arriving or
+      // leaving. styles/motionTokens.test.ts refuses any other duration or
+      // easing.
+      transitionDuration: {
+        DEFAULT: 'var(--ui-duration-fast)',
+        fast: 'var(--ui-duration-fast)',
+        enter: 'var(--ui-duration-enter)',
+        exit: 'var(--ui-duration-exit)',
+      },
+      transitionTimingFunction: {
+        DEFAULT: 'var(--ui-ease)',
+      },
     },
   },
   plugins: [],

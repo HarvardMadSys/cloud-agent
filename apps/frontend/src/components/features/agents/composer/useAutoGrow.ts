@@ -19,8 +19,7 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
 export const MAX_LINES = 8;
 
 /** The classes a growing box needs: no grip, and its height eased. */
-export const AUTO_GROW_CLASS =
-  'resize-none transition-[height] duration-[var(--ui-duration-fast)] ease-[var(--ui-ease)]';
+export const AUTO_GROW_CLASS = 'resize-none transition-[height] duration-fast';
 
 /** What decides how a box wraps its text, copied to the measuring copy. */
 const COPIED = [

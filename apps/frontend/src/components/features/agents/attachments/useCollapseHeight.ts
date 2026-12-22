@@ -1,6 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useReducer, useRef, useState, type RefObject } from 'react';
+import { motionAllowed, UI_DURATION_ENTER_MS, UI_DURATION_EXIT_MS, UI_EASE } from '@/lib/motion';
 
 /**
  * Make room for the attachment strip, and give it back, without a jump.
@@ -17,28 +18,9 @@ import { useLayoutEffect, useReducer, useRef, useState, type RefObject } from 'r
  * next few frames; it never delays a real add, remove or send.
  */
 
-/** Long enough to read as motion, short enough not to lag behind a fast user. */
-const DURATION_MS = 180;
-
-/** The compositor's easing, as used by the rest of the card entrances. */
-const EASING = 'cubic-bezier(0.2, 0, 0, 1)';
-
-/**
- * Whether motion is wanted, and the frame can run it.
- *
- * `prefers-reduced-motion` is honoured here as well as in the stylesheet: the
- * stylesheet's blanket `transition: none` cannot switch off a Web Animation, so
- * an explicit check is what makes the reduced-motion case land immediately.
- */
-function motionAllowed(frame: HTMLElement): boolean {
-  if (typeof frame.animate !== 'function') return false;
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-  try {
-    return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  } catch {
-    // A media query that cannot answer is no reason to make the UI jump.
-    return false;
-  }
+/** Room made for what arrives takes an entrance's pace; room given back, the faster exit's. */
+function durationOf(from: number, to: number): number {
+  return to > from ? UI_DURATION_ENTER_MS : UI_DURATION_EXIT_MS;
 }
 
 interface CollapseHeight {
@@ -196,8 +178,8 @@ export function useCollapseHeight(count: number, shape: unknown = 0): CollapseHe
     frame.style.height = `${target}px`;
     frame.style.willChange = 'height';
     const animation = frame.animate([{ height: `${from}px` }, { height: `${target}px` }], {
-      duration: DURATION_MS,
-      easing: EASING,
+      duration: durationOf(from, target),
+      easing: UI_EASE,
     });
     running.current = animation;
     animation.onfinish = () => {

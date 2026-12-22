@@ -30,6 +30,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => router,
   usePathname: () => '/job-1',
   useSearchParams: () => new URLSearchParams(),
+  useSelectedLayoutSegments: () => ['job-1'],
 }));
 vi.mock('@/components/features/auth/ProtectedRoute', () => ({
   ProtectedRoute: ({ children }: { children: React.ReactNode }) => <>{children}</>,
