@@ -37,7 +37,7 @@ from cloud_agent_host.session_lifecycle import (
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Iterator
     from concurrent.futures import ThreadPoolExecutor
 
     from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
@@ -109,6 +109,31 @@ def supervisor_error(exc: Exception, *, safe_detail: str | None = None) -> HTTPE
         detail=safe_detail if safe_detail is not None else str(exc)[:300],
         headers={LISTED_MODELS_HEADER: ",".join(listed)} if listed else None,
     )
+
+
+@contextlib.contextmanager
+def supervised(
+    *translated: type[Exception],
+    safe_detail: Callable[[Exception], str | None] | None = None,
+) -> Iterator[None]:
+    """Answer the ``translated`` failures of a supervisor call as :func:`supervisor_error` does.
+
+    Each caller names the failures it translates, because the routes differ:
+    any other failure passes through unchanged to the app's own handlers
+    (:mod:`cloud_agent_host.manager_api.errors`), which answer an unnamed
+    ``ValueError`` or ``DriverError`` with a 500. ``safe_detail`` derives the
+    detail from the failure where its own message must not leave this process.
+
+    A caller that does more than translate, such as logging the failure or
+    releasing a token first, keeps its own ``except`` and raises
+    ``supervisor_error`` itself.
+    """
+    try:
+        yield
+    except translated as exc:
+        raise supervisor_error(
+            exc, safe_detail=None if safe_detail is None else safe_detail(exc)
+        ) from exc
 
 
 def shared_spec(body: SharedSandboxIdentityRequest) -> ChatSandboxSpec:
@@ -279,10 +304,8 @@ class ManagerContext:
     def ensure_workspace(self, workspace_id: str) -> SharedSessionDescriptor:
         """Validate a member alias and return its shared-group descriptor."""
         owner = self.retained_owner(workspace_id)
-        try:
+        with supervised(SandboxError):
             return owner.status(workspace_id)
-        except SandboxError as exc:
-            raise supervisor_error(exc) from exc
 
     def terminal_scope(self, workspace_id: str) -> str:
         """Map any member URL onto the one terminal namespace for its group.
@@ -306,12 +329,10 @@ class ManagerContext:
         they refuse the keystroke themselves.
         """
         owner = self.retained_owner(workspace_id)
-        try:
+        with supervised(SandboxError):
             # The group's origin chat names the namespace and is fixed with the
             # group: the member's backend carries it in its spec, from memory.
             return owner.backend(workspace_id).spec.thread_id
-        except SandboxError as exc:
-            raise supervisor_error(exc) from exc
 
 
 __all__ = [
@@ -321,5 +342,6 @@ __all__ = [
     "authenticator",
     "shared_manifest",
     "shared_spec",
+    "supervised",
     "supervisor_error",
 ]
