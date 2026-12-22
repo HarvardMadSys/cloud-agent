@@ -1,10 +1,6 @@
 'use client';
-// The accounts signed in on this browser, adapted from HybridInference
-// components/auth/AccountChooser.tsx: switch without a password while an
-// account's own session lasts, sign one out, add another (up to the
-// deployment's limit), or sign this browser out of all of them. Another tab
-// signing in, switching or signing out announces it, and the list reloads, as
-// it does when the tab comes back into view.
+// The accounts signed in on this browser. The list reloads when another tab changes them or this
+// one comes back into view.
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
@@ -75,8 +71,8 @@ export function BrowserAccounts() {
                 </p>
                 <p className="text-xs text-secondary">
                   {account.user_name ? `${account.label} · ` : ''}
-                  {/* Signed out first: the account in use stays the active one when its
-                      session ends elsewhere, and its row then offers Sign in. */}
+                  {/* Signed out first: the account in use stays the active one when its session
+                      ends elsewhere. */}
                   {!account.signed_in
                     ? t('accounts.signedOut')
                     : account.active

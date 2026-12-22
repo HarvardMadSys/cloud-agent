@@ -1,10 +1,5 @@
-// Every page names itself in the browser's tab, through `useDocumentTitle` or
-// `<DocumentTitle>` (`components/DocumentTitle.tsx`): tabs, history and screen
-// readers tell pages apart by their titles (WCAG 2.4.2). The root layout's
-// title is the site's name alone, so a page that names nothing is one more tab
-// called only that. A page names itself in its own file, in a page it
-// re-exports, or in a component it renders, such as `SettingsPage` or
-// `AdminNavigation`; this follows those a few components deep.
+// Every page names itself in the browser's tab (WCAG 2.4.2): in its own file, in a page it
+// re-exports, or in a component it renders. This follows those a few components deep.
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -21,8 +16,7 @@ const EXCEPTIONS: Record<string, string> = {
   '(agents)/settings/page.tsx': 'only redirects, to My settings, which names itself',
 };
 
-// Wrappers that name only their own waiting and refusal states, not the page
-// they let through.
+// Wrappers that name only their own waiting and refusal states.
 const GATES = new Set(['LocalAccountGate']);
 
 const NAMES = /\buseDocumentTitle\(|<DocumentTitle\b/;
@@ -46,7 +40,6 @@ function resolve(from: string, specifier: string): string | null {
   return candidates.find((file) => existsSync(file) && statSync(file).isFile()) ?? null;
 }
 
-/** The project's own modules of the components `source` renders. */
 function rendered(file: string, source: string): string[] {
   const imports = [...source.matchAll(/^import\s+(?!type\b)([^;]*?)\s+from\s+'([^']+)'/gm)];
   const tags = new Set(

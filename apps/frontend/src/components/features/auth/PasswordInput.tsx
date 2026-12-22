@@ -2,7 +2,6 @@
 
 import { forwardRef, useState, type InputHTMLAttributes } from 'react';
 
-// Adapted from HybridInference 321e9a6c4, components/auth/PasswordInput.tsx.
 import { useT } from '@/components/providers/LocaleProvider';
 
 function EyeIcon({ crossed }: { crossed: boolean }): JSX.Element {
@@ -25,12 +24,8 @@ function EyeIcon({ crossed }: { crossed: boolean }): JSX.Element {
 }
 
 /**
- * A password box with a button that shows what was typed.
- *
- * In a field's control slot this component is the control: `AuthField` hands
- * it the hint and error ids, and every prop but the type lands on the input.
- * The input is a block so its top margin, which the class map gives every
- * control, sits outside the wrapper the button is positioned against.
+ * A password box with a button that shows what was typed. Every prop but the type lands on the
+ * input.
  */
 export const PasswordInput = forwardRef<
   HTMLInputElement,
@@ -61,8 +56,7 @@ export const PasswordInput = forwardRef<
         title={toggleLabel}
         aria-controls={id}
         aria-pressed={visible}
-        // Keep focus in the box: a click that took it would blur the field and
-        // report it unfinished while the visitor is still typing.
+        // Keep focus in the box: a blur would report it unfinished while the visitor is typing.
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => setVisible((value) => !value)}
       >
@@ -74,13 +68,8 @@ export const PasswordInput = forwardRef<
 PasswordInput.displayName = 'PasswordInput';
 
 /**
- * The password rules as a checklist that ticks as the visitor types: the four
- * `passwordSchema` enforces, which stays the authority on submit.
- *
- * It replaces the hint sentence on screen but not for assistive technology:
- * the sentence stays in the hint, visually hidden, and the checklist is hidden
- * from the accessibility tree, so the field is described exactly as before and
- * a screen reader does not re-read four items on every keystroke.
+ * The password rules as a checklist that ticks as the visitor types. Assistive technology gets the
+ * hint sentence instead, so four items are not re-read on every keystroke.
  */
 export function PasswordRules({ value, hint }: { value: string; hint: string }): JSX.Element {
   const t = useT();

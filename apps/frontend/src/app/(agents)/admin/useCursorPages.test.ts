@@ -24,7 +24,6 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-/** A read that fails with `AbortError` once its signal aborts, as a real fetch does. */
 function rejectsOnAbort(signal: AbortSignal): Promise<Page> {
   return new Promise((_resolve, reject) =>
     signal.addEventListener('abort', () =>
@@ -56,7 +55,6 @@ function mount(first: First, unreadable?: string) {
   return { ...hook, next, onDenied, onLoading };
 }
 
-/** Mounts with a first page already on screen. */
 async function mountWithPage(first: Page) {
   const mounted = mount(vi.fn().mockResolvedValue(first));
   await waitFor(() => expect(mounted.result.current.page).toEqual(first));
@@ -90,17 +88,14 @@ describe('useCursorPages', () => {
     act(() => void result.current.loadMore());
     expect(result.current.moreLoading).toBe(true);
     expect(next).toHaveBeenCalledExactlyOnceWith('c1', page(['a'], 'c1'), expect.any(AbortSignal));
-    // A second click while the page is on its way reads nothing more.
     act(() => void result.current.loadMore());
     expect(next).toHaveBeenCalledTimes(1);
 
     await act(async () => more.resolve(page(['b'])));
     expect(result.current.page).toEqual(page(['a', 'b']));
     expect(result.current.moreLoading).toBe(false);
-    // The last page has no cursor: there is nothing more to read.
     await act(() => result.current.loadMore());
     expect(next).toHaveBeenCalledTimes(1);
-    // Only the first page counts as loading.
     expect(onLoading.mock.calls).toEqual([[true], [false]]);
   });
 
@@ -165,7 +160,6 @@ describe('useCursorPages', () => {
     const firstB = vi.fn().mockResolvedValue(page(['b']));
     const { result, rerender } = mount(firstA);
 
-    // The same read again is no change.
     rerender({ first: firstA });
     expect(firstA).toHaveBeenCalledTimes(1);
 

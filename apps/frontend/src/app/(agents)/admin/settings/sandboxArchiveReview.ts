@@ -1,7 +1,7 @@
 import type { ReviewRow } from './ReviewChangesDialog';
 import { GIB, MIB, type Draft } from './sandboxArchiveValidation';
 
-/** A byte count in the largest unit it is a whole number of, or `''` when it is not a count. */
+/** In the largest unit it is a whole number of, or `''` when it is not a byte count. */
 export function formatBytes(value: string): string {
   const amount = Number(value);
   if (!Number.isSafeInteger(amount) || amount < 1) return '';
@@ -14,7 +14,6 @@ const onOff = (on: boolean) => (on ? 'On' : 'Off');
 const text = (value: string) => value.trim() || '(empty)';
 const bytes = (value: string) => formatBytes(value) || text(value);
 
-/** Each field of the archive card as the review names and shows it, in the card's order. */
 const FIELDS: { key: keyof Draft; label: string; show: (draft: Draft) => string }[] = [
   { key: 'enabled', label: 'Enable sandbox archives', show: (draft) => onOff(draft.enabled) },
   {
@@ -60,10 +59,7 @@ const FIELDS: { key: keyof Draft; label: string; show: (draft: Draft) => string 
 const BUCKET_NOTE =
   'The bucket cannot be changed after the first checkpoint or environment snapshot is stored there.';
 
-/**
- * What saving `draft` over `saved` changes, field by field. A new secret
- * access key is shown as set, never as typed.
- */
+/** A new secret access key is shown as set, never as typed. */
 export function archiveReviewRows(
   saved: Draft,
   draft: Draft,

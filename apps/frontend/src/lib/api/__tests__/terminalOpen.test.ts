@@ -1,8 +1,3 @@
-// Opening a terminal in one round trip: `openAgentTerminal` reads the answer to
-// `POST .../terminals/open` up to its `session` event, and `streamAgentTerminal`
-// takes the rest as the terminal's first connection. Every connection after
-// that one resumes with `GET .../stream?after=`, never with another open.
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openAgentTerminal, streamAgentTerminal, TerminalAttachError } from '../agents';
@@ -61,7 +56,6 @@ interface Sent {
 }
 
 let sent: Sent[];
-/** What each answer starts with, in request order. */
 let scripts: string[];
 
 function requests(): string[] {
@@ -76,7 +70,7 @@ beforeEach(() => {
   sent = [];
   scripts = [];
   const encoder = new TextEncoder();
-  vi.spyOn(client, 'fetchWithAuth').mockImplementation(async (_base, path, init = {}) => {
+  vi.spyOn(client, 'fetchWithAuth').mockImplementation(async (path, init = {}) => {
     const signal = init.signal;
     if (!signal) throw new Error('A stream request carries a signal');
     signal.throwIfAborted();
@@ -126,11 +120,13 @@ describe('openAgentTerminal', () => {
     });
     expect(JSON.parse(String(init.body))).toEqual({ rows: 30, cols: 100, sign_in: true });
     expect(contractErrors('POST', path, init.body)).toEqual([]);
-    // What followed the session in its chunk is the stream's, handed over once.
     const connection = opened.stream.take();
-    expect(connection?.buffered).toBe(ATTACHED + output(1));
+    expect(connection?.early.map(({ event, data }) => [event, JSON.parse(data)])).toEqual([
+      ['attached', { seq: 0 }],
+      ['output', { seq: 1, data: 'YQ==' }],
+    ]);
+    expect(connection?.buffered).toBe('');
     expect(opened.stream.take()).toBeNull();
-    // Released after it was taken: the taker's to close, not this.
     opened.stream.release();
     expect(sent[0].signal.aborted).toBe(false);
     connection?.abort();
@@ -177,7 +173,6 @@ describe('openAgentTerminal', () => {
       ];
       expect(fields(opened as APIError)).toEqual(fields(created as APIError));
       expect((opened as APIError).code).toBe(body.detail.error.type);
-      // Only an attach that failed after its create names the terminal it made.
       expect(opened instanceof TerminalAttachError).toBe(made !== undefined);
       expect((opened as Partial<TerminalAttachError>).terminalId).toBe(made);
       expect(client.fetchWithAuth).toHaveBeenCalledOnce();
@@ -196,7 +191,6 @@ describe('openAgentTerminal', () => {
     if (chunks[0] === KEEPALIVE) sent[0].end();
 
     await expect(opening).rejects.toThrow(error);
-    // Worded by the client, so a panel says its own words for a failed open.
     await expect(opening).rejects.toMatchObject({ code: 'SERVER_ERROR' });
     expect(sent[0].signal.aborted).toBe(true);
   });
@@ -205,7 +199,6 @@ describe('openAgentTerminal', () => {
     vi.useFakeTimers();
     const opening = openAgentTerminal('job-1').catch((cause: unknown) => cause);
     await vi.advanceTimersByTimeAsync(0);
-    // A comment is not the session: the deadline runs on.
     sent[0].send(KEEPALIVE);
     await vi.advanceTimersByTimeAsync(STREAM_IDLE_TIMEOUT_MS - 1);
     expect(sent[0].signal.aborted).toBe(false);
@@ -256,7 +249,6 @@ describe('a terminal opened with its stream', () => {
     await vi.waitFor(() => expect(events.onOutput).toHaveBeenCalledTimes(2));
     sent[0].send(output(3));
     await vi.waitFor(() => expect(events.onOutput).toHaveBeenCalledTimes(3));
-    // The connection drops; the next one resumes the same terminal.
     sent[0].end();
     await vi.waitFor(() => expect(sent).toHaveLength(2));
     sent[1].send(output(3) + output(4) + exit(5));

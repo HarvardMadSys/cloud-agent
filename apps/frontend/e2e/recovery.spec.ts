@@ -1,16 +1,8 @@
-import { type APIRequestContext, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
+import { configure, noUnknownCalls, release, state } from './fixture';
 import { expect, test } from './network-change';
 import { signedInState } from './session';
 
-async function configure(request: APIRequestContext, settings: Record<string, boolean>) {
-  expect((await request.post('/__fixture/config', { data: settings })).ok()).toBe(true);
-}
-async function state(request: APIRequestContext) {
-  return (await request.get('/__fixture/state')).json();
-}
-async function release(request: APIRequestContext, key: string, fail = false) {
-  expect((await request.post('/__fixture/release', { data: { key, fail } })).ok()).toBe(true);
-}
 async function newTask(page: Page) {
   await page.getByRole('link', { name: 'New task', exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
@@ -27,16 +19,12 @@ async function openFork(page: Page) {
   await page.getByRole('dialog').getByRole('button', { name: 'Fork', exact: true }).click();
 }
 
-// Only an attempt that a host network change aborted is retried; see
-// network-change.ts.
+// Only an attempt that a host network change aborted is retried; see network-change.ts.
 test.describe.configure({ retries: 1 });
-test.beforeEach(async ({ request, page }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   page.on('dialog', (dialog) => dialog.accept());
 });
-test.afterEach(async ({ request }) => {
-  expect((await state(request)).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test('a fresh browser restores cloud read receipts without marking other chats read', async ({
   page,
@@ -52,7 +40,6 @@ test('a fresh browser restores cloud read receipts without marking other chats r
     .poll(async () => (await state(request)).readReceipts)
     .toEqual([{ thread_id: 'thread-source', job_id: 'source', turn_no: 1, attempt_id: null }]);
 
-  // Another browser of the same signed-in owner, holding its own session cookie.
   const fresh = await browser.newContext({ baseURL, storageState: signedInState(baseURL!) });
   try {
     const newPage = await fresh.newPage();
@@ -85,8 +72,7 @@ test('leaving a conversation prevents a delayed Fork from stealing navigation', 
   const response = page.waitForResponse((reply) => reply.url().endsWith('/source/fork'));
   await release(request, 'fork');
   await response;
-  // A positive URL assertion alone can pass before React commits the late
-  // navigation. Observe the forbidden transition through a bounded window.
+  // A positive URL assertion alone can pass before React commits the late navigation.
   await expect(page.waitForURL(/\/fork-1$/, { timeout: 1_500 })).rejects.toThrow('Timeout');
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator('#new-task-prompt')).toHaveValue('Keep this draft');

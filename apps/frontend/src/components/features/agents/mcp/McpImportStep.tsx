@@ -15,12 +15,11 @@ import { ErrorText } from '@/components/ui/ErrorText';
 const FIELD =
   'w-full rounded-lg border border-gray-200 dark:border-white/10 bg-transparent px-2.5 py-2 text-sm text-gray-900 dark:text-gray-100';
 
-/** A server's name as its card shows it once added: a blank one is "MCP server". */
+/** A blank name shows as its card does once added. */
 function shownName(name: string): string {
   return name || 'MCP server';
 }
 
-/** One draft's stored fields, rendered for confirmation. */
 function DraftBody({ draft }: { draft: McpImportDraftApi }) {
   return (
     <dl className="mt-2 space-y-1 text-xs text-secondary">
@@ -91,7 +90,6 @@ const EXAMPLES = {
   ),
 };
 
-/** Validate a pasted config in place, then add exactly the servers shown. */
 export function McpImportStep({
   onAdded,
   onBusyChange,
@@ -105,8 +103,7 @@ export function McpImportStep({
   const submission = useRef(false);
   const [text, setText] = useState(initialText);
   const [preview, setPreview] = useState<McpImportPreviewApi | null>(null);
-  // Where each draft runs, as its preview placed it: an address is a service, a
-  // command a program in each chat's sandbox. Saving keeps what the owner saw.
+  // Where each draft runs, as its preview placed it. Saving keeps what the owner saw.
   const [locations, setLocations] = useState<Record<string, McpLocation>>({});
   const [secrets, setSecrets] = useState<Record<string, Record<string, string>>>({});
   const [checking, setChecking] = useState(false);
@@ -162,7 +159,7 @@ export function McpImportStep({
     onBusyChange?.(true);
     setError(null);
     try {
-      const result = await saveMcpImport(text, locations, {}, undefined, secrets);
+      const result = await saveMcpImport(text, locations, secrets);
       if (!result.saved.length) {
         setError(
           result.rejected.map((entry) => `${shownName(entry.name)}: ${entry.reason}`).join(' ') ||
@@ -291,7 +288,7 @@ export function McpImportStep({
               className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"
             >
               <p className="font-medium">These entries will not be added</p>
-              {/* Names, trimmed, may repeat: two entries may be refused under one. */}
+              {/* Trimmed names may repeat. */}
               {preview.rejected.map((entry, index) => (
                 <p key={index} className="mt-1 break-words">
                   {shownName(entry.name)}: {entry.reason}

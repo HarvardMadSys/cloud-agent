@@ -14,6 +14,7 @@ import {
   type AgentMemory,
 } from './agentMemory';
 import { fetchWithAuth } from './client';
+import { lastCall } from './responseTestSupport';
 
 vi.mock('./client', async (original) => ({
   ...(await original<typeof import('./client')>()),
@@ -24,24 +25,13 @@ const memory: AgentMemory = {
   id: 'amem/1',
   repo: 'acme/app',
   content: 'Run make check before a PR.',
-  description: 'Gate',
-  status: 'active',
   origin: 'manual',
-  source_job_ids: [],
   version: 7,
-  created_at: '2026-10-15T00:00:00Z',
-  updated_at: '2026-10-15T00:00:00Z',
   last_used_at: null,
-  archived_at: null,
 };
 
 function answer(body: unknown) {
   vi.mocked(fetchWithAuth).mockImplementation(async () => new Response(JSON.stringify(body)));
-}
-
-function lastCall() {
-  const [, path, init] = vi.mocked(fetchWithAuth).mock.calls.at(-1)!;
-  return { path, init: init ?? {}, body: init?.body ? JSON.parse(String(init.body)) : undefined };
 }
 
 describe('agent memory API client', () => {
@@ -74,7 +64,6 @@ describe('agent memory API client', () => {
     expect(lastCall().path).toBe('/v1/agent/memories');
     await getMemories('acme/app');
     expect(lastCall().path).toBe('/v1/agent/memories?repo=acme%2Fapp');
-    // A memory page must never show a list an earlier visit cached.
     expect(lastCall().init.cache).toBe('no-store');
   });
 

@@ -10,35 +10,15 @@ import {
   type Locale,
 } from '@/lib/i18n/locales';
 import type { Dictionary } from '@/lib/i18n/translate';
+import { chunk } from '@/test/dictionaryChunk';
 
 const auth = vi.hoisted(() => ({ user: null as Record<string, unknown> | null }));
 const api = vi.hoisted(() => ({ saveAccountLocale: vi.fn() }));
 vi.mock('./AuthProvider', () => ({ useAuth: () => ({ state: { user: auth.user } }) }));
 vi.mock('@/lib/api/accountSelf', () => ({ saveAccountLocale: api.saveAccountLocale }));
 
-// The Chinese dictionary is a chunk of its own. Here it arrives, or fails to,
-// when a test says so.
-const chunk = {
-  requests: 0,
-  arrival: Promise.resolve(),
-  deliver: () => {},
-  fail: () => {},
-  hold() {
-    this.arrival = new Promise<void>((resolve, reject) => {
-      this.deliver = resolve;
-      this.fail = () => reject(new Error('Loading chunk failed: temporary network error'));
-    });
-  },
-};
-
 beforeEach(() => {
-  // A fresh loader for each test, holding only English.
   vi.resetModules();
-  vi.doMock('@/lib/i18n/dictionaries/zh-CN', async (importOriginal) => {
-    chunk.requests += 1;
-    await chunk.arrival;
-    return importOriginal();
-  });
   chunk.requests = 0;
   chunk.hold();
   api.saveAccountLocale.mockImplementation(async (locale: string, chosenAt?: string) => ({
@@ -65,13 +45,12 @@ interface ServerRender {
 async function mount(server: ServerRender = {}) {
   const { LocaleProvider, useLocale } = await import('./LocaleProvider');
   const { AccountLocaleSync } = await import('./AccountLocaleSync');
-  const { loadDictionary } = await import('@/lib/i18n/translate');
   function Probe() {
     const { locale, requestedLocale, settling, setLocale, t } = useLocale();
     return (
       <main data-locale={locale} data-requested={requestedLocale} data-settling={settling}>
         <h1>{t('settings.title')}</h1>
-        <p data-testid="unseeded">{t('nav.agents')}</p>
+        <p data-testid="unseeded">{t('contextInsights.conversations')}</p>
         <button type="button" onClick={() => setLocale('zh-CN')}>
           简体中文
         </button>
@@ -81,7 +60,6 @@ async function mount(server: ServerRender = {}) {
       </main>
     );
   }
-  // The account sync does nothing until someone signs in.
   const tree = () => (
     <LocaleProvider {...server}>
       <AccountLocaleSync />
@@ -94,18 +72,6 @@ async function mount(server: ServerRender = {}) {
       auth.user = user;
       await act(async () => view.rerender(tree()));
     },
-    // The provider asked for the chunk before the test did, so by the time the
-    // test's own wait on that same request returns, the provider has acted on it.
-    deliver: () =>
-      act(async () => {
-        chunk.deliver();
-        await loadDictionary('zh-CN');
-      }),
-    fail: () =>
-      act(async () => {
-        chunk.fail();
-        await expect(loadDictionary('zh-CN')).rejects.toThrow();
-      }),
   };
 }
 
@@ -134,35 +100,33 @@ describe('LocaleProvider', () => {
 
   it('shows a stored Chinese only once its dictionary has loaded', async () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    const page = await mount();
+    await mount();
     // Asked for, not yet shown: English text never wears Chinese's `lang`.
     expectShown('en', 'zh-CN', 'My settings', 'en');
     expectSettling(true);
 
-    await page.deliver();
+    await chunk.deliver();
     expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
     expectSettling(false);
   });
 
   it('stays in English when the dictionary cannot load, and asks again when chosen', async () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    const page = await mount();
-    await page.fail();
+    await mount();
+    await chunk.fail();
     expectShown('en', 'zh-CN', 'My settings', 'en');
-    // Never held for good: the page opens in English.
     expectSettling(false);
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('zh-CN');
 
     chunk.hold();
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
     expectShown('en', 'zh-CN', 'My settings', 'en');
-    await page.deliver();
+    await chunk.deliver();
     expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
   });
 
   it('stores a choice at once and shows it once its dictionary has loaded', async () => {
-    const page = await mount();
-    // A reader of English never fetches the Chinese.
+    await mount();
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
     expectShown('en', 'en', 'My settings', 'en');
     expectSettling(false);
@@ -173,10 +137,9 @@ describe('LocaleProvider', () => {
     expectShown('en', 'zh-CN', 'My settings', 'en');
     // Only the first resolution holds a page; this one is already open.
     expectSettling(false);
-    await page.deliver();
+    await chunk.deliver();
     expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
 
-    // Both dictionaries are here now, so switching is immediate either way.
     fireEvent.click(screen.getByRole('button', { name: 'English' }));
     expectShown('en', 'en', 'My settings', 'en');
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
@@ -184,10 +147,10 @@ describe('LocaleProvider', () => {
   });
 
   it('keeps a language chosen while an earlier one was still loading', async () => {
-    const page = await mount();
+    await mount();
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
     fireEvent.click(screen.getByRole('button', { name: 'English' }));
-    await page.deliver();
+    await chunk.deliver();
     expectShown('en', 'en', 'My settings', 'en');
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('en');
   });
@@ -195,27 +158,25 @@ describe('LocaleProvider', () => {
 
 describe('a sign-in while the Chinese dictionary loads', () => {
   it('applies the account’s language over another account’s choice still loading', async () => {
-    // Another account's stored choice.
-    writeStoredLocale('zh-CN', window.localStorage, '2026-10-29T08:00:00.000Z');
-    markLocaleChoice({ owner: 'other', stored: true });
+    writeStoredLocale('zh-CN');
+    markLocaleChoice({ chosenAt: '2026-10-29T08:00:00.000Z', owner: 'other', stored: true });
     const page = await mount();
     await page.signIn({
       id: 'B',
       identity: { locale: 'en', locale_chosen_at: '2026-10-29T09:00:00.000Z' },
     });
     expectShown('en', 'en', 'My settings', 'en');
-    // The account's language is on screen, so nothing waits for the old load.
     expectSettling(false);
 
     // The load the browser's old choice started must not land on top of it.
-    await page.deliver();
+    await chunk.deliver();
     expectShown('en', 'en', 'My settings', 'en');
     expect(api.saveAccountLocale).not.toHaveBeenCalled();
   });
 
   it('carries a choice made signed out into the account before its strings arrive', async () => {
-    // A choice made signed out, nobody's yet.
-    writeStoredLocale('zh-CN', window.localStorage, '2026-10-29T10:00:00.000Z');
+    writeStoredLocale('zh-CN');
+    markLocaleChoice({ chosenAt: '2026-10-29T10:00:00.000Z', owner: '', stored: false });
     const page = await mount();
     await page.signIn({
       id: 'B',
@@ -226,7 +187,7 @@ describe('a sign-in while the Chinese dictionary loads', () => {
     );
     expectShown('en', 'zh-CN', 'My settings', 'en');
 
-    await page.deliver();
+    await chunk.deliver();
     expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
     expect(api.saveAccountLocale).toHaveBeenCalledTimes(1);
   });
@@ -235,14 +196,12 @@ describe('a sign-in while the Chinese dictionary loads', () => {
 describe('a page the server rendered in its language', () => {
   it('opens in Chinese at once with the strings sent, and in full once the chunk is in', async () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    const page = await mount({ initialLocale: 'zh-CN', strings: { 'settings.title': '我的设置' } });
-    // What the server rendered, unheld: no English first, no spinner.
+    await mount({ initialLocale: 'zh-CN', strings: { 'settings.title': '我的设置' } });
     expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
     expectSettling(false);
-    // A string the server did not send reads in English, as it did on the server.
     expect(screen.getByTestId('unseeded')).toHaveTextContent('Tasks');
 
-    await page.deliver();
+    await chunk.deliver();
     expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
     expect(screen.getByTestId('unseeded')).toHaveTextContent('任务');
     expectSettling(false);
@@ -278,13 +237,12 @@ describe('a page the server rendered in its language', () => {
 
   it('opens in English and changes in place when the browser chose Chinese before the cookie', async () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    const page = await mount({ initialLocale: 'en' });
+    await mount({ initialLocale: 'en' });
     expectShown('en', 'zh-CN', 'My settings', 'en');
     expectSettling(false);
-    // The server reads the cookie from now on.
     expect(localeCookie()).toBe('zh-CN');
 
-    await page.deliver();
+    await chunk.deliver();
     expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
   });
 
@@ -292,12 +250,12 @@ describe('a page the server rendered in its language', () => {
     // A cookie with no stored choice behind it is removed, so the server
     // negotiates from Accept-Language as the browser does from its own list.
     document.cookie = `${LOCALE_COOKIE}=zh-CN; Path=/`;
-    const page = await mount();
+    await mount();
     expect(localeCookie()).toBeUndefined();
 
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
     expect(localeCookie()).toBe('zh-CN');
-    await page.deliver();
+    await chunk.deliver();
     fireEvent.click(screen.getByRole('button', { name: 'English' }));
     expect(localeCookie()).toBe('en');
   });

@@ -106,7 +106,6 @@ function rawJob(id: string, turn: number): AgentJobApi {
     attempt_telemetry: [],
     published_pr_url: null,
     detail: null,
-    metadata: null,
     created_at: null,
     updated_at: null,
   };

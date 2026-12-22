@@ -8,12 +8,10 @@ import { AdminRequired } from './shared';
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const { state } = useAuth();
-  // The console is in the administrator's language. Its English-only pages
-  // and parts mark themselves `lang="en"`, so every text says what it is in.
+  // The console's English-only parts mark themselves `lang="en"`.
   const lang = LOCALE_HTML_LANG[useLocale().locale];
-  // Withhold admin pages while access is checked, including during a refresh
-  // that still holds the previous account's permissions. The parent layout
-  // handles sign-in and session errors; this gate handles admin permission.
+  // Withhold admin pages while access is checked, including during a refresh that still holds the
+  // previous account's permissions.
   if (state.loading) return null;
   if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) {
     return (

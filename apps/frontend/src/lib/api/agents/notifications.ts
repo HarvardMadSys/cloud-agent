@@ -1,7 +1,4 @@
-import { config } from '@/config/env';
-import { fetchWithAuth, jsonOrThrow } from '../client';
-
-const API_BASE = config.apiBase;
+import { requestJson, withQuery } from '../request';
 
 export interface AgentNotificationJobApi {
   id: string;
@@ -25,7 +22,6 @@ export interface AgentNotificationThreadApi {
 }
 
 export interface AgentNotificationStateApi {
-  mode: 'snapshot' | 'delta';
   jobs: AgentNotificationJobApi[];
   threads: AgentNotificationThreadApi[];
   deleted_job_ids: string[];
@@ -36,12 +32,8 @@ export interface AgentNotificationStateApi {
   reset_required: boolean;
 }
 
-/** Bootstrap active turns once, then read only durable owner changes. */
 export async function getAgentNotificationState(
   cursor?: string,
-  limit = 200,
 ): Promise<AgentNotificationStateApi> {
-  const query = new URLSearchParams({ limit: String(limit) });
-  if (cursor) query.set('cursor', cursor);
-  return jsonOrThrow(await fetchWithAuth(API_BASE, `/v1/agent/notifications/state?${query}`));
+  return requestJson(withQuery('/v1/agent/notifications/state', { limit: 200, cursor }));
 }

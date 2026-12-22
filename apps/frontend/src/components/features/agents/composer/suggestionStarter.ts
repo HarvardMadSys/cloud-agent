@@ -10,8 +10,7 @@ import {
 } from 'react';
 
 /**
- * `draft` with `starter` on a line of its own at its end. A draft that already
- * ends with those words is kept as it is, so a chip pressed twice adds them once.
+ * `draft` with `starter` on a line of its own at its end, unless it already ends with those words.
  */
 export function withStarter(draft: string, starter: string): string {
   const kept = draft.trimEnd();
@@ -21,12 +20,8 @@ export function withStarter(draft: string, starter: string): string {
 }
 
 /**
- * Puts a home suggestion's opening words in the task box. Once they are drawn,
- * the caret goes after them and the box scrolls to its end, so under a long
- * draft the new line is in view rather than below the box's edge.
- *
- * Call it after `useAutoGrow` for the same box: the box takes its new height
- * first, and then scrolls.
+ * Puts a home suggestion's opening words in the task box, with the caret after them and in view.
+ * Call it after `useAutoGrow` for the same box, so the box takes its new height before it scrolls.
  */
 export function useStarterInsert(
   box: RefObject<HTMLTextAreaElement | null>,

@@ -24,12 +24,8 @@ function execution(overrides: Partial<CommandExecutionApi> = {}): CommandExecuti
     id: '1:c1',
     job_id: 'j1',
     turn_no: 1,
-    attempt_id: 1,
     attempt_no: 1,
-    runtime: 'claude-code',
-    tool: 'Bash',
     command: 'pytest -q',
-    command_chars: 9,
     command_truncated: false,
     cwd: '/work',
     status: 'completed',
@@ -40,14 +36,12 @@ function execution(overrides: Partial<CommandExecutionApi> = {}): CommandExecuti
     duration_ms: 1_200,
     duration_basis: 'recorded',
     at: '2026-10-30T09:00:00Z',
-    result_at: '2026-10-30T09:00:01Z',
     event_id: 1,
     result_event_id: 2,
     output_preview: 'ok',
     output_chars: 2,
     output_truncated: false,
     program: 'pytest',
-    parse_basis: 'executable',
     ...overrides,
   };
 }
@@ -80,28 +74,21 @@ const ROWS: CommandExecutionApi[] = [
 
 function page(overrides: Partial<ThreadCommandsApi> = {}): ThreadCommandsApi {
   return {
-    thread_id: 't1',
-    generated_at: '2026-10-30T09:10:00Z',
     slow_cutoff_ms: 10_000,
     summary: {
       total: 3,
       settled: 2,
       failed: 1,
       failure_rate: 0.5,
-      running: 1,
-      unknown: 0,
       cumulative_ms: 13_700,
       durations_known: 2,
       durations_missing: 1,
-      duration_basis: 'mixed',
       background: 1,
     },
     coverage: {
       executions_total: 3,
       executions_covered: 3,
       truncated: false,
-      turns: 1,
-      attempts: 1,
       copied_jobs_excluded: 0,
       unsupported_runtimes: [],
       results_partial: false,
@@ -109,19 +96,16 @@ function page(overrides: Partial<ThreadCommandsApi> = {}): ThreadCommandsApi {
     counts: { all: 3, failed: 1, slow: 1, background: 1 },
     attention: {
       slowest: ROWS[2],
-      failing: { name: 'make', count: 1, share: 1, fallback: false },
+      failing: { name: 'make', count: 1, share: 1 },
       repeats: { command: 'pytest -q', count: 2 },
       background: 1,
     },
     programs: [
-      { name: 'pytest', count: 2, share: 2 / 3, fallback: false },
-      { name: 'make', count: 1, share: 1 / 3, fallback: false },
+      { name: 'pytest', count: 2, share: 2 / 3 },
+      { name: 'make', count: 1, share: 1 / 3 },
     ],
     executions: ROWS,
-    page: { total: 3, returned: 3, limit: 100, next_cursor: null },
-    filter: 'all',
-    sort: 'latest',
-    q: '',
+    page: { total: 3, next_cursor: null },
     program: null,
     ...overrides,
   };
@@ -133,6 +117,7 @@ function renderSection(props: Partial<Parameters<typeof CommandExecutions>[0]> =
       <CommandExecutions
         jobId="j1"
         conversationKey="t1"
+        active={false}
         onOpenPoint={vi.fn()}
         onOpenTurn={vi.fn()}
         {...props}
@@ -171,17 +156,14 @@ describe('CommandExecutions', () => {
     expect(within(section).getByText('cumulative duration')).toBeInTheDocument();
     expect(within(section).getByText('1 · 50%')).toBeInTheDocument();
     expect(within(section).getByText('14s')).toBeInTheDocument();
-    // A missing duration shows an em dash, never a fabricated 0.
     expect(within(section).getAllByText('—').length).toBeGreaterThan(0);
     // The failure rate's denominator is a tooltip on the Failed value, not a
     // paragraph, and running executions stay out of it.
     expect(within(section).getByTitle(/failed ÷ settled/)).toBeInTheDocument();
     expect(within(section).getByText(/Running/)).toBeInTheDocument();
     expect(within(section).getAllByText('13s').length).toBeGreaterThan(0);
-    // Programs carry counts and shares.
     expect(within(section).getByTitle('Filter the list to pytest')).toBeInTheDocument();
     expect(within(section).getByText('67%')).toBeInTheDocument();
-    // The slow chip publishes the server's cutoff.
     const filters = screen.getByRole('group', { name: 'Show one kind of execution' });
     expect(await within(filters).findByRole('button', { name: /^Slow\s*1$/ })).toHaveAttribute(
       'title',
@@ -190,7 +172,6 @@ describe('CommandExecutions', () => {
     const list = within(section).getByRole('list', { name: 'Command executions' });
     const items = within(list).getAllByRole('listitem');
     expect(items).toHaveLength(3);
-    // A retry is labelled as another attempt, not a tool step.
     expect(within(items[0]).getByText('R1 · A1')).toBeInTheDocument();
     expect(within(items[0]).getByText('R1 · A1').closest('[title]')).toHaveAttribute(
       'title',
@@ -229,10 +210,9 @@ describe('CommandExecutions', () => {
     );
     mocked.mockResolvedValue(
       page({
-        filter: 'failed',
         executions: [ROWS[1]],
         counts: { all: 3, failed: 1, slow: 1, background: 1 },
-        page: { total: 1, returned: 1, limit: 100, next_cursor: null },
+        page: { total: 1, next_cursor: null },
       }),
     );
     fireEvent.click(within(filters).getByRole('button', { name: /^Failed\s*1$/ }));
@@ -268,7 +248,6 @@ describe('CommandExecutions', () => {
         name: 'Filter commands by text, working directory or program',
       });
       fireEvent.change(search, { target: { value: 'make' } });
-      // Past the typing debounce.
       await vi.advanceTimersByTimeAsync(300);
       await waitFor(() =>
         expect(mocked).toHaveBeenLastCalledWith(
@@ -299,7 +278,7 @@ describe('CommandExecutions', () => {
   it('appends the next page and never repeats a row', async () => {
     mocked.mockResolvedValue(
       page({
-        page: { total: 3, returned: 2, limit: 2, next_cursor: 'next' },
+        page: { total: 3, next_cursor: 'next' },
         executions: ROWS.slice(0, 2),
       }),
     );
@@ -307,7 +286,7 @@ describe('CommandExecutions', () => {
     const more = await screen.findByRole('button', { name: 'Show more' });
     mocked.mockResolvedValue(
       page({
-        page: { total: 3, returned: 1, limit: 2, next_cursor: null },
+        page: { total: 3, next_cursor: null },
         executions: [ROWS[1], ROWS[2]],
       }),
     );
@@ -323,8 +302,6 @@ describe('CommandExecutions', () => {
           executions_total: 900,
           executions_covered: 500,
           truncated: true,
-          turns: 12,
-          attempts: 15,
           copied_jobs_excluded: 2,
           unsupported_runtimes: ['goose'],
           results_partial: false,
@@ -354,15 +331,13 @@ describe('CommandExecutions', () => {
           cumulative_ms: 0,
           durations_known: 0,
           durations_missing: 0,
-          duration_basis: 'none',
           background: 0,
-          running: 0,
         },
         counts: { all: 0, failed: 0, slow: 0, background: 0 },
         attention: { slowest: null, failing: null, repeats: null, background: 0 },
         programs: [],
         executions: [],
-        page: { total: 0, returned: 0, limit: 100, next_cursor: null },
+        page: { total: 0, next_cursor: null },
       }),
     );
     renderSection();
@@ -377,13 +352,8 @@ describe('CommandExecutions', () => {
       output_chars: 9_000,
       output_truncated: true,
     });
-    mocked.mockResolvedValue(
-      page({ executions: [long], page: { total: 1, returned: 1, limit: 100, next_cursor: null } }),
-    );
+    mocked.mockResolvedValue(page({ executions: [long], page: { total: 1, next_cursor: null } }));
     mockedContent.mockResolvedValue({
-      event_id: 2,
-      event_type: 'tool_result',
-      phase: null,
       offset: 0,
       text: '<script>alert(1)</script>',
       total_chars: 25,
@@ -404,9 +374,7 @@ describe('CommandExecutions', () => {
 
   it('shows a failure to load the longer result without losing the row', async () => {
     const long = execution({ output_preview: 'x', output_chars: 9_000, output_truncated: true });
-    mocked.mockResolvedValue(
-      page({ executions: [long], page: { total: 1, returned: 1, limit: 100, next_cursor: null } }),
-    );
+    mocked.mockResolvedValue(page({ executions: [long], page: { total: 1, next_cursor: null } }));
     mockedContent.mockRejectedValue(new Error('offline'));
     renderSection();
     const list = await screen.findByRole('list', { name: 'Command executions' });
@@ -423,7 +391,7 @@ describe('CommandExecutions', () => {
     mocked.mockResolvedValue(
       page({
         executions: [execution({ exit_code: null, status: 'unknown', duration_ms: null })],
-        page: { total: 1, returned: 1, limit: 100, next_cursor: null },
+        page: { total: 1, next_cursor: null },
       }),
     );
     renderSection();
@@ -466,7 +434,6 @@ it('refreshes a running turn with a request whose signal stays live, and renders
     await waitFor(() => expect(mocked).toHaveBeenCalledTimes(1));
     await vi.advanceTimersByTimeAsync(5_100);
     await waitFor(() => expect(mocked).toHaveBeenCalledTimes(2));
-    // The refresh's own request must not have been aborted by the effect.
     expect(signal?.aborted).toBe(false);
     resolveSecond!(
       page({
@@ -515,7 +482,7 @@ it('drops detail state when a refreshed result replaces the old one', async () =
     output_truncated: true,
   });
   mocked.mockResolvedValueOnce(
-    page({ executions: [first], page: { total: 1, returned: 1, limit: 100, next_cursor: null } }),
+    page({ executions: [first], page: { total: 1, next_cursor: null } }),
   );
   let resolveContent: ((value: Awaited<ReturnType<typeof getEventContent>>) => void) | undefined;
   mockedContent.mockImplementation(
@@ -548,22 +515,18 @@ it('drops detail state when a refreshed result replaces the old one', async () =
     mocked.mockResolvedValue(
       page({
         executions: [execution({ result_event_id: 9, output_preview: 'new', output_chars: 3 })],
-        page: { total: 1, returned: 1, limit: 100, next_cursor: null },
+        page: { total: 1, next_cursor: null },
       }),
     );
     await vi.advanceTimersByTimeAsync(5_100);
     await waitFor(() => expect(screen.getByText('new')).toBeInTheDocument());
     resolveContent?.({
-      event_id: 2,
-      event_type: 'tool_result',
-      phase: null,
       offset: 0,
       text: 'stale-old-text',
       total_chars: 3,
       truncated: false,
       next_offset: null,
     });
-    // The stale page is ignored: no old text under the new result.
     await waitFor(() => expect(screen.queryByText('stale-old-text')).toBeNull());
   } finally {
     vi.useRealTimers();
@@ -578,7 +541,6 @@ it('shows an unknown cumulative duration when nothing was measured', async () =>
         cumulative_ms: 0,
         durations_known: 0,
         durations_missing: 19,
-        duration_basis: 'none',
       },
     }),
   );
@@ -595,15 +557,10 @@ it('continues a long result by offset instead of hiding the rest', async () => {
     output_chars: 25_000,
     output_truncated: true,
   });
-  mocked.mockResolvedValue(
-    page({ executions: [long], page: { total: 1, returned: 1, limit: 100, next_cursor: null } }),
-  );
+  mocked.mockResolvedValue(page({ executions: [long], page: { total: 1, next_cursor: null } }));
   mockedContent.mockImplementation(async (_job, _event, offset = 0) => {
     if (offset === 0) {
       return {
-        event_id: 2,
-        event_type: 'tool_result',
-        phase: null,
         offset: 0,
         text: 'first-page',
         total_chars: 25_000,
@@ -612,9 +569,6 @@ it('continues a long result by offset instead of hiding the rest', async () => {
       };
     }
     return {
-      event_id: 2,
-      event_type: 'tool_result',
-      phase: null,
       offset: 10,
       text: '-second-page',
       total_chars: 25_000,
@@ -661,7 +615,6 @@ it('runs the queued final refresh after a settlement that lands mid-read', async
       </LocaleProvider>,
     );
     await waitFor(() => expect(mocked).toHaveBeenCalledTimes(1));
-    // A refresh is in flight when the turn settles.
     await vi.advanceTimersByTimeAsync(5_100);
     await waitFor(() => expect(mocked).toHaveBeenCalledTimes(2));
     rerender(
@@ -726,19 +679,20 @@ it("does not let an aborted older read clear the newer request's state", async (
       <CommandExecutions
         jobId="j1"
         conversationKey="t1"
+        active={false}
         onOpenPoint={vi.fn()}
         onOpenTurn={vi.fn()}
       />
     </LocaleProvider>,
   );
   await waitFor(() => expect(mocked).toHaveBeenCalledTimes(1));
-  // A new query starts its own request while the first is still pending.
   mocked.mockImplementationOnce(() => new Promise<ThreadCommandsApi>(() => {}));
   rerender(
     <LocaleProvider>
       <CommandExecutions
         jobId="j2"
         conversationKey="t2"
+        active={false}
         onOpenPoint={vi.fn()}
         onOpenTurn={vi.fn()}
       />
@@ -746,15 +700,13 @@ it("does not let an aborted older read clear the newer request's state", async (
   );
   await waitFor(() => expect(mocked).toHaveBeenCalledTimes(2));
   // The older read finishes late; it must not mark the new one idle.
-  resolveOld!(page({ thread_id: 'old' }));
+  resolveOld!(page());
   await new Promise((resolve) => setTimeout(resolve, 20));
-  // The newer request is still in flight, so no extra read was started.
   expect(mocked.mock.calls.length).toBe(2);
 });
 
-// A change of language re-renders the section from what it holds. It used to
-// empty the list and read the first page again, which also cleared an error on
-// screen when the second read succeeded.
+// A change of language re-renders the section from what it holds; it reads nothing and keeps an
+// error on screen.
 describe('CommandExecutions through a change of language', () => {
   // Chinese loads on demand, and these tests read it synchronously.
   beforeAll(async () => {
@@ -768,6 +720,7 @@ describe('CommandExecutions through a change of language', () => {
         <CommandExecutions
           jobId="j1"
           conversationKey="t1"
+          active={false}
           onOpenPoint={vi.fn()}
           onOpenTurn={vi.fn()}
         />
@@ -775,7 +728,6 @@ describe('CommandExecutions through a change of language', () => {
     );
   }
 
-  /** Change the language, then let anything it started run to its end. */
   async function switchToChinese() {
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
@@ -801,7 +753,6 @@ describe('CommandExecutions through a change of language', () => {
     mocked.mockRejectedValueOnce('offline');
     mocked.mockResolvedValue(page());
     renderSwitchable();
-    // Its own words are the heading's sentence, said once.
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Command executions could not be read.Try again',
     );

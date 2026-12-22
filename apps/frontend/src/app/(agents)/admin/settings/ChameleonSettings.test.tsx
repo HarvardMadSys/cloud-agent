@@ -80,7 +80,6 @@ describe('Chameleon defaults', () => {
     expect(
       screen.queryByRole('button', { name: `Review ${CARD} changes` }),
     ).not.toBeInTheDocument();
-    // So the page reads the catalog again, and the forms that start from it see the change.
     expect(onSaved).toHaveBeenCalledOnce();
   });
 

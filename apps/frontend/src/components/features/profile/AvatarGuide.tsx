@@ -2,9 +2,7 @@
 
 import { useT } from '@/components/providers';
 
-// How the avatar is made, beside the profile image it stands in for (My
-// Settings → Profile). New task shows the avatar small and leaves the page to
-// the task box, so the explanation lives here.
+// How the avatar is made, beside the profile image it stands in for.
 
 const WORK_AREAS = [
   ['backend', 'bg-[#5268A0]', 'M8 5L3 12L8 19M16 5L21 12L16 19M14 4L10 20'],
@@ -35,7 +33,7 @@ const WORK_AREAS = [
 export function AvatarGuide() {
   const t = useT();
   return (
-    // A row of the Profile group, as `SettingsRow` draws one, that opens in place.
+    // Drawn as a `SettingsRow` that opens in place.
     <details className="group bg-surface">
       <summary className="ui-focus-ring flex min-h-[3.25rem] cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 text-sm font-medium leading-5 text-foreground [&::-webkit-details-marker]:hidden">
         {t('avatarGuide.title')}

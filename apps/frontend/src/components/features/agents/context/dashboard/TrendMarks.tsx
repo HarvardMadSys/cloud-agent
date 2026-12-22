@@ -1,9 +1,5 @@
 'use client';
 
-// What the Context trend draws around its areas and line: the token axis, the
-// reported context window as a dashed line, and the part of each reported input
-// that the areas do not itemize, hatched up to the reported line.
-
 import { formatTokens } from '@/lib/metricFormat';
 import { signedTokens } from '../contextPresent';
 import { axisTicks, gapRuns, windowRuns, type TrendColumn } from './trendModel';
@@ -13,7 +9,6 @@ type Scale = (value: number) => number;
 /** Room left of the plot for the axis labels, in pixels. */
 export const AXIS_W = 44;
 
-/** Token amounts at round steps, each with a faint line across the plot. */
 export function TokenAxis({
   up,
   down,
@@ -23,7 +18,6 @@ export function TokenAxis({
 }: {
   up: number;
   down: number;
-  /** The plot shows changes: the labels carry a sign. */
   delta: boolean;
   width: number;
   y: Scale;
@@ -57,7 +51,6 @@ export function WindowLine({
   y,
 }: {
   columns: TrendColumn[];
-  /** The scale's top: a larger window is above the plot. */
   top: number;
   width: number;
   x: Scale;
@@ -91,7 +84,6 @@ export function UnitemizedGap({
   x,
   y,
 }: {
-  /** The pattern's id, one per chart on the page. */
   id: string;
   columns: TrendColumn[];
   x: Scale;

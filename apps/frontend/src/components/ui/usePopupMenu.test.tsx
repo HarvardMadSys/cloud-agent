@@ -16,13 +16,7 @@ import { usePopupMenu } from './usePopupMenu';
 
 afterEach(cleanup);
 
-function Menu({
-  onEscape,
-  onOpenChange = vi.fn(),
-}: {
-  onEscape?: () => boolean;
-  onOpenChange?: (open: boolean) => void;
-}) {
+function Menu({ onOpenChange = vi.fn() }: { onOpenChange?: (open: boolean) => void }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -34,7 +28,6 @@ function Menu({
     },
     triggerRef,
     menuRef,
-    onEscape,
   });
   return (
     <div>
@@ -89,14 +82,6 @@ describe('usePopupMenu', () => {
     expect(screen.getByRole('menuitem', { name: 'Last' })).toHaveFocus();
     fireEvent.keyDown(menu, { key: 'Home' });
     expect(screen.getByRole('menuitem', { name: 'First' })).toHaveFocus();
-  });
-
-  it('lets a layered menu consume Escape before closing its outer layer', () => {
-    const onEscape = vi.fn(() => true);
-    render(<Menu onEscape={onEscape} />);
-    fireEvent.keyDown(openMenu(), { key: 'Escape' });
-    expect(onEscape).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('menu', { name: 'Actions' })).toBeInTheDocument();
   });
 
   it('closes on Tab and on an outside pointer without restoring focus', () => {

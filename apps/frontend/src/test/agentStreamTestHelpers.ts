@@ -1,4 +1,3 @@
-// Shared fixtures for the stream-to-log tests.
 import { act } from '@testing-library/react';
 
 import type { AgentThreadEventApi } from '@/lib/api/agents';
@@ -11,7 +10,7 @@ export async function flushStream(): Promise<void> {
   });
 }
 
-/** A turn's stream that stays open; one that returns without the turn ending could not connect. */
+/** A stream that returns without the turn ending could not connect. */
 export function stayOpen(): Promise<void> {
   return new Promise(() => undefined);
 }

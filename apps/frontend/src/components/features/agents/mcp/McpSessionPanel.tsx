@@ -25,13 +25,12 @@ import { McpInvocationCard } from './McpInvocationCard';
 import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '../agentPush';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-/** The answers an owner can give a capability. Agents run without tool approvals. */
+/** Agents run without tool approvals. */
 const POLICIES: Array<{ value: McpPolicy; label: string }> = [
   { value: 'deny', label: 'Deny' },
   { value: 'allow', label: 'Allow' },
 ];
 
-/** How each capability surface is titled, in the order the panel shows them. */
 const CAPABILITY_GROUPS: Array<{ kind: McpCapabilityKind; label: string }> = [
   { kind: 'tool', label: 'Tools' },
   { kind: 'prompt', label: 'Prompts' },
@@ -39,23 +38,20 @@ const CAPABILITY_GROUPS: Array<{ kind: McpCapabilityKind; label: string }> = [
   { kind: 'resource_template', label: 'Resource templates' },
 ];
 
-/** One connection's edited selection, held locally until it is saved. */
 interface Selection {
   tools: Record<string, McpPolicy>;
   resources: Record<string, McpPolicy>;
   prompts: Record<string, McpPolicy>;
 }
 
-/** Which of the three selection maps a capability kind is stored in. */
 function selectionKey(kind: McpCapabilityKind): keyof Selection {
   if (kind === 'tool') return 'tools';
   if (kind === 'prompt') return 'prompts';
-  // Resource templates share the resource map: the backend's binding has one
-  // dictionary per surface, and a template is addressed like a resource.
+  // A binding has one map per surface: a template is addressed like a resource.
   return 'resources';
 }
 
-/** New servers allow every call; existing explicit selections retain their default. */
+/** New servers allow every call; existing explicit selections keep their default. */
 function defaultPolicy(binding: McpBindingApi): McpPolicy {
   return binding.selection_pending ? 'allow' : 'deny';
 }
@@ -65,13 +61,11 @@ function shownPolicy(policy: McpPolicy | undefined): McpPolicy | undefined {
   return policy === 'confirm' ? 'allow' : policy;
 }
 
-/** How many tools a server offers, as "1 tool" or "3 tools". */
 function toolCount(binding: McpBindingApi): string {
   const count = binding.capabilities.filter((item) => item.kind === 'tool').length;
   return count === 1 ? '1 tool' : `${count} tools`;
 }
 
-/** The stored selection, typed for the panel's local editing state. */
 function selectionOf(binding: McpBindingApi): Selection {
   return { tools: binding.tools, resources: binding.resources, prompts: binding.prompts };
 }
@@ -110,7 +104,7 @@ function nextBindingAlias(preferred: string, connectionId: number, reserved: Set
   return alias;
 }
 
-/** Existing ambiguous selections can be repaired by saving from this panel. */
+/** A stored ambiguous selection is repaired by saving from this panel. */
 function uniqueBindingAliases(bindings: McpBindingApi[]): McpBindingApi[] {
   const reserved = new Set(bindings.map((binding) => binding.alias));
   const seen = new Set<string>();
@@ -140,8 +134,8 @@ const INVOCATION_PROGRESS: Record<McpInvocationStatus, number> = {
 function mergeInvocations(
   current: McpInvocationApi[],
   incoming: McpInvocationApi[],
-  snapshot = false,
-  historyLimit = 50,
+  snapshot: boolean,
+  historyLimit: number,
 ) {
   const calls = new Map(
     current.filter((call) => !snapshot || call.status !== 'pending').map((call) => [call.id, call]),
@@ -186,8 +180,8 @@ async function readInvocationPages(
 }
 
 async function readInvocations(jobId: string, historyPages = 1, signal?: AbortSignal) {
-  // Pending calls have their own complete scan: recent history must never
-  // hide an old request that still blocks the agent. `signal` cancels both.
+  // Pending calls have their own complete scan: recent history must never hide an old request that
+  // still blocks the agent.
   const [recent, pending] = await Promise.all([
     readInvocationPages(jobId, false, historyPages, signal),
     readInvocationPages(jobId, true, Infinity, signal),
@@ -283,15 +277,14 @@ function CapabilityList({
 interface McpSessionPanelProps {
   jobId: string;
   threadId: string;
-  active: boolean;
 }
 
 export function McpSessionPanel(props: McpSessionPanelProps) {
-  // Reset both drafts and in-flight decision state before another job renders.
+  // Reset drafts and in-flight decision state before another job renders.
   return <McpSessionPanelContent key={`${props.threadId}:${props.jobId}`} {...props} />;
 }
 
-function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProps) {
+function McpSessionPanelContent({ jobId, threadId }: McpSessionPanelProps) {
   const [bindings, setBindings] = useState<McpBindingApi[]>([]);
   const [selections, setSelections] = useState<Record<number, Selection>>({});
   const [invocations, setInvocations] = useState<McpInvocationApi[]>([]);
@@ -334,8 +327,7 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
             if (!binding || !draft) continue;
             const key = selectionKey(call.capability_kind);
             const value = binding[key][call.capability_name];
-            // Read the current rule: a later manual revocation wins. Preserve
-            // unsaved edits to every other capability in the open panel.
+            // A later manual revocation wins, and unsaved edits to other capabilities stay.
             next[call.connection_id] = {
               ...draft,
               [key]: { ...draft[key], [call.capability_name]: shownPolicy(value) ?? 'allow' },
@@ -398,30 +390,20 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
   }, [jobId, threadId, applyInvocationSnapshot]);
 
   useEffect(() => {
-    if (!active) return;
     void load();
-  }, [active, load]);
+  }, [load]);
 
-  // A held call has a deadline, and the agent is blocked on the answer: a
-  // panel that only refreshes when the user clicks would show a stale queue
-  // for exactly as long as the call is waiting.
-  // While the owner's change stream flows, each change to this job's calls is
-  // pushed and read at once, and the clock is only the backstop.
+  // The agent is blocked on a held call with a deadline, so the queue refreshes by itself. While
+  // the owner's change stream flows, the clock is only the backstop.
   const pushLive = useAgentPushLive();
   useEffect(() => {
-    if (!active) return;
     const interval = pushLive ? PUSH_FALLBACK_POLL_MS : 3000;
-    // One read at a time, and none while the page is hidden: hiding it
-    // cancels the pages still being read.
     const poll = pollWhileVisible(async (signal) => {
       try {
-        // Follow approved calls through dispatch and completion as well.
         const historyVersion = ++historyReadVersion.current;
         const response = await readInvocations(jobId, historyPages.current, signal);
         if (!signal.aborted) applyInvocationSnapshot(response, historyVersion);
-      } catch {
-        // Keep the last known state through transient polling failures.
-      }
+      } catch {}
       return interval;
     }, interval);
     const unsubscribe = onAgentRecordsChanged((change) => {
@@ -431,7 +413,7 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
       poll();
       unsubscribe();
     };
-  }, [active, jobId, pushLive, applyInvocationSnapshot]);
+  }, [jobId, pushLive, applyInvocationSnapshot]);
 
   async function loadOlderRequests() {
     if (!historyHasMore || historyOperation.current) return;
@@ -489,8 +471,7 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
       };
       const response = await updateMcpThreadBinding(threadId, payload);
       setBindings(response.bindings);
-      // Only this server's draft is now saved. Keep unsaved edits to every
-      // other server, as the Always allow sync does.
+      // Keep unsaved edits to every other server.
       const saved = response.bindings.find((item) => item.connection_id === binding.connection_id);
       setSelections((drafts) => ({
         ...draftSelections(response.bindings),
@@ -511,8 +492,8 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
     const hasAllowedTools = Object.values(selectionOf(binding)).some((rules) =>
       Object.values(rules).some((policy) => policy !== 'deny'),
     );
-    // A previously empty selection becomes the standard allow-every-call mode.
-    // Existing custom permissions survive switching a server off and on.
+    // A previously empty selection becomes the standard allow-every-call mode; custom permissions
+    // survive switching a server off and on.
     const next =
       enabled && !hasAllowedTools && !binding.selection_pending
         ? { ...binding, enabled, selection_pending: true, tools: {}, resources: {}, prompts: {} }
@@ -545,24 +526,18 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
     setError(null);
     setNotice(null);
     try {
-      const result = always
-        ? await decideMcpInvocation(invocation.id, approve, true)
-        : await decideMcpInvocation(invocation.id, approve);
+      const result = await decideMcpInvocation(invocation.id, approve, always);
       setInvocations((current) =>
         mergeInvocations(current, [result], false, historyPages.current * 50),
       );
     } catch (cause: unknown) {
-      // A lost race (the call expired or another tab decided it) is reported
-      // where the card was, and the next refresh shows what actually happened.
+      // A lost race (the call expired, or another tab decided it) is reported here, and the next
+      // refresh shows what happened.
       setError(failureText(cause, 'Could not record the decision.'));
     } finally {
       decisionOperations.current.delete(invocation.id);
       setDecidingIds(new Set(decisionOperations.current));
     }
-  }
-
-  if (!active && !loaded) {
-    return <p className="text-sm text-secondary">Open this panel to load tools.</p>;
   }
 
   return (

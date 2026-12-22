@@ -8,7 +8,6 @@ import { APIError } from '@/lib/utils/errors';
 
 export const PROVIDED_ID = 'oconn_0123456789abcdef0123456789abcdef';
 
-/** A model verified for every agent. */
 export function readyModel(model: string): ModelStatus {
   return {
     model,
@@ -24,12 +23,10 @@ export function readyModel(model: string): ModelStatus {
   };
 }
 
-/** A model the provider refused: no agent can use it. */
 export function refusedModel(model: string, category = 'auth'): ModelStatus {
   return { ...readyModel(model), status: 'failed', category, runtimes: [] };
 }
 
-/** A model's listed prices: $2.80 in and $11.20 out per million tokens, no cache prices. */
 export function priced(overrides: Partial<OperatorModelPrices> = {}): OperatorModelPrices {
   return {
     input_price: 2_800_000,
@@ -40,7 +37,6 @@ export function priced(overrides: Partial<OperatorModelPrices> = {}): OperatorMo
   };
 }
 
-/** A saved, disabled connection whose key lists two models, the provider pricing neither. */
 export function providedConnection(
   overrides: Partial<OperatorModelConnection> = {},
 ): OperatorModelConnection {
@@ -60,7 +56,6 @@ export function providedConnection(
   };
 }
 
-/** Both models of the two-model connection, priced by the provider's listing. */
 export const PRICED: Pick<OperatorModelConnection, 'prices'> = {
   prices: { 'house-fast': priced(), 'house-deep': priced() },
 };
@@ -72,7 +67,6 @@ export function providedList(
   return { connections, relay_hosts: 1, feature_enabled: true, ...overrides };
 }
 
-/** A refusal as the API client raises it. */
 export function refusal(
   code: string,
   message: string,

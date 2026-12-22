@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-// Setup notices have their own tests; this page uses a configured deployment.
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({
     revision: 1,
@@ -18,23 +17,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import type { AdminAuditLogEntry, AdminAuditLogResponse } from '@/lib/api/admin';
-import type { AgentAccessApi } from '@/lib/api/session';
 import { inTimeZone } from '@/test/timeZone';
 
-const auth = vi.hoisted(() => ({ id: 'u-me', access: undefined as AgentAccessApi | undefined }));
 const address = vi.hoisted(() => ({ query: '' }));
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(address.query),
 }));
 vi.mock('@/components/providers', () => ({
-  useAuth: () => ({ state: { user: { id: auth.id, role: 'free', agent_access: auth.access } } }),
+  useAuth: () => ({ state: { user: { id: 'u-me' } } }),
 }));
-vi.mock('@/components/providers/AuthProvider', async () => {
-  const actual = await vi.importActual<typeof import('@/components/providers/AuthProvider')>(
-    '@/components/providers/AuthProvider',
-  );
-  return { ...actual };
-});
 vi.mock('@/lib/api/admin', () => ({
   listAdminAuditLog: vi.fn(),
   getAgentRunnerHosts: vi.fn(),
@@ -82,7 +73,6 @@ function entry(id: number, over: Partial<AdminAuditLogEntry> = {}): AdminAuditLo
   };
 }
 
-/** A row about a server named for these tests. */
 const ON_GPU_NODE = { target_id: 'gpu-node-a', details: { host: 'gpu-node-a' } };
 
 function page(
@@ -111,7 +101,6 @@ beforeEach(() => {
   address.query = '';
   window.history.replaceState(null, '', '/admin/audit');
   save.mockReset();
-  auth.access = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
   list.mockReset().mockResolvedValue(page([]));
   pool.mockReset().mockResolvedValue({
     hosts: [],
@@ -140,17 +129,9 @@ afterEach(() => {
   cleanup();
 });
 
-/** Each record's row group: its row, and the details the row opens under it. */
 const records = () => screen.getAllByRole('rowgroup').slice(1);
 
 describe('admin Audit log', () => {
-  it('requires an explicit admin permission before reading anything', () => {
-    auth.access = { allowed: true, permissions: ['agent.use'] };
-    render(<AdminAuditLogPage />);
-    expect(screen.getByText('Admin access required')).toBeInTheDocument();
-    expect(list).not.toHaveBeenCalled();
-  });
-
   it('shows each change as who, what and when', async () => {
     list.mockResolvedValue(
       page([
@@ -164,7 +145,7 @@ describe('admin Audit log', () => {
           actor_account_id: '01KQGM0E6VEG598F',
           actor_label: 'juncheng',
         }),
-        entry(1, { action: 'agent.runner_host.forget', success: false, outcome: 'failed' }),
+        entry(1, { action: 'agent.runner_host.forget', outcome: 'failed' }),
       ]),
     );
     render(<AdminAuditLogPage />);
@@ -180,11 +161,9 @@ describe('admin Audit log', () => {
     ]);
     const rows = records();
     expect(within(rows[0]).getByText('You')).toBeInTheDocument();
-    // Plain success is said quietly; only another result takes a dot.
     expect(within(rows[0]).getByText('Done')).toBeInTheDocument();
     expect(within(rows[0]).getByText('2 min ago')).toBeInTheDocument();
-    // The name recorded with the row and the end of the id, which tells apart
-    // accounts made together; the full id is in the name's card.
+    // The end of the id tells apart accounts made together.
     expect(within(rows[1]).getByText('juncheng')).toBeInTheDocument();
     expect(within(rows[1]).getByText('…EG598F')).toBeInTheDocument();
     expect(within(rows[1]).getByText('Paused new work on rtx6000b')).toBeInTheDocument();
@@ -273,7 +252,6 @@ describe('admin Audit log', () => {
     const row = await screen.findByRole('button', { name: /Paused new work on gpu-node-a/ });
     const [item] = records();
     expect(item).toHaveTextContent(/^Admin token · deploy-bot · owned by/);
-    // The owner is named as every admin page names an account, with its card.
     const owner = await within(item).findByRole('link', { name: 'ada@example.edu' });
     expect(owner).toHaveAttribute('href', '/admin/users/01KQGM0E6VEG598F');
 
@@ -345,8 +323,7 @@ describe('admin Audit log', () => {
         'title',
         expect.stringMatching(hover),
       );
-      // The details print UTC as text too, for those who cannot hover: touch,
-      // keyboard and screen readers.
+      // UTC is text too, for those who cannot hover.
       const when = screen.getByText('When', { selector: 'dt' }).nextElementSibling as HTMLElement;
       expect(within(when).getByText(/^Oct 7, 2026, 1:00:00\sPM UTC$/)).not.toHaveAttribute('title');
     });
@@ -372,7 +349,6 @@ describe('admin Audit log', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Data access' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Service unavailable');
-    // All's cursor would skip the newer data access rows; it must not be offered.
     expect(screen.queryByRole('button', { name: 'Show older' })).not.toBeInTheDocument();
     expect(list).toHaveBeenCalledTimes(2);
   });
@@ -412,8 +388,6 @@ describe('admin Audit log', () => {
       'href',
       '/admin/audit',
     );
-    // Include automation starts off here as on the whole log; what the
-    // account did itself is one switch away.
     const automation = screen.getByRole('checkbox', { name: /Include automation/ });
     expect(automation).not.toBeChecked();
     expect(list).toHaveBeenCalledWith({ ...FIRST, user: 'acct-7' }, expect.anything());
@@ -439,8 +413,7 @@ describe('admin Audit log', () => {
   });
 
   it("shows a request's final result beside it", async () => {
-    // Both times from one clock read. Reading the clock twice, a millisecond
-    // apart, put the result 119.999 s after the row: "Failed 1 min later".
+    // One clock read: two, a millisecond apart, put the result 119.999 s after the row.
     const requestedAt = Date.now() - 120_000;
     list.mockResolvedValue(
       page([
@@ -486,12 +459,10 @@ describe('admin Audit log', () => {
       });
       fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } });
       fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-02' } });
-      // Nothing is read again until the form is applied.
       expect(list).toHaveBeenCalledTimes(1);
 
       fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
 
-      // Whole local days: from the start of the first to the start of the day after the last.
       await waitFor(() =>
         expect(list).toHaveBeenLastCalledWith(
           {
@@ -589,7 +560,6 @@ describe('admin Audit log', () => {
       address.query = 'user=acct-7';
       render(<AdminAuditLogPage />);
       await screen.findByText('Nothing recorded matches these filters.');
-      // Nothing in the form to clear; Show everything leaves the account.
       expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
 
       fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), {
@@ -647,7 +617,6 @@ describe('admin Audit log', () => {
           created_at: hours(22),
           progress_at: hours(1),
         }),
-        // Nothing to read but the request itself.
         entry(1, {
           action: 'agent.sandbox.delete.requested',
           outcome: 'requested',
@@ -692,7 +661,6 @@ describe('admin Audit log', () => {
         .getAllByRole('columnheader')
         .map((cell) => cell.textContent),
     ).toEqual(['Field', 'Before', 'After']);
-    // The field that did not change is left out.
     expect(within(table).getAllByRole('row')).toHaveLength(2);
     const changed = within(table).getByRole('row', { name: /Turn time limit/ });
     expect(within(changed).getByText('1 h')).toBeVisible();
@@ -721,7 +689,6 @@ describe('admin Audit log', () => {
     render(<AdminAuditLogPage />);
     const rows = (await screen.findAllByRole('rowgroup')).slice(1);
 
-    // The actor's name is a control of its own, beside the row's.
     fireEvent.click(within(rows[0]).getByRole('button', { name: /^Paused new work/ }));
     expect(within(rows[0]).getByRole('link', { name: 'Show only this actor' })).toHaveAttribute(
       'href',

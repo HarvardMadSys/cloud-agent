@@ -19,17 +19,12 @@ import {
   PAGE_STACK,
   TABLE_SCROLL,
 } from '../console';
-import { accessDenied, ICON_BUTTON } from '../shared';
-import { trackedRequest, type DatabaseAccessProps } from './requests';
+import { accessDenied, BUTTON, ICON_BUTTON } from '../shared';
 
 const INPUT = 'ui-input min-h-11 disabled:opacity-50';
-const BUTTON = 'ui-button ui-button-secondary min-h-11';
 const QUIET_BUTTON = 'ui-button ui-button-ghost min-h-11 text-secondary';
-/** One labelled row of the query builder: Table, Where or Sort. */
 const BUILDER_ROW = 'flex flex-wrap items-start gap-2';
-/** A row's controls: on a narrow screen they wrap beside the row's name, not under it. */
 const ROW_CONTROLS = 'flex min-w-0 flex-1 flex-wrap items-start gap-2';
-/** A row's name, in a column of its own so the rows' controls line up. */
 const ROW_NAME = 'flex min-h-11 w-14 shrink-0 items-center text-sm text-secondary';
 const ERROR = 'text-sm text-status-error';
 const MAX_OFFSET = 100_000;
@@ -80,7 +75,7 @@ function needsValue(operator: DatabaseFilterOperator): boolean {
   return operator !== 'is_null' && operator !== 'is_not_null';
 }
 
-export function DatabaseExplorer({ trackRequest, onDenied }: DatabaseAccessProps) {
+export function DatabaseExplorer({ onDenied }: { onDenied: () => void }) {
   const [tables, setTables] = useState<DatabaseTable[]>([]);
   const [tableName, setTableName] = useState('');
   const [loadingTables, setLoadingTables] = useState(true);
@@ -94,12 +89,12 @@ export function DatabaseExplorer({ trackRequest, onDenied }: DatabaseAccessProps
   const [queryError, setQueryError] = useState<string | null>(null);
   const [result, setResult] = useState<DatabaseQueryResult | null>(null);
   const [appliedQuery, setAppliedQuery] = useState<DatabaseQuery | null>(null);
-  const request = useRef<ReturnType<typeof trackedRequest> | null>(null);
+  const request = useRef<AbortController | null>(null);
   const lastQuery = useRef<DatabaseQuery | null>(null);
   const table = tables.find((candidate) => candidate.name === tableName);
 
   useEffect(() => {
-    const { controller, release } = trackedRequest(trackRequest);
+    const controller = new AbortController();
     setLoadingTables(true);
     setTablesError(null);
     void getDatabaseTables(controller.signal)
@@ -114,26 +109,15 @@ export function DatabaseExplorer({ trackRequest, onDenied }: DatabaseAccessProps
         else setTablesError(getErrorMessage(cause));
       })
       .finally(() => {
-        release();
         if (!controller.signal.aborted) setLoadingTables(false);
       });
-    return () => {
-      controller.abort();
-      release();
-    };
-  }, [trackRequest, onDenied, reload]);
+    return () => controller.abort();
+  }, [onDenied, reload]);
 
-  useEffect(
-    () => () => {
-      request.current?.controller.abort();
-      request.current?.release();
-    },
-    [],
-  );
+  useEffect(() => () => request.current?.abort(), []);
 
   function clearResult() {
-    request.current?.controller.abort();
-    request.current?.release();
+    request.current?.abort();
     request.current = null;
     lastQuery.current = null;
     setQuerying(false);
@@ -163,26 +147,25 @@ export function DatabaseExplorer({ trackRequest, onDenied }: DatabaseAccessProps
 
   async function runQuery(query: DatabaseQuery) {
     if (request.current) return;
-    const pending = trackedRequest(trackRequest);
-    request.current = pending;
+    const controller = new AbortController();
+    request.current = controller;
     lastQuery.current = query;
     setQuerying(true);
     setQueryError(null);
     setResult(null);
     setAppliedQuery(null);
     try {
-      const next = await queryDatabase(query, pending.controller.signal);
-      if (pending.controller.signal.aborted) return;
+      const next = await queryDatabase(query, controller.signal);
+      if (controller.signal.aborted) return;
       setResult(next);
       setAppliedQuery(query);
     } catch (cause: unknown) {
-      if (pending.controller.signal.aborted) return;
+      if (controller.signal.aborted) return;
       if (accessDenied(cause)) onDenied();
       else setQueryError(getErrorMessage(cause));
     } finally {
-      pending.release();
-      if (request.current === pending) request.current = null;
-      if (!pending.controller.signal.aborted) setQuerying(false);
+      if (request.current === controller) request.current = null;
+      if (!controller.signal.aborted) setQuerying(false);
     }
   }
 
@@ -391,7 +374,6 @@ export function DatabaseExplorer({ trackRequest, onDenied }: DatabaseAccessProps
   );
 }
 
-/** The list of tables while it is read, when it could not be, and when it is empty. */
 function TablesState({
   loading,
   error,
@@ -429,10 +411,6 @@ function TablesState({
   );
 }
 
-/**
- * A table's columns and their types, closed until asked for. Open, it takes a
- * row of its own under the table's name.
- */
 function TableColumns({ table }: { table: DatabaseTable }) {
   return (
     <details className="text-sm text-foreground [&[open]]:basis-full">
@@ -471,7 +449,6 @@ function TableColumns({ table }: { table: DatabaseTable }) {
   );
 }
 
-/** One filter: a column, how to compare it, the value, and its removal. */
 function FilterFields({
   table,
   filter,
@@ -616,7 +593,7 @@ function QueryResults({
         <button
           type="button"
           className={BUTTON}
-          disabled={!result.has_more || result.offset + result.limit > MAX_OFFSET}
+          disabled={!result.has_more || atLimit}
           onClick={next}
         >
           Next page

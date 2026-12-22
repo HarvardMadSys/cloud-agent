@@ -31,7 +31,6 @@ const ALL = {
 function usage(spent: string | null, cacheRead: number | null): AdminUsageAggregate {
   return {
     run_count: 2,
-    attempt_count: 2,
     totals: {
       calls: 4,
       tokens_in: 100_000,
@@ -42,13 +41,9 @@ function usage(spent: string | null, cacheRead: number | null): AdminUsageAggreg
       spent_usd: spent,
     },
     unknown_rows: null,
-    estimated_calls: 0,
     oldest_queried_at: null,
-    runs_with_snapshot: 2,
-    missing_attempts: 0,
     status_counts: { available: 2, partial: 0, pending: 0, unavailable: 0 },
     active_runs: 0,
-    refreshing_runs: 0,
   };
 }
 
@@ -60,17 +55,14 @@ function row(id: string, overrides: Partial<ConversationContext> = {}): Conversa
     archived: false,
     latest_job_id: `${id}-latest`,
     turns: 3,
-    first_turn_at: '2026-10-14T00:00:00Z',
     last_turn_at: '2026-10-15T09:00:00Z',
     runtimes: ['codex'],
     models: ['gpt-5'],
     attempts: 3,
     attempts_profiled: 3,
     main_requests: 40,
-    subagent_requests: 0,
     peak_prompt_tokens: 120_000,
     latest_prompt_tokens: 40_000,
-    latest_observed_at: '2026-10-15T09:00:00Z',
     context_window: 272_000,
     compactions: 2,
     usage: usage('1.50', 80_000),
@@ -82,21 +74,17 @@ function row(id: string, overrides: Partial<ConversationContext> = {}): Conversa
 function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage {
   return {
     period: ALL,
-    sort: 'recent',
-    time_basis: 'job_created_at',
     generated_at: '2026-10-15T12:00:00Z',
     summary: {
       conversations: 3,
       conversations_observed: 2,
-      turns: 9,
       main_requests: 60,
       subagent_requests: 7,
       compactions: 2,
       peak_prompt_tokens: 120_000,
-      peak_thread_id: 'a',
       deleted_conversation_runs: 4,
     },
-    profiling: { pending_attempts: 0, pending_capped: false, refreshed: 0, complete: true },
+    profiling: { pending_attempts: 0, pending_capped: false, complete: true },
     conversations: [
       row('a'),
       row('b', {
@@ -108,7 +96,6 @@ function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage
       }),
     ],
     next_cursor: 'next-1',
-    filters: { q: '', repo: null, temporary: false, day: null },
     activity: null,
     projects: null,
     composition: null,
@@ -150,14 +137,12 @@ describe('ContextInsights', () => {
       expect.objectContaining({ range: 'all', sort: 'recent', limit: 25 }),
     );
 
-    // An unrecorded cache hit and window stay a dash or a label, never zero.
     const untitled = (await screen.findByRole('link', { name: 'Untitled task' })).closest('li')!;
     expect(within(untitled).getByText('Window not reported')).toBeInTheDocument();
     expect(within(untitled).getAllByText('—')).toHaveLength(1);
     expect(within(untitled).queryByText('$0')).not.toBeInTheDocument();
     expect(within(untitled).queryByText('0%')).not.toBeInTheDocument();
 
-    // The range-wide totals, and what is not listed.
     expect(await screen.findByText('2 with request sizes recorded')).toBeInTheDocument();
     expect(screen.getByText('+7 by subagents')).toBeInTheDocument();
     expect(
@@ -176,7 +161,6 @@ describe('ContextInsights', () => {
     expect(note).toHaveTextContent(
       'Cache hit is the share of the input tokens the agents reported that was read from cache',
     );
-    // Cost stays with each owner's provider, and no other service's records are read.
     expect(note).not.toHaveTextContent(/cost|gateway/i);
   });
 
@@ -209,7 +193,6 @@ describe('ContextInsights', () => {
           profiling: {
             pending_attempts: 120,
             pending_capped: false,
-            refreshed: 40,
             complete: false,
           },
         }),

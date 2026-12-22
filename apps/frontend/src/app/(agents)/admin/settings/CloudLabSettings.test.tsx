@@ -4,18 +4,6 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentAccessApi } from '@/lib/api/session';
-
-const auth = vi.hoisted(() => ({ id: 'admin-a', access: undefined as AgentAccessApi | undefined }));
-vi.mock('@/components/providers', () => ({
-  useAuth: () => ({ state: { user: { id: auth.id, role: 'free', agent_access: auth.access } } }),
-}));
-vi.mock('@/components/providers/AuthProvider', async () => {
-  const actual = await vi.importActual<typeof import('@/components/providers/AuthProvider')>(
-    '@/components/providers/AuthProvider',
-  );
-  return { ...actual };
-});
 vi.mock('@/lib/api/compute', () => ({
   getCloudLabDefaults: vi.fn(),
   saveCloudLabDefaults: vi.fn(),
@@ -43,8 +31,6 @@ const defaults = {
 };
 
 beforeEach(() => {
-  auth.id = 'admin-a';
-  auth.access = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
   vi.clearAllMocks();
   getDefaults.mockResolvedValue({ defaults });
 });
@@ -52,14 +38,6 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('admin CloudLab settings', () => {
-  it('requires admin permission before fetching defaults', () => {
-    auth.access = { allowed: true, permissions: ['agent.use'] };
-    render(<CloudLabSettings />);
-
-    expect(screen.getByText('Admin access required')).toBeInTheDocument();
-    expect(getDefaults).not.toHaveBeenCalled();
-  });
-
   it('loads the saved CloudLab defaults', async () => {
     render(<CloudLabSettings />);
 
@@ -81,11 +59,9 @@ describe('admin CloudLab settings', () => {
     expect(screen.getByLabelText('Template project')).toBeVisible();
     expect(screen.getByLabelText('Template name')).toBeVisible();
     expect(screen.getByLabelText('CloudLab SSH user')).toBeVisible();
-    // Servers sign in with the one key under SSH key in Settings → Compute.
     expect(screen.queryByLabelText(/SSH key/)).not.toBeInTheDocument();
     expect(screen.getByLabelText('Node type profile parameter')).toBeVisible();
     expect(screen.queryByText('SSH public key')).not.toBeInTheDocument();
-    // Read-only until Edit, with nothing to review yet.
     expect(screen.getByLabelText('CloudLab project')).toBeDisabled();
     expect(
       screen.queryByRole('button', { name: `Review ${CARD} changes` }),
@@ -123,7 +99,6 @@ describe('admin CloudLab settings', () => {
 
     await waitFor(() => expect(saveDefaults).toHaveBeenCalledWith(updated));
     expect(preferences).toHaveValue('r650\nr6615\nc6620');
-    // Saved: the card is read-only again.
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(preferences).toBeDisabled();
     expect(screen.getByRole('button', { name: `Edit ${CARD}` })).toBeVisible();
@@ -192,7 +167,6 @@ describe('admin CloudLab settings', () => {
     );
     expect(project).toBeDisabled();
     expect(screen.getByRole('button', { name: `Edit ${CARD}` })).toHaveFocus();
-    // So the page reads the catalog again, and the forms that start from it see the change.
     expect(onSaved).toHaveBeenCalledOnce();
   });
 
@@ -206,7 +180,6 @@ describe('admin CloudLab settings', () => {
     fireEvent.change(input, { target: { value: 'new-template' } });
     const dialog = reviewAndApply(CARD);
 
-    // The review stays open with the reason; Back to editing keeps the draft.
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Settings unavailable');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Settings unavailable');

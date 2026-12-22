@@ -1,32 +1,20 @@
 import { type Locator, type Page } from '@playwright/test';
+import { overlaps, state } from './fixture';
 import { expect, test } from './network-change';
 
-// The composer's popovers (the + menu, Prompt options, the Project picker,
-// the run settings panel and a task's model list), its buttons' tooltips and
-// its growing box, laid out by a browser. Every popover opens under the box,
-// on its control's side, where the box has 160px of room under it or the
-// popover is shorter than the room: New task's box, mid-page. A task's box
-// rests at the bottom of the window, so there they open above it. The run
-// settings panel asks for room for 180px of models. The + menu
-// once spanned the composer; it, the Project picker and the run settings
-// panel opened above New task's box, over the page's heading or the draft;
-// Prompt options opened a tray that pushed the composer and the page down;
-// the Prompt options tooltip covered the project picker above it; and the box
-// had the browser's resize grip and a fixed height.
+// Every popover opens under the box, on its control's side, where the box has 160px of room under
+// it or the popover is shorter than the room; above it otherwise. The run settings panel asks for
+// room for 180px of models.
 
 const DESKTOP = { width: 1440, height: 900 };
 const LAPTOP = { width: 1084, height: 685 };
 const PHONE = { width: 404, height: 685 };
 const TALL_PHONE = { width: 390, height: 844 };
-/** Between the box and a popover beside it. */
 const GAP = 8;
 const LINE = 24;
 
-test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  // Every row the menu can hold: plugins for the agent, and a repository for
-  // its environment.
   await page.route('**/api/v1/agent/config', async (route) => {
     const config = await (await route.fetch()).json();
     await route.fulfill({ json: { ...config, plugin_runtimes: ['codex'] } });
@@ -34,25 +22,15 @@ test.beforeEach(async ({ page, request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  const state = await (await request.get('/__fixture/state')).json();
-  expect(state.unknown).toEqual([]);
-  expect(state.creates).toEqual([]);
+  const seen = await state(request);
+  expect(seen.unknown).toEqual([]);
+  expect(seen.creates).toEqual([]);
 });
 
 async function box(locator: Locator) {
   const found = await locator.boundingBox();
   expect(found).not.toBeNull();
   return found!;
-}
-
-function overlaps(
-  a: { x: number; y: number; width: number; height: number },
-  b: { x: number; y: number; width: number; height: number },
-) {
-  return (
-    Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 0.5 &&
-    Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 0.5
-  );
 }
 
 async function expectInWindow(page: Page, locator: Locator) {
@@ -79,7 +57,6 @@ async function taskPage(page: Page) {
   return field;
 }
 
-/** `panel` is under the composer, 8px from it, and inside the window. */
 async function expectUnderComposer(page: Page, panel: Locator) {
   const composer = await box(page.locator('.ui-composer'));
   const placed = await box(panel);
@@ -88,7 +65,6 @@ async function expectUnderComposer(page: Page, panel: Locator) {
   return { composer, placed };
 }
 
-/** `panel` is above the composer, 8px from it, and inside the window. */
 async function expectAboveComposer(page: Page, panel: Locator) {
   const composer = await box(page.locator('.ui-composer'));
   const placed = await box(panel);
@@ -97,10 +73,6 @@ async function expectAboveComposer(page: Page, panel: Locator) {
   return { composer, placed };
 }
 
-/**
- * `placed` starts at its control's left edge, or further left where it would
- * otherwise pass the composer's right edge or the window's.
- */
 function expectOnItsControl(
   page: Page,
   placed: { x: number; width: number },
@@ -130,7 +102,6 @@ for (const size of [DESKTOP, LAPTOP, TALL_PHONE]) {
     await expect(projects.getByRole('searchbox')).toBeFocused();
     let { composer, placed } = await expectUnderComposer(page, projects);
     expectOnItsControl(page, placed, await box(project), composer);
-    // Each footer action is read whole where the panel has its full width.
     if (size !== TALL_PHONE) {
       expect(Math.abs(placed.width - 560)).toBeLessThan(1);
       const cut = await projects.evaluate((panel) =>
@@ -149,8 +120,6 @@ for (const size of [DESKTOP, LAPTOP, TALL_PHONE]) {
     await expect(settings.getByRole('listbox', { name: 'Model', exact: true })).toBeFocused();
     ({ composer, placed } = await expectUnderComposer(page, settings));
     expectOnItsControl(page, placed, await box(chip), composer);
-    // The agents are a column beside the models, or on a phone one row over
-    // them; the reasoning level is a row under both.
     const [agents, models, reasoning] = await Promise.all(
       ['agent', 'model', 'reasoning'].map((name) =>
         box(settings.locator(`[data-run-setting="${name}"]`)),
@@ -168,7 +137,6 @@ for (const size of [DESKTOP, LAPTOP, TALL_PHONE]) {
     expect(Math.abs(reasoning.width - placed.width)).toBeLessThan(3);
     await page.keyboard.press('Escape');
     await expect(settings).toBeHidden();
-    // Neither moved the box.
     expect(await box(page.locator('.ui-composer'))).toEqual(composerBefore);
   });
 }
@@ -207,8 +175,6 @@ test('the run settings list eight agents a row each, in view or scrolled to, bes
     await expectUnderComposer(page, settings);
     const group = settings.getByRole('radiogroup', { name: 'Agent' });
     await expect(group.getByRole('radio')).toHaveCount(8);
-    // One agent a row, or on a phone all in one row that scrolls sideways:
-    // the agents never wrap onto two or three lines, and no name is cut short.
     const rows = await group.locator('label').evaluateAll((labels) =>
       labels.map((label) => {
         const name = label.querySelector('span span')!;
@@ -222,10 +188,7 @@ test('the run settings list eight agents a row each, in view or scrolled to, bes
     expect(new Set(rows.map((row) => row.top)).size).toBe(size === TALL_PHONE ? 1 : 8);
     expect(new Set(rows.map((row) => row.left)).size).toBe(size === TALL_PHONE ? 8 : 1);
     expect(rows.map((row) => row.cut)).toEqual(Array(8).fill(0));
-    // The chosen agent is in view as the panel opens.
     await expect(group.locator('label:has(input:checked)')).toBeInViewport({ ratio: 1 });
-    // The last agent is reached from the keyboard, inside the panel; the
-    // model and the reasoning row stay in view beside and under the agents.
     await group.getByRole('radio', { checked: true }).focus();
     await page.keyboard.press('End');
     const last = group.getByRole('radio', { name: 'pi', exact: true });
@@ -234,7 +197,6 @@ test('the run settings list eight agents a row each, in view or scrolled to, bes
     await expect(settings.getByRole('option', { name: 'fixture-model' })).toBeInViewport({
       ratio: 1,
     });
-    // All five levels share one row under the two columns.
     const reasoning = settings.getByRole('radiogroup', { name: 'Reasoning' });
     await expect(reasoning).toBeInViewport({ ratio: 1 });
     await expect(reasoning.getByRole('radio')).toHaveCount(5);
@@ -245,7 +207,6 @@ test('the run settings list eight agents a row each, in view or scrolled to, bes
       );
     expect(new Set(tops).size).toBe(1);
     await expectInWindow(page, settings);
-    // Chosen, the last agent is in view when the panel next opens.
     await last.focus();
     await page.keyboard.press('Space');
     await expect(last).toBeChecked();
@@ -275,12 +236,8 @@ for (const size of [DESKTOP, LAPTOP, PHONE, { width: 1084, height: 520 }]) {
     expect(Math.abs(placed.width - 280)).toBeLessThan(1);
     expect(Math.abs(placed.x - (await box(plus)).x)).toBeLessThan(1);
     await expectInWindow(page, menu);
-    // It opens over the page: the composer stays where it was.
     expect(await box(composer)).toEqual(before);
 
-    // Under the box, clear of the draft, where the box has 160px of room
-    // under it. On a large screen every row shows at once; on a laptop screen
-    // the menu takes the room there is and scrolls to its last rows.
     if (size === DESKTOP || size === LAPTOP) {
       await expectUnderComposer(page, menu);
       expect(overlaps(placed, before)).toBe(false);
@@ -289,7 +246,6 @@ for (const size of [DESKTOP, LAPTOP, PHONE, { width: 1084, height: 520 }]) {
       expect(await menu.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
     }
 
-    // The last row, whether the menu shows it whole or scrolls to it.
     await page.keyboard.press('End');
     const last = menu.getByRole('menuitem', { name: /Environment/ });
     await expect(last).toBeFocused();
@@ -311,12 +267,10 @@ test('on a task page, where the box is at the bottom of the window, its popovers
   let { composer, placed } = await expectAboveComposer(page, menu);
   expect(Math.abs(placed.width - 280)).toBeLessThan(1);
   expectOnItsControl(page, placed, await box(plus), composer);
-  // Every row shows at once.
   expect(await menu.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
 
-  // The model for the next message, and its reasoning level.
   for (const name of ['Model for this run', 'Reasoning for this run']) {
     const control = page.getByRole('button', { name, exact: true });
     await control.click();
@@ -344,8 +298,6 @@ for (const where of ['new task', 'task page'] as const) {
     await expect(panel.getByRole('button', { name: 'Improve prompt' })).toBeVisible();
     expect(await box(composer)).toEqual(composerBefore);
     expect(await box(options)).toEqual(optionsBefore);
-    // On its button's side, and never over the draft or the composer: under
-    // New task's box, and above a task's.
     const { placed } = await (where === 'new task'
       ? expectUnderComposer(page, panel)
       : expectAboveComposer(page, panel));
@@ -354,7 +306,6 @@ for (const where of ['new task', 'task page'] as const) {
     expect(overlaps(placed, await box(field))).toBe(false);
     await expectInWindow(page, panel);
 
-    // A press elsewhere, on an empty part of the page, puts it away.
     const [x, y] = where === 'new task' ? [1064, 120] : [700, 300];
     await page.mouse.click(x, y);
     await expect(panel).toBeHidden();
@@ -401,8 +352,6 @@ for (const [where, resting] of [
     const height = () => field.evaluate((element) => element.getBoundingClientRect().height);
     const scrolls = () => field.evaluate((element) => element.scrollHeight > element.clientHeight);
 
-    // New task keeps its three-line box at rest, the page's subject; a task's
-    // box is one line.
     const rest = await height();
     expect(rest).toBeCloseTo(resting * LINE + (where === 'new task' ? 24 : 16), 0);
     for (const count of [1, 3, 5, 8]) {
@@ -455,8 +404,6 @@ test('a suggestion chip starts its part of the request in the box, once', async 
   await field.fill('Fix the login error');
   const chip = page.getByRole('button', { name: 'Include a failure reproduction' });
   await expect(chip).toBeInViewport({ ratio: 1 });
-  // One line under the chips: where they come from, or the pointed chip's
-  // advice, which wraps inside the room the line keeps, so nothing moves.
   const note = page.locator('[data-suggestion-note]');
   await expect(note).toHaveText('Suggested from your recent requests');
   const [chipAt, noteAt] = [await box(chip), await box(note)];
@@ -467,7 +414,6 @@ test('a suggestion chip starts its part of the request in the box, once', async 
   await chip.click();
   await expect(field).toHaveValue('Fix the login error\nSteps to reproduce: ');
   await expect(field).toBeFocused();
-  // Pressed again, it adds nothing.
   await chip.click();
   await expect(field).toHaveValue('Fix the login error\nSteps to reproduce: ');
   await page.keyboard.type('open /login');
@@ -505,7 +451,6 @@ test.describe('on a touch screen', () => {
     const field = await newTask(page);
     const region = page.getByRole('region', { name: 'Suggestions for your next request' });
     await expect(region.getByText(NOTE, { exact: false })).toBeHidden();
-    // Until then the line under the chips says where they come from.
     const note = region.locator('[data-suggestion-note]');
     await expect(note).toHaveText('Suggested from your recent requests');
     const chip = page.getByRole('button', { name: 'Include a failure reproduction' });
@@ -540,7 +485,6 @@ for (const size of [LAPTOP, PHONE]) {
       await expect(toggle).toBeVisible();
       expect(Math.abs((await box(panel)).width - 280)).toBeLessThan(1);
       await expectInWindow(page, panel);
-      // The back row and each row's switch stay inside it.
       const spill = await panel.evaluate((element) => {
         const outer = element.getBoundingClientRect();
         return [...element.querySelectorAll<HTMLElement>('button, input, a, li, [role="switch"]')]
@@ -556,7 +500,6 @@ for (const size of [LAPTOP, PHONE]) {
       expect(await panel.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
       await expect(toggle).toBeInViewport({ ratio: 1 });
       await expect(panel.getByRole('button', { name: /Back/ })).toBeInViewport({ ratio: 1 });
-      // One server is no list to search.
       await expect(panel.getByRole('searchbox')).toHaveCount(0);
       await page.keyboard.press('Escape');
       await page.keyboard.press('Escape');

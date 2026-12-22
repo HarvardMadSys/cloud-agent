@@ -31,9 +31,9 @@ describe('compute API contracts', () => {
 
     await removeComputeServer('resource/one', 4, { force: true });
 
-    expect(fetch.mock.calls[0][1]).toBe('/admin/agent/servers/resource%2Fone?force=true');
-    expect(fetch.mock.calls[0][2]?.method).toBe('DELETE');
-    expect(JSON.parse(String(fetch.mock.calls[0][2]?.body))).toEqual({ expected_revision: 4 });
+    expect(fetch.mock.calls[0][0]).toBe('/admin/agent/servers/resource%2Fone?force=true');
+    expect(fetch.mock.calls[0][1]?.method).toBe('DELETE');
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ expected_revision: 4 });
   });
 
   it('removes the encoded account or SSH key at the reviewed revision', async () => {
@@ -41,9 +41,9 @@ describe('compute API contracts', () => {
 
     await expect(removeComputeConnection('key/one', 2)).resolves.toEqual({ removed: true });
 
-    expect(fetch.mock.calls[0][1]).toBe('/admin/agent/compute-connections/key%2Fone');
-    expect(fetch.mock.calls[0][2]?.method).toBe('DELETE');
-    expect(JSON.parse(String(fetch.mock.calls[0][2]?.body))).toEqual({ expected_revision: 2 });
+    expect(fetch.mock.calls[0][0]).toBe('/admin/agent/compute-connections/key%2Fone');
+    expect(fetch.mock.calls[0][1]?.method).toBe('DELETE');
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ expected_revision: 2 });
   });
 
   it('writes secrets only in an authenticated connection body and omits provider on update', async () => {
@@ -58,16 +58,16 @@ describe('compute API contracts', () => {
       },
       'connection/one',
     );
-    expect(fetch.mock.calls[0][1]).toBe('/admin/agent/compute-connections/connection%2Fone');
-    expect(fetch.mock.calls[0][2]?.method).toBe('PATCH');
-    const body = JSON.parse(String(fetch.mock.calls[0][2]?.body));
+    expect(fetch.mock.calls[0][0]).toBe('/admin/agent/compute-connections/connection%2Fone');
+    expect(fetch.mock.calls[0][1]?.method).toBe('PATCH');
+    const body = JSON.parse(String(fetch.mock.calls[0][1]?.body));
     expect(body).toEqual({
       name: 'Cloud account',
       configuration: {},
       secret: 'secret-token',
       expected_revision: 3,
     });
-    expect(String(fetch.mock.calls[0][1])).not.toContain('secret-token');
+    expect(String(fetch.mock.calls[0][0])).not.toContain('secret-token');
   });
 
   it('imports observation without any SSH deployment fields', async () => {
@@ -82,7 +82,7 @@ describe('compute API contracts', () => {
       configuration: { experiment_id: 'experiment-a' },
     };
     await importComputeResource(request);
-    expect(JSON.parse(String(fetch.mock.calls[0][2]?.body))).toEqual({
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({
       request_id: 'request-a',
       name: 'Imported lab',
       provider_id: 'cloudlab',

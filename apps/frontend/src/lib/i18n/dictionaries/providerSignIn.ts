@@ -1,19 +1,13 @@
-// Signing in with the deployment's identity provider: the Continue button on
-// the sign-in and sign-up pages, the page the provider sends the browser back
-// to, and the provider's row on the Account page. `{name}` is the provider's
-// name as the deployment configured it.
-
 export const providerSignInEn = {
   'providerSignIn.continue': 'Continue with {name}',
   'providerSignIn.leaving': 'Opening {name}…',
-  // One sentence around a link to the Terms: before it, the link, after it.
+  // One sentence around a link to the Terms.
   'providerSignIn.termsBefore': 'By continuing with {name}, you agree to the',
   'providerSignIn.termsLink': 'Terms of Service',
   'providerSignIn.termsAfter': '.',
   'providerSignIn.existingHint':
     'Have an account here already? Sign in to it first, then link {name} from your Account page, so you do not get a second account.',
   'providerSignIn.startFailed': 'Could not start signing in with {name}. Try again.',
-  // The sign-up page where only the provider can make the account.
   'providerSignIn.signupDescription': 'Create your account by continuing with {name}.',
 
   'providerSignIn.finishing': 'Finishing signing in…',
@@ -55,6 +49,5 @@ export const providerSignInEn = {
   'providerSignIn.lastMethod':
     'Add a phone number, or an email address and a password, first: without them this account could not sign in.',
   'providerSignIn.notLinkedNow': 'This account is not linked any more.',
-  // A provider-only account proves itself by a recent sign-in with its provider.
   'providerSignIn.signInAgain': 'Sign in again with {name}',
 } as const;

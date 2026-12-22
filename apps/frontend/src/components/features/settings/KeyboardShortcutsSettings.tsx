@@ -6,9 +6,7 @@ import { useAuth, useT } from '@/components/providers';
 import {
   DEFAULT_KEYBOARD_SHORTCUTS,
   SHORTCUT_ACTIONS,
-  SHORTCUT_LABELS,
   TRAJECTORY_KEYS,
-  TRAJECTORY_KEY_LABELS,
   chordLabel,
   hasPrimaryModifier,
   isReservedShortcut,
@@ -31,7 +29,6 @@ function builtInShortcuts(apple: boolean) {
   ] as const;
 }
 
-/** The primary modifier by the name its key carries. */
 function modifierName(apple: boolean): string {
   return apple ? 'Command' : 'Ctrl';
 }
@@ -39,7 +36,7 @@ function modifierName(apple: boolean): string {
 const KEYCAP =
   'inline-flex h-6 min-w-6 items-center justify-center rounded-md border border-border border-b-2 bg-surface px-1.5 font-sans text-xs font-medium text-foreground/80';
 
-/** A chord such as "Ctrl + Shift + B", one keycap per key; the plus signs are read, not drawn. */
+/** A chord, one keycap per key; the plus signs are read, not drawn. */
 function Keys({ id, chord }: { id?: string; chord: string }) {
   return (
     <span id={id} className="inline-flex items-center gap-1">
@@ -58,7 +55,6 @@ function Keys({ id, chord }: { id?: string; chord: string }) {
   );
 }
 
-/** A fixed shortcut: what it does, and its keys. */
 function FixedShortcut({ label, chord }: { label: string; chord: string }) {
   return (
     <SettingsRow as="li" plain title={label}>
@@ -83,7 +79,7 @@ function ShortcutRow({
   const [recording, setRecording] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const label = t(SHORTCUT_LABELS[action]);
+  const label = t(`settings.shortcuts.${action}`);
   const binding = shortcuts[action];
   const errorId = `shortcut-${action}-error`;
 
@@ -140,7 +136,9 @@ function ShortcutRow({
             }
             const conflict = shortcutConflict(shortcuts, action, next);
             if (conflict) {
-              setError(t('settings.shortcuts.conflict', { action: t(SHORTCUT_LABELS[conflict]) }));
+              setError(
+                t('settings.shortcuts.conflict', { action: t(`settings.shortcuts.${conflict}`) }),
+              );
               return;
             }
             onChange(next);
@@ -252,7 +250,7 @@ export function KeyboardShortcutsSettings() {
             />
           </SettingsRow>
           {TRAJECTORY_KEYS.map(({ action, key }) => (
-            <FixedShortcut key={action} label={t(TRAJECTORY_KEY_LABELS[action])} chord={key} />
+            <FixedShortcut key={action} label={t(`trajectory.keys.${action}`)} chord={key} />
           ))}
         </SettingsGroup>
       </SettingsSection>

@@ -1,5 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import postcss from 'postcss';
 import resolveConfig from 'tailwindcss/resolveConfig';
 import ts from 'typescript';
@@ -17,44 +16,23 @@ import {
   UI_SPRING_SMOOTH,
   UI_SPRING_SNAPPY,
 } from '@/lib/motion';
+import { read, sources } from './colorTestSupport';
 
 /**
- * Motion takes the tokens in globals.css and nothing else. A hover or a press
- * takes `--ui-duration-fast` (160ms), something arriving `--ui-duration-enter`
- * (240ms), something leaving `--ui-duration-exit` (170ms, about 30% shorter),
- * all on `--ui-ease`. A transform takes a spring instead: `snappy` (260ms, a
- * control answering a press), `smooth` (360ms, a surface arriving) or `gentle`
- * (560ms, an agent's state changing), each a `--ui-duration-*` with the
- * `--ui-spring-*` of the same name. When every control picks its own 0.15s, 0.2s or 0.3s and
- * its own curve, nothing about writing one more warns you; the app just stops
- * moving as one thing.
+ * Fails on a duration or an easing that is not a motion token (globals.css): in a stylesheet's
+ * `transition`, `animation`, custom property or `@apply`, in a Tailwind class, in a style set from
+ * script, and in a Web Animation.
  *
- * So this reads every stylesheet and every component and fails on a duration
- * or an easing that is not a token: in a `transition` or `animation`
- * declaration or a custom property, in an `@apply`, in a Tailwind class
- * (`duration-*`, `ease-*`, `animate-[...]`, an arbitrary `[transition:...]`,
- * or one finished in script, `duration-${...}`), in a style set from script,
- * and in a script's Web Animation, whose duration and easing come from
- * lib/motion.ts. The repository has no stylelint, and one check over both the
- * CSS and the class lists is simpler than two linters.
+ * Classes are read where they are classes: a prop or name ending in Class, Classes or ClassName,
+ * the arguments of `cn`, `clsx` or `twMerge`, and the constants and functions those name, across
+ * imports.
  *
- * Classes are read where they are classes: a `className` (or another prop or
- * name that ends in Class, Classes or ClassName), the arguments of `cn`,
- * `clsx` or `twMerge`, and the constants and functions those name, in their
- * own file or the one they are imported from. A word such as "ease-of-use" in
- * a sentence is not a class.
- *
- * A looping animation, such as a spinner or a pulse, is an indicator with a
- * rhythm of its own, not a transition, and keeps its timing. So do the few
- * motions paced with something else on purpose, which `PACED_RULES` and
- * `PACED_CLASSES` name with the reason.
+ * A looping animation keeps its own rhythm, and so do the motions `PACED_RULES` and `PACED_CLASSES`
+ * name.
  */
 
-const SRC = resolve(__dirname, '..');
-const GLOBALS = join(SRC, 'styles/globals.css');
-const MOTION_MODULE = join(SRC, 'lib/motion.ts');
+const MOTION_MODULE = 'lib/motion.ts';
 
-/** The token definitions, in globals.css, and their copies for script. */
 const TOKENS: Record<string, string> = {
   '--ui-duration-fast': `${UI_DURATION_FAST_MS}ms`,
   '--ui-duration-enter': `${UI_DURATION_ENTER_MS}ms`,
@@ -79,7 +57,7 @@ const EASING_NAMES = new Set([
 const TOKEN_USE =
   /var\(\s*--ui-(?:duration-(?:fast|enter|exit|snappy|smooth|gentle)|ease|spring-(?:snappy|smooth|gentle))\s*\)/g;
 
-/** The token names Tailwind is given (`duration-enter`), from its config. */
+/** The token names Tailwind is given (`duration-enter`). */
 const TAILWIND_NAMES = {
   duration: new Set(Object.keys(config.theme?.extend?.transitionDuration ?? {})),
   ease: new Set(Object.keys(config.theme?.extend?.transitionTimingFunction ?? {})),
@@ -90,10 +68,7 @@ TAILWIND_NAMES.ease.delete('DEFAULT');
 const THEME = resolveConfig(config).theme;
 const ANIMATIONS = THEME.animation as Record<string, string>;
 
-/**
- * The names Tailwind makes a class of (`duration-200`, `ease-out`), its own
- * and the tokens'. Any other `duration-*` makes no CSS, so it moves nothing.
- */
+/** Any other `duration-*` makes no CSS. */
 const TAILWIND_UTILITIES = {
   duration: new Set(Object.keys(THEME.transitionDuration as Record<string, string>)),
   ease: new Set(Object.keys(THEME.transitionTimingFunction as Record<string, string>)),
@@ -101,7 +76,6 @@ const TAILWIND_UTILITIES = {
 TAILWIND_UTILITIES.duration.delete('DEFAULT');
 TAILWIND_UTILITIES.ease.delete('DEFAULT');
 
-/** Tailwind's named animations that loop (`spin`, `pulse`), and `none`. */
 const LOOPING_ANIMATIONS = new Set(
   Object.entries(ANIMATIONS)
     .filter(([, value]) => value === 'none' || /\binfinite\b/.test(value))
@@ -111,9 +85,8 @@ const LOOPING_ANIMATIONS = new Set(
 const DEMO = 'components/features/landing';
 
 /**
- * Stylesheet rules paced with something other than the interface. A rule is
- * exempt when each of its selectors, nesting included, is one `selectors`
- * names or uses only the classes the `drawnBy` components draw and `classes`.
+ * A rule is exempt when each of its selectors is one `selectors` names or uses only `classes` and
+ * those the `drawnBy` components draw.
  */
 const PACED_RULES: {
   file: string;
@@ -129,9 +102,7 @@ const PACED_RULES: {
       `${DEMO}/ProductWindowParts.tsx`,
       `${DEMO}/ProductWindowWorkspace.tsx`,
     ],
-    // The stage the window stands on, which LandingDemo.tsx draws around it.
     classes: ['scene', 'floor', 'rig'],
-    // The hero's stage bar, which runs for its stage's length (`--dur`).
     selectors: [".flowStep[data-state='current'] .flowBar[data-running='true']"],
     why:
       "the home page's product window plays a script: its transitions are paced with " +
@@ -139,7 +110,7 @@ const PACED_RULES: {
   },
 ];
 
-/** Class lists paced with something other than the interface, each as written. */
+/** Each run as written. */
 const PACED_CLASSES: { file: string; runs: string[]; why: string }[] = [
   {
     file: 'app/(agents)/admin/settings/DinoProgress.tsx',
@@ -151,14 +122,11 @@ const PACED_CLASSES: { file: string; runs: string[]; why: string }[] = [
   },
 ];
 
-/** A time, a timing keyword or a timing function, as CSS writes them. */
 const RAW_TIMING =
   /(?:cubic-bezier|steps|linear)\([^)]*\)|(?<![\w.-])(?:\d+\.?\d*|\.\d+)m?s(?![\w-])|(?<![\w-])(?:ease(?:-in-out|-in|-out)?|linear|step-start|step-end)(?![\w-])/g;
 
-/** No time at all, which is how a duration switches motion off. */
 const ZERO_TIME = /^0+(?:\.0+)?m?s$/;
 
-/** The raw durations and easings in a CSS value, leaving the tokens out. */
 function rawTimings(value: string): string[] {
   const rest = value.replace(TOKEN_USE, ' ');
   return [...rest.matchAll(RAW_TIMING)].map(([match]) => match).filter((m) => !ZERO_TIME.test(m));
@@ -181,11 +149,7 @@ function listItems(value: string): string[] {
   return [...items, value.slice(start)];
 }
 
-/**
- * What in a `transition` or `animation` value is not a token: raw timings,
- * and variables that are not tokens (`var(--dur)`). Nothing, for a loop; the
- * other items of the same list are still read.
- */
+/** What in a `transition` or `animation` value is not a token; nothing for a loop. */
 export function rawMotion(value: string): string[] {
   return listItems(value.replace(TOKEN_USE, ' ')).flatMap((item) => {
     if (/\binfinite\b/.test(item)) return [];
@@ -196,10 +160,8 @@ export function rawMotion(value: string): string[] {
 
 const MOTION_PROPERTY = /^(?:transition|animation)(?:-duration|-timing-function)?$/;
 
-/** The same properties as script names them on a style: `transitionDuration`. */
 const MOTION_STYLE_KEY = /^(?:transition|animation)(?:Duration|TimingFunction)?$/;
 
-/** A class without its variants: `motion-safe:duration-200` is `duration-200`. */
 function utilityOf(token: string): string {
   let depth = 0;
   let start = 0;
@@ -212,7 +174,6 @@ function utilityOf(token: string): string {
   return token.slice(start).replace(/^!/, '');
 }
 
-/** A `duration-*` or `ease-*` class: a token's, one Tailwind makes, or none. */
 function timingClass(kind: 'duration' | 'ease', value: string): string | null {
   if (TAILWIND_NAMES[kind].has(value)) return null;
   const made = TAILWIND_UTILITIES[kind].has(value) || /^\[.+\]$/.test(value);
@@ -220,7 +181,6 @@ function timingClass(kind: 'duration' | 'ease', value: string): string | null {
   return kind === 'duration' ? 'a duration' : 'an easing';
 }
 
-/** Why a Tailwind class sets a duration or easing that is not a token, or null. */
 export function rawMotionClass(token: string): string | null {
   const utility = utilityOf(token);
   const timing = /^(duration|ease)-(.+)$/.exec(utility);
@@ -241,32 +201,27 @@ export function rawMotionClass(token: string): string | null {
 /** A class that script finishes: `duration-${pace}`, `'ease-' + curve`. */
 const FINISHED_IN_SCRIPT = /(?:^|\s)(?:\S*:)?!?(duration|ease|animate)-\[?$/;
 
-/** A string, or a piece of a template between its `${...}` holes, read as a class list. */
+/** A string, or a piece of a template between its holes, read as a class list. */
 interface ClassRun {
   file: string;
   line: number;
   text: string;
 }
 
-/** A module of the app, parsed, with what its names stand for. */
 interface Module {
   file: string;
   source: ts.SourceFile;
-  /** What each name declared here holds: a constant's value, a function's body. */
+  /** A constant's value, a function's body. */
   declarations: Map<string, ts.Node[]>;
-  /** Each imported name: the module it comes from, and its name there. */
   imports: Map<string, { file: string; name: string }>;
 }
 
-/** A name that holds classes: `className`, `contentClassName`, `ROW_CLASSES`, `itemClass`. */
 const CLASS_HOLDER = /class(?:es|name)?$/i;
 
-/** Functions that join class lists. */
 const CLASS_JOINERS = new Set(['cn', 'clsx', 'classnames', 'classNames', 'twMerge', 'twJoin']);
 
 const MODULE_ENDINGS = ['', '.ts', '.tsx', '/index.ts', '/index.tsx'];
 
-/** The app's module an import names, if it is one. */
 function moduleNamed(from: string, specifier: string, modules: Map<string, unknown>) {
   let base: string;
   if (specifier.startsWith('@/')) base = specifier.slice(2);
@@ -315,7 +270,7 @@ function parseModule(file: string, text: string, modules: Map<string, unknown>):
   return mod;
 }
 
-/** Where a module says, of its own accord, that it is writing classes. */
+/** Where a module says that it is writing classes. */
 function classRoots(mod: Module): ts.Node[] {
   const roots: ts.Node[] = [];
   const visit = (node: ts.Node): void => {
@@ -339,7 +294,6 @@ function classRoots(mod: Module): ts.Node[] {
   return roots;
 }
 
-/** A name used as a value, not a property's or an attribute's own name. */
 function isReference(node: ts.Identifier): boolean {
   const parent = node.parent;
   if (ts.isPropertyAccessExpression(parent) && parent.name === node) return false;
@@ -350,8 +304,8 @@ function isReference(node: ts.Identifier): boolean {
 }
 
 /**
- * The class runs of every module: the strings at its class roots, and in
- * the constants and functions those name, followed across imports.
+ * The strings at each module's class roots, and in the constants and functions those name, followed
+ * across imports.
  */
 export function classRunsOf(modules: Map<string, Module>): ClassRun[] {
   const runs: ClassRun[] = [];
@@ -399,7 +353,6 @@ function pacedRun(run: ClassRun): boolean {
   );
 }
 
-/** Raw motion in one class run, as `file:line: what`. */
 function runMotion(run: ClassRun): string[] {
   const at = `${run.file}:${run.line}`;
   const text = run.text.replaceAll('${}', ' ${} ');
@@ -419,8 +372,8 @@ function runMotion(run: ClassRun): string[] {
 }
 
 /**
- * Whether an expression's duration comes from the tokens: it names one, itself
- * or through a constant or function of the same file, and no other number.
+ * Whether an expression names a token's duration, itself or through a constant or function of the
+ * same file, and no other number.
  */
 function tokenDuration(node: ts.Node, file: ts.SourceFile): boolean {
   let token = false;
@@ -441,7 +394,6 @@ function tokenDuration(node: ts.Node, file: ts.SourceFile): boolean {
   return token && !raw;
 }
 
-/** The value of the constant, or the body of the function, called `name`. */
 function declarationNamed(file: ts.SourceFile, name: string): ts.Node | undefined {
   let found: ts.Node | undefined;
   const visit = (node: ts.Node): void => {
@@ -456,7 +408,6 @@ function declarationNamed(file: ts.SourceFile, name: string): ts.Node | undefine
   return found;
 }
 
-/** A Web Animation's options, written in place or as a constant of the same file. */
 function animationOptions(node: ts.Expression | undefined, file: ts.SourceFile) {
   if (node && ts.isIdentifier(node)) {
     const declared = declarationNamed(file, node.text);
@@ -465,7 +416,6 @@ function animationOptions(node: ts.Expression | undefined, file: ts.SourceFile) 
   return node && ts.isObjectLiteralExpression(node) ? node : undefined;
 }
 
-/** What a Web Animation at `node` takes from somewhere other than lib/motion.ts. */
 function animationMotion(node: ts.CallExpression, file: ts.SourceFile, at: string): string[] {
   const options = animationOptions(node.arguments[1], file);
   const property = (key: string) =>
@@ -488,7 +438,6 @@ function animationMotion(node: ts.CallExpression, file: ts.SourceFile, at: strin
   return found;
 }
 
-/** Each `.animate()` whose duration or easing is not from lib/motion.ts. */
 export function rawWebAnimations(source: string, name = 'example.ts'): string[] {
   const file = ts.createSourceFile(name, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const found: string[] = [];
@@ -509,8 +458,8 @@ export function rawWebAnimations(source: string, name = 'example.ts'): string[] 
 }
 
 /**
- * A style value written in script, as CSS would read it: a token's name in a
- * template stands for the token, and anything else computed is a variable.
+ * A style value written in script, as CSS would read it: anything computed but a token is a
+ * variable.
  */
 function styleText(node: ts.TemplateExpression, file: ts.SourceFile): string {
   let text = node.head.text;
@@ -526,7 +475,6 @@ function styleText(node: ts.TemplateExpression, file: ts.SourceFile): string {
   return text;
 }
 
-/** What in a motion style set from script is not a token. */
 function styleMotion(node: ts.Expression, file: ts.SourceFile): string[] {
   if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node)) {
     return styleMotion(node.expression, file);
@@ -544,7 +492,6 @@ function styleMotion(node: ts.Expression, file: ts.SourceFile): string[] {
   return [node.getText(file)];
 }
 
-/** The motion style a node sets, if it sets one: its value. */
 function styleSet(node: ts.Node): ts.Expression | undefined {
   // `style={{ transition: ... }}`, or any object that names the property.
   if (ts.isPropertyAssignment(node)) {
@@ -573,7 +520,6 @@ function styleSet(node: ts.Node): ts.Expression | undefined {
   return undefined;
 }
 
-/** Raw motion a module sets from script: styles and Web Animations. */
 function scriptMotion(mod: Module): string[] {
   const file = mod.source;
   const found: string[] = [];
@@ -591,7 +537,6 @@ function scriptMotion(mod: Module): string[] {
   return found;
 }
 
-/** Raw motion in the given modules, by their paths under src: classes, styles, animations. */
 export function componentMotion(sources: Map<string, string>): string[] {
   const modules = new Map<string, Module>();
   for (const [file, text] of sources) modules.set(file, parseModule(file, text, sources));
@@ -601,17 +546,8 @@ export function componentMotion(sources: Map<string, string>): string[] {
   ];
 }
 
-function filesUnder(dir: string, pattern: RegExp): string[] {
-  return readdirSync(dir).flatMap((entry) => {
-    const full = join(dir, entry);
-    if (statSync(full).isDirectory()) return filesUnder(full, pattern);
-    return pattern.test(entry) ? [full] : [];
-  });
-}
-
-/** The CSS module classes a component draws: `styles.window`. */
 function classesDrawnBy(file: string): string[] {
-  const source = readFileSync(join(SRC, file), 'utf8');
+  const source = read(file);
   return [...source.matchAll(/\bstyles\.(\w+)/g)].map(([, name]) => name);
 }
 
@@ -632,7 +568,6 @@ const PACED_RULE_CLASSES = PACED_RULES.map(
   (paced) => new Set([...paced.drawnBy.flatMap(classesDrawnBy), ...paced.classes]),
 );
 
-/** Whether every selector of a rule is one a paced exemption covers. */
 function pacedRule(file: string, selectors: string[]): boolean {
   return PACED_RULES.some((paced, index) => {
     if (paced.file !== file) return false;
@@ -644,16 +579,14 @@ function pacedRule(file: string, selectors: string[]): boolean {
   });
 }
 
-/** Raw motion in a stylesheet, as `file:line: what`. */
-function stylesheetMotion(path: string): string[] {
-  const file = relative(SRC, path);
-  const root = postcss.parse(readFileSync(path, 'utf8'), { from: path });
+function stylesheetMotion(file: string): string[] {
+  const root = postcss.parse(read(file), { from: file });
   const found: string[] = [];
   root.walkDecls((decl) => {
     if (pacedRule(file, selectorsOf(decl.parent))) return;
     const at = `${file}:${decl.source?.start?.line}`;
     if (decl.prop.startsWith('--')) {
-      if (path === GLOBALS && decl.prop in TOKENS) return;
+      if (file === 'styles/globals.css' && decl.prop in TOKENS) return;
       const raw = rawTimings(decl.value);
       if (raw.length) found.push(`${at}: ${decl.prop} holds ${raw.join(', ')}`);
       return;
@@ -671,12 +604,9 @@ function stylesheetMotion(path: string): string[] {
   return found;
 }
 
-/** Every component and module of the app, by its path under src. */
 function appSources(): Map<string, string> {
-  const paths = filesUnder(SRC, /\.tsx?$/).filter(
-    (path) => !/\.test\.tsx?$/.test(path) && path !== MOTION_MODULE,
-  );
-  return new Map(paths.map((path) => [relative(SRC, path), readFileSync(path, 'utf8')]));
+  const paths = sources().filter((path) => path !== MOTION_MODULE);
+  return new Map(paths.map((path) => [path, read(path)]));
 }
 
 const HOW =
@@ -687,7 +617,7 @@ const HOW =
 
 function tokenDefinitions(): Record<string, string> {
   const defined: Record<string, string> = {};
-  postcss.parse(readFileSync(GLOBALS, 'utf8')).walkDecls((decl) => {
+  postcss.parse(read('styles/globals.css')).walkDecls((decl) => {
     // A long `linear()` is wrapped over several lines by the formatter.
     if (decl.prop in TOKENS)
       defined[decl.prop] = decl.value
@@ -701,7 +631,6 @@ function tokenDefinitions(): Record<string, string> {
 describe('motion tokens', () => {
   it('defines each token in globals.css as lib/motion.ts repeats it', () => {
     expect(tokenDefinitions()).toEqual(TOKENS);
-    // An exit is about 30% faster than an entrance.
     expect(UI_DURATION_EXIT_MS / UI_DURATION_ENTER_MS).toBeGreaterThanOrEqual(0.65);
     expect(UI_DURATION_EXIT_MS / UI_DURATION_ENTER_MS).toBeLessThanOrEqual(0.75);
   });
@@ -731,7 +660,7 @@ describe('motion tokens', () => {
   });
 
   it('finds no duration or easing but the tokens in a stylesheet', () => {
-    const found = filesUnder(SRC, /\.css$/).flatMap(stylesheetMotion);
+    const found = sources(/\.css$/).flatMap(stylesheetMotion);
     expect(found, HOW).toEqual([]);
   });
 
@@ -742,7 +671,7 @@ describe('motion tokens', () => {
   it('keeps each paced exemption in use', () => {
     PACED_RULES.forEach((paced, index) => {
       const covered: string[][] = [];
-      postcss.parse(readFileSync(join(SRC, paced.file), 'utf8')).walkDecls((decl) => {
+      postcss.parse(read(paced.file)).walkDecls((decl) => {
         if (MOTION_PROPERTY.test(decl.prop) && rawMotion(decl.value).length) {
           covered.push(selectorsOf(decl.parent));
         }
@@ -755,17 +684,10 @@ describe('motion tokens', () => {
       for (const selector of paced.selectors) expect(covered.flat(), paced.why).toContain(selector);
     });
     for (const paced of PACED_CLASSES) {
-      const runs = componentMotion(
-        new Map([[paced.file, readFileSync(join(SRC, paced.file), 'utf8')]]),
-      );
+      const runs = componentMotion(new Map([[paced.file, read(paced.file)]]));
       expect(runs, paced.why).toEqual([]);
       const written = classRunsOf(
-        new Map([
-          [
-            paced.file,
-            parseModule(paced.file, readFileSync(join(SRC, paced.file), 'utf8'), new Map()),
-          ],
-        ]),
+        new Map([[paced.file, parseModule(paced.file, read(paced.file), new Map())]]),
       ).map((run) => run.text.trim());
       for (const run of paced.runs) {
         expect(written, paced.why).toContain(run);
@@ -790,7 +712,6 @@ describe('the motion guard', () => {
     expect(rawMotion('opacity var(--ui-duration-enter) var(--ui-ease)')).toEqual([]);
     expect(rawMotion('none')).toEqual([]);
     expect(rawMotion('opacity 0s')).toEqual([]);
-    // A loop keeps its own rhythm, and only the loop does.
     expect(rawMotion('spin 0.8s linear infinite')).toEqual([]);
     expect(rawMotion('spin 0.8s linear infinite, fade 0.3s cubic-bezier(0, 0, 1, 1)')).toEqual([
       '0.3s',
@@ -819,7 +740,6 @@ describe('the motion guard', () => {
       rawMotionClass('animate-[landing-fade_var(--ui-duration-enter)_var(--ui-ease)]'),
     ).toBeNull();
     expect(rawMotionClass('[@media(pointer:coarse)]:min-h-11')).toBeNull();
-    // Words Tailwind makes no class of.
     expect(rawMotionClass('ease-of-use')).toBeNull();
     expect(rawMotionClass('duration-long')).toBeNull();
     expect(rawMotionClass('animate-bounce-in')).toBeNull();

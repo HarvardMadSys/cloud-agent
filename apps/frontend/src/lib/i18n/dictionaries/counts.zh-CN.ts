@@ -1,6 +1,4 @@
-// The Chinese for `./counts.ts`. Chinese counts have one form, so the string
-// for one reads like the string for any other number; only "this" and "these"
-// (这个 / 这些) differ.
+// Chinese counts have one form; only "this" and "these" (这个 / 这些) differ.
 
 import type { countsEn } from './counts';
 

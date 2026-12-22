@@ -1,9 +1,5 @@
-// A conversation's Context view, the Usage page's Context insights, and the
-// ranges they share with the usage history.
-//
-// The words keep four kinds of number apart, as the server does: what an
-// agent CLI reported for one request, the latest of those (never the live
-// window), a window the CLI reported, and an estimate from stored text.
+// The words keep apart what an agent CLI reported for one request, the latest of those (never the
+// live window), a window the CLI reported, and an estimate from stored text.
 
 export const contextEn = {
   'usage.range.label': 'Range',
@@ -73,9 +69,8 @@ export const contextEn = {
     'The CLI compacted the context after this request, so the window now holds less than shown.',
   'context.turnActive': 'Run in progress; newer requests will appear.',
   'context.latestRequest': 'Latest request',
-  // The (i) beside a card's title, which opens its notes.
   'context.about': 'About {card}',
-  // What a note explains, before its sentence: the mark and space are the language's.
+  // The mark and space are the language's.
   'context.noteTerm': '{term}. ',
   'context.diagnostics': 'Diagnostics',
   'context.diagnostics.caption': 'Events, file activity and commands',

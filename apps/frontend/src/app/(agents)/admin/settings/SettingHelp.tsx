@@ -1,15 +1,6 @@
-/**
- * A setting's help: a one-line summary, and a "Learn more" link to the guide
- * section that explains the rest.
- *
- * The backend names the section as `page.md#section` under `docs/developer`,
- * the source of the published guides; the link opens the page built from it.
- */
-
-/** Where the guides under `docs/developer` are published, in English at the root. */
+/** Where the guides under `docs/developer` are published. */
 export const GUIDE_SITE = 'https://doc.agent.hybridinference.org/';
 
-/** The published address of a guide section given as `page.md#section`. */
 export function guideUrl(guide: string): string {
   const [page, section] = guide.split('#', 2);
   const html = page.replace(/\.md$/, '.html');
@@ -17,9 +8,8 @@ export function guideUrl(guide: string): string {
 }
 
 /**
- * "Learn more" about one setting, in a new tab so an unsaved edit stays put.
- * The hidden words name the setting, since a page lists many of these links;
- * the visible two stay on one line.
+ * In a new tab, so an unsaved edit stays put. The hidden words name the setting, since a page lists
+ * many of these links.
  */
 export function LearnMore({ guide, about }: { guide: string; about: string }) {
   return (
@@ -35,11 +25,7 @@ export function LearnMore({ guide, about }: { guide: string; about: string }) {
   );
 }
 
-/**
- * The summary, with `id` on it alone so a field described by it is not also
- * described by the link, then the link when a guide explains the setting.
- * Nothing when there is neither.
- */
+/** `id` is on the summary alone, so a field described by it is not also described by the link. */
 export function SettingHelp({
   id,
   text,

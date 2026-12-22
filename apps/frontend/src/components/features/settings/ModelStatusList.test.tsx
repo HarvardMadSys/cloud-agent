@@ -6,9 +6,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { ModelStatus } from '@/lib/api/modelConnections';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { ModelStatusList } from './ModelStatusList';
-
-// #1684: a model that works with some agents only says why the others cannot
-// use it, from the checks its verification stored, in the owner's language.
+import { readyModel } from '@/test/modelConnections';
 
 const checked = (status: string, category: string) => ({
   status,
@@ -18,13 +16,8 @@ const checked = (status: string, category: string) => ({
 });
 
 /** A model whose Chat Completions and Responses checks failed: Claude Code alone. */
-const claudeCodeOnly: ModelStatus = {
-  model: 'limited-model',
-  status: 'ready',
-  category: null,
-  message: '',
+const claudeCodeOnly = readyModel('limited-model', {
   runtimes: ['claude-code'],
-  paths: [],
   protocols: {
     chat_completions: checked('unsupported', 'request_rejected'),
     responses: checked('failed', 'rate_limited'),
@@ -37,15 +30,16 @@ const claudeCodeOnly: ModelStatus = {
     pi: ['chat_completions'],
   },
   checked_at: '2026-12-21T00:00:00Z',
-  efforts: {},
-  efforts_checked_at: null,
-};
+});
 
 function renderList(statuses: ModelStatus[], locale: 'en' | 'zh-CN' = 'en') {
   localStorage.setItem(LOCALE_STORAGE_KEY, locale);
   return render(
     <LocaleProvider>
-      <ModelStatusList statuses={statuses} efforts={false} />
+      <ModelStatusList
+        statuses={statuses}
+        notUsable="No agent can use this model. Edit the connection to fix it."
+      />
     </LocaleProvider>,
   );
 }

@@ -1,20 +1,13 @@
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
-// A Getting started step that leaves for GitHub opens in place first, saying
-// what GitHub will be asked, and only its own button goes there. Checked in a
-// browser for what jsdom cannot show: Enter and Space on the step, where focus
-// is after each, and that the opened step fits a phone's width.
-
 const AUTHORIZE = 'https://github.com/login/oauth/authorize?client_id=fixture';
-// The fixture names the deployment (AGENT_WEB_APP_NAME in e2e/server.mjs).
 const CONNECT_ABOUT =
   'Authorize Browser Regression Fixture on GitHub so that agents can push branches and open pull requests as you, only in the repository each task works on.';
 const PHONE = { width: 404, height: 685 };
 
-test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  // An owner who has connected nothing, on a first visit.
   await page.route('**/api/v1/agent/config', async (route) => {
     const config = await (await route.fetch()).json();
     await route.fulfill({
@@ -63,16 +56,12 @@ test.beforeEach(async ({ page, request }) => {
       },
     }),
   );
-  // GitHub itself, standing in for the authorization page.
   await page.route('https://github.com/**', (route) =>
     route.fulfill({ contentType: 'text/html', body: '<title>GitHub</title>' }),
   );
 });
 
-test.afterEach(async ({ request }) => {
-  const state = await (await request.get('/__fixture/state')).json();
-  expect(state.unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test('a GitHub step opens from the keyboard, and only its own button goes to GitHub', async ({
   page,
@@ -90,14 +79,12 @@ test('a GitHub step opens from the keyboard, and only its own button goes to Git
   await expect(checklist.getByText(CONNECT_ABOUT)).toBeVisible();
   expect(new URL(page.url()).hostname).not.toBe('github.com');
 
-  // Space closes it and opens it again, as on any button.
   await page.keyboard.press('Space');
   await expect(step).toHaveAttribute('aria-expanded', 'false');
   await expect(checklist.getByText(CONNECT_ABOUT)).toBeHidden();
   await page.keyboard.press('Space');
   await expect(step).toHaveAttribute('aria-expanded', 'true');
 
-  // The next stop is the button that goes, described by the sentence.
   await page.keyboard.press('Tab');
   const go = checklist.getByRole('button', { name: 'Continue to GitHub' });
   await expect(go).toBeFocused();

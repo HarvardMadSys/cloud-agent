@@ -7,11 +7,6 @@ import { useT } from '@/components/providers';
 import { useChecklistOnPage, useFirstRun } from '../firstRun';
 import { GettingStartedStepList, SkipControl, useSkip } from '../GettingStartedSteps';
 
-// The new-task page's getting-started checklist, under the box: every step
-// between a newcomer and a first task, each ticked as it falls behind them,
-// read from the app's first-run answer as the sidebar row reads it. It is
-// there for whoever the row is for, and Skip puts both away.
-
 export function GettingStartedChecklist() {
   const t = useT();
   const headingId = useId();

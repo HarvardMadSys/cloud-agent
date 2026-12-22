@@ -1,5 +1,5 @@
 import type { AdminRun, AdminRunFilters } from './adminRuns';
-import { getJson } from './request';
+import { getJson, withQuery } from './request';
 
 interface AdminConversation {
   thread_id: string;
@@ -38,11 +38,7 @@ export interface AdminConversationDetail {
 }
 
 export function conversationQuery(filters: AdminRunFilters): string {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(filters)) {
-    if (value !== undefined && value !== '') params.set(key, String(value));
-  }
-  return params.size ? `?${params}` : '';
+  return withQuery('', { ...filters });
 }
 
 export function conversationHref(threadId: string, filters: AdminRunFilters = {}): string {

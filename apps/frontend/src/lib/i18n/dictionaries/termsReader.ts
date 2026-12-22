@@ -1,5 +1,3 @@
-// The Terms of Service reader: the standalone page, and the dialog sign-up
-// opens so the Terms are read and agreed to without leaving the form.
 export const termsReaderEn = {
   'terms.eyebrow': 'Legal',
   'terms.loadFailed': 'The Terms of Service could not be loaded.',

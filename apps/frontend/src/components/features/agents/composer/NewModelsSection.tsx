@@ -21,9 +21,8 @@ export const NEW_MODELS_SECTION = 'data-new-models-section';
 const SEEN_SHARE = 0.5;
 
 /**
- * Tell `onSeen` which models' rows come into view as the list they are in
- * scrolls. Without IntersectionObserver every row listed counts as seen once
- * drawn.
+ * Tell `onSeen` which models' rows come into view as their list scrolls. Without
+ * IntersectionObserver every row counts as seen once drawn.
  */
 function useRowsSeen(
   section: RefObject<HTMLElement>,
@@ -53,20 +52,9 @@ function useRowsSeen(
 }
 
 /**
- * The new models (`useNewModels`) under the run settings panel's models, in
- * the same scrolling list: each marked New, under the connection it can be
- * added to, with an Add that does what Settings → Models' Add does, and what
- * adding one costs under them. A connection is named only when more than one
- * offers models, to tell their Adds apart. Beside the title, a link to the
- * same models in Settings → Models. The models to choose from come first, so
- * a short panel opens on them; the panel's Model heading says how many new
- * ones wait below and goes to them (`NEW_MODELS_SECTION`).
- *
- * A model counts as seen (`onSeen`) once its row has been in view, or its Add
- * has had focus, as a keyboard or screen reader reaches it. A model added
- * here joins the list above once the composer reads its connection again; its
- * Add goes, and the next one offered takes focus, else one before it.
- * Nothing renders while there is nothing new to offer.
+ * The new models (`useNewModels`) under the run settings panel's models, each with an Add. A model
+ * counts as seen once its row has been in view or its Add has had focus. Once added, its Add goes
+ * and the next one offered, else one before it, takes focus.
  */
 export function NewModelsSection({
   offers,
@@ -80,8 +68,7 @@ export function NewModelsSection({
   const t = useT();
   const id = useId();
   const section = useRef<HTMLElement>(null);
-  // The Adds to give focus to once the section is drawn without the one just
-  // pressed: the first that can take it does. Focus moved elsewhere stays.
+  // The Adds to give focus to once the section is drawn without the one just pressed.
   const [refocus, setRefocus] = useState<string[] | null>(null);
   const offersKey = JSON.stringify(offers.map((offer) => [offer.connection_id, offer.models]));
   // Which model each Add adds, by its `data-focus`; new only when the offers change.
@@ -117,7 +104,6 @@ export function NewModelsSection({
     <section
       ref={section}
       aria-labelledby={`${id}-title`}
-      // An Add reached from the keyboard or by a screen reader is seen.
       onFocus={(event) => {
         const model = modelOf.get((event.target as HTMLElement).dataset.focus ?? '');
         if (model) onSeen([model]);

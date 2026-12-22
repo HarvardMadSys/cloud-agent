@@ -1,10 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-// Continue with the deployment's sign-in provider: the button on the sign-in
-// and sign-up pages, and the provider's row on the Account page, which links
-// and unlinks it.
-
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,6 +14,7 @@ import { AccountSecurity } from './AccountSecurity';
 import { LocalLogin } from './LocalLogin';
 import { SignupPage } from './SignupPage';
 import { takeProviderTrip } from './providerTrip';
+import { accountIdentity, authOptions } from '@/test/accounts';
 
 const nav = vi.hoisted(() => ({ params: new URLSearchParams() }));
 vi.mock('next/navigation', () => ({ useSearchParams: () => nav.params }));
@@ -44,39 +41,16 @@ vi.mock('@/lib/api/accountSelf', () => ({
   removePhone: vi.fn(),
 }));
 
-const PLAIN: AuthOptions = {
-  signup_enabled: true,
-  phone_signup_enabled: false,
-  email_delivery: true,
-  require_email_verification: true,
-  phone: { enabled: false, default_country_code: '', allowed_prefixes: [] },
-  turnstile_site_key: '',
-  terms_url: '',
-  terms_text: '',
-  setup_required: false,
-  max_accounts_per_browser: 5,
-  sign_in_provider: null,
-};
+const PLAIN = authOptions({ sign_in_provider: null });
+const PROVIDER = { name: 'Example Inference' };
 const WITH_PROVIDER: AuthOptions = {
   ...PLAIN,
-  sign_in_provider: { name: 'Example Inference' },
+  sign_in_provider: PROVIDER,
   provider_signup_enabled: true,
 };
-const IDENTITY: AccountIdentity = {
-  locale: null,
-  email: 'me@example.edu',
-  email_verified: true,
-  login_name: null,
-  phone: null,
-  has_password: true,
-  identity_verified: true,
-  user_name: 'Me',
-  provider_linked: false,
-  label: 'me@example.edu',
-};
+const IDENTITY = accountIdentity({ provider_linked: false });
 const CONTINUE = { name: 'Continue with Example Inference' };
 
-/** Whether `later` comes after `earlier` on the page. */
 function comesAfter(earlier: Element, later: Element): boolean {
   return Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING);
 }
@@ -91,19 +65,11 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('the sign-in page', () => {
-  it('offers no provider when the deployment names none', async () => {
-    vi.mocked(api.getAuthOptions).mockResolvedValue(PLAIN);
-    render(<LocalLogin signupEnabled />);
-    await waitFor(() => expect(api.getAuthOptions).toHaveBeenCalled());
-    expect(await screen.findByLabelText('Password')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Continue with/ })).toBeNull();
-  });
-
   it('is there from the first paint when the sign-in settings name the provider', () => {
     // The options never arrive: the settings the page rendered with suffice,
     // so nothing under the form moves when they do (#1679).
     vi.mocked(api.getAuthOptions).mockReturnValue(new Promise(() => {}));
-    render(<LocalLogin signupEnabled provider={{ name: 'Example Inference' }} />);
+    render(<LocalLogin signupEnabled provider={PROVIDER} />);
     const button = screen.getByRole('button', CONTINUE);
     expect(comesAfter(screen.getByLabelText('Password'), button)).toBe(true);
     expect(
@@ -124,7 +90,7 @@ describe('the sign-in page', () => {
     nav.params = new URLSearchParams({ return_to: '/projects/1' });
     vi.mocked(api.getAuthOptions).mockResolvedValue(WITH_PROVIDER);
     vi.mocked(api.startProviderSignIn).mockResolvedValue('https://provider.example/authorize?s=1');
-    render(<LocalLogin signupEnabled />);
+    render(<LocalLogin signupEnabled provider={PROVIDER} />);
     const button = await screen.findByRole('button', CONTINUE);
     expect(
       screen.getByText(/By continuing with Example Inference, you agree to the/),
@@ -133,18 +99,13 @@ describe('the sign-in page', () => {
       'href',
       '/terms',
     );
-    // Someone with an account here is told to link it instead of making another.
     const hint = screen.getByText(/link Example Inference from your Account page/);
     expect(hint).toBeVisible();
-    // The hint sits under the form, so it names no direction that could point at nothing.
     expect(hint.textContent).not.toMatch(/\b(?:below|above)\b/i);
     expect(providerSignInZhCN['providerSignIn.existingHint']).not.toMatch(/下方|上方/);
-    // The password form stays the way in: the provider is a quiet line under it.
     expect(comesAfter(screen.getByLabelText('Password'), button)).toBe(true);
     expect(comesAfter(screen.getByRole('link', { name: 'Create account' }), button)).toBe(true);
     expect(button).not.toHaveClass('ui-button');
-    // Quiet, but still something to press: drawn as a link, in the foreground
-    // ink and underlined, not grey caption text.
     expect(button).toHaveClass('ui-link');
     expect(button).not.toHaveClass('text-muted');
 
@@ -160,7 +121,7 @@ describe('the sign-in page', () => {
     nav.params = new URLSearchParams({ return_to: '//evil.example/' });
     vi.mocked(api.getAuthOptions).mockResolvedValue(WITH_PROVIDER);
     vi.mocked(api.startProviderSignIn).mockResolvedValue('https://provider.example/authorize');
-    render(<LocalLogin signupEnabled />);
+    render(<LocalLogin signupEnabled provider={PROVIDER} />);
     fireEvent.click(await screen.findByRole('button', CONTINUE));
     await waitFor(() => expect(leaveFor).toHaveBeenCalled());
     expect(takeProviderTrip()).toEqual({ kind: 'sign_in', returnTo: '/' });
@@ -174,7 +135,7 @@ describe('the sign-in page', () => {
     vi.mocked(api.startProviderSignIn).mockResolvedValue(
       'https://provider.example/authorize?redirect_uri=https%3A%2F%2Fapp.example%2Fsign-in%2Fprovider',
     );
-    render(<LocalLogin signupEnabled />);
+    render(<LocalLogin signupEnabled provider={PROVIDER} />);
     fireEvent.click(await screen.findByRole('button', CONTINUE));
     await waitFor(() =>
       expect(leaveFor).toHaveBeenCalledWith('https://app.example/login?return_to=%2F'),
@@ -185,7 +146,7 @@ describe('the sign-in page', () => {
   it('stays, and says so, when the trip cannot start', async () => {
     vi.mocked(api.getAuthOptions).mockResolvedValue(WITH_PROVIDER);
     vi.mocked(api.startProviderSignIn).mockRejectedValue(new APIError('SERVER_ERROR', '', 500));
-    render(<LocalLogin signupEnabled />);
+    render(<LocalLogin signupEnabled provider={PROVIDER} />);
     fireEvent.click(await screen.findByRole('button', CONTINUE));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not start signing in with Example Inference. Try again.',
@@ -202,7 +163,6 @@ describe('the sign-up page', () => {
     vi.mocked(api.startProviderSignIn).mockResolvedValue('https://provider.example/authorize');
     render(<SignupPage />);
     const button = await screen.findByRole('button', CONTINUE);
-    // The deployment's own sign-up stays the way in.
     expect(comesAfter(screen.getByLabelText('Email'), button)).toBe(true);
     expect(comesAfter(screen.getByRole('link', { name: 'Sign in' }), button)).toBe(true);
     expect(button).not.toHaveClass('ui-button');
@@ -216,7 +176,6 @@ describe('the sign-up page', () => {
       expect(leaveFor).toHaveBeenCalledWith('https://provider.example/authorize'),
     );
     expect(takeProviderTrip()).toEqual({ kind: 'sign_in', returnTo: '/' });
-    // The hint about linking belongs to the sign-in page.
     expect(screen.queryByText(/from your Account page/)).toBeNull();
   });
 
@@ -237,7 +196,6 @@ describe('the sign-up page', () => {
     vi.mocked(api.startProviderSignIn).mockResolvedValue('https://provider.example/authorize');
     render(<SignupPage />);
     const button = await screen.findByRole('button', CONTINUE);
-    // The only way in here, so the page's button.
     expect(button).toHaveClass('ui-button');
     fireEvent.click(button);
     await waitFor(() =>
@@ -277,7 +235,6 @@ describe('the provider on the Account page', () => {
     expect(await screen.findByText('me@example.edu', { selector: 'span' })).toBeVisible();
     await waitFor(() => expect(api.getAuthOptions).toHaveBeenCalled());
     expect(screen.queryByText('Example Inference')).toBeNull();
-    // The row's own status, which does not depend on the provider's name.
     expect(screen.queryByText('Not linked')).toBeNull();
   });
 
@@ -479,7 +436,6 @@ describe('the provider on the Account page', () => {
 });
 
 describe('an account that signs in only with its provider', () => {
-  // No password and no phone: a recent sign-in with the provider is its proof.
   const PROVIDER_ONLY: AccountIdentity = {
     ...IDENTITY,
     email: null,

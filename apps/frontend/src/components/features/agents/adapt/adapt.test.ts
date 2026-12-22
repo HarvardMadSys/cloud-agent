@@ -489,7 +489,6 @@ describe('toDisplayJob', () => {
       goal_report_outcome: 'needs_input',
       goal_report_detail: 'which environment should this deploy to?',
       goal: {
-        goal_id: 'goal_1',
         objective: 'make `pytest` pass',
         state: 'paused',
         revision: 4,
@@ -498,9 +497,6 @@ describe('toDisplayJob', () => {
         pause_reason: 'needs_input',
         pause_detail: 'the agent stopped and asked for input',
         completion_basis: null,
-        completed_by_job_id: null,
-        created_at: null,
-        updated_at: null,
       },
     });
     expect(job.goal).toEqual({

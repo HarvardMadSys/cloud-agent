@@ -1,19 +1,10 @@
-import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
+import { configure, noUnknownCalls, release, state } from './fixture';
 import { expect, test } from './network-change';
-
-// The accent marks the brand and the primary action. A focused control is
-// ringed in the focus colour, a link is drawn in the foreground ink, and an
-// error is the error colour with a mark before it. Only a browser resolves the
-// tokens each theme sets, so what is drawn is read here.
 
 const REPLY = 'I read [the contributing guide](https://example.com/contributing) first.';
 const PROMPT = 'Run the tests again';
 
-async function configure(request: APIRequestContext, settings: Record<string, unknown>) {
-  expect((await request.post('/__fixture/config', { data: settings })).ok()).toBe(true);
-}
-
-/** The theme's `--ui-<name>` token as the browser draws it. */
 async function token(page: Page, name: string): Promise<string> {
   const value = await page.evaluate(
     (variable) => getComputedStyle(document.documentElement).getPropertyValue(variable),
@@ -30,7 +21,6 @@ async function style(element: Locator, ...properties: string[]): Promise<Record<
 }
 
 test.beforeEach(async ({ request, page }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
   const message = {
     id: 1,
@@ -45,9 +35,7 @@ test.beforeEach(async ({ request, page }) => {
   await configure(request, { threadEvents: { source: [message] } });
 });
 
-test.afterEach(async ({ request }) => {
-  expect((await (await request.get('/__fixture/state')).json()).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 for (const theme of ['light', 'dark'] as const) {
   test(`${theme}: focus, links and errors are told apart from the accent`, async ({
@@ -67,8 +55,6 @@ for (const theme of ['light', 'dark'] as const) {
     const error = await token(page, 'status-error');
     expect(new Set([accent, focus, error]).size).toBe(3);
 
-    // A link: the foreground ink, underlined in the same ink, since the
-    // underline is all that marks it. Under the pointer the line thickens.
     const drawnLink = await style(
       link,
       'color',
@@ -90,7 +76,6 @@ for (const theme of ['light', 'dark'] as const) {
       .toBe('2px');
     await page.mouse.move(0, 0);
 
-    // A control reached from the keyboard: a 2px outline in the focus colour.
     await page.getByRole('button', { name: 'Copy' }).first().focus();
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
@@ -102,14 +87,11 @@ for (const theme of ['light', 'dark'] as const) {
       'outline-width': '2px',
     });
 
-    // The prompt box with the caret in it takes the focus colour; its send
-    // button, the primary action, keeps the accent.
     const box = page.getByRole('textbox', { name: 'Add a follow-up' });
     await box.fill(PROMPT);
     const composer = box.locator(
       'xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " ui-composer ")][1]',
     );
-    // The frame eases into its focused colours, so wait for it to settle.
     await expect
       .poll(async () => style(composer, 'border-top-color', 'box-shadow'))
       .toEqual({
@@ -119,8 +101,6 @@ for (const theme of ['light', 'dark'] as const) {
     const send = composer.locator('.ui-button-primary');
     expect((await style(send, 'background-color'))['background-color']).toBe(accent);
 
-    // Files held over the focused box: a dashed outline beside it, and the
-    // focus ring stays.
     const files = await page.evaluateHandle(() => {
       const transfer = new DataTransfer();
       transfer.items.add(new File(['a,b'], 'report.csv', { type: 'text/csv' }));
@@ -139,15 +119,10 @@ for (const theme of ['light', 'dark'] as const) {
       .poll(async () => (await style(composer, 'outline-style'))['outline-style'])
       .toBe('none');
 
-    // A send that fails: the error colour, with its mark.
     await configure(request, { delayMessage: true });
     await box.press('Enter');
-    await expect
-      .poll(async () => (await (await request.get('/__fixture/state')).json()).pending)
-      .toContain('message');
-    expect(
-      (await request.post('/__fixture/release', { data: { key: 'message', fail: true } })).ok(),
-    ).toBe(true);
+    await expect.poll(async () => (await state(request)).pending).toContain('message');
+    await release(request, 'message', true);
     const alert = page.getByRole('alert').filter({ hasText: 'Delayed operation failed' });
     await expect(alert).toBeVisible();
     expect((await style(alert, 'color')).color).toBe(error);

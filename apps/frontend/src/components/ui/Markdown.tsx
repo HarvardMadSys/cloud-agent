@@ -17,8 +17,7 @@ import {
 
 const WorkspaceLinkContext = createContext<((path: string) => void) | null>(null);
 
-// Set inside a rendered link, so an image there does not become a second,
-// nested one: `[![build](badge.svg)](https://ci)` is a single link.
+// Set inside a link, so an image there does not become a second, nested one.
 const InsideLinkContext = createContext(false);
 
 export function WorkspaceLinkProvider({
@@ -56,16 +55,9 @@ function MarkdownLink({ href, children }: { href?: string; children?: ReactNode 
 }
 
 /**
- * An image, shown as a link to itself rather than fetched.
- *
- * Everything this renders is agent output or repository content, so an image
- * URL is someone else's choice. An `<img>` would request it the moment the
- * conversation opens — a beacon that tells whoever chose it when, from where
- * and in what browser the message was read — and a relative one would be a
- * request to this origin carrying the session cookie. So the image is named by
- * its alt text and opening it is the reader's decision: a new tab without a
- * referrer, or the workspace pane for a file reference, exactly like a link.
- * Inside a link it is only its label, and the link around it stays the action.
+ * An image, shown as a link rather than fetched: the text is agent or repository content, so an
+ * `<img>` would be a beacon to whoever chose its URL, or a request to this origin with the session
+ * cookie.
  */
 function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
   const t = useT();
@@ -78,11 +70,8 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
   return <MarkdownLink href={src}>{label}</MarkdownLink>;
 }
 
-// react-markdown gives `code` no way to tell a fenced block from inline code
-// (the `inline` prop went away in v9), so `pre` marks its subtree and `code`
-// reads the mark. Sniffing `language-*` is not enough: an unlabelled fence has
-// no class at all, and used to be styled as inline code — one chip per line,
-// crimson on a dark block.
+// react-markdown does not tell `code` whether it is fenced, and an unlabelled fence has no class,
+// so `pre` marks its subtree.
 const FencedContext = createContext(false);
 
 const INLINE_CODE =
@@ -90,8 +79,7 @@ const INLINE_CODE =
 
 function FencedCode({ className, children }: { className?: string; children?: ReactNode }) {
   const language = /language-([\w+#.-]+)/.exec(className ?? '')?.[1];
-  // The text of a fence ends in the newline that closed it; drop that one so
-  // the block does not finish on an empty line.
+  // Drop the newline that closed the fence.
   const source = typeof children === 'string' ? children.replace(/\n$/, '') : null;
   if (source === null) return <code className={className}>{children}</code>;
   if (!language) return <code className={className}>{source}</code>;
@@ -116,7 +104,6 @@ function FencedCode({ className, children }: { className?: string; children?: Re
   );
 }
 
-/** `code` for react-markdown: highlighted inside a fence's `MarkdownPre`, a chip elsewhere. */
 export function MarkdownCode({
   className,
   children,
@@ -128,7 +115,6 @@ export function MarkdownCode({
   return <code className={INLINE_CODE}>{children}</code>;
 }
 
-/** `pre` for react-markdown: a fence, whose `MarkdownCode` is a block, not a chip. */
 export function MarkdownPre({ className, children }: { className: string; children?: ReactNode }) {
   return (
     <FencedContext.Provider value={true}>
@@ -137,12 +123,7 @@ export function MarkdownPre({ className, children }: { className: string; childr
   );
 }
 
-// A reply's headings, a step down for each level and every one set apart from
-// the body's 14px. The CSS reset draws an element left unstyled as body text,
-// so `####` read as one more paragraph, and `#` and `##` shared a size. Each
-// takes more room above than below, which joins it to the text it heads. The
-// page's own headings come first, so `#` is an h3 here and the levels below
-// keep their order. Sizes are in em of that body, as the document view's are.
+// The page's own headings come first, so `#` is an h3 here.
 const HEADING = {
   h1: 'mb-2 mt-5 text-[1.35em] font-semibold leading-snug',
   h2: 'mb-2 mt-5 text-[1.2em] font-semibold leading-snug',
@@ -152,21 +133,12 @@ const HEADING = {
   h6: 'mb-1 mt-3 text-[0.9em] font-semibold text-secondary',
 };
 
-// A table's text is 13px, a size under the body's so a wide table still fits,
-// and inline code in it 11px; at 12px that code was 10px. A table is as wide
-// as its columns need, as in the document view: at full width a two-column
-// summary spread its columns across the whole reply. A cell keeps the
-// alignment its column's delimiter row asks for, which react-markdown passes
-// as an inline `text-align`; these cells used to drop it.
 const TABLE_CELL = 'border border-border px-2.5 py-1.5';
 
-// Prose stops at `--prose-measure` where a column sets one (Chat does), so a
-// wide column does not stretch its lines; code and tables keep the full width.
+// Prose stops at `--prose-measure` where a column sets one; code and tables keep the full width.
 const PROSE = 'max-w-[var(--prose-measure,none)]';
 
-// Render each element explicitly with Tailwind utilities: the
-// @tailwindcss/typography (`prose`) plugin isn't installed, so element defaults
-// would otherwise be stripped by the CSS reset (flat lists, unsized headings).
+// The typography plugin is not installed, so every element is styled here.
 const components: Components = {
   p: ({ children }) => <p className={`mb-2 leading-relaxed ${PROSE}`}>{children}</p>,
   a: ({ href, children }) => <MarkdownLink href={href}>{children}</MarkdownLink>,
@@ -217,17 +189,12 @@ const components: Components = {
   ),
 };
 
-/**
- * What every rendering of Markdown here hands react-markdown. Each block of a
- * longer text renders with it too, which is what makes the blocks together
- * render exactly what the whole text renders.
- */
+/** Shared by whole texts and their blocks, so both render the same. */
 export function markdownOptions(workspaceLinks: boolean): Options {
   return {
     remarkPlugins: REMARK_PLUGINS,
     components,
-    // An image's source is only ever a link target (see MarkdownImage),
-    // so it may name a workspace file exactly as a link may.
+    // An image's source is only ever a link target (see MarkdownImage).
     urlTransform: (url, key) =>
       (key === 'href' || key === 'src') && workspaceLinks && workspaceLinkPath(url)
         ? url
@@ -235,7 +202,6 @@ export function markdownOptions(workspaceLinks: boolean): Options {
   };
 }
 
-/** One block of a text, from its tree when it has one, otherwise from its text. */
 function MarkdownSectionView({
   block,
   workspaceLinks,
@@ -250,35 +216,25 @@ function MarkdownSectionView({
   );
 }
 
-// A block's tree follows from its text, so the same text renders the same.
 const MarkdownSection = memo(
   MarkdownSectionView,
   (previous, next) =>
     previous.block.source === next.block.source && previous.workspaceLinks === next.workspaceLinks,
 );
 
-/** Render a Markdown string (GitHub-flavored) as styled HTML. */
 export function Markdown({ text }: { text: string }) {
   const workspaceLinks = useContext(WorkspaceLinkContext) !== null;
-  // Settled messages should not be parsed and highlighted again when the
-  // composer or a live sibling updates, and a streaming answer parses only the
-  // blocks it is still writing. Link actions still receive the current
-  // workspace callback through MarkdownLink's own context subscription.
-  //
-  // The outline is a function of the previous one and the text, and is used
-  // only when the text extends it, so a render React discards leaves nothing
-  // wrong behind in the ref.
+  // A streaming answer parses only the blocks it is still writing. The outline is reused only when
+  // the text extends it, so a discarded render leaves nothing wrong in the ref.
   const outline = useRef<MarkdownOutline | null>(null);
   const blocks = useMemo(() => {
     outline.current = outlineMarkdown(outline.current, text);
     return outline.current.blocks;
   }, [text]);
-  // A reply that opens with a heading starts at the top, as one that opens
-  // with a paragraph does: a heading's room above is for the text before it.
   return (
     <div className="break-words text-sm leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
       {blocks.map((block, index) => (
-        // The line break is the one react-markdown puts between top-level elements.
+        // The line break react-markdown puts between top-level elements.
         <Fragment key={block.key}>
           {index > 0 ? '\n' : null}
           <MarkdownSection block={block} workspaceLinks={workspaceLinks} />

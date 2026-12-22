@@ -11,7 +11,6 @@ const KMS_ARN = 'arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-
 const ACCESS_KEY_ID = 'AKIAIOSFODNN7EXAMPLE';
 const SECRET_ACCESS_KEY = 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY';
 
-/** A draft that enables archives through the workload identity and saves as it is. */
 function draft(over: Partial<Draft> = {}): Draft {
   return {
     enabled: true,
@@ -29,7 +28,6 @@ function draft(over: Partial<Draft> = {}): Draft {
   };
 }
 
-/** The errors a draft is refused with; empty when it saves. */
 function errorsOf(
   over: Partial<Draft>,
   saved?: { accessKeyId: string; secretConfigured: boolean },
@@ -176,17 +174,13 @@ describe('validateSandboxArchiveSettings', () => {
       });
 
       const secretError = { awsSecretAccessKey: 'Enter the AWS secret access key.' };
-      // Another key ID needs its own secret.
       expect(errorsOf({ awsAccessKeyId: '0123456789ABCDEFGHIJ' }, saved)).toEqual(secretError);
-      // So does the saved key ID when no secret is stored for it.
       expect(
         errorsOf({ awsAccessKeyId: ACCESS_KEY_ID }, { ...saved, secretConfigured: false }),
       ).toEqual(secretError);
-      // A new secret replaces the saved one and is checked.
       expect(
         errorsOf({ awsAccessKeyId: ACCESS_KEY_ID, awsSecretAccessKey: 'short' }, saved),
       ).toEqual(secretError);
-      // Without a key ID nothing is kept, and nothing is asked for.
       expect(errorsOf({}, { accessKeyId: '', secretConfigured: true })).toEqual({});
     });
 
@@ -272,7 +266,6 @@ describe('validateSandboxArchiveSettings', () => {
           kmsKeyArn: 'Enter a KMS key ARN ending in key/<key-id>; aliases are not accepted.',
         });
       }
-      // Any partition.
       expect(errorsOf({ kmsKeyArn: 'arn:aws-cn:kms:us-east-1:123456789012:key/0000' })).toEqual({});
     });
 
@@ -286,10 +279,8 @@ describe('validateSandboxArchiveSettings', () => {
       expect(errorsOf({ region: 'us-west-2', expectedBucketOwner: '210987654321' })).toEqual(
         regionError,
       );
-      // A blank region or owner has nothing to match.
       expect(errorsOf({ enabled: false, region: '' })).toEqual({});
       expect(errorsOf({ enabled: false, expectedBucketOwner: '' })).toEqual({});
-      // A region with outer spaces is still compared as typed.
       expect(errorsOf({ region: 'us-east-1 ' })).toEqual({
         region: 'Remove leading or trailing spaces.',
         ...regionError,
@@ -323,7 +314,6 @@ describe('validateSandboxArchiveSettings', () => {
       expect(errorsOf({ multipartThresholdBytes: '0' })).toEqual({
         multipartThresholdBytes: 'Enter a whole number from 1 to 67108864.',
       });
-      // Without a valid archive size, 64 MiB is the bound.
       expect(errorsOf({ maxArchiveBytes: '', multipartThresholdBytes: '67108865' })).toEqual({
         maxArchiveBytes: maxError,
         multipartThresholdBytes: 'Enter a whole number from 1 to 67108864.',
@@ -387,7 +377,6 @@ describe('parseByteCount', () => {
         error: 'Enter a whole number from 5 to 10.',
       });
     }
-    // Past 2^53 a number is not read exactly.
     expect(parseByteCount('9007199254740993', 1, 2 ** 60)).toEqual({
       ok: false,
       error: `Enter a whole number from 1 to ${2 ** 60}.`,

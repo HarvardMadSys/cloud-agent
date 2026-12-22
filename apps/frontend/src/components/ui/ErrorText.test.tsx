@@ -6,7 +6,6 @@ import { ErrorText, StatusLine } from './ErrorText';
 
 afterEach(cleanup);
 
-/** The error mark inside `element`, which comes before the message. */
 function mark(element: HTMLElement) {
   return element.querySelector('svg[data-error-icon]');
 }
@@ -22,7 +21,6 @@ describe('ErrorText', () => {
     expect(alert.tagName).toBe('P');
     expect(alert).toHaveClass('text-status-error', 'mt-3', 'text-sm');
     expect(alert.firstElementChild).toBe(mark(alert));
-    // Assistive technology hears the message alone: the words say it failed.
     expect(mark(alert)).toHaveAttribute('aria-hidden', 'true');
     expect(alert).toHaveTextContent(/^The recovery token was not accepted\.$/);
   });
@@ -36,7 +34,6 @@ describe('ErrorText', () => {
     const line = screen.getByText('Refused');
     expect(line.tagName).toBe('SPAN');
     expect(line).toHaveAttribute('id', 'field-problem');
-    // Not every error is announced: the caller says when it is an alert.
     expect(line).not.toHaveAttribute('role');
     expect(mark(line)).not.toBeNull();
   });
@@ -58,7 +55,6 @@ describe('StatusLine', () => {
         Could not copy the file.
       </StatusLine>,
     );
-    // The same element speaks, so a live region already in the page announces it.
     expect(screen.getByRole('alert')).toBe(line);
     expect(line).toHaveClass('text-status-error');
     expect(line).not.toHaveClass('text-muted');

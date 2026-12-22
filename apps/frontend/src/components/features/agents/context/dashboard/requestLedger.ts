@@ -1,32 +1,20 @@
-// One request's token ledger: every part the Context tab says the request
-// carried, in one list. The window card's bar and the browser's bar, totals and
-// rows are all drawn from it, so they add up to the same estimate, and each
-// category has the size the trend gives it for the same request:
-//
-// - the system prompt and tool schemas, as the member's request meter measured
-//   them (`composition.prefix`), when it did;
-// - what the platform wrapped the runs' prompts in (`composition.platform`),
-//   counted in its category as the Context view counts it: skills apart, the
-//   rest injected context. Sizes only; the platform stores no such text;
-// - the stored items, by category (`composition.reconstructed`).
-//
-// Every number is an estimate from characters. The provider's reported input
-// is the other kind of number and is never added to these.
+// One request's token ledger: the measured system prompt and tool schemas, what the platform
+// wrapped the prompts in, and the stored items. The window card and the browser both draw it, so
+// they add up to the same estimate. Every number is an estimate from characters; the provider's
+// reported input is never added to them.
 
 import type { CompositionCategoryApi, RequestCompositionApi } from '@/lib/api/agents';
 
 /** A stored category, with the platform's wrapping counted in it. */
 export interface LedgerCategory extends CompositionCategoryApi {
-  /** Of `tokens`, what the platform wrapped the prompts in: no items, sizes only. */
+  /** Of `tokens`, the platform's wrapping: sizes only, no items. */
   platform: number;
 }
 
 export interface RequestLedger {
   /** Every part with a size, in the browser's order (measured prefix last): what a bar draws. */
   parts: { key: string; tokens: number }[];
-  /** The categories the browser lists above the measured prefix's rows. */
   categories: LedgerCategory[];
-  /** The parts summed. */
   estimate: number;
   /** Whether the request meter measured the system prompt and tool schemas. */
   prefixMeasured: boolean;
@@ -35,7 +23,6 @@ export interface RequestLedger {
 /** The reconstruction's category each part of the platform's wrapping counts in. */
 const PLATFORM_CATEGORY = { inject: 'injected', skill: 'skills' } as const;
 
-/** The server's order of the categories, skills beside the injected context. */
 const ORDER = [
   'compaction_summary',
   'injected',

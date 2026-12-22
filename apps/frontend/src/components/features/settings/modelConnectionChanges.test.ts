@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ModelConnection } from '@/lib/api/modelConnections';
-
 import {
   connectionChanges,
   keyRequired,
@@ -9,20 +7,14 @@ import {
   sameBaseUrl,
   type ConnectionFields,
 } from './modelConnectionChanges';
+import { modelConnection } from '@/test/modelConnections';
 
-/** A saved connection: its Base URL as the server saved it. */
-const saved: ModelConnection = {
+const saved = modelConnection({
   id: 'mconn_01234567890123456789012345678901',
-  name: 'My provider',
   base_url: 'https://api.example.com/custom/v1',
   models: ['shared-model'],
-  enabled: true,
-  has_api_key: true,
-  runtimes: [],
-  model_status: [],
-  created_at: '2026-10-27T00:00:00Z',
   updated_at: '2026-10-27T00:00:00Z',
-};
+});
 
 const editedTo = (base_url: string): ConnectionFields => ({
   name: saved.name,
@@ -50,7 +42,6 @@ describe('a Base URL the server saves as the saved one', () => {
     });
   });
 
-  // A path is the provider's to read, case and all; another host is another endpoint.
   it.each([
     'https://api.example.com/Custom/v1',
     'https://api.example.com/custom/v1/chat',

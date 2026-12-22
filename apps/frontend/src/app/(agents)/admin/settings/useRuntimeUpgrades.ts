@@ -4,20 +4,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { RuntimeUpgradeItem, RuntimeUpgrades } from '@/lib/api/adminRuntimeUpgrades';
 import { getRuntimeUpgrades, requestRuntimeUpgrade } from '@/lib/api/adminRuntimeUpgrades';
+import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { accessDenied } from '../shared';
 import type { ReviewOutcome } from './ReviewChangesDialog';
 
-/** While a server is downloading, the bar is read this often. */
 const DOWNLOADING_POLL_MS = 3_000;
 const IDLE_POLL_MS = 60_000;
 
 /**
- * The agents this page can update, kept current while an update runs.
- *
- * `onUpdated` is called when an update finishes, because finishing switches
- * the version new chats use, which the rest of the page reads from the pool.
+ * `onUpdated` is called when an update finishes, because that switches the version new chats use.
  */
 export function useRuntimeUpgrades({
   enabled,
@@ -33,8 +30,7 @@ export function useRuntimeUpgrades({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
-  const sequence = useRef(0);
-  const mounted = useRef(true);
+  const mounted = useMountedRef();
   const states = useRef(new Map<string, string>());
   const callbacks = useRef({ onAccessDenied, onUpdated });
   useEffect(() => {
@@ -67,21 +63,17 @@ export function useRuntimeUpgrades({
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    const current = ++sequence.current;
     try {
       const next = await getRuntimeUpgrades(controller.signal);
-      if (!mounted.current || controller.signal.aborted || current !== sequence.current) return;
-      adopt(next);
+      if (!controller.signal.aborted) adopt(next);
     } catch (cause) {
-      if (!mounted.current || controller.signal.aborted || current !== sequence.current) return;
-      fail(cause);
+      if (!controller.signal.aborted) fail(cause);
     }
   }, [adopt, fail]);
 
   const downloading = items?.some((item) => item.upgrade?.state === 'downloading') ?? false;
 
   useEffect(() => {
-    mounted.current = true;
     if (enabled) void load();
   }, [enabled, load]);
 
@@ -97,22 +89,14 @@ export function useRuntimeUpgrades({
     return () => clearInterval(timer);
   }, [enabled, downloading, load]);
 
-  useEffect(
-    () => () => {
-      mounted.current = false;
-      request.current?.abort();
-    },
-    [],
-  );
+  useEffect(() => () => request.current?.abort(), []);
 
-  /** Start an update, and say whether it started or why the server refused it. */
   const update = useCallback(
     async (runtime: string, version: string): Promise<ReviewOutcome> => {
       setBusy(true);
       setError(null);
       // A poll started before the request must not paint the old state after it.
       request.current?.abort();
-      sequence.current += 1;
       try {
         const next = await requestRuntimeUpgrade(runtime, version);
         if (mounted.current) adopt(next);
@@ -123,10 +107,10 @@ export function useRuntimeUpgrades({
           ? { saved: false }
           : { saved: false, refusal: getErrorMessage(cause) };
       } finally {
-        if (mounted.current) setBusy(false);
+        setBusy(false);
       }
     },
-    [adopt, fail],
+    [adopt, fail, mounted],
   );
 
   return { items, waitingOn, error, busy, update, reload: load };

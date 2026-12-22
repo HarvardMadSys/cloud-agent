@@ -1,34 +1,23 @@
 import { readFile } from 'node:fs/promises';
 import { type Locator, type Page } from '@playwright/test';
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 import { asUsageAdministrator, routeAdminUsage, USAGE_USERS } from './adminUsageFixtures';
 
-// The admin Usage page in the production build: an account's status beside
-// its usage, the provided models' estimated cost, a change from a near-zero
-// week, and each ranking downloaded as CSV, at the widths an administrator
-// reads it.
-
-test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   await asUsageAdministrator(page);
 });
-test.afterEach(async ({ request }) => {
-  const state = await (await request.get('/__fixture/state')).json();
-  expect(state.unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 const users = (page: Page) => page.getByRole('region', { name: 'Users' });
 
-/** The line under a headline number: its change and its note. */
 const under = (page: Page, label: string) =>
   page
     .locator('dt', { hasText: new RegExp(`^${label}$`) })
     .locator('xpath=following-sibling::dd[1]/span[2]');
 
-/** A ranking's rows, without its heading row. */
 const ranked = (ranking: Locator) => ranking.locator('tbody tr');
 
-/** Every ranking's rows end inside its table, which does not scroll, and neither does the page. */
 async function expectNoSpill(page: Page) {
   for (const region of ['Users', 'Models']) {
     const list = page.getByRole('region', { name: region });
@@ -74,7 +63,6 @@ test.describe('beside the task list at 1,100px', () => {
     await expect(rows.nth(3)).toContainText('Other · 21 users');
     await expectNoSpill(page);
 
-    // The name links to the account; the row has no second link to it.
     await expect(
       rows.nth(1).getByRole('link', { name: 'person1@example.test', exact: true }),
     ).toHaveAttribute('href', `/admin/users/${USAGE_USERS[1]}`);
@@ -88,8 +76,8 @@ test.describe('beside the task list at 1,100px', () => {
     await expect(under(page, 'Estimated cost')).toContainText('from $0.12');
     await expect(under(page, 'Estimated cost')).toContainText('provided models');
     await expect(under(page, 'Estimated cost')).toContainText('whole UTC days');
-    // The relay records whole UTC days: the cost is compared with the eight
-    // before the eight this week touches, not with the week before.
+    // The relay records whole UTC days: the cost is compared with the eight before the eight this
+    // week touches.
     await expect(under(page, 'Estimated cost').getByText('from $0.12')).toHaveAttribute(
       'title',
       /^Previous 8 UTC days, [A-Z][a-z]{2} \d+ – [A-Z][a-z]{2} \d+: \$0\.12 \([\d,]+×\)$/,
@@ -111,13 +99,11 @@ test.describe('beside the task list at 1,100px', () => {
       /^usage-users-\d{4}-\d{2}-\d{2}-to-\d{4}-\d{2}-\d{2}\.csv$/,
     );
     const lines = (await readFile(await file.path(), 'utf8')).trim().split('\r\n');
-    // The cost column names the UTC days it covers, which the window may not.
     expect(lines[0]).toMatch(
       /^User,Account status,Turns,Tokens,Input tokens,Output tokens,Share of selection \(%\),Estimated cost of provided models \(USD\) over the whole UTC days \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}$/,
     );
     expect(lines[2]).toBe(`${USAGE_USERS[1]},Suspended,140,5740000,5600000,140000,29,12.915250`);
     expect(lines.at(-1)).toMatch(/^Other · 21 users,,30,/);
-    // The models are all ranked, so that file is the whole list.
     await expect(
       page.getByRole('region', { name: 'Models' }).getByRole('button', {
         name: 'Download models as CSV',
@@ -132,7 +118,6 @@ test.describe('beside the task list at 1,100px', () => {
       if (previous) return;
       const first = answer.days[0];
       const last = answer.days[answer.days.length - 1];
-      // The window starts late on its first day and ends early on its last.
       first.since = new Date(Date.parse(first.since) + 20 * 3_600_000).toISOString();
       first.usage.totals.tokens_in = 500;
       last.until = new Date(Date.parse(last.since) + 9 * 3_600_000).toISOString();
@@ -156,7 +141,6 @@ test.describe('beside the task list at 1,100px', () => {
     expect(none.height).toBe(0);
     expect(none.outline).toBe('none');
     expect(none.fill).toBe('rgba(0, 0, 0, 0)');
-    // The smallest bar, 2% of the chart, its outline adding nothing to it.
     const few = await drawn(days.first());
     expect(few.outline).toBe('solid');
     expect(few.height).toBeGreaterThan(2);
@@ -174,7 +158,6 @@ test.describe('at 1,440px', () => {
     const below = (await page.getByRole('region', { name: 'Models' }).boundingBox())!;
     expect(below.y).toBe(above.y);
     expect(below.x).toBeGreaterThan(above.x + above.width);
-    // The user, named as every admin page names an account: the end of an ID no name stands for.
     const name = users(page).getByRole('button', { name: `…${USAGE_USERS[0].slice(-6)}` });
     expect((await name.boundingBox())!.height).toBeLessThan(24);
     await expectNoSpill(page);

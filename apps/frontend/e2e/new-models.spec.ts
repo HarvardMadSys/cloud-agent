@@ -1,20 +1,13 @@
 import { type Page } from '@playwright/test';
 import { chatOnly, connectionList, connectionView } from './modelConnectionFixtures';
+import { state } from './fixture';
 import { expect, test } from './network-change';
-
-// New models show as a dot on New task's run settings chip. Its panel lists
-// them under the models, in the same scrolling list, marked New, each with an
-// Add and what adding costs, and says how many wait at the top of the models,
-// one press from them; it is keyboard-usable, and once their rows have been
-// in view the dot goes. Its link lands on the same models in Settings →
-// Models, below the fold of a folded section.
 
 const LAPTOP = { width: 884, height: 685 };
 const PHONE = { width: 404, height: 685 };
 const CONNECTION_ID = `mconn_${'f'.repeat(32)}`;
 const KEPT = ['kept-a', 'kept-b', 'kept-c'];
 
-/** The owner's connection as Settings → Models reads it, with a few models of its own. */
 function saved(models: string[]) {
   return {
     ...connectionView({
@@ -27,12 +20,10 @@ function saved(models: string[]) {
   };
 }
 
-test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/v1/agent/config', async (route) => {
     const config = await (await route.fetch()).json();
-    // Provided models, so Settings folds the owner's connections away.
     await route.fulfill({
       json: {
         ...config,
@@ -93,9 +84,9 @@ test.beforeEach(async ({ page, request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  const state = await (await request.get('/__fixture/state')).json();
-  expect(state.unknown).toEqual([]);
-  expect(state.creates).toEqual([]);
+  const seen = await state(request);
+  expect(seen.unknown).toEqual([]);
+  expect(seen.creates).toEqual([]);
 });
 
 const CHIP = 'Agent, model and reasoning';
@@ -108,7 +99,6 @@ async function arrive(page: Page) {
   return chip;
 }
 
-/** Scrolls each new model's row into view in the panel, in turn. */
 async function seeEach(page: Page, models: readonly string[]) {
   const section = page.getByRole('dialog', { name: CHIP }).getByRole('region', {
     name: 'New models',
@@ -120,7 +110,6 @@ async function seeEach(page: Page, models: readonly string[]) {
   }
 }
 
-/** The panel is inside the window, whole, and no wider than it. */
 async function expectInView(page: Page, viewport: { width: number; height: number }) {
   const panel = page.getByRole('dialog', { name: CHIP });
   await expect(panel).toBeInViewport({ ratio: 1 });
@@ -154,9 +143,6 @@ for (const [name, viewport] of [
     }
     await expect(section.getByText('New', { exact: true })).toHaveCount(3);
     await expect(section).toContainText('uses one of your hourly checks');
-    // Under the models, which the panel opens on and which keep focus, so a
-    // pick is still one click away. One list scrolls: the section has no
-    // scrolling of its own, and none of its rows is cut off inside it.
     const models = panel.getByRole('listbox', { name: 'Model', exact: true });
     await expect(models).toBeFocused();
     await expect(models.getByRole('option', { name: 'fixture-model' })).toBeInViewport({
@@ -172,9 +158,6 @@ for (const [name, viewport] of [
     );
     const jump = panel.getByRole('button', { name: /^\d new models? available$/ });
     if (viewport === LAPTOP) {
-      // Under the composer the panel is short, and some new models wait
-      // below its fold. The top of the models says how many do (which depends
-      // on how many rows already show), and goes to the first.
       const column = (await panel.locator('[data-run-setting="model"]').boundingBox())!;
       expect((await jump.boundingBox())!.y - column.y).toBeLessThan(20);
       await expect(chip.locator('[data-new-models]')).toHaveCount(1);
@@ -182,11 +165,8 @@ for (const [name, viewport] of [
       const first = section.getByRole('button', { name: 'Add kept-a', exact: true });
       await expect(first).toBeFocused();
       await expect(first).toBeInViewport({ ratio: 1 });
-      // The dot stays until every row has been in view.
       await seeEach(page, KEPT);
     } else {
-      // A short phone window has no room for the panel beside the composer,
-      // so it opens over it, tall enough to show every new model at once.
       for (const model of KEPT) {
         await expect(
           section.getByRole('button', { name: `Add ${model}`, exact: true }),
@@ -212,7 +192,6 @@ test('a keyboard opens the panel, adds a model, and goes on to the next', async 
   await page.keyboard.press('Enter');
   const panel = page.getByRole('dialog', { name: CHIP });
   await expect(panel.getByRole('listbox', { name: 'Model', exact: true })).toBeFocused();
-  // The new models come after the list: their link to Settings, then each Add.
   await page.keyboard.press('Tab');
   await expect(panel.getByRole('link', { name: 'Open Settings → Models' })).toBeFocused();
   await page.keyboard.press('Tab');
@@ -264,11 +243,9 @@ test('rows out of view stay new until they are scrolled into view', async ({ pag
   await chip.click();
   const panel = page.getByRole('dialog', { name: CHIP });
   const section = panel.getByRole('region', { name: 'New models' });
-  // The panel opens on the models; the new ones wait under them, out of view.
   await expect(
     section.getByRole('button', { name: 'Add kept-f', exact: true }),
   ).not.toBeInViewport();
-  // How many depends on how many rows the open panel already shows.
   await panel.getByRole('button', { name: /^\d new models available$/ }).click();
   await expect(section.getByRole('button', { name: 'Add kept-a', exact: true })).toBeInViewport();
   await expect.poll(remembered).toContain('kept-a');
@@ -299,7 +276,6 @@ for (const [name, viewport] of [
     const chip = await arrive(page);
     await chip.click();
     await seeEach(page, KEPT);
-    // Every row has been in view, so the models are seen.
     await expect(chip.locator('[data-new-models]')).toHaveCount(0);
     await page.getByRole('link', { name: 'Open Settings → Models' }).click();
 
@@ -311,7 +287,6 @@ for (const [name, viewport] of [
     const offered = section.getByRole('group', { name: 'Also available on Fixture provider' });
     await expect(offered).toBeInViewport();
     await expect(offered.getByRole('button', { name: 'Add kept-a', exact: true })).toBeInViewport();
-    // Their rows in the composer's panel marked them seen in this browser.
     await expect(offered.getByText('New', { exact: true })).toHaveCount(0);
     await page.screenshot({ path: info.outputPath(`new-models-settings-${viewport.width}.png`) });
   });
@@ -342,7 +317,6 @@ test('a connection keeps Delete in its More menu and the reasoning levels in eac
   await expect(remove).toBeHidden();
   await expect(more).toBeFocused();
 
-  // Each model's row opens to its agents, one line each, and its reasoning levels.
   const rows = card.getByRole('button', { name: /^Details for / });
   await expect(rows).toHaveCount(5);
   for (const row of await rows.all()) {

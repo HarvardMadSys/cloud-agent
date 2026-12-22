@@ -1,37 +1,26 @@
-// The Admin measurements page's selection and the URL that carries it.
-//
-// Separate from `page.tsx` for the same reason as `present.ts`: Next
-// type-checks a page's exports. The turn page builds its link to a sample
-// with these too. Nothing here fetches or renders.
+// The page's selection and the URL that carries it. Not in `page.tsx`, because Next type-checks a
+// page's exports.
 
 import { outcomeLabel } from './present';
 
-/** The route this page owns, for links and for writing its own selection back. */
 export const MEASUREMENTS_PATH = '/admin/measurements';
 
 export interface MeasurementSelection {
-  /**
-   * The run the page is about; null means the newest one, or every run for a
-   * link that names records.
-   */
+  /** Null means the newest run, or every run for a link that names records. */
   run: string | null;
-  /** The one sample expanded in the list. */
   measurement: string | null;
   operation: string[];
   request_kind: string[];
   coverage_scope: string[];
   outcome: string | null;
-  /** null means either state; false means partial only and is significant. */
+  /** Null means either state; false means partial only. */
   collection_complete: boolean | null;
   job_id: string | null;
   thread_id: string | null;
   /**
-   * One execution's startup records. Kept as the raw text the URL carries,
-   * because an unparseable value is a link this page cannot serve and must
-   * say so rather than quietly reading every attempt.
+   * The raw text the URL carries, because an unparseable value must be refused rather than dropped.
    */
   attempt_id: string | null;
-  /** Every request of one logical interaction, such as a single terminal open. */
   interaction_id: string | null;
 }
 
@@ -49,7 +38,6 @@ export const EMPTY_SELECTION: MeasurementSelection = {
   interaction_id: null,
 };
 
-/** The one-value query parameters of the page's own selection. */
 const SINGLE_KEYS = [
   'run',
   'measurement',
@@ -61,24 +49,14 @@ const SINGLE_KEYS = [
   'interaction_id',
 ] as const;
 
-/** The repeatable ones. A comma-joined value would name one operation that does not exist. */
+/** A comma-joined value would name one operation that does not exist. */
 const REPEATED_KEYS = ['operation', 'request_kind', 'coverage_scope'] as const;
 
-/**
- * Accepted and dropped. The list used to page through the URL; a cursor is a
- * position, not a filter, so an old link that carries one still opens -- at
- * the first page -- rather than failing.
- */
-const IGNORED_KEYS = ['after'];
-
-const QUERY_KEYS: readonly string[] = [...SINGLE_KEYS, ...REPEATED_KEYS, ...IGNORED_KEYS];
+const QUERY_KEYS: readonly string[] = [...SINGLE_KEYS, ...REPEATED_KEYS];
 
 /**
- * Parse one attempt id, or explain why this page will not read it.
- *
- * The API takes a non-negative integer and this page must not send anything
- * else: an unparseable value dropped on the way out would read every attempt
- * while the address bar still said one.
+ * An unparseable value dropped on the way out would read every attempt while the address bar still
+ * said one.
  */
 export function parseAttemptId(value: string): { attemptId: number | null; error: string | null } {
   const trimmed = value.trim();
@@ -94,11 +72,8 @@ export function parseAttemptId(value: string): { attemptId: number | null; error
 }
 
 /**
- * Read the page's selection out of its URL.
- *
- * A parameter this page cannot express is an error, not something to ignore:
- * dropping it would answer a wider question than the link asked, and the
- * reader would have no way to see that had happened.
+ * A parameter this page cannot express is an error: dropping it would silently answer a wider
+ * question.
  */
 export function selectionFromQuery(query: string): {
   selection: MeasurementSelection;
@@ -132,22 +107,19 @@ export function selectionFromQuery(query: string): {
     attempt_id: params.get('attempt_id'),
     interaction_id: params.get('interaction_id'),
   };
-  // An empty string is how a URL spells "absent"; keep it out of the selection
-  // so a link with `?run=` cannot become a run named "".
+  // A URL spells "absent" as an empty string; `?run=` must not become a run named "".
   for (const key of SINGLE_KEYS) {
     if (selection[key] === '') selection[key] = null;
   }
   return { selection, error: null };
 }
 
-/** A selection as a query string, in one canonical order, without the `?`. */
 export function selectionQuery(selection: MeasurementSelection): string {
   const params = new URLSearchParams();
   for (const key of SINGLE_KEYS) {
     const value = selection[key];
     if (value === null || value === '') continue;
-    // `collection_complete` is two states rather than free text, and `false`
-    // is a selection: it is written, not dropped as a falsy value.
+    // `false` is a selection, not an absent value.
     params.set(key, typeof value === 'boolean' ? String(value) : value);
   }
   for (const key of REPEATED_KEYS) {
@@ -159,23 +131,14 @@ export function selectionQuery(selection: MeasurementSelection): string {
 }
 
 /**
- * Serialize a selection into a link.
- *
- * The pathname is passed rather than assumed: a deployment mounted under a
- * base path keeps its prefix, which native history does not add.
+ * The pathname is passed so that a base path keeps its prefix, which native history does not add.
  */
 export function selectionHref(pathname: string, selection: MeasurementSelection): string {
   const query = selectionQuery(selection);
   return query ? `${pathname}?${query}` : pathname;
 }
 
-/**
- * Whether the selection names particular records rather than a run.
- *
- * Such a link -- the turn page's "every record for this attempt" -- is read
- * across every run, because the reader asked for those records wherever they
- * are, not for the newest run's.
- */
+/** Such a link is read across every run, not only the newest. */
 export function namesRecords(selection: MeasurementSelection): boolean {
   return Boolean(
     selection.job_id || selection.thread_id || selection.attempt_id || selection.interaction_id,
@@ -183,17 +146,13 @@ export function namesRecords(selection: MeasurementSelection): boolean {
 }
 
 interface FilterChip {
-  /** The selection fields removing this chip clears. */
   clear: Partial<MeasurementSelection>;
   label: string;
 }
 
 /**
- * Every filter the operation menu does not show, as a removable chip.
- *
- * These arrive by link -- from the turn page, or from a sample's own "every
- * request of this terminal opening" -- and must stay visible for as long as
- * they narrow the list, or the list would look like the whole run.
+ * The filters the operation menu does not show. They arrive by link and must stay visible, or the
+ * list would look like the whole run.
  */
 export function filterChips(selection: MeasurementSelection): FilterChip[] {
   const chips: FilterChip[] = [];

@@ -16,10 +16,6 @@ import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig'
 
 import { TaskComposer } from './TaskComposer';
 
-// A drop that leaves something out says so: reading one skips a file the
-// browser cannot read and anything nested too deep, and the composer used to
-// attach the rest without a word, or nothing at all when reading failed.
-
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
   usePathname: () => '/',
@@ -36,8 +32,6 @@ vi.mock('@/lib/api/agents', () => ({
 }));
 vi.mock('@/lib/api/attachments', () => ({
   uploadAttachment: vi.fn(),
-  // A promise, as the real one returns: the composer's unmount cleanup calls
-  // `.catch` on it for every attachment it uploaded but did not send.
   deleteAttachment: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('@/lib/api/environments', () => ({
@@ -138,12 +132,7 @@ beforeEach(() => {
       github_install_url: null,
     }),
   );
-  vi.mocked(uploadAttachment).mockImplementation(async (_file, path) => ({
-    id: 3,
-    path: path!,
-    size_bytes: 4,
-    content_type: 'text/plain',
-  }));
+  vi.mocked(uploadAttachment).mockImplementation(async () => ({ id: 3 }));
 });
 
 afterEach(() => {

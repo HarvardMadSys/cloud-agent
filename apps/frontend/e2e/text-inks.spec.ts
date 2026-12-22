@@ -1,13 +1,9 @@
 import { type Page } from '@playwright/test';
+import { configure, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
-// Only a browser resolves the ink a page's text is drawn in, so the text's
-// budget is measured here, in both themes. Most of the app's text was the
-// muted ink: two thirds of the characters on the home page. Descriptions,
-// labels, table cells, navigation and tool-call text are now the secondary
-// ink, and the muted ink is left to timestamps, counts, keyboard hints,
-// placeholders and short states. A character's ink is told by its computed
-// color.
+// The muted ink is left to timestamps, counts, keyboard hints, placeholders and short states; a
+// character's ink is told by its computed color.
 
 const at = '2026-10-17T00:00:00Z';
 const CALLS = [
@@ -24,7 +20,6 @@ const REPLY = [
   '',
   'The lint passes after the change.',
 ].join('\n');
-/** A turn's stored events: its calls, from `call_1`, then its reply. */
 function storedEvents(
   jobId: string,
   calls: { name: string; input: Record<string, unknown>; parent?: string }[],
@@ -59,9 +54,6 @@ function storedEvents(
     },
   ];
 }
-// A run with a to-do list and a subagent, whose rows show once its process
-// is open: to-dos, the subagent's call and the two calls it made, then the
-// lead's own calls.
 const PROCESS_CALLS = [
   {
     name: 'TodoWrite',
@@ -98,7 +90,6 @@ const PROCESS_CALLS = [
   { name: 'Grep', input: { pattern: '--ui-', path: 'apps/frontend/src' }, parent: 'call_2' },
   ...CALLS,
 ];
-// The task list in the sidebar, as an account that has used the app sees it.
 const TASKS = [
   'Add retries to the webhook sender',
   'Fix the flaky upload test',
@@ -116,7 +107,6 @@ type Shares = {
   readable: number;
 };
 
-/** The page's visible characters, by ink and by size and weight. */
 async function shares(page: Page): Promise<Shares> {
   return page.evaluate(() => {
     const root = getComputedStyle(document.documentElement);
@@ -133,8 +123,8 @@ async function shares(page: Page): Promise<Shares> {
       const [high, low] = [luminance(color), luminance(under)].sort((a, b) => b - a);
       return (high + 0.05) / (low + 0.05);
     };
-    // What a character is drawn on: the fills of its element and those
-    // around it, down to an opaque one or the theme's surface, blended.
+    // The fills of its element and those around it, down to an opaque one or the theme's surface,
+    // blended.
     const surface = token('--ui-surface');
     const fillOf = new Map<Element, number[]>();
     const fill = (element: Element | null): number[] => {
@@ -148,11 +138,8 @@ async function shares(page: Page): Promise<Shares> {
       fillOf.set(element, color);
       return color;
     };
-    // The theme's three inks are told by their values. The grays the older
-    // classes set text in (`text-gray-*` is zinc) count as readable where they
-    // are at least as strong on their fill as the secondary ink would be, so
-    // white text on a dark button counts, and as muted where they are fainter.
-    // Text in a hue, such as a link or a status, counts as neither.
+    // `text-gray-*` counts as readable where it is at least as strong on its fill as the secondary
+    // ink would be. Text in a hue counts as neither.
     const readable = new Set([token('--ui-foreground'), token('--ui-ink-secondary')].map(css));
     const tertiary = new Set([css(token('--ui-muted'))]);
     const secondary = token('--ui-ink-secondary');
@@ -180,8 +167,7 @@ async function shares(page: Page): Promise<Shares> {
       const under = fill(element);
       return contrast(parse(color), under) >= contrast(secondary, under) ? 'readable' : 'tertiary';
     };
-    // Text clipped by a scrolling ancestor, or to a 1px box for screen
-    // readers, is not on screen.
+    // Text clipped by a scrolling ancestor, or to a 1px box for screen readers, is not on screen.
     const clipOf = new Map<Element, DOMRect>();
     const clip = (element: Element): DOMRect => {
       const known = clipOf.get(element);
@@ -231,7 +217,6 @@ async function shares(page: Page): Promise<Shares> {
   });
 }
 
-/** The shares once two readings a moment apart agree: the page has settled. */
 async function settled(page: Page): Promise<Shares> {
   let last = await shares(page);
   for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -280,7 +265,6 @@ const applicant = {
   teams: [],
 };
 
-/** Admin → Users, with two accounts, answered in the page. */
 async function asAdministrator(page: Page) {
   await page.route('**/api/v1/session/me', (route) =>
     route.fulfill({
@@ -315,7 +299,6 @@ async function asAdministrator(page: Page) {
 test.use({ viewport: { width: 1084, height: 685 } });
 
 test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   const config = {
     threadEvents: {
       source: storedEvents('source', CALLS),
@@ -331,13 +314,10 @@ test.beforeEach(async ({ request }) => {
       ),
     },
   };
-  expect((await request.post('/__fixture/config', { data: config })).ok()).toBe(true);
+  await configure(request, config);
 });
-test.afterEach(async ({ request }) => {
-  expect((await (await request.get('/__fixture/state')).json()).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
-// Each screen with the text it shows once its data has loaded.
 const SCREENS = [
   {
     name: 'the home page',
@@ -374,8 +354,6 @@ async function open(page: Page, screen: (typeof SCREENS)[number], theme: 'light'
   await page.goto(screen.path);
   for (const text of screen.shown) await expect(page.getByText(text).first()).toBeVisible();
   if (screen.process) {
-    // The run's process, and the to-dos pane beside it: its calls, the
-    // subagent's row with the calls it made, and each to-do.
     await page.getByText('Show process').first().click();
     await page.getByRole('button', { name: 'Show to-dos' }).click();
     for (const text of screen.process) await expect(page.getByText(text).first()).toBeVisible();
@@ -391,8 +369,6 @@ for (const theme of ['light', 'dark'] as const) {
     }) => {
       await open(page, screen, theme);
       const found = await settled(page);
-      // The page has drawn its text, its task list included: My settings has
-      // the least, 393 characters.
       expect(found.total).toBeGreaterThan(200);
       expect(found.tertiary / found.total).toBeLessThan(0.15);
       expect(found.readable / found.total).toBeGreaterThan(0.75);

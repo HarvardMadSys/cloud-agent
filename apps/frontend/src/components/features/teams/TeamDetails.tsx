@@ -11,13 +11,7 @@ import {
   StatusText,
   type StatusTone,
 } from '@/components/features/settings/layout';
-import {
-  MENU_ACTIONS,
-  MENU_POSITIONED,
-  MENU_ROW,
-  MENU_ROW_DESTRUCTIVE,
-} from '@/components/ui/menuStyles';
-import { usePopupMenu } from '@/components/ui/usePopupMenu';
+import { RowMenu } from '@/components/ui/RowMenu';
 import {
   createInvitation,
   decideJoinRequest,
@@ -87,8 +81,8 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
       .catch((cause) => {
         if (controller.signal.aborted) return;
         setLoadFailed(true);
-        // The role or membership this team was opened with is out of date:
-        // re-read the list, since a retry here would ask again as that role.
+        // The role or membership this team was opened with is out of date: re-read the list, since
+        // a retry here would ask again as that role.
         if (
           cause instanceof APIError &&
           (cause.code === 'forbidden' || cause.code === 'not_found')
@@ -100,12 +94,9 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
   }, [team.id, manager, reload, onChanged]);
 
   /**
-   * Run one change, then re-read this team and, when asked, the team list.
-   *
-   * A change that ends the role this view reads the team with (leaving,
-   * deleting, handing it over) re-reads only the list: asked again as that
-   * role, the team would answer 404 or 403, and the view would show an error
-   * until the list dropped it or opened it with the new role.
+   * Run one change, then re-read this team and, when asked, the team list. A change that ends the
+   * reader's role here re-reads only the list: asked again as that role, the team would answer 404
+   * or 403.
    */
   const run = useCallback(
     async (
@@ -165,8 +156,8 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
         <SettingsGroup as="ul">
           {members.map((member) => {
             const name = nameOf(member);
-            // The owner changes roles and hands the team over; an admin only
-            // removes ordinary members.
+            // The owner changes roles and hands the team over; an admin only removes ordinary
+            // members.
             const actions: { action: MemberAction; label: string }[] = [];
             if (member.role !== 'owner' && owner) {
               actions.push(
@@ -229,11 +220,15 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
                   </button>
                 ) : null}
                 {actions.length ? (
-                  <MemberMenu
+                  <RowMenu
                     label={t('teams.members.more', { name })}
-                    actions={actions}
+                    items={actions.map(({ action, label }) => ({
+                      label,
+                      destructive: action === 'remove',
+                      onSelect: () => setConfirming({ kind: action, userId: member.user_id }),
+                    }))}
+                    width={192}
                     disabled={busy}
-                    onAction={(kind) => setConfirming({ kind, userId: member.user_id })}
                   />
                 ) : null}
               </SettingsRow>
@@ -346,8 +341,8 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
 }
 
 /**
- * The way out of a team: its owner deletes it, anyone else leaves it. The
- * question takes the row's place once asked.
+ * The owner deletes the team, anyone else leaves it. Once asked, the question takes the row's
+ * place.
  */
 function LeaveTeam({
   team,
@@ -417,10 +412,6 @@ function nameOf(person: TeamPerson): string {
   return person.display_name || person.email || person.user_id;
 }
 
-/**
- * A member or applicant as a row's title: the picture, then the name over the
- * email. The row's own `description` would start under the picture.
- */
 function Person({ person }: { person: TeamPerson & { you?: boolean } }) {
   const t = useT();
   return (
@@ -443,82 +434,6 @@ function Person({ person }: { person: TeamPerson & { you?: boolean } }) {
         ) : null}
       </span>
     </span>
-  );
-}
-
-/** What the owner can do with a member, behind one button per row. */
-function MemberMenu({
-  label,
-  actions,
-  disabled,
-  onAction,
-}: {
-  label: string;
-  actions: { action: MemberAction; label: string }[];
-  disabled: boolean;
-  onAction: (action: MemberAction) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const id = useId();
-  const popup = usePopupMenu({
-    open,
-    onOpenChange: setOpen,
-    triggerRef: trigger,
-    menuRef: menu,
-    placement: { gap: 4, width: 192, maxWidth: 240, preferredHeight: 128, maxHeight: 320 },
-  });
-  return (
-    <div className="relative">
-      <button
-        ref={trigger}
-        type="button"
-        aria-label={label}
-        title={label}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        disabled={disabled}
-        onClick={() => setOpen(!open)}
-        onKeyDown={popup.triggerKeyDown}
-        className="ui-icon-button ui-button-ghost [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
-      >
-        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-          <circle cx="5" cy="12" r="1.75" />
-          <circle cx="12" cy="12" r="1.75" />
-          <circle cx="19" cy="12" r="1.75" />
-        </svg>
-      </button>
-      {open ? (
-        <div
-          id={id}
-          ref={menu}
-          role="menu"
-          aria-label={label}
-          style={popup.style}
-          className={`${MENU_ACTIONS} ${MENU_POSITIONED} w-48`}
-          onKeyDown={popup.onKeyDown}
-        >
-          {actions.map(({ action, label: text }) => (
-            <button
-              key={action}
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              onClick={() => {
-                setOpen(false);
-                trigger.current?.focus();
-                onAction(action);
-              }}
-              className={action === 'remove' ? MENU_ROW_DESTRUCTIVE : MENU_ROW}
-            >
-              {text}
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
   );
 }
 
@@ -564,7 +479,6 @@ function RenameTeam({
   );
 }
 
-/** A link just made: shown once, as the first row of the links. */
 function NewLink({ link, onDone }: { link: string; onDone: () => void }) {
   const t = useT();
   const labelId = useId();
@@ -609,7 +523,6 @@ function NewLink({ link, onDone }: { link: string; onDone: () => void }) {
   );
 }
 
-/** How a link's state reads: one waiting on the reader stands out, a used one is settled. */
 const INVITATION_TONE: Partial<Record<string, StatusTone>> = {
   pending: 'warning',
   approved: 'success',
@@ -665,10 +578,6 @@ function InvitationList({
   });
 }
 
-/**
- * A question asked in place, under the row it is about. `bare` is for one that
- * stands as a row of its own, with no row above to be set off from.
- */
 function Confirm({
   title,
   description,

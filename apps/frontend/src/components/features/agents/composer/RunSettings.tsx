@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { MENU_POSITIONED, MENU_SURFACE } from '@/components/ui/menuStyles';
@@ -9,6 +9,7 @@ import type { AgentConfigApi, ModelEffortOfferApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
 import { useComposerPlacement } from './composerFrame';
 import { TOOLBAR_CONTROL } from './composerMenuStyles';
+import { useDismissOutside } from './Picker';
 import { ToolbarChevron } from './ToolbarChevron';
 import { AUTO_EFFORT, effortLabel, type useOfferedEffort } from './effort';
 import { NEW_MODELS_SECTION } from './NewModelsSection';
@@ -20,11 +21,10 @@ import type { useComposerModel } from './useComposerModel';
 import { useNewModels } from './useNewModels';
 
 /**
- * What the chip says, in the order a run uses them: the agent, the model (or
- * that one is still to be chosen), and the reasoning level while the model
- * offers that control.
+ * What the chip says: the agent, the model (or that one is still to be chosen), and the reasoning
+ * level while the model offers that control.
  */
-export function runSettingsSummary(
+function runSettingsSummary(
   t: Translator,
   agent: { value: string; labels: Record<string, string> },
   model: { value: string; optionLabels: Record<string, string> },
@@ -48,11 +48,8 @@ const MODELS_ROOM = 180;
 const ROW_HEIGHT = 48;
 
 /**
- * The room the panel asks for under the composer: the models' and the
- * reasoning row's, and the agents' row's where the agents are a row over the
- * models (`RunSettingColumns`). With less on both sides of the composer, as
- * in a phone's short window, the panel opens against the chip, over the
- * composer, where it has the room.
+ * The room the panel asks for under the composer; with less on both sides, as in a phone's short
+ * window, it opens against the chip, over the composer.
  */
 function roomNeeded(): number {
   const stacked =
@@ -61,9 +58,8 @@ function roomNeeded(): number {
 }
 
 /**
- * Where focus goes as the panel opens: the model list, where a choice is most
- * often made, or its search field once it has one, while it has a choice to
- * make; else the chosen agent.
+ * Where focus goes as the panel opens: the model list, or its search field, while it has a choice
+ * to make; else the chosen agent.
  */
 function initialFocus(panel: HTMLElement | null): HTMLElement | null | undefined {
   const models = panel?.querySelector<HTMLElement>('[data-run-setting="model"]');
@@ -78,28 +74,10 @@ function initialFocus(panel: HTMLElement | null): HTMLElement | null | undefined
 }
 
 /**
- * The new task's agent, model and reasoning level behind one chip that reads
- * like a sentence ("Claude Code · glm-5.4 · Auto"). The defaults run a task
- * as they are, so the first screen shows what they are without asking for
- * three decisions. On screen the agent leads and the model follows it,
- * quieter; the level shows once it is the owner's choice, and Auto stays in
- * the description and the title. While new models are on offer and unseen, a
- * dot on the chip says so (`useNewModels`), and the chip's and the panel's
- * descriptions say how many, for a screen reader.
- *
- * The chip opens one panel, a non-modal dialog drawn only while open and
- * placed like every composer popover (`useComposerPlacement`), with room for
- * a few models (`roomNeeded`). It reads as two lists side by side and one row
- * under them: the agents on the left, a row each; the models on the right, a
- * list to search with any new models on offer under it; and the reasoning
- * level as segments along the bottom. Each list scrolls on its own in a short
- * window, and the reasoning row stays in view. On a phone the agents are one
- * row over the models, scrolling sideways, so a model's line of figures keeps
- * the panel's width. Nothing in it opens a menu of its own, so changing the model is
- * two clicks, the chip and the model, and a choice leaves the panel open for
- * the next. The model list, or its search field once it has one, takes
- * focus; the arrow keys move in the list. Escape, or a press or focus
- * elsewhere, closes it; Escape gives focus back to the chip.
+ * The new task's agent, model and reasoning level behind one chip ("Claude Code · glm-5.4 · Auto").
+ * A dot says that new models are on offer and unseen. The chip opens a non-modal dialog with the
+ * agents and models side by side and the reasoning level under them; a choice leaves it open for
+ * the next.
  */
 export function RunSettings({
   open,
@@ -111,13 +89,11 @@ export function RunSettings({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** What the chip says: the agent, the model (or what to do about it), the level. */
   summary: string[];
   /** How many new models are on offer that the owner has not seen. */
   unseen?: number;
   /** The level is the default, Auto: said, but not shown on the chip. */
   quiet?: boolean;
-  /** One `RunSetting` per control. */
   children: ReactNode;
 }) {
   const t = useT();
@@ -150,21 +126,7 @@ export function RunSettings({
 
   useTopLayerEscape(open, () => onOpenChange(false), chip);
 
-  // A press or focus anywhere else puts the panel away, leaving focus where it went.
-  useEffect(() => {
-    if (!open) return;
-    function dismiss(event: Event) {
-      const target = event.target as Node;
-      if (panel.current?.contains(target) || chip.current?.contains(target)) return;
-      onOpenChange(false);
-    }
-    document.addEventListener('pointerdown', dismiss);
-    document.addEventListener('focusin', dismiss);
-    return () => {
-      document.removeEventListener('pointerdown', dismiss);
-      document.removeEventListener('focusin', dismiss);
-    };
-  }, [open, onOpenChange]);
+  useDismissOutside(open, panel, chip, onOpenChange);
 
   const fresh = unseen
     ? t(`composer.newModels.${unseen === 1 ? 'one' : 'other'}`, { count: unseen })
@@ -186,8 +148,7 @@ export function RunSettings({
           event.preventDefault();
           onOpenChange(true);
         }}
-        // Wide enough at rest to read: in a narrow box it takes the next row
-        // with Run before it is cut down to a few letters.
+        // Wide enough at rest to read: in a narrow box it takes the next row with Run.
         className={`ui-focus-ring inline-flex min-w-0 max-w-max grow basis-48 items-center text-foreground transition-colors hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${TOOLBAR_CONTROL} ${
           open ? 'bg-surface-hover' : ''
         }`}
@@ -221,10 +182,10 @@ export function RunSettings({
           id={id}
           role="dialog"
           aria-label={label}
-          // Says, as focus enters, that new models wait at the top of the panel.
+          // Says, as focus enters, that new models wait in the panel.
           aria-describedby={unseen ? `${id}-new` : undefined}
-          // A press on text in the panel, such as a segment's label, focuses
-          // the panel rather than the page behind it, which would close it.
+          // A press on text in the panel focuses the panel rather than the page behind it, which
+          // would close it.
           tabIndex={-1}
           style={style}
           className={`${MENU_SURFACE} ${MENU_POSITIONED} outline-none`}
@@ -237,9 +198,8 @@ export function RunSettings({
 }
 
 /**
- * The way to the new models from the top of the models' column, while any are
- * unseen: it says how many, as the chip's dot does, and gives the first one's
- * Add focus, which brings their section into view under the models.
+ * The way to the new models from the top of the models' column, while any are unseen: gives the
+ * first one's Add focus, which brings their section into view.
  */
 export function NewModelsJump({ unseen }: { unseen: number }) {
   const t = useT();
@@ -261,21 +221,16 @@ export function NewModelsJump({ unseen }: { unseen: number }) {
 }
 
 /**
- * The agents and the models side by side, in the height the panel has left
- * over the reasoning row. Below the `sm` width the agents are a row over the
- * models instead: a column of them would leave a model's line of figures too
- * little width to stay on one line.
+ * The agents and the models side by side; below the `sm` width the agents are a row over the
+ * models, so a model's line of figures keeps its width.
  */
 export function RunSettingColumns({ children }: { children: ReactNode }) {
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col sm:flex-row">{children}</div>;
 }
 
 /**
- * One part of the panel. The agents and the models are a column each
- * (`RunSettingColumns`), which scrolls on its own, and take no label: an
- * agent's name and a model's id say what they are, each control names itself
- * for assistive technology, and the room goes to the models. The reasoning
- * level is a row under both, its name beside its segments.
+ * One part of the panel. The agents and the models are a column each, without a label; the
+ * reasoning level is a labelled row under both.
  */
 export function RunSetting({
   name,
@@ -325,12 +280,8 @@ export function RunSetting({
 }
 
 /**
- * The new task's chip and panel: the agent, the model, and the reasoning
- * level while the model offers one, with the new models on offer at the top
- * of the model list. While the agent runs on the owner's own plan, the plan's badge
- * stays beside the chip, where it says so at a glance and offers the way back
- * (`PlanBadge`); leaving opens the panel, which then shows the connection's
- * models.
+ * The new task's chip and panel, with the plan's badge beside the chip while the agent runs on the
+ * owner's own plan; leaving the plan opens the panel.
  */
 export function TaskRunSettings({
   open,
@@ -378,8 +329,8 @@ export function TaskRunSettings({
               options={modes.agents}
               optionLabels={modes.agentLabels}
               optionNotes={modes.agentNotes}
-              // Choosing an agent can move the composer onto a plan or drop a
-              // level, so passing one with the arrow keys must not choose it.
+              // Choosing an agent can move the composer onto a plan or drop a level, so passing one
+              // with the arrow keys must not choose it.
               manual
               layout="list"
               onChange={modes.chooseAgent}

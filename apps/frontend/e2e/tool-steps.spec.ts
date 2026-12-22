@@ -1,16 +1,7 @@
-import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
+import { box, configure, noUnknownCalls, openTrajectory } from './fixture';
 import { expect, test } from './network-change';
 
-// Only a browser lays out a trajectory row, so whether a tool call's row stays
-// one line is measured here. A row showed the call's arguments as JSON, which
-// cut off what the call was for, and a command's output from its first line.
-// The row now reads a command as its description, `$ command` and its last
-// line of output, a read as its file and lines, and a change as its file and
-// the lines it adds and removes. The inspector and Detailed chat show the
-// rest: a command's exit code and the end of its output, and a change as a
-// diff.
-
-// One turn as Claude Code records it: a message, then four calls it made.
 const OUTPUT = [
   'Exit code 1',
   ...Array.from({ length: 30 }, (_, index) => `tests/test_handlers.py::test_case_${index} PASSED`),
@@ -80,37 +71,15 @@ function storedEvents() {
   ];
 }
 
-async function state(request: APIRequestContext) {
-  return (await request.get('/__fixture/state')).json();
-}
-
-async function box(locator: Locator) {
-  const found = await locator.boundingBox();
-  if (!found) throw new Error('Not laid out');
-  return found;
-}
-
-async function openTrajectory(page: Page) {
-  await page.goto('/source');
-  await page
-    .getByRole('navigation', { name: 'Run views' })
-    .getByRole('button', { name: 'trajectory' })
-    .click();
-}
-
-/** The trajectory row whose tool label reads `tool`. */
 function row(page: Page, tool: string) {
   return page.locator('button').filter({ has: page.getByText(tool, { exact: true }) });
 }
 
 test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   const config = { threadEvents: { source: storedEvents() } };
-  expect((await request.post('/__fixture/config', { data: config })).ok()).toBe(true);
+  await configure(request, config);
 });
-test.afterEach(async ({ request }) => {
-  expect((await state(request)).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 for (const width of [1046, 404]) {
   test(`a tool call's trajectory row reads as what it asked for, on one line, at ${width}px`, async ({
@@ -121,7 +90,6 @@ for (const width of [1046, 404]) {
 
     const bash = row(page, 'Bash');
     await expect(bash).toContainText('Run the handler tests$ pytest -q tests/test_handlers.py');
-    // The last line the command printed, where it says how it ended.
     await expect(bash).toContainText('→1 failed, 30 passed in 0.42s');
     await expect(bash).not.toContainText('test_case_0');
     await expect(row(page, 'Read')).toContainText('apps/api/handlers.pylines 40–69');
@@ -131,7 +99,6 @@ for (const width of [1046, 404]) {
       await expect(row(page, tool)).not.toContainText('{"');
     }
 
-    // Every row is as tall as the message's row: one line, whatever it holds.
     const message = page.locator('button').filter({ hasText: 'I will make an empty request' });
     const line = (await box(message.first())).height;
     for (const tool of ['Bash', 'Read', 'Edit', 'Write']) {
@@ -143,8 +110,7 @@ for (const width of [1046, 404]) {
   });
 }
 
-// The trajectory's overview and the message box leave its step list a sliver
-// of a 685px window, so these open a row in a taller one.
+// The overview and the message box leave the step list a sliver of a 685px window.
 test('a failed command’s details show its exit code and the end of its output', async ({
   page,
 }) => {
@@ -158,7 +124,6 @@ test('a failed command’s details show its exit code and the end of its output'
   await expect(command).toContainText('$ pytest -q tests/test_handlers.py');
   await expect(command).toContainText('Exit code 1');
   await expect(inspector).toContainText('End of output');
-  // The output after the exit code line, which the badge shows.
   await expect(inspector).toContainText('last 12 of 32 lines');
   await expect(inspector).toContainText('1 failed, 30 passed in 0.42s');
 });
@@ -173,7 +138,6 @@ test('a change’s details show it as a diff', async ({ page }) => {
     .getByRole('region', { name: 'File change' })
     .getByRole('group', { name: 'Change to apps/api/handlers.py' });
   await expect(diff).toBeVisible();
-  // A screen reader hears how each line changed; the drawn sign is hidden from it.
   expect(await diff.textContent()).toContain('Removed: -    return None');
   expect(await diff.textContent()).toContain('Added: +    return {}');
 });
@@ -187,7 +151,6 @@ test('a tool call’s chip in Chat opens that call’s step, under its message',
   await expect(inspector.getByRole('region', { name: 'Command' })).toContainText(
     '$ pytest -q tests/test_handlers.py',
   );
-  // Hierarchy leads up to the message that made the call.
   await inspector.getByRole('button', { name: 'Assistant message ›' }).click();
   await expect(inspector).toContainText('I will make an empty request return {}.');
 });
@@ -200,7 +163,6 @@ test('Detailed chat shows a command after `$`, and a change as a diff', async ({
   await expect(page.getByRole('menu')).toHaveCount(0);
 
   const transcript = page.getByRole('region', { name: 'Task progress', exact: true });
-  // The command alone, after the gutter's `$`, which is drawn and not copied.
   const command = transcript.locator('pre', { hasText: /^pytest -q tests\/test_handlers\.py$/ });
   await expect(command).toBeVisible();
   expect(await command.evaluate((pre) => getComputedStyle(pre, '::before').content)).toBe('"$"');

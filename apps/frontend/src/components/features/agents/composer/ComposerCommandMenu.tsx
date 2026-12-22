@@ -4,31 +4,17 @@ import { useEffect, useRef, type RefObject } from 'react';
 import { useComposerMenuLayout } from './useComposerMenuLayout';
 import { useT } from '@/components/providers';
 import type { OfferedCommand } from '../goal/useGoalCommand';
-import {
-  COMPOSER_MENU_SURFACE,
-  COMPOSER_MENU_HEADING,
-  COMPOSER_MENU_ROW,
-  COMPOSER_MENU_DETAIL,
-} from './composerMenuStyles';
+import { MENU_HEADING, MENU_ROW } from '@/components/ui/menuStyles';
 import { ExitGhost } from '@/lib/exitGhost';
+import { COMPOSER_MENU_DETAIL, COMPOSER_MENU_SURFACE } from './composerMenuStyles';
 
-// The commands the composer offers, drawn above the box while one is being
-// chosen. The reference is the plus menu's own sheet, because this is the same
-// kind of surface — a short list hanging off the composer — and a second visual
-// language for it would read as a second kind of thing.
-//
-// The list never takes focus. The box keeps the caret, the menu names the
-// highlighted row to it through `aria-activedescendant`, and the pointer is
-// stopped from moving focus on the way in: a completion must not end the
-// sentence the owner is in the middle of typing, or drop a phone's keyboard.
-//
-// A command that cannot act now is still listed, so the owner learns it
-// exists: its row says why in place of its description.
+// The commands the composer offers, above the box while one is being chosen. The list never takes
+// focus: the box keeps the caret and names the highlighted row through `aria-activedescendant`. A
+// command that cannot act now is still listed, and its row says why.
 
 /**
- * Keep the highlighted row inside the list's own scroll box, with the box's
- * padding around it; the first row brings the heading back too. Only the list
- * scrolls: `scrollIntoView` would also scroll the conversation behind it.
+ * Keep the highlighted row inside the list's own scroll box; the first row brings the heading back
+ * too. `scrollIntoView` would also scroll the conversation behind it.
  */
 function useActiveRowShown(panel: RefObject<HTMLDivElement>, rowId: string | undefined) {
   useEffect(() => {
@@ -68,12 +54,11 @@ export function ComposerCommandMenu({
   return (
     <div
       ref={panel}
-      // It grows from the edge of the box it hangs off: the lower edge above
-      // the box, the upper edge where the layout puts it below.
+      // It grows from the edge of the box it hangs off.
       className={`${COMPOSER_MENU_SURFACE} ui-pop ${menuStyle?.top ? 'origin-top' : 'origin-bottom'}`}
       style={menuStyle}
     >
-      <p className={COMPOSER_MENU_HEADING}>{t('commands.title')}</p>
+      <p className={MENU_HEADING}>{t('commands.title')}</p>
       <div role="listbox" id={id} aria-label={t('commands.title')}>
         {entries.map((entry, index) => {
           const detail = entry.unavailable ?? t(entry.detailKey);
@@ -86,12 +71,11 @@ export function ComposerCommandMenu({
               aria-selected={index === activeIndex}
               // Still chosen like the others: choosing it says why it cannot act.
               aria-disabled={entry.unavailable ? true : undefined}
-              // The pointer must not take the caret out of the box: a click here
-              // finishes what is being typed, it does not move to a control.
+              // The pointer must not take the caret out of the box.
               onMouseDown={(event) => event.preventDefault()}
               onMouseEnter={() => onHighlight(index)}
               onClick={() => onChoose(index)}
-              className={`${COMPOSER_MENU_ROW} ${
+              className={`${MENU_ROW} ${
                 index === activeIndex ? 'bg-surface-hover text-foreground' : ''
               }`}
             >

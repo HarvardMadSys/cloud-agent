@@ -9,11 +9,6 @@ export const DISMISSED_KEPT_MODELS = 'agents.kept-models.dismissed';
 /** At most this many are remembered; the oldest go first. */
 const REMEMBERED = 200;
 
-/**
- * The offered models the owner has seen in this browser, in the new task's
- * run settings (`useNewModels`), or set aside before with the line that
- * panel replaced.
- */
 export function setAsideModels(): string[] {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(DISMISSED_KEPT_MODELS) ?? '[]');
@@ -31,13 +26,7 @@ export function rememberSetAside(models: string[]) {
   }
 }
 
-/**
- * The new models: each model the provider keeps for this service that one of
- * the owner's connections could add (the server leaves out any a connection
- * already lists), and that this browser has not seen (`setAsideModels`). One
- * model offered for two connections is one new model. The composer's run
- * settings chip shows a dot for these, and Settings → Models marks them New.
- */
+/** The offered models this browser has not seen, each once. */
 export function newModels(
   offers: readonly KeptModelOffer[],
   setAside: readonly string[],
@@ -47,18 +36,14 @@ export function newModels(
   );
 }
 
-/** A model added from the composer's run settings, to the connection that offered it. */
 export interface AddedModel {
   connection: string;
   model: string;
 }
 
 /**
- * What the composer's run settings offer: each connection's models, less
- * those set aside and those added there whose offer has not been read again
- * since. A model added there takes room on its connection, which the offer
- * counts once it is read again; it stays offered for the other connections
- * that list it.
+ * What the composer's run settings offer: each connection's models, less those set aside and those
+ * added whose offer has not been re-read, which take room on their connection.
  */
 export function offersShown(
   offers: readonly KeptModelOffer[],
@@ -83,16 +68,13 @@ export function offersShown(
 
 /** What the landing looks for: offered models with a new one first, else any. */
 const TARGETS = ['[data-offered-models="new"]', '[data-offered-models]'];
-/** What the owner does that ends the wait: the page is theirs from then on. */
+/** Owner input that ends the wait. */
 const INPUT = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const;
 
 /**
- * Where the address names the new models as the connections are first drawn,
- * scroll to the first connection's offered models in `container` once they
- * are. The offers are read after the connections, so they come later than
- * the section does. The wait ends at the first scroll, key or press of the
- * owner's, so a slow answer never moves the page under them. The composer's
- * run settings panel holds the one link here, and it is on another page.
+ * Where the address names the new models, scroll to the first offered ones once they are drawn.
+ * The owner's first scroll, key or press ends the wait, so a slow answer never moves the page
+ * under them.
  */
 export function useNewModelsLanding(container: RefObject<HTMLElement>) {
   const waiting = useRef(false);
@@ -109,7 +91,7 @@ export function useNewModelsLanding(container: RefObject<HTMLElement>) {
     };
   }, []);
 
-  // After every render: the offers arrive in one, and the wait is cheap.
+  // After every render: the offers arrive in one.
   useEffect(() => {
     if (!waiting.current) return;
     const target = TARGETS.map((selector) =>

@@ -1,7 +1,7 @@
 'use client';
 
 import { ErrorText } from '@/components/ui/ErrorText';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import {
   SettingsBadge,
@@ -13,13 +13,7 @@ import {
 } from '@/components/features/settings/layout';
 import { SettingsPage } from '@/components/features/settings/SettingsPage';
 import { Select } from '@/components/ui/Select';
-import {
-  MENU_POSITIONED,
-  MENU_ROW,
-  MENU_ROW_DESTRUCTIVE,
-  MENU_ACTIONS,
-} from '@/components/ui/menuStyles';
-import { usePopupMenu } from '@/components/ui/usePopupMenu';
+import { RowMenu } from '@/components/ui/RowMenu';
 import { getAgentConfig } from '@/lib/api/agents';
 import {
   copyEnvironment,
@@ -36,11 +30,10 @@ import { EnvironmentDialog } from './EnvironmentDialog';
 import { OwnerSelect } from './OwnerSelect';
 import { ACTIVE_STATES, snapshotStatus, testStatus, variableCount } from './EnvironmentStatus';
 
-// A row's controls are a line high; a finger gets the full target.
+// A finger gets the full target.
 const ROW_HEIGHT = 'min-h-8 [@media(pointer:coarse)]:min-h-11';
 const ROW_BUTTON = `ui-button ui-button-secondary ${ROW_HEIGHT}`;
 const ROW_GHOST = `ui-button ui-button-ghost ${ROW_HEIGHT}`;
-/** What opens under a row: set off by a hairline, with no box of its own. */
 const DETAILS = 'border-t border-border/60 pt-3';
 
 /** A test's tone as the settings pages show it: one still running is not yet a result. */
@@ -76,97 +69,18 @@ function rowControl(id: string | undefined, selector = 'button') {
 }
 
 /**
- * The menu button of environment `id`'s row. It opens the row's copy form and
- * confirmations, so focus goes back to it when one of them closes.
+ * It opens the row's copy form and confirmations, so focus goes back to it when one of them
+ * closes.
  */
 const rowMenu = (id: string | undefined) => rowControl(id, '[aria-haspopup="menu"]');
 
-/** The less frequent things to do with an environment, behind one button per row. */
-function RowMenu({
-  name,
-  actions,
-  onAction,
-}: {
-  name: string;
-  actions: { action: RowAction; label: string }[];
-  onAction: (action: RowAction) => void;
-}) {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const id = useId();
-  const popup = usePopupMenu({
-    open,
-    onOpenChange: setOpen,
-    triggerRef: trigger,
-    menuRef: menu,
-    placement: { gap: 4, width: 176, maxWidth: 240, preferredHeight: 160, maxHeight: 320 },
-  });
-  function close() {
-    setOpen(false);
-    trigger.current?.focus();
-  }
-  const label = t('environment.manageItem', { name });
-  return (
-    <div className="relative">
-      <button
-        ref={trigger}
-        type="button"
-        aria-label={label}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        onClick={() => setOpen(!open)}
-        onKeyDown={popup.triggerKeyDown}
-        className="ui-icon-button ui-button-ghost"
-      >
-        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-          <circle cx="12" cy="5" r="1.75" />
-          <circle cx="12" cy="12" r="1.75" />
-          <circle cx="12" cy="19" r="1.75" />
-        </svg>
-      </button>
-      {open ? (
-        <div
-          id={id}
-          ref={menu}
-          role="menu"
-          aria-label={label}
-          style={popup.style}
-          className={`${MENU_ACTIONS} ${MENU_POSITIONED} w-44`}
-          onKeyDown={popup.onKeyDown}
-        >
-          {actions.map(({ action, label: text }) => (
-            <button
-              key={action}
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              onClick={() => {
-                close();
-                onAction(action);
-              }}
-              className={action === 'remove' ? MENU_ROW_DESTRUCTIVE : MENU_ROW}
-            >
-              {text}
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-/** What a row's menu offers for `item`. */
 function rowActions(t: Translator, item: SavedEnvironment, snapshotsEnabled: boolean) {
   const editable = item.can_edit !== false;
   const menu: { action: RowAction; label: string }[] = [
     { action: 'copy', label: t('environment.copy') },
   ];
   if (!item.is_default) menu.push({ action: 'default', label: t('environment.makeDefault') });
-  // A team's snapshots and the environment itself are every member's, so only
-  // its owner and admins change them.
+  // Only a team's owner and admins change its snapshots and the environment itself.
   if (editable && snapshotsEnabled && item.setup_script)
     menu.push({ action: 'rebuild', label: t('environment.snapshot.rebuild') });
   if (editable && snapshotsEnabled && item.snapshot?.state === 'ready')
@@ -175,7 +89,7 @@ function rowActions(t: Translator, item: SavedEnvironment, snapshotsEnabled: boo
   return menu;
 }
 
-/** An environment's name and its tags. Two can follow a name, and a row's own `badge` holds one. */
+/** Two tags can follow a name, and a row's own `badge` holds one. */
 function RowTitle({ environment }: { environment: SavedEnvironment }) {
   const t = useT();
   const team = environment.team
@@ -196,7 +110,6 @@ function RowTitle({ environment }: { environment: SavedEnvironment }) {
   );
 }
 
-/** What an environment holds, its version, and the state of its saved installation. */
 function RowDescription({
   environment,
   snapshots,
@@ -227,7 +140,7 @@ function RowDescription({
   );
 }
 
-/** The teams whose environments you may add and change: those you own or administer. */
+/** Those you own or administer. */
 async function editableTeams(): Promise<EnvironmentTeam[]> {
   const teams = await listTeams();
   return teams
@@ -236,11 +149,8 @@ async function editableTeams(): Promise<EnvironmentTeam[]> {
 }
 
 /**
- * The Environments page of My Settings: personal global variables, then each
- * repository's environments, your own and your teams'. Editing happens in
- * `EnvironmentDialog`; copying, removing and deleting a saved installation are
- * confirmed in place under their row. A team's environment is changed only by
- * its owner and admins; other members can view, test, copy and choose it.
+ * The Environments page of My Settings. A team's environment is changed only by its owner and
+ * admins; other members can view, test, copy and choose it.
  */
 export function EnvironmentManager() {
   const t = useT();
@@ -257,9 +167,8 @@ export function EnvironmentManager() {
   const [copyTeam, setCopyTeam] = useState('');
   const [teams, setTeams] = useState<EnvironmentTeam[]>([]);
   const copyRequest = useRef<{ fingerprint: string; key: string } | null>(null);
-  // A copy opens in the editor, and the button that made it is gone by then.
-  // Once the editor closes, focus goes to the copy's row, or else to the menu
-  // of the row it was copied from.
+  // Once the editor that opens on a new copy closes, focus goes to the copy's row, or else to the
+  // menu of the row it was copied from.
   const copied = useRef<{ from: string; to: string } | null>(null);
   useEffect(() => {
     if (editing || !copied.current) return;
@@ -271,8 +180,8 @@ export function EnvironmentManager() {
   const [removing, setRemoving] = useState<string | null>(null);
   const [discarding, setDiscarding] = useState<string | null>(null);
   const [snapshotsEnabled, setSnapshotsEnabled] = useState(false);
-  // Only the most recently sent read may land: a poll sent before an action
-  // must not put back the list that action changed.
+  // Only the most recently sent read may land: a poll sent before an action must not put back the
+  // list that action changed.
   const latest = useRef(0);
   const load = useCallback(async () => {
     const request = ++latest.current;
@@ -320,8 +229,8 @@ export function EnvironmentManager() {
       active = false;
     };
   }, [load]);
-  // While one request is out, the confirms that send another are marked
-  // aria-disabled, not disabled, so they keep focus, and a press does nothing.
+  // While one request is out, the confirms that send another are aria-disabled, not disabled, so
+  // they keep focus.
   async function perform(action: () => Promise<unknown>) {
     if (busy) return;
     setBusy(true);
@@ -455,8 +364,7 @@ export function EnvironmentManager() {
                             rowMenu(item.id)?.focus();
                           },
                           () => {
-                            // The row that takes its place, else the one before,
-                            // else the page's heading.
+                            // The row that takes its place, else the one before, else the heading.
                             const index = order.indexOf(item.id);
                             const next = order[index + 1] ?? order[index - 1];
                             void perform(async () => {
@@ -521,8 +429,8 @@ export function EnvironmentManager() {
                               aria-disabled={busy}
                               onClick={() =>
                                 void perform(async () => {
-                                  // One key per distinct request, so a retry after
-                                  // a lost response cannot make a second copy.
+                                  // One key per distinct request, so a retry after a lost response
+                                  // cannot make a second copy.
                                   const fingerprint = JSON.stringify([
                                     copying.id,
                                     copying.revision,
@@ -565,30 +473,38 @@ export function EnvironmentManager() {
                       {t(editable ? 'environment.edit' : 'environment.view')}
                     </button>
                     <RowMenu
-                      name={item.name}
-                      actions={menu}
-                      onAction={(action) => {
-                        setRemoving(null);
-                        setDiscarding(null);
-                        setCopying(null);
-                        if (action === 'copy') {
-                          copyRequest.current = null;
-                          setCopying(item);
-                          setCopyName(t('environment.copyName', { name: item.name }));
-                          setCopyRepo(item.repo ?? '');
-                          setCopyTeam('');
-                        } else if (action === 'default') {
-                          void perform(() =>
-                            setEnvironmentDefault(item.repo!, item.id, item.default_revision ?? 0),
-                          );
-                        } else if (action === 'rebuild') {
-                          void perform(() => rebuildEnvironmentSnapshot(item.id));
-                        } else if (action === 'discard') {
-                          setDiscarding(item.id);
-                        } else {
-                          setRemoving(item.id);
-                        }
-                      }}
+                      vertical
+                      label={t('environment.manageItem', { name: item.name })}
+                      items={menu.map(({ action, label }) => ({
+                        label,
+                        destructive: action === 'remove',
+                        onSelect: () => {
+                          setRemoving(null);
+                          setDiscarding(null);
+                          setCopying(null);
+                          if (action === 'copy') {
+                            copyRequest.current = null;
+                            setCopying(item);
+                            setCopyName(t('environment.copyName', { name: item.name }));
+                            setCopyRepo(item.repo ?? '');
+                            setCopyTeam('');
+                          } else if (action === 'default') {
+                            void perform(() =>
+                              setEnvironmentDefault(
+                                item.repo!,
+                                item.id,
+                                item.default_revision ?? 0,
+                              ),
+                            );
+                          } else if (action === 'rebuild') {
+                            void perform(() => rebuildEnvironmentSnapshot(item.id));
+                          } else if (action === 'discard') {
+                            setDiscarding(item.id);
+                          } else {
+                            setRemoving(item.id);
+                          }
+                        },
+                      }))}
                     />
                   </SettingsRow>
                 </li>
@@ -615,8 +531,7 @@ export function EnvironmentManager() {
           }}
           onClose={() => {
             setEditing(null);
-            // A test run in the editor saves nothing, but changes the row's
-            // test result, and a pass can queue a prebuild.
+            // A test run in the editor changes the row's result, and a pass can queue a prebuild.
             void load().catch(() => {});
           }}
         />

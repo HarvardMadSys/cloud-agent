@@ -2,7 +2,6 @@
 
 import { useT } from '@/components/providers';
 
-/** For someone with no conversation yet: the three steps a task goes through. */
 export function FirstVisitSteps() {
   const t = useT();
   return (

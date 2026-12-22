@@ -1,6 +1,5 @@
-// The Context dashboard (Token Stats, Timing Stats, window card, trend,
-// browser). Two kinds of number are always named apart: "recorded" for
-// estimates from stored text, "observed" or "reported" for what a provider reported.
+// "Recorded" is an estimate from stored text; "observed" and "reported" are what a provider
+// reported.
 
 export const contextDashboardEn = {
   'dashboard.selected': 'Request details',
@@ -56,14 +55,12 @@ export const contextDashboardEn = {
   'dashboard.tokens.failed': 'Could not load the reported totals. Trying again shortly.',
 
   'dashboard.timing.title': 'Timing stats',
-  // Under the total: the conversation's Elapsed, as the Trajectory shows it.
   'dashboard.timing.elapsed': 'elapsed',
   'dashboard.timing.reasoning': 'Thinking',
   'dashboard.timing.text': 'Answers',
   'dashboard.timing.toolarg': 'Tool args',
   'dashboard.timing.tools': 'Tool runs',
   'dashboard.timing.unsplit': 'Model + harness',
-  // Elapsed minus the recorded spans the other slices divide.
   'dashboard.timing.overhead': 'Start-up and wrap-up',
   'dashboard.timing.overheadTip':
     'Each run’s time before its first recorded event and after its last. Elapsed counts it; the other slices do not.',
@@ -77,7 +74,6 @@ export const contextDashboardEn = {
   'dashboard.timing.untimed': '{count} without a time',
   'dashboard.timing.empty': 'No timed events yet.',
 
-  // The latest request reported; the card's own line and notes say it is not live.
   'dashboard.window.latest': 'What the agent sees now',
   'dashboard.window.selected': 'Selected request',
   'dashboard.window.tokens': 'tokens',
@@ -86,9 +82,7 @@ export const contextDashboardEn = {
   'dashboard.window.free': '{free} left in the reported window',
   'dashboard.window.noWindow': 'The window size was not reported, so no share is shown.',
   'dashboard.window.beforeCompaction': 'Last request before the compaction',
-  // Before every list or total of a request's parts: none of them is reported.
   'dashboard.window.parts': 'Parts, estimated',
-  // The parts of an earlier request, while the shown one's are read.
   'dashboard.window.partsOf': 'Parts of request {index} · run {turn}, estimated',
   'dashboard.window.compactedShort': 'Compacted since; it now holds less.',
   'dashboard.window.nearFullShort': '{pct} of the window used; compaction may follow.',

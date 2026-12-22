@@ -5,10 +5,6 @@ import { expect, test } from './network-change';
 // (`ui-pop`, `lib/exitGhost.tsx`). The menu itself is placed and removed at
 // once; only how it is drawn changes over that time.
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-
 test('a menu grows from its trigger, lands where it is placed, and fades out as a copy', async ({
   page,
 }) => {

@@ -1,8 +1,6 @@
 'use client';
 
-// The Usage page's chart: one bar per UTC day for the metric chosen in the
-// tabs above it, with the day under the pointer or the keyboard read out at
-// the end of the tab row. Each bar is a link to that day in Activity.
+// Each bar is a link to that UTC day in Activity.
 
 import Link from 'next/link';
 import { useState } from 'react';
@@ -17,8 +15,8 @@ import type { AdminUsageDay, AdminUsageFilters } from '@/lib/api/adminUsage';
 import { FINE_PRINT, VIEW_TAB } from '../console';
 import { number } from '../shared';
 import {
+  compactCount,
   dayBarClass,
-  formatMetric,
   isPartialDay,
   metricValue,
   shortDay,
@@ -33,9 +31,8 @@ const CHART_METRICS: { metric: UsageMetric; label: string }[] = [
   { metric: 'turns', label: 'Turns' },
 ];
 
-//: A view tab that is a pressed button: the chart's metrics are one group of toggles.
-//: Its underline is one rule that slides between them (`useSlidingIndicator`),
-//: and the tab's own until that is placed.
+// Its underline is one rule that slides between the metrics (`useSlidingIndicator`), and the tab's
+// own until that is placed.
 const METRIC_TAB = `${VIEW_TAB} aria-pressed:border-foreground aria-pressed:font-medium aria-pressed:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus group-data-[sliding]/strip:aria-pressed:border-b-transparent`;
 
 export function DailyChart({
@@ -53,7 +50,7 @@ export function DailyChart({
   const values = days.map((day) => metricValue(day.usage, metric));
   const peak = Math.max(0, ...values.map((value) => value ?? 0));
   const ticks = new Set(tickIndexes(days.length));
-  // The day being read out: the one pointed at, otherwise the latest.
+  // The day pointed at, otherwise the latest.
   const shown = pointed !== null && pointed < days.length ? pointed : days.length - 1;
   const label = CHART_METRICS.find((item) => item.metric === metric)?.label ?? '';
   return (
@@ -89,14 +86,13 @@ export function DailyChart({
       <div className="relative mt-5 h-44 border-b border-border">
         <div className="absolute inset-x-0 top-0 border-t border-dashed border-border-strong" />
         <span className="absolute left-0 top-1 text-xs tabular-nums text-muted">
-          {formatMetric(peak)}
+          {compactCount(peak)}
         </span>
         <div className="flex h-full items-end gap-[3px] pt-6">
           {days.map((day, index) => {
             const value = values[index];
             const height = peak > 0 && value ? Math.max(2, (value / peak) * 100) : 0;
-            // A day with turns but no recorded value is unknown, not zero, so
-            // it is marked instead of drawn as an empty bar.
+            // A day with turns but no recorded value is unknown, not zero.
             const unknown = value === null && day.usage.run_count > 0;
             const href = runsHref(filters, {
               dimension: 'day',
@@ -154,14 +150,13 @@ export function DailyChart({
   );
 }
 
-/** Where a day's label sits: under its bar, kept inside the chart at both ends. */
 function tickPosition(index: number, total: number): React.CSSProperties {
   if (index === 0) return { left: 0 };
   if (index === total - 1) return { right: 0 };
   return { left: `${((index + 0.5) / total) * 100}%`, transform: 'translateX(-50%)' };
 }
 
-/** One day as the chart reads it out: `Sep 23 · 1.2M · 17 turns`. */
+/** `Sep 23 · 1.2M · 17 turns`. */
 function dayReading(day: AdminUsageDay, metric: UsageMetric): string {
   const name = `${shortDay(day.date)}${isPartialDay(day) ? ' (part of the day)' : ''}`;
   const turns = day.usage.run_count;
@@ -170,5 +165,5 @@ function dayReading(day: AdminUsageDay, metric: UsageMetric): string {
   const turnText = `${number(turns)} turn${turns === 1 ? '' : 's'}`;
   if (metric === 'turns') return `${name} · ${turnText}`;
   if (value === null) return `${name} · ${turnText}, no usage reported yet`;
-  return `${name} · ${formatMetric(value)} · ${turnText}`;
+  return `${name} · ${compactCount(value)} · ${turnText}`;
 }

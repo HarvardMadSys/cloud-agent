@@ -7,10 +7,6 @@ import { variableCount } from './EnvironmentStatus';
 import { RestoreVersion } from './RestoreVersion';
 import { SCRIPTS } from './ScriptsTab';
 
-/**
- * The environment dialog's History tab: each saved version, with Restore for
- * every version but the current one.
- */
 export function HistoryTab({
   history,
   value,
@@ -22,10 +18,9 @@ export function HistoryTab({
   perform,
   focusHistoryTab,
 }: {
-  /** The saved versions, or null while they are read. */
+  /** Null while they are read. */
   history: EnvironmentConfig[] | null;
   value: EnvironmentConfig;
-  /** Whether these are the owner's global variables. */
   global: boolean;
   busy: boolean;
   /** The revision whose restore is being confirmed. */
@@ -33,7 +28,7 @@ export function HistoryTab({
   setRestoring: (revision: number | null) => void;
   adopt: (next: EnvironmentConfig) => void;
   perform: (action: () => Promise<unknown>) => Promise<void>;
-  /** Give focus to the History tab, which stays while the history is read again. */
+  /** The History tab stays while the history is read again. */
   focusHistoryTab: () => void;
 }) {
   const t = useT();

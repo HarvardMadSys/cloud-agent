@@ -1,9 +1,6 @@
 'use client';
 
-// What a signed-out visitor sees at the app's root: what Cloud Agent is, the
-// product doing one task, and the way in. Every other protected route still
-// sends a signed-out visitor to `/login`; only the root has something to show
-// before there is an account.
+// What a signed-out visitor sees at the app's root.
 
 import Link from 'next/link';
 import { useAuthOptionsState } from '@/components/features/auth/useAuthOptions';
@@ -20,10 +17,7 @@ const BUTTON =
 const PRIMARY = `${BUTTON} bg-accent text-accent-foreground shadow-subtle hover:bg-accent-hover`;
 const SECONDARY = `${BUTTON} border border-border-control bg-surface text-foreground hover:bg-surface-hover`;
 
-/**
- * The way in: sign up when this deployment takes sign-ups, sign in always.
- * The hero offers one; the close of the page, with `both`, offers each.
- */
+/** Sign up when this deployment takes sign-ups, sign in always. With `both`, offers each. */
 function AccountActions({
   signupOpen,
   loading = false,

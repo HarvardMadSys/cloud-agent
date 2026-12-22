@@ -69,8 +69,6 @@ describe('uploadPathFor', () => {
 
   it('drops the leading ./ some browsers emit, and nothing else', () => {
     expect(uploadPathFor(file('api.md', './specs/api.md'))).toBe('specs/api.md');
-    // An unsafe path is reported, never repaired: this one stays unsafe so the
-    // caller refuses it rather than silently uploading something else.
     expect(uploadPathFor(file('api.md', '../specs/api.md'))).toBe('../specs/api.md');
   });
 });
@@ -80,8 +78,6 @@ describe('formatBytes', () => {
     expect(formatBytes(512)).toBe('512 B');
     expect(formatBytes(2048)).toBe('2 KB');
     expect(formatBytes(1887436)).toBe('1.8 MB');
-    // The limits are documented in whole megabytes; the message quoting one
-    // should not read "5.0 MB".
     expect(formatBytes(5 * 1024 * 1024)).toBe('5 MB');
     expect(formatBytes(20 * 1024 * 1024)).toBe('20 MB');
   });

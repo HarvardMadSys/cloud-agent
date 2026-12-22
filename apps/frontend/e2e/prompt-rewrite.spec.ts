@@ -1,20 +1,14 @@
 import { type Locator, type Page } from '@playwright/test';
+import { state } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 import { agentConfig, offers } from './modelConnectionFixtures';
-
-// Improve prompt in the new-task composer: the draft goes to the selected
-// model on its own connection, the answer is offered beside the draft until the
-// owner uses it, and nothing is created or sent to an agent by it. Run stays
-// enabled throughout and sends the draft in the box. While a request runs, the
-// button shows its progress itself and nothing around it moves.
 
 const connection = `mconn_${'e'.repeat(32)}`;
 const model = 'fixture-model';
 const rewritten = 'Add a CSV export to the reports page, with a test for an empty report.';
 
-test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/agent/config', (route) =>
     route.fulfill({
       json: agentConfig({
@@ -42,12 +36,11 @@ test.beforeEach(async ({ page, request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  const state = await (await request.get('/__fixture/state')).json();
-  expect(state.unknown).toEqual([]);
-  expect(state.creates).toEqual([]);
+  const seen = await state(request);
+  expect(seen.unknown).toEqual([]);
+  expect(seen.creates).toEqual([]);
 });
 
-/** What Run sent; the browser refuses it, so the fixture creates nothing. */
 async function captureRuns(page: Page) {
   const submitted: Record<string, unknown>[] = [];
   await page.route('**/api/v1/agent/jobs', async (route) => {
@@ -76,7 +69,6 @@ test('a draft is rewritten on the selected connection after its questions are an
   const draft = page.locator('#new-task-prompt');
   const run = page.getByRole('button', { name: 'Run', exact: true });
   const rewrite = page.getByRole('button', { name: 'Improve prompt' });
-  // Behind Prompt options, as on the task page: the first screen asks nothing of it.
   await expect(rewrite).toBeHidden();
   await page.getByRole('button', { name: 'Prompt options' }).click();
   await expect(rewrite).toBeDisabled();
@@ -86,7 +78,6 @@ test('a draft is rewritten on the selected connection after its questions are an
 
   await page.getByRole('textbox', { name: 'Which format?' }).fill('CSV');
   await page.getByRole('textbox', { name: 'Which page?' }).fill('Reports');
-  // The questions wait on the owner; the draft can still be run as it is.
   await expect(run).toBeEnabled();
   await page.getByRole('button', { name: 'Generate prompt' }).click();
 
@@ -152,7 +143,6 @@ test('Run sends the draft as it is while a request runs, and the late result is 
   await expect(draft).toHaveValue('add export');
 });
 
-/** Where the controls around Improve prompt are, and where Run is below them. */
 async function layout(page: Page, trigger: Locator) {
   const box = async (locator: Locator) => {
     const found = await locator.boundingBox();
@@ -199,14 +189,11 @@ for (const [clarify, width] of [
     const busy = page.getByRole('button', { name: working });
     await expect(busy).toBeDisabled();
     await expect(busy).toHaveAttribute('aria-busy', 'true');
-    // The words a screen reader hears are not drawn a second time.
     const status = page.getByRole('status').filter({ hasText: working });
     await expect(status).toHaveCount(1);
     await expect(status).toHaveCSS('position', 'absolute');
     const cancel = page.getByRole('button', { name: 'Cancel' });
     await expect(cancel).toBeVisible();
-    // The button keeps its width, the checkbox its place, and Run below its
-    // height, even with Cancel added to the row.
     await settled(page.locator('body'));
     expect(await layout(page, busy)).toEqual(before);
 

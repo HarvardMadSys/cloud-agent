@@ -8,7 +8,6 @@ import type { ComposerSsh } from '../ssh/useComposerSsh';
 import { ContextBar, type ContextChip } from './ContextBar';
 import { goalChip, mcpChips, skillsChip, sshChips } from './contextChips';
 
-/** The environment a new task runs in: its name, and whether the owner picked it. */
 export function useEnvironmentSummary() {
   const [environment, setEnvironment] = useState({ name: '', chosen: false });
   const onChange = useCallback(
@@ -19,10 +18,8 @@ export function useEnvironmentSummary() {
 }
 
 /**
- * What is selected for a new task besides its prompt. The line shows once
- * something differs from an untouched composer, and then has the skills too.
- * The project is in the picker under it, and an environment is named only when
- * it is not the project's default.
+ * What is selected for a new task besides its prompt; shown once something differs from an
+ * untouched composer.
  */
 export function NewTaskContextBar({
   task,
@@ -42,7 +39,6 @@ export function NewTaskContextBar({
   environment: { name: string; chosen: boolean };
   onOpenEnvironment: () => void;
   skills: readonly SelectedSkillApi[];
-  /** The owner changed the skills from the account's defaults. */
   skillsChosen: boolean;
   onOpenSkills: () => void;
   mcp: ReturnType<typeof useComposerMcp>;
@@ -53,8 +49,8 @@ export function NewTaskContextBar({
   returnFocus: RefObject<HTMLElement>;
 }) {
   const t = useT();
-  // The dialog gives focus back to what had it. A choice made there can take
-  // the chip that opened it away, and the message box stays.
+  // The dialog gives focus back to what had it, and a choice made there can remove the chip that
+  // opened it.
   const opening = (open: () => void) => () => {
     returnFocus.current?.focus();
     open();
@@ -72,7 +68,6 @@ export function NewTaskContextBar({
     added.push({ key: 'environment', kind, value: name, title: name, onOpen });
   }
   const changed = added.length > 0 || skillsChosen;
-  // What was added leads, so a narrow line cuts the skills short.
   const chips = changed ? [...added, ...skillsChip(skills, opening(onOpenSkills), t)] : [];
   return <ContextBar chips={chips} disabled={disabled} returnFocus={returnFocus} />;
 }

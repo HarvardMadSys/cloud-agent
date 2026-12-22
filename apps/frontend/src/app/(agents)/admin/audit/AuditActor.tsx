@@ -1,8 +1,3 @@
-// Who acted, wherever the console shows an audit record's actor (the Audit
-// log, a saved SSH key's "Added by"): an account as every admin page names
-// one, a named admin token with its owner named the same way, anything else in
-// words. A separate module because `page.tsx` may not export anything else.
-
 import type { AdminAuditActor } from '@/lib/api/admin';
 
 import { AccountName } from '../accountNames';
@@ -13,7 +8,6 @@ const TONE: Record<string, string> = {
   quiet: 'text-muted',
 };
 
-/** A named admin token's owner, by `AccountName`, "you" for the viewer. */
 export function TokenOwner({
   actor,
   currentUserId,
@@ -36,11 +30,8 @@ export function TokenOwner({
 }
 
 /**
- * An administrator or an account acting on itself, by `AccountName`, "You"
- * for the viewer; access that belongs to no account (marked), automation and
- * the rest as `describeActor` words them. In the Audit log's own column
- * (`lines`), a named admin token takes a line each for what it is, its name
- * and its owner, and the shared recovery token carries its warning.
+ * With `lines` (the Audit log's own column), a named admin token takes a line each for what it is,
+ * its name and its owner, and the shared recovery token carries its warning.
  */
 export function AuditActor({
   actor,

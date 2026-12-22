@@ -1,11 +1,12 @@
-/** Usage while it loads: one placeholder per headline figure, the chart and the two rankings. */
-export function UsageSkeleton({ headline }: { headline: readonly { metric: string }[] }) {
+import { HEADLINE } from './Headline';
+
+export function UsageSkeleton() {
   return (
     <div role="status" lang="en">
       <span className="sr-only">Loading usage…</span>
       <div aria-hidden className="animate-pulse">
         <div className="grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-4">
-          {headline.map((item) => (
+          {HEADLINE.map((item) => (
             <div key={item.metric} className="h-20 rounded-md bg-surface-muted" />
           ))}
         </div>

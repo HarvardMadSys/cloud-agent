@@ -3,7 +3,6 @@ import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useSyncExternalStore } from 'react';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { listOperatorModelConnections } from '@/lib/api/adminOperatorModels';
@@ -14,40 +13,13 @@ import { LanguageMenu } from '@/test/locale';
 import AdminSettingsPage from './page';
 import { providedList, refusal } from './providedModelsTestFixtures';
 import { applicationSnapshot } from './settingsTestFixtures';
+import { followAddressBar } from '../searchParamsTestFixtures';
 
-// The Models tab of Admin → Settings: where it sits, when it reads the server,
-// and how search and a link reach it.
-
-const search = vi.hoisted(() => {
-  const listeners = new Set<() => void>();
-  return {
-    value: '',
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    read: () => search.value,
-    set(next: string) {
-      search.value = next;
-      for (const listener of listeners) listener();
-    },
-  };
-});
-vi.mock('next/navigation', () => ({
-  useSearchParams: () => new URLSearchParams(useSyncExternalStore(search.subscribe, search.read)),
-}));
+vi.mock('next/navigation', async () =>
+  (await import('../searchParamsTestFixtures')).navigationMock(),
+);
 vi.mock('@/components/providers', async () => ({
-  // The shared connection pieces the section reuses translate through here.
   useT: (await import('@/components/providers/LocaleProvider')).useT,
-  useAuth: () => ({
-    state: {
-      user: {
-        id: 'admin-a',
-        role: 'free',
-        agent_access: { allowed: true, permissions: ['agent.use', 'agent.admin'] },
-      },
-    },
-  }),
 }));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
@@ -82,13 +54,8 @@ vi.mock('@/lib/api/adminOperatorModels', async (original) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  search.value = '';
   window.history.replaceState(null, '', '/admin/settings');
-  const replace = window.history.replaceState.bind(window.history);
-  vi.spyOn(window.history, 'replaceState').mockImplementation((data, unused, url) => {
-    replace(data, unused, url);
-    search.set(window.location.search);
-  });
+  followAddressBar();
   vi.mocked(getAgentAdminSettings).mockResolvedValue(applicationSnapshot());
   vi.mocked(listOperatorModelConnections).mockResolvedValue(providedList());
 });
@@ -162,7 +129,6 @@ describe('the Models tab of admin Settings', () => {
     expect(panel).not.toBeVisible();
     fireEvent.click(screen.getByRole('tab', { name: 'Models' }));
     expect(within(panel).getByRole('article', { name: 'House models' })).toBeVisible();
-    // Switching away and back asked nothing again.
     expect(listOperatorModelConnections).toHaveBeenCalledTimes(1);
   });
 
@@ -181,7 +147,6 @@ describe('the Models tab of admin Settings', () => {
     }
     fireEvent.click(screen.getByRole('button', { name: 'Open Provided models in Models' }));
     expect(screen.getByRole('tab', { name: 'Models' })).toHaveAttribute('aria-selected', 'true');
-    // Focus lands on the section's heading at once, before its list has loaded.
     await waitFor(() =>
       expect(
         screen.getByRole('heading', { name: 'Models this deployment provides' }),
@@ -196,7 +161,6 @@ describe('the Models tab of admin Settings', () => {
     render(
       <LocaleProvider>
         <LanguageMenu />
-        {/* The settings are in English, and so is the page around them. */}
         <div lang="en">
           <AdminSettingsPage />
         </div>
@@ -246,7 +210,6 @@ describe('the Models tab of admin Settings', () => {
     expect(lang(within(results).getByText('模型'))).toBe('zh-Hans');
 
     fireEvent.click(tab);
-    // So are the section's own heading and what it says the section sets.
     expect(lang(screen.getByRole('heading', { name: '模型', level: 2 }))).toBe('zh-Hans');
     expect(lang(screen.getByText(/^本部署向所有账号提供的模型/))).toBe('zh-Hans');
     expect(lang(await screen.findByRole('heading', { name: '本部署提供的模型' }))).toBe('zh-Hans');

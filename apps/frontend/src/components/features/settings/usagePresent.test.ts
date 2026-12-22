@@ -31,7 +31,6 @@ const GIB = 1024 ** 3;
 function aggregate(overrides: Partial<AdminUsageAggregate> = {}): AdminUsageAggregate {
   return {
     run_count: 2,
-    attempt_count: 2,
     totals: {
       calls: 4,
       tokens_in: 1000,
@@ -42,13 +41,9 @@ function aggregate(overrides: Partial<AdminUsageAggregate> = {}): AdminUsageAggr
       spent_usd: '1.2345',
     },
     unknown_rows: null,
-    estimated_calls: 0,
     oldest_queried_at: null,
-    runs_with_snapshot: 2,
-    missing_attempts: 0,
     status_counts: { available: 2, partial: 0, pending: 0, unavailable: 0 },
     active_runs: 0,
-    refreshing_runs: 0,
     ...overrides,
   };
 }
@@ -60,7 +55,6 @@ function tokenDay(date: string, usage = aggregate()): AdminUsageDay {
 function resourceDay(date: string, overrides: Partial<OwnerResourceDay> = {}): OwnerResourceDay {
   return {
     date,
-    since: `${date}T00:00:00Z`,
     until: new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString(),
     running_seconds: 7200,
     measured_seconds: 3600,
@@ -224,7 +218,6 @@ describe('chart days', () => {
 
   it('give each metric its own unit, and an unknown value as null', () => {
     const [day] = chartDays([tokenDay('2026-10-14')], [resourceDay('2026-10-14')]);
-    expect(dayValue(day, 'cost')).toBeCloseTo(1.2345);
     expect(dayValue(day, 'tokens')).toBe(1250);
     expect(dayValue(day, 'running')).toBe(2);
     expect(dayValue(day, 'cpu')).toBe(0.5);
@@ -234,19 +227,18 @@ describe('chart days', () => {
       [tokenDay('2026-10-14', aggregate({ totals: null }))],
       [resourceDay('2026-10-14', { measured_seconds: 0, cpu_core_seconds: 0 })],
     );
-    expect(dayValue(unmeasured, 'cost')).toBeNull();
+    expect(dayValue(unmeasured, 'tokens')).toBeNull();
     expect(dayValue(unmeasured, 'cpu')).toBeNull();
 
     const [idle] = chartDays(
       [tokenDay('2026-10-14', aggregate({ run_count: 0, totals: null }))],
       [resourceDay('2026-10-14', { running_seconds: 0, measured_seconds: 0 })],
     );
-    expect(dayValue(idle, 'cost')).toBe(0);
+    expect(dayValue(idle, 'tokens')).toBe(0);
     expect(dayValue(idle, 'cpu')).toBe(0);
   });
 
   it('read chart values without units', () => {
-    expect(formatDayValue('cost', 3.456)).toBe('$3.46');
     expect(formatDayValue('tokens', 123_456)).toBe('123.5K');
     expect(formatDayValue('cpu', 0.25)).toBe('0.25');
     expect(formatDayValue('memory', null)).toBe('—');
@@ -319,7 +311,6 @@ describe('ranges and buckets', () => {
       memory_byte_seconds: 0,
     });
     const days = chartDays(undefined, [
-      // A week clipped by the range's first day is whole.
       day('2024-03-09T00:00:00Z', '2024-03-11T00:00:00Z'),
       day('2026-10-12T00:00:00Z', '2026-10-15T12:00:00Z'),
     ]);

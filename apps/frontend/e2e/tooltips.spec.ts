@@ -1,20 +1,14 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
-// Icon buttons name themselves in a tooltip. When one shows depends on the
-// browser's own pointer types and focus heuristic, and Escape on a task page
-// also stops the run, so both are checked in a real browser on a running task.
+// When a tooltip shows depends on the browser's own pointer types and focus heuristic, and Escape
+// on a task page also stops the run.
 
 test.use({ viewport: { width: 884, height: 685 } });
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-test.afterEach(async ({ request }) => {
-  expect((await (await request.get('/__fixture/state')).json()).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
-/** Opens the fixture's first task as running, able to take a steered message; returns its Stops. */
 async function runningTask(page: Page, request: APIRequestContext) {
   const job = await (await request.get('/api/v1/agent/jobs/source')).json();
   const thread = await (await request.get('/api/v1/agent/jobs/source/thread')).json();
@@ -45,7 +39,6 @@ function tooltip(page: Page, text: string) {
   return page.locator('[role="tooltip"]').filter({ hasText: text });
 }
 
-/** Milliseconds from the pointer entering `button` to its tooltip showing. */
 async function hoverDelay(page: Page, button: Locator, text: string) {
   await button.evaluate((element, label) => {
     const record = window as unknown as { entered?: number; shown?: number };
@@ -79,18 +72,15 @@ test('a hovered icon button names itself after half a second, beside it and on s
   expect(await hoverDelay(page, workspace, 'Open workspace Ctrl+J')).toBeGreaterThan(450);
   const tip = tooltip(page, 'Open workspace Ctrl+J');
   const [button, box] = [await workspace.boundingBox(), await tip.boundingBox()];
-  // Below the header button, and moved in from the window's right edge.
   expect(box!.y).toBeGreaterThanOrEqual(button!.y + button!.height);
   expect(box!.y).toBeLessThan(button!.y + button!.height + 12);
   expect(box!.x + box!.width).toBeLessThanOrEqual(884 - 8);
   await expect(workspace).not.toHaveAttribute('title');
 
-  // Moving to the next button shows its tooltip without the wait.
   await page.getByRole('button', { name: 'Task actions', exact: true }).hover();
   await expect(tooltip(page, 'Task actions')).toBeVisible({ timeout: 300 });
   await expect(tip).toBeHidden();
 
-  // In the composer, at the bottom of the window, it opens above the button.
   const steer = page.getByRole('button', { name: 'Steer now', exact: true });
   await page.getByLabel('Add a follow-up', { exact: true }).fill('Use the new API instead');
   await page.mouse.move(0, 400);
@@ -115,7 +105,6 @@ test('Escape hides the tooltip and keeps the run; the next Escape stops it', asy
   await page.keyboard.press('Escape');
   await expect(tip).toBeHidden();
   await expect(page.getByRole('button', { name: /^Stop/ })).toHaveText(/^Stop/);
-  // The pointer has not moved: the tooltip stays away until it does.
   await page.waitForTimeout(800);
   await expect(tip).toBeHidden();
   expect(stops).toEqual([]);
@@ -140,13 +129,11 @@ test('keyboard focus shows a tooltip at once, and a click shows none', async ({
   await expect(options).toBeFocused();
   await expect(tooltip(page, 'Prompt options')).toBeVisible({ timeout: 300 });
   await expect(tooltip(page, 'Add to message')).toBeHidden();
-  // Opening the options takes the tooltip away.
   await page.keyboard.press('Enter');
   await expect(tooltip(page, 'Prompt options')).toBeHidden();
   await expect(page.getByText(/^Continues with Codex/)).toBeVisible();
 
-  // A click focuses the button too, which is not keyboard focus. Checked
-  // before the hover delay could show a tooltip for the pointer resting there.
+  // Checked before the hover delay could show a tooltip for the pointer resting there.
   await page.getByRole('button', { name: 'Open workspace', exact: true }).click();
   await page.waitForTimeout(300);
   await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0);
@@ -154,7 +141,6 @@ test('keyboard focus shows a tooltip at once, and a click shows none', async ({
 
 test('a disabled button still describes itself on hover', async ({ page, request }) => {
   await runningTask(page, request);
-  // With nothing typed, the composer's Queue button is disabled.
   const queue = page.getByRole('button', { name: 'Queue', exact: true });
   await expect(queue).toBeDisabled();
   await queue.hover();

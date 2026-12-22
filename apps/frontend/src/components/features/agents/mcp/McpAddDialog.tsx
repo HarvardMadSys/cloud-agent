@@ -18,26 +18,23 @@ import { failureText } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { ExitGhost } from '@/lib/exitGhost';
 
-export type McpAddMode = 'servers' | 'directory' | 'json';
+type McpAddMode = 'servers' | 'directory' | 'json';
 
 const FIELD =
   'mt-1 w-full rounded-lg border border-gray-200 dark:border-white/10 bg-transparent px-3 py-2 text-sm text-gray-900 dark:text-gray-100';
 
-/** Known services and standard MCP configuration share the same connection flow. */
 export function McpAddDialog({
   templates,
-  initialMode = 'servers',
   onClose,
   onAdded,
 }: {
   templates: McpTemplateApi[];
-  initialMode?: McpAddMode;
   onClose: () => void;
   onAdded: (connections: McpConnectionApi[]) => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const submission = useRef(false);
-  const [mode, setMode] = useState<McpAddMode>(initialMode);
+  const [mode, setMode] = useState<McpAddMode>('servers');
   const [selected, setSelected] = useState<McpTemplateApi | null>(null);
   const [authKind, setAuthKind] = useState<McpAuthKind>('oauth');
   const [secret, setSecret] = useState('');
@@ -319,7 +316,7 @@ export function McpAddDialog({
   );
 }
 
-/** What adding a preset sends: a sandbox preset is a pinned stdio server with no secret. */
+/** A sandbox preset is a pinned stdio server with no secret. */
 function connectionRequest(
   selected: McpTemplateApi,
   authKind: McpAuthKind,

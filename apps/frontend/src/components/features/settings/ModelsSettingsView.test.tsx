@@ -5,13 +5,15 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
-import { listModelConnections, type ModelConnection } from '@/lib/api/modelConnections';
+import { listModelConnections } from '@/lib/api/modelConnections';
 import { listKeptSignIns } from '@/lib/api/subscriptionLogins';
 import { agentConfig, providedSource } from '@/test/connectionConfig';
 
 import { ModelConnectionsLink } from './ModelConnectionsLink';
 import { ModelsSettingsView } from './ModelsSettingsView';
 import { PROVIDED_WAIT_MS } from './ProvidedModelsCard';
+import { held } from '@/test/heldRequest';
+import { modelConnection } from '@/test/modelConnections';
 
 vi.mock('@/lib/api/agents', () => ({ getAgentConfig: vi.fn() }));
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
@@ -34,18 +36,12 @@ function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
   });
 }
 
-const own: ModelConnection = {
+const own = modelConnection({
   id: 'mconn_01234567890123456789012345678901',
-  name: 'My provider',
   base_url: 'https://api.example.com/v1',
   models: ['own-model'],
-  enabled: true,
-  has_api_key: true,
-  runtimes: ['codex'],
-  model_status: [],
-  created_at: '2026-10-27T00:00:00Z',
   updated_at: '2026-10-27T00:00:00Z',
-};
+});
 
 function providing(...sources: ReturnType<typeof providedSource>[]) {
   vi.mocked(getAgentConfig).mockResolvedValue(config({ provided_sources: sources }));
@@ -59,13 +55,11 @@ function connections() {
   return screen.findByRole('region', { name: 'Personal model connections' });
 }
 
-/** Add connection, the page's one action, in its header beside the title. */
 function addConnection() {
   const header = screen.getByRole('heading', { level: 1 }).closest('header')!;
   return within(header).queryByRole('button', { name: 'Add connection' });
 }
 
-/** The heading that folds the owner's connections, where there is one. */
 function fold(section: HTMLElement) {
   return within(section).queryByRole('button', { name: 'Personal model connections' });
 }
@@ -76,7 +70,6 @@ beforeEach(() => {
   vi.mocked(listModelConnections).mockResolvedValue({
     configured: true,
     enabled: true,
-    checks_per_hour: 20,
     max_models: 8,
     connections: [own],
   });
@@ -92,7 +85,7 @@ describe('the models a deployment provides, in Settings', () => {
   it('lists below them the sign-ins kept for the owner’s chats', async () => {
     providing(providedSource(['house-fast']));
     vi.mocked(listKeptSignIns).mockResolvedValue([
-      { runtime: 'codex', agent: 'Codex', account: 'ChatGPT', kept_at: '2026-12-09T00:00:00Z' },
+      { runtime: 'codex', agent: 'Codex', account: 'ChatGPT' },
     ]);
     render(<ModelsSettingsView />);
 
@@ -116,16 +109,13 @@ describe('the models a deployment provides, in Settings', () => {
     // Nothing about money or limits: the provider's key bounds them.
     expect(card).not.toHaveTextContent(/\$|5\.00|1\.80|3\.20|left today|budget|resets/i);
     expect(within(card).queryByRole('table')).not.toBeInTheDocument();
-    // One source needs no name: the section's label is the only heading.
     expect(within(card).queryByText('House models')).not.toBeInTheDocument();
     expect(
       within(card)
         .getAllByRole('heading')
         .map((heading) => heading.textContent),
     ).toEqual(['Available models']);
-    // One group holds every model: nothing bordered inside it.
     expect(within(card).getAllByRole('list')).toHaveLength(1);
-    // Where a model comes from is not said anywhere on the page.
     expect(document.body).not.toHaveTextContent(/deployment|provided/i);
   });
 
@@ -167,13 +157,10 @@ describe('the owner’s own connections, beneath provided models', () => {
     const heading = fold(section)!;
     expect(heading).toHaveAttribute('aria-expanded', 'false');
     expect(within(section).queryByText('My provider')).not.toBeInTheDocument();
-    // The heading names what it opens, which is there before it is opened.
     const body = document.getElementById(heading.getAttribute('aria-controls')!)!;
     expect(section).toContainElement(body);
     expect(body).not.toBeVisible();
-    // Never opened, the section asks the server for nothing.
     expect(listModelConnections).not.toHaveBeenCalled();
-    // Add connection is the page's action, in its header, and not in the section.
     expect(within(section).queryByRole('button', { name: 'Add connection' })).toBeNull();
     expect(addConnection()).toBeInTheDocument();
 
@@ -195,19 +182,16 @@ describe('the owner’s own connections, beneath provided models', () => {
     const heading = fold(section)!;
     expect(listModelConnections).not.toHaveBeenCalled();
 
-    // Pressed while folded: the section opens, the list is read, then the form opens.
     fireEvent.click(addConnection()!);
     expect(heading).toHaveAttribute('aria-expanded', 'true');
     const name = await within(section).findByLabelText('Connection name');
     expect(name).toBeVisible();
     expect(name).toHaveFocus();
     expect(listModelConnections).toHaveBeenCalledTimes(1);
-    // The form is open: the action steps aside until it closes, then takes focus back.
     expect(addConnection()).toBeNull();
     fireEvent.click(within(section).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(addConnection()).toHaveFocus());
 
-    // Folded shut again, it opens the section for the form it opens.
     fireEvent.click(heading);
     expect(heading).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(addConnection()!);
@@ -326,9 +310,9 @@ describe('where nothing is provided', () => {
 
 describe('until it is known what is provided', () => {
   function pending() {
-    let answer!: (value: AgentConfigApi) => void;
-    vi.mocked(getAgentConfig).mockReturnValue(new Promise((resolve) => (answer = resolve)));
-    return (value: AgentConfigApi) => answer(value);
+    const answer = held<AgentConfigApi>();
+    vi.mocked(getAgentConfig).mockReturnValue(answer.promise);
+    return (value: AgentConfigApi) => answer.resolve(value);
   }
 
   it('says it is loading and draws neither section, so the connections never fold under the reader', async () => {
@@ -359,7 +343,6 @@ describe('until it is known what is provided', () => {
     expect(within(section).getByText('My provider')).toBeVisible();
     expect(screen.queryByRole('region', { name: 'Available models' })).not.toBeInTheDocument();
 
-    // The answer still counts when it comes, and folds nothing under the reader.
     fireEvent.click(addConnection()!);
     answer(config({ provided_sources: [providedSource(['house-fast'])] }));
     await act(() => vi.advanceTimersByTimeAsync(0));

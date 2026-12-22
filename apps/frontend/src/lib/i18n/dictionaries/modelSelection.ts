@@ -5,12 +5,9 @@ export const modelSelectionEn = {
   'picker.noResults': 'No matching options',
   'composer.model': 'Model',
   'composer.reasoning': 'Reasoning',
-  // The new task's one chip for the three, and the panel it opens
   'composer.runSettings': 'Agent, model and reasoning',
-  // What the dot on that chip says, while new models are on offer and unseen.
   'composer.newModels.one': '1 new model available',
   'composer.newModels.other': '{count} new models available',
-  // In that panel's model list, when no model runs the chosen agent.
   'composer.noModels': 'No model runs this agent yet.',
   'composer.reasoningForTurn': 'Reasoning for this run',
   'composer.modelForTurn': 'Model for this run',
@@ -25,7 +22,6 @@ export const modelSelectionEn = {
   'effort.subscription':
     'On your own plan, this model runs at Auto: the agent chooses its own reasoning level.',
   'effort.dropped': '{level} is not offered for this model; reasoning is back on Auto.',
-  // Before the level on the composer's Reasoning control: "Reasoning: Auto".
   'effort.prefix': 'Reasoning:',
   'effort.level.none': 'None',
   'effort.level.minimal': 'Minimal',
@@ -34,7 +30,6 @@ export const modelSelectionEn = {
   'effort.level.high': 'High',
   'effort.level.xhigh': 'Extra high',
   'effort.level.max': 'Max',
-  // A line under each agent in the composer's Agent menu: who makes it.
   'agent.about.antigravity': 'Google’s coding agent',
   'agent.about.claude-code': 'Anthropic’s coding agent',
   'agent.about.codex': 'OpenAI’s coding agent',

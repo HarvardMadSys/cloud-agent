@@ -1,35 +1,10 @@
-import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
+import { box, configure, emit, noUnknownCalls } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 
-// The task page's main column with what sits beside and around it, as a
-// browser lays it out. The column and the panes beside it are tracks of one
-// grid, so opening a pane narrows the column's views instead of running them
-// under the pane, where the Token stats card was once cut off mid-label.
-
 const T0 = Date.parse('2026-10-17T00:00:05.000Z');
 
-async function state(request: APIRequestContext) {
-  return (await request.get('/__fixture/state')).json();
-}
-
-async function configure(request: APIRequestContext, config: Record<string, unknown>) {
-  expect((await request.post('/__fixture/config', { data: config })).ok()).toBe(true);
-}
-
-async function emit(request: APIRequestContext, data: Record<string, unknown>) {
-  const response = await request.post('/__fixture/emit', { data });
-  expect(response.ok()).toBe(true);
-  return response.json();
-}
-
-async function box(locator: Locator) {
-  const found = await locator.boundingBox();
-  if (!found) throw new Error(`Not laid out: ${locator}`);
-  return found;
-}
-
-/** Four requests of one conversation, the latest at 75% of a reported window. */
 function contextView() {
   const requests = [42_000, 88_000, 121_000, 150_000].map((prompt_tokens, index) => ({
     index,
@@ -103,7 +78,6 @@ function contextView() {
   };
 }
 
-/** Where the run's time went: the Timing stats card's numbers, legend and strip. */
 function timing() {
   const kinds = ['reasoning', 'text', 'toolarg', 'tools'];
   let at = T0;
@@ -124,7 +98,6 @@ function timing() {
   };
 }
 
-/** The reported totals behind the Token stats card. */
 const STATS = {
   thread_id: 'thread-source',
   turns: 1,
@@ -145,7 +118,6 @@ const STATS = {
   timing_source: 'events',
 };
 
-/** The Context view of `source`, with its dashboard's cards filled. */
 async function routeContext(page: Page) {
   await page.route('**/api/v1/agent/jobs/source/thread/context**', (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -161,7 +133,6 @@ async function routeContext(page: Page) {
   );
 }
 
-/** How far anything in the transcript's column reaches past its right edge, in px. */
 async function overflowPastColumn(page: Page) {
   return page.getByRole('region', { name: 'Task progress', exact: true }).evaluate((column) => {
     const edge = column.getBoundingClientRect().right;
@@ -174,7 +145,6 @@ async function overflowPastColumn(page: Page) {
   });
 }
 
-/** A settled run that recorded a plan of six steps, all done, and a reply. */
 function plannedRun() {
   const plan = [
     'Read the logger module',
@@ -210,12 +180,7 @@ function plannedRun() {
   }));
 }
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-test.afterEach(async ({ request }) => {
-  expect((await state(request)).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 for (const width of [1084, 1024]) {
   test.describe(`at ${width}x685`, () => {
@@ -241,11 +206,8 @@ for (const width of [1084, 1024]) {
       await expect(pane).toBeVisible();
       const narrow = await box(column);
       const beside = await box(pane);
-      // The column gave the pane its width, and the two do not overlap.
       expect(narrow.width).toBeLessThan(wide.width - 300);
       expect(narrow.x + narrow.width).toBeLessThanOrEqual(beside.x);
-      // Every card fits the narrowed column: the Token stats toggle is whole,
-      // and the Timing stats legend and strip stay inside it.
       expect(await overflowPastColumn(page)).toBeLessThanOrEqual(0.5);
       for (const name of ['Reported', 'Estimated']) {
         const option = page.getByRole('button', { name, exact: true }).first();
@@ -268,7 +230,6 @@ test.describe('the to-dos and subagents pane', () => {
     await page.goto('/source');
     const column = page.getByRole('region', { name: 'Task progress', exact: true });
     await expect(column).toContainText('All 48 tests pass.');
-    // Nothing opens over the reply when the task loads.
     const pane = page.locator('#job-activity-window');
     await expect(pane).toHaveCount(0);
     const wide = await box(column);
@@ -286,7 +247,6 @@ test.describe('the to-dos and subagents pane', () => {
     await expect(pane).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Show to-dos' })).toBeFocused();
 
-    // Each load starts with it closed, whatever the reader left it as.
     await page.getByRole('button', { name: 'Show to-dos' }).click();
     await expect(pane).toBeVisible();
     await page.reload();
@@ -319,7 +279,6 @@ test.describe('the to-dos and subagents pane', () => {
   });
 });
 
-/** The run's measured time, which the status line gives as the task's. */
 const MEASURED = {
   jobs: {
     source: {
@@ -346,18 +305,14 @@ test.describe('the status line on the composer', () => {
     await page.goto('/source');
     const todos = page.getByRole('button', { name: 'To-dos 6 of 6 done' });
     await expect(todos).toHaveText('To-dos6 of 6');
-    // The list the page loads with is history, not news: nothing marks it.
     await expect(todos).not.toHaveAttribute('data-fresh');
     const totals = page.getByRole('group', { name: 'Task totals' });
     await expect(totals).toHaveText('Elapsed 2m 48s · 1 tool call');
 
-    // One 28px line whose bottom edge is the box's top edge.
     const line = await box(todos.locator('xpath=..'));
     const card = await box(page.locator('.ui-composer'));
     expect(line.height).toBeCloseTo(28, 0);
     expect(Math.abs(line.y + line.height - card.y)).toBeLessThanOrEqual(1);
-    // The figures are said once: no task line under the box, no run line in
-    // the transcript, and the list's progress only on the line.
     const column = page.getByRole('region', { name: 'Task progress', exact: true });
     await expect(page.getByText(/^Task \d/)).toHaveCount(0);
     await expect(column.getByText('This run', { exact: true })).toHaveCount(0);
@@ -367,7 +322,6 @@ test.describe('the status line on the composer', () => {
     await expect(todos).toHaveAttribute('aria-expanded', 'true');
     const pane = page.locator('#job-activity-window');
     await expect(pane).toBeVisible();
-    // The list has one heading with its progress, and one mark per to-do.
     await expect(pane.getByText('6 of 6', { exact: true })).toBeVisible();
     await expect(pane.getByText('To-dos', { exact: true })).toHaveCount(0);
     const chips = pane.getByText('Completed', { exact: true });
@@ -383,8 +337,6 @@ test.describe('the status line on the composer', () => {
     page,
     request,
   }) => {
-    // A running turn whose reply is longer than the window, with no to-dos
-    // yet, so the line takes no room until they come.
     await page.setViewportSize({ width: 404, height: 685 });
     const reply = Array.from({ length: 30 }, (_, index) => `Paragraph ${index + 1}.`).join('\n\n');
     const now = Date.now();
@@ -448,10 +400,7 @@ test.describe('the status line on the composer', () => {
     });
     const todos = page.getByRole('button', { name: 'To-dos 0 of 3 done' });
     await expect(todos).toBeVisible();
-    // To-dos the agent records after the page has read the conversation are news.
     await expect(todos).toHaveAttribute('data-fresh', 'true');
-    // The line took its 28px from the transcript's window, and the reader who
-    // was following the end is still there, without waiting for more output.
     await page.evaluate(
       () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
     );

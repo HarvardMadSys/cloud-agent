@@ -14,7 +14,7 @@ describe('admin sandbox inventory client', () => {
   it('explicitly includes removed rows for inventory recovery', async () => {
     const fetch = vi.spyOn(client, 'fetchWithAuth').mockResolvedValue(new Response('{}'));
     await getAdminSandboxes({ state: 'all', include_archived: true });
-    expect(fetch.mock.calls[0][1]).toBe('/admin/agent/sandboxes?state=all&include_archived=true');
+    expect(fetch.mock.calls[0][0]).toBe('/admin/agent/sandboxes?state=all&include_archived=true');
   });
 
   it('posts exactly the reviewed identity and activity fence to stop a sandbox', async () => {
@@ -29,13 +29,12 @@ describe('admin sandbox inventory client', () => {
     };
     const controller = new AbortController();
     expect(await stopAdminSandbox('sandbox/one', reviewed, controller.signal)).toEqual(response);
-    expect(fetch.mock.calls[0][1]).toBe('/admin/agent/sandboxes/sandbox%2Fone/stop');
-    expect(fetch.mock.calls[0][2]).toEqual({
+    expect(fetch.mock.calls[0][0]).toBe('/admin/agent/sandboxes/sandbox%2Fone/stop');
+    expect(fetch.mock.calls[0][1]).toEqual({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(reviewed),
       signal: controller.signal,
-      cache: 'no-store',
     });
   });
 
@@ -57,8 +56,8 @@ describe('admin sandbox inventory client', () => {
     expect(await deleteAdminSandbox('sandbox/one', reviewed, undefined, false, true)).toEqual(
       response,
     );
-    expect(fetch.mock.calls[0][1]).toBe('/admin/agent/sandboxes/sandbox%2Fone/delete?discard=true');
-    expect(JSON.parse(String(fetch.mock.calls[0][2]?.body))).toEqual(reviewed);
+    expect(fetch.mock.calls[0][0]).toBe('/admin/agent/sandboxes/sandbox%2Fone/delete?discard=true');
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual(reviewed);
   });
 
   it('marks a server-verified running-state deletion with the force query', async () => {
@@ -80,13 +79,12 @@ describe('admin sandbox inventory client', () => {
     expect(await deleteAdminSandbox('sandbox/one', reviewed, controller.signal, true)).toEqual(
       response,
     );
-    expect(fetch.mock.calls[0][1]).toBe('/admin/agent/sandboxes/sandbox%2Fone/delete?force=true');
-    expect(fetch.mock.calls[0][2]).toEqual({
+    expect(fetch.mock.calls[0][0]).toBe('/admin/agent/sandboxes/sandbox%2Fone/delete?force=true');
+    expect(fetch.mock.calls[0][1]).toEqual({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(reviewed),
       signal: controller.signal,
-      cache: 'no-store',
     });
   });
 
@@ -111,15 +109,14 @@ describe('admin sandbox inventory client', () => {
       expect(await archiveAdminSandbox('sandbox/one', reviewed, controller.signal, stale)).toEqual(
         response,
       );
-      expect(fetch.mock.calls[0][1]).toBe(
+      expect(fetch.mock.calls[0][0]).toBe(
         `/admin/agent/sandboxes/sandbox%2Fone/archive${stale ? '?stale=true' : ''}`,
       );
-      expect(fetch.mock.calls[0][2]).toEqual({
+      expect(fetch.mock.calls[0][1]).toEqual({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(reviewed),
         signal: controller.signal,
-        cache: 'no-store',
       });
     },
   );
@@ -140,13 +137,13 @@ describe('admin sandbox inventory client', () => {
     expect(
       await getAdminSandboxes({ cursor: 'opaque+cursor&next', limit: 100 }, controller.signal),
     ).toEqual(response);
-    const url = new URL(fetch.mock.calls[0][1], 'https://agent.example');
+    const url = new URL(fetch.mock.calls[0][0], 'https://agent.example');
     expect(url.pathname).toBe('/admin/agent/sandboxes');
     expect(Object.fromEntries(url.searchParams)).toEqual({
       cursor: 'opaque+cursor&next',
       limit: '100',
     });
-    expect(fetch.mock.calls[0][2]).toEqual({ signal: controller.signal, cache: 'no-store' });
+    expect(fetch.mock.calls[0][1]).toEqual({ signal: controller.signal, cache: 'no-store' });
   });
 
   it.each([403])('preserves HTTP %i so the page can clear private inventory', async (status) => {

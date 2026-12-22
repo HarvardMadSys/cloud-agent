@@ -1,31 +1,17 @@
-// Deployment site identity, resolved from the environment at request time.
+// Deployment site identity, resolved at request time: a deployment that changes its product name
+// must not have to rebuild the image. This module is pure; `site.server.ts` supplies the values.
 //
-// The build-time half of the configuration stays in `env.ts`: the browser's
-// API prefix is a property of the *image*, and Next resolves it while the
-// bundle is compiled. Everything here is the opposite
-// — a name, an organisation, a status page — and those
-// are properties of a *deployment*, not of a build. A deployment that changes
-// its product name must not have to rebuild the same image.
-//
-// **This module is pure.** It reads no `process.env` of its own and imports
-// nothing from Next, so it can be unit-tested against a literal environment.
-// The server-only reader that supplies the real environment lives in
-// `site.server.ts`; nothing under a client component may import that one.
-//
-// The output is an explicit allowlist. There is deliberately no spread of
-// `process.env` and no generic "read any `AGENT_WEB_*`" helper: a field that
-// is not named below cannot reach the browser, which is what keeps a secret
-// that happens to share the prefix from being published by accident.
+// The output is an explicit allowlist, never a spread of `process.env` or of an answer: a field not
+// named below cannot reach the browser.
 
-/** The identity the shell renders. Mirrors the old `RuntimeSiteConfig`. */
+/** An empty URL hides its link. */
 export interface SiteBranding {
   appName: string;
   orgName: string;
   orgUrl: string;
   statusUrl: string;
-  /** User documentation for this deployment. Empty hides the link. */
   docsUrl: string;
-  /** A support page, or `mailto:` and one address. Empty hides the link. */
+  /** A support page, or `mailto:` and one address. */
   contactUrl: string;
 }
 
@@ -34,18 +20,14 @@ type LocalizedText = Readonly<Record<string, string>>;
 
 export interface TeamMember {
   name: string;
-  /** An optional HTTPS or inline raster portrait, loaded directly by the browser. */
+  /** HTTPS or an inline raster image. */
   photoUrl?: string;
-  /** An absolute http(s) URL, or empty. */
   website: string;
   badge: LocalizedText;
   roles: LocalizedText[];
 }
 
-/**
- * The deployment's own public content, from the site files it mounts on the
- * control plane rather than from Admin. Absent when it declared none.
- */
+/** From the site files the deployment mounts on the control plane, not from Admin. */
 interface SiteContent {
   /** The footer's GitHub link; empty hides it. */
   sourceUrl: string;
@@ -53,23 +35,19 @@ interface SiteContent {
   team: TeamMember[];
 }
 
-export interface RuntimeSiteConfig {
+export interface PublicAppearance {
   branding: SiteBranding;
   content?: SiteContent;
+}
+
+export interface RuntimeSiteConfig extends PublicAppearance {
   deployment?: {
     version: string;
     deployedAt: string;
   };
 }
 
-/**
- * What a deployment that configured nothing renders.
- *
- * Deliberately generic. It is also the context's default value, so a component
- * rendered outside the provider shows *this* rather than a previous
- * deployment's brand — a fallback that named a real site is how the wrong
- * product name reaches a page nobody thought to check.
- */
+/** Also the context's default, so it is generic: a fallback never names a real site. */
 export const NEUTRAL_SITE_CONFIG: RuntimeSiteConfig = {
   branding: {
     appName: 'Cloud Agent',
@@ -81,14 +59,7 @@ export const NEUTRAL_SITE_CONFIG: RuntimeSiteConfig = {
   },
 };
 
-/**
- * The environment variables this module reads, named once.
- *
- * Quoted string literals rather than property access on `process.env`, so the
- * inventory test in the backend suite can see them and demand a row in
- * ENVIRONMENT.md. A variable read through `process.env[name]` is invisible to
- * that check, and an undocumented operator knob is one nobody turns.
- */
+/** Quoted literals, so that the backend suite's inventory test sees them. */
 const SITE_CONFIG_ENV = {
   appName: 'AGENT_WEB_APP_NAME',
   orgName: 'AGENT_WEB_ORG_NAME',
@@ -102,57 +73,13 @@ const SITE_CONFIG_ENV = {
 
 type EnvSource = Record<string, string | undefined>;
 
-/**
- * A deployment whose configuration cannot be rendered.
- *
- * Thrown rather than swallowed. The previous code turned an unparseable URL
- * into the empty string, which reads as "not configured" — so a typo in a
- * status URL silently removed the Status link, with nothing anywhere saying
- * why. A deployment that meant to configure something and got it wrong should say so.
- */
-export class SiteConfigError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'SiteConfigError';
-  }
-}
+/** Thrown, not swallowed: a typo in a URL must not silently remove its link. */
+export class SiteConfigError extends Error {}
 
-function trimmed(value: string | undefined): string {
-  return (value ?? '').trim();
-}
+const trimmed = (value: string | undefined): string => (value ?? '').trim();
 
-/** An optional name. Empty and unset are the same answer: hide it. */
-function optionalName(env: EnvSource, name: string): string {
-  return trimmed(env[name]);
-}
-
-/** An optional absolute http(s) URL, kept whole (path included). */
-function optionalUrl(env: EnvSource, name: string): string {
-  const raw = trimmed(env[name]);
-  if (!raw) return '';
-  return parseUrl(name, raw).toString();
-}
-
-// The control plane's rule for `site.contact_url`: one plain address, so the
-// link cannot prefill a subject, body or extra recipients.
-const MAILTO =
-  /^mailto:[A-Za-z0-9.!#$%&'*+/=^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/i;
-
-/** An optional http(s) URL or `mailto:` with a single address. */
-function optionalContact(env: EnvSource, name: string): string {
-  const raw = trimmed(env[name]);
-  if (!raw) return '';
-  if (raw.slice(0, 7).toLowerCase() === 'mailto:') {
-    if (!MAILTO.test(raw)) {
-      throw new SiteConfigError(`${name} must be mailto: and one address, got: ${raw}`);
-    }
-    return `mailto:${raw.slice(7)}`;
-  }
-  return parseUrl(name, raw).toString();
-}
-
-/** An optional absolute http(s) URL, reduced to its origin. */
-function parseUrl(name: string, raw: string): URL {
+/** An absolute http(s) URL, kept whole. */
+function parseUrl(name: string, raw: string): string {
   let parsed: URL;
   try {
     parsed = new URL(raw);
@@ -162,56 +89,70 @@ function parseUrl(name: string, raw: string): URL {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new SiteConfigError(`${name} must be an http(s) URL, got: ${raw}`);
   }
-  return parsed;
+  return parsed.toString();
 }
 
-/**
- * An optional strict boolean.
- *
- * `true` and `false` only, case-insensitive; empty and unset fall back. The
- * old reader was `=== 'true'`, which silently read `1`, `yes` and `TRUE` as
- * off — a switch an operator sets and cannot see that it did nothing.
- */
-/**
- * Resolve the site identity from an explicit environment.
- *
- * Takes the environment as an argument rather than reaching for the global
- * one, so the tests exercise the real parser against a literal map instead of
- * mutating `process.env` and hoping the module re-reads it.
- */
-export function parseRuntimeSiteConfig(env: EnvSource): RuntimeSiteConfig {
-  const site: RuntimeSiteConfig = {
-    branding: {
-      appName: optionalName(env, SITE_CONFIG_ENV.appName) || NEUTRAL_SITE_CONFIG.branding.appName,
-      orgName: optionalName(env, SITE_CONFIG_ENV.orgName),
-      orgUrl: optionalUrl(env, SITE_CONFIG_ENV.orgUrl),
-      statusUrl: optionalUrl(env, SITE_CONFIG_ENV.statusUrl),
-      docsUrl: optionalUrl(env, SITE_CONFIG_ENV.docsUrl),
-      contactUrl: optionalContact(env, SITE_CONFIG_ENV.contactUrl),
-    },
-  };
-  const version = deploymentVersion(env);
-  const rawDate = optionalName(env, SITE_CONFIG_ENV.deployedAt);
-  let deployedAt = '';
-  if (rawDate) {
-    const date = new Date(rawDate);
-    if (
-      !/^\d{4}-\d{2}-\d{2}T.+(?:Z|[+-]\d{2}:\d{2})$/.test(rawDate) ||
-      !Number.isFinite(date.getTime())
-    ) {
-      throw new SiteConfigError(
-        `${SITE_CONFIG_ENV.deployedAt} must be an ISO timestamp with a timezone`,
-      );
-    }
-    deployedAt = date.toISOString();
+// The control plane's rule for `site.contact_url`: one plain address, so the link cannot prefill a
+// subject, body or extra recipients.
+const MAILTO =
+  /^mailto:[A-Za-z0-9.!#$%&'*+/=^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/i;
+
+function parseContact(name: string, raw: string): string {
+  if (!/^mailto:/i.test(raw)) return parseUrl(name, raw);
+  if (!MAILTO.test(raw)) {
+    throw new SiteConfigError(`${name} must be mailto: and one address, got: ${raw}`);
   }
-  if (version || deployedAt) site.deployment = { version, deployedAt };
-  return site;
+  return `mailto:${raw.slice(7)}`;
 }
 
-/** The deployment's version (`AGENT_DEPLOYMENT_SHA`), as the footer shows it; '' when unset. */
+function parseBranding(raw: (key: keyof SiteBranding) => string | undefined): SiteBranding {
+  const link = (key: keyof SiteBranding, parse = parseUrl) => {
+    const value = trimmed(raw(key));
+    return value && parse(SITE_CONFIG_ENV[key], value);
+  };
+  return {
+    appName: trimmed(raw('appName')) || NEUTRAL_SITE_CONFIG.branding.appName,
+    orgName: trimmed(raw('orgName')),
+    orgUrl: link('orgUrl'),
+    statusUrl: link('statusUrl'),
+    docsUrl: link('docsUrl'),
+    contactUrl: link('contactUrl', parseContact),
+  };
+}
+
+function deployedAt(env: EnvSource): string {
+  const raw = trimmed(env[SITE_CONFIG_ENV.deployedAt]);
+  if (!raw) return '';
+  const date = new Date(raw);
+  if (
+    !/^\d{4}-\d{2}-\d{2}T.+(?:Z|[+-]\d{2}:\d{2})$/.test(raw) ||
+    !Number.isFinite(date.getTime())
+  ) {
+    throw new SiteConfigError(
+      `${SITE_CONFIG_ENV.deployedAt} must be an ISO timestamp with a timezone`,
+    );
+  }
+  return date.toISOString();
+}
+
 export function deploymentVersion(env: EnvSource): string {
-  return optionalName(env, SITE_CONFIG_ENV.version);
+  return trimmed(env[SITE_CONFIG_ENV.version]);
+}
+
+/** `appearance`, or the neutral one, with the running image's own version and date. */
+export function withDeployment(
+  appearance: PublicAppearance | null,
+  env: EnvSource,
+): RuntimeSiteConfig {
+  const deployment = { version: deploymentVersion(env), deployedAt: deployedAt(env) };
+  return {
+    ...(appearance ?? NEUTRAL_SITE_CONFIG),
+    ...(deployment.version || deployment.deployedAt ? { deployment } : {}),
+  };
+}
+
+export function parseRuntimeSiteConfig(env: EnvSource): RuntimeSiteConfig {
+  return withDeployment({ branding: parseBranding((key) => env[SITE_CONFIG_ENV[key]]) }, env);
 }
 
 /** A label in the reader's locale, else English, else whichever was written. */
@@ -234,7 +175,7 @@ function parseLabel(value: unknown): LocalizedText | null {
 function optionalHttpUrl(value: unknown): string {
   if (typeof value !== 'string' || !value.trim()) return '';
   try {
-    return parseUrl('url', value.trim()).toString();
+    return parseUrl('url', value.trim());
   } catch {
     return '';
   }
@@ -271,10 +212,7 @@ function optionalPhotoUrl(value: unknown): string {
   return parsed.protocol === 'https:' && !parsed.username && !parsed.password ? url : '';
 }
 
-/**
- * The control plane validated these files already; anything malformed here is
- * dropped rather than thrown, so it can never discard the saved appearance.
- */
+/** Anything malformed is dropped, not thrown, so that it never discards the saved appearance. */
 function parseSiteContent(value: unknown): SiteContent | undefined {
   if (!isRecord(value)) return undefined;
   const sourceUrl = optionalHttpUrl(value.sourceUrl);
@@ -282,56 +220,19 @@ function parseSiteContent(value: unknown): SiteContent | undefined {
   return sourceUrl || team.length ? { sourceUrl, team } : undefined;
 }
 
-function checkedSavedSiteConfig(value: unknown, metadata: EnvSource): RuntimeSiteConfig {
-  if (!value || typeof value !== 'object')
-    throw new SiteConfigError('Invalid application settings.');
-  const saved = value as Record<string, unknown>;
-  const branding = saved.branding as Record<string, unknown> | undefined;
-  if (!branding) throw new SiteConfigError('Invalid application settings.');
-  const env: EnvSource = {
-    [SITE_CONFIG_ENV.version]: metadata[SITE_CONFIG_ENV.version],
-    [SITE_CONFIG_ENV.deployedAt]: metadata[SITE_CONFIG_ENV.deployedAt],
-  };
-  for (const key of [
-    'appName',
-    'orgName',
-    'orgUrl',
-    'statusUrl',
-    'docsUrl',
-    'contactUrl',
-  ] as const) {
-    if (typeof branding[key] !== 'string')
-      throw new SiteConfigError('Invalid application settings.');
-    env[SITE_CONFIG_ENV[key]] = branding[key];
-  }
-  const site = parseRuntimeSiteConfig(env);
-  const content = parseSiteContent(saved.content);
-  if (content) site.content = content;
-  return site;
-}
-
-/** Only validated public appearance can become the server's outage fallback. */
-export function parseSavedPublicAppearance(
-  value: unknown,
-): Pick<RuntimeSiteConfig, 'branding' | 'content'> | null {
+/** The saved appearance, or null when any part of its branding cannot be shown. */
+export function parseSavedAppearance(value: unknown): PublicAppearance | null {
+  if (!isRecord(value) || !isRecord(value.branding)) return null;
+  const saved = value.branding;
   try {
-    const { branding, content } = checkedSavedSiteConfig(value, {});
+    const branding = parseBranding((key) => {
+      const text = saved[key];
+      if (typeof text !== 'string') throw new SiteConfigError('Invalid application settings.');
+      return text;
+    });
+    const content = parseSiteContent(value.content);
     return content ? { branding, content } : { branding };
   } catch {
     return null;
-  }
-}
-
-/** Keep the application accessible if saved appearance settings cannot be rendered. */
-export function parseSavedSiteConfig(value: unknown, metadata: EnvSource = {}): RuntimeSiteConfig {
-  try {
-    return checkedSavedSiteConfig(value, metadata);
-  } catch {
-    // Never restore old environment branding or carry through unknown response
-    // fields. Only the server-owned deployment identity accompanies defaults.
-    return parseRuntimeSiteConfig({
-      [SITE_CONFIG_ENV.version]: metadata[SITE_CONFIG_ENV.version],
-      [SITE_CONFIG_ENV.deployedAt]: metadata[SITE_CONFIG_ENV.deployedAt],
-    });
   }
 }

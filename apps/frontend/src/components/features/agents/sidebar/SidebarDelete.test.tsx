@@ -132,10 +132,8 @@ it('permanently deletes an unarchived conversation after confirmation', async ()
   const dialog = await screen.findByRole('dialog', { name: 'Permanently delete this task?' });
   expect(within(dialog).getByText(/view or restore this task,/)).toBeVisible();
   expect(within(dialog).getByText('Task: Task a')).toBeVisible();
-  // A repository task's files are on GitHub: nothing to warn about or download.
   expect(within(dialog).queryByText(/no repository/)).not.toBeInTheDocument();
   expect(within(dialog).queryByRole('button', { name: 'Download workspace' })).toBeNull();
-  // Nothing is sent before the owner confirms.
   expect(api.deleteSessions).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Permanently delete 1 task' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

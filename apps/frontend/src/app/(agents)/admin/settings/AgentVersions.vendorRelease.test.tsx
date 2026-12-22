@@ -12,7 +12,6 @@ import type { NamedHost } from '../hosts/HostSettings';
 const MUSE = '1.4.25-R9361.1';
 const PINNED = { muse: { runtime: 'muse', versions: [MUSE], deprecated: null, error: null } };
 
-/** A server whose image holds Codex, and whatever else it has downloaded. */
 function server(name: string, downloaded: Record<string, string[]> = {}): NamedHost {
   return {
     name,
@@ -28,7 +27,6 @@ function muse(changes: Partial<RuntimeUpgradeItem> = {}): RuntimeUpgradeItem {
   return {
     runtime: 'muse',
     current_version: null,
-    default_version: null,
     latest_version: MUSE,
     latest_error: null,
     update_available: true,
@@ -64,7 +62,6 @@ describe('a vendor release no image carries', () => {
     );
 
     const menu = screen.getByLabelText('Muse Code');
-    // No image default to fall back on: without a version it does not run.
     expect(menu).toHaveTextContent('Not installed');
     expect(groupNames(menu)).toEqual(['Download from Meta']);
     fireEvent.click(screen.getByRole('button', { name: `Install ${MUSE}` }));
@@ -74,7 +71,6 @@ describe('a vendor release no image carries', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Apply changes' }));
     expect(onUpdate).toHaveBeenCalledWith('muse', MUSE);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    // No server holds it, so the servers' inventory has no row for it.
     expect(screen.queryByRole('cell', { name: 'Muse Code' })).not.toBeInTheDocument();
   });
 
@@ -98,7 +94,6 @@ describe('a vendor release no image carries', () => {
       screen.getByText('Not yet on runner-b: new chats there cannot run it until it downloads.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Install/ })).not.toBeInTheDocument();
-    // Its image default is none, which is not a server failing to report one.
     const row = screen
       .getAllByRole('row')
       .find(

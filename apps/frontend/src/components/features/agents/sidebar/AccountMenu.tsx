@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
 import { useOpenAbout } from '@/components/AboutDialog';
@@ -64,80 +64,94 @@ const THEME_LABEL_KEYS = {
 
 const MENU_WIDTH = 248;
 const SUBMENU_WIDTH = 216;
-// A submenu grows with its longest label, such as a deployment's
-// "<organization> Docs", up to this width; past it the label is cut.
+/** A submenu grows with its longest label, such as "<organization> Docs"; past this it is cut. */
 const SUBMENU_MAX_WIDTH = 360;
 const EDGE = 8;
-/** Where Admin opens: its Overview. */
-const ADMIN_HREF = '/admin';
 
 const PANEL = `${MENU_ACTIONS} fixed z-[70] max-h-[calc(100dvh-1rem)]`;
-const ITEM = MENU_ROW;
-const SEPARATOR = MENU_DIVIDER;
+
+/** An item's icon and words, with a mark on one that opens another site. */
+function ItemText({
+  icon: Icon,
+  external = false,
+  children,
+}: {
+  icon: typeof SunIcon;
+  external?: boolean;
+  children: string;
+}) {
+  return (
+    <>
+      <Icon className="h-4 w-4 shrink-0 text-muted" />
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {external ? <ExternalIcon className="h-3.5 w-3.5 shrink-0 text-muted" /> : null}
+    </>
+  );
+}
 
 /** What an ordinary item takes from the menu: see `plain` there. */
 type ItemProps = { onChoose: () => void; tabIndex: -1; onPointerEnter: () => void };
 
-/**
- * Admin, for an administrator only, matching the endpoints it calls. The guard
- * on the page is the one that counts; hiding the item only keeps it out of the
- * way of everyone else. `aria-current` is `page` on the page the item opens
- * and `true` elsewhere in Admin.
- */
+/** Admin, for an administrator only. The guard that counts is the page's own. */
 function AdminItem({ pathname, onChoose, ...plain }: ItemProps & { pathname: string | null }) {
   const { t } = useLocale();
   const { state } = useAuth();
   if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) return null;
-  const path = pathname ?? '';
-  const current = path === '/admin' || path.startsWith('/admin/');
+  const current = pathname === '/admin' || pathname?.startsWith('/admin/');
   return (
     <Link
       role="menuitem"
-      href={ADMIN_HREF}
-      aria-current={current ? (path === ADMIN_HREF ? 'page' : 'true') : undefined}
-      className={`${ITEM} ${current ? 'font-medium' : ''}`}
+      href="/admin"
+      aria-current={current ? (pathname === '/admin' ? 'page' : 'true') : undefined}
+      className={`${MENU_ROW} ${current ? 'font-medium' : ''}`}
       onClick={onChoose}
       {...plain}
     >
-      <ShieldIcon className="h-4 w-4 shrink-0 text-muted" />
-      <span className="min-w-0 flex-1 truncate">{t('nav.admin')}</span>
+      <ItemText icon={ShieldIcon}>{t('nav.admin')}</ItemText>
     </Link>
   );
 }
 
 /**
- * The deployment's status page. Guarded like every other external link here,
- * and for a sharper reason than tidiness: an anchor with an empty `href`
- * resolves to the current document, so with `target="_blank"` an unconfigured
- * status URL opened a second tab showing the page you were already on. A
- * deployment with no status page has no Status item.
+ * One of the deployment's own links; nothing when it has none, since an empty `href` would reopen
+ * the current page.
  */
-function StatusItem({ onChoose, ...plain }: ItemProps) {
-  const { t } = useLocale();
-  const { branding } = useSiteConfig();
-  if (!branding.statusUrl) return null;
+function DeploymentLink({
+  href,
+  icon,
+  label,
+  onChoose,
+  ...plain
+}: {
+  href: string;
+  icon: typeof SunIcon;
+  label: string;
+  onChoose: () => void;
+  onPointerEnter?: () => void;
+}) {
+  if (!href) return null;
+  // A mail link opens the mail client; a new tab for it would be left blank.
+  const external = !href.startsWith('mailto:');
   return (
     <a
       role="menuitem"
-      href={branding.statusUrl}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={ITEM}
+      tabIndex={-1}
+      href={href}
+      {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+      className={MENU_ROW}
       onClick={onChoose}
       {...plain}
     >
-      <PulseIcon className="h-4 w-4 shrink-0 text-muted" />
-      <span className="min-w-0 flex-1 truncate">{t('nav.status')}</span>
-      <ExternalIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
+      <ItemText icon={icon} external={external}>
+        {label}
+      </ItemText>
     </a>
   );
 }
 
 /**
- * How the menu names the signed-in account once its profile has answered:
- * `signedInAs` is its email, else the name it signs in with (its login name or
- * phone, as Accounts on this browser lists it); `label` is the account's one
- * name (`accountDisplayName`), as the Account page's header shows it too.
+ * How the menu names the signed-in account once its profile has answered: `signedInAs` is its
+ * email, else its login name or phone; `label` is the account's one name (`accountDisplayName`).
  */
 function accountNames(profile: UserProfile | null, identity: AccountIdentity | undefined) {
   if (!profile) return { label: '', signedInAs: '' };
@@ -146,18 +160,9 @@ function accountNames(profile: UserProfile | null, identity: AccountIdentity | u
 }
 
 /**
- * The signed-in account and everything about it: who you are, the website's
- * own preferences, help, About (the deployment's release, Terms and credits),
- * and signing out. One place for them instead of a row of header links, the
- * way most chat apps keep them in the sidebar's corner.
- *
- * It is also how the reader changes area: My settings, and Admin for an
- * administrator, each marked while the reader is in it. The app's name and
- * "New task" lead back to the tasks. The deployment's status page, when it has
- * one, is here too.
- *
- * `sidebar` is the full row at the bottom of the task list; `header` is the
- * avatar alone, for when the task list is hidden and the row with it.
+ * The signed-in account and everything about it: preferences, help, About, signing out, and the way
+ * to My settings and Admin. `sidebar` is the full row at the bottom of the task list; `header` is
+ * the avatar alone, for when that list is hidden.
  */
 export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
   const { t, locale, setLocale } = useLocale();
@@ -176,8 +181,8 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
   const [open, setOpen] = useState(false);
   const focusFirstOnOpen = useRef(false);
   const [submenu, setSubmenu] = useState<Submenu | null>(null);
-  // Whether opening the submenu should move focus into it: yes from the
-  // keyboard, no when the pointer merely passes over its parent.
+  // Opening the submenu moves focus into it from the keyboard, not when the pointer merely passes
+  // over its parent.
   const focusSubmenu = useRef(false);
   const [menuPosition, setMenuPosition] = useState<{
     left: number;
@@ -199,18 +204,19 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
   const hasHelp = Boolean(branding.docsUrl || branding.contactUrl);
   const onSettings = isSettingsPath(pathname ?? '');
 
-  const close = (returnFocus = true) => {
+  const dismiss = useCallback(() => {
     setOpen(false);
     setSubmenu(null);
     setMenuPosition(null);
     setSubmenuPosition(null);
+  }, []);
+  const close = (returnFocus = true) => {
+    dismiss();
     if (returnFocus) trigger.current?.focus();
   };
 
-  // Placed after the panel has rendered, because its height depends on which
-  // links this deployment has. Centered on the trigger, kept on screen; above
-  // it when it sits low on the screen (the sidebar row), below it otherwise
-  // (the header avatar).
+  // Placed after the panel has rendered, because its height depends on which links this deployment
+  // has: above the trigger when that sits low on the screen, below it otherwise.
   useLayoutEffect(() => {
     if (!open || !menu.current || !trigger.current) return;
     const anchor = trigger.current.getBoundingClientRect();
@@ -221,12 +227,11 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
     const above = anchor.top > window.innerHeight / 2;
     let top = above ? anchor.top - height - 6 : anchor.bottom + 6;
     top = Math.max(EDGE, Math.min(top, window.innerHeight - height - EDGE));
-    // The panel grows from the trigger (`ui-pop`): from its lower edge when it
-    // opens upward, from its upper edge otherwise, at the trigger's centre.
+    // The panel grows from the trigger's centre (`ui-pop`).
     const originX = Math.max(0, Math.min(anchor.left + anchor.width / 2 - left, width));
     setMenuPosition({ left, top, transformOrigin: `${originX}px ${above ? '100%' : '0'}` });
-    // Pointer opening gives the panel keyboard control without highlighting a
-    // row the pointer has never visited. Keyboard opening starts on a row.
+    // Pointer opening gives the panel keyboard control without highlighting a row the pointer has
+    // never visited.
     if (focusFirstOnOpen.current) {
       menu.current.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     } else {
@@ -234,8 +239,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
     }
   }, [open]);
 
-  // Beside its parent item: to the right when it fits, else to the left, else
-  // over the menu (a phone-width sidebar has room for neither).
+  // Beside its parent item: to the right when it fits, else to the left, else over the menu.
   useLayoutEffect(() => {
     const parent = submenu ? submenuParents.current[submenu] : null;
     if (!submenu || !parent || !menu.current || !submenuPanel.current || !menuPosition) {
@@ -264,16 +268,9 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
     (panel.querySelector<HTMLElement>('[aria-checked="true"]') ?? items[0])?.focus();
   }
 
-  // Outside clicks close it; so do resizing and scrolling, which would leave
-  // a fixed panel floating away from the row it belongs to.
+  // Resizing and scrolling would leave a fixed panel floating away from its row.
   useEffect(() => {
     if (!open) return;
-    const dismiss = () => {
-      setOpen(false);
-      setSubmenu(null);
-      setMenuPosition(null);
-      setSubmenuPosition(null);
-    };
     const outside = (event: PointerEvent) => {
       const target = event.target as Node;
       if (
@@ -291,13 +288,12 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
       window.removeEventListener('resize', dismiss);
       window.removeEventListener('scroll', dismiss, true);
     };
-  }, [open]);
+  }, [open, dismiss]);
 
   const openSubmenu = (key: Submenu, withFocus: boolean) => {
     if (key === submenu) {
-      // Already open: the pointer opened it on its way to this click. Nothing
-      // re-renders, so focus it now rather than leave the request pending for
-      // whichever submenu the pointer next passes over.
+      // The pointer opened it on its way to this click. Nothing re-renders, so focus it now rather
+      // than leave the request pending for the next submenu.
       if (withFocus) focusIntoSubmenu();
       return;
     }
@@ -331,8 +327,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
     items[next].focus();
   }
 
-  // About belongs to the agents layout, so it outlasts this menu when the task
-  // list folds; it hands focus back to the account button on the page then.
+  // About belongs to the agents layout, so it outlasts this menu when the task list folds.
   const openAbout = () => {
     close(false);
     showAbout();
@@ -355,8 +350,6 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
       aria-hidden="true"
       className={`${size} flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-border text-[12px] font-semibold text-foreground/80`}
     >
-      {/* The uploaded photo, else the account's fixed companion, both from
-          the profile read; an initial until it answers. */}
       {imageDataUrl || companionDataUrl ? (
         <AvatarImage imageDataUrl={imageDataUrl} companionDataUrl={companionDataUrl} />
       ) : (
@@ -375,7 +368,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
       tabIndex={-1}
       aria-haspopup="menu"
       aria-expanded={submenu === key}
-      className={`${ITEM} ${submenu === key ? 'bg-surface-hover' : ''}`}
+      className={`${MENU_ROW} ${submenu === key ? 'bg-surface-hover' : ''}`}
       onPointerEnter={() => openSubmenu(key, false)}
       onClick={() => openSubmenu(key, true)}
       onKeyDown={(event) => {
@@ -468,15 +461,14 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
                 role="menuitem"
                 href={SETTINGS_PATHS.profile}
                 aria-current={onSettings ? 'page' : undefined}
-                className={`${ITEM} ${onSettings ? 'font-medium' : ''}`}
+                className={`${MENU_ROW} ${onSettings ? 'font-medium' : ''}`}
                 onClick={() => close(false)}
                 {...plain}
               >
-                <GearIcon className="h-4 w-4 shrink-0 text-muted" />
-                <span className="min-w-0 flex-1 truncate">{t('settings.title')}</span>
+                <ItemText icon={GearIcon}>{t('settings.title')}</ItemText>
               </Link>
               <AdminItem pathname={pathname} onChoose={() => close(false)} {...plain} />
-              <div role="separator" className={SEPARATOR} />
+              <div role="separator" className={MENU_DIVIDER} />
               {parentItem(
                 'appearance',
                 <ContrastIcon className="h-4 w-4 shrink-0" />,
@@ -490,31 +482,40 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
               {hasHelp
                 ? parentItem('help', <HelpIcon className="h-4 w-4 shrink-0" />, t('nav.help'))
                 : null}
-              <StatusItem onChoose={() => close(false)} {...plain} />
-              <button type="button" role="menuitem" className={ITEM} onClick={openAbout} {...plain}>
-                <InfoIcon className="h-4 w-4 shrink-0 text-muted" />
-                <span className="min-w-0 flex-1 truncate">{t('about.menuItem')}</span>
+              <DeploymentLink
+                href={branding.statusUrl}
+                icon={PulseIcon}
+                label={t('nav.status')}
+                onChoose={() => close(false)}
+                onPointerEnter={plain.onPointerEnter}
+              />
+              <button
+                type="button"
+                role="menuitem"
+                className={MENU_ROW}
+                onClick={openAbout}
+                {...plain}
+              >
+                <ItemText icon={InfoIcon}>{t('about.menuItem')}</ItemText>
               </button>
-              <div role="separator" className={SEPARATOR} />
+              <div role="separator" className={MENU_DIVIDER} />
               <a
                 role="menuitem"
                 href={accountSignInUrl(pathname)}
-                className={ITEM}
+                className={MENU_ROW}
                 onClick={() => close(false)}
                 {...plain}
               >
-                <RefreshIcon className="h-4 w-4 shrink-0 text-muted" />
-                <span className="min-w-0 flex-1 truncate">{t('nav.switchAccount')}</span>
+                <ItemText icon={RefreshIcon}>{t('nav.switchAccount')}</ItemText>
               </a>
               <button
                 type="button"
                 role="menuitem"
-                className={ITEM}
+                className={MENU_ROW}
                 onClick={() => void handleLogout()}
                 {...plain}
               >
-                <LogOutIcon className="h-4 w-4 shrink-0 text-muted" />
-                <span className="min-w-0 flex-1 truncate">{t('nav.logOut')}</span>
+                <ItemText icon={LogOutIcon}>{t('nav.logOut')}</ItemText>
               </button>
               <ExitGhost />
             </div>
@@ -552,28 +553,22 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
                 }}
               >
                 {submenu === 'appearance' &&
-                  THEME_PREFERENCES.map((option) => {
-                    const Icon = THEME_ICONS[option];
-                    return (
-                      <button
-                        key={option}
-                        type="button"
-                        role="menuitemradio"
-                        aria-checked={preference === option}
-                        tabIndex={-1}
-                        className={preference === option ? MENU_ROW_SELECTED : ITEM}
-                        onClick={() => setPreference(option)}
-                      >
-                        <Icon className="h-4 w-4 shrink-0 text-muted" />
-                        <span className="min-w-0 flex-1 truncate">
-                          {t(THEME_LABEL_KEYS[option])}
-                        </span>
-                        {preference === option ? (
-                          <CheckIcon className="h-4 w-4 shrink-0 text-accent" />
-                        ) : null}
-                      </button>
-                    );
-                  })}
+                  THEME_PREFERENCES.map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={preference === option}
+                      tabIndex={-1}
+                      className={preference === option ? MENU_ROW_SELECTED : MENU_ROW}
+                      onClick={() => setPreference(option)}
+                    >
+                      <ItemText icon={THEME_ICONS[option]}>{t(THEME_LABEL_KEYS[option])}</ItemText>
+                      {preference === option ? (
+                        <CheckIcon className="h-4 w-4 shrink-0 text-accent" />
+                      ) : null}
+                    </button>
+                  ))}
                 {submenu === 'language' &&
                   LOCALES.map((option) => (
                     <button
@@ -583,7 +578,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
                       aria-checked={locale === option}
                       tabIndex={-1}
                       lang={option}
-                      className={locale === option ? MENU_ROW_SELECTED : ITEM}
+                      className={locale === option ? MENU_ROW_SELECTED : MENU_ROW}
                       onClick={() => setLocale(option)}
                     >
                       <span className="min-w-0 flex-1 truncate">{LOCALE_LABELS[option]}</span>
@@ -594,43 +589,18 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
                   ))}
                 {submenu === 'help' ? (
                   <>
-                    {/* Hidden rather than disabled when unset: an empty `href`
-                        would reopen the current page in a new tab. */}
-                    {branding.docsUrl ? (
-                      <a
-                        role="menuitem"
-                        tabIndex={-1}
-                        href={branding.docsUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={ITEM}
-                        onClick={() => close(false)}
-                      >
-                        <BookIcon className="h-4 w-4 shrink-0 text-muted" />
-                        <span className="min-w-0 flex-1 truncate">{docsLabel}</span>
-                        <ExternalIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
-                      </a>
-                    ) : null}
-                    {branding.contactUrl ? (
-                      <a
-                        role="menuitem"
-                        tabIndex={-1}
-                        href={branding.contactUrl}
-                        // A mail link opens the mail client; a new tab for it
-                        // would be left blank.
-                        {...(branding.contactUrl.startsWith('mailto:')
-                          ? {}
-                          : { target: '_blank', rel: 'noopener noreferrer' })}
-                        className={ITEM}
-                        onClick={() => close(false)}
-                      >
-                        <MailIcon className="h-4 w-4 shrink-0 text-muted" />
-                        <span className="min-w-0 flex-1 truncate">{t('nav.contact')}</span>
-                        {branding.contactUrl.startsWith('mailto:') ? null : (
-                          <ExternalIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
-                        )}
-                      </a>
-                    ) : null}
+                    <DeploymentLink
+                      href={branding.docsUrl}
+                      icon={BookIcon}
+                      label={docsLabel}
+                      onChoose={() => close(false)}
+                    />
+                    <DeploymentLink
+                      href={branding.contactUrl}
+                      icon={MailIcon}
+                      label={t('nav.contact')}
+                      onChoose={() => close(false)}
+                    />
                   </>
                 ) : null}
               </div>

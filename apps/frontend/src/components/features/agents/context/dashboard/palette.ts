@@ -1,8 +1,6 @@
-// One palette for every Context surface: the Token Stats bar, the trend's
-// areas, the window card's bar, the browser's accordion and the events' dots.
-// The structure follows bowenliang123/dsh-context `src/client/categories.ts`
-// (`CATS`, Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001); keys
-// and colours are ours.
+// One palette for every Context surface. The structure follows bowenliang123/dsh-context
+// `src/client/categories.ts` (`CATS`, Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001);
+// keys and colours are ours.
 
 import type { TranslationKey } from '@/lib/i18n/translate';
 
@@ -14,11 +12,9 @@ interface Swatch {
 const swatch = (bg: string, fill: string): Swatch => ({ bg, fill });
 
 /**
- * Content categories, by the keys the server uses. No other kind of number on
- * the Context tab takes one of these hues. The steps were picked per theme with
- * a script, so that every two differ (OKLab ΔE at least 14) and those drawn next
- * to each other also differ to a reader with red-green colour blindness (at
- * least 8). Change one, and measure the set again.
+ * Content categories, by the server's keys. The steps were picked per theme with a script: every
+ * two differ by an OKLab ΔE of at least 14, and neighbours by at least 8 to a reader with red-green
+ * colour blindness. Change one, and measure the set again.
  */
 export const PALETTE: Record<string, Swatch> = {
   system_prompt: swatch('bg-indigo-500 dark:bg-indigo-400', 'fill-indigo-500 dark:fill-indigo-400'),
@@ -82,7 +78,6 @@ export function labelOf(key: string): TranslationKey {
   return CATEGORY_LABEL[RECONSTRUCTED_KEY[key] ?? key] ?? CATEGORY_LABEL.other;
 }
 
-/** Timing kinds: what a content category names keeps its colour here. */
 export const TIMING_SWATCH: Record<string, Swatch> = {
   reasoning: PALETTE.reasoning,
   text: PALETTE.assistant,
@@ -93,7 +88,6 @@ export const TIMING_SWATCH: Record<string, Swatch> = {
   overhead: swatch('bg-slate-300 dark:bg-slate-600', 'fill-slate-300 dark:fill-slate-600'),
 };
 
-/** How the reported tokens were billed: one hue for the input's parts, another for the output. */
 export const BILLING_SWATCH = {
   uncached: swatch('bg-lime-700 dark:bg-lime-200', 'fill-lime-700 dark:fill-lime-200'),
   cache_read: swatch('bg-lime-300 dark:bg-lime-800', 'fill-lime-300 dark:fill-lime-800'),

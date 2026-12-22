@@ -1,8 +1,3 @@
-// The Usage settings page: containers and the usage history. Its ranges and the
-// Context insights across conversations are in `./context.ts` and
-// `./contextParity.ts`. Kept beside the main dictionaries so the page's strings
-// are reviewed, and translated, together.
-
 export const usageEn = {
   'settings.usage.title': 'Usage',
   'settings.usage.description':
@@ -66,7 +61,6 @@ export const usageEn = {
     'CPU and memory cover {measured} of {running} running time; measurement began recently.',
   'settings.usage.chartLabel': '{metric} by day',
   'settings.usage.chartMetric': 'Chart',
-  'settings.usage.chart.cost': 'Cost',
   'settings.usage.chart.tokens': 'Tokens',
   'settings.usage.chart.running': 'Running hours',
   'settings.usage.chart.cpu': 'CPU core-hours',

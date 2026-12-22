@@ -129,7 +129,7 @@ function persistCache(userId: string | undefined, incoming: ReadCache): ReadCach
         JSON.stringify({ version: 2, ...merged }),
       );
     } catch {
-      // Reads and acknowledgments remain usable in memory when storage is blocked.
+      // Usable in memory when storage is blocked.
     }
   }
   return merged;
@@ -235,15 +235,15 @@ export function useConversationReadState(userId?: string): {
             const page = await withTimeout(() => listAgentReadReceipts(cursor, controller.signal));
             if (!active() || page.user_id !== userId) return;
             applyCloud(page.receipts);
-            // Advance only after applying this page, and never from a POST response:
-            // other devices may have written revisions before our own upload.
+            // Never advance from a POST response: other devices may have written revisions before
+            // our own upload.
             syncCursor = page.sync_cursor ?? syncCursor;
             cursor = page.next_cursor ?? undefined;
           } while (cursor);
           setReadyOwner(userId);
         }
-        // Upload reads recorded while offline or before the server answered,
-        // in bounded batches. Reads arriving during an upload join the next batch.
+        // Upload reads recorded while offline or before the server answered. Reads arriving during
+        // an upload join the next batch.
         while (active()) {
           const pending = Object.entries(current.current.receipts)
             .filter(([key, receipt]) => !covers(acknowledged[key], receipt))
@@ -259,13 +259,13 @@ export function useConversationReadState(userId?: string): {
             ),
           );
           if (!active() || response.user_id !== userId) return;
-          // The server also acknowledges obsolete/deleted local records by
-          // ignoring them; they must not stall the rest of the upload.
+          // The server ignores obsolete or deleted local records; they must not stall the rest of
+          // the upload.
           acknowledged = mergeReceipts(acknowledged, Object.fromEntries(pending));
           applyCloud(response.receipts);
         }
       } catch {
-        // Keep the local receipt; reconnect, focus and periodic refresh retry it.
+        // Reconnect, focus and periodic refresh retry the local receipt.
       } finally {
         busy = false;
         if (active()) {

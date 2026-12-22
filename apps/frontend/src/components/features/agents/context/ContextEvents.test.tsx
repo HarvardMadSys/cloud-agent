@@ -99,6 +99,7 @@ const EVENTS: ContextEventApi[] = [
 
 function view(): ThreadContextApi {
   return {
+    requests: [],
     compactions: [],
     events: EVENTS,
     event_counts: { injection: 1, compaction: 2, prune: 0, model_switch: 1, mode: 1 },
@@ -121,6 +122,7 @@ it('lists every kind with its count and filters to one kind', () => {
       view={view()}
       nowMs={Date.parse('2026-10-29T12:00:00Z')}
       onOpenPoint={vi.fn()}
+      onSelect={vi.fn()}
     />,
   );
   const filters = screen.getByRole('group', { name: 'Show events of one kind' });
@@ -136,7 +138,6 @@ it('lists every kind with its count and filters to one kind', () => {
   expect(rows).toHaveLength(2);
   expect(rows[0]).toHaveTextContent('Trigger: Automatic');
   expect(rows[0]).toHaveTextContent('The CLI reported 90k → 9k tokens');
-  // No trigger reported: said so, not guessed.
   expect(rows[1]).toHaveTextContent('Trigger not reported');
   // A compaction whose CLI gave no sizes says so; no size is made up.
   expect(rows[1]).toHaveTextContent('The CLI reported no sizes.');
@@ -153,6 +154,7 @@ it('marks estimates, retried attempts, and changes, and opens the step or turn',
       view={view()}
       nowMs={Date.parse('2026-10-29T12:00:00Z')}
       onOpenPoint={onOpenPoint}
+      onSelect={vi.fn()}
     />,
   );
   const [injection, retried, , , modelSwitch, mode] = rowsOf();
@@ -170,20 +172,18 @@ it('marks estimates, retried attempts, and changes, and opens the step or turn',
   expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j1', turnNo: 1, eventId: null });
   fireEvent.click(within(mode).getByRole('button', { name: 'Open step' }));
   expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, eventId: 23 });
-  // A turn-level change has no stored event: it opens the turn.
   fireEvent.click(within(modelSwitch).getByRole('button', { name: 'Open run' }));
   expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, eventId: null });
 });
 
 it('says why a runtime cannot show a kind of event', () => {
-  render(<ContextEvents view={view()} nowMs={0} onOpenPoint={vi.fn()} />);
+  render(<ContextEvents view={view()} nowMs={0} onOpenPoint={vi.fn()} onSelect={vi.fn()} />);
   fireEvent.click(screen.getByText('What each agent can show'));
   expect(
     screen.getByText(
       /Claude Code clears old tool results inside the CLI and writes no record of it/,
     ),
   ).toBeInTheDocument();
-  // Only the kinds that are not fully shown are explained.
   expect(screen.queryByText(/claude-code · Compactions/)).not.toBeInTheDocument();
 });
 
@@ -244,7 +244,6 @@ describe('compactions in the events', () => {
     expect(merged.items).toHaveLength(EVENTS.length);
     const joined = merged.items.find((item) => item.event.event_id === 15)!;
     expect(joined.compaction?.observed_before).toBe(91_000);
-    // The codex compaction has no record in the view: still listed, without one.
     expect(merged.items.find((item) => item.event.event_id === 16)!.compaction).toBeNull();
     expect(merged.compactions).toBe(2);
   });
@@ -277,7 +276,6 @@ describe('compactions in the events', () => {
   });
 
   it('finds the request a compaction is shown at on the trend', () => {
-    // The first request after it in its attempt.
     expect(compactionRequest(REQUESTS, { job_id: 'j1', turn_no: 1, attempt_id: 1, seq: 6 })).toBe(
       REQUESTS[3],
     );
@@ -290,7 +288,6 @@ describe('compactions in the events', () => {
         seq: 9,
       }),
     ).toBe(REQUESTS[2]);
-    // No request in its attempt: the first of a later turn.
     const later = [...REQUESTS, request(4, { job_id: 'j2', turn_no: 2, attempt_id: 2 })];
     expect(compactionRequest(later, { job_id: 'j1', turn_no: 1, attempt_id: 9, seq: 1 })).toBe(
       later[4],
@@ -340,7 +337,6 @@ describe('compactions in the events', () => {
     expect(onSelect).toHaveBeenLastCalledWith(3);
     fireEvent.click(within(manual).getByRole('button', { name: 'Open step' }));
     expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j1', turnNo: 1, eventId: 16 });
-    // No stored event recorded for it: its turn opens.
     fireEvent.click(within(unknown).getByRole('button', { name: 'Open run' }));
     expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j1', turnNo: 1, eventId: null });
   });
