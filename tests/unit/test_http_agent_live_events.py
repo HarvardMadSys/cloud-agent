@@ -1014,6 +1014,71 @@ def test_a_stops_internal_request_error_is_not_the_agents_error(tmp_path, stoppe
         assert errors == [f"event stream lost: timed out; native abort failed: {timed_out}"]
 
 
+def _part(**part):
+    return {"type": "message.part.updated", "properties": {"part": part}}
+
+
+@pytest.mark.parametrize(
+    ("event", "event_type"),
+    [
+        (None, "raw"),
+        ("not an object", "raw"),
+        ({}, "raw"),
+        ({"type": "session.unknown", "properties": ["not an object"]}, "raw"),
+        ({"type": "message.updated", "properties": {"info": "not an object"}}, "raw"),
+        ({"type": "message.updated", "properties": {"info": {"role": "user"}}}, "raw"),
+        ({"type": "message.part.updated", "properties": {"part": "not an object"}}, "raw"),
+        (_part(id="p", type="step-start"), "raw"),
+        # A text part without an id cannot be previewed or joined to the answer.
+        (_part(type="text", text="lost"), "line"),
+        (_part(id="p", type="reasoning", text="hm", time="not an object"), "raw"),
+        (_part(id="p", type="reasoning", text="hm", time={"start": 1}), "raw"),
+        (_part(id="p", type="tool", tool="bash", state="not an object"), "raw"),
+        (_part(id="p", type="tool", tool="bash", state={"status": "unknown"}), "raw"),
+        ({"type": "question.replied", "properties": {"requestID": 1}}, "raw"),
+    ],
+)
+def test_an_incomplete_or_unknown_native_event_reports_nothing(tmp_path, event, event_type):
+    process = _LiveProcess()
+    context, _ = _protocol_context(process, tmp_path)
+    process.feed = _turn_lines({"bridge": "ready", "session_id": "session-a"})
+    session = driver_for(OpencodeRuntime()).launch_live(context)
+    session.ensure_started(model="deepseek-v4-flash", reasoning_effort=None)
+    turn = session.start_turn(TurnInput(prompt="look", model="deepseek-v4-flash"))
+    sent = list(process.sent)
+    line = json.dumps({"bridge": "event", "turn_id": turn.protocol_turn_id, "event": event})
+    (reported,) = turn.events_for_line(line)
+
+    assert (reported.event_type, reported.raw_line) == (event_type, line)
+    assert process.sent == sent
+    assert turn.text_parts == {}
+    assert turn.message_roles == {}
+    assert turn.reported_tools == set()
+
+
+@pytest.mark.parametrize(
+    ("line", "event_type"),
+    [
+        ("not json", "line"),
+        ("[1]", "line"),
+        ('{"bridge": "unknown"}', "raw"),
+        ("{}", "raw"),
+        ('{"bridge": "event", "turn_id": "stale-turn", "event": {"type": "session.error"}}', "raw"),
+        ('{"bridge": "settled", "turn_id": "stale-turn", "status": "completed"}', "raw"),
+    ],
+)
+def test_a_line_that_is_not_this_turns_event_reports_nothing(tmp_path, line, event_type):
+    process = _LiveProcess()
+    context, _ = _protocol_context(process, tmp_path)
+    process.feed = _turn_lines({"bridge": "ready", "session_id": "session-a"})
+    session = driver_for(OpencodeRuntime()).launch_live(context)
+    session.ensure_started(model="deepseek-v4-flash", reasoning_effort=None)
+    turn = session.start_turn(TurnInput(prompt="look", model="deepseek-v4-flash"))
+    (reported,) = turn.events_for_line(line)
+
+    assert (reported.event_type, reported.raw_line) == (event_type, line)
+
+
 # -- Who receives the server password ----------------------------------------------
 #
 # Another member of the sandbox group is another UID on the same loopback. These
