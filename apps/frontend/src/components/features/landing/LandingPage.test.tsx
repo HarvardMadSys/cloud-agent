@@ -215,8 +215,8 @@ describe('the signed-out home page', () => {
     expect(composer()).toHaveTextContent(
       'Success criteria: tests show the helper gives up after 3 attempts.',
     );
-    // Nothing is sent until the rewrite has been read, with the suggestion it
-    // follows still in view: the new-task screen makes room for the longer prompt.
+    // Nothing is sent until the rewrite has been read. The suggestion it
+    // follows is still lit, under the open prompt options.
     expect(message()).toHaveAttribute('data-in', 'false');
     expect(suggestion()).toHaveAttribute('data-lit', 'true');
     expect(suggestion()?.parentElement).toHaveAttribute('data-covered', 'true');

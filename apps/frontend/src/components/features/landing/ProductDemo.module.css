@@ -1,5 +1,5 @@
-/* The home page's product window: a drawing of the app, tilted in 3D, that
-   plays a task through. State arrives as data attributes; every change below
+/* The home page's product window: a drawing of the app, facing the visitor,
+   that plays a task through. State arrives as data attributes; every change below
    is a transition, so the window moves between frames rather than cutting.
    `data-instant` turns the transitions off for a jump. The window's timings
    are paced with the beats of demoScript.ts and useDemoPlayer.ts, and a
@@ -765,6 +765,10 @@
 
 /* A rewritten prompt's section labels. */
 .message b,
+.typed b {
+  font-weight: 600;
+}
+
 /* A call takes its place in the list when it starts, so what the agent is
    doing now is always the last line. */
 .step {
@@ -1073,10 +1077,6 @@
   color: rgb(var(--ui-foreground));
 }
 
-.typed b {
-  font-weight: 600;
-}
-
 .caret {
   display: inline-block;
   width: 1.5px;
@@ -1151,9 +1151,16 @@
   display: none;
 }
 
-/* A narrow box keeps the agent and Run, and drops the project and the branch. */
-@container (max-width: 400px) {
+/* A narrow box keeps the agent and Run: it drops the project and the branch,
+   which with them need about 466px, then the model's name. */
+@container (max-width: 470px) {
   .barExtra {
+    display: none;
+  }
+}
+
+@container (max-width: 290px) {
+  .barNew .pillModel {
     display: none;
   }
 }
@@ -1686,7 +1693,7 @@ button.tab:hover {
     0 34px 60px -24px rgb(0 0 0 / 0.4),
     0 10px 18px -12px rgb(0 0 0 / 0.2);
   opacity: 0;
-  /* Drawings only: a card overlapping the workspace's tabs never takes their clicks. */
+  /* Drawings only: a list never takes a click meant for what it lies over. */
   pointer-events: none;
   transform: translate3d(0, 14px, calc(var(--z) * 0.4));
   transition:

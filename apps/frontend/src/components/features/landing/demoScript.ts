@@ -9,7 +9,7 @@
 // The examples show what the hero leads with, in one repository, as the page's
 // two feature sections do: the first saves a rule as a memory (auto-memory).
 // The second (agentability) starts from a short draft while the new-task
-// screen's suggestion beside the owner's portrait is lit, has Improve prompt
+// screen's suggestion under the box is lit, has Improve prompt
 // turn it into a full prompt with the success check that suggestion asks for,
 // and follows the saved rule without being asked, on another agent.
 
