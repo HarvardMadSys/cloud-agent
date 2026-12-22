@@ -42,9 +42,10 @@ reconnection and every 30 seconds while visible.
 Each row starts with an icon for the conversation's state: a blue dot in a
 ring that pulses while it runs (and holds still under reduced motion), a clock
 while it is queued, a green check when its latest turn is done, an amber stop
-button (a square in a ring) when it was stopped, a red cross when it failed
-and a dash when it is idle. No state is drawn as a plain dot or square, which
-would read as the unread dot. The icon's label names the state and when the
+button (a square in a ring) when it was stopped, a red cross when it failed,
+an amber exclamation mark in a ring while its latest turn waits for its
+owner's sign-in, and a dash when it is idle. No state is drawn as a plain dot
+or square, which would read as the unread dot. The icon's label names the state and when the
 conversation last moved, such as "Stopped · 14h ago". It shows as a tooltip
 when a mouse rests on the icon, and screen readers read it as the row link's
 description (`ConversationStatusIcon.tsx`). The row of the conversation the
@@ -398,18 +399,24 @@ onto a second row.
 
 The title row ends with one status pill for the shown turn's run
 (`RunStatusPill.tsx`). It reads **Queued**, **Setting up**, **Starting agent**,
-**Awaiting reply**, **Thinking**, **Running tool**, **Finishing**, **Stopping**, **Done**, **Stopped** or
-**Failed**, followed by the run's time: from the message being sent while it
-is queued, from its start while it runs, and from its start to its end once
-it has ended. Its dot has the colour of the sidebar row's icon (blue while
-the run is under way, green when done, amber when stopped, red when failed,
-grey while queued or stopping; `stateTones.ts`) and pulses while the run is
+**Awaiting reply**, **Thinking**, **Running tool**, **Finishing**, **Stopping**, **Done**, **Stopped**,
+**Waiting for sign-in** or **Failed**, followed by the run's time: from the
+message being sent while it is queued, from its start while it runs, and from
+its start to its end once it has ended. A turn that ended because its agent
+was not signed in to its owner's own plan reads **Waiting for sign-in** while
+it is still the conversation's latest turn, as its sidebar row does: signing
+in is the owner's next step, and the turn's card offers it. Its dot has the
+colour of the sidebar row's icon (blue while the run is under way, green when
+done, amber when stopped or waiting for a sign-in, red when failed, grey while
+queued or stopping; `stateTones.ts`) and pulses while the run is
 live, except under reduced motion. The pill keeps one width whatever it says,
 12rem, so the title does not move as the run goes from one state to the next.
 Below 42rem it shows the time while the run is live and the state once it has
-ended, and the rest is its tooltip and accessible text. The pill, the status
-line in the transcript and the message box, and the sidebar row's icon all read
-one state, derived from the turn's row and its records (`runState.ts`). The run
+ended, and the rest is its tooltip and accessible text. In English
+**Waiting for sign-in** is the one state wider than the pill: with a time of
+hours, and below 42rem. The pill grows for it once, as the run ends. The pill,
+the status line in the transcript and the message box, and the sidebar row's
+icon all read one state, derived from the turn's row and its records (`runState.ts`). The run
 is **Finishing** from the agent CLI's closing `result` record until the job
 ends, while the platform saves the workspace. **Stop** is a secondary button
 with a square for its icon, so it does not compete with the message box's send

@@ -2,51 +2,87 @@ import { describe, expect, it } from 'vitest';
 
 import { isLiveRunState, runClock, runElapsed, runState, type RunStateJob } from './runState';
 
-const running: RunStateJob = { state: 'running' };
+type Turn = Pick<RunStateJob, 'state'> & Partial<RunStateJob>;
+
+/**
+ * The state of a conversation's latest turn, whose conversation's state is the
+ * turn's own, as when it is the only turn.
+ */
+function latestState(job: Turn, stopping = false) {
+  const conversationState =
+    job.state === 'queued' || job.state === 'running' || job.state === 'failed'
+      ? job.state
+      : 'idle';
+  return runState({ conversationState, ...job }, { latest: true, stopping });
+}
+
+const running = { state: 'running' } as const;
 
 describe('where a run stands', () => {
   it('follows a run from queued through its live stages', () => {
-    expect(runState({ state: 'queued' })).toBe('queued');
+    expect(latestState({ state: 'queued' })).toBe('queued');
     // A host took the turn and nothing is recorded yet, or the sandbox is being set up.
-    expect(runState(running)).toBe('settingUp');
-    expect(runState({ ...running, liveStage: 'setup' })).toBe('settingUp');
+    expect(latestState(running)).toBe('settingUp');
+    expect(latestState({ ...running, liveStage: 'setup' })).toBe('settingUp');
     // The sandbox is ready: the CLI starts, then the model's first response is awaited.
-    expect(runState({ ...running, liveStage: 'agent', liveNote: 'Starting agent' })).toBe(
+    expect(latestState({ ...running, liveStage: 'agent', liveNote: 'Starting agent' })).toBe(
       'starting',
     );
     expect(
-      runState({ ...running, liveStage: 'agent', liveNote: 'Waiting for first response' }),
+      latestState({ ...running, liveStage: 'agent', liveNote: 'Waiting for first response' }),
     ).toBe('awaitingFirst');
     // The agent has started, with or without a note yet.
-    expect(runState({ ...running, liveStage: 'agent' })).toBe('thinking');
-    expect(runState({ ...running, liveStage: 'agent', liveNote: 'Waiting for LLM response' })).toBe(
-      'thinking',
-    );
-    expect(runState({ ...running, liveStage: 'agent', liveNote: 'Receiving LLM response' })).toBe(
-      'thinking',
-    );
-    expect(runState({ ...running, liveStage: 'agent', liveNote: 'Running tool call' })).toBe(
+    expect(latestState({ ...running, liveStage: 'agent' })).toBe('thinking');
+    expect(
+      latestState({ ...running, liveStage: 'agent', liveNote: 'Waiting for LLM response' }),
+    ).toBe('thinking');
+    expect(
+      latestState({ ...running, liveStage: 'agent', liveNote: 'Receiving LLM response' }),
+    ).toBe('thinking');
+    expect(latestState({ ...running, liveStage: 'agent', liveNote: 'Running tool call' })).toBe(
       'runningTool',
     );
   });
 
   it('is finishing, not done, once the agent has ended its turn and until the row says the run ended', () => {
-    expect(runState({ ...running, liveStage: 'settled' })).toBe('finishing');
-    expect(runState({ state: 'needs_review', liveStage: 'settled' })).toBe('done');
-    expect(runState({ state: 'done' })).toBe('done');
+    expect(latestState({ ...running, liveStage: 'settled' })).toBe('finishing');
+    expect(latestState({ state: 'needs_review', liveStage: 'settled' })).toBe('done');
+    expect(latestState({ state: 'done' })).toBe('done');
   });
 
   it('says how a run ended, whatever its last records said', () => {
-    expect(runState({ state: 'cancelled', liveNote: 'Running tool call' })).toBe('stopped');
-    expect(runState({ state: 'failed', liveStage: 'agent' })).toBe('failed');
-    expect(runState({ state: 'failed', cancelRequested: true }, true)).toBe('failed');
+    expect(latestState({ state: 'cancelled', liveNote: 'Running tool call' })).toBe('stopped');
+    expect(latestState({ state: 'failed', liveStage: 'agent' })).toBe('failed');
+    expect(latestState({ state: 'failed', cancelRequested: true }, true)).toBe('failed');
+  });
+
+  it('waits for the owner’s sign-in while the conversation’s latest turn failed for want of it', () => {
+    const signIn = {
+      state: 'failed',
+      conversationState: 'failed',
+      failureCause: 'subscription_sign_in_required',
+    } as const;
+    expect(runState(signIn, { latest: true })).toBe('signIn');
+    expect(runState(signIn, { latest: true, stopping: true })).toBe('signIn');
+    // Another cause is a failure.
+    expect(runState({ ...signIn, failureCause: 'site_misconfigured' }, { latest: true })).toBe(
+      'failed',
+    );
+    // So is this one once a later turn has started: the conversation's state
+    // is then that turn's, running, done or failed too, while the failure
+    // cause is still this turn's.
+    expect(runState({ ...signIn, conversationState: 'running' }, { latest: true })).toBe('failed');
+    expect(runState({ ...signIn, conversationState: 'idle' }, { latest: true })).toBe('failed');
+    expect(runState(signIn, { latest: false })).toBe('failed');
   });
 
   it('is stopping from the Stop request until the run has ended', () => {
-    expect(runState({ ...running, liveNote: 'Running tool call' }, true)).toBe('stopping');
-    expect(runState({ ...running, liveStage: 'settled', cancelRequested: true })).toBe('stopping');
-    expect(runState({ state: 'queued', cancelRequested: true })).toBe('stopping');
-    expect(runState({ state: 'cancelled', cancelRequested: true })).toBe('stopped');
+    expect(latestState({ ...running, liveNote: 'Running tool call' }, true)).toBe('stopping');
+    expect(latestState({ ...running, liveStage: 'settled', cancelRequested: true })).toBe(
+      'stopping',
+    );
+    expect(latestState({ state: 'queued', cancelRequested: true })).toBe('stopping');
+    expect(latestState({ state: 'cancelled', cancelRequested: true })).toBe('stopped');
   });
 
   it('is live until it has ended', () => {
@@ -62,7 +98,7 @@ describe('where a run stands', () => {
     ] as const) {
       expect(isLiveRunState(state)).toBe(true);
     }
-    for (const state of ['done', 'stopped', 'failed'] as const) {
+    for (const state of ['done', 'stopped', 'signIn', 'failed'] as const) {
       expect(isLiveRunState(state)).toBe(false);
     }
   });
