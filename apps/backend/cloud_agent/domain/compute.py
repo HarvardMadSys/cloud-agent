@@ -1,4 +1,4 @@
-"""Safe compute errors, request identity, and public projections."""
+"""Compute errors, request identity, and public projections."""
 
 from __future__ import annotations
 
@@ -21,12 +21,9 @@ from cloud_agent_shared.ssh_access import host_key_fingerprint
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-#: Connection status recorded when the provider refuses the saved credential
-#: itself (``credential_invalid``). Saving a new credential, a passing check or
-#: a read the provider answers clears it. Until then nothing new is acquired,
-#: renewed or replaced with it, and its resources are read only every
-#: ``REJECTED_RECHECK_SECONDS``, since each read is most likely refused the same
-#: way; the slow read clears a refusal that was passing.
+#: Recorded when the provider refuses the saved credential itself (``credential_invalid``); a new
+#: credential, a passing check or an answered read clears it. Until then nothing is acquired,
+#: renewed or replaced with it, and its resources are read only every ``REJECTED_RECHECK_SECONDS``.
 CONNECTION_REJECTED = "rejected"
 REJECTED_RECHECK_SECONDS = 3600
 CREDENTIAL_REJECTED_REASON = {
@@ -37,14 +34,10 @@ CREDENTIAL_REJECTED_REASON = {
     ),
 }
 
-#: How old a server's last good provider read may be while new sandboxes still
-#: start on it. A failed read leaves that read's time as it was.
+#: How old a server's last good provider read may be while new sandboxes still start on it.
 OBSERVATION_FRESH_SECONDS = 300
-#: Read failures that say nothing new about a server: the provider did not
-#: answer in time, failed on its side or asked to slow down. Until the last good
-#: read is ``OBSERVATION_FRESH_SECONDS`` old it stands, as if no read had been
-#: tried, so one slow answer does not stop new sandboxes. Any other recorded
-#: error stops them at once.
+#: Read failures that say nothing new about a server, so the last good read stands until it ages
+#: out. Any other recorded error stops new sandboxes at once.
 TRANSIENT_OBSERVATION_ERRORS = frozenset({"temporarily_unavailable", "rate_limited"})
 
 
@@ -53,9 +46,8 @@ def observation_error_blocks(error: str | None) -> bool:
     return error is not None and error not in TRANSIENT_OBSERVATION_ERRORS
 
 
-#: What each code a node's preflight, deployment or readiness check reports
-#: means, and what to change before trying again. Operations, the server check
-#: and the admin view show these texts only, never output from the node.
+#: What a node's check codes mean, and what to change. Operations and the admin view show only these
+#: texts, never output from the node.
 BOOTSTRAP_REASONS = {
     "supported_os": "Use Ubuntu 22.04, 24.04 or 26.04.",
     "architecture": "The deployment requires x86-64.",
@@ -126,8 +118,6 @@ def bootstrap_reasons(codes: Iterable[str]) -> list[dict[str, str]]:
     ]
 
 
-#: Why a server or Server setup cannot start: no SSH key is named for every
-#: machine to sign in with.
 SSH_KEY_REQUIRED = (
     "Choose the SSH key every server signs in with, under SSH key in Settings → Compute."
 )
@@ -158,31 +148,25 @@ def discard_request_id(allocation_id: str) -> str:
     return "discard:" + allocation_id
 
 
-#: After its provider confirms a machine is gone, how long its Host must have
-#: been silent before what it still holds is taken as gone with it: the groups
-#: are marked lost, and a deletion without an archive finishes without it.
+#: Once a provider confirms a machine is gone, how long its Host must have been silent before its
+#: groups are marked lost and a deletion finishes without an archive.
 RECLAIMED_QUIET_SECONDS = 600
 
-#: The provider state of a server an administrator forced out of the
-#: inventory: their statement that its machine is gone, which no provider
-#: confirmed. It ends the server as a provider's own terminal answer would.
+#: An administrator's statement that a machine is gone, which no provider confirmed.
 ADMINISTRATOR_STATED_GONE = "administrator_stated_gone"
 
 #: How long before its lease ends a Host starts moving its groups out.
 DEFAULT_MOVE_OUT_BEFORE_SECONDS = 7200
-#: How long before that window opens its lease is renewed. An extension the
-#: provider neither applies nor refuses is awaited ten minutes, so the renewal
-#: has been granted or given up by the time the window opens.
+#: How long before that window opens its lease is renewed: longer than the ten minutes an unanswered
+#: extension is awaited.
 MOVE_OUT_RENEWAL_LEAD_SECONDS = 900
 
 
 def refused_for_capacity(operation: dict[str, Any], candidate: dict[str, Any]) -> bool:
     """Whether a waiting acquisition's create was refused for capacity, creating nothing.
 
-    Only a definite rejection of the submission resets the step to ``pending``
-    and clears ``external_pending``; a create the provider answered with an
-    identity keeps that identity. A rate limit, an unknown outcome, or a
-    capacity message about a resource that has an identity does not qualify.
+    Only a definite rejection of the submission resets the step to ``pending`` and clears
+    ``external_pending``.
     """
     result = operation.get("result") or {}
     reasons = result.get("blocked_reasons") or []
@@ -202,12 +186,9 @@ def refused_for_capacity(operation: dict[str, Any], candidate: dict[str, Any]) -
 def move_out_window_seconds(policy: dict[str, Any]) -> int:
     """How long before expiry this allocation's Host moves its groups out; 0 never.
 
-    ``policy`` is a whole renewal policy, as ``RenewalPolicy`` dumps it.
-
-    A Host that rotates moves as a whole instead. With renewal, the window and
-    the renewal lead before it are kept ten minutes shorter than the horizon an
-    extension reaches, so a granted extension always ends the move rather than
-    starting it again.
+    A Host that rotates moves as a whole instead. With renewal, the window and the renewal lead stay
+    ten minutes shorter than the horizon an extension reaches, so a granted extension always ends
+    the move rather than starting it again.
     """
     if policy["rotation_enabled"]:
         return 0
@@ -218,28 +199,26 @@ def move_out_window_seconds(policy: dict[str, Any]) -> int:
     return max(0, window)
 
 
-class _UnsupportedHostKey(ValueError):
-    """A well-formed OpenSSH key of a type or size this control plane refuses."""
-
-    def __init__(self) -> None:
-        super().__init__("unsupported")
-
-
 def _openssh_public_key(algorithm: str, body: str) -> str:
     """Return ``algorithm body`` when the blob matches its label and type."""
     try:
         key = serialization.load_ssh_public_key(f"{algorithm} {body}".encode())
         embedded = base64.b64decode(body, validate=True)
     except (ValueError, UnsupportedAlgorithm, binascii.Error):
-        raise ValueError("invalid") from None
-    name_length = int.from_bytes(embedded[:4], "big")
-    labelled = embedded[4 : 4 + name_length].decode(errors="replace") == algorithm
+        raise ComputeRefusal(
+            "invalid_host_keys", "Host keys must be OpenSSH public keys.", status=422
+        ) from None
     supported = isinstance(key, ed25519.Ed25519PublicKey | ec.EllipticCurvePublicKey) or (
         isinstance(key, rsa.RSAPublicKey) and key.key_size >= 2048
     )
-    if not labelled or not supported:
-        raise _UnsupportedHostKey
+    if _blob_type(embedded) != algorithm.encode() or not supported:
+        raise ComputeRefusal("invalid_host_keys", "Host key type is not supported.", status=422)
     return f"{algorithm} {body}"
+
+
+def _blob_type(blob: bytes) -> bytes:
+    """The key type an SSH public key's blob names."""
+    return blob[4 : 4 + int.from_bytes(blob[:4], "big")]
 
 
 def autoscaling_acquire_can_cancel(
@@ -267,11 +246,7 @@ def autoscaling_acquire_can_cancel(
 def provider_resource_absent(allocation: dict[str, Any] | None) -> bool:
     """Report whether no provider identity, node, or Host was ever recorded.
 
-    A create that failed before CloudLab returned an experiment leaves this
-    shape. So does one whose experiment was never observed: only its
-    acquisition keeps the identity, and release deletes it by that. No Host
-    of ours ran on either, so there is no machine to scan and no observation
-    that must become fresh.
+    Then there is no machine to scan and no observation that must become fresh.
     """
     if not allocation:
         return False
@@ -287,15 +262,10 @@ def acquisition_absence_confirmable(
 ) -> bool:
     """Identify a manual acquisition an administrator may confirm created nothing.
 
-    Its provider call stopped without a result to trust, or failed or blocked
-    after it may have reached the provider, and nothing recorded names a
-    resource: no identity, node or Host. Only the provider's own portal can
-    settle that, so closing it is the administrator's statement, never an
-    observation of ours. A provider diagnostic that names an experiment or
-    says a create was accepted is the provider's word that something was
-    created, so it refuses the statement as well; one that only records an
-    ambiguous failure does not. Autoscaled acquisitions keep their own
-    lifecycle.
+    Its provider call stopped, failed or blocked without a result to trust, and nothing recorded
+    names a resource. Only the provider's own portal can settle that, so closing it is the
+    administrator's statement. A diagnostic that names an experiment or an accepted create refuses
+    it.
     """
     internal = operation.get("result") or {}
     diagnostic = internal.get("provider_diagnostic")
@@ -362,8 +332,7 @@ def autoscaling_retirement_needs_settlement(
 def normalize_host_keys(keys: list[str]) -> list[str]:
     """Return a node's SSH host public keys as sorted, comment-free, parsed keys.
 
-    Accepts Ed25519, NIST ECDSA and RSA of at least 2048 bits. Anything else,
-    or a line that does not parse as the key type it claims, is refused.
+    Accepts Ed25519, NIST ECDSA and RSA of at least 2048 bits, and refuses anything else.
     """
     normalized: set[str] = set()
     for line in keys:
@@ -372,17 +341,7 @@ def normalize_host_keys(keys: list[str]) -> list[str]:
             raise ComputeRefusal(
                 "invalid_host_keys", "Host keys must be OpenSSH public keys.", status=422
             )
-        try:
-            canonical = _openssh_public_key(parts[0], parts[1])
-        except _UnsupportedHostKey:
-            raise ComputeRefusal(
-                "invalid_host_keys", "Host key type is not supported.", status=422
-            ) from None
-        except ValueError:
-            raise ComputeRefusal(
-                "invalid_host_keys", "Host keys must be OpenSSH public keys.", status=422
-            ) from None
-        normalized.add(canonical)
+        normalized.add(_openssh_public_key(parts[0], parts[1]))
     if not normalized:
         raise ComputeRefusal("invalid_host_keys", "No host key was supplied.", status=422)
     return sorted(normalized)
@@ -426,14 +385,7 @@ def public_connection(record: dict[str, Any]) -> dict[str, Any]:
 def ssh_key_facts(configuration: Mapping[str, Any]) -> dict[str, Any]:
     """What an SSH key's saved configuration says, so an administrator can tell keys apart.
 
-    None of it is secret: the fingerprint of the key's public half, and the
-    hosts, type and fingerprint of each verified host key saved on it, as
-    ``ssh-keygen -l`` prints them. A key saved before its public half was kept
-    has no fingerprint until Check derives it. A line OpenSSH cannot read is
-    not shown but counted: saving refuses one, but a key saved before it did
-    may hold one, and OpenSSH skips it, so it covers no machine. A key Cloud
-    Agent can't load is neither, as OpenSSH may read it; saving has always
-    refused one.
+    None of it is secret. Lines OpenSSH cannot read cover no machine: they are counted, not shown.
     """
     public = configuration.get("public_key")
     known = configuration.get("known_hosts")
@@ -449,12 +401,10 @@ def ssh_key_facts(configuration: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-# The only markers OpenSSH knows before a known_hosts line's hosts.
 _KNOWN_HOSTS_MARKERS = frozenset({"@cert-authority", "@revoked"})
 _SK_ECDSA = "sk-ecdsa-sha2-nistp256@openssh.com"
 _RSA_CERTIFICATE = "ssh-rsa-cert-v01@openssh.com"
 # The host-key types OpenSSH 10 reads, each with the type its key's blob names.
-# OpenSSH 10 reads no DSA key.
 _KNOWN_HOSTS_KEY_TYPES = {
     **{
         name: name
@@ -482,34 +432,22 @@ _KNOWN_HOSTS_KEY_TYPES = {
     "rsa-sha2-512-cert-v01@openssh.com": _RSA_CERTIFICATE,
 }
 _OPENSSH_RSA_BITS = range(1024, 16384 + 1)
-# OpenSSH ends a line only at a newline and separates its fields only by spaces
-# and tabs; its base64 decoder skips the other ASCII whitespace.
+# OpenSSH separates fields only by spaces and tabs; its base64 decoder skips the other ASCII
+# whitespace.
 _KNOWN_HOSTS_FIELD_SEPARATOR = re.compile(r"[ \t]+")
 _BASE64_SKIPPED = str.maketrans("", "", "\r\v\f")
 _DAMAGED_KEY = "its key has a missing, extra or changed character"
-# Why saving refuses a key OpenSSH may read: this control plane can't load it.
 UNLOADABLE_HOST_KEY = "Cloud Agent can't load this kind of key, though OpenSSH may read it"
-# cryptography is stricter than OpenSSH about security keys: it loads no
-# security-key certificate, nor a certificate a security key signed, and it
-# refuses a security key whose application is not "ssh:". OpenSSH reads all three.
+# OpenSSH reads security keys that cryptography cannot load.
 _SECURITY_KEYS = (b"sk-ssh-ed25519", b"sk-ecdsa-sha2-nistp256")
 
 
 def read_known_hosts(text: str) -> tuple[list[dict[str, Any]], list[tuple[int, str]]]:
     """Read known_hosts lines as OpenSSH 10 does.
 
-    Returns each line OpenSSH reads, as its hosts, key type, fingerprint and
-    marker, as ``ssh-keygen -l`` prints them, in order; and, for every other
-    line that is neither blank nor a comment, its number, from 1, and why
-    OpenSSH skips it, so that it covers no machine. Among those are a pasted
-    key with a stray character, a separator other than a space or tab (a
-    non-breaking space copied from a web page, say), an unknown marker, a DSA
-    key, an RSA key under 1024 bits, a certificate whose signature does not
-    verify, and a host OpenSSH can match with no machine: a hashed one not in
-    the form OpenSSH writes, or one holding an invisible character, which
-    OpenSSH reads into its name. A line whose key cryptography can't load is
-    among them too, as ``UNLOADABLE_HOST_KEY``, though OpenSSH may read it: a
-    security key, for one.
+    Returns each line it reads as ``ssh-keygen -l`` prints it; and, for every other line that is
+    neither blank nor a comment, its number, from 1, and why OpenSSH skips it (or, as
+    ``UNLOADABLE_HOST_KEY``, why this control plane cannot load it).
     """
     keys: list[dict[str, Any]] = []
     skipped: list[tuple[int, str]] = []
@@ -525,12 +463,7 @@ def read_known_hosts(text: str) -> tuple[list[dict[str, Any]], list[tuple[int, s
 
 
 def same_known_hosts(text: str, other: str) -> bool:
-    """Whether two known_hosts lists hold the same lines, however their lines end.
-
-    Blank lines, and the spaces, tabs and carriage return OpenSSH trims from a
-    line, do not count, so a list sent back with its lines ending otherwise is
-    the same list, and OpenSSH reads it the same.
-    """
+    """Whether two known_hosts lists hold the same lines, whatever whitespace OpenSSH trims."""
     return [fields for _, fields in _known_hosts_lines(text)] == [
         fields for _, fields in _known_hosts_lines(other)
     ]
@@ -538,7 +471,6 @@ def same_known_hosts(text: str, other: str) -> bool:
 
 def _known_hosts_lines(text: str) -> list[tuple[int, str]]:
     """Each line that is not blank, numbered from 1 and trimmed as OpenSSH trims it."""
-    # A carriage return ends a line copied from Windows; one alone is blank.
     return [
         (number, line.rstrip("\r").strip(" \t"))
         for number, line in enumerate(text.split("\n"), start=1)
@@ -550,7 +482,6 @@ def _known_hosts_key(parts: list[str]) -> dict[str, Any] | str:
     """The key on one known_hosts line, split into fields, or why OpenSSH skips the line."""
     marker = parts.pop(0) if parts[0].startswith("@") else None
     fields = [*parts[:2], *(part.translate(_BASE64_SKIPPED) for part in parts[2:3])]
-    # OpenSSH reads any other whitespace or invisible character into a field.
     if any(_invisible(field) for field in [marker or "", *fields]):
         return (
             "it holds a non-breaking space or another invisible character, "
@@ -574,8 +505,7 @@ def _known_hosts_key(parts: list[str]) -> dict[str, Any] | str:
 def _read_host_key(key_type: str, key: str) -> tuple[str, str] | str:
     """The type a host key's blob names and its fingerprint, or why OpenSSH skips the key.
 
-    Both are what ``ssh-keygen -l`` prints: a certificate, for one, by the key
-    it certifies.
+    Both as ``ssh-keygen -l`` prints them: a certificate by the key it certifies.
     """
     blob_type = _KNOWN_HOSTS_KEY_TYPES.get(key_type)
     if blob_type is None:
@@ -587,18 +517,16 @@ def _read_host_key(key_type: str, key: str) -> tuple[str, str] | str:
     blob = _openssh_base64(key)
     if blob is None:
         return _DAMAGED_KEY
-    if blob[4 : 4 + int.from_bytes(blob[:4], "big")] != blob_type.encode():
+    if _blob_type(blob) != blob_type.encode():
         return f"its key is not of the type {key_type}"
     try:
         loaded = serialization.load_ssh_public_identity(f"{blob_type} {key}".encode())
         if isinstance(loaded, serialization.SSHCertificate):
-            # OpenSSH checks a certificate's signature as it reads the line.
             loaded.verify_cert_signature()
     except InvalidSignature:
         return "its certificate's signature does not verify"
-    # What cryptography raises for a key it can't load, NotImplementedError
-    # among them, for an ECDSA point that is not uncompressed, the only form
-    # OpenSSH reads. Anything else would be a bug, so it is left to surface.
+    # What cryptography raises for a key it can't load; NotImplementedError for an ECDSA point that
+    # is not uncompressed, the only form OpenSSH reads.
     except (ValueError, TypeError, UnsupportedAlgorithm, NotImplementedError) as error:
         unloadable = isinstance(error, UnsupportedAlgorithm) or any(
             name in blob for name in _SECURITY_KEYS
@@ -616,7 +544,6 @@ def _read_host_key(key_type: str, key: str) -> tuple[str, str] | str:
 
 
 def _invisible(text: str) -> bool:
-    """Whether text holds whitespace or a character that prints as nothing."""
     return any(char.isspace() or unicodedata.category(char) in {"Cc", "Cf"} for char in text)
 
 
@@ -633,8 +560,7 @@ def _openssh_hashed_host(hosts: str) -> bool:
 def _openssh_base64(text: str) -> bytes | None:
     """The bytes base64 text encodes, if it is the exact form OpenSSH writes and reads.
 
-    Python's strict decoding still accepts a set bit in the unused padding
-    bits before the ``=``, which OpenSSH refuses.
+    Python's strict decoding accepts set padding bits, which OpenSSH refuses.
     """
     try:
         decoded = base64.b64decode(text, validate=True)
@@ -644,15 +570,12 @@ def _openssh_base64(text: str) -> bytes | None:
 
 
 def _public_key_fingerprint(key_type: str, key: str) -> str | None:
-    """The ``SHA256:`` fingerprint of a public key whose blob names its own type.
-
-    The blob is decoded strictly, as OpenSSH decodes it.
-    """
+    """The ``SHA256:`` fingerprint of a public key whose blob names its own type."""
     try:
         blob = base64.b64decode(key, validate=True)
     except (binascii.Error, ValueError):
         return None
-    if blob[4 : 4 + int.from_bytes(blob[:4], "big")] != key_type.encode():
+    if _blob_type(blob) != key_type.encode():
         return None
     return host_key_fingerprint(key)
 
@@ -660,9 +583,8 @@ def _public_key_fingerprint(key_type: str, key: str) -> str | None:
 def retirement_cancellable(kind: Any, state: Any, result: dict[str, Any] | None) -> bool:
     """A retirement may be cancelled while it waits, until it stops its runners.
 
-    Cancelling reopens the Host to new work, and nothing starts a stopped
-    runner again. The workflow records ``runners_stopping`` before the first
-    stop, so a stop whose answer was lost still counts.
+    Nothing starts a stopped runner again. ``runners_stopping`` is recorded before the first stop,
+    so a stop whose answer was lost still counts.
     """
     return (
         kind == "retire"
@@ -671,7 +593,6 @@ def retirement_cancellable(kind: Any, state: Any, result: dict[str, Any] | None)
     )
 
 
-#: What each node's release scan may show: counts, flags and reason codes.
 _INVENTORY_FIELDS = {
     "node_id": str,
     "probes_removed": int,
@@ -731,7 +652,6 @@ def public_release_evidence(value: Any) -> dict[str, Any] | None:
             except ValueError:
                 pass
     status = value.get("http_status")
-    # bool is an int: a status must not be one.
     if type(status) is int and 100 <= status <= 599:
         shown["http_status"] = status
     external_id = value.get("external_id")
@@ -770,8 +690,7 @@ def public_operation(record: dict[str, Any], *, release_committed: bool = False)
             "target_expires_at",
             "actual_expires_at",
             "external_id",
-            # Node moves: which replacement types failed and how, and how long
-            # the copies took. Never node addresses, keys or remote output.
+            # Node moves. Never node addresses, keys or remote output.
             "attempts",
             "precopy_bytes",
             "precopy_seconds",
@@ -810,10 +729,5 @@ def public_operation(record: dict[str, Any], *, release_committed: bool = False)
 
 
 def provisioned_storage_path(provider_id: str) -> str | None:
-    """The sandbox storage path a provider's new nodes prepare themselves, if any.
-
-    A server it creates uses this path unless one is given, and Add server
-    does not ask for it. A server it attaches was not booted by Cloud Agent,
-    so its path is still asked.
-    """
+    """The sandbox storage path a provider's new nodes prepare themselves, if any."""
     return CHAMELEON_SANDBOX_STORAGE_PATH if provider_id == "chameleon" else None

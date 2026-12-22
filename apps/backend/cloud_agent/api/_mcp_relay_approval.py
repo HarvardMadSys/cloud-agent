@@ -1,10 +1,7 @@
 """Decide one MCP relay call, and hold it for its owner's approval when it needs one.
 
-Split from :mod:`cloud_agent.api.mcp_relay`. Tools, resources and prompts all
-pass through :func:`decide_call`, the single decision point on the relay's
-surface. A call that needs approval is recorded, kept open while its owner
-decides, and dispatched only by the caller that claims the approval, under the
-fence the approval was given for.
+A held call is recorded, kept open while its owner decides, and dispatched only
+by the caller that claims the approval, under the fence it was given for.
 """
 
 from __future__ import annotations
@@ -35,18 +32,15 @@ if TYPE_CHECKING:
     from cloud_agent.api.mcp_relay import McpRelayStorage
     from cloud_agent.workers.mcp_decision_signal import McpDecisionSignal
 
-# The relay's own logger: these events kept their name when the code moved.
+# The relay's own logger, so its events share one name.
 logger = get_logger("cloud_agent.api.mcp_relay")
 
-
-#: A held call waits for its owner's decision, which wakes it, and looks again
-#: at least this often anyway: its caller leaving, its attempt being superseded
-#: and its connection changing announce nothing.
+#: A held call is woken by its owner's decision, and looks again this often: its
+#: caller leaving, its attempt being superseded and its connection changing
+#: announce nothing.
 APPROVAL_IDLE_S = 5.0
 
-
-#: How often it looks where nothing would wake it: no listener in this process,
-#: or the listening connection lost.
+#: How often it looks where nothing would wake it.
 APPROVAL_POLL_S = 1.0
 
 
@@ -63,15 +57,7 @@ async def decide_call(
     kind: CapabilityKind = CapabilityKind.TOOL,
     request: Request | None = None,
 ) -> dict[str, Any] | None:
-    """Decide one call, or return ``None`` when it may be dispatched.
-
-    The single decision point on this surface: tools, resources and prompts all
-    call it, because two copies of an authorization rule is one copy that will
-    be forgotten, and the copy that gets forgotten is always the newer one.
-    ``kind`` selects the scope: a resource read is checked against the resource
-    rules, which is what stops it being a way to reach something the session
-    did not enable.
-    """
+    """Decide one call, or return ``None`` when it may be dispatched."""
     decision = decide(
         connection=authorized.connection,
         binding=authorized.binding,
@@ -96,9 +82,7 @@ async def decide_call(
         return error_reply(request_id, decision.message or "this tool is not enabled")
 
     digest = arguments_digest(arguments if isinstance(arguments, dict) else None)
-    # What the approval would have to have been given for. Every one of these
-    # moves when something the owner agreed to changes: the target, the
-    # catalogue, the session's own rules, or whose job this is.
+    # What the approval is given for: each moves when something the owner agreed to changes.
     fence = {
         "config_revision": authorized.connection.config_revision,
         "authorization_epoch": authorized.connection.authorization_epoch,
@@ -142,20 +126,14 @@ async def decide_call(
         )
     invocation = await store.mcp.create_mcp_invocation(
         job_id=authorized.job_id,
-        attempt_id=attempt_id,
-        lease_generation=lease_generation,
         thread_id=authorized.thread_id,
         connection_id=authorized.connection_id,
         capability_name=name,
         capability_kind=kind.value,
         arguments_digest=digest,
         arguments_ciphertext=protect_arguments(arguments),
-        config_revision=authorized.connection.config_revision,
-        authorization_epoch=authorized.connection.authorization_epoch,
-        capability_revision=authorized.connection.capability_revision,
-        policy_revision=authorized.binding.policy_revision,
         expires_at=datetime.now(UTC) + DEFAULT_DECISION_WINDOW,
-        **residency_fence({"residency_generation": authorized.residency_generation}),
+        **{**fence, "lease_generation": lease_generation},
     )
     logger.info(
         "agent_mcp_call_held",
@@ -186,13 +164,7 @@ async def wait_for_approval(  # noqa: PLR0912 complexity baseline, #771
     request_id: Any,
     request: Request | None,
 ) -> dict[str, Any] | None:
-    """Keep the original CLI call open and dispatch it once its owner approves.
-
-    Waiting owns no transaction. The normal attempt heartbeat continues, and
-    each look checks whether the attempt or selected connection changed. A
-    disconnected caller leaves no reusable approval behind. The owner's
-    decision wakes the wait; otherwise it looks again on a clock.
-    """
+    """Keep the original CLI call open and dispatch it once its owner approves."""
     invocation_id = int(invocation["id"])
     message = (
         "MCP session authorization changed while waiting for approval; this call was not sent."
@@ -326,8 +298,6 @@ def protect_arguments(arguments: Any) -> str | None:
     """Store a held call's arguments under the invocation cipher."""
     if not isinstance(arguments, dict):
         return None
-    from cloud_agent.mcp.host import encode_arguments
-
     try:
         return invocation_cipher().encrypt(encode_arguments(arguments))
     except CredentialCipherError:

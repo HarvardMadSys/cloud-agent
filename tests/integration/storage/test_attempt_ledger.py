@@ -14,8 +14,8 @@ from tests.support.attempt_ledger import seed_attempt as _seed_attempt
 from tests.support.follow_ups import append_follow_up
 from tests.support.usage import job_usage_inputs
 
-from cloud_agent.domain.thread_stats import summarize_thread
-from cloud_agent.usage.turn_report import summarize_job_rollups, summarize_job_usage
+from cloud_agent.domain.thread_stats import reduce_attempts, summarize_thread
+from cloud_agent.usage.turn_report import summarize_job_rollups
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -239,8 +239,8 @@ async def test_usage_reads_fetch_only_what_their_summaries_read(ledger_db, ledge
     assert all(len(row["rollup"]) < 512 for row in cached)
     assert all(output not in row["rollup"] for row in cached)
     usage = summarize_job_rollups(rollups=reads["rollups"], runtime="claude-code")
-    assert usage == summarize_job_usage(
-        runtime_inputs={**inputs, "events": full}, runtime="claude-code"
+    assert usage == summarize_job_rollups(rollups=reduce_attempts(full), runtime="claude-code")
+    assert usage == summarize_job_rollups(
+        rollups=reduce_attempts(inputs["events"]), runtime="claude-code"
     )
-    assert usage == summarize_job_usage(runtime_inputs=inputs, runtime="claude-code")
     assert (usage.runtime.input_tokens, usage.runtime.output_tokens) == (142, 60)

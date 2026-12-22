@@ -147,7 +147,7 @@ describe('the end of a run', () => {
 
     rerender(page('succeeded'));
     expect(pill()).toHaveTextContent(/^Done/);
-    expect(screen.getByText('Agent finished')).toBeInTheDocument();
+    expect(screen.queryByText('Agent finished')).not.toBeInTheDocument();
     expect(screen.queryByRole('status', { name: 'Agent status' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Stop/ })).not.toBeInTheDocument();
     expect(sidebarIcon).toHaveAccessibleName('Done');
@@ -182,7 +182,7 @@ describe('the end of a run', () => {
     const history = within(screen.getByLabelText('Run 2 agent activity'));
     expect(history.queryByText(/workspace/i)).not.toBeInTheDocument();
     expect(history.getByText('Follow-up answer')).toBeInTheDocument();
-    expect(history.getByText('Agent finished')).toBeInTheDocument();
+    expect(history.queryByText('Agent finished')).not.toBeInTheDocument();
   });
 
   it('keeps a successful reply free of completion metadata, which only the pill gives', () => {
@@ -212,7 +212,6 @@ describe('a running turn’s usage line', () => {
       .mockClear()
       .mockResolvedValue({
         runtime: {
-          source: 'runtime',
           input_tokens: 1200,
           output_tokens: 80,
           cache_read_tokens: null,

@@ -105,11 +105,7 @@ def test_a_name_that_cannot_go_into_a_connection_is_refused(volumes: tuple[Path,
 def test_an_upgrade_stores_its_env_values_and_can_then_drop_them(
     volumes: tuple[Path, Path],
 ) -> None:
-    """An existing deployment's .env is copied, so its lines can go after one start.
-
-    A line set again wins over the stored value: the database connection and
-    account key are rotated by setting them.
-    """
+    """An existing deployment's .env is copied, so its lines can go after one start."""
     keys, database = volumes
     _existing_database(database)
     environment = {
@@ -252,10 +248,7 @@ def test_with_an_external_database_the_bundled_one_only_needs_some_password(
 def test_a_chosen_password_is_percent_encoded_in_the_connection_only(
     volumes: tuple[Path, Path], password: str
 ) -> None:
-    """A new installation's connection is completed for the password it chose.
-
-    The DSN must still name the bundled host and give back the password exactly.
-    """
+    """A new installation's connection is completed for the password it chose."""
     keys, database = volumes
 
     prepare({_PASSWORD: password}, keys, database)

@@ -204,13 +204,12 @@ function composition(
       entries_omitted: 0,
       boundary: {
         turn_no: 2,
-        may_preserve_recent: true,
       },
       excluded: {
-        compacted: { entries: 6 },
-        superseded_attempts: { entries: 0 },
-        subagent: { entries: 1 },
-        this_request_output: { entries: 0 },
+        compacted: 6,
+        superseded_attempts: 0,
+        subagent: 1,
+        this_request_output: 0,
       },
       copied_turns: 0,
       events_capped: false,

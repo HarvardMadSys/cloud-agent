@@ -1,9 +1,4 @@
-"""The account routes' boundary, without a database.
-
-The routes refuse cross-site writes without a cookie, accept only JSON, never
-echo a refused password or token, and a Gateway cookie or JWT signs nobody
-in: there is no Gateway sign-in or usage route (AGENTS.md § 5).
-"""
+"""The account routes' boundary, without a database."""
 
 from __future__ import annotations
 

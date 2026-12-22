@@ -12,7 +12,7 @@ import httpx
 import pytest
 from fastapi import HTTPException
 
-from cloud_agent.api import mcp_authorization, mcp_connections, mcp_relay
+from cloud_agent.api import mcp_authorization, mcp_relay
 from cloud_agent.application import mcp_connection_inputs
 from cloud_agent.domain.errors import Refused
 from cloud_agent.mcp import (
@@ -155,10 +155,9 @@ def test_sse_rejects_oversized_retry_values_with_a_bounded_typed_error(value, te
 
 @pytest.mark.parametrize("name", ["Host", "Cookie", "X-Forwarded-For"])
 def test_owner_api_rejects_forbidden_static_credential_headers(name):
-    # The owner API validates the choice this way before it saves anything.
-    with pytest.raises(HTTPException) as raised, mcp_connections._answered():
+    with pytest.raises(Refused) as raised:
         mcp_connection_inputs.build_auth("static", name, "")
-    assert raised.value.status_code == 400
+    assert raised.value.kind == "invalid"
 
 
 @pytest.mark.parametrize("name", ["Host", "X-Forwarded-For"])
@@ -195,9 +194,9 @@ async def test_resolving_an_existing_forbidden_profile_holds_its_credential():
 
 @pytest.mark.asyncio
 async def test_static_secret_with_line_break_is_rejected_before_storage():
-    store = SimpleNamespace(mcp=AsyncMock())
-    with pytest.raises(HTTPException) as raised:
-        await mcp_connections._store_static_secret(
+    store = AsyncMock()
+    with pytest.raises(Refused) as raised:
+        await mcp_connection_inputs.store_static_secret(
             store,
             row={"id": 1, "authorization_epoch": 1},
             secret="synthetic\r\nHost: internal.example",
@@ -205,8 +204,8 @@ async def test_static_secret_with_line_break_is_rejected_before_storage():
             header_scheme="Bearer",
             replaces_identity=True,
         )
-    assert raised.value.status_code == 400
-    store.mcp.set_mcp_credential.assert_not_awaited()
+    assert raised.value.kind == "invalid"
+    store.set_mcp_credential.assert_not_awaited()
 
 
 @pytest.mark.asyncio

@@ -1,10 +1,4 @@
-"""The local smoke proves first-run setup, or fails: it never passes on nothing.
-
-Each case runs the smoke's own ``Client`` against a stand-in control plane on a
-loopback port. The stand-in sets its session cookie with the real
-``set_local_session_cookie``, so a smoke that looks for any other cookie name
-fails here exactly as it would against a real stack.
-"""
+"""The local smoke proves first-run setup, or fails: it never passes on nothing."""
 
 from __future__ import annotations
 

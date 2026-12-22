@@ -123,8 +123,8 @@ async def _github_preview(
                 location.repo, user_id, store=store.source_control, app_credentials=credentials
             )
         except (RepoNotAllowed, GitHubAppError):
-            # An unrelated public skill remains importable without granting this
-            # owner access to any connected account's private repositories.
+            # An unrelated public skill remains importable without access to private
+            # repositories.
             pass
         else:
             return await fetch_github_skill(url, credentials=credentials)

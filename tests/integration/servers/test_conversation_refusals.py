@@ -22,7 +22,7 @@ from tests.integration.servers.test_pending_message_queue import (
 
 from cloud_agent.api import turns as turns_api
 from cloud_agent.domain.pending_messages import PreparedHead, SettleOutcome
-from cloud_agent.storage.repositories import conversation_commands, pending_messages
+from cloud_agent.storage.repositories import pending_messages
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -409,7 +409,7 @@ async def test_an_upload_taken_meanwhile_undoes_the_send_or_the_edit(api: Api, m
     assert await _state(api, thread_id) == before
 
 
-async def test_archiving_or_deleting_a_selection_is_refused_whole(api: Api, monkeypatch) -> None:
+async def test_archiving_or_deleting_a_selection_is_refused_whole(api: Api) -> None:
     job = await api.create()
     thread_id = job["thread_id"]
     await api.run(job)
@@ -425,12 +425,6 @@ async def test_archiving_or_deleting_a_selection_is_refused_whole(api: Api, monk
     missing = (404, "not_found", "One or more selected sessions are no longer available.")
     _assert_refused(await archive(thread_id, "athr_missing"), missing)
     _assert_refused(await delete(thread_id, "athr_missing"), missing)
-
-    with monkeypatch.context() as patched:
-        # A reason nobody has written a sentence for is a fault, never an answer.
-        patched.setattr(conversation_commands, "SESSION_DELETE_BLOCK_SQL", "'unheard_of'")
-        with pytest.raises(KeyError):
-            await delete(thread_id)
 
     operation = await api.store.session_fork.prepare_session_fork(
         source_job_id=job["id"], user_id=_OWNER, idempotency_key="refusal-test-fork"

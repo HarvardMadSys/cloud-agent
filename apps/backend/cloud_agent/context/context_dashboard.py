@@ -1,24 +1,11 @@
 """The Context dashboard's per-request categories and session token summary.
 
 Layout and charts adapt bowenliang123/dsh-context (Apache-2.0, commit
-32982aa6aa2c70fbda6b81281de98a72ea625001); its accounting does not carry
-over: dsh-context sees each assembled request, this platform sees what the
-agent CLIs stream. Two families of numbers stay apart here:
-
-- **Recorded content** (estimate, ``chars_cjk_v1``): stored text by category.
-  A request's vector is what the conversation recorded before it -- the turn
-  prompts and what the platform wrapped them in, then each attempt's content
-  up to the request (:mod:`cloud_agent.context.context_running`). A completed
-  compaction starts the carried content over; a retried attempt's content is
-  not carried into the next turn (the kept attempt's is). CLI system prompts
-  and tool schemas are never stored; they are what the member's request meter
-  measured the latest turn's agent sending (``context_profile.main_prefix``),
-  and have no number for a conversation whose turns ran before the meter.
-- **Provider actuals** (exact): every request's reported input, cache reads
-  and writes, and output, summed over every attempt, the delegated agents'
-  apart.
-
-Nothing is scaled to make one family fit the other.
+32982aa6aa2c70fbda6b81281de98a72ea625001). Recorded content is an estimate of stored text by
+category: a request's vector is what the conversation recorded before it. A completed compaction
+starts the carried content over, and a retried attempt's content is not carried into the next turn.
+CLI system prompts and tool schemas are never stored; the member's request meter sizes them
+(``context_profile.main_prefix``).
 """
 
 from __future__ import annotations
@@ -30,21 +17,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.context.context_profile import main_prefix, profile_is_current
-from cloud_agent.context.context_running import POINT_CATEGORIES
-from cloud_agent_shared.text_tokens import ESTIMATE_BASIS
+from cloud_agent.context.context_running import CONTENT_TO_POINT, POINT_CATEGORIES
 
 _INDEX = {key: index for index, key in enumerate(POINT_CATEGORIES)}
-#: Profile content categories, as the dashboard names them.
-_CONTENT_KEY = {
-    "user_messages": "user",
-    "injected": "inject",
-    "skills": "skill",
-    "compaction_summary": "summary",
-    "assistant": "assistant",
-    "reasoning": "reasoning",
-    "tool_calls": "tool_calls",
-    "tool_results": "tool_results",
-}
 #: Categories every request carries that only the request meter can size.
 NOT_RECORDED: tuple[str, ...] = ("system_prompt", "tool_schemas")
 
@@ -59,11 +34,7 @@ def _profile(attempt: Mapping[str, Any]) -> Mapping[str, Any] | None:
 
 
 def platform_key(event: Any) -> Literal["inject", "skill"] | None:
-    """The category a profile event of the platform's prompt wrapping counts in, or None.
-
-    Skills apart, the rest injected. The view's request vectors and a request's
-    composition (``context_request``) both count the wrapping by this.
-    """
+    """The category a profile event of the platform's prompt wrapping counts in, or None."""
     if not isinstance(event, Mapping) or event.get("kind") != "injection":
         return None
     source = str(event.get("source") or "")
@@ -95,16 +66,13 @@ class CategoryCarry:
     """Walks a conversation's turns, giving each request its recorded categories."""
 
     def __init__(self) -> None:
-        #: What the conversation carries into the next turn.
         self.carried = [0] * len(POINT_CATEGORIES)
         self._job_base = list(self.carried)
 
     def start_job(self, job: Mapping[str, Any]) -> None:
         """A turn begins: its own prompt joins what is carried.
 
-        A Fork's copy of its source's turn adds nothing: its content is stored
-        with the source conversation, and a request's composition counts no
-        copied turn (``context_request``), so neither does its vector.
+        A Fork's copy of its source's turn adds nothing: its content is stored with the source.
         """
         prompt = [0] * len(POINT_CATEGORIES)
         if not job.get("copied"):
@@ -147,35 +115,13 @@ class SessionCategoryShare(BaseModel):
     items: int = Field(ge=0)
 
 
-class ProviderTokens(BaseModel):
-    """What the providers reported, summed over every request (exact)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    requests: int = Field(ge=0)
-    input_tokens: int = Field(ge=0)
-    cache_read_tokens: int = Field(ge=0)
-    cache_write_tokens: int = Field(ge=0)
-    output_tokens: int = Field(ge=0)
-    output_unreported: int = Field(ge=0)
-    subagent_requests: int = Field(ge=0)
-    subagent_input_tokens: int = Field(ge=0)
-    subagent_output_tokens: int = Field(ge=0)
-    #: Cache reads over all input; None without input.
-    cache_hit: float | None = None
-
-
 class SessionTokens(BaseModel):
-    """The conversation's tokens two ways that are never added together."""
+    """The conversation's recorded content, each stored item once, in its turns' kept attempts."""
 
     model_config = ConfigDict(extra="forbid")
 
-    basis: str = ESTIMATE_BASIS
-    #: Each stored item once: turn prompts, what the platform and the CLI
-    #: injected (skills apart), compaction summaries, answers, reasoning,
-    #: tool calls and results. The kept attempt of each turn only. Ahead of
-    #: them, the system prompt and the tool schemas (items: its tools) the
-    #: latest measured turn's agent sent, once.
+    #: Ahead of the stored content, the system prompt and tool schemas (items: its tools) the latest
+    #: measured turn's agent sent.
     recorded: list[SessionCategoryShare]
     recorded_total: int = Field(ge=0)
     #: Every request carries these, but nothing measured them.
@@ -184,35 +130,16 @@ class SessionTokens(BaseModel):
     turns_read: int = Field(ge=0)
     turns: int = Field(ge=0)
     truncated: bool = False
-    provider: ProviderTokens
-    reported_by: Literal["cli_relayed_provider_usage"] = "cli_relayed_provider_usage"
 
 
 def session_tokens(
     jobs: Sequence[Mapping[str, Any]],
     by_job: Mapping[str, Sequence[Mapping[str, Any]]],
 ) -> SessionTokens:
-    """Recorded content (kept attempts, once) beside the providers' totals (every attempt).
-
-    A turn a Fork copied counts nowhere here, as in the request vectors
-    (``CategoryCarry.start_job``): its content and usage belong to the source
-    conversation.
-    """
+    """Recorded content of the kept attempts; a Fork's copied turns belong to its source."""
     jobs = [job for job in jobs if not job.get("copied")]
     tokens = dict.fromkeys(POINT_CATEGORIES, 0)
     items = dict.fromkeys(POINT_CATEGORIES, 0)
-    sums = dict.fromkeys(
-        (
-            "requests",
-            "prompt_tokens",
-            "cache_read_tokens",
-            "cache_write_tokens",
-            "output_tokens",
-            "output_unreported",
-        ),
-        0,
-    )
-    sub = {"requests": 0, "prompt_tokens": 0, "output_tokens": 0}
     turns_read = 0
     truncated = False
     prefix: Mapping[str, Any] | None = None
@@ -220,13 +147,7 @@ def session_tokens(
         prompt = _int(job.get("prompt_tokens"))
         tokens["user"] += prompt
         items["user"] += 1 if prompt else 0
-        attempts = list(by_job.get(str(job["job_id"]), []))
-        for attempt in attempts:
-            totals = (_profile(attempt) or {}).get("totals") or {}
-            for key in sums:
-                sums[key] += _int((totals.get("main") or {}).get(key))
-            for key in sub:
-                sub[key] += _int((totals.get("subagent") or {}).get(key))
+        attempts = by_job.get(str(job["job_id"])) or []
         kept = _profile(attempts[-1]) if attempts else None
         if kept is None:
             continue
@@ -238,11 +159,10 @@ def session_tokens(
         content = kept.get("content") or {}
         truncated = truncated or bool(content.get("truncated"))
         for name, share in (content.get("categories") or {}).items():
-            category = _CONTENT_KEY.get(name)
+            category = CONTENT_TO_POINT.get(name)
             if category is not None and isinstance(share, Mapping):
                 tokens[category] += _int(share.get("tokens"))
                 items[category] += _int(share.get("items"))
-    input_tokens = sums["prompt_tokens"]
     measured = _prefix_shares(prefix)
     return SessionTokens(
         recorded=[
@@ -258,18 +178,6 @@ def session_tokens(
         turns_read=turns_read,
         turns=len(jobs),
         truncated=truncated,
-        provider=ProviderTokens(
-            requests=sums["requests"],
-            input_tokens=input_tokens,
-            cache_read_tokens=sums["cache_read_tokens"],
-            cache_write_tokens=sums["cache_write_tokens"],
-            output_tokens=sums["output_tokens"],
-            output_unreported=sums["output_unreported"],
-            subagent_requests=sub["requests"],
-            subagent_input_tokens=sub["prompt_tokens"],
-            subagent_output_tokens=sub["output_tokens"],
-            cache_hit=sums["cache_read_tokens"] / input_tokens if input_tokens else None,
-        ),
     )
 
 
@@ -294,11 +202,8 @@ def _prefix_shares(prefix: Mapping[str, Any] | None) -> list[SessionCategoryShar
 def step_durations(points: Sequence[Any], spans: Mapping[int, int]) -> dict[int, int]:
     """Event-derived step time per request index, within its own attempt only.
 
-    A request's step runs from its usage event to the next request's in the
-    same attempt; the attempt's last request runs to the attempt's last event
-    (``spans``: attempt id to its last event, ms). Receipt times on the
-    platform: they include the answer, tool runs and the harness between.
-    Never across attempts, so a retry's wait is nobody's step.
+    A step runs from a request's usage event to the next one's in the same attempt, or to the
+    attempt's last event (``spans``, ms): never across attempts, so a retry's wait is nobody's step.
     """
     durations: dict[int, int] = {}
     for current, following in zip(points, [*points[1:], None], strict=False):

@@ -1,12 +1,4 @@
-"""The signed-in account's Agent application: ``/v1/waitlist``.
-
-Identity only: a verified account reads and submits its application whatever
-its admission says, which is the point of the page. Submitting changes the
-application and nothing else; the body names a purpose and cannot name a
-status. A pending application is not rewritten by a repeat, a rejected or
-revoked one is submitted afresh only when its owner asks, and nothing the
-account queued before is started again by a new approval.
-"""
+"""The signed-in account's Agent application: ``/v1/waitlist``."""
 
 from __future__ import annotations
 
@@ -58,6 +50,3 @@ async def submit_application(
         extra={"event": "agent_local_application_submitted", "user_id": record.id},
     )
     return waitlist_entry(record)
-
-
-__all__ = ["router"]

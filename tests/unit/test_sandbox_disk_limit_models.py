@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from cloud_agent.schemas import WorkerSandboxReserveRequest
+from cloud_agent.schemas.workers import WorkerSandboxReserveRequest
 
 
 def _reservation(**overrides):

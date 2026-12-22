@@ -1,11 +1,8 @@
 """Cloudflare Turnstile verification for sign-up and phone codes.
 
-Adapted from HybridInference ``utils/turnstile.py`` at
-``8b49872d1dcbed5c4bc8132b026b6740c3437aa7`` (MIT License, Copyright (c) 2026
-Harvard SEAS). With no secret key configured (``accounts.turnstile_secret_key``)
-nothing is checked, as there; once one is, a missing or rejected token, a
-network error or a non-200 answer refuses, so an outage cannot let unverified
-sign-ups through. The control plane makes this call, never a sandbox.
+With no ``accounts.turnstile_secret_key`` nothing is checked. Once one is saved, a missing or
+rejected token, a network error or a non-200 answer refuses, so an outage cannot let unverified
+sign-ups through.
 """
 
 from __future__ import annotations
@@ -66,6 +63,3 @@ async def verify_captcha(
     except ValueError:
         return False
     return bool(isinstance(payload, dict) and payload.get("success"))
-
-
-__all__ = ["VERIFY_URL", "captcha_checked", "site_key", "verify_captcha"]

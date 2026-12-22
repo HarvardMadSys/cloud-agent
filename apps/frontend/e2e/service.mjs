@@ -70,7 +70,6 @@ function usage(counts = {}, source = null) {
       normalized_input_tokens: null,
       ...counts,
     },
-    external_provider: true,
     source,
     version: null,
   };
@@ -243,15 +242,12 @@ export function createFixture() {
           max_file_bytes: 5 * 1024 * 1024,
           max_total_bytes: 20 * 1024 * 1024,
           max_path_length: 512,
-          max_thread_files: 200,
-          max_thread_bytes: 60 * 1024 * 1024,
         },
         repos: ['fixture/repository'],
         runtimes: ['codex'],
         mcp_runtimes: ['codex'],
         plugin_runtimes: [],
         runtime_reasoning_efforts: {},
-        mcp_connections: [],
         default_model: 'fixture-model',
         default_model_connection_id: connectionId,
         model_connections_enabled: true,
@@ -281,8 +277,7 @@ export function createFixture() {
         companion_data_url: null,
         revision: 1,
       });
-    else if (api === '/v1/agent/insights')
-      json(res, { avatar: null, focus_areas: [], suggestions: [] });
+    else if (api === '/v1/agent/insights') json(res, { avatar: null, suggestions: [] });
     else if (api === '/v1/agent/queue-status')
       json(res, { stalled: null, at_running_turn_cap: false });
     else if (api === '/admin/agent/queue-status')

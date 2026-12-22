@@ -1,18 +1,7 @@
 """An owner's own containers and what they have used, for the Usage settings page.
 
-Three reads, each scoped to the signed-in owner:
-
-- **Containers**: every retained container behind a chat the owner can still
-  see, with its limits and, while it runs, its latest Docker sample.
-- **Resources**: per UTC day, how long the owner's containers ran, read from
-  the lifecycle events the database records on every state change, and the
-  CPU and memory measured while they ran, read from
-  ``agent_sandbox_usage_days``.
-- **Tokens**: the per-run counts agents reported about their own model
-  calls, which the admin Usage page sums, selected for this owner's runs only.
-
-None of them names a host, container ID, image or generation: those describe
-the platform, not the owner's work.
+Nothing here names a host, container ID, image or generation: those describe the platform, not the
+owner's work.
 """
 
 from __future__ import annotations
@@ -25,8 +14,6 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.domain.cursors import cursor_scope
-
-# Pydantic resolves these annotations when it builds the token usage view.
 from cloud_agent.usage.admin_usage import (  # noqa: TC001
     AdminUsageAggregate,
     AdminUsageBreakdown,
@@ -47,9 +34,8 @@ CONTAINER_STATES: tuple[ContainerState, ...] = (
     "deleting",
     "unavailable",
 )
-#: How each stored lifecycle state reads to its owner. ``cold`` is a container
-#: kept only as a checkpoint, restored on the next message; ``lost`` is one the
-#: host no longer reports.
+#: How each stored lifecycle state reads to its owner: ``cold`` is kept only as a
+#: checkpoint, ``lost`` is one the host no longer reports.
 _STATE_VIEW: dict[str, ContainerState] = {
     "provisioning": "starting",
     "starting": "starting",
@@ -60,8 +46,7 @@ _STATE_VIEW: dict[str, ContainerState] = {
     "cold": "stored",
     "lost": "unavailable",
 }
-#: Stored states in which a container process exists and holds its CPU and
-#: memory reservation. Running time is the time spent in one of them.
+#: Stored states that hold a CPU and memory reservation: running time is spent in one.
 RUNNING_STATES: tuple[str, ...] = ("starting", "running", "stopping")
 #: Stored states listed before the rest, newest activity first within each.
 ACTIVE_STATES: tuple[str, ...] = ("provisioning", "starting", "restoring", "running", "stopping")
@@ -69,19 +54,15 @@ ACTIVE_STATES: tuple[str, ...] = ("provisioning", "starting", "restoring", "runn
 #: Containers on one page, and the most a client may ask for.
 DEFAULT_CONTAINER_PAGE = 50
 MAX_CONTAINER_PAGE = 100
-#: Chats named on one container. A container holds its origin chat and every
-#: Fork of it, so the rest are counted rather than listed.
+#: Chats named on one container; the rest are counted.
 MAX_CONTAINER_CHATS = 20
 #: A sample older than this no longer describes a running container's use.
-#: The same bound as the admin inventory's.
 READING_STALE_SECONDS = 90.0
-#: Running containers whose current use is summed. A real owner has a handful;
-#: the bound keeps a pathological account from one unbounded read.
+#: Running containers whose current use is summed, against one unbounded read.
 MAX_SUMMED_CONTAINERS = 1000
 
-#: Longest gap between two samples of one running container that still counts
-#: as continuous use. Hosts report every 30 seconds and sample every 15; a
-#: longer gap means reports were lost, and use during it is not assumed.
+#: Longest gap between two samples that still counts as continuous use. Hosts report every 30
+#: seconds; a longer gap means reports were lost.
 MAX_SAMPLE_GAP_SECONDS = 120.0
 CONTAINER_CURSOR_SCOPE = cursor_scope(["owner-containers"])
 
@@ -92,9 +73,8 @@ _MEMORY_UNITS = {"": 1, "b": 1, "k": 1024, "m": 1024**2, "g": 1024**3, "t": 1024
 def container_state(state: str, deletion_state: str) -> ContainerState:
     """Name a stored lifecycle state the way its owner reads it.
 
-    A deletion is ``pending`` until its archive is uploaded and ``archived``
-    until the container is gone; both read as deleting. A completed deletion
-    is not listed at all.
+    A deletion is ``pending`` until its archive is uploaded, ``archived`` until the container is
+    gone.
     """
     if deletion_state in {"pending", "archived"}:
         return "deleting"
@@ -127,11 +107,10 @@ def measured_interval(
 ) -> float:
     """The seconds of use one new sample of a running container stands for.
 
-    Hosts sample every 15 seconds but report every 30, so the control plane
-    sees about every other sample. Each one therefore stands for the time since
-    the previous one it accepted, holding its readings over that gap. After a
-    start, or a gap too long to be continuous, it stands only for the interval
-    its own CPU rate was measured over.
+    The control plane sees about every other sample, so each stands for the time since the previous
+    one accepted.
+
+    After a start, or too long a gap, it stands only for the interval its own CPU rate covered.
     """
     if previous_sampled_at is not None:
         gap = (sampled_at - previous_sampled_at).total_seconds()
@@ -143,12 +122,9 @@ def measured_interval(
 
 
 def utc_day_shares(*, ended_at: datetime, seconds: float) -> list[tuple[date, float]]:
-    """How much of ``seconds`` of use ending at ``ended_at`` falls on each UTC day.
+    """How much of ``seconds`` of use ending at ``ended_at`` falls on each UTC day, earliest first.
 
-    A sample stands for the time before it, which can begin on the day before:
-    one taken ten seconds after midnight, standing for thirty, used twenty of
-    them the day before. One taken exactly at midnight stands wholly for the
-    day before. Earliest day first.
+    A sample taken exactly at midnight stands wholly for the day before.
     """
     shares: list[tuple[date, float]] = []
     end = ended_at.astimezone(UTC)
@@ -177,7 +153,7 @@ class OwnerContainerChat(BaseModel):
 
 
 class OwnerContainerReading(BaseModel):
-    """The latest Docker sample of a running container, with its age."""
+    """The latest Docker sample of a running container."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -199,12 +175,9 @@ class OwnerContainer(BaseModel):
     chat_count: int = Field(ge=0)
     cpu_limit_cores: float | None = None
     memory_limit_bytes: int | None = None
-    #: None when the container has no disk limit.
-    disk_limit_bytes: int | None = None
     reading: OwnerContainerReading | None = None
     created_at: datetime
     last_activity_at: datetime
-    #: When an idle running container stops by itself; None otherwise.
     idle_deadline: datetime | None = None
 
 
@@ -267,17 +240,12 @@ class OwnerResourceDay(OwnerResourceTotals):
 
 
 class OwnerResourceHistory(BaseModel):
-    """The owner's container use per UTC bucket, summed over every container.
-
-    ``days`` has one entry per bucket of ``period``: a day, or with a long
-    range a week or a month, which ``period.bucket`` names.
-    """
+    """The owner's container use per UTC bucket, summed over every container."""
 
     model_config = ConfigDict(extra="forbid")
 
     since: datetime
     until: datetime
-    day_timezone: Literal["UTC"] = "UTC"
     generated_at: datetime
     totals: OwnerResourceTotals
     days: list[OwnerResourceDay]
@@ -285,25 +253,15 @@ class OwnerResourceHistory(BaseModel):
 
 
 class OwnerTokenUsage(BaseModel):
-    """The owner's model usage for runs created in the window.
-
-    Every number is the admin Usage page's for the same runs: a run counts on
-    the UTC day it was created, in full, and an unknown amount stays unknown.
-    """
+    """The owner's model usage for runs created in the window, as the admin Usage page counts it."""
 
     model_config = ConfigDict(extra="forbid")
 
-    #: Every amount is what the owner's agents reported, not a provider's bill.
-    source: Literal["runtime_reported"] = "runtime_reported"
     since: datetime
     until: datetime
-    day_timezone: Literal["UTC"] = "UTC"
-    time_basis: Literal["job_created_at"] = "job_created_at"
     generated_at: datetime
     summary: AdminUsageAggregate
     #: One entry per bucket of ``period`` (a day, week or month).
     days: list[AdminUsageDay]
     by_model: AdminUsageBreakdown
     period: UsageRange | None = None
-    #: Bounded batches the sum was read in; more than one for a long history.
-    batches: int = Field(default=1, ge=0)

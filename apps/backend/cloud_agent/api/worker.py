@@ -1,15 +1,7 @@
 """The runner-facing worker surface: claim, report, settle, finish.
 
-The endpoints a host agent calls with a per-attempt capability token
-rather than as an owner. The token carries the ``(job_id, attempt_id,
-lease_generation)`` fence, so a worker whose lease was reaped is refused by the
-store even though its token still parses; those refusals surface as 409, the
-agreed signal for "you lost the lease, stop now".
-
-Split out of the aggregator so the host-facing surface and the browser-facing
-one are readable apart, and so the machine gate has one home. The router is a
-flat leaf: FastAPI composes the aggregator's ``/v1/agent`` prefix with this
-router's own, so a prefix here would double it.
+Each call carries a per-attempt token whose ``(job_id, attempt_id, lease_generation)``
+fence the store checks. A 409 tells the worker to stop: its lease is gone.
 """
 
 from __future__ import annotations
@@ -18,11 +10,11 @@ import base64
 import contextlib
 import os
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
 from cloud_agent.api._body_limits import (
@@ -34,7 +26,6 @@ from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api._sensitive_routes import no_store, no_store_exception
 from cloud_agent.api._workspace_access import _workspace_id, _workspace_not_ready
 from cloud_agent.api.deps import (
-    HOST_KEY_RETRY_AFTER_SECONDS,
     bearer_token,
     credentials_unverifiable,
     get_agent_app_credentials,
@@ -44,7 +35,8 @@ from cloud_agent.api.deps import (
     get_work_signal,
     require_store,
 )
-from cloud_agent.api.errors import as_http_exception, typed_error
+from cloud_agent.api.errors import as_http_exception, error_response, typed_error
+from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
 from cloud_agent.application.model_connections import residency_credential
 from cloud_agent.application.pending_messages import settle_queue_when_possible
@@ -55,7 +47,6 @@ from cloud_agent.attachments.models import AttachmentLeaseLost, AttachmentView
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution import QUEUED, RUNNING, TERMINAL_STATES
 from cloud_agent.domain.goals import GoalReportEnvelope
-from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.goals.controller import continue_after_finish
 from cloud_agent.goals.report import parse_goal_report, source_digest, unavailable
 from cloud_agent.logging_utils import get_logger
@@ -67,8 +58,12 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     hydrate_shared_sandbox_manager,
     sandbox_manager_for_attempt,
 )
-from cloud_agent.schemas import (
-    HostResidencyEstablishResponse,
+from cloud_agent.schemas.hosts import HostResidencyEstablishResponse
+from cloud_agent.schemas.resources import (  # noqa: TC001
+    WorkerResourcesRequest,
+    WorkerTurnResourcesRequest,
+)
+from cloud_agent.schemas.workers import (
     WorkerAckResponse,
     WorkerAttachmentContentResponse,
     WorkerAttachmentListResponse,
@@ -82,7 +77,6 @@ from cloud_agent.schemas import (
     WorkerMeasurementRequest,
     WorkerMeasurementResponse,
     WorkerReleaseRequest,
-    WorkerResourcesRequest,
     WorkerSandboxAbandonRequest,
     WorkerSandboxAdmissionRequest,
     WorkerSandboxProcessRequest,
@@ -92,7 +86,6 @@ from cloud_agent.schemas import (
     WorkerSandboxSettleRequest,
     WorkerTerminalSuspendRequest,
     WorkerThreadSandbox,
-    WorkerTurnResourcesRequest,
     WorkerWaitRequest,
     WorkerWaitResponse,
 )
@@ -103,11 +96,8 @@ from cloud_agent.source_control.source_control_runtime import (
 from cloud_agent.tokens import (
     SCOPE_FULL,
     InvalidAgentToken,
-    InvalidHostToken,
     SigningKeyMissing,
-    looks_like_host_token,
     mint_residency_mcp_token,
-    parse_host_token,
     parse_worker_token,
 )
 from cloud_agent.workers.work_signal import WorkSignal  # noqa: TC001 — FastAPI resolves it.
@@ -132,16 +122,11 @@ if TYPE_CHECKING:
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 
 
-#: Check the raw report before FastAPI parses JSON or validates its model.
 MAX_TURN_RESOURCES_BODY_BYTES = 16 * 1024
 
 
 class _BoundedTurnResourcesRoute(HostBodyLimitRoute):
-    """Limit every worker request body before parsing, including chunked ones.
-
-    Every body-carrying worker route gets the host ceiling. Turn-resource
-    reports get their own, much smaller one, and a fixed validation answer.
-    """
+    """The host body ceiling, and a smaller one with a fixed 422 for turn-resource reports."""
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         """Wrap the resource-report endpoint specially; the rest generically."""
@@ -157,26 +142,13 @@ class _BoundedTurnResourcesRoute(HostBodyLimitRoute):
             body = await read_bounded_body(request, MAX_TURN_RESOURCES_BODY_BYTES)
             if body is None:
                 return payload_too_large(MAX_TURN_RESOURCES_BODY_BYTES, "A turn resource snapshot")
-            # Request.body() uses this same cache; give FastAPI only the bytes
-            # accepted above rather than asking it to consume the stream again.
+            # Request.body() reads this cache; the stream is already consumed.
             request._body = body
             try:
                 response = await handler(request)
             except RequestValidationError:
-                # A fixed response keeps malformed reports and their content out of logs.
-                return no_store(
-                    JSONResponse(
-                        status_code=422,
-                        content={
-                            "detail": {
-                                "error": {
-                                    "type": "invalid_request",
-                                    "message": "Invalid turn resource snapshot.",
-                                }
-                            }
-                        },
-                    )
-                )
+                # Fixed, so a malformed report's content stays out of answers and logs.
+                return error_response(422, "invalid_request", "Invalid turn resource snapshot.")
             except HTTPException as exc:
                 no_store_exception(exc)
                 raise
@@ -187,9 +159,7 @@ class _BoundedTurnResourcesRoute(HostBodyLimitRoute):
 
 router = APIRouter(prefix="/v1/agent", route_class=_BoundedTurnResourcesRoute)
 
-#: The moved handlers keep logging under the aggregator's logger name: the
-#: deployment's log pipeline selects on ``cloud_agent.api.routes``, and a
-#: relocation must not move this module's records to a logger nobody watches.
+# The deployment's log pipeline selects on this logger name.
 logger = get_logger("cloud_agent.api.routes")
 
 
@@ -209,51 +179,11 @@ class _WorkerStorage(ClaimStorage, Protocol):
     source_control: SourceControlPort
 
 
-async def verify_claiming_host(
-    authorization: str | None = Header(None),
-    # The assembly, because that is what `get_storage` returns. Annotating one
-    # port here did not narrow anything -- `Depends` erases the type, so the
-    # annotation was simply false and the attribute below resolved against the
-    # assembly at runtime, where it does not exist.
-    store: _WorkerStorage | None = Depends(get_storage),
-) -> dict[str, str]:
-    """Authenticate the enrolled host that is claiming retained work.
-
-    The credential names the host and is re-checked by ``claim_job`` in the
-    same transaction that takes a capacity slot. There is no shared claim
-    token and no request-body host name, so a machine cannot claim as a peer.
-    """
-    presented = bearer_token(authorization)
-    # Host credentials carry their own prefix, so unrelated credentials never
-    # reach the host parser or the signing key at all.
-    if presented and store is not None and looks_like_host_token(presented):
-        try:
-            claims = parse_host_token(presented)
-        except InvalidHostToken:
-            claims = None
-        except SigningKeyMissing as exc:
-            # As a heartbeat is answered (``hosts.authenticate_host``).
-            raise credentials_unverifiable(
-                "host", retry_after=HOST_KEY_RETRY_AFTER_SECONDS
-            ) from exc
-        if claims is not None:
-            credential_hash = hash_secret(presented)
-            host = await store.host_pool.authenticate_host(
-                host=claims["host"], credential_hash=credential_hash
-            )
-            if host is None:
-                raise typed_error(401, "unauthorized", "This host credential is no longer valid.")
-            return {"host": host["host"], "credential_hash": credential_hash}
-    raise typed_error(401, "unauthorized", "A valid enrolled host credential is required.")
-
-
 def _worker_claims(authorization: str | None, job_id: str) -> dict[str, Any]:
-    """The verified claims of the worker token a request for ``job_id`` carries.
+    """The lease fence of the worker token a request for ``job_id`` carries.
 
-    Called by each job route's handler rather than declared as a dependency:
-    FastAPI runs dependencies before it reports a body that does not validate,
-    so there a runner's 422 would turn into a 401 or a 409, and the 503 of a
-    deployment without a database would no longer come first.
+    Called by each handler, not declared as a dependency: FastAPI runs dependencies
+    before it reports an invalid body, so a runner's 422 would turn into a 401 or 409.
     """
     token = bearer_token(authorization)
     if not token:
@@ -263,25 +193,13 @@ def _worker_claims(authorization: str | None, job_id: str) -> dict[str, Any]:
     except InvalidAgentToken as exc:
         raise typed_error(401, "unauthorized", f"Invalid worker token: {exc}") from exc
     except SigningKeyMissing as exc:
-        # The token may be good. A runner takes a 401 as final and ends its
-        # turn. After a 503 it retries its lease renewal for as long as the
-        # lease lasts, and an event upload for 60 seconds.
+        # The token may be good: a runner takes a 401 as final but retries a 503.
         raise credentials_unverifiable("worker") from exc
     if claims.get("scope") != SCOPE_FULL:
-        # Anything that is not the runner's full-scope control token. None
-        # parses today: the old ``model`` scope (#822) and the per-attempt
-        # ``mcp`` scope are gone from the parser. The check stays positive, so
-        # a narrower scope added there later is refused here until this
-        # surface is meant to accept it.
-        raise typed_error(
-            403,
-            "insufficient_scope",
-            "This credential may not report job state.",
-        )
+        raise typed_error(403, "insufficient_scope", "This credential may not report job state.")
     if claims["job_id"] != job_id:
-        # A token minted for a different job.
         raise _lease_lost()
-    return claims
+    return {key: claims[key] for key in ("attempt_id", "lease_generation")}
 
 
 def _lease_lost() -> HTTPException:
@@ -292,15 +210,7 @@ def _lease_lost() -> HTTPException:
 
 
 def _turn_summary_conflict() -> HTTPException:
-    """The 409 for a snapshot the store's ordering rules refused.
-
-    Deliberately not ``_lease_lost``: the lease is fine and the worker must
-    not stop, but this particular report can never be accepted — a stale
-    ``report_seq``, two payloads claiming one sequence, a ``collecting``
-    snapshot trying to overwrite a stored ``final`` one, or a second
-    measurement claiming an attempt whose window is already fixed. Retrying
-    the same body will produce the same answer, so the message says so.
-    """
+    """The 409 for a snapshot the store's ordering rules refuse: the lease is fine, a retry is not."""
     return typed_error(
         409,
         "turn_summary_conflict",
@@ -341,12 +251,10 @@ async def _worker_sandbox_manager(
     attempt_id: int,
     required: bool,
 ) -> SandboxManagerClient | None:
-    """Resolve the retained owner for worker-side terminal coordination.
+    """The retained owner for worker-side terminal coordination.
 
-    A failed attempt may settle before it ever reserves Docker, in which case
-    there is genuinely no terminal state to coordinate. Once a group mapping
-    exists, however, a missing sandbox manager is a routing failure and must not be
-    treated as a successful no-op.
+    ``None`` only when the attempt never reserved a group. With a group, a missing
+    sandbox manager is a routing failure, never a successful no-op.
     """
     if job.get("thread_sandbox") is None:
         if required:
@@ -367,33 +275,15 @@ async def _worker_sandbox_manager(
 @router.post("/worker/claim", response_model=WorkerClaimResponse | None)
 async def worker_claim(
     body: WorkerClaimRequest,
-    claiming_host: dict[str, str] = Depends(verify_claiming_host),
+    claiming_host: dict[str, Any] = Depends(authenticate_host),
     store: _WorkerStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
     owners: Any = Depends(get_owner_directory),
     signal: WorkSignal | None = Depends(get_work_signal),
 ) -> WorkerClaimResponse | None:
-    """Claim the next queued job and mint this attempt's capability token.
+    """Claim the next queued job and mint its attempt's tokens; ``null`` when there is none.
 
-    Returns ``null`` (HTTP 200) when the queue is empty, and equally when an
-    operator has pinned agent jobs to a different host than the one this runner
-    reports. The two are deliberately the same answer on the wire: a runner
-    that has been switched away from should idle exactly as it does when there
-    is no work, not treat it as an error worth retrying differently. Which host
-    is active is an admin question, answered on the admin surface.
-
-    **Enrolled-host only.** ``claim_job`` takes the oldest queued job across all
-    tenants, and the response carries that job's repo, prompt, and metadata
-    plus a working capability token for it — so ordinary API-key auth here
-    would let any customer dequeue and read another customer's job, and drain
-    the queue besides.
-
-    The per-host credential opens registration/heartbeat/claim surfaces and
-    never enters the sandbox; only the returned per-attempt tokens go in.
-
-    The answer is reported to the work signal with the turn taken, if any: it
-    closes the change that announced that turn, and when a host woken for a
-    turn any host may take finds nothing, the next waiting host is woken.
+    Enrolled hosts only: the answer carries the job's repository, prompt and tokens.
     """
     job_store = require_store(store)
     from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
@@ -434,8 +324,7 @@ async def worker_claim(
         # The claim is already released or ended.
         raise as_http_exception(exc) from exc
     except Exception as exc:
-        # Without this the job would wait out a lease nothing uses, and the reaper would
-        # charge it a retry for a turn no agent ever started.
+        # Otherwise the job would wait out a lease nothing uses and be charged a retry.
         logger.warning(
             "agent_job_claim_failed",
             exc_info=True,
@@ -458,8 +347,6 @@ async def worker_claim(
             if released
             else "This job's claim could not be prepared or returned to the "
             "queue; its lease decides what happens next.",
-            # A database restart can fail a store read here too: the same retry
-            # hint as every other answer a restart gets.
             **{"Retry-After": str(RETRY_AFTER_SECONDS)},
         ) from exc
 
@@ -467,25 +354,13 @@ async def worker_claim(
 @router.post("/worker/wait", response_model=WorkerWaitResponse)
 async def worker_wait(
     body: WorkerWaitRequest,
-    claiming_host: dict[str, str] = Depends(verify_claiming_host),
+    claiming_host: dict[str, Any] = Depends(authenticate_host),
     signal: WorkSignal | None = Depends(get_work_signal),
 ) -> WorkerWaitResponse:
     """Hold an idle host's request until there may be work, then answer.
 
-    A host whose claim found nothing asks here instead of sleeping out its poll
-    interval, and claims again when this answers: at once if its token is stale,
-    when a job only it may take is queued, requeued or ends, when it is the host
-    woken for a job any host may take (``WorkSignal``), or after
-    ``timeout_seconds``. The answer is the token for its next wait, never a job:
-    only a claim takes one.
-
-    Enrolled hosts only, like the claim it precedes. 404 where nothing listens
-    for work; a host takes that as a failed wait and claims again after its
-    interval.
-
-    The answer also names the newest environment run announced that no claim
-    has taken (``WorkSignal.environment_token``): an idle host asks for one when
-    it names one the host has not looked for, and otherwise once a minute.
+    Answers the token for the host's next wait and the newest unclaimed environment
+    run, never a job. 404 where nothing listens for work.
     """
     if signal is None:
         raise typed_error(
@@ -506,8 +381,7 @@ async def worker_heartbeat(
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
     beat = await job_store.attempt_commands.heartbeat(
-        attempt_id=claims["attempt_id"],
-        lease_generation=claims["lease_generation"],
+        **claims,
         lease_ttl_seconds=body.lease_ttl_seconds,
     )
     if not beat["ok"]:
@@ -517,21 +391,13 @@ async def worker_heartbeat(
     )
 
 
-#: How long after its attempt ends a startup measurement is still accepted.
-#: The runner sends the record from a background thread as soon as the startup
-#: window closes, retrying for seconds; a short turn can end before it lands,
-#: which is why no live lease is asked for. An hour is far past any delivery,
-#: and still a bound: a worker token carries no expiry of its own.
+#: How long after its attempt ends a startup measurement is accepted: a short turn can end
+#: before the runner's background delivery lands, and a worker token has no expiry.
 MEASUREMENT_GRACE_S = 3600.0
 
 
 def _measurement_window_open(attempt: dict[str, Any], *, now: datetime) -> bool:
-    """Whether a measurement may still be filed against this attempt.
-
-    While it runs, always. Once it has ended, only within
-    :data:`MEASUREMENT_GRACE_S` of the end the store recorded — an ended
-    attempt without one says nothing about when it ended, so it is closed.
-    """
+    """Whether a measurement may still be filed: while the attempt runs, or briefly after."""
     if attempt.get("status") == "running":
         return True
     finished_at = attempt.get("finished_at")
@@ -562,14 +428,10 @@ async def worker_record_measurement(
             "measurement_rejected",
             "the worker endpoint accepts only runner-rooted attempt.startup records",
         )
-    attempt_id = claims.get("attempt_id")
-    generation = claims.get("lease_generation")
-    if attempt_id is None or generation is None:
-        raise _lease_lost()
     attempt = await job_store.execution_queries.get_attempt(
-        job_id=job_id, attempt_id=int(attempt_id)
+        job_id=job_id, attempt_id=claims["attempt_id"]
     )
-    if attempt is None or int(attempt["lease_generation"]) != int(generation):
+    if attempt is None or int(attempt["lease_generation"]) != claims["lease_generation"]:
         raise _lease_lost()
     now = datetime.now(UTC)
     if not _measurement_window_open(attempt, now=now):
@@ -588,13 +450,10 @@ async def worker_record_measurement(
         sandbox_id=str(attempt_sandbox.get("sandbox_id") or current_sandbox.get("sandbox_id") or "")
         or None,
         host_id=str(attempt.get("host_id") or "") or None,
-        attempt_id=int(attempt_id),
-        lease_generation=int(generation),
+        **claims,
     )
     if body.run is None:
-        # Payload-declared producer names are not trusted.  In-process control
-        # plane records never call this endpoint, so every HTTP producer must
-        # state the manifest against which its record is checked.
+        # Payload-declared producer names are not trusted.
         raise typed_error(
             422,
             "measurement_rejected",
@@ -630,20 +489,13 @@ async def worker_list_attachments(
     authorization: str | None = Header(None),
     store: _WorkerStorage | None = Depends(get_storage),
 ) -> WorkerAttachmentListResponse:
-    """List what this conversation's /uploads holds, so it can be rebuilt.
-
-    Scoped to the thread rather than the claimed turn: a retry on a fresh
-    container has to restore all of them, and re-importing into a retained one
-    simply overwrites the same paths. A file attached again by a later turn is
-    listed once, as its newest upload.
-    """
+    """List the conversation's uploads, so a fresh container can restore all of them."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
     try:
         rows = await job_store.attachments.list_worker_attachments(
             job_id=job_id,
-            attempt_id=claims["attempt_id"],
-            lease_generation=claims["lease_generation"],
+            **claims,
         )
     except AttachmentLeaseLost as exc:
         raise _lease_lost() from exc
@@ -662,18 +514,13 @@ async def worker_read_attachment(
     authorization: str | None = Header(None),
     store: _WorkerStorage | None = Depends(get_storage),
 ) -> WorkerAttachmentContentResponse:
-    """Read one upload's bytes for the host that is running this turn.
-
-    The thread from the worker token's own job is what scopes the read, so a
-    host holding a token for one conversation cannot fetch another's files.
-    """
+    """Read one upload's bytes, from the token's own conversation only."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
     try:
         found = await job_store.attachments.read_worker_attachment(
             job_id=job_id,
-            attempt_id=claims["attempt_id"],
-            lease_generation=claims["lease_generation"],
+            **claims,
             attachment_id=attachment_id,
         )
     except AttachmentLeaseLost as exc:
@@ -696,16 +543,11 @@ async def worker_report_continuity(
     authorization: str | None = Header(None),
     store: _WorkerStorage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
-    """Record which continuity rung this attempt runs on (design §9).
-
-    Observability, deliberately fenced like every other worker write: a
-    superseded attempt must not be able to relabel how the live one ran.
-    """
+    """Record which continuity rung this attempt runs on."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
     recorded = await job_store.attempt_commands.record_continuity_mode(
-        attempt_id=claims["attempt_id"],
-        lease_generation=claims["lease_generation"],
+        **claims,
         mode=body.mode,
         context_status=body.context_status,
     )
@@ -740,8 +582,7 @@ async def worker_reserve_thread_sandbox(
     try:
         row = await job_store.sandbox.reserve_thread_sandbox(
             thread_id=thread_id,
-            attempt_id=claims["attempt_id"],
-            lease_generation=claims["lease_generation"],
+            **claims,
             host=body.host,
             sandbox_id=body.sandbox_id,
             container_name=body.container_name,
@@ -770,20 +611,13 @@ async def worker_report_environment_snapshot(
     authorization: str | None = Header(None),
     store: _WorkerStorage | None = Depends(get_storage),
 ) -> Response:
-    """Record what a new workspace did with its installation snapshot.
-
-    Usage keeps a snapshot from expiring; a workspace that had none, or whose
-    lockfiles or image differed, queues a build for its commit. Fenced like
-    every other worker write: only the attempt holding the job's live lease,
-    on a host still enrolled, is heard.
-    """
+    """Record what a new workspace did with its installation snapshot."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
     try:
         recorded = await job_store.environment_snapshots.record_use(
             job_id=job_id,
-            attempt_id=claims["attempt_id"],
-            lease_generation=claims["lease_generation"],
+            **claims,
             snapshot_id=body.snapshot_id,
             outcome=body.outcome,
             base_sha=body.base_sha,
@@ -812,8 +646,7 @@ async def worker_mark_thread_sandbox_running(
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
     row = await job_store.sandbox.mark_thread_sandbox_running(
         thread_id=thread_id,
-        attempt_id=claims["attempt_id"],
-        lease_generation=claims["lease_generation"],
+        **claims,
         sandbox_generation=body.sandbox_generation,
         activation_generation=body.activation_generation,
         container_id=body.container_id,
@@ -821,11 +654,8 @@ async def worker_mark_thread_sandbox_running(
     )
     if row is None:
         raise _lease_lost()
-    # The claim's SSH state was read before the group was reserved, and an
-    # owner's change made since found no running group to push to. This push
-    # is read after the group became running, so it holds every such change
-    # and is newer than the claim's: the sandbox manager keeps it whichever of
-    # the two arrives first. Every later change finds the group running.
+    # Read after the group became running, so it holds every SSH change the claim
+    # missed; the sandbox manager keeps the newer whichever arrives first.
     background.add_task(push_ssh_access, job_store, thread_ids=[thread_id])
     return WorkerThreadSandbox(**row)
 
@@ -849,8 +679,7 @@ async def worker_establish_shared_sandbox_residency(
         raise _lease_lost()
     row = await job_store.residency.establish_residency(
         thread_id=thread_id,
-        attempt_id=claims["attempt_id"],
-        lease_generation=claims["lease_generation"],
+        **claims,
         host=str(host["host"]),
         sandbox_id=body.sandbox_id,
         ttl_seconds=residency_ttl_s(),
@@ -865,10 +694,8 @@ async def worker_establish_shared_sandbox_residency(
         fence={"job_id": job_id, **claims},
     )
     if not credential and not is_subscription_source(row.get("model_connection_id")):
-        # Resident processes cannot safely outlive an attempt-scoped token, so
-        # renewable residency is all-or-nothing at admission. A turn on its
-        # owner's own subscription has none to hand over: its CLI holds the
-        # owner's sign-in.
+        # A resident process outlives an attempt-scoped token. Only an owner's own
+        # subscription has no credential to hand over.
         await job_store.residency.release_residency(
             thread_id=thread_id,
             generation=int(row["generation"]),
@@ -880,8 +707,7 @@ async def worker_establish_shared_sandbox_residency(
         )
     recorded = await job_store.sandbox.record_shared_thread_residency(
         thread_id=thread_id,
-        attempt_id=claims["attempt_id"],
-        lease_generation=claims["lease_generation"],
+        **claims,
         sandbox_id=body.sandbox_id,
         residency_generation=int(row["generation"]),
     )
@@ -895,14 +721,11 @@ async def worker_establish_shared_sandbox_residency(
     return HostResidencyEstablishResponse(
         thread_id=thread_id,
         generation=int(row["generation"]),
-        ttl_seconds=residency_ttl_s(),
         credential=credential,
         model=row.get("model"),
         model_connection_revision=revision,
         model_connection_plan=plan,
-        # The process this residency opens serves later turns too, which are
-        # other jobs: a turn's own MCP token would die with this attempt and
-        # force a restart at the next message. This one follows the residency.
+        # Later turns are other jobs, so the MCP credential follows the residency.
         mcp_credential=mint_residency_mcp_token(
             thread_id=thread_id, residency_generation=int(row["generation"])
         ),
@@ -926,8 +749,7 @@ async def worker_record_thread_sandbox_process(
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
     recorded = await job_store.sandbox.record_thread_sandbox_process(
         thread_id=thread_id,
-        attempt_id=claims["attempt_id"],
-        lease_generation=claims["lease_generation"],
+        **claims,
         sandbox_generation=body.sandbox_generation,
         activation_generation=body.activation_generation,
         residency_generation=body.residency_generation,
@@ -955,8 +777,7 @@ async def worker_admit_thread_sandbox_turn(
     recorded = await job_store.sandbox.admit_thread_sandbox_turn(
         thread_id=thread_id,
         job_id=job_id,
-        attempt_id=claims["attempt_id"],
-        lease_generation=claims["lease_generation"],
+        **claims,
         sandbox_generation=body.sandbox_generation,
         activation_generation=body.activation_generation,
         residency_generation=body.residency_generation,
@@ -982,8 +803,7 @@ async def worker_settle_thread_sandbox(
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
     row = await job_store.sandbox.settle_thread_sandbox(
         thread_id=thread_id,
-        attempt_id=claims["attempt_id"],
-        lease_generation=claims["lease_generation"],
+        **claims,
         sandbox_generation=body.sandbox_generation,
         activation_generation=body.activation_generation,
         residency_generation=body.residency_generation,
@@ -1014,8 +834,7 @@ async def worker_abandon_thread_sandbox(
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
     row = await job_store.sandbox.abandon_thread_sandbox(
         thread_id=thread_id,
-        attempt_id=claims["attempt_id"],
-        lease_generation=claims["lease_generation"],
+        **claims,
         sandbox_generation=body.sandbox_generation,
         activation_generation=body.activation_generation,
         lost=body.lost,
@@ -1025,9 +844,8 @@ async def worker_abandon_thread_sandbox(
     if row is None:
         raise _lease_lost()
     if int(row.get("residency_generation") or 0) > 0:
-        # The shared supervisor closes this member's process on abandon; the
-        # residency ends with it. The generation fence makes a concurrent
-        # successor immune to this cleanup.
+        # The supervisor closes the member's process on abandon, and its residency
+        # ends too; the generation fence spares a concurrent successor.
         await job_store.residency.release_residency(
             thread_id=thread_id,
             generation=int(row["residency_generation"]),
@@ -1043,17 +861,11 @@ async def worker_report_resources(
     authorization: str | None = Header(None),
     store: _WorkerStorage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
-    """Record one closed attempt's resource and timing telemetry.
-
-    Fenced like every other worker write, and idempotent: the rollup
-    describes an attempt that is already closed, so a retried post is the same
-    report said twice rather than a second report to add.
-    """
+    """Record one closed attempt's resource and timing telemetry; idempotent."""
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
     recorded = await job_store.attempt_commands.record_attempt_resources(
-        attempt_id=claims["attempt_id"],
-        lease_generation=claims["lease_generation"],
+        **claims,
         rollup=body.model_dump(),
     )
     if not recorded:
@@ -1068,30 +880,14 @@ async def worker_report_turn_resources(
     authorization: str | None = Header(None),
     store: _WorkerStorage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
-    """Record one cumulative whole-turn member execution window.
+    """Record one cumulative snapshot of the turn's resources, ordered by ``report_seq``.
 
-    A separate report from the sampler's resource rollup, with its own semantics:
-    it is cumulative rather than a closed window, so the same snapshot can
-    arrive more than once while ``report_seq`` stays the only thing that
-    orders it. ``stored`` and ``duplicate`` are both success — an acknowledged
-    checkpoint whose response was lost must be safe to resend unchanged.
-
-    The body is bounded before it is parsed. The contract caps one summary at
-    16 KiB of UTF-8, and a rejected oversize report has to be cheap to reject;
-    letting the model build first would let an unbounded body allocate before
-    the bound is ever checked. Measuring the raw body is also the only check
-    that counts what actually crossed the wire rather than what survived
-    parsing.
-
-    Identity comes from the signed claims only. The body cannot name an
-    attempt, a lease, or a job, so a snapshot can never be filed against
-    anything but the caller's own fenced attempt.
+    Resending an acknowledged snapshot succeeds.
     """
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
     result = await job_store.attempt_commands.record_attempt_turn_summary(
-        attempt_id=claims["attempt_id"],
-        lease_generation=claims["lease_generation"],
+        **claims,
         measurement_id=body.measurement_id,
         report_seq=body.report_seq,
         state=body.state,
@@ -1119,8 +915,7 @@ async def worker_suspend_terminals(
         raise _lease_lost()
     workspace_id = _workspace_id(job)
     event_id = await job_store.attempt_commands.append_event(
-        attempt_id=claims["attempt_id"],
-        lease_generation=claims["lease_generation"],
+        **claims,
         event_type="lifecycle",
         payload={"phase": body.phase},
     )
@@ -1151,8 +946,7 @@ async def worker_resume_terminals(
         raise _lease_lost()
     workspace_id = _workspace_id(job)
     fenced = await job_store.sandbox.fence_terminal_workspace(
-        attempt_id=claims["attempt_id"],
-        lease_generation=claims["lease_generation"],
+        **claims,
     )
     if not fenced:
         raise _lease_lost()
@@ -1160,38 +954,29 @@ async def worker_resume_terminals(
         job_store, job, attempt_id=claims["attempt_id"], required=True
     )
     assert sandbox_manager is not None
+    restore = partial(
+        _restore_terminal_suspension,
+        sandbox_manager,
+        workspace_id=workspace_id,
+        job_id=job_id,
+        lease_generation=claims["lease_generation"],
+    )
     try:
         await sandbox_manager.resume_terminals(workspace_id, job_id=job_id)
     except SandboxManagerError as exc:
-        await _restore_terminal_suspension(
-            sandbox_manager,
-            workspace_id=workspace_id,
-            job_id=job_id,
-            lease_generation=claims["lease_generation"],
-        )
+        await restore()
         raise typed_error(503, "workspace_unavailable", exc.message) from exc
     try:
         event_id = await job_store.attempt_commands.append_event(
-            attempt_id=claims["attempt_id"],
-            lease_generation=claims["lease_generation"],
+            **claims,
             event_type="lifecycle",
             payload={"phase": "workspace_ready"},
         )
     except Exception:
-        await _restore_terminal_suspension(
-            sandbox_manager,
-            workspace_id=workspace_id,
-            job_id=job_id,
-            lease_generation=claims["lease_generation"],
-        )
+        await restore()
         raise
     if event_id is None:
-        await _restore_terminal_suspension(
-            sandbox_manager,
-            workspace_id=workspace_id,
-            job_id=job_id,
-            lease_generation=claims["lease_generation"],
-        )
+        await restore()
         raise _lease_lost()
     return WorkerAckResponse(ok=True)
 
@@ -1203,38 +988,19 @@ async def worker_release(
     authorization: str | None = Header(None),
     store: _WorkerStorage | None = Depends(get_storage),
 ) -> WorkerAckResponse:
-    """Hand a claimed turn back to the queue, having never started it.
+    """Hand a claimed turn back to the queue, without spending an attempt.
 
-    The one path from a claim back to ``queued`` without spending an attempt.
-    A host claims a turn and then starts the process that will run it; when
-    that process cannot be started, or exits without taking delivery, the turn
-    has provably not begun and the person waiting on it should not wait out a
-    lease that nothing is holding.
-
-    A short retry delay lets other queued work proceed while the host recovers
-    from a temporary refusal, including work that can resume an existing sandbox.
-
-    **Not an escape hatch for a turn that is running.** The release is refused
-    once the turn has been admitted to the CLI, and the check is the database's
-    rather than the caller's: replaying an admitted prompt executes the same
-    instruction twice, which is what the retained-session rules exist to
-    prevent. A caller that is refused has lost nothing — the lease was always
-    the backstop, and it still is.
+    Refused once the turn was admitted to the CLI: replaying its prompt would run it twice.
     """
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
     released = await job_store.attempt_commands.release_claim(
         job_id=job_id,
-        attempt_id=claims["attempt_id"],
-        lease_generation=claims["lease_generation"],
+        **claims,
         reason=body.reason,
         retry_after_seconds=30,
     )
     if not released:
-        # 409 rather than 400: the request was well formed and would have been
-        # accepted a moment earlier. What changed is the turn, and an operator
-        # reading this needs to know the work was not lost — it is either
-        # running or already decided.
         raise typed_error(
             409,
             "turn_not_releasable",
@@ -1257,23 +1023,10 @@ async def worker_release(
 async def _goal_envelope_for_turn(
     job: dict[str, Any], queries: ConversationQueries
 ) -> GoalReportEnvelope | None:
-    """How this turn's final message read, if it was a goal round at all.
+    """How this turn's final message read, if it was an automatic goal round.
 
-    Only asked about an *automatic round*: a person's turn is not part of the
-    completion protocol, and parsing it would put a report on rows whose only
-    relationship to a goal is that one was set while they ran.
-
-    A turn that produced no assistant text at all made no report — it is
-    ``absent``, and an absent report simply means "keep going". A turn whose
-    message could not be read is different in kind, and is reported as such
-    rather than being quietly treated as silence.
-
-    A *clipped* message is the case that distinction exists for. The report
-    block sits at the end of a final message, so a bound on its text — the
-    shared 256 KiB event payload limit — removes exactly the part a reader needs.
-    Reading the clipped text as "no report" would keep a goal working forever
-    on a turn that may well have reported completion, so the completeness
-    marker the runtime recorded travels back with the text.
+    A truncated message is ``unavailable``, not an absent report: the report sits at
+    its end, and an absent one would keep the goal working forever.
     """
     if job.get("goal_id") is None or job.get("turn_source") != "goal":
         return None
@@ -1297,15 +1050,9 @@ async def worker_finish(
     source_control: SourceControlRuntime | None = Depends(get_source_control),
     owners: Any = Depends(get_owner_directory),
 ) -> WorkerAckResponse:
-    """Drive the fenced terminal transition for this attempt.
+    """End this attempt, then send the owner's waiting messages and the goal's next round.
 
-    Then, before acknowledging, act on what the ending means for the rest of
-    the conversation: the owner's waiting messages first, then the goal.
-
-    Takes the source-control runtime rather than the App's credentials: a turn
-    that finished is recorded and acknowledged whether or not the App can be
-    loaded right now (issue #47). Only sending the next waiting message and the
-    next goal round wait for it.
+    A finish is acknowledged even while the GitHub App cannot be loaded.
     """
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
@@ -1316,34 +1063,32 @@ async def worker_finish(
     if body.state not in TERMINAL_STATES:
         raise typed_error(400, "invalid_request", f"state must be one of {list(TERMINAL_STATES)}")
     fenced = await job_store.sandbox.fence_terminal_workspace(
-        attempt_id=claims["attempt_id"],
-        lease_generation=claims["lease_generation"],
+        **claims,
     )
     if not fenced:
         raise _lease_lost()
     sandbox_manager = await _worker_sandbox_manager(
         job_store, job, attempt_id=claims["attempt_id"], required=False
     )
+    restore = partial(
+        _restore_terminal_suspension,
+        sandbox_manager,
+        workspace_id=workspace_id,
+        job_id=job_id,
+        lease_generation=claims["lease_generation"],
+    )
     if sandbox_manager is not None:
         try:
             await sandbox_manager.resume_terminals(workspace_id, job_id=job_id)
         except SandboxManagerError as exc:
-            await _restore_terminal_suspension(
-                sandbox_manager,
-                workspace_id=workspace_id,
-                job_id=job_id,
-                lease_generation=claims["lease_generation"],
-            )
+            await restore()
             raise typed_error(503, "workspace_unavailable", exc.message) from exc
-    # Read the turn's self-report before its outcome is committed, so both land
-    # in the same transaction: a terminal turn is never one whose goal answer is
-    # missing because the read happened to be scheduled after the write.
+    # Read before the outcome commits, so both land in one transaction.
     goal_envelope = await _goal_envelope_for_turn(job, job_store.conversation_queries)
     try:
         ok = await job_store.attempt_commands.transition(
             job_id=job_id,
-            attempt_id=claims["attempt_id"],
-            lease_generation=claims["lease_generation"],
+            **claims,
             from_states=(RUNNING,),
             to_state=body.state,
             detail=body.detail,
@@ -1351,26 +1096,13 @@ async def worker_finish(
             goal_envelope=goal_envelope,
         )
     except Exception:
-        await _restore_terminal_suspension(
-            sandbox_manager,
-            workspace_id=workspace_id,
-            job_id=job_id,
-            lease_generation=claims["lease_generation"],
-        )
+        await restore()
         raise
     if not ok:
-        await _restore_terminal_suspension(
-            sandbox_manager,
-            workspace_id=workspace_id,
-            job_id=job_id,
-            lease_generation=claims["lease_generation"],
-        )
+        await restore()
         raise _lease_lost()
-    # The owner's waiting messages go before anything the goal would add, so
-    # the queue is settled first: its first message becomes the next turn now,
-    # or a failed or cancelled ending pauses it. In its own guard for the same
-    # reason as the goal below — the turn is already decided, and a runner
-    # retrying a finish would find no transition left to make.
+    # Before the goal, and guarded: the turn is decided, and a runner's retry
+    # would find no transition left to make.
     github_app = None if source_control is None else source_control.github
     if job.get("thread_id") is not None:
         try:
@@ -1390,24 +1122,8 @@ async def worker_finish(
                 },
                 exc_info=True,
             )
-    # Synchronously, and before the runner is acknowledged. The owner's page
-    # watches the newest turn: if the next round did not exist by the time this
-    # returned, the conversation would look finished for a moment and the page
-    # would stop polling — so the round the user is waiting to see would be the
-    # one round nobody fetched.
-    #
-    # The obligation itself is already durable: it was written inside the
-    # terminal transition above, and this only drains it now rather than at the
-    # next tick. In its own guard, because the turn is already decided — an
-    # error while *starting the next* turn must not turn a successful finish
-    # into a 500 the runner will retry. Retrying would not help, and the retry
-    # would find no transition left to make.
-    #
-    # While the GitHub App is unavailable this drains nothing: the wakeup stays
-    # pending, unclaimed, for the reaper to consume once the App is back. The
-    # page keeps polling an active goal, so the round still appears there.
-    # Only this turn's conversation is drained; other conversations' wakeups
-    # are the reaper's, and must not hold this runner's request.
+    # Before the acknowledgement: the page stops polling when it sees no next
+    # round. The wakeup is durable, so on a failure the reaper consumes it.
     try:
         await continue_after_finish(
             store=job_store,

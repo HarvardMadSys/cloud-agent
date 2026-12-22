@@ -1,37 +1,17 @@
 """Command executions: what an agent ran, parsed from recorded events only.
 
-A command execution is one command-bearing tool call and the result that
-answers it, matched by the call identity the runtime recorded
-(``attempt_id`` + the call's id), never by the command text: the same text run
-twice is two executions. A repeated tool event carrying an identity already
-seen is the same execution reported again and is merged, not counted twice.
-A ``write_stdin``/poll event has no command of its own; when it names the
-session of a running execution its result updates that execution instead of
-becoming a new one.
+An execution is one command-bearing tool call and its result, matched by the recorded
+call identity (``attempt_id`` + call id), never by text: the same text run twice is two
+executions, and a repeated event of one identity is merged. A poll that names a running
+execution's session updates that execution.
 
-Nothing here executes, expands or shells out. The command text is tokenized
-just enough to name the program that a reader would call the command's
-subject: launchers (``env``, ``sudo``, ``timeout``, ``nohup`` …), leading
-assignments and ``cd``/``pushd`` navigation are skipped, pipelines contribute
-their first program, and a construct the parser cannot resolve is grouped
-under ``shell`` rather than guessed. A program is never invented.
+- ``failed``: the runtime marked the call an error, or its recorded exit code is not 0;
+- ``completed``: a result was recorded and neither happened, exit code recorded or not;
+- ``running``: no result, and the attempt is still running;
+- ``unknown``: no result, and the attempt is over (a crash, a cancellation, a retry).
 
-Ownership, bounds and pagination live in the query and the API route; this
-module decides what a recorded row means. Statuses keep the tool's and the
-command's outcomes apart:
-
-- ``failed``: the runtime marked the call an error, or the command's own exit
-  code was recorded and is not zero;
-- ``completed``: a result was recorded and neither of those happened, even
-  when the exit code was not recorded (missing is not zero);
-- ``running``: the attempt is still running and no result was recorded;
-- ``unknown``: no result was recorded and the attempt is no longer running
-  (a crash, a cancellation, a superseded attempt).
-
-Durations are the tool-call duration the platform measured for that call when
-one was recorded (``recorded``); otherwise the interval between the call and
-its result events as the platform received them (``events``), which includes
-harness lag and is labelled as such. With neither, the duration is absent.
+A duration is the tool-call duration the platform measured (``recorded``), else the
+interval between the call and result events (``events``, harness lag included).
 """
 
 from __future__ import annotations
@@ -44,39 +24,25 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from cloud_agent.context.command_program import (
-    MAX_PROGRAM_CHARS,  # re-exported for public import parity
-    ParseBasis,
-    parse_program,
-)
+from cloud_agent.context.command_program import SHELL, parse_program
 from cloud_agent.domain.command_executions import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
     CommandFilter,
     CommandSort,
 )
 from cloud_agent.domain.cursors import decode_cursor, encode_cursor
 
-__all__ = ["MAX_PROGRAM_CHARS", "ParseBasis", "parse_program"]
-
-#: A command at or over this many milliseconds is "slow".
-#:
-#: Ten seconds is the convention the Context dashboard's reference
-#: implementation (bowenliang123/dsh-context, Apache-2.0) already uses for the
-#: same filter, and it is published in the response as ``slow_cutoff_ms`` and
-#: in the UI's filter tooltip, so the cutoff is discoverable rather than magic.
+#: "Slow" from this many milliseconds; published as ``slow_cutoff_ms``. Ten seconds is
+#: what bowenliang123/dsh-context (Apache-2.0) uses.
 SLOW_COMMAND_MS = 10_000
 
-#: Characters of a command this read keeps. A longer recorded command is
-#: parsed and searched up to this bound and reported as truncated.
+#: Characters of a command this read keeps, parses and searches.
 MAX_COMMAND_CHARS = 8_000
 #: Characters of a result shown without asking for the event's own window.
 MAX_OUTPUT_PREVIEW = 2_000
-#: Command executions one read assembles. Beyond it the newest are covered and
-#: the response says how many there are in total; a capped subset is never
-#: presented as the whole conversation.
+#: Executions one read assembles, newest first; the response says how many there are.
 MAX_COMMAND_EXECUTIONS = 2_000
 #: Programs listed in the histogram.
 MAX_PROGRAMS = 200
-#: Characters of a program name retained (defined in command_program).
 #: Rows one page returns.
 MAX_COMMAND_PAGE = 200
 DEFAULT_COMMAND_PAGE = 50
@@ -85,15 +51,12 @@ MAX_COMMAND_SEARCH = 200
 
 CommandStatus = Literal["running", "completed", "failed", "unknown"]
 DurationBasis = Literal["recorded", "events"]
-# ParseBasis re-exported from command_program for public import parity.
 CUMULATIVE_BASIS = Literal["recorded", "mixed", "events", "none"]
 
 #: Runtimes whose recorded command tool the platform recognizes.
 SUPPORTED_RUNTIMES = ("claude-code", "codex", "pi", "opencode", "kilo")
 
-#: Recorded command tool names, per runtime, lower-cased. A name outside the
-#: runtime's set is not assumed to be a command: an unsupported format stays
-#: unavailable instead of being rendered as one.
+#: Recorded command tool names, per runtime, lower-cased; any other name is no command.
 _COMMAND_TOOLS: dict[str, frozenset[str]] = {
     "claude-code": frozenset({"bash"}),
     "codex": frozenset({"commandexecution", "exec_command", "shell", "local_shell"}),
@@ -136,25 +99,21 @@ class CommandExecution(BaseModel):
     attempt_no: int = Field(ge=0)
     runtime: str
     tool: str
-    #: The command text the record carried, bounded and marked truncated.
     command: str
-    command_chars: int = Field(ge=0)
     command_truncated: bool
-    #: The recorded working directory, when the record carried one.
     cwd: str | None = None
     status: CommandStatus
     #: The command's own exit code; absent is unknown, never zero.
     exit_code: int | None = None
     #: The runtime marked this call an error (a tool error, not an exit code).
     tool_error: bool = False
-    #: Detached/background only from recorded evidence, never from shell text.
+    #: From recorded evidence, never from shell text.
     background: bool = False
     #: From an attempt a retry replaced; listed, still a command that ran.
     superseded: bool = False
     duration_ms: int | None = Field(None, ge=0)
     duration_basis: DurationBasis | None = None
     at: datetime | None = None
-    result_at: datetime | None = None
     event_id: int | None = None
     result_event_id: int | None = None
     #: A bounded preview; the full result is the result event's own window.
@@ -162,7 +121,6 @@ class CommandExecution(BaseModel):
     output_chars: int = Field(0, ge=0)
     output_truncated: bool = False
     program: str
-    parse_basis: ParseBasis
 
 
 class CommandProgram(BaseModel):
@@ -173,8 +131,6 @@ class CommandProgram(BaseModel):
     name: str
     count: int = Field(ge=0)
     share: float = Field(ge=0, le=1)
-    #: The group unresolvable commands fall under, not a program that ran.
-    fallback: bool = False
 
 
 class CommandSummary(BaseModel):
@@ -214,13 +170,9 @@ class CommandCoverage(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    #: Command calls the conversation records in total (counted in the database).
     executions_total: int = Field(ge=0)
     executions_covered: int = Field(ge=0)
-    #: Covered fewer than recorded: the newest ``executions_covered`` were read.
     truncated: bool
-    turns: int = Field(ge=0)
-    attempts: int = Field(ge=0)
     #: Fork-copied turns are another conversation's commands; not counted here.
     copied_jobs_excluded: int = Field(ge=0)
     #: A batch of results reached its bound: a late outcome may be missing.
@@ -246,8 +198,6 @@ class CommandPage(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     total: int = Field(ge=0)
-    returned: int = Field(ge=0)
-    limit: int = Field(ge=1)
     next_cursor: str | None = None
 
 
@@ -256,7 +206,6 @@ class CommandExecutions(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    thread_id: str
     generated_at: datetime
     slow_cutoff_ms: int = SLOW_COMMAND_MS
     summary: CommandSummary
@@ -266,9 +215,6 @@ class CommandExecutions(BaseModel):
     programs: list[CommandProgram]
     executions: list[CommandExecution]
     page: CommandPage
-    filter: CommandFilter
-    sort: CommandSort
-    q: str = ""
     program: str | None = None
 
 
@@ -288,11 +234,6 @@ def command_cursor_scope(
 ) -> str:
     """A cursor is bound to the list it was issued for."""
     return f"{thread_id}|{filter}|{sort}|{q}|{program or ''}"
-
-
-# ---------------------------------------------------------------------------
-# Recorded rows → executions
-# ---------------------------------------------------------------------------
 
 
 @dataclass
@@ -324,8 +265,7 @@ class _Execution:
     session_id: str | None = None
     result_seen: bool = False
     superseded: bool = False
-    program: str = "shell"
-    parse_basis: ParseBasis = "shell"
+    program: str = SHELL
 
 
 @dataclass
@@ -336,8 +276,6 @@ class CommandAssembly:
     generated_at: datetime
     records: list[_Execution]
     executions_total: int
-    turns: int
-    attempts: int
     copied_jobs_excluded: int
     unsupported_runtimes: list[str] = field(default_factory=list)
     #: A batch of results hit its bound: some outcome may be missing.
@@ -370,12 +308,7 @@ def runtime_command_tools(runtime: str | None) -> frozenset[str] | None:
 
 
 def _is_command_call(runtime: str | None, name: str, payload: Mapping[str, Any]) -> bool:
-    """Whether a recorded tool call is a command this module can name.
-
-    A runtime this build does not know has no verified command shape, so its
-    calls are left out and the runtime is reported unsupported rather than
-    guessed at from a tool name.
-    """
+    """Whether a recorded tool call is a command this module can name."""
     lowered = name.lower()
     tools = runtime_command_tools(runtime)
     if tools is None or lowered not in tools:
@@ -384,11 +317,7 @@ def _is_command_call(runtime: str | None, name: str, payload: Mapping[str, Any])
 
 
 def _command_text(payload: Mapping[str, Any]) -> str | None:
-    """The command text a call's input carried, without expanding anything.
-
-    Accepts a projected row (``command_text``) as well as a stored payload, so
-    the assembler and a caller testing it see the same text.
-    """
+    """The command text a call's input carried: a projected row's, or a stored payload's."""
     projected = payload.get("command_text")
     if isinstance(projected, str):
         return projected or None
@@ -406,11 +335,11 @@ def _command_text(payload: Mapping[str, Any]) -> str | None:
     return None
 
 
-def _recorded_duration(row: Mapping[str, Any]) -> tuple[int, str] | None:
+def _recorded_duration(row: Mapping[str, Any]) -> int | None:
     """The platform's own measured duration for a call, when it recorded one."""
     duration = row.get("duration_ms")
     if isinstance(duration, int) and not isinstance(duration, bool) and duration >= 0:
-        return duration, str(row.get("timing_source") or "message")
+        return duration
     return None
 
 
@@ -428,7 +357,7 @@ def _merge_call(execution: _Execution, row: Mapping[str, Any]) -> None:
     if command and not execution.command:
         execution.command = command[:MAX_COMMAND_CHARS]
         execution.command_chars = int(row.get("command_chars") or len(command))
-        execution.program, execution.parse_basis = parse_program(execution.command)
+        execution.program = parse_program(execution.command)
     if not execution.cwd and _text(row.get("cwd")):
         execution.cwd = str(row["cwd"])
     if not execution.session_id and _text(row.get("session_id")):
@@ -440,10 +369,9 @@ def _merge_call(execution: _Execution, row: Mapping[str, Any]) -> None:
 def _structured_evidence(execution: _Execution, structured: Mapping[str, Any]) -> bool:
     """Apply a native structured outcome; return whether it settled the run.
 
-    Claude Code puts a tool's own structured result under ``structured_output``
-    (the adapter stores the CLI's ``tool_use_result`` there): a background
-    launch names the shell id the later poll continues, an exit names the
-    status, a timeout is a failure. None of this is inferred from prose.
+    Claude Code's ``tool_use_result``: a background launch names the shell id the later
+
+    poll continues, an exit names the status, a timeout is a failure.
     """
     shell = structured.get("shellId") or structured.get("bash_id")
     if isinstance(shell, str) and shell:
@@ -463,11 +391,11 @@ def _structured_evidence(execution: _Execution, structured: Mapping[str, Any]) -
 
 
 def _apply_result(execution: _Execution, row: Mapping[str, Any]) -> bool:
-    """A result, or a session poll's result, updates its execution in place.
+    """Apply a result or a session poll's result; return whether it settled the execution.
 
-    Returns whether this row settled the execution. A launch acknowledgement
-    (a background call whose result only says the session started) does not:
-    it leaves the execution running until a poll reports an outcome.
+    A launch acknowledgement (a background call whose result only says the session
+
+    started) does not.
     """
     if not execution.session_id and _text(row.get("session_id")):
         # The result that opened a session names it; later polls join on it.
@@ -508,8 +436,7 @@ def _final_status(execution: _Execution, job_state: str, attempt_status: str) ->
         return "completed"
     if attempt_status == "running" or job_state in {"queued", "running"}:
         return "running"
-    # A launch acknowledgement with no final result proves nothing about the
-    # process: a background run whose turn ended is unknown, not completed.
+    # A background run whose turn ended without a final result is unknown.
     return "unknown"
 
 
@@ -542,10 +469,10 @@ def _call_execution(row: Mapping[str, Any], job: Mapping[str, Any], command: str
         superseded=str(row.get("attempt_status") or "") == "superseded",
         session_id=_text(row.get("session_id")),
     )
-    execution.program, execution.parse_basis = parse_program(execution.command)
+    execution.program = parse_program(execution.command)
     recorded = _recorded_duration(row)
     if recorded is not None:
-        execution.duration_ms, execution.duration_basis = recorded[0], "recorded"
+        execution.duration_ms, execution.duration_basis = recorded, "recorded"
     return execution
 
 
@@ -615,8 +542,7 @@ def _index_results(rows: Sequence[Mapping[str, Any]], index: _Index) -> None:
         settled = _apply_result(execution, row)
         if execution.session_id:
             index.sessions.setdefault((attempt_id, execution.session_id), execution)
-        # The call-to-final-result interval covers a continued execution; a
-        # recorded call duration stays the measured call itself.
+        # A continued execution runs from its call to its final result.
         call_row = index.call_rows.get((attempt_id, execution.id.split(":", 1)[1]))
         if call_row is not None and execution.duration_basis != "recorded" and settled:
             derived = _event_duration(call_row, row)
@@ -654,15 +580,8 @@ def assemble_command_executions(
 ) -> CommandAssembly:
     """Match recorded calls to their results and assemble the covered executions.
 
-    ``jobs`` are the conversation's turns (``job_id``, ``turn_no``, ``state``,
-    ``runtime``, ``copied``). ``rows`` are the projected command calls, their
-    results and the session polls, each with ``event_id``, ``attempt_id``,
-    ``event_type``, ``at``, ``tool_name``, ``call_id``, ``tool_use_id``,
-    ``session_id``, ``command_text`` and the outcome fields the query reads.
-
-    A call and its result are matched by the recorded call identity, or by the
-    session a poll continues; never by the command text. A result with no
-    covered call adds nothing: a bounded read does not invent a command.
+    ``rows`` are the projected command calls, their results and the session polls. A
+    result with no covered call adds nothing.
     """
     jobs_by_id = {str(job["job_id"]): job for job in jobs if not job.get("copied")}
     copied = sum(1 for job in jobs if job.get("copied"))
@@ -675,20 +594,15 @@ def assemble_command_executions(
     )
     ordered = sorted(rows, key=lambda row: (int(row["event_id"]), int(row.get("seq") or 0)))
     index = _Index()
-    # Calls first, so a result that arrived before its call in this projection
-    # still finds it; then the results and polls that answer them.
+    # Calls first, so a result ordered before its call still finds it.
     _index_calls(ordered, jobs_by_id, index)
     _index_results(ordered, index)
     _settle(index.records, ordered, jobs_by_id)
-    turns = len({str(job["job_id"]) for job in jobs_by_id.values()})
-    attempts = len({int(row["attempt_id"]) for row in rows if str(row["job_id"]) in jobs_by_id})
     return CommandAssembly(
         thread_id=thread_id,
         generated_at=generated_at,
         records=index.records,
         executions_total=executions_total if executions_total is not None else len(index.records),
-        turns=turns,
-        attempts=attempts,
         copied_jobs_excluded=copied,
         unsupported_runtimes=unsupported,
         results_partial=results_partial,
@@ -707,7 +621,6 @@ def _public(record: _Execution) -> CommandExecution:
         runtime=record.runtime,
         tool=record.tool,
         command=command,
-        command_chars=record.command_chars,
         command_truncated=record.command_chars > len(command),
         cwd=record.cwd,
         status=record.status,
@@ -718,14 +631,12 @@ def _public(record: _Execution) -> CommandExecution:
         duration_ms=record.duration_ms,
         duration_basis=record.duration_basis,
         at=record.at,
-        result_at=record.result_at,
         event_id=record.event_id,
         result_event_id=record.result_event_id,
         output_preview=output,
         output_chars=record.output_chars,
         output_truncated=record.output_chars > len(output),
         program=record.program,
-        parse_basis=record.parse_basis,
     )
 
 
@@ -752,13 +663,9 @@ def _summary(records: Sequence[_Execution]) -> CommandSummary:
     failed = sum(1 for record in records if record.status == "failed")
     durations = [record.duration_ms for record in records if record.duration_ms is not None]
     bases = {record.duration_basis for record in records if record.duration_basis is not None}
-    basis: CUMULATIVE_BASIS
-    if not bases:
-        basis = "none"
-    elif len(bases) == 1:
-        basis = next(iter(bases))
-    else:
-        basis = "mixed"
+    basis: CUMULATIVE_BASIS = "none"
+    if bases:
+        basis = next(iter(bases)) if len(bases) == 1 else "mixed"
     return CommandSummary(
         total=len(records),
         settled=settled,
@@ -785,7 +692,6 @@ def _programs(records: Sequence[_Execution]) -> list[CommandProgram]:
             name=name,
             count=count,
             share=(count / total) if total else 0.0,
-            fallback=name == "shell",
         )
         for name, count in ranked
     ]
@@ -851,7 +757,6 @@ def _attention(records: Sequence[_Execution]) -> CommandAttention:
             name=name,
             count=count,
             share=(count / max(1, sum(failing_counts.values()))),
-            fallback=name == "shell",
         )
     repeat_counts: dict[str, int] = {}
     for record in records:
@@ -882,9 +787,8 @@ def command_executions_page(
 ) -> CommandExecutions:
     """Apply search, program and state filters, then return one keyset page.
 
-    Summary and programs always describe every covered execution; the counts
-    and attention describe the searched/program-narrowed set, so the chips and
-    the list agree with each other.
+    Summary and programs describe every covered execution; the counts and attention
+    describe the searched/program-narrowed set.
 
     Raises:
         ValueError: the cursor is malformed or belongs to another list.
@@ -919,15 +823,12 @@ def command_executions_page(
             )
         )
     return CommandExecutions(
-        thread_id=assembly.thread_id,
         generated_at=assembly.generated_at,
         summary=_summary(assembly.records),
         coverage=CommandCoverage(
             executions_total=assembly.executions_total,
             executions_covered=len(assembly.records),
             truncated=assembly.executions_total > len(assembly.records),
-            turns=assembly.turns,
-            attempts=assembly.attempts,
             copied_jobs_excluded=assembly.copied_jobs_excluded,
             unsupported_runtimes=list(assembly.unsupported_runtimes),
             results_partial=assembly.results_partial,
@@ -938,12 +839,7 @@ def command_executions_page(
         executions=[_public(record) for record in page_rows],
         page=CommandPage(
             total=len(filtered),
-            returned=len(page_rows),
-            limit=limit,
             next_cursor=next_cursor,
         ),
-        filter=filter,
-        sort=sort,
-        q=q.strip(),
         program=program,
     )

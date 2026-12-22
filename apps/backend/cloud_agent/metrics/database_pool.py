@@ -46,11 +46,7 @@ class _TimedAcquire(PoolAcquireContext):
 
 
 class _TimedPool(asyncpg.Pool):
-    """A connection pool that records each wait for a connection in ``POOL_WAIT``.
-
-    The pool's own ``fetch``, ``execute`` and the like acquire through
-    :meth:`acquire` as well, so they are recorded too.
-    """
+    """A pool that records each wait in ``POOL_WAIT``, those of its own methods too."""
 
     __slots__ = ()
 
@@ -62,9 +58,9 @@ class _TimedPool(asyncpg.Pool):
 def time_acquires(pool: asyncpg.Pool) -> None:
     """Record each wait for a connection of ``pool`` in ``POOL_WAIT`` from now on.
 
-    ``asyncpg.create_pool`` takes no pool class, and the class alone has none
-    of its defaults, so the pool it made is given the subclass, which adds one
-    method and no state. A stand-in that is no asyncpg pool is left alone.
+    ``asyncpg.create_pool`` takes no pool class, so the pool it made is given the subclass,
+
+    which adds one method and no state. A stand-in that is no asyncpg pool is left alone.
     """
     if type(pool) is asyncpg.Pool:
         pool.__class__ = _TimedPool
@@ -94,6 +90,3 @@ class PoolGauges:
             "Pooled database connections there can be.",
             value=pool.size,
         )
-
-
-__all__ = ["POOL_WAIT", "PoolGauges", "time_acquires"]

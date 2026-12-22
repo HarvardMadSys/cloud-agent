@@ -1,31 +1,9 @@
 """What the model relay holds at once: requests in flight, the bodies it read, and their decoding.
 
-The relay is one process that every provided-model turn's requests pass
-through, on one event loop. What a running turn's sandbox can make it hold is
-bounded here, and a request past a bound is answered at once, with a time to
-try again:
-
-- **Requests in flight.** At most :data:`RESIDENCY_MAX_IN_FLIGHT` per
-  residency and :data:`MAX_IN_FLIGHT` in all, counted from before the
-  placeholder's turn is looked up until its answer has been relayed. A request
-  past either is refused before its turn is looked up or any of its body is
-  read.
-- **Bodies read.** A body is counted as it arrives against
-  :data:`RESIDENCY_MAX_BODY_BYTES` for its residency and
-  :data:`MAX_BODY_BYTES_HELD` for the process, until it has been handed to
-  the provider. One that would pass either is refused, and so is one that has
-  not all arrived within :data:`BODY_DEADLINE_S`.
-- **Decoding them.** A body larger than :data:`INLINE_READ_BYTES` is decoded
-  in a process of its own (:class:`ReadLane`), one body at a time, and one per
-  residency at a time. The bodies waiting for it wait here, not in the
-  process's queue, so a process that ends, or that is ended for passing
-  :data:`READ_DEADLINE_S`, costs only the body it was decoding.
-
-Per process and in memory, like the event-stream ceiling
-(``api._stream_slots``): what is protected is this process's memory and
-event loop, and a count kept in shared storage would cost the very requests
-it bounds. None of this is a budget: it bounds what the relay holds at once,
-never how much any owner uses.
+A request past a bound is answered at once, with a time to try again. Requests are counted
+before the placeholder's turn is looked up or any body is read; body bytes until handed to the
+provider. Per process and in memory, like ``api._stream_slots``: what is protected is this
+process's memory and event loop.
 """
 
 from __future__ import annotations
@@ -44,43 +22,26 @@ if TYPE_CHECKING:
 
     from cloud_agent.domain.model_request import ModelRequest
 
-#: Requests one residency may have in flight. Claude Code runs several
-#: subagents at once beside its own loop (ten at most, in the versions this was
-#: written against), each with a model call open, and makes short calls of its
-#: own beside them; the other CLIs make fewer. Thirty-two leaves room for all
-#: of that, and keeps one sandbox to a small share of :data:`MAX_IN_FLIGHT`.
+#: Requests one residency may have in flight: room for a CLI's ten or so subagents, a small
+#: share of :data:`MAX_IN_FLIGHT`.
 RESIDENCY_MAX_IN_FLIGHT = 32
-#: Requests the process may have in flight: as many as it keeps connections to
-#: providers (the relay's ``_UPSTREAM_LIMITS``), so that none waits for one.
-#: One more would have waited out the pool's timeout and been answered 502; it
-#: is answered 429 at once instead.
+#: Requests the process may have in flight: as many as it keeps connections to providers, so
+#: that none waits for one.
 MAX_IN_FLIGHT = 1000
-#: The largest request body read and forwarded. A model request carries the
-#: whole conversation, images included, and the Messages API takes up to
-#: 32 MB; other providers refuse smaller ones.
+#: The largest request body forwarded: the Messages API takes up to 32 MB.
 MAX_BODY_BYTES = 32 * 1024 * 1024
-#: Body bytes one residency may hold at once: two of the largest. A body is
-#: held only from its first byte until it is handed to the provider, so a
-#: CLI's calls, which each send their body at once, rarely hold more than a
-#: few megabytes together.
+#: Body bytes one residency may hold at once.
 RESIDENCY_MAX_BODY_BYTES = 2 * MAX_BODY_BYTES
-#: Body bytes the process may hold at once: thirty-two of the largest. Sixteen
-#: residencies holding all they may are needed to reach it.
+#: Body bytes the process may hold at once.
 MAX_BODY_BYTES_HELD = 32 * MAX_BODY_BYTES
-#: How long a body may take to arrive once its turn was admitted. An agent CLI
-#: writes its request at once; two minutes carries the largest body at about
-#: two megabits a second.
+#: How long a body may take to arrive: carries the largest at about two megabits a second.
 BODY_DEADLINE_S = 120.0
-#: A body no larger is decoded on the event loop: about a millisecond, whatever
-#: its shape, which is what the rest of a request costs the relay. A body of
-#: text this size takes a tenth of that.
+#: A body no larger is decoded on the event loop: about a millisecond at worst.
 INLINE_READ_BYTES = 16 * 1024
-#: How long the lane may spend on one body before its process is ended and the
-#: body answered 503. The slowest shapes of the largest body (millions of
-#: small objects, or of empty arrays) decode in under three seconds.
+#: How long the lane may spend on one body; the slowest shapes of the largest body decode in
+#: under three seconds.
 READ_DEADLINE_S = 30.0
-#: Long enough for one of the residency's calls to end, or for a body read
-#: meanwhile to be sent on.
+#: Long enough for one of the residency's calls to end.
 RETRY_AFTER_S = 5
 
 
@@ -100,20 +61,10 @@ class ReadFailed(Exception):
 class ReadLane:
     """The one process large request bodies are decoded in, started when first needed.
 
-    A process, not a thread. Decoding JSON holds the interpreter lock until
-    what it builds is built, and freeing that holds it again: for 32 MB of
-    empty arrays, a thread stopped the event loop for over a second, nearly as
-    long as decoding on it. In a process the event loop goes on relaying
-    answers meanwhile (under 30 ms at worst, handing the body over), and a body
-    that needs more memory than the machine has ends that process, not the
-    relay. One process: decoding takes many times a body's size, so one at a
-    time bounds what is held.
-
-    Bodies take turns here, on the event loop, and the process is handed one
-    only once it has answered the last. Every body the process holds when it
-    ends fails with it, so it never holds a body but the one it is decoding:
-    a body that ends it, or that it is ended for taking past
-    ``deadline_s``, fails alone, and the next body gets a new process.
+    A process, not a thread: decoding JSON holds the interpreter lock, and a 32 MB body of empty
+    arrays stopped the event loop for over a second. A body that needs more memory than the
+    machine has ends that process, not the relay. It is handed one body at a time, so a body
+    that ends it fails alone.
     """
 
     def __init__(
@@ -131,13 +82,7 @@ class ReadLane:
         self._turn_loop: asyncio.AbstractEventLoop | None = None
 
     async def read(self, body: bytes) -> ModelRequest:
-        """What the relay needs of ``body``, decoded in the lane's process.
-
-        Raises:
-            ReadFailed: the process ended before it answered, or was ended
-                for passing the deadline (it is started again for the next
-                body), or could not be started.
-        """
+        """What the relay needs of ``body``, decoded in the lane's process."""
         async with self._turn_on(asyncio.get_running_loop()):
             executor = self._executor
             try:
@@ -177,11 +122,7 @@ class ReadLane:
 
 
 def _end(executor: ProcessPoolExecutor) -> None:
-    """End ``executor`` and its process now, even one still decoding.
-
-    Shutting down alone would leave a process past the deadline decoding, and
-    holding the memory that takes, beside the one started for the next body.
-    """
+    """End ``executor`` and its process now, even one still decoding."""
     for process in list((getattr(executor, "_processes", None) or {}).values()):
         with contextlib.suppress(OSError, ValueError):
             process.kill()
@@ -219,11 +160,7 @@ class RelaySlot:
         self._released = False
 
     def hold(self, size: int) -> None:
-        """Count ``size`` bytes of this request's body as arrived, or refuse it.
-
-        Raises:
-            RelayBusy: the residency or the process would hold more than it may.
-        """
+        """Count ``size`` bytes of this request's body as arrived, or refuse it."""
         more = size - self._held
         if more <= 0 or self._released:
             return
@@ -236,15 +173,7 @@ class RelaySlot:
         self._held = size
 
     async def read(self, body: bytes) -> ModelRequest:
-        """What the relay needs of this request's ``body``.
-
-        Decoded on the event loop when small, otherwise in the lane, where
-        each residency has one body at a time: a sandbox cannot queue the
-        lane full ahead of another's.
-
-        Raises:
-            ReadFailed: the lane's process could not decode it.
-        """
+        """What the relay needs of this request's ``body``."""
         if len(body) <= self._limits.inline_read_bytes:
             return read_model_request(body)
         async with self._residency.reading:
@@ -294,11 +223,7 @@ class RelayLimits:
         self._residencies: dict[Hashable, _Residency] = {}
 
     def admit(self, key: Hashable) -> RelaySlot:
-        """Count one more request in flight for residency ``key``, or refuse it.
-
-        Raises:
-            RelayBusy: the residency, or the process, has as many as it may.
-        """
+        """Count one more request in flight for residency ``key``, or refuse it."""
         residency = self._residencies.get(key)
         if residency is not None and residency.in_flight >= self.per_residency:
             raise RelayBusy(f"This task already has {self.per_residency} model requests in flight.")
@@ -324,21 +249,3 @@ class RelayLimits:
         self.in_flight -= 1
         if residency.in_flight <= 0 and self._residencies.get(key) is residency:
             del self._residencies[key]
-
-
-__all__ = [
-    "BODY_DEADLINE_S",
-    "INLINE_READ_BYTES",
-    "MAX_BODY_BYTES",
-    "MAX_BODY_BYTES_HELD",
-    "MAX_IN_FLIGHT",
-    "READ_DEADLINE_S",
-    "RESIDENCY_MAX_BODY_BYTES",
-    "RESIDENCY_MAX_IN_FLIGHT",
-    "RETRY_AFTER_S",
-    "ReadFailed",
-    "ReadLane",
-    "RelayBusy",
-    "RelayLimits",
-    "RelaySlot",
-]

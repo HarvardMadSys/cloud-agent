@@ -213,19 +213,16 @@ function pool(): AgentRunnerHostPool {
 
 function aggregate(runs: number, tokens: number | null, over: Partial<AdminUsageAggregate> = {}) {
   const reported = {
-    calls: null,
     tokens_in: tokens,
     tokens_out: 0,
     cache_read: null,
     cache_write: null,
     reasoning: null,
-    spent_usd: null,
   };
   return {
     run_count: runs,
     totals: tokens === null ? null : reported,
     unknown_rows: null,
-    oldest_queried_at: iso(NOW),
     status_counts: { available: runs, partial: 0, pending: 0, unavailable: 0 },
     active_runs: 0,
     ...over,

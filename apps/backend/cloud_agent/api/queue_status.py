@@ -1,18 +1,7 @@
 """Why queued turns are not starting, for the owner waiting and for an admin.
 
-The queue monitor (``deployment.operational_health``) already decides whether
-the deployment can start turns, but it tells only the log and an optional
-webhook. On staging no turn started for 57 hours while every turn just showed
-"queued" (#1532). These two reads give the same decision to the people who see
-the queue: the owner of a waiting turn gets the reason alone, and an
-administrator gets the counts it was decided from.
-
-Turns can also start while one owner's wait: that owner already runs as many
-as they may, by ``turns.max_running_per_user`` or by their account's own cap.
-The owner is told that too, but not which of the two it is: that an
-administrator gave the account a cap of its own is not theirs to see here. It
-is about one owner, so it is read for each request and never put in the
-reader's shared look.
+An owner gets the reason alone, and at their own running-turn cap not whose cap it is: that an
+administrator gave the account one is not theirs to see here.
 """
 
 from __future__ import annotations
@@ -39,8 +28,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: How long counting an owner's running turns may take before the answer goes
-#: out without it.
+#: How long counting an owner's running turns may take before the answer goes without it.
 OWNER_COUNT_TIMEOUT_S = 5
 
 OwnerQueueStall = Literal["execution_unconfigured", "queued_without_host", "queue_not_starting"]
@@ -114,8 +102,6 @@ def _no_store(response: Response) -> None:
 
 
 router = APIRouter(dependencies=[Depends(_no_store)])
-#: Its own router, so the admin guard covers any route added to it. It is
-#: served through ``router``, below.
 admin_router = APIRouter(
     prefix="/admin", dependencies=[Depends(_no_store), Depends(verify_admin_access)]
 )
@@ -124,14 +110,9 @@ admin_router = APIRouter(
 async def _at_running_turn_cap(
     store: _QueueStorage | None, user_id: str, waiting_job_id: str | None
 ) -> bool:
-    """Whether this owner's running turns have reached their effective cap, read now.
+    """Whether this owner's running turns have reached their cap; a failed read says nothing.
 
-    The turn being asked about is left out: a host may have just taken it, and
-    it does not wait for itself. Only the owner's own turns are counted, so
-    another owner's id changes nothing and tells nothing.
-
-    With no cap and no account with its own, nothing is read. A failed read says nothing, as a failed look
-    at the queue does.
+    The turn being asked about is left out: a host may have just taken it.
     """
     cap = integer_setting("turns.max_running_per_user")
     if store is None or not (cap or running_turn_exceptions_may_exist()):

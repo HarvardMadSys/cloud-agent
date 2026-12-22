@@ -141,7 +141,6 @@ function page(): FileOperationsPageApi {
         clipped: false,
       },
     ],
-    has_earlier: false,
     next_cursor: null,
   };
 }
@@ -379,7 +378,6 @@ describe('pagination and refresh', () => {
   function threePages() {
     return [0, 1, 2].map((index) => ({
       ...page(),
-      path: '/workspace/src/app.ts',
       operations: [
         {
           ...page().operations[0],
@@ -389,7 +387,6 @@ describe('pagination and refresh', () => {
         },
       ],
       total: 3,
-      has_earlier: index < 2,
       next_cursor: index < 2 ? `cursor-${index}` : null,
     }));
   }
@@ -516,7 +513,7 @@ describe('fencing across queries and settlement', () => {
       releasePage2 = resolve;
     });
     mockedOperations.mockResolvedValueOnce(
-      pageWith('/workspace/src/app.ts', { has_earlier: true, next_cursor: 'a-2' }),
+      pageWith('/workspace/src/app.ts', { next_cursor: 'a-2' }),
     );
     mockedOperations.mockReturnValueOnce(delayed);
     renderSection();
@@ -618,7 +615,7 @@ describe('Operations ownership and terminal settlement', () => {
       ...page(),
       operations: [{ ...page().operations[0], call_id: 'c3', event_id: 501 }],
     };
-    mockedOperations.mockResolvedValueOnce({ ...first, has_earlier: true, next_cursor: 'p2' });
+    mockedOperations.mockResolvedValueOnce({ ...first, next_cursor: 'p2' });
     mockedOperations.mockReturnValueOnce(delayed);
     const onOpenPoint = vi.fn();
     const onOpenTurn = vi.fn();
@@ -640,7 +637,7 @@ describe('Operations ownership and terminal settlement', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show earlier operations' }));
     await waitFor(() => expect(mockedOperations).toHaveBeenCalledTimes(2));
 
-    mockedOperations.mockResolvedValueOnce({ ...first, has_earlier: true, next_cursor: 'p2' });
+    mockedOperations.mockResolvedValueOnce({ ...first, next_cursor: 'p2' });
     rerender(
       <LocaleProvider>
         <FileActivity
@@ -669,7 +666,7 @@ describe('Operations ownership and terminal settlement', () => {
     const delayed = new Promise<FileOperationsPageApi | null>((resolve) => {
       release = resolve;
     });
-    mockedOperations.mockResolvedValueOnce({ ...page(), has_earlier: true, next_cursor: 'p2' });
+    mockedOperations.mockResolvedValueOnce({ ...page(), next_cursor: 'p2' });
     mockedOperations.mockReturnValueOnce(delayed);
     renderSection();
     await screen.findByText('app.ts');

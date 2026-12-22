@@ -1,13 +1,4 @@
-"""The admin tokens routes: who may make one, who owns it, and what each answer carries.
-
-The SQL is pinned against Postgres in
-``tests/integration/storage/test_admin_token_store.py``. This file pins the
-routes: the secret is in the answer that creates a token and in no other, a
-token is its creator's, an owner must be an administrator, a live name is
-taken once, the list says whether each token works now, a token made before
-the session secret was rotated is listed as ended, and a token is neither
-made nor revoked without its audit row.
-"""
+"""The admin tokens routes: who may make one, who owns it, and what each answer carries."""
 
 from __future__ import annotations
 

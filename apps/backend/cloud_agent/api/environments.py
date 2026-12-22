@@ -21,14 +21,14 @@ from cloud_agent.api.deps import (
     require_store,
 )
 from cloud_agent.api.errors import typed_error
-from cloud_agent.api.worker import verify_claiming_host
+from cloud_agent.api.hosts import authenticate_host
+from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.environments.environments import (
     EnvironmentConflict,
     EnvironmentForbidden,
     EnvironmentNotFound,
 )
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
-from cloud_agent.schemas import REPO_PATTERN
 from cloud_agent.source_control.entitlement import RepoNotAllowed, require_entitled_repo
 from cloud_agent.workers.work_signal import WorkSignal  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent_shared.environment import (
@@ -44,14 +44,11 @@ from cloud_agent_shared.storable_text import storable_json
 
 
 class _HostRoute(EnvironmentSensitiveRoute, HostBodyLimitRoute):
-    """A route hosts call: the host body ceiling first, then the safe error answers.
-
-    Hosts reach these through their tunnel, where no edge limit applies.
-    """
+    """A route hosts call: the host body ceiling first, as no edge limit applies to their tunnel."""
 
 
 router = APIRouter(prefix="/v1/agent", tags=["environments"], route_class=EnvironmentSensitiveRoute)
-# Included into ``router``, and so under its prefix, at the end of this module.
+# Included into ``router`` at the end of this module.
 _host_router = APIRouter(route_class=_HostRoute)
 
 
@@ -69,18 +66,12 @@ class SaveEnvironment(EnvironmentScripts):
     repo: str | None = Field(None, pattern=REPO_PATTERN, max_length=140)
     revision: int = Field(ge=0)
     variables: list[VariableEdit] = Field(default_factory=list, max_length=200, repr=False)
-    #: Creates the environment for this team, as its owner or an admin.
-    #: An existing environment's owner never changes; saving one ignores it.
+    #: Creates the environment for this team; ignored when saving an existing one.
     team_id: str | None = Field(None, min_length=1, max_length=80)
 
     @model_validator(mode="after")
     def distinct_action_names(self) -> SaveEnvironment:
-        """Refuse two actions that a task's panel would show under one name.
-
-        Names are compared trimmed and in any case, as the editor compares
-        them. Only a save is refused: a version saved before this rule still
-        loads and runs, and its next save needs the names changed.
-        """
+        """Refuse saving two actions that a task's panel would show under one name."""
         numbers: dict[str, int] = {}
         for number, action in enumerate(self.actions, start=1):
             name = action.name.strip().lower()
@@ -104,7 +95,7 @@ class CopyInput(RevisionInput):
 
     repo: str = Field(pattern=REPO_PATTERN, max_length=140)
     name: str = Field(min_length=1, max_length=80)
-    #: Copies into this team, as its owner or an admin; omitted copies to yourself.
+    #: Copies into this team; omitted copies to yourself.
     team_id: str | None = Field(None, min_length=1, max_length=80)
 
 
@@ -164,7 +155,6 @@ class TestUpdate(BaseModel):
     detail: str = Field(default="", max_length=1000, repr=False)
     image_digest: str | None = Field(None, max_length=512)
     cleanup_complete: bool = False
-    #: The host's receipt for the installation snapshot this run saved.
     snapshot: dict[str, Any] | None = Field(None, repr=False)
 
     @model_validator(mode="before")
@@ -172,8 +162,7 @@ class TestUpdate(BaseModel):
     def _storable(cls, data: Any) -> Any:
         """Replace what Postgres cannot store in what the scripts printed.
 
-        Refusing it would refuse the report, and a host stops a test whose
-        report is refused; so it comes before any field is checked.
+        A host stops a test whose report is refused.
         """
         return storable_json(data)
 
@@ -193,11 +182,7 @@ async def _entitled(store: Any, user_id: str, repo: str, credentials: Any) -> No
 
 
 async def _job_entitled(store: Any, user_id: str, job: dict[str, Any], credentials: Any) -> None:
-    """Recheck the owner's access to a job's repository.
-
-    A temporary workspace has no repository: ownership of the job, already
-    checked by every caller, is the whole question.
-    """
+    """Recheck the owner's access to a job's repository, if it has one."""
     if job["repo"] is not None:
         await _entitled(store, user_id, job["repo"], credentials)
 
@@ -305,11 +290,7 @@ async def delete_environment(
 
 
 async def _team_environment(store: Any, user_id: str, environment_id: str) -> bool:
-    """Whether ``environment_id`` is a team's; for one, refuse anyone who may not change it.
-
-    A team environment's snapshots are every member's, so deleting or
-    rebuilding them is the team's owner's or an admin's decision.
-    """
+    """Whether ``environment_id`` is a team's; for one, refuse anyone who may not change it."""
     environment = await store.environments.get_environment(user_id, environment_id)
     if environment.get("team") is None:
         return False
@@ -627,7 +608,7 @@ async def cancel_test(
 
 @_host_router.get("/worker/environment-runs/orphans")
 async def orphan_tests(
-    host: dict[str, str] = Depends(verify_claiming_host), store: Any = Depends(get_storage)
+    host: dict[str, Any] = Depends(authenticate_host), store: Any = Depends(get_storage)
 ) -> dict[str, Any]:
     """Name only this enrolled host's expired resources for cleanup."""
     return {"runs": await require_store(store).environments.list_environment_orphans(host["host"])}
@@ -636,17 +617,13 @@ async def orphan_tests(
 @_host_router.post("/worker/environment-runs/claim")
 async def claim_environment_test(
     body: ClaimTestInput,
-    host: dict[str, str] = Depends(verify_claiming_host),
+    host: dict[str, Any] = Depends(authenticate_host),
     store: Any = Depends(get_storage),
     credentials: Any = Depends(get_agent_app_credentials),
     owners: Any = Depends(get_owner_directory),
     signal: WorkSignal | None = Depends(get_work_signal),
 ) -> dict[str, Any] | None:
-    """Hand an enrolled host a test or prebuild lease.
-
-    The answer goes to the signal idle hosts wait on, which stops announcing
-    the run taken (``WorkSignal.environment_claim_answered``).
-    """
+    """Hand an enrolled host a test or prebuild lease."""
     store = require_store(store)
     run = await store.environments.claim_environment_run(
         host["host"], host["credential_hash"], body.attestation
@@ -698,7 +675,7 @@ async def claim_environment_test(
 async def report_test(
     run_id: str,
     body: TestUpdate,
-    host: dict[str, str] = Depends(verify_claiming_host),
+    host: dict[str, Any] = Depends(authenticate_host),
     store: Any = Depends(get_storage),
 ) -> dict[str, bool]:
     """Renew or finish only this host's currently fenced test run."""
@@ -721,14 +698,13 @@ async def report_test(
     if body.state in {"failed", "cancelled"} and snapshots is not None:
         await snapshots.fail_capture(run_id=run_id, detail=body.detail or "Snapshot build failed")
     if body.state == "succeeded" and snapshots is not None:
-        # A test never saves its own container; a prebuild saves what it installed.
         await snapshots.queue_after_test(run_id)
     return {"accepted": True}
 
 
 @_host_router.get("/worker/environment-snapshots/deletions")
 async def snapshot_deletions(
-    host: dict[str, str] = Depends(verify_claiming_host), store: Any = Depends(get_storage)
+    host: dict[str, Any] = Depends(authenticate_host), store: Any = Depends(get_storage)
 ) -> dict[str, Any]:
     """Snapshot objects this host should delete from S3, those waiting longest first."""
     snapshots = _snapshots(require_store(store))
@@ -745,7 +721,7 @@ class LocalSnapshotImages(BaseModel):
 @_host_router.post("/worker/environment-snapshots/retired")
 async def retired_snapshot_images(
     body: LocalSnapshotImages,
-    host: dict[str, str] = Depends(verify_claiming_host),
+    host: dict[str, Any] = Depends(authenticate_host),
     store: Any = Depends(get_storage),
 ) -> dict[str, Any]:
     """Which of this host's snapshot images belong to retired snapshots."""
@@ -759,14 +735,10 @@ async def retired_snapshot_images(
 @_host_router.post("/worker/environment-snapshots/{snapshot_id}/deleted", status_code=204)
 async def snapshot_deleted(
     snapshot_id: str,
-    host: dict[str, str] = Depends(verify_claiming_host),
+    host: dict[str, Any] = Depends(authenticate_host),
     store: Any = Depends(get_storage),
 ) -> Response:
-    """Record that this host deleted a snapshot's stored object it was handed.
-
-    409 when the deletion is not this host's to close: never handed to it,
-    handed on after its lease ended, or closed already.
-    """
+    """Record that this host deleted a snapshot's stored object it was handed."""
     if (snapshots := _snapshots(require_store(store))) is not None and not (
         await snapshots.confirm_deleted(snapshot_id, host["host"])
     ):
@@ -895,8 +867,8 @@ async def start_action(
         user["user_id"], run["id"], {"terminal_id": terminal["id"], **_action_result(terminal)}
     )
     if updated["terminal_id"] != terminal["id"]:
-        # Stopped while the host was still preparing: the stop found no
-        # terminal to end, and nothing tracks this one, so end it here.
+        # Stopped while the host was still preparing: nothing tracks this terminal, so end it
+        # here.
         try:
             await broker.delete_terminal(str(job["thread_id"]), terminal["id"])
         except SandboxManagerError as exc:
@@ -946,7 +918,7 @@ async def action_status(
     except SandboxManagerError as exc:
         if exc.status_code != 404:
             raise
-        # A starting HTTP request can still be in flight. Do not fence it prematurely.
+        # A starting HTTP request can still be in flight.
         if run["state"] == "starting" and run.get("updated_at"):
             from datetime import UTC, datetime
 
@@ -1011,8 +983,7 @@ async def retry_preparation(
     await _job_entitled(store, user["user_id"], job, credentials)
     if not job.get("environment_binding_id"):
         raise HTTPException(409, "Workspace has no environment binding")
-    # Preparation runs inside the container, starting it if stopped, so the
-    # manager is told the fence the start belongs to before it runs.
+    # Preparation can start the stopped container, so it is fenced first.
     start_seq = await fence_workspace_start(store, job)
     broker = await sandbox_manager_for_job(store.host_pool, job_id)
     if broker is None:

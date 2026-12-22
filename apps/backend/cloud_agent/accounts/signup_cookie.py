@@ -1,31 +1,13 @@
 """Sign-up cookies: recognize the browser that signed an account up.
 
-A verification link proves the mailbox, not that whoever follows it chose the
-account's password. Whoever signs up first with somebody else's address keeps
-the password they chose; were the address's holder to follow the link, the
-address would be proven for that account, and its creator would sign in to an
-account the administrator address list or the sign-up domain list trusts. So a
-link is redeemed only by the account's own (``POST /v1/auth/verify-email``):
-the browser that signed it up, a browser signed in to it, or whoever gives its
-password. This cookie is how the browser that signed up is recognized, so the
-usual sign-up, followed by the link in the same browser, asks for nothing more.
+A verification link proves the mailbox, not who chose the account's password: somebody may sign up
+with another's address and wait for its holder to follow the link. So a link is redeemed only by the
+browser that signed up, a browser signed in to the account, or whoever gives its password (``POST
+/v1/auth/verify-email``).
 
-A sign-up that mails a verification link gives the browser an entry: for the
-account it made, the HMAC-SHA256 of a fixed label and the account's id under a
-key derived from ``AGENT_LOCAL_SESSION_SECRET`` for this use alone; for an
-address that already had an account, 32 random bytes, so the cookie, as the
-answer, says nothing about who signed up before. A sign-in refused only
-because the account's address is unverified gives the browser the account's
-entry too: it proved the password, which is what the link would ask for there,
-and the refusal sends the owner to the link. Each entry is 43 base64url
-characters; the cookie keeps up to :data:`MAX_ENTRIES`, newest first, joined
-by ``.``. An entry the backend did not issue, or one for another account, is
-passed over silently.
-
-An entry carries no authority on its own: it only lets the link mailed to the
-account's address be followed in that browser. Nothing revokes one; it expires
-with the cookie (:data:`LIFETIME_SECONDS`), and changing the local secret
-invalidates every entry.
+An entry is the HMAC of the account's id, or random bytes for an address that already had an
+account, so the cookie says nothing about who signed up before. It carries no other authority and
+expires with the cookie.
 """
 
 from __future__ import annotations
@@ -48,14 +30,13 @@ if TYPE_CHECKING:
 
     from starlette.responses import Response
 
-#: Entries one cookie keeps: as many accounts as one browser may hold.
+#: As many accounts as one browser may hold.
 MAX_ENTRIES = 5
-#: How long the cookie lasts after the sign-up that set it: a link resent
-#: within the week opens in that browser as the first one does.
+#: A link resent within the week opens in that browser as the first one does.
 LIFETIME_SECONDS = 7 * 24 * 60 * 60
-#: ``Path=/`` as the device cookie: the API's prefix is not known here.
+#: The API's prefix is not known here.
 COOKIE_PATH = "/"
-#: ``__Host-`` wherever the cookie is ``Secure``, as the session cookie.
+#: ``__Host-`` wherever the cookie is ``Secure``.
 COOKIE_NAME = "__Host-cloud_agent_signup"
 COOKIE_NAME_INSECURE = "cloud_agent_signup"
 
@@ -112,9 +93,8 @@ def remember_signup(
 ) -> None:
     """Set the cookie with a fresh entry ahead of the browser's others.
 
-    ``account_id`` is the account the sign-up made, or ``None`` when its
-    address already had one: the entry is then random, of the same form, so
-    the response is the same either way. Nothing is set without the key.
+    ``account_id`` is ``None`` when the address already had an account: the entry is then random, of
+    the same form, so the response is the same either way.
     """
     key = _key()
     if key is None:
@@ -134,15 +114,3 @@ def remember_signup(
         httponly=True,
         samesite="lax",
     )
-
-
-__all__ = [
-    "COOKIE_NAME",
-    "COOKIE_NAME_INSECURE",
-    "COOKIE_PATH",
-    "LIFETIME_SECONDS",
-    "MAX_ENTRIES",
-    "cookie_name",
-    "remember_signup",
-    "signed_up_here",
-]

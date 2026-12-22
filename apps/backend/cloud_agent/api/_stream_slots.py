@@ -1,22 +1,7 @@
 """A ceiling on how many event streams one account holds open on this process.
 
-The change stream and each job's event stream are long-lived, and for as long
-as one is open it keeps reading Postgres on every notification and on a
-backstop clock. Nothing bounded how many one account could open: a script
-doing so in a loop multiplies its share of the connection pool for nothing a
-browser needs. A browser needs one change stream per tab and one event stream
-per conversation it is watching; the default leaves room for about a dozen
-tabs doing both.
-
-In memory and per process, because what it protects is this process's pool
-and event loop, and a count that needed shared storage to keep would cost the
-very reads it exists to bound. A refusal is a 429 with ``Retry-After``: the web
-app backs off and reconnects on one, and reads on its own clock meanwhile.
-
-A slot is released when its stream ends for any reason, from the wrapping
-generator's ``finally``. A response whose body never started — its client gone
-before the first byte — never runs that, so a slot also releases itself when
-it is collected.
+Each keeps reading Postgres while open. In memory and per process, because what it
+protects is this process's pool and event loop.
 """
 
 from __future__ import annotations
@@ -30,21 +15,14 @@ if TYPE_CHECKING:
 
 _T = TypeVar("_T")
 
-#: How many event streams one account may hold open on one process at once,
-#: unless ``streams.max_per_user`` says otherwise.
+#: Unless ``streams.max_per_user`` says otherwise; room for about a dozen tabs.
 DEFAULT_MAX_STREAMS_PER_USER = 24
 
-#: Long enough for one of the account's streams to have closed, short enough
-#: that a tab that was merely refused catches up quickly.
 _RETRY_AFTER_S = 5
 
 
 def max_streams_per_user() -> int:
-    """Return the saved ceiling (``streams.max_per_user``), read on every acquire.
-
-    Before a process adopts its first settings snapshot the registry reads the
-    environment; a value it cannot use there is the default.
-    """
+    """The saved ceiling, or the default for an environment value it cannot use."""
     from cloud_agent.settings import integer_setting
 
     try:
@@ -72,7 +50,7 @@ class StreamSlot:
             self._owner._release(self._user_id)
 
     def __del__(self) -> None:
-        """Give the slot back if its stream never ran to release it."""
+        """Give the slot back when the response's body never started, so ``hold`` never ran."""
         self.release()
 
     async def hold(self, stream: AsyncIterator[_T]) -> AsyncIterator[_T]:
@@ -97,11 +75,7 @@ class StreamSlots:
         self._open: dict[str, int] = {}
 
     def acquire(self, user_id: str) -> StreamSlot:
-        """Count one more open stream for ``user_id``, or refuse it.
-
-        Raises:
-            HTTPException: 429 when the account already holds the maximum.
-        """
+        """Count one more open stream for ``user_id``, or refuse it with a 429."""
         limit = max_streams_per_user()
         held = self._open.get(user_id, 0)
         if held >= limit:
@@ -123,5 +97,4 @@ class StreamSlots:
             self._open.pop(user_id, None)
 
 
-#: This process's count, shared by every stream route on it.
 STREAM_SLOTS = StreamSlots()

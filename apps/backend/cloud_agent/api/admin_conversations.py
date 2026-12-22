@@ -30,8 +30,6 @@ def _no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "no-store"
 
 
-# The guard is on the router, not each route: a route added to this surface
-# inherits it, so the next conversation read cannot ship without one by omission.
 router = APIRouter(
     prefix="/admin/agent/conversations",
     dependencies=[Depends(_no_store), Depends(verify_admin_access)],

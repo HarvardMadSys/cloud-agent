@@ -1,12 +1,4 @@
-"""What a host may ask the control plane to sign, and what each signed request says.
-
-``plan_operation`` reads the object out of its key and checks every value the
-request would carry against that object and the policy; ``first_refusal``
-then asks the store whether this host holds what the operation needs. The
-store's answers are SQL and are tested against Postgres in the ``dbtest``
-tier; here they are a fake that records each question, so these tests say
-which question each operation asks.
-"""
+"""What a host may ask the control plane to sign, and what each signed request says."""
 
 from __future__ import annotations
 

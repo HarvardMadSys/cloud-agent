@@ -1,31 +1,17 @@
 """Read the runner pool and hold a host's deployment drain, from inside the control plane.
 
-A deployment that rolls out a host first drains it: new work stops reaching it,
-the work it has finishes, and once the host runs the new release the same
-deployment releases the drain. The fence that makes this safe (the
-``expected_fence_token``/``expected_fence_epoch`` compare-and-set, and the owner
-token only the releasing deployment holds) is the admin API's. This command is
-the same three operations without the HTTP listener and without
-``ADMIN_TOKEN``: it runs in the control-plane container and uses the database
-credential that container already holds, so whoever can run it already holds
-the deployment::
+The admin API's drain fence without its listener or ``ADMIN_TOKEN``: whoever can run this
+already holds the container's database credential, and so the deployment::
 
     docker exec <project>-control-plane-1 python -m cloud_agent.deployment.host_fence snapshot
     docker exec -i <project>-control-plane-1 python -m cloud_agent.deployment.host_fence drain <host>
     docker exec -i <project>-control-plane-1 python -m cloud_agent.deployment.host_fence undrain <host>
 
-``drain`` reads ``{"expected_fence_token", "expected_fence_epoch",
-"fence_token"}`` and ``undrain`` reads ``{"fence_token"}`` from standard input,
-the bodies of ``POST /admin/agent/runner-hosts/<host>/drain`` and ``/undrain``.
-The tokens are never arguments, which every process on the machine can read.
-
-Every command prints the document ``GET /admin/agent/runner-hosts`` returns.
-A refusal prints ``{"status", "code", "detail"}`` on standard error, with the
-status and code the API would answer, and exits 2; the input is never echoed.
-
-The audit trail records the same actions as the API
-(``agent.runner_host.drain`` and ``.undrain``) under the actor
-``service:deployment-drain``: an automation, not a person.
+``drain`` and ``undrain`` read the bodies of ``POST
+/admin/agent/runner-hosts/<host>/drain`` and ``/undrain`` from standard input: the tokens
+are never arguments, which every process on the machine can read. Every command prints
+the document ``GET /admin/agent/runner-hosts`` returns. A refusal prints ``{"status",
+"code", "detail"}`` on standard error, never the input, and exits 2.
 """
 
 from __future__ import annotations
@@ -41,7 +27,10 @@ from pydantic import BaseModel, ValidationError
 
 from cloud_agent.application.host_commands import HostCommandError, HostCommands
 from cloud_agent.application.host_pool_view import pool_snapshot
-from cloud_agent.schemas import AcquireHostDrainFenceRequest, ReleaseHostDrainFenceRequest
+from cloud_agent.schemas.admin_hosts import (
+    AcquireHostDrainFenceRequest,
+    ReleaseHostDrainFenceRequest,
+)
 
 if TYPE_CHECKING:
     from cloud_agent.ports import AuditRepository, HostPoolRepository
@@ -142,8 +131,7 @@ async def _connected(command: str, host: str | None, body: str) -> dict[str, Any
     pool = await asyncpg.create_pool(dsn, min_size=1, max_size=1)
     try:
         storage = Storage(pool)
-        # Read-only adoption: the pool document names the execution profile,
-        # which is a saved setting. Never seed: that is the main listener's job.
+        # Read-only adoption, for the execution profile; seeding is the main listener's job.
         await initialize_settings(storage.settings, seed=False)
         return await run(command, host, body, host_pool=storage.host_pool, audit=storage.audit)
     finally:

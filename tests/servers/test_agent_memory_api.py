@@ -43,7 +43,7 @@ def app(monkeypatch):
     use_session_secret(monkeypatch)
     application = FastAPI()
     application.include_router(agent_memory.router)
-    install_admin_no_store(application, prefixes=(PATH,))
+    install_admin_no_store(application)
     repository = AsyncMock()
     repository.list_memories.side_effect = lambda user_id, repo: {
         "repo": repo,

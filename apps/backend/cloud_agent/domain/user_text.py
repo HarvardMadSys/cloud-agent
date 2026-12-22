@@ -33,8 +33,7 @@ def clean(value: Any, *, limit: int) -> str:
     if not isinstance(value, str):
         return ""
     value = normalize_text(value)
-    # Check normalized, untruncated text: stripping format characters must not
-    # turn an obfuscated credential field into a displayed secret.
+    # Normalized, untruncated text: format characters or truncation must not hide a credential.
     if CREDENTIAL.search(value):
         return ""
     if len(value) > limit:
@@ -46,8 +45,8 @@ def user_sentences(content: Any) -> list[str]:
     """The sentences a user wrote themselves, without quoted lines or code blocks."""
     if not isinstance(content, str):
         return []
-    # Remove whole quoted/code lines before sentence splitting, so later
-    # sentences in a blockquote cannot pass for the user's own words.
+    # Drop quoted and code lines first, so later sentences in a blockquote cannot pass for the
+    # user's own words.
     lines: list[str] = []
     fence_char: str | None = None
     fence_length = 0

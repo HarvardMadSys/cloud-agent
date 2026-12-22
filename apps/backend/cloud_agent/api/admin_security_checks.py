@@ -1,34 +1,7 @@
 """The admin Overview's security checklist, read-only.
 
-Each check reads what the control plane already holds: its saved settings,
-its own environment and the audit trail. The checks, in the order the card
-lists them, and when each fails:
-
-- ``signup``: public sign-up is on. Failed when anyone who signs up gets
-  agent use without an administrator (the ``domains`` approval policy with an
-  empty domain list, or a sign-in provider that approves the accounts it
-  creates); a warning while sign-up is on and new accounts still wait, or
-  only the listed domains are approved.
-- ``captcha``: public sign-up is on and no Turnstile secret key is saved, so
-  the sign-up forms check nothing beyond the rate limits. Failed. Passed while
-  sign-up is off. It also says whether the site key is saved, so the card can
-  link to whichever of the two keys is empty.
-- ``alert_webhook``: no alert webhook, so queue and server alerts reach only
-  the logs. A warning.
-- ``status_page``: no status page link, so people have nowhere to look during
-  an outage. A warning.
-- ``admin_token_use``: the shared ``ADMIN_TOKEN`` wrote audit entries in the
-  last :data:`ADMIN_TOKEN_WINDOW`; they name no person. A warning.
-- ``weak_credentials``: a credential the control plane reports at startup as
-  shorter than :data:`~cloud_agent.settings.MINIMUM_CREDENTIAL_BYTES`
-  (:func:`~cloud_agent.settings.weak_credentials`). Failed.
-
-Missing required setup (the web app URL, the sandbox manager credential and
-the rest of :func:`cloud_agent.settings.setup_status`) is not repeated here:
-the setup notice above every admin page already names it.
-
-Nothing returned is a secret, and no check says more about one than whether
-it is set, except that a credential shorter than the minimum is named.
+Nothing returned is a secret, and no check says more about one than whether it is set, except
+that a credential shorter than the minimum is named.
 """
 
 from __future__ import annotations
@@ -44,7 +17,7 @@ from cloud_agent.accounts.config import signup_flag_enabled
 from cloud_agent.accounts.policy import approval_policy
 from cloud_agent.api.deps import ENV_ADMIN_TOKEN, get_storage, require_store, verify_admin_access
 from cloud_agent.application.sign_in_provider import approves_new_accounts, offered_provider
-from cloud_agent.schemas import (
+from cloud_agent.schemas.admin_security_checks import (
     AdminSecurityChecks,
     AdminTokenSecurityCheck,
     CaptchaSecurityCheck,
@@ -64,10 +37,8 @@ if TYPE_CHECKING:
     from cloud_agent.ports.admin_queries import AdminOverviewQueries
     from cloud_agent.schemas.admin_security_checks import SecurityCheckStatus
 
-#: How far back the shared token's audit entries are counted.
 ADMIN_TOKEN_WINDOW = timedelta(days=7)
 
-#: The status page link the header and the outage notice show.
 STATUS_PAGE_SETTING = "site.status_url"
 
 

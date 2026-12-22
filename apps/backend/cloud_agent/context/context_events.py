@@ -1,25 +1,8 @@
 """A conversation's context events: what entered, left or changed its context.
 
-Five kinds, each only where a record says so:
-
-- **injection**: what the platform wrapped a turn's prompt in at claim
-  (attachments, durable memory, skills, SSH servers, goal; plugins by name),
-  and text the CLI itself added to the conversation (Claude's non-replayed
-  user lines, pi's extension messages, a server's synthetic message parts);
-- **compaction**: the CLI's compaction reports, with the CLI's own sizes when
-  it gave them;
-- **prune**: Kilo marking an earlier tool output as cleared before a request
-  that would be too large (OpenCode's prune is off in the platform's config);
-- **model_switch**: a turn run on another model than the turn before it, or
-  a request reporting another model than the one before it in its turn;
-- **mode**: Claude Code entering or leaving plan mode, or starting a turn in
-  another permission mode than the previous one.
-
-Everything is read from the attempt profiles the Context view already reads
-(:mod:`cloud_agent.context.context_profile`), so this costs no read of its own. Sizes
-are only shown where they are recorded: a CLI's compaction sizes as the CLI's,
-character counts as estimates. A token rise or drop on its own is never an
-event, and a clipped stored preview is not a prune.
+Read from the attempt profiles the Context view already reads: what the platform or the CLI
+injected, the CLI's compaction reports, Kilo's prunes, model switches and Claude Code's permission
+modes. Sizes appear only where they are recorded; a token rise or drop on its own is never an event.
 """
 
 from __future__ import annotations
@@ -34,7 +17,6 @@ from cloud_agent.context.context_profile import profile_is_current
 
 EventKind = Literal["injection", "compaction", "prune", "model_switch", "mode"]
 EVENT_KINDS: tuple[EventKind, ...] = ("injection", "compaction", "prune", "model_switch", "mode")
-#: Events one view lists; the rest are counted (``events_omitted``).
 MAX_VIEW_EVENTS = 500
 
 EventSupport = Literal["reported", "partly_reported", "not_reported"]
@@ -46,8 +28,7 @@ class ContextEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: EventKind
-    #: Who produced it: ``platform_memory``, ``claude_user_line``,
-    #: ``opencode_prune``, ``cli_compact_boundary``, ``turn_settings``…
+    #: Who produced it: ``platform_memory``, ``opencode_prune``, ``turn_settings``…
     source: str
     label: str | None = None
     names: list[str] = Field(default_factory=list)
@@ -58,20 +39,17 @@ class ContextEvent(BaseModel):
     seq: int | None = None
     event_id: int | None = None
     at: datetime | None = None
-    #: Characters the record measured, and their estimate in tokens.
     chars: int | None = None
     tokens: int | None = None
     #: ``cli``: the CLI's own count (compactions); ``estimate``: from characters.
     tokens_basis: Literal["cli", "estimate"] | None = None
-    #: A compaction's sizes as the CLI reported them.
     before_tokens: int | None = None
     after_tokens: int | None = None
-    #: A model switch's or mode change's two sides; ``None`` when unknown.
+    #: A model switch's or mode change's two sides.
     from_value: str | None = None
     to_value: str | None = None
-    #: From an attempt that was retried, so its turn's context did not keep it.
+    #: From a retried attempt, so its turn's context did not keep it.
     superseded: bool = False
-    #: From a Fork's copy of its source's turn.
     copied: bool = False
 
 
@@ -83,19 +61,16 @@ class EventCapability(BaseModel):
     runtime: str
     kind: EventKind
     support: EventSupport
-    #: A reason key the client words: ``platform_only``, ``no_native_record``…
     reason: str | None = None
 
 
-#: What each pinned runtime's records can show (checked against their streams).
 _SUPPORT: dict[str, dict[EventKind, tuple[EventSupport, str | None]]] = {
     "claude-code": {
         "injection": ("partly_reported", "since_this_release"),
         "compaction": ("reported", None),
         "prune": ("not_reported", "claude_microcompact_unrecorded"),
         "model_switch": ("reported", "turn_settings"),
-        # The start-up permission mode and the plan-mode tool calls were
-        # always stored; a mode the owner toggles inside the CLI is not.
+        # A mode the owner toggles inside the CLI is not stored.
         "mode": ("partly_reported", "claude_plan_tools"),
     },
     "codex": {
@@ -115,8 +90,6 @@ _SUPPORT: dict[str, dict[EventKind, tuple[EventSupport, str | None]]] = {
     "opencode": {
         "injection": ("partly_reported", "since_this_release"),
         "compaction": ("reported", None),
-        # 1.18.9 prunes only with ``compaction.prune`` set, which defaults to
-        # false and which the platform's config does not set: none happen.
         "prune": ("not_reported", "opencode_prune_off"),
         "model_switch": ("reported", "turn_settings"),
         "mode": ("not_reported", "platform_fixed_mode"),
@@ -124,8 +97,7 @@ _SUPPORT: dict[str, dict[EventKind, tuple[EventSupport, str | None]]] = {
 }
 _SUPPORT["kilo"] = {
     **_SUPPORT["opencode"],
-    # 7.4.17 prunes before a request whose payload is too large (seen, mid
-    # turn); its end-of-turn prune also needs ``compaction.prune`` set.
+    # 7.4.17 prunes before a request whose payload is too large; its end-of-turn prune is off.
     "prune": ("partly_reported", "kilo_payload_limit_only"),
 }
 _UNKNOWN: dict[EventKind, tuple[EventSupport, str | None]] = dict.fromkeys(
@@ -280,11 +252,7 @@ def assemble_context_events(
     jobs: Sequence[Mapping[str, Any]],
     by_job: Mapping[str, Sequence[Mapping[str, Any]]],
 ) -> tuple[list[ContextEvent], dict[str, int], int]:
-    """The conversation's events in turn, attempt and stream order; counts by kind.
-
-    Returns the listed events (bounded), the count of every kind over all of
-    them, and how many were left out of the list.
-    """
+    """The events in order (bounded), every kind's count, and how many were left out."""
     events: list[ContextEvent] = []
     previous_model: str | None = None
     for job in jobs:
@@ -317,7 +285,7 @@ def assemble_context_events(
     for event in events:
         if not event.superseded:
             counts[event.kind] += 1
-    # Events an attempt's profile could not keep are counted, not listed.
+    # An attempt's profile counts the events it could not keep.
     kept_back = sum(
         int((attempt.get("profile") or {}).get("events_omitted") or 0)
         for attempts in by_job.values()

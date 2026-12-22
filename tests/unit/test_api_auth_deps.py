@@ -1,18 +1,4 @@
-"""The auth dependencies (``cloud_agent.api.deps``).
-
-These eight raised ``NotImplementedError`` until they were implemented, with
-the ported API tests supplying stand-ins for them. They are real now, and this
-file is what stops them regressing into something permissive: nearly every
-case here asserts a *refusal*, because the failure mode that matters is a
-dependency that says yes when it cannot know.
-
-The credential boundaries that would be quietest if they broke:
-
-- an **unset** ``ADMIN_TOKEN`` must open nothing, rather than matching the
-  empty string a caller can trivially present;
-- ``X-Forwarded-For`` must be **ignored by default**, or the audit trail
-  records whatever the caller typed.
-"""
+"""The auth dependencies (``cloud_agent.api.deps``)."""
 
 from __future__ import annotations
 
@@ -105,12 +91,7 @@ async def test_a_worker_token_is_recognized_as_one() -> None:
 
 
 async def test_the_agent_token_prefix_still_matches_what_tokens_mints(monkeypatch) -> None:
-    """The prefix is a literal here and private there; this is the tripwire.
-
-    If the two ever drift, a worker token stops being recognized as one and
-    starts being tried as an API key — which is the exact confusion the
-    namespace check exists to prevent.
-    """
+    """The prefix is a literal here and private there; this is the tripwire."""
     from cloud_agent.tokens import mint_worker_token
 
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "unit-test-secret")
@@ -134,10 +115,7 @@ async def test_the_session_cookie_authenticates(client: AsyncClient) -> None:
 
 
 async def test_a_bearer_session_authenticates_too(client: AsyncClient) -> None:
-    """The programmatic caller holding a session is not turned away.
-
-    It is the same credential; the cookie is only how a browser carries it.
-    """
+    """The programmatic caller holding a session is not turned away."""
     response = await client.get("/who", headers={"Authorization": f"Bearer {_session()}"})
 
     assert response.status_code == 200
@@ -209,12 +187,7 @@ async def test_a_worker_token_is_not_read_as_a_session(client: AsyncClient) -> N
 
 
 async def test_the_admin_token_opens_the_admin_door(client: AsyncClient, monkeypatch) -> None:
-    """The token opens the door with or without a session secret.
-
-    A deployment that authenticates machines only keeps working: the token is
-    compared before any session is verified, so 503 is the answer for callers
-    who need session verification — not for the one door that does not.
-    """
+    """The token opens the door with or without a session secret."""
     monkeypatch.setenv(deps.ENV_ADMIN_TOKEN, "the-admin-token")
 
     response = await client.get("/admin", headers={"Authorization": "Bearer the-admin-token"})
@@ -250,11 +223,7 @@ async def test_a_wrong_admin_token_is_refused(client: AsyncClient, monkeypatch) 
 async def test_a_non_ascii_admin_token_is_refused_not_a_server_error(
     client: AsyncClient, monkeypatch
 ) -> None:
-    """A header value the comparison cannot take as text still fails closed.
-
-    Header values reach the app as latin-1 text, and ``hmac.compare_digest``
-    raises on a non-ASCII ``str`` — which was a 500 instead of a refusal.
-    """
+    """A header value the comparison cannot take as text still fails closed."""
     monkeypatch.setenv(deps.ENV_ADMIN_TOKEN, "the-admin-token")
 
     response = await client.get("/admin", headers={"Authorization": b"Bearer th\xe9-admin-token"})
@@ -287,12 +256,7 @@ async def test_a_session_without_agent_admin_is_refused_at_the_admin_door(
 async def test_the_admin_door_diagnoses_a_missing_secret_the_same_way(
     client: AsyncClient, monkeypatch
 ) -> None:
-    """One misconfiguration, one diagnosis.
-
-    This used to answer 401 while ``get_current_user`` answered 503 for the
-    identical cause — an unset session secret. The 401 sent an operator
-    hunting for a credential problem that did not exist.
-    """
+    """One misconfiguration, one diagnosis."""
     client.cookies.set(LOCAL_SESSION_COOKIE, _session())
     monkeypatch.delenv(ENV_LOCAL_SESSION_SECRET, raising=False)
 
@@ -314,12 +278,7 @@ async def test_the_forwarded_header_is_ignored_by_default(client: AsyncClient) -
 async def test_a_trusted_header_records_the_hop_the_nearest_proxy_wrote(
     client: AsyncClient, monkeypatch
 ) -> None:
-    """An appending proxy passes the caller's own entries through untouched.
-
-    nginx's ``$proxy_add_x_forwarded_for`` adds the peer it saw to the right of
-    whatever the caller sent, so everything to the left of the last entry is
-    the caller's to choose — and an audit row must not record that.
-    """
+    """An appending proxy passes the caller's own entries through untouched."""
     monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
 
     response = await client.get("/ip", headers={"X-Forwarded-For": "10.9.9.9, 192.0.2.44"})
@@ -330,11 +289,7 @@ async def test_a_trusted_header_records_the_hop_the_nearest_proxy_wrote(
 async def test_a_proxy_that_appends_its_own_header_line_is_the_one_recorded(
     client: AsyncClient, monkeypatch
 ) -> None:
-    """HAProxy adds a second line instead of editing the caller's.
-
-    Reading only the first line would take its last entry from a header the
-    caller wrote in full.
-    """
+    """HAProxy adds a second line instead of editing the caller's."""
     monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
 
     response = await client.get(
@@ -346,11 +301,7 @@ async def test_a_proxy_that_appends_its_own_header_line_is_the_one_recorded(
 
 
 async def test_a_trusted_deployment_never_reads_x_real_ip(client: AsyncClient, monkeypatch) -> None:
-    """The setting trusts ``X-Forwarded-For``; a proxy may pass ``X-Real-IP`` through.
-
-    A request that arrived without ``X-Forwarded-For`` still records an address:
-    the socket's.
-    """
+    """The setting trusts ``X-Forwarded-For``; a proxy may pass ``X-Real-IP`` through."""
     monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
 
     response = await client.get("/ip", headers={"X-Real-IP": "198.51.100.7"})
@@ -431,12 +382,7 @@ async def test_a_trusted_entry_that_names_no_address_records_the_socket(
 async def test_each_spelling_of_one_address_counts_in_the_same_windows(
     monkeypatch, spellings, bucket
 ) -> None:
-    """Sign-in, sign-up and code limits are kept per ``client_bucket``.
-
-    Keyed with the port, a caller trying passwords over a new connection each
-    time would find a fresh window every time. An IPv4 address mapped into
-    IPv6 is that IPv4 address; IPv6 in any case is one /64.
-    """
+    """Sign-in, sign-up and code limits are kept per ``client_bucket``."""
     monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
 
     buckets = {
@@ -470,12 +416,7 @@ class _RecordingAudit:
 
 
 class _RecordingStore:
-    """An assembly: it holds the capability, and has no top-level method.
-
-    That is the shape that made the bug invisible — `Storage` after #210
-    exposes `audit`, and asking it for `record_admin_action` by name answered
-    "no such method" for a store that had one.
-    """
+    """An assembly: it holds the capability, and has no top-level method."""
 
     def __init__(self, explode: bool = False) -> None:
         self.audit = _RecordingAudit(explode=explode)
@@ -488,7 +429,6 @@ async def test_an_admin_action_reaches_the_trail() -> None:
         store,
         "203.0.113.9",
         "agent.runner_host.drain",
-        None,
         {"host": "runner-a"},
         actor_id="admin-1",
     )
@@ -498,7 +438,6 @@ async def test_an_admin_action_reaches_the_trail() -> None:
             "action": "agent.runner_host.drain",
             "actor_id": "admin-1",
             "admin_ip": "203.0.113.9",
-            "target_user_id": None,
             "details": {"host": "runner-a"},
             "success": True,
         }
@@ -511,11 +450,7 @@ async def test_no_store_is_a_silent_no_op() -> None:
 
 
 async def test_a_store_without_the_capability_never_raises() -> None:
-    """Never raises, whatever the store turns out to be.
-
-    The drain has already happened by the time this is called; turning a store
-    that cannot record into a 500 would report the action as failed.
-    """
+    """Never raises, whatever the store turns out to be."""
 
     class _Old:
         pass

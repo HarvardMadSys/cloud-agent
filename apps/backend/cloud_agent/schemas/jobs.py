@@ -37,58 +37,33 @@ from cloud_agent.skills.models import (
 from cloud_agent_shared.model_connections import MODEL_SOURCE_ID_PATTERN
 from cloud_agent_shared.plugins import MAX_SANDBOX_PLUGINS, SandboxPlugin
 
-# Where a job's `base_ref` lives once it is persisted. The column stores the
-# resolved `base_sha` — a branch moves — so the branch the owner actually
-# picked is kept alongside it in `metadata` under a reserved key, which the API
-# strips back out on the way to the client. Reserved means the creation path
-# drops any caller-supplied copy: it is a fact the server resolved, and the
-# conversation shows it as the branch its work started from, so a caller
-# must not be able to forge one.
+# The metadata key for the branch the owner picked, since the column stores only the
+# resolved commit. Reserved: creation drops a caller's copy, which could forge it.
 BASE_REF_METADATA_KEY = "_agent_base_ref"
 
-#: What a follow-up sends to clear an inherited effort. A plain null cannot
-#: mean this: null is what "no override, inherit" already sends, and the two
-#: have to be distinguishable or a thread that once chose an effort could never
-#: stop choosing one.
+#: What a follow-up sends to clear an inherited effort; null means "inherit".
 RESET_REASONING_EFFORT = "auto"
 
-#: Caller metadata is stored on the first turn, copied onto every later turn of
-#: the conversation and returned with every job read, so it is bounded by key
-#: count and by its serialized size rather than left to the proxy in front.
+#: Metadata is copied onto every later turn and returned with every job read.
 MAX_JOB_METADATA_KEYS = 64
 MAX_JOB_METADATA_BYTES = 16 * 1024
 
-
-#: What a turn runs on; see ``cloud_agent_shared.model_connections``. An
-#: owner's own connection (``mconn_``), one the deployment provides
-#: (``oconn_``), or its agent's subscription (``sub_<runtime>``,
-#: ``cloud_agent_shared.subscriptions``).
+#: An owner's connection (``mconn_``), a provided one (``oconn_``) or a subscription (``sub_``).
 MODEL_CONNECTION_ID_PATTERN = MODEL_SOURCE_ID_PATTERN
 _UUID_PATTERN = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 
 
-# Unknown fields are still ignored here rather than refused, unlike a message's
-# body: refusing them would answer 422 to a client that sends a field this
-# model does not declare, an API change to make on its own.
 class AgentJobCreate(BaseModel):
     """Request body for creating an agent job."""
 
     repo: str | None = Field(
         ...,
-        # Shape-checked here as well as against the entitlement allowlist: the
-        # value is interpolated into a clone URL and handed to git, which reads
-        # a leading `-` as an option wherever it appears.
+        # Interpolated into a clone URL, and git reads a leading `-` as an option.
         pattern=REPO_PATTERN,
         max_length=140,
-        # Still required: a client that leaves the field out is refused rather
-        # than handed a workspace with no repository to push to.
-        description=(
-            "Target repository, e.g. 'owner/name'. An explicit null starts a temporary "
-            "workspace: the sandbox starts empty and has no repository to push to."
-        ),
+        # Required: a client that leaves it out must not get a workspace with no repository.
+        description="Target repository, 'owner/name'; null starts an empty temporary workspace.",
     )
-    # The same bounds and blank check a message to the conversation has: this
-    # is that conversation's first message.
     task_prompt: str = Field(
         ..., min_length=1, max_length=100_000, description="What the agent should do."
     )
@@ -101,24 +76,12 @@ class AgentJobCreate(BaseModel):
     model_connection_id: str | None = Field(
         None,
         pattern=MODEL_CONNECTION_ID_PATTERN,
-        description=(
-            "Where the model runs: one of the owner's own model connections, one the "
-            "deployment provides, or the agent's own subscription (`sub_<runtime>`) "
-            "where the deployment offers it. A task without one is refused with "
-            "`model_connection_required`. Together with `model` this names the source "
-            "unambiguously: the same id may exist on several connections."
-        ),
+        description="An owner's or provided connection, or the agent's subscription (`sub_<runtime>`).",
     )
     reasoning_effort: str | None = Field(
         None,
         max_length=32,
-        description=(
-            "How hard the model should think. Null is Auto — no instruction, "
-            "whatever the runtime and model do by default. A value must be one "
-            "both the runtime and the chosen model accept (the intersection "
-            "reported by /config); anything else is a 400 rather than a "
-            "silently dropped or nearest-value setting."
-        ),
+        description="Null is Auto. A value the runtime and model do not both accept is a 400.",
     )
     environment_id: str | None = Field(None, max_length=80)
     environment_revision: int | None = Field(None, ge=0)
@@ -126,26 +89,16 @@ class AgentJobCreate(BaseModel):
     setup_script: str | None = Field(
         None,
         max_length=8000,
-        description=(
-            "Shell run in the sandbox before the agent starts. What it adds "
-            "to a new workspace remains in its retained container. Omitted inherits "
-            "the selected environment; explicit null disables its install script."
-        ),
+        description="Shell run before the agent starts. Omitted inherits the environment's; null disables it.",
     )
     base_ref: str | None = Field(
         None,
         max_length=255,
-        description=(
-            "Branch to work from. Resolved to a commit at creation and stored as "
-            "base_sha, because a branch moves and the conversation works from one "
-            "commit. Jobs that name none start from the repository's default branch."
-        ),
+        description="Branch to work from, resolved to a commit at creation; default: the default branch.",
     )
     base_sha: str | None = Field(
         None,
-        # A bare commit hash: git reads a leading `-` as an option even where
-        # an operand is expected, so an unconstrained ref would be an argument
-        # injection into the trusted runner that holds the clone token.
+        # A bare commit hash: git reads a leading `-` as an option.
         pattern=r"^[0-9a-fA-F]{7,64}$",
         description="Commit SHA to work from.",
     )
@@ -162,39 +115,21 @@ class AgentJobCreate(BaseModel):
     mcp_bindings: list[McpBindingInput] | None = Field(
         None,
         max_length=16,
-        description=(
-            "MCP connections this session may use, with the capabilities it may use on "
-            "each. Omitted means none: there is no implicit default, because connecting "
-            "a server is not the same decision as letting a task call it."
-        ),
+        description="MCP connections this session may use, with their capabilities. Omitted means none.",
     )
     ssh_server_ids: list[Annotated[str, Field(pattern=_UUID_PATTERN)]] | None = Field(
         None,
         max_length=1024,
-        description=(
-            "SSH servers this chat can reach: the owner's servers that passed their check. "
-            "Omitted means none."
-        ),
+        description="The owner's checked SSH servers this chat can reach. Omitted means none.",
     )
     attachment_ids: list[Annotated[int, Field(gt=0, strict=True)]] | None = Field(
         None,
         max_length=50,
-        description=(
-            "Staged uploads to place under /uploads in the sandbox. Omitted attaches "
-            "nothing: unlike skills there are no account defaults, because an upload "
-            "is something done for this one task rather than a standing preference."
-        ),
+        description="Staged uploads to place under /uploads. Omitted attaches nothing.",
     )
     goal: GoalInput | None = Field(
         None,
-        description=(
-            "A completion condition for this conversation. The platform judges it at "
-            "the end of every turn and queues the next turn itself while the objective "
-            "is unmet. There is no round limit unless the caller states one with "
-            "max_rounds: by default the goal continues until it is met, paused, cleared, "
-            "blocked on the owner, or stopped by an existing run-time limit. Omitted "
-            "means no goal: nothing continues without the owner asking again."
-        ),
+        description="A completion condition: the platform queues turns until it is met or stopped.",
     )
     metadata: dict[str, Any] | None = Field(
         None,
@@ -224,12 +159,7 @@ class AgentJobCreate(BaseModel):
 
     @model_validator(mode="after")
     def temporary_workspace_names_no_repository(self) -> AgentJobCreate:
-        """Refuse a branch, commit or repository environment without a repository.
-
-        Each of these names something inside one repository. Ignoring them on a
-        temporary workspace would run a task in a place other than the one its
-        request described.
-        """
+        """Refuse a branch, commit or repository environment without a repository."""
         if self.repo is None:
             named = [
                 name for name in ("base_ref", "base_sha", "environment_id") if getattr(self, name)
@@ -261,20 +191,9 @@ class AgentJobCreate(BaseModel):
         return value
 
 
-#: Why a turn is not a Fork anchor now. ``api._job_views.native_fork_blocker``
-#: returns the first that applies, checked in this order: the conversation has
-#: no workspace, a run is still going in it, a Fork of it is being made, the
-#: turn did not succeed, its agent has no native fork, it ran on the owner's own
-#: subscription, its host cannot fork, or its native session is not ready.
+#: Why a turn is not a Fork anchor now (``api._job_views.native_fork_blocker``).
 NativeForkBlocker = Literal[
-    "running",
-    "forking",
-    "not_succeeded",
-    "runtime",
-    "subscription",
-    "host",
-    "session",
-    "workspace",
+    "running", "forking", "not_succeeded", "runtime", "subscription", "host", "session", "workspace"
 ]
 
 
@@ -285,21 +204,19 @@ class AgentJobResponse(BaseModel):
     thread_id: str
     parent_job_id: str | None = None
     turn_no: int
-    #: Null for a temporary workspace, which has no repository.
+    #: Null for a temporary workspace.
     repo: str | None
     task_prompt: str
-    #: Thread pages may preview wide fields; GET /jobs/{id} returns full detail.
+    #: Thread pages may preview wide fields; ``GET /jobs/{id}`` returns full detail.
     thread_preview: bool = False
     title: str | None = None
     title_source: str | None = None
     runtime: str
     model: str
-    #: The owner's model connection this turn runs on; null only on a turn from
-    #: before connections were the only source, which runs on nothing.
+    #: Null only on a turn from before connections were the only source.
     model_connection_id: str | None = None
     execution_profile: ExecutionProfile = ExecutionProfile.TRUSTED_V1
-    #: Null means Auto. The UI renders nothing for it: an absent chip is the
-    #: honest display of "nobody chose".
+    #: Null means Auto.
     reasoning_effort: str | None = None
     base_ref: str | None = None
     base_sha: str | None = None
@@ -312,39 +229,23 @@ class AgentJobResponse(BaseModel):
         None, description="The pull request this turn's agent opened, if it opened one."
     )
     detail: str | None = None
-    # Raised by one each time the row changes. A tab that also receives this
-    # row from the owner's change stream keeps whichever revision is higher;
-    # the conversation's fields (title, pin) follow ``thread_revision``.
+    # Raised each time the row changes: a tab keeps the higher revision. The
+    # conversation's fields (title, pin) follow ``thread_revision``.
     revision: int
     thread_revision: int = 0
-    # Set on turns created by a fork: the original turn this row copies.
+    # The original turn, on a turn a Fork copied.
     forked_from_job_id: str | None = None
     metadata: dict[str, Any] | None = None
-    # How this turn came to exist, and what it was asked to do about the
-    # conversation's goal. A snapshot: editing the objective later never
-    # rewrites what this turn was told or what it reported.
+    # A snapshot: editing the objective never rewrites what this turn was told.
     turn_source: Literal["human", "goal"] = "human"
     goal_round: int | None = None
     # What this turn's final message said about the goal, and how it read.
-    # ``goal_report_parse`` is the platform's own reading — ``absent``,
-    # ``valid``, ``invalid`` or ``unavailable`` — and is what the owner's page
-    # renders the block from. ``goal_report_detail`` explains a parse that
-    # failed, or the sentence a valid report carried.
     goal_report_parse: GoalReportParse | None = None
     goal_report_outcome: GoalReportOutcome | None = None
     goal_report_detail: str | None = None
-    goal_repair_round: int | None = None
-    # The conversation's *live* goal, on every turn of it, the way ``title`` is.
-    # Editing the objective is visible here immediately; ``goal_round`` above is
-    # what this particular turn ran against.
+    # The conversation's live goal, on every turn of it.
     goal: GoalView | None = None
-    # Labels and revisions only. The owner never sees a connection's address or
-    # credential — those are the two things this service's MCP relay keeps off
-    # the sandbox-facing wire.
     skills: list[SelectedSkill] = Field(default_factory=list)
-    #: What this turn attached, without the bytes. The rows behind these ids
-    #: are the single copy of the content, so a fork references the same
-    #: immutable uploads rather than duplicating them.
     attachments: list[AttachmentRef] = Field(default_factory=list)
     plugins: list[SandboxPlugin] = Field(default_factory=list)
     mcp_bindings: list[McpBindingSummary] = Field(default_factory=list)
@@ -352,25 +253,12 @@ class AgentJobResponse(BaseModel):
     updated_at: str | None = None
     pinned_at: str | None = None
     archived_at: str | None = None
-    # Attempt continuity telemetry. A retained follow-up reports hot or
-    # warm-native; a first NEW turn has no continuity rung.
-    #
-    # **Populated only by the single-job read** (``GET /jobs/{id}``), which is
-    # the one the turn view renders from. List and thread reads leave all
-    # telemetry fields null rather than paying a per-row lookup for data that
-    # those paths never display — so a null here means "not fetched on this path",
-    # which is NOT the same statement as ``resources.coverage == 0``
-    # ("fetched, and nothing could be measured"). A future consumer that
-    # wants these in a listing needs a batched read, not a loop.
+    # The telemetry fields below are populated only by ``GET /jobs/{id}``: null elsewhere
+    # means "not fetched", which is not ``resources.coverage == 0``.
     telemetry_attempt_id: int | None = None
     continuity_mode: Literal["hot", "warm_native"] | None = None
-    # Product-level context correctness for restartable chats. Kept beside the
-    # optimization rung above: RESTORED can be warm_native today and another
-    # native transport tomorrow without rewriting what the user was promised.
     context_status: Literal["new", "live", "restored", "lost"] | None = None
-    # Process residency is deliberately separate from context correctness.
-    # A RESTORED turn may already be HOT again, while a LIVE context may be
-    # briefly WARM during a member-only process restart.
+    # Separate from context correctness: a RESTORED turn may be HOT again.
     resident_state: Literal["stopped", "starting", "live", "restarting", "lost"] | None = None
     sandbox_id: str | None = None
     workspace_shared: bool = False
@@ -379,42 +267,24 @@ class AgentJobResponse(BaseModel):
     native_fork_available: bool = False
     native_fork_unavailable: NativeForkBlocker | None = Field(
         None,
-        description=(
-            "Why this turn cannot be forked now, the first reason that applies; "
-            "null exactly when native_fork_available is true."
-        ),
+        description="The first reason that applies; null exactly when native_fork_available is true.",
     )
     mid_turn_input_supported: bool = Field(
-        False,
-        description=(
-            "Whether a waiting message can be sent into this job's turn while it "
-            "runs (POST /threads/{thread_id}/messages/{message_id}/send-now): the "
-            "host that holds the conversation can steer its runtime."
-        ),
+        False, description="Whether a waiting message can be sent into this turn while it runs."
     )
     workspace_pr_url: str | None = Field(
         None,
-        description=(
-            "The newest pull request this conversation's agent opened through the GitHub relay."
-        ),
+        description="The newest pull request the conversation's agent opened through the GitHub relay.",
     )
     workspace_epoch: int | None = None
-    # These clocks and duration describe the newest execution attempt, not
-    # queue time or a sum across historical attempts. They are populated from
-    # that attempt's recorded timestamps on the single-job read only; null
-    # also covers an unavailable/unfetched record, not just a turn yet to run.
-    # In particular, updated_at is never a substitute for a missing finish.
+    # The newest attempt's clocks, not queue time or a sum across attempts.
     started_at: str | None = None
     finished_at: str | None = None
     duration_ms: int | None = None
     resources: AttemptResources | None = None
-    # Only summaries are repeated in job reads; resource details are fetched
-    # for the selected attempt through its own endpoint.
+    # Summaries only; an attempt's details have their own endpoint.
     attempt_telemetry: list[AgentAttemptSummary] = Field(default_factory=list)
-    # Source control connection state. The composer is gated on this rather
-    # than offering pickers that submit something else: with no App installed
-    # there is no repository to work on, and a task box that looks ready is a
-    # worse answer than one that says what is missing.
+    # The composer is gated on these.
     github_connected: bool = False
     github_install_url: str | None = None
 

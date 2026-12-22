@@ -257,7 +257,7 @@ describe('reads ahead of an opening', () => {
 
 describe('owner-scoped usage snapshots', () => {
   const USAGE = {
-    runtime: { source: 'runtime', input_tokens: 1, output_tokens: 1, cache_read_tokens: null },
+    runtime: { input_tokens: 1, output_tokens: 1, cache_read_tokens: null },
   } as AgentJobUsageApi;
 
   it('keeps one snapshot per job and answers nothing before one is kept', () => {

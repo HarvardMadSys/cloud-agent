@@ -1,10 +1,4 @@
-"""Real HTTP: an idle host hears of an environment run in a wait's answer, and its claim closes it.
-
-The worker and environment routers, their dependencies and the transport are
-real, with the signal the main listener has. Storage is a stand-in that hands
-out the runs the test chooses; the writers that announce a run and the listener
-are in the ``dbtest`` tier (``test_environment_run_announcements.py``).
-"""
+"""Real HTTP: an idle host hears of an environment run in a wait's answer, and its claim closes it."""
 
 from __future__ import annotations
 
@@ -45,7 +39,7 @@ def _app(signal: WorkSignal, runs: list[dict[str, Any] | None]) -> tuple[FastAPI
     app.dependency_overrides[get_storage] = lambda: SimpleNamespace(environments=repository)
     app.dependency_overrides[get_owner_directory] = lambda: owners
     app.dependency_overrides[get_agent_app_credentials] = lambda: None
-    app.dependency_overrides[worker.verify_claiming_host] = lambda: {
+    app.dependency_overrides[worker.authenticate_host] = lambda: {
         "host": HOST,
         "credential_hash": "hash",
     }
@@ -53,12 +47,7 @@ def _app(signal: WorkSignal, runs: list[dict[str, Any] | None]) -> tuple[FastAPI
 
 
 async def _parked(signal: WorkSignal) -> None:
-    """Until the host's wait has reached ``signal`` and parked there.
-
-    A request that is not answered yet may still be on its way through the
-    HTTP stack, longer than any fixed sleep on a loaded machine, and a run
-    announced before the wait parks wakes nothing.
-    """
+    """Until the host's wait has reached ``signal`` and parked there."""
     async with asyncio.timeout(5):
         while not parked_waits(signal, HOST):
             await asyncio.sleep(0.01)

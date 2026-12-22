@@ -63,11 +63,10 @@ async def setup_diagnostic(monkeypatch, *, fail=False, authenticated=False):
     monkeypatch.setattr(protocol, "discover", discover)
     monkeypatch.setattr(mcp_connections, "McpHost", lambda **kwargs: built)
     task = asyncio.create_task(
-        mcp_connections._diagnose(
+        mcp_connections.test_connection(
             connection_id=row["id"],
             user={"user_id": "owner"},
             store=store,
-            record=True,
         )
     )
     await asyncio.wait_for(entered.wait(), timeout=1)
@@ -176,8 +175,8 @@ async def test_losing_refresh_cannot_mark_replacement_credential_as_failed(monke
 
     monkeypatch.setattr(mcp_connections, "ensure_fresh", replaced_during_refresh)
     with pytest.raises(HTTPException) as exc:
-        await mcp_connections._diagnose(
-            connection_id=row["id"], user={"user_id": "owner"}, store=store, record=True
+        await mcp_connections.test_connection(
+            connection_id=row["id"], user={"user_id": "owner"}, store=store
         )
     assert exc.value.status_code == 409
     assert store.connections[row["id"]]["status"] == "draft"
@@ -273,8 +272,8 @@ async def test_a_catalogue_past_its_bound_is_refused_and_not_stored(monkeypatch)
         ),
     )
     monkeypatch.setattr(mcp_connections, "McpHost", lambda **kwargs: built)
-    result = await mcp_connections._diagnose(
-        connection_id=row["id"], user={"user_id": "owner"}, store=store, record=True
+    result = await mcp_connections.test_connection(
+        connection_id=row["id"], user={"user_id": "owner"}, store=store
     )
     assert not result.ok
     assert result.error_kind == "protocol_incompatible"

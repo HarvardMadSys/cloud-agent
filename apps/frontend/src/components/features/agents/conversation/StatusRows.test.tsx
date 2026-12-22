@@ -61,7 +61,12 @@ function retries(first: number, count: number, seconds: number, extra = {}): Age
 
 function list(
   log: AgentJobEventApi[],
-  options: { live?: boolean; presentation?: TranscriptPresentation; firstRun?: boolean } = {},
+  options: {
+    live?: boolean;
+    presentation?: TranscriptPresentation;
+    completed?: boolean;
+    firstRun?: boolean;
+  } = {},
 ) {
   const events = displayEvents(log, RUNNING_JOB);
   return <EventList events={events} jobId={jobId} {...options} />;
@@ -191,14 +196,15 @@ describe('the agent ending its turn', () => {
     event(7, 'lifecycle', { phase: 'result' }),
   ];
 
-  it('says Agent finished only once the run has ended, outside the Detailed view', () => {
+  it('never says Agent finished outside the Detailed view, running or ended', () => {
     for (const presentation of ['compact', 'standard'] as const) {
       const { rerender, unmount } = render(list(ENDED, { live: true, presentation }));
-      // The platform is still saving the workspace: the run's status line says so.
       expect(screen.queryByText('Agent finished')).not.toBeInTheDocument();
       expect(anchor(7)).toBeNull();
-      rerender(list(ENDED, { presentation }));
-      expect(screen.getByText('Agent finished')).toBeInTheDocument();
+      rerender(list(ENDED, { presentation, completed: true }));
+      expect(screen.getByText('Done.')).toBeInTheDocument();
+      expect(screen.queryByText('Agent finished')).not.toBeInTheDocument();
+      expect(anchor(7)).toBeNull();
       unmount();
     }
   });
@@ -208,14 +214,13 @@ describe('the agent ending its turn', () => {
     expect(screen.getByText('Agent finished')).toBeInTheDocument();
     expect(anchor(7)).not.toBeNull();
     const events = displayEvents(ENDED, RUNNING_JOB);
-    expect(hiddenRows(events, 'detailed', true)).toEqual([]);
+    expect(hiddenRows(events, 'detailed')).toEqual([]);
   });
 
   it('leaves the line that says the run is finishing as the transcript’s end', () => {
     const events = displayEvents(ENDED, RUNNING_JOB);
     expect(showsLiveStatus(true, events, 'standard')).toBe(true);
-    expect(hiddenRows(events, 'standard', true)).toEqual([events.length - 1]);
-    expect(hiddenRows(events, 'standard')).toEqual([]);
+    expect(hiddenRows(events, 'standard')).toEqual([events.length - 1]);
   });
 });
 

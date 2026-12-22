@@ -1,8 +1,4 @@
-"""The OAuth callback's refusals that need no database read.
-
-Split from the callback, which :mod:`cloud_agent.api.mcp_authorization` answers;
-each function names the message the callback redirects with, or ``None``.
-"""
+"""The OAuth callback's refusals that need no database read; each names its message, or ``None``."""
 
 from __future__ import annotations
 
@@ -33,7 +29,5 @@ def _stale_flow_refusal(row: Mapping[str, Any], flow: Mapping[str, Any]) -> str 
         ("oauth_generation", "a newer authorization replaced this one"),
     ):
         if int(row.get(key) or 0) != int(flow[key]):
-            # Per-item CAS: each version is compared on its own so the message
-            # names what changed rather than a generic failure.
             return message
     return None

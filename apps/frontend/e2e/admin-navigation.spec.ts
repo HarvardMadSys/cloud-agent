@@ -14,15 +14,12 @@ const MODELS = ['claude-sonnet-4-5-20250929', 'anthropic/claude-opus-4-1-2025080
 function aggregate(runs: number) {
   return {
     run_count: runs,
-    attempt_count: runs,
     totals: {
-      calls: null,
       tokens_in: runs * 40_000,
       tokens_out: runs * 1_000,
       cache_read: runs * 20_000,
       cache_write: null,
       reasoning: null,
-      spent_usd: null,
     },
     unknown_rows: {
       tokens_in: 0,
@@ -30,15 +27,9 @@ function aggregate(runs: number) {
       cache_read: 0,
       cache_write: 0,
       reasoning: 0,
-      spent_usd: 0,
     },
-    estimated_calls: 0,
-    oldest_queried_at: iso(now),
-    runs_with_snapshot: runs,
-    missing_attempts: 0,
     status_counts: { available: runs, partial: 0, pending: 0, unavailable: 0 },
     active_runs: 0,
-    refreshing_runs: 0,
   };
 }
 
@@ -49,21 +40,6 @@ const ranked = (keys: string[]) => ({
 });
 
 const usage = {
-  schema_version: 2,
-  source: 'runtime_reported',
-  finalized: false,
-  selection: {
-    since: iso(now - 86_400_000),
-    until: iso(now),
-    time_basis: 'job_created_at',
-    day_timezone: 'UTC',
-    model_basis: 'job_configured_model',
-    user_id: null,
-    model: null,
-    runtime: null,
-    repo: null,
-  },
-  generated_at: iso(now),
   summary: aggregate(15),
   days: [
     {

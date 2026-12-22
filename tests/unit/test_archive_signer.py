@@ -1,12 +1,4 @@
-"""The control plane's presigned archive requests, checked the way S3 checks them.
-
-Each request is signed by the real SDK with the bucket's credentials, then
-sent to :class:`tests.support.fake_s3.FakeS3`, which recomputes the query
-signature with botocore's own signer and refuses what S3 would refuse: a
-header dropped or changed, an unsigned ``x-amz-*`` header, another method, an
-expired URL, a body that is not the checksum's. What reaches its objects is
-what the control plane decided.
-"""
+"""The control plane's presigned archive requests, checked the way S3 checks them."""
 
 from __future__ import annotations
 

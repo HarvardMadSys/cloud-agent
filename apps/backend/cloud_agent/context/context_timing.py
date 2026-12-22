@@ -1,23 +1,10 @@
 """A conversation's Timing Stats: where the executions' time went.
 
-Adapted from bowenliang123/dsh-context's ``statsTiming.tsx`` and
-``timingStrip.tsx`` (Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001):
-the categories, the active-time total and the strip are theirs; the
-measurements are ours.
-
-Every execution (attempt) contributes its own span only -- first to last
-event as the platform received them -- so the wait before a retry belongs to
-no one. Inside a span, each instant gets one label:
-
-1. **Tool runs** -- inside a tool window (``tool_use`` to its result); a call
-   without a result has no window and is counted apart;
-2. **Model + harness (not split)** -- the rest of the span. No request log is
-   recorded for an owner's own model connection, so nothing separates model
-   time from the harness, waits and the lag of event receipt. Claude Code's
-   streamed block durations (``block_ms``) divide it into thinking, answers
-   and tool arguments, each at most what is left of it.
-
-Overlaps count once, so no category can exceed the span.
+Adapted from bowenliang123/dsh-context's ``statsTiming.tsx`` and ``timingStrip.tsx`` (Apache-2.0,
+commit 32982aa6aa2c70fbda6b81281de98a72ea625001). Each attempt contributes its own span, so the wait
+before a retry belongs to no one. Inside it an instant is a tool run or model and harness time,
+which nothing separates; Claude Code's streamed block durations divide that into thinking, answers
+and tool arguments. Overlaps count once.
 """
 
 from __future__ import annotations
@@ -34,12 +21,11 @@ TimingKind = Literal["reasoning", "text", "toolarg", "tools", "unsplit"]
 TIMING_KINDS: tuple[TimingKind, ...] = ("reasoning", "text", "toolarg", "tools", "unsplit")
 #: Kinds Claude Code's streamed block durations carve out of the unsplit time.
 _BLOCK_KINDS: tuple[Literal["reasoning", "text", "toolarg"], ...] = ("reasoning", "text", "toolarg")
-#: Strip segments one response carries; adjacent same-kind segments merge first.
 MAX_STRIP_SEGMENTS = 1_200
 
 
 class TimingSegment(BaseModel):
-    """One stretch of an execution with a single label (the strip)."""
+    """One stretch of an execution with a single label."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -53,14 +39,12 @@ class ThreadTiming(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    #: Sum of execution spans: the donut's whole.
     active_ms: int = Field(ge=0)
     totals: dict[TimingKind, int]
     executions: int = Field(ge=0)
     tool_calls: int = Field(ge=0)
-    #: Calls without a result (crashed, cancelled, still running): no span.
+    #: Calls without a result (crashed, cancelled, still running).
     tool_calls_unpaired: int = Field(ge=0)
-    #: Claude Code blocks with a streamed duration, by kind.
     blocks: dict[str, int] = Field(default_factory=dict)
     segments: list[TimingSegment]
     segments_merged: bool = False
@@ -87,9 +71,8 @@ def _clip(intervals: Sequence[list[int]], start: int, end: int) -> list[list[int
 
 
 class _Execution:
-    def __init__(self, attempt_id: int, timing: Mapping[str, Any]) -> None:
+    def __init__(self, timing: Mapping[str, Any]) -> None:
         span = timing.get("span") or [0, 0]
-        self.attempt_id = attempt_id
         self.start, self.end = int(span[0]), int(span[1])
         self.tools = merge_intervals(
             [[int(a), int(b)] for a, b in timing.get("tools") or [] if int(b) >= int(a)]
@@ -103,16 +86,15 @@ class _Execution:
         }
 
 
-def _executions(attempts: Sequence[Mapping[str, Any]]) -> dict[int, _Execution]:
-    executions: dict[int, _Execution] = {}
+def _executions(attempts: Sequence[Mapping[str, Any]]) -> list[_Execution]:
+    executions = []
     for attempt in attempts:
         profile = attempt.get("profile")
         if not isinstance(profile, Mapping) or not profile_is_current(profile):
             continue
         timing = profile.get("timing")
         if isinstance(timing, Mapping) and timing.get("span"):
-            execution = _Execution(int(attempt["attempt_id"]), timing)
-            executions[execution.attempt_id] = execution
+            executions.append(_Execution(timing))
     return executions
 
 
@@ -123,15 +105,14 @@ def _label(
     start, end = execution.start, execution.end
     tools = _clip(execution.tools, start, end)
     labelled: list[tuple[TimingKind, list[int]]] = [("tools", interval) for interval in tools]
-    busy = merge_intervals([interval for _, interval in labelled])
-    labelled += [("unsplit", interval) for interval in _interval_minus([[start, end]], busy)]
+    labelled += [("unsplit", interval) for interval in _interval_minus([[start, end]], tools)]
     segments: list[tuple[TimingKind, int, int]] = []
     for kind, (a, b) in sorted(labelled, key=lambda item: item[1][0]):
         if b > a:
             segments.append((kind, a, b))
             totals[kind] += b - a
     # Streamed block time divides the model and harness time, never more than there is.
-    pool = totals_of(segments, "unsplit")
+    pool = sum(b - a for kind, a, b in segments if kind == "unsplit")
     for kind in _BLOCK_KINDS:
         take = min(execution.blocks[kind], pool)
         totals[kind] += take
@@ -140,17 +121,11 @@ def _label(
     return segments
 
 
-def totals_of(segments: Sequence[tuple[TimingKind, int, int]], kind: TimingKind) -> int:
-    """Milliseconds of one kind in labelled stretches."""
-    return sum(b - a for k, a, b in segments if k == kind)
-
-
 def assemble_timing(attempts: Sequence[Mapping[str, Any]]) -> ThreadTiming:
     """Fold the attempts' recorded timing."""
-    executions = _executions(attempts)
     totals: dict[TimingKind, int] = dict.fromkeys(TIMING_KINDS, 0)
     segments: list[tuple[TimingKind, int, int]] = []
-    ordered = sorted(executions.values(), key=lambda item: item.start)
+    ordered = sorted(_executions(attempts), key=lambda item: item.start)
     for execution in ordered:
         segments += _label(execution, totals)
     bounded, merged = _bounded_segments(segments)
@@ -169,7 +144,7 @@ def assemble_timing(attempts: Sequence[Mapping[str, Any]]) -> ThreadTiming:
 def _bounded_segments(
     segments: list[tuple[TimingKind, int, int]],
 ) -> tuple[list[tuple[TimingKind, int, int]], bool]:
-    """Adjacent same-kind segments merged; past the bound, the shortest folded into a neighbour."""
+    """Adjacent same-kind segments merged; past the bound, only the longest kept."""
     merged: list[tuple[TimingKind, int, int]] = []
     for kind, start, end in segments:
         if merged and merged[-1][0] == kind and merged[-1][2] == start:
@@ -178,7 +153,6 @@ def _bounded_segments(
             merged.append((kind, start, end))
     if len(merged) <= MAX_STRIP_SEGMENTS:
         return merged, False
-    # Keep the longest segments; the strip draws a gradient past 600 anyway.
     keep = sorted(range(len(merged)), key=lambda i: merged[i][2] - merged[i][1], reverse=True)
     chosen = sorted(keep[:MAX_STRIP_SEGMENTS])
     return [merged[i] for i in chosen], True

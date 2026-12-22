@@ -168,6 +168,8 @@ async def bulk_history(
         "produced_text": True,
         "rate_tokens": 0,
         "rate_seconds": 0.0,
+        "disjoint_input_tokens": 3,
+        "inclusive_input_tokens": 3,
     }
     async with db.acquire() as conn:
         await conn.execute(

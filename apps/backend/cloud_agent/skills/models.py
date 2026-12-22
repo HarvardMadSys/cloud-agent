@@ -15,7 +15,7 @@ MAX_SKILL_DESCRIPTION_LENGTH = 1024
 
 
 class SkillLimits(BaseModel):
-    """Advertise the server's selection and editor bounds to clients."""
+    """The server's selection and editor bounds."""
 
     max_selected: int = Field(default_factory=lambda: skill_max_selected())
     max_selection_bytes: int = Field(default_factory=lambda: skill_max_selection_bytes())
@@ -97,7 +97,7 @@ class SkillSummary(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def instruction_size(cls, value: Any) -> Any:
-        """Populate size on full-row writes as well as SQL-projected summaries."""
+        """Populate the size on full-row writes as well as SQL-projected summaries."""
         if isinstance(value, dict) and "instructions" in value:
             return {**value, "instruction_bytes": len(value["instructions"].encode("utf-8"))}
         return value
@@ -110,7 +110,7 @@ class SkillView(SkillSummary):
 
 
 class SelectedSkill(BaseModel):
-    """The identity and revision selected for a particular immutable turn."""
+    """The identity and revision selected for one immutable turn."""
 
     id: int
     name: str

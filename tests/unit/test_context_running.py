@@ -1,15 +1,4 @@
-"""An attempt's running timing stays linear in its tool calls, with the same record.
-
-``bound_intervals`` closed one gap at a time, scanning every gap again for
-each, and ``RunningTiming.event`` merged every window again on each result
-once an attempt had 1,200 of them: both quadratic in the attempt's tool calls,
-and the context poll derives a running attempt again every few seconds. The
-code they replaced is kept below, verbatim apart from its names, as the
-oracle. Seeded random windows -- overlapping, touching, zero-length and
-disjoint, with many equal gaps, under, at, just past and far past the bound --
-must give the same windows and the same closed time, and a timing fed
-thousands of calls the same stored record.
-"""
+"""An attempt's running timing stays linear in its tool calls, with the same record."""
 
 from __future__ import annotations
 
@@ -95,11 +84,7 @@ class _OriginalRunningTiming:
 
 
 def _windows(rng: random.Random, count: int) -> list[list[int]]:
-    """``count`` tool windows in no order: sequential, touching, overlapping, zero-length.
-
-    As often as not a gap is one of a few sizes, so many gaps are equal and
-    their order decides which of them close.
-    """
+    """``count`` tool windows in no order: sequential, touching, overlapping, zero-length."""
     windows: list[list[int]] = []
     end = rng.randint(0, 1_000)
     for _ in range(count):
@@ -177,12 +162,7 @@ def test_bounding_measures_each_gap_once() -> None:
 
 
 def _calls(rng: random.Random, count: int, parallel: float) -> list[tuple[str, Any, Any]]:
-    """``count`` tool calls' events, in the order the reducer reads them.
-
-    A ``parallel`` share of the calls start before the previous one's result,
-    so their windows overlap. A few calls get no result, or a result received
-    before the call itself (no window either), and some events name no tool.
-    """
+    """``count`` tool calls' events, in the order the reducer reads them."""
     events: list[tuple[str, Any, Any]] = []
     at = T0
     waiting: list[tuple[str, datetime]] = []

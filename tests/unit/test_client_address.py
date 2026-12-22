@@ -1,12 +1,4 @@
-"""Each client's abuse limits and audit address are its own behind the shipped edge.
-
-Behind the edge, every request reached the control plane from one address,
-the edge's, and the per-address abuse limits keyed on it: a handful of junk
-sign-ins, mails or codes from anyone closed them for everyone. The edge now
-derives each client's address and writes it into ``X-Forwarded-For``, the
-control plane believes that header from the edge alone, and an address that
-is still a proxy's keys no window anyone could fill.
-"""
+"""Each client's abuse limits and audit address are its own behind the shipped edge."""
 
 from __future__ import annotations
 

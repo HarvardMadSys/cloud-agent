@@ -15,27 +15,18 @@ class RuntimeUpgradeProgress(BaseModel):
     version: str
     state: Literal["downloading", "updated", "failed"] = Field(
         ...,
-        description=(
-            "downloading until every online host holds and has checked the "
-            "version; updated once new chats use it; failed when any host "
-            "could not download or check it (new chats keep their version)."
-        ),
+        description="``updated`` once new chats use it; ``failed`` if any host could not fetch it.",
     )
     progress: int = Field(..., ge=0, le=100, description="Mean of the online hosts' progress.")
     error: str | None = Field(None, description="Which host failed, and why.")
     previous_version: str | None = Field(
-        None,
-        description="The version new chats used before; null means each server's default.",
+        None, description="The version new chats used before; null means each server's default."
     )
     requested_at: str | None = None
     activated_at: str | None = None
     kind: Literal["update", "selection"] = Field(
         "update",
-        description=(
-            "update for one started with the Update button; selection for a "
-            "version an admin chose (Roll back included) that some online host "
-            "could not download. A selection is reported only when it failed."
-        ),
+        description="Started with Update, or a version an admin chose, reported only if it failed.",
     )
 
 
@@ -44,11 +35,7 @@ class RuntimeUpgradeItem(BaseModel):
 
     runtime: str
     current_version: str | None = Field(
-        None,
-        description=(
-            "The version new chats use: the admin's selection, else the image "
-            "default every online host agrees on. Null when servers disagree."
-        ),
+        None, description="The version new chats use; null when servers disagree."
     )
     default_version: str | None = Field(
         None, description="The sandbox image's own default, when every online host agrees."
@@ -62,11 +49,7 @@ class RuntimeUpgradeItem(BaseModel):
     )
     upgrade: RuntimeUpgradeProgress | None = None
     source: Literal["npm", "release"] = Field(
-        "npm",
-        description=(
-            "Where its versions come from: npm, or its vendor's own releases, which no "
-            "image carries and which servers hold only once an admin installs one."
-        ),
+        "npm", description="npm, or its vendor's own releases, which no image carries."
     )
     publisher: str | None = Field(None, description="Who publishes a vendor release.")
 
@@ -77,10 +60,7 @@ class RuntimeUpgradesResponse(BaseModel):
     runtimes: list[RuntimeUpgradeItem]
     registry_waiting_on: list[str] = Field(
         default_factory=list,
-        description=(
-            "Online servers, by host name, that do not yet report downloading from the "
-            "saved agent package registry. No update starts until this is empty."
-        ),
+        description="Online servers not yet on the saved registry; no update starts until empty.",
     )
 
 
@@ -90,10 +70,7 @@ class RuntimeVersionsResponse(BaseModel):
     runtime: str
     versions: list[str] = Field(
         default_factory=list,
-        description=(
-            "Stable npm releases, newest first. Prereleases are left out, and so is "
-            "a release npm marks deprecated unless the whole package is."
-        ),
+        description="Stable npm releases, newest first, deprecated ones left out.",
     )
     deprecated: str | None = Field(
         None, description="npm's message when the whole package is deprecated."

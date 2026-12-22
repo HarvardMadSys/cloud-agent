@@ -23,11 +23,7 @@ AuditActorType = Literal[
 
 
 class AuditActorToken(BaseModel):
-    """The named admin token behind a ``named_token`` actor.
-
-    For such a row ``actor_label`` is the token owner's name when the row was
-    written, and ``actor_deleted`` says whether the owner has since been deleted.
-    """
+    """The named admin token behind a ``named_token`` actor, whose label is the owner's name."""
 
     id: str
     name: str | None = Field(None, description="The token's name; null if it cannot be found.")
@@ -46,26 +42,13 @@ class AdminAuditLogEntry(BaseModel):
     )
     kind: Literal["change", "access", "self_service"] | None = Field(
         None,
-        description=(
-            "``change`` altered the platform or someone else's account or data, ``access`` "
-            "opened someone's data to the actor, ``self_service`` is an account changing "
-            "itself; null for an action this release does not know."
-        ),
+        description="Changed the platform or someone else's data, opened it, or changed oneself.",
     )
     actor_id: str | None = Field(
-        None,
-        description=(
-            "Who acted, as recorded: ``admin:<account id>``, ``token:<token id>``, "
-            "``admin-token`` ..."
-        ),
+        None, description="``admin:<account id>``, ``token:<token id>``, ``admin-token`` ..."
     )
     actor_type: AuditActorType = Field(
-        description=(
-            "``admin`` (an administrator's session), ``named_token`` (a named admin token, "
-            "which an administrator owns), ``break_glass`` (access belonging to no account: "
-            "the shared ADMIN_TOKEN, first-run setup, the bootstrap command), ``service``, "
-            "``system``, ``user`` (an account acting on itself) or ``anonymous``."
-        )
+        description="``break_glass`` is access belonging to no account, such as ADMIN_TOKEN."
     )
     actor_account_id: str | None = Field(
         None, description="The acting account, for ``admin`` and ``user`` actors."
@@ -90,9 +73,7 @@ class AdminAuditLogEntry(BaseModel):
     )
     subject_deleted: bool = Field(False, description="The affected user has since been deleted.")
     subject_erased: bool = Field(
-        False,
-        description="The affected user has since been erased; ``subject_deleted`` is then true "
-        "too.",
+        False, description="Since erased; ``subject_deleted`` is then true too."
     )
     target_type: str = Field(
         description="What was acted on: ``account``, ``host``, ``sandbox`` ..."
@@ -102,10 +83,7 @@ class AdminAuditLogEntry(BaseModel):
     details: dict[str, Any] | None = None
     success: bool
     outcome: Literal["applied", "requested", "refused", "failed", "replayed"] = Field(
-        description=(
-            "What the request did. ``requested`` was accepted and runs later; ``refused`` and "
-            "``replayed`` changed nothing."
-        )
+        description="``requested`` runs later; ``refused`` and ``replayed`` changed nothing."
     )
     result: Literal["applied", "failed", "cancelled"] | None = Field(
         None, description="A ``requested`` row's final result; null while it still runs."
@@ -113,10 +91,7 @@ class AdminAuditLogEntry(BaseModel):
     result_at: datetime | None = None
     progress_at: datetime | None = Field(
         None,
-        description=(
-            "For a requested server operation that has no result yet, when the operation last "
-            "changed; null for any other row."
-        ),
+        description="When a requested operation with no result yet last changed; null otherwise.",
     )
     reason: str | None = Field(None, description="Why, in the administrator's words.")
     created_at: datetime
@@ -134,7 +109,6 @@ class AdminAuditLogResponse(BaseModel):
 
     entries: list[AdminAuditLogEntry]
     next_before: int | None = Field(
-        None,
-        description="Pass as ``before`` for the next, older page; null when there is none.",
+        None, description="Pass as ``before`` for the next, older page; null when there is none."
     )
     write_failures: AuditWriteFailures = Field(default_factory=lambda: AuditWriteFailures(count=0))

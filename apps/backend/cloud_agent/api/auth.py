@@ -1,17 +1,9 @@
 """Sign-up and sign-in: ``/v1/auth/*``.
 
-Each unsafe route here is checked by the cross-site write guard even without a
-session cookie (sign-in CSRF would otherwise put the attacker's account in the
-victim's browser), and accepts only a JSON body. Verification and reset are
-explicit POSTs from the web page that read the token from the link's fragment;
-following a link changes nothing by itself. A verification or address-binding
-link is redeemed only by the account's own (:func:`verify_email`).
-
-Abuse limits are counted in Postgres, per address and per identifier, so every
-worker and replica shares them. The windows follow HybridInference's defaults.
-Phone sign-in, the browser's accounts and the signed-in owner's own changes
-are in :mod:`~cloud_agent.api.auth_phone`, :mod:`~cloud_agent.api.auth_browser`
-and :mod:`~cloud_agent.api.auth_account`.
+Every unsafe route is checked by the cross-site write guard even without a session
+cookie, against sign-in CSRF, and accepts only a JSON body. Following a mailed link
+changes nothing by itself: the web page posts the token. Abuse limits are counted in
+Postgres, so every worker shares them.
 """
 
 from __future__ import annotations
@@ -112,28 +104,13 @@ FAILURE_REASONS: dict[type[Exception], str] = {
 
 
 async def enforce_login_limits(request: Request, identifier: str) -> None:
-    """Count one password attempt for an identifier as typed; 429 if it is over.
+    """Count one password attempt for an identifier; 429 if it is over.
 
-    Counted by the key of the account it would sign in to
-    (:func:`~cloud_agent.application.accounts.identifier_key`), so every
-    spelling of one mailbox or name shares its windows.
-
-    A browser presenting a device-cookie entry for the identifier, from an
-    earlier sign-in, is counted in its own window alone, so nobody else's
-    attempts, from any address, lock it out. Otherwise both per-address
-    windows count every attempt, refused or not, and only an attempt they both
-    let through counts in the account's own window: one address adds at most
-    its own allowance to the account's, so whoever guesses from it is refused
-    there without locking the owner out everywhere else. A request whose
-    address is a proxy's (``client_bucket`` answers ``None``) has no
-    per-address windows: one keyed on the proxy would let anyone behind it
-    lock everyone else out at the per-address limit. It counts instead in the
-    one window every such request shares, at ten times that limit
-    (``unresolved_windows``), which still caps guessing across many accounts,
-    and an attempt that window lets through counts in the account's own.
-
-    Each window's count is one atomic statement, but the two stages are not
-    one transaction (see ``docs/developer/local-accounts.md``).
+    A browser with a device-cookie entry for the identifier counts in its own window
+    alone, so nobody else can lock it out. Otherwise the per-address windows count first,
+    and only an attempt they let through counts in the account's own: guessing from one
+    address does not lock the owner out elsewhere. A request whose address is a proxy's
+    counts in one shared, wider window instead (``unresolved_windows``).
     """
     key = identifier_key(identifier)
     per_address = integer_setting("accounts.login_per_15min")
@@ -235,11 +212,6 @@ def _terms() -> dict[str, Any]:
 async def auth_options(request: Request) -> AuthOptionsResponse:
     """What the sign-in, sign-up and account pages offer. Public; carries no secret."""
     phone_on = sms_enabled(sms_sender(request))
-    prefixes = [
-        item.strip()
-        for item in text_setting("accounts.sms_allowed_prefixes").split(",")
-        if item.strip()
-    ]
     offer = _provider_offer()
     return AuthOptionsResponse(
         signup_enabled=signup_enabled(request),
@@ -252,7 +224,6 @@ async def auth_options(request: Request) -> AuthOptionsResponse:
             default_country_code=(
                 text_setting("accounts.sms_default_country_code") if phone_on else ""
             ),
-            allowed_prefixes=prefixes if phone_on else [],
         ),
         turnstile_site_key=site_key(),
         **_terms(),
@@ -288,11 +259,7 @@ async def require_signup_consent(
 def signup_rules(request: Request) -> list[RateRule]:
     """The sign-up windows: per address, or one shared budget when there is no address.
 
-    As HybridInference's ``check_and_record_signup``: a request whose client
-    address cannot be told (``unknown``, or a proxy's address, behind a proxy
-    this deployment does not believe) shares one coarse budget with every
-    other such request, rather than pretending the proxy is one client;
-    ``accounts.signup_require_resolved_ip`` refuses it outright instead (503).
+    ``accounts.signup_require_resolved_ip`` refuses the latter outright instead.
     """
     address = client_bucket(request)
     if address is None or address == "unknown":
@@ -322,13 +289,10 @@ def signup_rules(request: Request) -> list[RateRule]:
 async def sign_up(
     body: SignupRequest, request: Request, response: Response, background: BackgroundTasks
 ) -> OkResponse:
-    """Create an account and mail its verification link; the same answer for a taken address.
+    """Create an account and mail its verification link.
 
-    The answer is identical whether or not the address had an account, so it
-    tells nothing about who exists; the page explains what happens next from
-    the deployment's options instead. Where a link is mailed, the browser is
-    given the sign-up cookie (:mod:`cloud_agent.accounts.signup_cookie`), the
-    same way for a taken address, so following the link here asks nothing more.
+    The answer, and the sign-up cookie where a link is mailed, are the same for a taken
+    address, so they say nothing about who exists.
     """
     if not signup_enabled(request):
         raise typed_error(403, "signup_disabled", "Sign-up is not open on this deployment.")
@@ -367,11 +331,7 @@ async def sign_in(
 ) -> SessionUserResponse | Response:
     """Check the password, add the account to this browser and set the cookie.
 
-    The identifier is an email address or, for an account created without
-    one, its login name. The right password for an account whose address is
-    not yet verified is refused with ``email_not_verified``, which also gives
-    the browser the account's sign-up cookie entry: the verification link
-    then opens in this browser without asking for the password again.
+    The right password for an unverified address is refused with ``email_not_verified``.
     """
     key = identifier_key(body.identifier)
     try:
@@ -419,21 +379,15 @@ async def sign_in(
 def _unverified_refusal(request: Request, refused: EmailNotVerified, account_id: str) -> Response:
     """Refuse the right password for an unverified address, remembering this browser.
 
-    The refusal sends the owner to the verification link, and the password
-    just given is what that link asks for in a browser that did not sign the
-    account up (:func:`_confirm_link_follower`). So this browser gets the
-    account's sign-up cookie entry (:mod:`cloud_agent.accounts.signup_cookie`)
-    and the link, the one already mailed or one resent, opens here with
-    nothing more. A refused password remembers nothing.
+    Its sign-up cookie entry lets the verification link open here without the password.
     """
     answer = refusal_response(refused)
-    if answer is None:  # pragma: no cover - EmailNotVerified is one of the refusals
+    if answer is None:  # pragma: no cover
         raise refused
     remember_signup(answer, account_id, request.cookies)
     return answer
 
 
-#: What a refusal says, by what was mailed to prove the mailbox.
 _NEEDS_PASSWORD = {
     "link": "Enter the password of the account this link is for, or open the link in the "
     "browser you signed up or signed in with.",
@@ -451,16 +405,12 @@ async def _confirm_link_follower(
 ) -> None:
     """Refuse a link followed by anyone but the account's own; nothing is spent by a refusal.
 
-    The link proves the mailbox. That its follower is who chose the account's
-    password is proven by the browser that signed the account up (a
-    verification link only), a browser signed in to the account, or the
-    account's password, counted against the sign-in limits and a wrong one
-    recorded as a failed sign-in. Otherwise the holder of an address somebody
-    else signed up with, or asked to bind, would prove it for them.
+    The link proves only the mailbox. The browser that signed the account up, one signed in
+    to it, or its password proves the follower: otherwise the holder of an address somebody
+    else signed up with would prove it for them.
     """
     if await _own_browser(request, link.account_id, signed_up=link.purpose == "verify_email"):
         return
-    # Counted in the windows of a sign-in to the account, by what it signs in with.
     account = await flows.accounts.get_account(link.account_id)
     identifier = link.account_id
     if account is not None:
@@ -469,12 +419,7 @@ async def _confirm_link_follower(
 
 
 async def _own_browser(request: Request, account_id: str | None, *, signed_up: bool) -> bool:
-    """Whether this browser is the account's own: one signed in to it, or that signed it up.
-
-    The browser that signed the account up counts where ``signed_up``.
-    ``account_id`` is ``None`` for an address with no account, which no
-    browser is the own of; the browser is read all the same.
-    """
+    """Whether this browser is signed in to the account or, with ``signed_up``, signed it up."""
     if account_id is not None and signed_up and signed_up_here(request.cookies, account_id):
         return True
     browser = await current_browser(request)
@@ -490,11 +435,10 @@ async def _require_password(
     identifier: str,
     proof: Literal["link", "code"],
 ) -> None:
-    """Refuse unless ``password`` is the account's, as a sign-in with ``identifier`` counts it.
+    """Refuse unless ``password`` is the account's, counted as a sign-in with ``identifier``.
 
-    A wrong one is recorded as a failed sign-in. ``account_id`` is ``None``
-    for an address with no account, which is answered as an account whose
-    password is wrong, after the same hashing work.
+    An address with no account (``None``) is answered as a wrong password, after the same
+    hashing work.
     """
     if password is None:
         raise typed_error(403, "verification_needs_password", _NEEDS_PASSWORD[proof])
@@ -518,12 +462,10 @@ async def _require_password(
 async def verify_email(
     body: TokenRequest, request: Request, background: BackgroundTasks
 ) -> OkResponse:
-    """Redeem a verification or address-binding link. Does not sign in.
+    """Redeem a verification or address-binding link; does not sign in.
 
-    Only the account's own may: the browser that signed it up (a verification
-    link), a browser signed in to it, or whoever gives its ``password``.
-    Anyone else is refused with ``verification_needs_password`` (403), and the
-    link stays usable.
+    Anyone but the account's own is refused with ``verification_needs_password`` (403), and
+    the link stays usable.
     """
     await enforce_rate_limits(request, address_windows(request, ("token_ip", FIFTEEN_MIN, 30)))
     flows = local_flows(request, background)
@@ -537,20 +479,10 @@ async def verify_email(
 async def verify_email_code(
     body: EmailCodeRequest, request: Request, background: BackgroundTasks
 ) -> OkResponse:
-    """Verify an address with the six-digit code its verification mail showed. Does not sign in.
+    """Verify an address with the code its verification mail showed; does not sign in.
 
-    The code is its link's, proves the mailbox as the link does, and only the
-    same people may use it: the browser that signed the account up, a browser
-    signed in to it, or whoever gives its ``password``. Anyone else is refused
-    with ``verification_needs_password`` (403), and the code stays usable. An
-    address with no account is answered as one whose password was not given
-    or is wrong. ``invalid_code`` (400) answers a wrong, expired, used or
-    superseded code; each code allows five checks, an account ten a day, and
-    the link keeps working. ``email_link_required`` (403): no code proves
-    this address, only the link, because it is a listed administrator's or
-    the account has entered twenty wrong codes in its life.
-    ``email_code_unavailable`` (404): this deployment's mail does not show
-    codes (``email_code`` in ``/v1/auth/options``).
+    Refused like a link. A code allows five checks and an account ten a day;
+    ``email_link_required`` (403) means that only the link can prove this address.
     """
     if not email_codes_available(request):
         raise typed_error(
@@ -566,7 +498,7 @@ async def verify_email_code(
     account_id = await flows.code_account(body.email)
     if not await _own_browser(request, account_id, signed_up=True):
         await _require_password(request, flows, account_id, body.password, body.email, "code")
-    if account_id is None:  # pragma: no cover - an address with no account was refused above
+    if account_id is None:  # pragma: no cover
         raise typed_error(400, "wrong_password", _WRONG_PASSWORD["code"])
     await enforce_rate_limits(request, [("email_code_account", account_id, DAY, 10)])
     await flows.redeem_email_code(account_id, body.code)
@@ -577,10 +509,7 @@ async def verify_email_code(
 async def resend_verification(
     body: EmailRequest, request: Request, background: BackgroundTasks
 ) -> OkResponse:
-    """Mail a fresh verification link and code, if the address has an unverified account.
-
-    The link and code mailed before stop working.
-    """
+    """Mail a fresh verification link and code, if the address has an unverified account."""
     await enforce_rate_limits(request, mail_rules(request, body.email))
     await local_flows(request, background, mails=True).resend_verification(body.email)
     return OkResponse()
@@ -605,18 +534,10 @@ async def forgot_password(
 async def reset_password(
     body: ResetPasswordRequest, request: Request, background: BackgroundTasks
 ) -> ResetPasswordResponse:
-    """Set a new password from a reset link; every session of the account ends.
-
-    ``reclaimed`` tells the holder of an address accepted unproven while
-    verification was off that what was entered at sign-up was cleared (a
-    mail says the same).
-    """
+    """Set a new password from a reset link; every session of the account ends."""
     await enforce_rate_limits(request, address_windows(request, ("token_ip", FIFTEEN_MIN, 30)))
     reclaimed = await local_flows(request, background).reset_password(body.token, body.password)
     return ResetPasswordResponse(reclaimed=True if reclaimed else None)
-
-
-# ── First-run setup ──────────────────────────────────────────────────────
 
 
 @router.post(
@@ -633,12 +554,8 @@ async def create_setup_admin(
 ) -> SessionUserResponse:
     """Create the deployment's first administrator with the setup code, and sign them in.
 
-    The administrator signs in with a login name, needs no email and no SMTP,
-    and is verified, approved and an administrator at once. Only a wrong code
-    counts against its own per-address limit (ten in 15 minutes), so junk sent
-    from an address the operator shares cannot lock the operator out. A
-    request without a client address of its own counts in no window at all:
-    the code's 60 random bits are what make guessing it hopeless.
+    Only a wrong code counts against the per-address limit, so junk from a shared address
+    cannot lock the operator out; the code's 60 random bits make guessing hopeless.
     """
     accounts = local_accounts(request)
     login_name = normalize_login_name(body.login_name)
@@ -652,7 +569,6 @@ async def create_setup_admin(
             request, address_windows(request, ("setup_code_ip", FIFTEEN_MIN, 10))
         )
         raise typed_error(403, "invalid_setup_code", "That setup code is not valid.")
-    # A full browser refuses before the administrator exists, not after.
     browser = await prepare_sign_in(request, None)
     account_id = tokens.new_account_id()
     password_hash = await hash_password(body.password)
@@ -691,19 +607,3 @@ async def create_setup_admin(
         failure=None,
     )
     return await signed_in_response(request, response, owners, signed_in)
-
-
-__all__ = [
-    "DAY",
-    "FAILURE_REASONS",
-    "FIFTEEN_MIN",
-    "HOUR",
-    "enforce_login_limits",
-    "mail_rules",
-    "record_sign_in",
-    "require_signup_consent",
-    "require_terms",
-    "router",
-    "signed_in_response",
-    "signup_rules",
-]

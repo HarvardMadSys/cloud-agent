@@ -2,23 +2,14 @@
 
 from typing import Final
 
-#: The longest node type preference list a server, an autoscaling or rotation
-#: policy, or the CloudLab defaults may hold. A type CloudLab refuses costs one
-#: experiment it fails within a minute before the next type is tried.
+#: The longest node type preference list a server, a policy or the CloudLab defaults may hold.
 MAX_CLOUDLAB_NODE_TYPES: Final = 40
 
-# Verified against https://docs.cloudlab.us/hardware.html,
-# https://docs.emulab.net/hardware.html and
-# https://www.cloudlab.us/portal-hardware.php. The first six (checked on
-# 2026-10-12) are families from 2021 or later with at least 16 physical cores,
-# 128 GiB RAM and more than 20 nodes: newer families first, then more CPU cores
-# and RAM within the same introduction year. The rest (checked on 2026-11-28;
-# c220g1, rs630 and rs620 on 2026-12-04) are fallbacks for when reservations
-# hold every one of those: older or smaller x86 nodes, roughly strongest
-# first. An acquisition submits the first type CloudLab has
-# not refused yet; one whose free nodes other projects have reserved costs an
-# experiment CloudLab fails within a minute, and the next type is tried. Keep
-# this order independent of the changing number of currently free nodes.
+# From https://docs.cloudlab.us/hardware.html, https://docs.emulab.net/hardware.html and
+# https://www.cloudlab.us/portal-hardware.php (2026-12-04). The first six are families from 2021 or
+# later with at least 16 cores, 128 GiB RAM and more than 20 nodes; the rest are older or smaller
+# fallbacks, strongest first. An acquisition moves to the next type when CloudLab refuses one. Do
+# not order by currently free nodes.
 DEFAULT_CLOUDLAB_NODE_TYPES: Final[tuple[str, ...]] = (
     "r6615",  # Clemson; 2025; 80 nodes; 32 cores; 192 GiB RAM
     "c6620",  # Utah; 2025; 132 nodes; 28 cores; 128 GiB RAM

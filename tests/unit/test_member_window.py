@@ -14,7 +14,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from guest_serializer import run_serializer
 from guest_window_counters import run_chooser
 
-from cloud_agent.schemas import WorkerTurnResourcesRequest
+from cloud_agent.schemas.resources import WorkerTurnResourcesRequest
 from cloud_agent_host.observe.guest_observer import GuestObserverCursor
 from cloud_agent_host.observe.member_resources import (
     NS_PER_TICK,

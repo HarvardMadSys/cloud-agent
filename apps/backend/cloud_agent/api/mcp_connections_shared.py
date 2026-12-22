@@ -17,14 +17,10 @@ if TYPE_CHECKING:
 
     from cloud_agent.ports import ConversationQueries, McpConnectionRepository
 
-#: Where this deployment is reachable from a browser, for the OAuth callback.
-#: Configured rather than derived from the request: a redirect URI is
-#: registered with the authorization server in advance, so deriving it from
-#: whatever host a request arrived on would produce a different value per
-#: proxy and fail the registration check.
+#: Where this deployment is reachable from a browser, for the OAuth callback. Configured, not
+#: derived from the request, because a redirect URI is registered in advance.
 ENV_MCP_PUBLIC_BASE_URL = "AGENT_MCP_PUBLIC_BASE_URL"
 
-#: Where each capability kind is kept in a stored snapshot, in display order.
 _SNAPSHOT_SURFACES: tuple[tuple[str, CapabilityKind], ...] = (
     ("tools", CapabilityKind.TOOL),
     ("resources", CapabilityKind.RESOURCE),
@@ -43,17 +39,12 @@ def _public_base_url() -> str:
     explicit = (setting_env(ENV_MCP_PUBLIC_BASE_URL) or "").strip().rstrip("/")
     if explicit:
         return explicit
-    # The operator's public API address, including its proxy prefix; never
-    # Host/Forwarded headers or the web origin (which may live elsewhere).
+    # Never Host/Forwarded headers or the web origin (which may live elsewhere).
     return public_api_url()
 
 
 def _policy() -> EgressPolicy:
-    """The egress policy for user-added connections.
-
-    Delegates to the shared reader so the relay host dials under exactly the
-    policy this API validates against: two doors, one policy.
-    """
+    """The egress policy for user-added connections, the same one the relay dials under."""
     return policy_from_environment()
 
 

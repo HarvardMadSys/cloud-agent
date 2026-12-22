@@ -430,7 +430,7 @@ export function Excluded({ rebuilt }: { rebuilt: ReconstructedCompositionApi }) 
   const { t, locale } = useLocale();
   const lines: string[] = [];
   for (const reason of EXCLUDED_REASONS) {
-    const count = rebuilt.excluded[reason]?.entries ?? 0;
+    const count = rebuilt.excluded[reason] ?? 0;
     if (count > 0) {
       lines.push(
         t(`contextRequest.excluded.${reason}` as TranslationKey, {

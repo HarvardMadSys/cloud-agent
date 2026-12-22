@@ -1,9 +1,4 @@
-"""Why a turn is not a Fork anchor, as the job view tells its owner.
-
-``native_fork_blocker`` returns ``None`` exactly when every check the job view
-made for ``native_fork_available`` passes, and otherwise the first reason that
-applies, in the order an owner can act on.
-"""
+"""Why a turn is not a Fork anchor, as the job view tells its owner."""
 
 from __future__ import annotations
 

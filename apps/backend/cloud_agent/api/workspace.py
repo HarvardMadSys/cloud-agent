@@ -1,21 +1,8 @@
 """The retained workspace: files, terminals and git state, through the sandbox manager.
 
-Every handler resolves the owning sandbox manager for the job (`_terminal_owner_workspace`,
-`_terminal_sandbox_manager_http_error`) and fences retained mutations through the durable
-thread-wide barrier (`_require_mutable_workspace_ready`). Two of the helpers are
-general enough to be shared with the job and worker surfaces — `_workspace_id`,
-`_workspace_not_ready` and `_sandbox_manager_for_job` already live in
-`_workspace_access` — but these four are reached only from here.
-
-`_require_workspace_entitlement` is one of them: it re-checks, at use time, that
-the owner may still reach the repository the workspace was cloned from.
-
-An attached terminal's input, resize and kill go through `_terminal_control`
-instead: one read, and no start fence, since none of them can start the container.
-
-Opening a terminal (`open_agent_job_terminal`) is a create and an attach in one
-request, through the helpers those two routes use (`_create_terminal`,
-`_attach_terminal_stream`), under the create's authorization.
+Retained mutations are fenced through the durable thread-wide barrier
+(`_require_mutable_workspace_ready`). An attached terminal's input, resize and kill go through
+`_terminal_control`: one read, and no start fence, since none can start the container.
 """
 
 from __future__ import annotations
@@ -73,18 +60,17 @@ from cloud_agent.measurement import measurement_writer
 from cloud_agent.measurement.operation_measurement import (
     FILE_CANDIDATES,
     FILES_LIST,
-    ROUTE_FILES,
-    ROUTE_TERMINALS,
     TERMINAL_CREATE,
     TERMINAL_LIST,
     TERMINAL_OPEN,
     TERMINAL_STREAM,
     continuation,
+    file_operation,
     operation as measured_operation,
     root_scope,
 )
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
-from cloud_agent.schemas import (
+from cloud_agent.schemas.workspace import (
     AgentGitWorkspaceMetadataResponse,
     AgentGitWorkspaceResponse,
     AgentKeptSignInResponse,
@@ -122,9 +108,6 @@ if TYPE_CHECKING:
 
 router = APIRouter(prefix="/v1/agent")
 
-#: The moved handlers keep logging under the aggregator's logger name: the
-#: deployment's log pipeline selects on ``cloud_agent.api.routes``, and a
-#: relocation must not move this module's records to a logger nobody watches.
 logger = get_logger("cloud_agent.api.routes")
 
 
@@ -170,11 +153,7 @@ async def _require_workspace_entitlement(
     store: Any,
     app_credentials: Any | None,
 ) -> None:
-    """Recheck that the owner may still access the workspace repository.
-
-    A temporary workspace has no repository: ownership of the job, already
-    checked by every caller, is the whole question.
-    """
+    """Recheck that the owner may still access the workspace repository, if it has one."""
     if job["repo"] is None:
         return
     try:
@@ -205,18 +184,11 @@ async def _terminal_owner_workspace(
 ) -> tuple[dict[str, Any], Any]:
     """Authorize one terminal operation and return its private sandbox manager.
 
-    Creating or attaching to a terminal rechecks repository entitlement. Once
-    attached, the opaque terminal id acts as a short-lived capability scoped
-    to the already-authenticated job owner. Input and resize must not enumerate
-    GitHub installations for every keystroke; they still recheck ownership and
-    the sandbox-manager-side workspace/session binding. Delete skips entitlement as well
-    so a revoked owner can always clean up a live process.
-
-    A terminal of a chat on a team's environment runs a shell that holds the
-    team's values, so every operation but the kill also rechecks that its
-    owner is still the member who bound them (``recheck_team_access``): one
-    who left the team, or the team itself gone, is answered 409, and may only
-    close the terminal.
+    Creating or attaching rechecks repository entitlement; once attached, the opaque terminal id
+    is a short-lived capability scoped to the job owner, so input does not enumerate GitHub
+    installations per keystroke. Delete skips it so a revoked owner can always clean up. On a
+    team's environment the shell holds the team's values, so every operation but the kill also
+    rechecks the membership that bound them (``recheck_team_access``).
     """
     job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
@@ -249,9 +221,7 @@ async def _terminal_owner_workspace(
             409, "workspace_unavailable", "This deployment has no live sandbox manager."
         )
     if job.get("terminal_resume_pending"):
-        # The sandbox manager resolved a few lines up is this job's own host's, so the
-        # resume goes to the machine holding the retained workspace rather than to
-        # whatever the deployment's single-host variable names.
+        # This job's own host's manager, which holds the retained workspace.
         if not await resume_settled_terminal(
             _workspace_id(job),
             job_id=job_id,
@@ -268,12 +238,8 @@ async def _terminal_owner_workspace(
 def _member_sign_in(job: dict[str, Any]) -> dict[str, Any]:
     """The member a sign-in terminal runs its agent CLI's login for, or the refusal.
 
-    Only a chat whose turns run on its agent's own subscription, while this
-    deployment offers that subscription, and only once the chat's agent has a
-    place in its sandbox (its first turn gives it one). The terminal is the
-    owner's: ``_terminal_owner_workspace`` has already read the job as theirs.
-    Where the deployment keeps the agent's sign-ins, the sign-in is to be kept
-    (``keep``): the chat's Terminal tab says so before the owner signs in.
+    Only a chat whose turns run on its agent's own subscription, once the agent has a place in
+    its sandbox. ``keep`` says the deployment keeps the sign-in.
     """
     runtime = str(job.get("runtime") or "")
     if (
@@ -314,17 +280,10 @@ async def _terminal_control(
 ) -> dict[str, Any]:
     """Send an attached terminal its input, a resize or its kill.
 
-    The browser sends about one of these per keystroke. One owner-scoped read
-    answers what :func:`_terminal_owner_workspace` reads three times, and the
-    call goes straight to the manager (:func:`_terminal_control_manager`):
-    no start fence and no manifest registration, which none of the three
-    needs. Ownership and readiness refuse exactly as there.
-
-    Every other case takes :func:`_terminal_owner_workspace` and answers as it
-    always has. So does a manager that does not know the chat: it restarted
-    and lost the forked chats' aliases, which that path registers again before
-    the call is sent once more. The manager refused it before touching the
-    terminal, so nothing is written twice.
+    The browser sends about one per keystroke, so one owner-scoped read and a direct call to the
+    manager; ownership and readiness refuse as in :func:`_terminal_owner_workspace`, which takes
+    every other case. A manager that restarted does not know a forked chat's alias: it refuses
+    before touching the terminal, so the general path registers it and sends the call once more.
     """
     job_store = require_store(store)
     route = await job_store.sandbox.terminal_control_route(job_id=job_id, user_id=user["user_id"])
@@ -361,13 +320,9 @@ async def _terminal_control(
 
 
 def _confirm_file_answer(measure: Selection, frame: str | None, body: dict[str, Any]) -> bool:
-    """Record a file answer's facts, or discard a measurement it does not belong to.
-
-    False when the answer is another operation's: the measurement is then
-    discarded and the caller answers unmeasured.
-    """
+    """Record a file answer's facts, or discard a measurement it does not belong to."""
     kind = str(body.get("kind") or "")
-    kind_operation = measure.result_operation(body, default=FILES_LIST)
+    kind_operation = file_operation(body)
     sandbox_manager_operation = str(body.get("profiling_operation") or "").strip()
     result_operation = (
         ""
@@ -397,9 +352,8 @@ def _settle_failed_file_read(
 ) -> None:
     """Report a file read that ended without an answer."""
     if measure is not None and safe_path and measure.request_kind == "files.read":
-        # The failed read never produced the kind that decides
-        # list versus open. Filing it under the provisional first
-        # candidate corrupts that operation's failure rate.
+        # The failed read never said whether it was a list or an open; a guess would corrupt
+        # that operation's failure rate.
         measure.discard()
         local_writer = measurement_writer.writer()
         local_writer.counts.rejected += 1
@@ -435,19 +389,17 @@ async def get_agent_job_workspace_file(
     )
 
     _require_workspace_sandbox(job)
-    candidates = frozenset(FILE_CANDIDATES if safe_path else (FILES_LIST,))
-    scope = root_scope(FILES_LIST, job, service=ROUTE_FILES, candidates=candidates)
+    scope = root_scope(job, *(FILE_CANDIDATES if safe_path else (FILES_LIST,)))
     sandbox_manager = await _sandbox_manager_for_job(job_store, job)
     if sandbox_manager is None:
         raise typed_error(409, "workspace_unavailable", "This chat has no owning sandbox manager.")
     recorded = False
-    with measured_operation(FILES_LIST, scope, continuing=continuation(request.headers)) as measure:
+    with measured_operation(scope, continuing=continuation(request.headers)) as measure:
         try:
             if measure is not None:
                 measure.mark(FILE_READ_STAGE)
-                if len(candidates) > 1:
-                    # Until the answer arrives a non-root path may be either a
-                    # directory expansion or a file preview.
+                if len(scope.candidates) > 1:
+                    # A non-root path may be a directory or a file until the answer arrives.
                     measure.name_request("files.read")
             frame = measure.begin_call(FILE_READ_STAGE) if measure is not None else None
             try:
@@ -482,7 +434,6 @@ async def get_agent_job_workspace_file(
                 _settle_failed_file_read(job_store, job, measure, safe_path=safe_path)
 
 
-#: Characters a downloaded file's name cannot carry on common filesystems.
 _UNSAFE_FILENAME = re.compile(r'[\x00-\x1f\x7f/\\:*?"<>|]+')
 
 
@@ -502,10 +453,8 @@ async def download_agent_job_workspace(
 ) -> StreamingResponse:
     """Download the chat's whole workspace as one gzipped tar.
 
-    How a temporary workspace's files leave its sandbox, since nothing else
-    copies them; a repository chat may use it too. The owning host builds the
-    archive completely before answering, so a workspace over its download limit
-    is refused with 413 instead of arriving truncated.
+    The host builds the archive before answering, so one over its limit is a 413 instead of
+    truncated.
     """
     job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
@@ -543,7 +492,6 @@ async def download_agent_job_workspace(
     return StreamingResponse(body(), media_type="application/gzip", headers=headers)
 
 
-#: The passive raster formats the workspace reader recognizes by their bytes.
 _IMAGE_MEDIA_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
 
 
@@ -601,11 +549,7 @@ async def get_agent_job_workspace_image(
     store: _WorkspaceStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> Response:
-    """One PNG, JPEG, GIF or WebP file from the chat's workspace, as its own bytes.
-
-    A file preview is bounded for text; a full-page screenshot is usually past
-    that bound, so an image has its own, larger one.
-    """
+    """One PNG, JPEG, GIF or WebP file from the chat's workspace, as its own bytes."""
     job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     try:
@@ -628,11 +572,7 @@ async def list_agent_job_artifact_images(
     store: _WorkspaceStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> AgentWorkspaceImagesResponse:
-    """The images saved under the workspace's artifacts directory since ``since``.
-
-    ``since`` is a Unix time; the newest images come first. This is how a turn
-    shows the screenshots its tools saved without the agent having to say so.
-    """
+    """The images saved under the artifacts directory since ``since`` (Unix time), newest first."""
     job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
     sandbox_manager = await _workspace_sandbox_manager(job_store, job, user, app_credentials)
@@ -693,10 +633,7 @@ async def _create_terminal(
 ) -> tuple[dict[str, Any], str | None]:
     """Create one PTY in a workspace the caller authorized with ``require_ready``.
 
-    Returns the body ``POST .../terminals`` answers and, when the create was
-    measured, its interaction, which a stream attached in the same request
-    continues. Creating and opening a terminal share this, so the two cannot
-    come to differ in what a create checks or sends.
+    Returns the body ``POST .../terminals`` answers and, when measured, its interaction.
     """
     sign_in = _member_sign_in(job) if body.sign_in else None
     environment = (
@@ -708,10 +645,8 @@ async def _create_terminal(
     )
     if environment is not None and not environment.required:
         environment = None
-    scope = root_scope(TERMINAL_OPEN, job, service=ROUTE_TERMINALS)
-    with measured_operation(
-        TERMINAL_OPEN, scope, continuing=continuation(request.headers)
-    ) as measure:
+    scope = root_scope(job, TERMINAL_OPEN)
+    with measured_operation(scope, continuing=continuation(request.headers)) as measure:
         try:
             if measure is not None:
                 measure.name_request(TERMINAL_CREATE)
@@ -766,11 +701,7 @@ async def create_agent_job_terminal(
     store: _WorkspaceStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> Response:
-    """Open an interactive PTY in the agent's workspace.
-
-    With ``sign_in``, the PTY runs the chat's agent CLI's own login as the
-    chat's agent instead of a shell (:func:`_member_sign_in`).
-    """
+    """Open an interactive PTY in the agent's workspace, or its CLI's own login (``sign_in``)."""
     job, sandbox_manager = await _terminal_owner_workspace(
         job_id=job_id,
         user=user,
@@ -796,12 +727,7 @@ async def keep_agent_job_sign_in(
     store: _WorkspaceStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> AgentKeptSignInResponse:
-    """Keep the sign-in the owner just made in this chat's Terminal for their other chats.
-
-    The web app asks once the chat's sign-in terminal succeeded, so the
-    owner's other chats start signed in at once, not only after this chat's
-    next turn ends. Only a new sign-in is taken (:func:`keep_terminal_sign_in`).
-    """
+    """Keep the sign-in the owner just made in this chat's Terminal for their other chats."""
     job, sandbox_manager = await _terminal_owner_workspace(
         job_id=job_id,
         user=user,
@@ -846,10 +772,8 @@ async def list_agent_job_terminals(
         app_credentials=app_credentials,
         require_ready=True,
     )
-    scope = root_scope(TERMINAL_OPEN, job, service=ROUTE_TERMINALS)
-    with measured_operation(
-        TERMINAL_OPEN, scope, continuing=continuation(request.headers)
-    ) as measure:
+    scope = root_scope(job, TERMINAL_OPEN)
+    with measured_operation(scope, continuing=continuation(request.headers)) as measure:
         try:
             if measure is not None:
                 measure.name_request(TERMINAL_LIST)
@@ -867,8 +791,6 @@ async def list_agent_job_terminals(
             if measure is not None:
                 measure.outcome = "completed"
                 measure.measurement.facts["terminal_count"] = len(payload.get("terminals") or [])
-            # The sandbox manager's advertised limits are what the browser enforces
-            # before asking.
             response = measured_response(AgentTerminalSessionListResponse, measure, payload)
             record_measurement(
                 store=require_store(store),
@@ -899,14 +821,9 @@ async def _relay_terminal_stream(
 ) -> AsyncIterator[bytes]:
     """Relay the sandbox manager's PTY stream until the client leaves or the cap passes.
 
-    The cap, ``OWNER_STREAM_MAX_S``, ends the relay only between two frames:
-    the client resumes after the last sequence it applied, and must never be
-    handed half a frame. The sandbox manager writes a keepalive frame into a quiet
-    stream every 15 seconds, so a boundary is never far off.
-
-    ``first`` is one whole frame sent ahead of the PTY's own: an opened
-    terminal's ``session``. The sandbox manager's stream is released however
-    the relay ends, while that frame is being sent included.
+    The cap ends the relay only between two frames: the client resumes after the last sequence
+    it applied. The manager writes a keepalive every 15 seconds, so a boundary is never far off.
+    ``first`` is one whole frame sent ahead of the PTY's own.
     """
     clock = asyncio.get_running_loop().time
     closes_at = owner_stream_closes_at(clock(), OWNER_STREAM_MAX_S)
@@ -940,11 +857,11 @@ async def _attach_terminal_stream(
 ) -> tuple[SandboxManagerStream, dict[str, str]]:
     """Open an authorized terminal's stream at its sandbox manager.
 
-    Returns the stream and the headers its relay answers with. ``continuing``
-    is the interaction the attach belongs to.
+    Returns the stream and its answer's headers. ``continuing`` is the interaction the attach
+    belongs to.
     """
-    scope = root_scope(TERMINAL_OPEN, job, service=ROUTE_TERMINALS)
-    with measured_operation(TERMINAL_OPEN, scope, continuing=continuing) as measure:
+    scope = root_scope(job, TERMINAL_OPEN)
+    with measured_operation(scope, continuing=continuing) as measure:
         try:
             if measure is not None:
                 measure.name_request(TERMINAL_STREAM)
@@ -963,18 +880,15 @@ async def _attach_terminal_stream(
             except SandboxManagerError as exc:
                 raise _terminal_sandbox_manager_http_error(exc) from exc
             if measure is not None:
-                measure.record_answer_from_headers(
-                    TERMINAL_STREAM, stream_call, upstream.profiling_answer
-                )
+                measure.record_answer(TERMINAL_STREAM, stream_call, upstream.profiling_answer)
                 measure.outcome = "completed"
             headers = (
                 _SSE_HEADERS
                 if measure is None
                 else {**_SSE_HEADERS, **profiling_answer_headers(measure)}
             )
-            # This operation is the attach handshake, not the lifetime of the
-            # terminal byte stream.  Persist now so an hour-long SSE does not
-            # turn one short attach into a late, rejected delivery.
+            # The attach handshake alone is measured, so record it now: an hour-long SSE would
+            # deliver it too late.
             record_measurement(
                 store=require_store(store),
                 job=job,
@@ -1003,9 +917,8 @@ async def stream_agent_job_terminal(
 ) -> StreamingResponse:
     """Relay a resumable private PTY stream without exposing its sandbox manager token.
 
-    The relay ends after about ``OWNER_STREAM_MAX_S`` (15 minutes), between two
-    frames; the client reconnects with ``after`` set to the last sequence it
-    applied, and that request is admitted again.
+    Ends after about ``OWNER_STREAM_MAX_S``, between two frames; the client reconnects with
+    ``after`` set to the last sequence it applied.
     """
     job, sandbox_manager = await _terminal_owner_workspace(
         job_id=job_id,
@@ -1034,9 +947,7 @@ async def stream_agent_job_terminal(
 def _session_frame(session: dict[str, Any]) -> bytes:
     """The ``session`` event an opened terminal's stream starts with.
 
-    Its data is the body ``POST .../terminals`` answers, encoded as that answer
-    is (Starlette's ``JSONResponse``), which keeps it on the one line an SSE
-    data field allows.
+    Encoded as ``JSONResponse`` does, which keeps it on one line.
     """
     data = json.dumps(session, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     return f"event: session\ndata: {data}\n\n".encode()
@@ -1047,11 +958,7 @@ _TERMINAL_ID_HEADER = "X-Agent-Terminal-Id"
 
 
 def _naming_terminal(exc: HTTPException, terminal_id: str) -> HTTPException:
-    """``exc``, answering an open whose attach failed after its create.
-
-    The same status, detail and headers, and the terminal the create made,
-    which stays listed: the client shows that one rather than guess which.
-    """
+    """``exc``, naming the terminal that stays listed when only its attach failed."""
     return HTTPException(
         status_code=exc.status_code,
         detail=exc.detail,
@@ -1070,23 +977,10 @@ async def open_agent_job_terminal(
 ) -> StreamingResponse:
     """Open an interactive PTY and its output stream in one round trip.
 
-    Creating a terminal and then attaching to it cost two serial round trips,
-    the second waiting for the id the first returned. This does both and
-    answers SSE: its first event, ``session``, carries exactly the body
-    ``POST .../terminals`` answers, and the PTY's stream from its start
-    follows, as ``GET .../terminals/{terminal_id}/stream`` relays it. The
-    answer's profiling headers are the attach's; the create's measurement
-    travels in the ``session`` frame's body, as the create route answers it.
-
-    It is authorized once, as a create is, which checks everything an attach
-    does. Both the create and the attach finish before anything is sent, so a
-    refusal or a failure of either is an ordinary error response. An attach
-    that fails after its create leaves the terminal in the listing, as a
-    failed attach after a create always has, and its error answer names that
-    terminal in an ``X-Agent-Terminal-Id`` header, so the client can show
-    it; an error before the create names none. Only a new terminal's first
-    connection opens here: a reconnect names the terminal and resumes with
-    ``GET .../stream?after=``, so it never creates another.
+    The first SSE event, ``session``, carries the body ``POST .../terminals`` answers; the PTY's
+    stream from its start follows. Both the create and the attach finish before anything is
+    sent, so a refusal is an ordinary error response; one after the create names the terminal in
+    ``X-Agent-Terminal-Id``.
     """
     job, sandbox_manager = await _terminal_owner_workspace(
         job_id=job_id,
@@ -1193,11 +1087,7 @@ async def delete_agent_job_terminal(
     store: _WorkspaceStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> AgentTerminalSessionResponse:
-    """Idempotently kill an interactive terminal, even while a new job runs.
-
-    Even for an owner who left the team whose environment the chat runs:
-    closing the shell that holds its values is what they may still do.
-    """
+    """Idempotently kill an interactive terminal, whoever may no longer open one."""
     return AgentTerminalSessionResponse(
         **await _terminal_control(
             job_id=job_id,

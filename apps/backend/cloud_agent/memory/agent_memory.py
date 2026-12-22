@@ -17,8 +17,7 @@ from cloud_agent_shared.native_memories import keeps_native_memory
 if TYPE_CHECKING:
     from cloud_agent.ports import AgentMemoryRepository
 
-#: Moved from the worker routes with the claim helper below; the deployment's
-#: log selection is on ``cloud_agent.api.routes``.
+#: The deployment's log selection is on ``cloud_agent.api.routes``.
 _claim_logger = get_logger("cloud_agent.api.routes")
 # Memory must leave ample time inside the host's claim deadline.
 _MEMORY_TIMEOUT_SECONDS = 2.0
@@ -32,12 +31,10 @@ DESCRIPTION_LIMIT = 80
 PENDING_LIMIT = 30
 #: Archived memories are deleted after this many days.
 ARCHIVE_RETENTION_DAYS = 90
-#: Characters of durable memory added to one task's prompt: a full project scope
-#: of 30 memories fits, with room left for user memories.
+#: Characters of durable memory added to one task's prompt.
 TASK_CONTEXT_LIMIT = 12000
-#: ``agent``: saved by an agent during a task. ``manual``: written or edited by the owner.
-#: ``native``: imported from a note the agent's CLI kept in its sandbox
-#: (:mod:`cloud_agent.memory.native_memory`).
+#: ``agent``: saved during a task. ``manual``: written or edited by the owner. ``native``: imported
+#: from a note the agent's CLI kept in its sandbox.
 Origin = Literal["agent", "manual", "native"]
 
 
@@ -48,8 +45,7 @@ class AgentMemoryView(BaseModel):
     repo: str | None
     content: str
     description: str
-    #: ``pending``: imported from a sandbox note and waiting for its owner's
-    #: approval; no task sees it until then.
+    #: ``pending`` waits for its owner's approval; no task sees it until then.
     status: Literal["active", "archived", "pending"]
     origin: Origin
     source_job_ids: list[str] = Field(default_factory=list)
@@ -65,11 +61,9 @@ class AgentMemoryScopeView(BaseModel):
 
     repo: str | None
     enabled: bool
-    #: Whether the repository's memory takes the notes its chats' CLI keeps in
-    #: the sandbox: on until the owner turns it off, and always off for the user.
+    #: Whether the repository's memory takes its chats' sandbox notes; always off for the user.
     native_import: bool = False
     memories: list[AgentMemoryView] = Field(default_factory=list)
-    #: Imported memories that wait for the owner's approval, newest first.
     pending: list[AgentMemoryView] = Field(default_factory=list)
     archived: list[AgentMemoryView] = Field(default_factory=list)
     archived_next_cursor: str | None = None
@@ -150,11 +144,7 @@ def _task_memories(memories: dict[str, Any], *, project: list[Any], user: list[A
 
 
 def fit_task_memories(memories: dict[str, Any]) -> dict[str, Any]:
-    """Keep the memories that fit the task's prompt, in the order given.
-
-    Project memories are kept first; within a scope the caller orders them,
-    most recently written first, so a new rule is never the one left out.
-    """
+    """Keep the memories that fit the task's prompt, project ones first, in the order given."""
     kept: dict[str, list[dict[str, str]]] = {"project": [], "user": []}
     for scope in ("project", "user"):
         for memory in memories.get(scope) or []:
@@ -193,10 +183,7 @@ async def claim_native_import(
 ) -> bool:
     """Whether the turn's settlement gives the control plane its CLI's sandbox notes.
 
-    Only for a runtime that keeps notes, in a chat with a repository whose
-    owner has not turned its memory or importing off. Unavailable memory
-    answers no and never blocks the claim: the notes stay in the sandbox for a
-    later turn.
+    Unavailable memory answers no and never blocks the claim: the notes stay for a later turn.
     """
     if repo is None or not keeps_native_memory(runtime):
         return False
@@ -211,9 +198,7 @@ async def claim_native_import(
 def prompt_with_agent_memories(prompt: str, memories: dict[str, Any] | None) -> str:
     """Prepend the task's durable memories, with ids the memory tools accept.
 
-    Nothing is added when there are no memories, or when ``memories`` is
-    ``None`` because the task cannot reach the memory tools: the tools describe
-    themselves.
+    ``None`` when the task cannot reach the memory tools: nothing is added.
     """
     if memories is None:
         return prompt

@@ -1,11 +1,8 @@
 """Who is calling the MCP relay, and which connections that caller may reach.
 
-Split from :mod:`cloud_agent.api.mcp_relay`. A sandbox's MCP credential is
-resolved to the attempt it speaks for on every call (the fence), and a binding
-alias to the connection, snapshot and upstream credential that attempt's owner
-enabled. Every refusal here is the HTTP error the relay answers with; the
-merged endpoint turns a selected connection's refusal into a JSON-RPC error
-instead, so one disconnected server does not take the others down.
+A sandbox's MCP credential is resolved to the attempt it speaks for on every
+call (the fence), and a binding alias to the connection, snapshot and upstream
+credential that attempt's owner enabled.
 """
 
 from __future__ import annotations
@@ -32,18 +29,13 @@ from cloud_agent_shared.shared_protocol import is_residency_mcp_credential
 if TYPE_CHECKING:
     from cloud_agent.api.mcp_relay import McpRelayStorage
 
-# The relay's own logger: these events kept their name when the code moved.
+# The relay's own logger, so its events share one name.
 logger = get_logger("cloud_agent.api.mcp_relay")
 
 
 @dataclass
 class Authorized:
-    """The current fenced connection and any dispatch receipts for one request.
-
-    Bundled rather than returned as a tuple because the fields are not
-    interchangeable: a caller that swapped the binding for the connection would
-    compile and authorize the wrong thing.
-    """
+    """The current fenced connection and any dispatch receipts for one request."""
 
     job_id: str
     user_id: str
@@ -53,12 +45,9 @@ class Authorized:
     binding: Any
     connection: Any
     snapshot: Any
-    #: The decrypted upstream credential, or ``None`` for a connection that
-    #: authenticates by position or not at all. Carried because the relay dials
-    #: the upstream itself.
+    #: The decrypted upstream credential, or ``None`` for a connection without one.
     secret: str | None = None
-    #: The attempt the credential was resolved to, and its lease: what every
-    #: invocation record and fenced write of this request belongs to.
+    #: The attempt and lease every invocation record and fenced write belongs to.
     attempt_id: int | None = None
     lease_generation: int = 0
     residency_generation: int | None = None
@@ -73,27 +62,13 @@ class BindingDisabled(HTTPException):
         super().__init__(403, "this MCP connection is not enabled for this session")
 
 
-#: Why a request with no credential, or with any other kind, is refused.
 _CREDENTIAL_REQUIRED = "This endpoint takes a chat's MCP credential."
-
-
-def bearer(authorization: str | None) -> str:
-    """Extract the sandbox's MCP token, or refuse."""
-    token = bearer_token(authorization, any_case=True)
-    if not token:
-        raise typed_error(401, "invalid_request_error", _CREDENTIAL_REQUIRED)
-    return token
-
-
-def refused(status_code: int, kind: str, message: str) -> HTTPException:
-    """Build the JSON error shape every refusal on this surface uses."""
-    return typed_error(status_code, kind, message)
 
 
 def require_relay_store(store: McpRelayStorage | None) -> McpRelayStorage:
     """The relay's store, or the refusal a deployment without a database gets."""
     if store is None:
-        raise refused(
+        raise typed_error(
             503, "invalid_request_error", "MCP is unavailable without a configured database."
         )
     return store
@@ -103,25 +78,16 @@ async def authorize_fence(
     authorization: str | None,
     store: McpRelayStorage | None,
 ) -> dict[str, Any]:
-    """Resolve the credential to the turn its residency is serving, or refuse.
-
-    Split from the per-alias resolution below because the host endpoint serves
-    every binding of one job from a single URL: it needs the fence once and the
-    bindings many times, and re-reading the fence per tool would make a
-    revocation take effect at a different moment for each tool in one listing.
-
-    """
-    token = bearer(authorization)
-    # Only a resident process's credential opens the relay. It names the chat's
-    # residency, not an attempt, because the process serves turn after turn,
-    # and it parses only as that, so it is MCP-only by construction. A worker
-    # token, whatever its scope, is the runner's and buys no tools.
-    if not is_residency_mcp_credential(token):
-        raise refused(401, "invalid_request_error", _CREDENTIAL_REQUIRED)
+    """Resolve the credential to the turn its residency is serving, or refuse."""
+    token = bearer_token(authorization, any_case=True)
+    # Only a resident process's credential opens the relay: a worker token,
+    # whatever its scope, is the runner's and buys no tools.
+    if not token or not is_residency_mcp_credential(token):
+        raise typed_error(401, "invalid_request_error", _CREDENTIAL_REQUIRED)
     try:
         residency = parse_residency_mcp_token(token)
     except InvalidAgentToken as exc:
-        raise refused(401, "invalid_request_error", str(exc)) from exc
+        raise typed_error(401, "invalid_request_error", str(exc)) from exc
     except SigningKeyMissing as exc:
         # Not a 401, which an MCP client answers by trying to sign in.
         raise typed_error(
@@ -131,21 +97,20 @@ async def authorize_fence(
             **{"Retry-After": str(RETRY_AFTER_SECONDS)},
         ) from exc
     store = require_relay_store(store)
-    # Which turn it speaks for is decided now, on every call: the one the
-    # residency is serving. Between turns, or once the residency rotated,
-    # expired or was released, there is none and nothing is authorized.
+
+    # Decided on every call: between turns, or once the residency rotated, expired
+    # or was released, nothing is authorized.
     claims = await store.credential_queries.resolve_residency_attempt(
         thread_id=residency["thread_id"],
         residency_generation=residency["residency_generation"],
     )
     if claims is None:
-        raise refused(401, "invalid_request_error", "This chat has no running turn for tool calls.")
+        raise typed_error(
+            401, "invalid_request_error", "This chat has no running turn for tool calls."
+        )
 
-    # The fence, read fresh on every call. The claims name an attempt; this
-    # asks whether that attempt is still the job's current one, still running,
-    # with an unexpired lease. So revocation is automatic -- the instant the
-    # reaper supersedes the attempt or the owner cancels, the same credential
-    # stops buying tools, with no key to remember to revoke.
+    # Read fresh on every call, so a superseded or cancelled attempt's credential
+    # stops buying tools at once.
     return await recheck_fence(
         {**claims, "residency_generation": residency["residency_generation"]}, store
     )
@@ -166,11 +131,9 @@ async def recheck_fence(captured: dict[str, Any], store: McpRelayStorage) -> dic
         **residency_fence(captured),
     )
     if identity is None:
-        raise refused(
+        raise typed_error(
             401, "invalid_request_error", "This credential is no longer valid for tool calls."
         )
-    # The attempt travels with the identity, so every record and write below
-    # is fenced to the turn resolved here rather than re-read from the token.
     return {
         **identity,
         "attempt_id": int(captured["attempt_id"]),
@@ -203,16 +166,13 @@ async def resolve_binding(
     job_id = identity["job_id"]
     matching = [item for item in identity.get("mcp_bindings") or [] if item.get("alias") == alias]
     if len(matching) > 1:
-        raise refused(
+        raise typed_error(
             403,
             "permission_error",
             f"More than one MCP connection uses alias {alias!r}. Save a unique selection in Tools.",
         )
     binding_row = matching[0] if matching else None
     if binding_row is None:
-        # The session's own bindings, not a catalogue. A credential speaks for
-        # the one job its fence resolved, and a job reaches exactly the
-        # connections its conversation enabled.
         logger.warning(
             "agent_mcp_binding_not_granted",
             extra={
@@ -221,7 +181,7 @@ async def resolve_binding(
                 "alias": alias,
             },
         )
-        raise refused(
+        raise typed_error(
             403,
             "permission_error",
             f"This session is not bound to an MCP connection named {alias!r}.",
@@ -231,7 +191,7 @@ async def resolve_binding(
         binding_row.get("deleted_at") is not None
         or binding_row.get("owner_id") != identity["user_id"]
     ):
-        raise refused(404, "not_found", f"No MCP connection named {alias!r} is bound here.")
+        raise typed_error(404, "not_found", f"No MCP connection named {alias!r} is bound here.")
 
     if not binding_row.get("enabled", True):
         raise BindingDisabled()
@@ -240,24 +200,20 @@ async def resolve_binding(
         connection_id=int(binding_row["connection_id"])
     )
     if connection_row is None:
-        raise refused(503, "server_error", f"The {alias!r} MCP connection no longer exists.")
+        raise typed_error(503, "server_error", f"The {alias!r} MCP connection no longer exists.")
     if (
         not connection_row.get("enabled", True)
         or connection_row.get("status") in {"disabled", "error"}
         or connection_row.get("deleted_at") is not None
     ):
-        raise refused(503, "server_error", f"The {alias!r} MCP connection is not usable.")
+        raise typed_error(503, "server_error", f"The {alias!r} MCP connection is not usable.")
     if str(connection_row.get("transport")) == "stdio":
-        # A program runs in the task's sandbox, behind the sandbox's own MCP
-        # gateway, and this listener has nothing to run it with. Refused here
-        # rather than forwarded to an address that does not exist, so the agent
-        # is told where the server is instead of reporting one that cannot be
-        # reached.
+        # A program runs in the task's sandbox, behind the sandbox's own MCP gateway.
         logger.warning(
             "agent_mcp_stdio_not_runnable",
             extra={"event": "agent_mcp_stdio_not_runnable", "job_id": job_id, "alias": alias},
         )
-        raise refused(
+        raise typed_error(
             503,
             "server_error",
             f"The {alias!r} MCP connection is a program that runs in the chat's sandbox, "
@@ -265,10 +221,8 @@ async def resolve_binding(
         )
 
     try:
-        # Before the credential is read, so a token that aged out during a long
-        # job is renewed instead of being sent and refused. Under the deployment
-        # policy, the same one authorization, Test and the dial use: a token
-        # endpoint those doors admit must not be refused only when a job asks.
+        # Before the credential is read, so a token that aged out during a long job
+        # is renewed instead of being sent and refused.
         if refresh_credentials:
             connection_row = dict(
                 await ensure_fresh(store.mcp, row=connection_row, policy=policy_from_environment())
@@ -283,7 +237,7 @@ async def resolve_binding(
                 "kind": exc.kind,
             },
         )
-        raise refused(
+        raise typed_error(
             503,
             "server_error",
             f"The {alias!r} MCP connection needs to be reconnected.",
@@ -291,12 +245,8 @@ async def resolve_binding(
 
     resolved = await resolve_connection(store.mcp, row=connection_row)
     if not resolved.usable:
-        # Every method, not just ``tools/call``. ``decide`` covers the call path,
-        # but ``initialize``, ``tools/list`` and the session verbs would
-        # otherwise still be forwarded -- to a server this owner has turned off,
-        # or with no credential at all when the deployment lost its encryption
-        # key. A relay that dials a disconnected connection is a disconnect that
-        # did not happen.
+        # Every method, not just ``tools/call``: ``initialize`` and ``tools/list``
+        # must not be forwarded to a server its owner disconnected either.
         logger.warning(
             "agent_mcp_connection_unusable",
             extra={
@@ -306,7 +256,7 @@ async def resolve_binding(
                 "kind": resolved.error_kind.value,
             },
         )
-        raise refused(503, "server_error", f"The {alias!r} MCP connection is not usable.")
+        raise typed_error(503, "server_error", f"The {alias!r} MCP connection is not usable.")
     binding = binding_from_row(binding_row)
     return Authorized(
         job_id=job_id,
@@ -332,14 +282,9 @@ async def resolve_live_binding(
     attempt_id: int | None,
     lease_generation: int,
 ) -> Authorized:
-    """Refresh only the selected connection, then recheck its live authority.
-
-    OAuth can spend seconds on the network. The binding and attempt read before
-    that wait cannot authorize dispatch after the user changes or revokes them.
-    The second resolution reads current rows without another network refresh.
-    """
+    """Refresh only the selected connection, then recheck its live authority."""
     if attempt_id is None:
-        raise refused(401, "permission_error", "This MCP session is no longer authorized.")
+        raise typed_error(401, "permission_error", "This MCP session is no longer authorized.")
     captured = {
         **identity,
         "attempt_id": attempt_id,
@@ -355,7 +300,7 @@ async def resolve_live_binding(
         or current.connection.authorization_epoch != previous.connection.authorization_epoch
         or current.connection.capability_revision != previous.connection.capability_revision
     ):
-        raise refused(
+        raise typed_error(
             403, "permission_error", "MCP authorization changed while refreshing credentials."
         )
     return current
@@ -374,7 +319,7 @@ async def refresh_catalogue_entry(
         lease_generation=identity["lease_generation"],
     )
     if current.connection_id != previous.connection_id:
-        raise refused(403, "permission_error", "The selected MCP connection changed.")
+        raise typed_error(403, "permission_error", "The selected MCP connection changed.")
     latest = (
         next(
             (
@@ -388,7 +333,7 @@ async def refresh_catalogue_entry(
         else None
     )
     if latest is None:
-        raise refused(403, "permission_error", "This MCP capability is no longer available.")
+        raise typed_error(403, "permission_error", "This MCP capability is no longer available.")
     return current, latest
 
 
@@ -399,21 +344,9 @@ async def host_catalogue(
 ) -> dict[str, tuple[Authorized, Any]]:
     """Every capability of one kind this job may use, keyed by what it is called.
 
-    One builder for all three surfaces, because they differ only in what the
-    client uses as the key: a tool and a prompt by name, a resource by URI.
-    Building them separately is how a surface ends up with its own idea of which
-    bindings are reachable, and the design is explicit that resources and
-    prompts get their own *scopes* -- not their own resolution rules.
-
-    A binding that cannot be resolved is skipped rather than fatal. One
-    disconnected server must not take the others out of the catalogue -- the
-    agent would lose every tool it does have, which is a far worse failure than
-    the one that caused it.
-
-    Routing is a lookup in this map, not a string split. An alias may itself
-    contain the separator, so splitting would send ``a__b__tool`` to the wrong
-    server; the map is built from the catalogue, so a name that is not in it is
-    genuinely not callable.
+    A binding that cannot be resolved is skipped: one disconnected server must not
+    take the others out of the catalogue. Calls are routed by looking up this map,
+    never by splitting a name, because an alias may itself contain the separator.
     """
     catalogue: dict[str, tuple[Authorized, Any]] = {}
     for binding_row in identity.get("mcp_bindings") or []:
@@ -421,8 +354,7 @@ async def host_catalogue(
         if not alias:
             continue
         try:
-            # Discovery snapshots are local. Listing or routing one connection
-            # must never contact another connection's OAuth endpoint.
+            # Listing one connection must never contact another's OAuth endpoint.
             authorized = await resolve_binding(identity, alias, store, refresh_credentials=False)
         except HTTPException as exc:
             logger.warning(

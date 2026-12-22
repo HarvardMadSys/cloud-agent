@@ -1,25 +1,8 @@
 """Turning a producer's frozen measurement into a storable row, or refusing it.
 
-The producer sends a record it has already frozen. The control plane's job is
-not to re-derive it but to decide whether it may be stored at all, and to state
-the parts the producer is not allowed to decide for itself.
-
-Three rules shape everything here:
-
-* **The producer states what it measured; the control plane states who owns
-  it.** ``owner_id``, and the ownership of the job and attempt, come from the
-  database row this request authenticated against -- never from the payload.
-  A record that could name its own owner could be filed under someone else's
-  history by anyone holding a valid token for their own job.
-* **Bounds are the collector's, not a second set.** The caps on stages, spans,
-  fragments and attribute length are imported from the producer that enforced
-  them, so a record that passes there cannot be refused here for disagreeing
-  with a copy of the same number.
-* **Facts are a whitelist, not a blacklist.** A denylist would have to
-  anticipate every name a future producer might use for something sensitive;
-  a whitelist refuses the unknown by default, which is the only direction that
-  fails closed. File contents, paths, prompts, terminal bytes and tokens never
-  reach the table because their names are not on the list.
+Who owns a record comes from the authenticated database row, never from the payload. The caps are
+the collector's own, so a record that passes there cannot be refused here. Facts and fields are a
+whitelist, so file contents, paths, prompts, terminal bytes and tokens never reach the table.
 """
 
 from __future__ import annotations
@@ -50,23 +33,17 @@ from cloud_agent_shared.operation_profiling import (
     V3_STAGE_FIELDS,
 )
 
-#: Longest record accepted, in bytes. The collector's own ceilings bound the
-#: counts; this bounds the whole document, including anything a future field
-#: might add that no per-collection cap covers.
+#: Longest record accepted, in bytes; bounds what no per-collection cap covers.
 MAX_RECORD_BYTES: Final = 64 * 1024
 
-#: Longest a stored measurement id may be. Matches the minted shape with room.
+#: Longest a stored measurement id may be.
 MAX_MEASUREMENT_ID_CHARS: Final = 64
 
-#: Schema versions this ingest understands. An unknown version is refused
-#: rather than interpreted as the nearest one: a record whose meaning is not
-#: known cannot be summarised honestly.
+#: An unknown version is refused, not read as the nearest one.
 SUPPORTED_SCHEMA_VERSIONS: Final = frozenset({3})
 
-#: Facts a stored record may keep. Everything here is a name, a count, a
-#: classification or an identifier the platform minted. Notably absent:
-#: anything holding file content or a path, terminal input or output, a prompt,
-#: a credential, or an environment value.
+#: Facts a stored record may keep: names, counts, classifications and minted ids, never content, a
+#: path, a prompt, a credential or an environment value.
 ALLOWED_FACTS: Final = frozenset(
     {
         "operation",
@@ -99,36 +76,12 @@ ALLOWED_FACTS: Final = frozenset(
     }
 )
 
-#: The operations and outcomes understood for schema v3. These come from the
-#: producer's versioned vocabulary, while ``SUPPORTED_SCHEMA_VERSIONS`` above
-#: remains an independent rollout policy for this consumer.
-KNOWN_OPERATIONS: Final = V3_OPERATIONS
-KNOWN_OUTCOMES: Final = V3_OUTCOMES
 
-
-#: Every top-level field a stored record may carry. A record is reduced to
-#: these, so a producer cannot add a field this deployment does not know -- and
-#: the reduction is what keeps the promise that no prompt, file body or
-#: credential reaches the table, however a future producer names it.
-KNOWN_RECORD_KEYS: Final = V3_RECORD_FIELDS
-
-#: Nested shapes stay distinct: span identity fields cannot appear in a stage,
-#: nor can stage-tree fields appear in a span.
-KNOWN_STAGE_KEYS: Final = V3_STAGE_FIELDS
-KNOWN_SPAN_KEYS: Final = V3_SPAN_FIELDS
-
-#: A milestone is a named instant on the producer's own timeline, so it has
-#: neither a duration nor children.
-KNOWN_MILESTONE_KEYS: Final = V3_MILESTONE_FIELDS
-
-#: Longest nesting a stage list may reach. A record is bounded in bytes too,
-#: but a deeply nested one can be small and still expensive to walk.
+#: Longest nesting a stage list may reach.
 MAX_STAGE_DEPTH: Final = 4
 
 
-#: The producer name this process writes when it roots an operation itself.
-#: Named here because two places have to agree on it: the ingest, which exempts
-#: it from stating a manifest, and the control plane, which writes it.
+#: The producer name of an operation this process roots itself.
 CONTROL_PLANE_PRODUCER: Final = "control-plane"
 
 
@@ -178,45 +131,12 @@ class StoredMeasurement:
 
     def as_row(self) -> dict[str, Any]:
         """Return the column values the repository inserts."""
-        return {
-            "measurement_id": self.measurement_id,
-            "interaction_id": self.interaction_id,
-            "profiling_run_id": self.profiling_run_id,
-            "schema_version": self.schema_version,
-            "owner_id": self.owner.owner_id,
-            "job_id": self.owner.job_id,
-            "thread_id": self.owner.thread_id,
-            "sandbox_id": self.owner.sandbox_id,
-            "host_id": self.owner.host_id,
-            "attempt_id": self.owner.attempt_id,
-            "lease_generation": self.owner.lease_generation,
-            "operation": self.operation,
-            "request_kind": self.request_kind,
-            "boundary_version": self.boundary_version,
-            "coverage_scope": self.coverage_scope,
-            "producer": self.producer,
-            "producer_instance_id": self.producer_instance_id,
-            "duration_us": self.duration_us,
-            "outcome": self.outcome,
-            "collection_complete": self.collection_complete,
-            "end_to_end_complete": self.end_to_end_complete,
-            "startup_path": self.startup_path,
-            "runtime_id": self.runtime_id,
-            "runtime_version": self.runtime_version,
-            "execution_profile": self.execution_profile,
-            "observed_at": self.observed_at,
-            "record": self.record,
-            "payload_hash": self.payload_hash,
-        }
+        row = dict(vars(self))
+        return row | vars(row.pop("owner"))
 
 
 def canonical_hash(record: Mapping[str, Any]) -> str:
-    """Return the hash that makes a retry idempotent.
-
-    Over the canonical serialization -- sorted keys, no insignificant
-    whitespace -- so two spellings of one document hash alike, which is what
-    lets the repository tell a retry from a conflict.
-    """
+    """Return a hash over the canonical serialization, so a retry can be told from a conflict."""
     encoded = json.dumps(record, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
@@ -232,44 +152,22 @@ def _require(record: Mapping[str, Any], key: str, *, limit: int | None = None) -
     return text
 
 
-def _require_run_id(record: Mapping[str, Any], key: str = "run_id") -> str:
-    """Return a bounded run id that is safe as an Admin path segment."""
-    run_id = _require(record, key, limit=MAX_RUN_ID_CHARS)
-    if RUN_ID_PATTERN.fullmatch(run_id) is None:
+def _require_id(record: Mapping[str, Any], key: str, limit: int) -> str:
+    """Return a bounded id that is safe as an Admin path segment."""
+    value = _require(record, key, limit=limit)
+    if RUN_ID_PATTERN.fullmatch(value) is None:
         raise MeasurementRejected(f"{key} must contain only letters, numbers, '.', '_', ':' or '-'")
-    return run_id
-
-
-def _require_measurement_id(record: Mapping[str, Any]) -> str:
-    """Return a measurement id addressable by the Admin detail route."""
-    measurement_id = _require(record, "measurement_id", limit=MAX_MEASUREMENT_ID_CHARS)
-    if RUN_ID_PATTERN.fullmatch(measurement_id) is None:
-        raise MeasurementRejected(
-            "measurement_id must contain only letters, numbers, '.', '_', ':' or '-'"
-        )
-    return measurement_id
+    return value
 
 
 def _fact(record: Mapping[str, Any], key: str) -> Any:
-    """Return one of the record's facts, or ``None`` when it states none.
-
-    A request kind, a startup path and the runtime are facts about the
-    operation that are also the dimensions a distribution is grouped by; the
-    collector states them only among the facts.
-    """
+    """Return one of the record's facts, or ``None`` when it states none."""
     facts = record.get("facts")
     return facts.get(key) if isinstance(facts, Mapping) else None
 
 
 def _strip_unknown(value: Any, allowed: frozenset[str], *, where: str, depth: int = 0) -> Any:
-    """Return ``value`` reduced to ``allowed`` keys, refusing unknown ones.
-
-    Refused rather than dropped. A field this deployment does not know is
-    either a producer newer than the schema -- which the version check already
-    caught -- or content that was never supposed to be serialized, and silently
-    discarding the second would leave the producer believing it had been
-    stored.
-    """
+    """Return ``value`` reduced to ``allowed`` keys, refusing unknown ones so no loss is silent."""
     if not isinstance(value, Mapping):
         return value
     unknown = sorted(str(key) for key in value if str(key) not in allowed)
@@ -288,9 +186,6 @@ def _strip_unknown(value: Any, allowed: frozenset[str], *, where: str, depth: in
                 _strip_unknown(child, allowed, where=where, depth=depth + 1) for child in item
             ]
         elif key == "attributes":
-            # Attributes are free-form by design, but bounded: they are the
-            # one place a producer may attach a value whose name this
-            # deployment cannot enumerate.
             if isinstance(item, Mapping):
                 reduced[key] = {
                     str(name)[:MAX_ATTRIBUTE_CHARS]: _bounded_value(attribute)
@@ -324,13 +219,7 @@ def _timestamp(record: Mapping[str, Any], key: str) -> datetime:
 
 
 def sanitize_facts(facts: Any) -> dict[str, Any]:
-    """Return the facts a record may keep, and only those.
-
-    An unknown name is dropped rather than stored. That direction matters: a
-    future producer adding a field called ``prompt`` would have it silently
-    kept by a denylist and silently refused by this, and only one of those
-    failures is recoverable.
-    """
+    """Return only the whitelisted, scalar facts."""
     if not isinstance(facts, Mapping):
         return {}
     kept: dict[str, Any] = {}
@@ -338,13 +227,8 @@ def sanitize_facts(facts: Any) -> dict[str, Any]:
         name = str(key)
         if name not in ALLOWED_FACTS:
             continue
-        if isinstance(value, str):
-            kept[name] = value[:MAX_ATTRIBUTE_CHARS]
-        elif value is None or isinstance(value, (bool, int, float)):
-            kept[name] = value
-        # Anything else -- a list, a dict, an object -- is not a fact this
-        # table has a shape for, so it is dropped rather than stringified into
-        # something that looks like data and is not.
+        if value is None or isinstance(value, (str, bool, int, float)):
+            kept[name] = _bounded_value(value)
     return kept
 
 
@@ -529,12 +413,9 @@ def _validate_completeness(
 
 
 def _validate_operation(record: Mapping[str, Any]) -> tuple[str, str, str, str]:
-    """Check the operation and the producer, scope, kind and boundaries it requires.
-
-    Returns the operation, producer, coverage scope and request kind.
-    """
+    """Return the operation, producer, scope and request kind, checked against each other."""
     operation = _require(record, "operation")
-    if operation not in KNOWN_OPERATIONS:
+    if operation not in V3_OPERATIONS:
         raise MeasurementRejected(f"unknown operation: {operation}")
     producer = _require(record, "producer", limit=MAX_ATTRIBUTE_CHARS)
     coverage_scope = str(record.get("coverage_scope") or "")
@@ -579,7 +460,7 @@ def _validate_operation(record: Mapping[str, Any]) -> tuple[str, str, str, str]:
 def _validate_outcome(record: Mapping[str, Any], operation: str) -> str:
     """Check the outcome is known and one this operation can end with."""
     outcome = _require(record, "outcome")
-    if outcome not in KNOWN_OUTCOMES:
+    if outcome not in V3_OUTCOMES:
         raise MeasurementRejected(f"unknown outcome: {outcome}")
     allowed_outcomes = (
         {"dispatched", "failed", "cancelled", "lease_lost", "incomplete"}
@@ -616,15 +497,15 @@ def _validate_timing(record: Mapping[str, Any]) -> tuple[int, int, bool, bool]:
 
 def _sanitized_record(record: Mapping[str, Any]) -> dict[str, Any]:
     """Refuse unknown top-level fields and strip unknown keys from nested entries."""
-    unknown = sorted(str(key) for key in record if str(key) not in KNOWN_RECORD_KEYS)
+    unknown = sorted(str(key) for key in record if str(key) not in V3_RECORD_FIELDS)
     if unknown:
         raise MeasurementRejected(f"unknown record field(s): {', '.join(unknown)}")
     sanitized = dict(record)
     sanitized["facts"] = sanitize_facts(record.get("facts"))
     for key, allowed in (
-        ("stages", KNOWN_STAGE_KEYS),
-        ("spans", KNOWN_SPAN_KEYS),
-        ("milestones", KNOWN_MILESTONE_KEYS),
+        ("stages", V3_STAGE_FIELDS),
+        ("spans", V3_SPAN_FIELDS),
+        ("milestones", V3_MILESTONE_FIELDS),
     ):
         if key in sanitized and isinstance(sanitized[key], list):
             sanitized[key] = [
@@ -636,17 +517,7 @@ def _sanitized_record(record: Mapping[str, Any]) -> dict[str, Any]:
 def validate_measurement(
     record: Mapping[str, Any], *, owner: Owner | None = None
 ) -> StoredMeasurement:
-    """Validate one producer record and return the row it becomes.
-
-    Args:
-        record: The frozen record, as emitted.
-        owner: The attribution resolved from the authenticated request. Keys
-            the payload states for itself are ignored: they are what the
-            producer *thinks* it belongs to, and only the database knows.
-
-    Raises:
-        MeasurementRejected: the record is not one this deployment stores.
-    """
+    """Validate one producer record and return the row it becomes, filed under ``owner``."""
     if not isinstance(record, Mapping):
         raise MeasurementRejected("record must be an object")
     encoded = json.dumps(record, separators=(",", ":"), default=str).encode("utf-8")
@@ -655,8 +526,6 @@ def validate_measurement(
 
     schema_version = record.get("schema_version")
     if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
-        # Named explicitly, because "we do not know what this means" and "this
-        # is malformed" call for different responses from the producer.
         raise MeasurementRejected(f"unsupported schema_version: {schema_version!r}")
 
     operation, producer, coverage_scope, request_kind = _validate_operation(record)
@@ -673,80 +542,46 @@ def validate_measurement(
         end_to_end_complete=end_to_end_complete,
     )
 
-    startup_path = _fact(record, "startup_path")
-    runtime_id = _fact(record, "runtime_id")
-    runtime_version = _fact(record, "runtime_version")
-    execution_profile = _fact(record, "execution_profile")
-    # Unknown top-level fields are refused, not dropped. Silently discarding
-    # one would leave the producer believing it had been stored, and the field
-    # it chose might be exactly the content this promise is about.
+    startup = {
+        key: None if (value := _fact(record, key)) is None else str(value)[:MAX_ATTRIBUTE_CHARS]
+        for key in ("startup_path", "runtime_id", "runtime_version", "execution_profile")
+    }
     sanitized = _sanitized_record(record)
-    resolved_owner = owner or Owner()
 
     return StoredMeasurement(
-        measurement_id=_require_measurement_id(record),
-        # The collector always states it: an operation with no interaction of
-        # its own is its own interaction.
+        measurement_id=_require_id(record, "measurement_id", MAX_MEASUREMENT_ID_CHARS),
         interaction_id=_require(record, "interaction_id")[:MAX_MEASUREMENT_ID_CHARS],
-        profiling_run_id=_require_run_id(record, "profiling_run_id"),
-        schema_version=int(schema_version),
+        profiling_run_id=_require_id(record, "profiling_run_id", MAX_RUN_ID_CHARS),
+        schema_version=schema_version,
         operation=operation,
         request_kind=request_kind[:MAX_ATTRIBUTE_CHARS],
-        boundary_version=int(boundary_version),
+        boundary_version=boundary_version,
         coverage_scope=coverage_scope[:MAX_ATTRIBUTE_CHARS],
         producer=producer,
         producer_instance_id=str(record.get("producer_instance_id") or "")[:MAX_ATTRIBUTE_CHARS],
-        duration_us=int(duration_us),
+        duration_us=duration_us,
         outcome=outcome,
         collection_complete=collection_complete,
         end_to_end_complete=end_to_end_complete,
-        startup_path=None if startup_path is None else str(startup_path)[:MAX_ATTRIBUTE_CHARS],
-        runtime_id=None if runtime_id is None else str(runtime_id)[:MAX_ATTRIBUTE_CHARS],
-        runtime_version=(
-            None if runtime_version is None else str(runtime_version)[:MAX_ATTRIBUTE_CHARS]
-        ),
-        execution_profile=(
-            None if execution_profile is None else str(execution_profile)[:MAX_ATTRIBUTE_CHARS]
-        ),
+        **startup,
         observed_at=_timestamp(record, "observed_at"),
         record=sanitized,
-        # Hashed over the record as it will be stored, so a retry of one record
-        # compares equal and a producer that changed it does not.
+        # Over the record as it will be stored, so a retry of one record compares equal.
         payload_hash=canonical_hash(sanitized),
-        owner=resolved_owner,
+        owner=owner or Owner(),
     )
 
 
-#: How long after an experiment ends a producer may still deliver what it
-#: collected. Delivery is asynchronous, and the samples worth having are often
-#: from attempts that failed immediately -- so a short grace period is part of
-#: the contract rather than a loosening of it. It also bounds how long a
-#: stopped experiment can keep growing: past this, the record is refused.
+#: How long after an experiment ends a producer may still deliver: delivery is asynchronous.
 DELIVERY_GRACE_S: Final = 600
 
 
 def require_record_matches_its_experiment(
     *, record: Mapping[str, Any], run: Mapping[str, Any] | None, now: datetime
 ) -> None:
-    """Refuse a record that does not belong to the experiment it arrived with.
-
-    Two checks, both of which have to hold for a stored row to be readable
-    later:
-
-    * the record names the run it is being filed under, so a sample cannot
-      land in another experiment's distribution; and
-    * the operation is one that run selected, so a sample cannot appear in a
-      series the experiment never asked to measure.
-
-    The deadline is checked here rather than at the repository because it is a
-    property of the arrival, not of the row: a retry that arrives in time is
-    fine, and one that arrives after the grace period is refused however
-    often it is sent.
-    """
+    """Refuse a record of another experiment, of an operation it did not select, or a late one."""
     if run is None:
-        # A producer that sent no manifest is contributing to a run this
-        # deployment has no catalogue entry for; the repository stores it and
-        # the catalogue reports it as missing rather than inventing one.
+        # A producer that sent no manifest; the catalogue reports the run as missing.
         return
     named = str(record.get("profiling_run_id") or "").strip()
     if named != str(run["run_id"]):
@@ -808,19 +643,15 @@ def _admission_instances(run: Mapping[str, Any], *, continuous: bool) -> list[di
 
 
 def validate_run(run: Mapping[str, Any]) -> dict[str, Any]:
-    """Validate an experiment manifest, and return what the catalogue stores.
-
-    The boundaries are the collector's: a manifest this service would not have
-    accepted as a descriptor cannot be stored as one either.
-    """
+    """Validate an experiment manifest against the collector's bounds; return what is stored."""
     if not isinstance(run, Mapping):
         raise MeasurementRejected("run must be an object")
-    run_id = _require_run_id(run)
+    run_id = _require_id(run, "run_id", MAX_RUN_ID_CHARS)
     raw_operations = run.get("operations")
     if not isinstance(raw_operations, list) or not raw_operations:
         raise MeasurementRejected("run.operations must be a non-empty list")
     operations = [str(item) for item in raw_operations]
-    unknown = sorted(name for name in operations if name not in KNOWN_OPERATIONS)
+    unknown = sorted(name for name in operations if name not in V3_OPERATIONS)
     if unknown:
         raise MeasurementRejected(f"run names unknown operations: {', '.join(unknown)}")
     normalized_target = _normalized_target(run)
@@ -850,26 +681,3 @@ def validate_run(run: Mapping[str, Any]) -> dict[str, Any]:
         "config_version": config_version,
         "admission_instances": normalized_instances,
     }
-
-
-__all__ = [
-    "ALLOWED_FACTS",
-    "CONTROL_PLANE_PRODUCER",
-    "DELIVERY_GRACE_S",
-    "KNOWN_MILESTONE_KEYS",
-    "KNOWN_OPERATIONS",
-    "KNOWN_OUTCOMES",
-    "KNOWN_RECORD_KEYS",
-    "KNOWN_SPAN_KEYS",
-    "KNOWN_STAGE_KEYS",
-    "MAX_RECORD_BYTES",
-    "SUPPORTED_SCHEMA_VERSIONS",
-    "MeasurementRejected",
-    "Owner",
-    "StoredMeasurement",
-    "canonical_hash",
-    "require_record_matches_its_experiment",
-    "sanitize_facts",
-    "validate_measurement",
-    "validate_run",
-]

@@ -22,7 +22,6 @@ const WEEK = {
   preset: '7d' as const,
   since: '2026-10-23T00:00:00Z',
   until: '2026-10-29T12:00:00Z',
-  day_timezone: 'UTC' as const,
   bucket: 'day' as const,
   first_record_at: null,
 };

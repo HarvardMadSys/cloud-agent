@@ -124,7 +124,7 @@ def _current_rollup(row: Any, target: dict[str, Any]) -> AttemptStatsRollup | No
         return attempt_rollup_from_payload(
             attempt_id=target["attempt_id"], job_id=target["job_id"], payload=payload
         )
-    except (TypeError, ValueError):
+    except (KeyError, TypeError, ValueError):
         return None
 
 
@@ -207,7 +207,7 @@ def _resume(target: dict[str, Any]) -> tuple[AttemptStatsAccumulator, int] | Non
         accumulator, event_seq = AttemptStatsAccumulator.resume(
             attempt_id=target["attempt_id"], job_id=target["job_id"], state=state
         )
-    except (TypeError, ValueError):
+    except (KeyError, TypeError, ValueError):
         _log_rebuild(target, cause="state_malformed")
         return None
     if event_seq > target["event_seq"]:

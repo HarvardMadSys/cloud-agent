@@ -1,17 +1,4 @@
-"""A sandbox reports the tools its programs listed, through the relay's own endpoint.
-
-The control plane cannot reach a program that runs in a chat's sandbox, so the
-sandbox's gateway reports what it listed (``cloud_agent.mcp.sandbox_tools``).
-What carries the weight:
-
-- **It is the relay, not a route beside it.** The relay listener serves the
-  bare relay and nothing beneath it, so the report is one more method there.
-- **It writes a tool list and nothing else**, for that chat's own enabled
-  bindings of the owner's sandbox connections: never a service's, never
-  another owner's.
-- **An unchanged list is not stored.** Storing moves the capability revision,
-  which marks approvals of the earlier one stale.
-"""
+"""A sandbox reports the tools its programs listed, through the relay's own endpoint."""
 
 from __future__ import annotations
 

@@ -495,13 +495,12 @@ async def test_a_measurement_open_when_the_switch_flips_still_lands(
 
         # Selected while the experiment is on; the block stays open across the Stop.
         selection = None
-        scope = root_scope("files.open", job)
-        with measured_operation("files.open", scope) as measure:
+        with measured_operation(root_scope(job, "files.open")) as measure:
             assert measure is not None, "the experiment must select this request"
             selection = measure
             measurement_id = measure.measurement_id
             measure.mark("read")
-            assert measure.confirm("files.open", request_kind="files.open") is True
+            assert measure.confirm("files.open") is True
 
             stopped = await admin.post(
                 f"/admin/agent/profiling-runs/{run_id}/stop",

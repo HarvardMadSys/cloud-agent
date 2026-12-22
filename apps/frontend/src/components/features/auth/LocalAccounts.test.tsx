@@ -273,7 +273,7 @@ describe('a refused sign-in', () => {
   async function refusedWith(code: string, status: number) {
     vi.mocked(api.getAuthOptions).mockResolvedValue({
       max_accounts_per_browser: 5,
-      phone: { enabled: true, default_country_code: '86', allowed_prefixes: ['+86'] },
+      phone: { enabled: true, default_country_code: '86' },
     } as api.AuthOptions);
     vi.mocked(api.loginAccount).mockRejectedValue(
       new APIError(code, 'The server’s words.', status),

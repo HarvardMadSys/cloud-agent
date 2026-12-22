@@ -1,12 +1,4 @@
-"""How sign-in attempts are counted, without a database.
-
-The counters are an in-memory stand-in for ``hit_rate_limit`` that counts the
-way the Postgres one does: every call adds one, refused or not. Which windows
-an attempt reaches, so that one address cannot lock an account's owner out of
-every other address, is tested over HTTP and real Postgres in
-``tests/integration/servers/test_login_lockout.py``; these cases cover how
-addresses are keyed, a counter that cannot be read, and sign-ups.
-"""
+"""How sign-in attempts are counted, without a database."""
 
 from __future__ import annotations
 

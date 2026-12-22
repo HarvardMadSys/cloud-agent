@@ -808,8 +808,8 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   is hidden while a setup row says the same. From there to the agent's first
   output it names two steps, described below. From the agent's closing
   `result` record until the job ends it reads **Finishing…**, and after Stop
-  **Stopping…**. Outside the **Detailed** view, which lists every record, the
-  **Agent finished** row stays hidden until the job ends. Its timer counts from the recorded start of the named call or of the
+  **Stopping…**. Only the **Detailed** view, which lists every record, shows
+  the **Agent finished** row. The line's timer counts from the recorded start of the named call or of the
   step it names, during setup from the run's start, and
   otherwise from when the page first showed the line. While a Codex command
   runs, the line shows the last three lines of the command's output in a box
@@ -1867,7 +1867,7 @@ work areas that English keywords reveal in the owner's latest 50 requests,
 and up to three suggestions point out change requests without success checks,
 failure reports without reproduction steps, and reviews without a stated
 scope. Only the owner's own text counts. `GET /v1/agent/insights` returns
-`{focus_areas, suggestions, avatar}`. Everything is drawn locally as SVG; no
+`{suggestions, avatar}`. Everything is drawn locally as SVG; no
 identifier or request text is embedded, and no image service or model is
 used.
 

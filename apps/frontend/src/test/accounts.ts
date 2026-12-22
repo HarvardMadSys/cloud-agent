@@ -1,6 +1,6 @@
 import type { AccountIdentity, AuthOptions } from '@/lib/api/accounts';
 
-const PHONE = { enabled: true, default_country_code: '86', allowed_prefixes: ['+86'] };
+const PHONE = { enabled: true, default_country_code: '86' };
 
 /** What a deployment with email sign-up offers. */
 export function authOptions(changes: Partial<AuthOptions> = {}): AuthOptions {
@@ -9,7 +9,7 @@ export function authOptions(changes: Partial<AuthOptions> = {}): AuthOptions {
     phone_signup_enabled: false,
     email_delivery: true,
     require_email_verification: true,
-    phone: { enabled: false, default_country_code: '', allowed_prefixes: [] },
+    phone: { enabled: false, default_country_code: '' },
     turnstile_site_key: '',
     terms_url: '',
     terms_text: '',

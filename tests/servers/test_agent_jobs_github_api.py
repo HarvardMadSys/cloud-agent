@@ -1,8 +1,4 @@
-"""GitHub connection and repository route behavior.
-
-Split from the core job-router suite so GitHub ownership, installation, and
-branch semantics form an independently schedulable test module.
-"""
+"""GitHub connection and repository route behavior."""
 
 from __future__ import annotations
 
@@ -48,12 +44,7 @@ pytestmark = pytest.mark.asyncio
 
 
 class _FakeGitHubApp:
-    """Stands in for the App: a user token maps to installations, which cover repos.
-
-    ``repos_by_installation`` is what each installation covers; ``pushable``,
-    where given, is the part of it this user may push to — what GitHub answers
-    when asked as the user. Absent, the user may push to all of it.
-    """
+    """Stands in for the App: a user token maps to installations, which cover repos."""
 
     def __init__(
         self,
@@ -274,13 +265,7 @@ def _store_with_grants(store: FakeStorage) -> FakeStorage:
 
 
 async def test_connecting_records_only_what_github_attests(store: FakeStorage, monkeypatch):
-    """The entitlement must come from GitHub's answer, not the browser's claim.
-
-    The browser sends a code; the platform exchanges it for a token that speaks
-    as that user and asks GitHub which installations they can reach. An
-    installation id posted directly would be exactly the confused deputy this
-    path exists to prevent.
-    """
+    """The entitlement must come from GitHub's answer, not the browser's claim."""
     monkeypatch.delenv("AGENT_REPO_ALLOWLIST", raising=False)
     from cloud_agent.api.deps import get_agent_app_credentials, get_github_app_state
     from cloud_agent.source_control.source_control_runtime import GitHubAppState
@@ -426,12 +411,7 @@ def _connectable_app(store: FakeStorage, app_creds: _FakeGitHubApp) -> FastAPI:
 async def test_connecting_records_the_account_even_before_any_installation(
     store: FakeStorage, monkeypatch
 ):
-    """Having connected and having repository access are two different states.
-
-    A user with no installation yet used to leave no row at all, and the
-    composer — which read "connected" as "has a repository" — sent them back to
-    a Connect button they had just pressed.
-    """
+    """Having connected and having repository access are two different states."""
     monkeypatch.delenv("AGENT_REPO_ALLOWLIST", raising=False)
     monkeypatch.setenv("AGENT_GITHUB_APP_INSTALL_URL", _INSTALL_URL)
     app_creds = _FakeGitHubApp(installations=[], repos_by_installation={})
@@ -471,13 +451,7 @@ async def test_connecting_records_the_account_even_before_any_installation(
 async def test_connecting_offers_the_install_page_until_the_app_is_on_the_users_own_account(
     store: FakeStorage, monkeypatch
 ):
-    """An organization's installation is not the user's own.
-
-    The install page used to be offered only when connecting found no
-    installation at all. A member of an organization that already had the App
-    found that one, skipped the page, and could not tell that their own
-    repositories needed an installation of their own.
-    """
+    """An organization's installation is not the user's own."""
     monkeypatch.delenv("AGENT_REPO_ALLOWLIST", raising=False)
     monkeypatch.setenv("AGENT_GITHUB_APP_INSTALL_URL", _INSTALL_URL)
     app_creds = _FakeGitHubApp(
@@ -512,14 +486,7 @@ async def test_connecting_offers_the_install_page_until_the_app_is_on_the_users_
 async def test_a_user_is_offered_only_the_repositories_they_can_push_to(
     store: FakeStorage, monkeypatch
 ):
-    """The installation covers more than this user was given; only theirs are offered.
-
-    Asked with the installation's token, GitHub lists every repository the
-    installation covers — for an organization, repositories an outside
-    collaborator on one of them was never given, which the platform would then
-    clone into their sandbox. Asked as the user, it lists theirs, with their
-    permission on each: the agent pushes a branch, so push is the bar.
-    """
+    """The installation covers more than this user was given; only theirs are offered."""
     monkeypatch.delenv("AGENT_REPO_ALLOWLIST", raising=False)
     monkeypatch.setenv("AGENT_GITHUB_APP_INSTALL_URL", _INSTALL_URL)
     app_creds = _FakeGitHubApp(
@@ -777,11 +744,7 @@ async def test_refresh_asks_github_again_rather_than_reusing_the_last_answer(
 async def test_reconnecting_keeps_only_the_installations_github_still_reports(
     store: FakeStorage, monkeypatch
 ):
-    """An installation the user lost stays granted only until they reconnect.
-
-    Grants were only ever added, so leaving an organization kept its
-    repositories until someone removed the connection by hand.
-    """
+    """An installation the user lost stays granted only until they reconnect."""
     monkeypatch.delenv("AGENT_REPO_ALLOWLIST", raising=False)
     monkeypatch.setenv("AGENT_GITHUB_APP_INSTALL_URL", _INSTALL_URL)
     app_creds = _FakeGitHubApp(
@@ -820,12 +783,7 @@ async def test_reconnecting_keeps_only_the_installations_github_still_reports(
 async def test_an_allowlisted_repository_does_not_stand_in_for_connecting(
     store: FakeStorage, monkeypatch
 ):
-    """Where users can connect GitHub, they connect before choosing anything.
-
-    The allowlist is still an entitlement — the create endpoint honours it — but
-    it no longer makes the composer skip the connection: that is how a user ran
-    their first task without knowing it would change a GitHub repository.
-    """
+    """Where users can connect GitHub, they connect before choosing anything."""
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "acme/public")
     monkeypatch.setenv("AGENT_GITHUB_APP_INSTALL_URL", _INSTALL_URL)
     app_creds = _FakeGitHubApp(installations=[], repos_by_installation={})
@@ -856,12 +814,7 @@ async def test_with_nothing_to_connect_to_the_allowlist_is_the_whole_entitlement
 async def test_a_connection_with_no_token_is_made_again_before_anything_runs(
     store: FakeStorage, monkeypatch
 ):
-    """Grants from before users' tokens were kept: GitHub cannot be asked as them.
-
-    Such a connection used to be the whole entitlement, read with the
-    installation's token — every repository the installation covered. It now
-    grants nothing until the user connects again, and says so.
-    """
+    """Grants from before users' tokens were kept: GitHub cannot be asked as them."""
     monkeypatch.delenv("AGENT_REPO_ALLOWLIST", raising=False)
     monkeypatch.setenv("AGENT_GITHUB_APP_INSTALL_URL", _INSTALL_URL)
     grants_store = _store_with_grants(store)
@@ -914,14 +867,7 @@ class _StepClock:
 def _app_with_unloaded_github(
     store: FakeStorage, key_path: Any, clock: _StepClock, minter: Any
 ) -> FastAPI:
-    """An app whose GitHub App is configured but whose key is not there yet.
-
-    The real dependencies over a real runtime. ``_build_app`` answers ``None``
-    for the credentials, which is exactly the misreading issue #47 was about,
-    so that override is removed rather than kept beside the runtime. Once the
-    key can be read the runtime signs with it for real and then hands back
-    ``minter``, so recovery needs no network.
-    """
+    """An app whose GitHub App is configured but whose key is not there yet."""
     from cloud_agent.api.deps import get_agent_app_credentials
     from cloud_agent.source_control.source_control_runtime import (
         GitHubAppProvider,
@@ -943,14 +889,7 @@ def _app_with_unloaded_github(
 async def test_an_unloaded_github_app_is_temporarily_unavailable_until_its_key_loads(
     store: FakeStorage, tmp_path, app_private_pem: str
 ):
-    """What a user meets during the outage, and after it, in one process.
-
-    Not "admin setup required" and not "no access": the App is configured and
-    this process has not read its key yet. The pages that describe state keep
-    answering, with the user's connection intact; the ones that act on GitHub
-    answer 503 with a retry hint. Once the key can be read, the same process
-    serves all of it again — no restart.
-    """
+    """What a user meets during the outage, and after it, in one process."""
     grants_store = _store_with_grants(store)
     key = tmp_path / "github-app.pem"
     clock = _StepClock()
@@ -1022,12 +961,7 @@ async def test_a_connection_can_be_removed_while_the_app_is_unloaded(store: Fake
 async def test_a_claim_while_the_app_is_unloaded_leaves_the_job_queued(
     store: FakeStorage, tmp_path, app_private_pem: str
 ):
-    """The runner is told to come back: no attempt spent, nothing minted.
-
-    With ``None`` for credentials the claim checked only the allowlist and
-    handed the job over without a clone token, so a private repository failed
-    for good at checkout. The refusal comes before the claim itself.
-    """
+    """The runner is told to come back: no attempt spent, nothing minted."""
     async with AsyncClient(
         transport=ASGITransport(app=_build_app(store)), base_url="http://test"
     ) as client:
@@ -1056,13 +990,7 @@ async def test_a_claim_while_the_app_is_unloaded_leaves_the_job_queued(
 async def test_a_turn_finishes_while_the_app_is_unloaded_and_its_wakeup_waits(
     store: FakeStorage, tmp_path
 ):
-    """The finish is recorded and acknowledged; only the next goal round waits.
-
-    A finish the runner could not get acknowledged would be retried and then
-    lost with the lease, so it must not depend on the App. The goal consumer it
-    drains stops before claiming anything, which is what leaves a wakeup's
-    attempts unspent (see ``test_goal_controller``).
-    """
+    """The finish is recorded and acknowledged; only the next goal round waits."""
     async with AsyncClient(
         transport=ASGITransport(app=_build_app(store)), base_url="http://test"
     ) as client:
@@ -1097,11 +1025,7 @@ async def test_a_turn_finishes_while_the_app_is_unloaded_and_its_wakeup_waits(
 async def test_a_finish_drains_only_its_own_conversations_goal_wakeups(
     client: AsyncClient, store: FakeStorage
 ):
-    """The goal drain a finish runs names the finished turn's conversation.
-
-    Unnamed, the claim took the deployment's oldest due wakeups, and this
-    runner's request decided other owners' goals before it was acknowledged.
-    """
+    """The goal drain a finish runs names the finished turn's conversation."""
     job_id = await _create_job(client)
     claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
@@ -1124,13 +1048,7 @@ async def test_a_finish_drains_only_its_own_conversations_goal_wakeups(
 
 
 async def test_a_branch_is_pinned_to_a_commit_at_creation(store: FakeStorage, monkeypatch):
-    """A job records the sha, never the branch name.
-
-    A branch moves. A job that stored "dev" would silently mean a different
-    tree by the time it ran, and the publisher applies its patch onto a pinned
-    commit — so resolving late would mean generating a diff against one tree
-    and pushing it onto another.
-    """
+    """A job records the sha, never the branch name."""
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "owner/name")
     from cloud_agent.api.deps import get_agent_app_credentials
 
@@ -1304,12 +1222,7 @@ async def _create_with_history_app(
 async def test_a_base_outside_the_repository_history_is_refused_at_creation(
     store: FakeStorage, monkeypatch, fields
 ):
-    """GitHub serves a fork's pull request head by hash; that is not this repository's history.
-
-    The publisher fetches the base by hash and pushes a branch built on it, so
-    a base the repository's branches do not contain would have the platform
-    push someone else's commits under its own name.
-    """
+    """GitHub serves a fork's pull request head by hash; that is not this repository's history."""
     app_creds = _HistoryApp(resolved="c" * 40, on_branch={"f" * 40})
     jobs_before = dict(store.jobs)
 
@@ -1340,11 +1253,7 @@ async def test_a_base_on_its_branch_is_accepted_at_creation(
 
 
 async def test_branches_are_only_listed_for_an_entitled_repo(store: FakeStorage, monkeypatch):
-    """This reads through the platform's installation, so it needs the same gate.
-
-    Without it, the endpoint enumerates branches of any repository the App
-    happens to cover — which is the confused deputy again, one level down.
-    """
+    """This reads through the platform's installation, so it needs the same gate."""
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "owner/name")
     from cloud_agent.api.deps import get_agent_app_credentials
 
@@ -1369,13 +1278,7 @@ async def test_branches_are_only_listed_for_an_entitled_repo(store: FakeStorage,
 async def test_branches_are_not_listed_for_a_name_with_a_trailing_newline(
     store: FakeStorage, monkeypatch
 ):
-    """``owner/name`` and a newline is no repository, whatever the allowlist covers.
-
-    It passed as ``owner/name`` and went on into GitHub API paths the HTTP
-    client refuses, so the picker was answered with no branches, or a 503,
-    instead of a refusal. The parameter now has the shape every other
-    repository parameter has.
-    """
+    """``owner/name`` and a newline is no repository, whatever the allowlist covers."""
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "owner/*")
     from cloud_agent.api.deps import get_agent_app_credentials
 

@@ -66,12 +66,15 @@ async def _run_readiness(
         AsyncMock(side_effect=AssertionError("Readiness must not wait for a settings writer")),
     )
 
-    async def probe(store, *, sandbox_manager_token, expected_deployment_sha, not_before):
+    async def probe(
+        store, *, sandbox_manager_token, expected_deployment_sha, not_before, draining_host
+    ):
         assert store is host_pool
         assert sandbox_manager_token == expected_token
         assert settings.setting_env("AGENT_SANDBOX_MANAGER_TOKEN") == expected_token
         assert expected_deployment_sha == "target-sha"
         assert not_before.tzinfo is not None
+        assert draining_host is None
         return deploy_readiness.SharedLiveReadiness(
             True, "target host and sandbox manager are ready"
         )

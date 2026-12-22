@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from cloud_agent.api import hosts
-from cloud_agent.schemas import HostHeartbeatRequest
+from cloud_agent.schemas.hosts import HostHeartbeatRequest
 
 HOST = "runner-one"
 CREDENTIAL = "runner-one-credential-hash"

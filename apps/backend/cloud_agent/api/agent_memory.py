@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import SensitiveRoute
 from cloud_agent.api.deps import get_storage, require_store
-from cloud_agent.api.errors import typed_error
+from cloud_agent.api.errors import error_detail, typed_error
 from cloud_agent.memory.agent_memory import (
     MEMORY_CONTENT_LIMIT,
     AgentMemoryConflict,
@@ -37,10 +37,8 @@ class _MemoryValidationRoute(SensitiveRoute):
         """Answer with the memory's typed reason, or a fixed message, instead of the errors."""
         assert isinstance(exc, RequestValidationError)
         errors = exc.errors()
-        # Text over the limit is refused here, before it is normalized,
-        # and carries the same typed reason as text normalizing refuses.
         detail: Any = (
-            {"error": {"type": "memory_invalid", "message": _INVALID_MESSAGE}}
+            error_detail("memory_invalid", _INVALID_MESSAGE)
             if errors and all(tuple(error["loc"]) == ("body", "content") for error in errors)
             else "Check the required memory fields and values."
         )
@@ -177,9 +175,7 @@ async def set_native_import(
 ) -> AgentMemoryScopeView:
     """Import the notes Claude Code keeps in this repository's chats, or stop.
 
-    On until the owner turns it off. Each imported note waits for the owner's
-    approval before any task sees it. Turning it off stops the imports; the
-    memories already imported stay until the owner removes them.
+    Memories already imported stay until the owner removes them.
     """
     values = await require_store(store).agent_memory.set_native_import(
         user["user_id"], body.repo, body.enabled

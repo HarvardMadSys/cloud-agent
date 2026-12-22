@@ -45,11 +45,7 @@ class AdminRun(BaseModel):
     )
     tool_calls: int = 0
     resource_summary: RunResourceSummary | None = Field(
-        default=None,
-        description=(
-            "Compact whole-turn member execution window for this run, or null when no "
-            "attempt has one. Cheap scalars only, so a page of runs stays one query."
-        ),
+        default=None, description="Compact resources of this run; null when no attempt has them."
     )
 
 
@@ -70,10 +66,7 @@ class AdminAttempt(BaseModel):
     host: str | None = None
     physical_host: str | None = Field(
         default=None,
-        description=(
-            "The host's physical server name as the Servers page shows it, falling back "
-            "to its host ID; null when no host claimed the attempt."
-        ),
+        description="The host's physical server name, else its ID; null when no host claimed it.",
     )
     status: str
     started_at: datetime
@@ -81,11 +74,7 @@ class AdminAttempt(BaseModel):
 
 
 class AdminRunFailure(BaseModel):
-    """Why a failed turn ended, as a fixed reason.
-
-    Never the stored message, which can quote the owner's prompt, code or the
-    agent's output: only the name of the pattern it matches leaves the database.
-    """
+    """Why a failed turn ended, as a fixed reason, never the stored message, which can quote content."""
 
     reason: TurnFailureReason
     exit_code: int | None = Field(
@@ -159,8 +148,7 @@ def resolve_run_window(
         since = since or until - timedelta(days=7)
         if since.tzinfo is None or until.tzinfo is None:
             raise ValueError("Time window boundaries must include a time zone.")
-        # In UTC, as the database compares them. Near the calendar's edges a
-        # boundary has no UTC instant, or no room for the default week.
+        # Near the calendar's edges a boundary has no UTC instant.
         since, until = since.astimezone(UTC), until.astimezone(UTC)
     except OverflowError:
         raise ValueError("Use a time window between the years 1 and 9999, in UTC.") from None

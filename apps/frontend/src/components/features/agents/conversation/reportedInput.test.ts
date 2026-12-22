@@ -5,7 +5,6 @@ import { reportedInput } from './reportedInput';
 
 function runtime(overrides: Partial<AgentJobUsageApi['runtime']>): AgentJobUsageApi['runtime'] {
   return {
-    source: 'runtime',
     input_tokens: null,
     output_tokens: null,
     cache_read_tokens: null,

@@ -1,40 +1,20 @@
 """What one model request carried, as far as the platform can tell.
 
-A request of a conversation (a point of the Context view) is shown three ways,
-each labelled for what it is:
+- **Provider input**: the request's own reported input; cache reads and writes are a
+  split of it, never added.
+- **CLI's own account**: only where it can be read without holding the conversation.
+  OpenCode and Kilo list what a turn's first request is sent with; Claude Code names
+  its tools and MCP servers, without sizes. Claude's size breakdown and pi's context
+  are answered only over the conversation's own channel, so neither is asked.
+- **Measured prefix**: the system prompt and tool schemas the member's request meter
+  measured, sizes only.
+- **Platform context**: what the platform wrapped the carried turns' prompts in, from
+  recorded sizes, counted as the Context view's request vectors count it.
+- **Reconstructed**: the stored content up to this request, after the last compaction,
+  from the attempt that carried each turn, without delegated agents' content or this
+  request's own output. Token counts are estimates.
 
-- **Provider input**: the request's own reported input, with cache reads and
-  writes as an accounting split of that same input, never added to it.
-- **CLI's own account**, read without ever holding the conversation, and only
-  where that is possible: OpenCode and Kilo list, through the platform's
-  bridge, what a turn's first request is sent with -- read as the turn starts
-  (:mod:`cloud_agent_host.runtimes.context_snapshot`); Claude Code names the
-  tools and MCP servers it offers in its start-up line, without sizes. A
-  request later in the turn, or after a compaction in it, says the read came
-  before it. Claude Code's size breakdown and pi's context are answered only
-  over the conversation's own channel (and Claude's with token-counting calls
-  to the model provider), so neither is asked.
-- **Measured prefix**: what the member's request meter measured the request's
-  attempt sending ahead of the conversation -- the system prompt and each tool
-  schema -- as its own agent sent it (``context_profile.main_prefix``), from
-  sizes only; the platform stores neither text.
-- **Platform context**: what the platform wrapped the carried turns' prompts
-  in (memories, skills, the attached files' paths, notes), from the sizes
-  recorded when each attempt started; the platform stores no such text. It is
-  counted by the rule the Context view's request vectors use
-  (``context_dashboard.platform_key``), so a request has one size wherever it
-  is shown.
-- **Reconstructed**: the conversation content the platform stored, in the
-  order it was stored, selected for this request: the turns up to it, after
-  the last compaction the CLI reported before it, from the attempt that
-  carried each turn, without delegated agents' own content and without this
-  request's own output. It is a reconstruction from the transcript's order,
-  never the assembled request: what the CLI added (system prompt, tool
-  definitions, instructions) is not in it, previews may be clipped, and token
-  counts are estimates (:mod:`cloud_agent_shared.text_tokens`).
-
-Nothing here subtracts one number from another to say what fills the
-difference.
+Nothing here subtracts one number from another to say what fills the difference.
 """
 
 from __future__ import annotations
@@ -48,16 +28,15 @@ from pydantic import BaseModel, ConfigDict, Field
 from cloud_agent.context.context_dashboard import platform_key, platform_tokens
 from cloud_agent.context.context_profile import main_prefix
 from cloud_agent.context.context_view import ContextPoint  # noqa: TC001 — Pydantic resolves it.
-from cloud_agent_shared.text_tokens import ESTIMATE_BASIS, estimate_from_counts
+from cloud_agent_shared.text_tokens import estimate_from_counts
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
 #: Entries one reconstruction lists; the largest are kept, all are counted.
 MAX_REQUEST_ENTRIES = 300
-#: Runtimes whose usage report follows the response it measures, so the
-#: assistant content between the previous report and this one is this
-#: request's own output.
+#: Runtimes whose usage report follows the response it measures: assistant content
+#: since the previous report is this request's own output.
 _REPORT_AFTER_RESPONSE = frozenset({"codex_token_usage", "opencode_step"})
 _ASSISTANT_KINDS = frozenset({"message", "thinking", "tool_use"})
 
@@ -118,28 +97,12 @@ class CompositionCategory(BaseModel):
     truncated_entries: int = Field(ge=0)
 
 
-class ExcludedContent(BaseModel):
-    """Stored content counted out of this request, by reason."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    entries: int = Field(default=0, ge=0)
-    chars: int = Field(default=0, ge=0)
-
-
 class CompositionBoundary(BaseModel):
     """The last compaction the CLI reported before this request."""
 
     model_config = ConfigDict(extra="forbid")
 
-    job_id: str
     turn_no: int
-    seq: int
-    event_id: int | None = None
-    source: str
-    #: The CLI may keep recent messages through a compaction; the transcript
-    #: cannot say which, so they are counted as compacted here.
-    may_preserve_recent: bool = False
 
 
 class ReconstructedComposition(BaseModel):
@@ -147,19 +110,15 @@ class ReconstructedComposition(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    basis: Literal["stored_events_transcript_order"] = "stored_events_transcript_order"
-    token_basis: str = ESTIMATE_BASIS
     categories: list[CompositionCategory]
     entries: list[CompositionEntry]
-    entries_total: int = Field(ge=0)
     entries_omitted: int = Field(ge=0)
-    estimated_tokens: int = Field(ge=0)
     boundary: CompositionBoundary | None = None
-    excluded: dict[str, ExcludedContent]
-    #: Turns copied from another conversation by a Fork: carried by the CLI,
-    #: stored with the source conversation, not reconstructed here.
+    #: Entries of stored content counted out of this request, by reason.
+    excluded: dict[str, int]
+    #: Turns a Fork copied: carried by the CLI, stored with the source conversation.
     copied_turns: int = Field(ge=0)
-    #: The stored events were more than one read lists; the earliest are not here.
+    #: One read lists a bounded number of events; the earliest are not here.
     events_capped: bool = False
 
 
@@ -168,9 +127,7 @@ class SnapshotRelation(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    event_id: int | None = None
-    #: Requests of the same turn made after the read and before this one; what
-    #: they and their results added is not in it.
+    #: Requests of the same turn made after the read and before this one.
     requests_before: int = Field(ge=0)
     #: A compaction of the same turn came between the read and this request.
     compacted_since: bool = False
@@ -191,17 +148,10 @@ class MeasuredPrefix(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    source: Literal["member_request_meter"] = "member_request_meter"
-    token_basis: str = ESTIMATE_BASIS
-    event_id: int | None = None
-    protocol: str | None = None
-    #: ``passthrough`` on a direct plan, ``translated`` behind the translator.
-    mode: str | None = None
     system_chars: int = Field(ge=0)
     system_tokens: int = Field(ge=0)
     system_parts: int = Field(ge=0)
     tool_count: int = Field(ge=0)
-    tool_chars: int = Field(ge=0)
     tool_tokens: int = Field(ge=0)
     #: The largest tool schemas, by name; empty when the record was not read.
     tools: list[PrefixTool]
@@ -224,37 +174,20 @@ class RequestComposition(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    thread_id: str
     request: ContextPoint
     runtime: str | None = None
     #: The CLI's own account, as stored; None when there is none.
     native: dict[str, Any] | None = None
     native_relation: SnapshotRelation | None = None
-    #: Why there is no usable account: ``not_offered`` (the runtime has no
-    #: read that leaves the conversation alone), ``pending`` (the turn is
-    #: running and its read has not arrived), ``not_settled`` (the attempt was
-    #: retried, failed or was cancelled before a read arrived),
-    #: ``not_collected`` (an ended turn without one: it predates collection,
-    #: or the read was dropped because it was slow, large or late), or the
-    #: account's own status.
+    #: The account's own status, or why there is none: ``not_offered`` (no read that
+    #: leaves the conversation alone), ``pending`` (the turn is running), ``not_settled``
+    #: (the attempt was retried, failed or cancelled first), ``not_collected`` (the
+    #: turn predates collection, or the read was dropped).
     native_status: str
-    #: What the member's request meter measured; None when nothing did (a turn
-    #: from before the meter, or a CLI on its vendor's own host).
+    #: None when the request meter measured nothing.
     prefix: MeasuredPrefix | None = None
-    #: What the platform wrapped the carried turns' prompts in, sizes only;
-    #: empty when it added nothing after the last compaction.
     platform: list[PlatformContext] = Field(default_factory=list)
     reconstructed: ReconstructedComposition
-
-
-@dataclass
-class _Tally:
-    entries: int = 0
-    chars: int = 0
-
-    def add(self, chars: int) -> None:
-        self.entries += 1
-        self.chars += chars
 
 
 @dataclass(slots=True)
@@ -276,12 +209,10 @@ class _Totals:
         )
 
 
-#: One carried item as the walk keeps it: ``(category, label, event_id, job_id,
-#: turn_no, chars, tokens, truncated, preview)``, label and preview as stored.
-#: Only the entries a composition lists become models (:func:`_listed`): a model
-#: per item gave the cyclic collector two more long-lived objects to track for
-#: each row read, which brings on full collections, while an exact tuple of
-#: plain values stops being tracked at the collector's first pass.
+#: One carried item: ``(category, label, event_id, job_id, turn_no, chars, tokens,
+#: truncated, preview)``, label and preview as stored. A tuple, not a model per item:
+#: only listed entries become models (:func:`_listed`), and the cyclic collector stops
+#: tracking a tuple of plain values at its first pass.
 _Item = tuple[str, str, int | None, str, int, int, int, bool, Any]
 
 
@@ -290,11 +221,10 @@ class _Walk:
     """Running state while stored content is assigned to this request."""
 
     entries: list[_Item] = field(default_factory=list)
-    excluded: dict[str, _Tally] = field(
-        default_factory=lambda: {
-            key: _Tally()
-            for key in ("compacted", "superseded_attempts", "subagent", "this_request_output")
-        }
+    excluded: dict[str, int] = field(
+        default_factory=lambda: dict.fromkeys(
+            ("compacted", "superseded_attempts", "subagent", "this_request_output"), 0
+        )
     )
 
 
@@ -343,14 +273,9 @@ def event_category(row: Mapping[str, Any]) -> str | None:
     kind = str(row.get("event_type") or "")
     if kind == "lifecycle":
         phase = row.get("phase")
-        if phase == "compaction_summary":
+        if phase == "compaction_summary" or (phase == "compact_boundary" and row.get("chars")):
             return "compaction_summary"
-        if phase == "compact_boundary" and row.get("chars"):
-            return "compaction_summary"
-        if phase == "context_injection":
-            # Text the CLI itself added to the conversation (context_events).
-            return "injected"
-        return None
+        return "injected" if phase == "context_injection" else None
     return _EVENT_CATEGORY.get(kind)
 
 
@@ -390,22 +315,18 @@ def walk_composition(
     scope: RequestScope,
     turns: Sequence[Mapping[str, Any]],
     events: Sequence[Mapping[str, Any]],
-    superseded: Mapping[str, int],
+    superseded: int,
     tool_names: Mapping[str, str],
 ) -> _Walk:
     """Assign each stored item of the carried turns to this request or a reason.
 
-    ``turns`` carry ``job_id``, ``turn_no``, ``attempt_rank`` (the carried
-    attempt's rank) and the prompt's counts and preview; ``events`` carry the
-    projected rows of the carried attempts, each with ``turn_no`` and
-    ``attempt_rank``.
+    ``events`` are the carried attempts' projected rows with ``turn_no`` and ``attempt_rank``.
     """
     walk = _Walk()
     for turn in turns:
-        key = (int(turn["turn_no"]), -1, 0)
         row = {**turn, "id": None}
-        if scope.boundary_key is not None and key < scope.boundary_key:
-            walk.excluded["compacted"].add(int(turn.get("chars") or 0))
+        if scope.boundary_key is not None and (int(turn["turn_no"]), -1, 0) < scope.boundary_key:
+            walk.excluded["compacted"] += 1
             continue
         walk.entries.append(
             _item(row, "user_messages", "prompt", str(turn["job_id"]), int(turn["turn_no"]))
@@ -417,7 +338,7 @@ def walk_composition(
         key = (int(event["turn_no"]), int(event["attempt_rank"]), int(event.get("seq") or 0))
         reason = row_reason(event, key, scope)
         if reason is not None:
-            walk.excluded[reason].add(int(event.get("chars") or 0))
+            walk.excluded[reason] += 1
             continue
         label = str(event.get("name") or "")
         if category == "tool_results":
@@ -425,24 +346,21 @@ def walk_composition(
         walk.entries.append(
             _item(event, category, label or category, str(event["job_id"]), int(event["turn_no"]))
         )
-    walk.excluded["superseded_attempts"].entries += int(superseded.get("entries") or 0)
-    walk.excluded["superseded_attempts"].chars += int(superseded.get("chars") or 0)
+    walk.excluded["superseded_attempts"] += superseded
     return walk
 
 
 def reconstructed(
     walk: _Walk,
     *,
-    boundary: CompositionBoundary | None,
+    boundary_key: tuple[int, int, int] | None,
     copied_turns: int,
     events_capped: bool,
 ) -> ReconstructedComposition:
     """Totals per category over every entry, and the largest entries listed."""
     totals: dict[str, _Totals] = {}
     for category, _, _, _, _, chars, tokens, truncated, _ in walk.entries:
-        known = totals.get(category)
-        if known is None:
-            known = totals[category] = _Totals()
+        known = totals.setdefault(category, _Totals())
         known.entries += 1
         known.chars += chars
         known.tokens += tokens
@@ -452,14 +370,9 @@ def reconstructed(
     return ReconstructedComposition(
         categories=[totals[key].category(key) for key in CATEGORY_ORDER if key in totals],
         entries=[_listed(item) for item in kept],
-        entries_total=len(walk.entries),
         entries_omitted=len(walk.entries) - len(kept),
-        estimated_tokens=sum(known.tokens for known in totals.values()),
-        boundary=boundary,
-        excluded={
-            key: ExcludedContent(entries=tally.entries, chars=tally.chars)
-            for key, tally in walk.excluded.items()
-        },
+        boundary=CompositionBoundary(turn_no=boundary_key[0]) if boundary_key else None,
+        excluded=walk.excluded,
         copied_turns=copied_turns,
         events_capped=events_capped,
     )
@@ -480,12 +393,10 @@ class LocatedRequest:
 
     point: ContextPoint
     runtime: str | None
-    scope_attempt_rank: int
     carried_attempts: dict[int, tuple[str, int, int]]
     superseded_attempts: list[int]
     carried_jobs: list[str]
     copied_turns: int
-    boundary: CompositionBoundary | None
     boundary_key: tuple[int, int, int] | None
     previous_report_seq: int
     report_after_response: bool
@@ -496,53 +407,26 @@ class LocatedRequest:
     #: The request's attempt was followed by another of the same turn.
     retried: bool = False
     job_state: str | None = None
-    #: The attempt's measured prefix (``context_profile.main_prefix``) and how
-    #: many others its requests sent.
+    #: The attempt's measured prefix, and how many others its requests sent.
     prefix: Mapping[str, Any] | None = None
     other_prefixes: int = 0
     #: What the platform wrapped the carried turns' prompts in, by category.
     platform: Mapping[str, int] = field(default_factory=dict)
 
 
-def _attempt_ranks(
-    jobs: Sequence[Mapping[str, Any]], attempts: Sequence[Mapping[str, Any]]
-) -> tuple[dict[str, list[Mapping[str, Any]]], dict[str, int]]:
-    by_job: dict[str, list[Mapping[str, Any]]] = {}
-    for attempt in attempts:
-        by_job.setdefault(str(attempt["job_id"]), []).append(attempt)
-    turn_of = {str(job["job_id"]): int(job.get("turn_no") or 1) for job in jobs}
-    return by_job, turn_of
-
-
 def _boundary(
     carried: Mapping[int, tuple[str, int, int]],
     profiles: Mapping[int, Mapping[str, Any]],
     before: tuple[int, int, int],
-) -> tuple[CompositionBoundary | None, tuple[int, int, int] | None]:
-    best: tuple[tuple[int, int, int], CompositionBoundary] | None = None
-    for attempt_id, (job_id, turn_no, rank) in carried.items():
-        for compaction in (profiles.get(attempt_id) or {}).get("compactions") or []:
-            if compaction.get("completed") is False:
-                continue
-            key = (turn_no, rank, int(compaction.get("seq") or 0))
-            if key >= before or (best is not None and key <= best[0]):
-                continue
-            source = str(compaction.get("source") or "")
-            best = (
-                key,
-                CompositionBoundary(
-                    job_id=job_id,
-                    turn_no=turn_no,
-                    seq=key[2],
-                    event_id=compaction.get("event_id"),
-                    source=source,
-                    # Every pinned CLI can carry recent material past it:
-                    # Claude's preserved segment, pi's kept tail, OpenCode's
-                    # and Kilo's tail_start_id, Codex's recent user messages.
-                    may_preserve_recent=True,
-                ),
-            )
-    return (best[1], best[0]) if best else (None, None)
+) -> tuple[int, int, int] | None:
+    """``(turn_no, attempt_rank, seq)`` of the last completed compaction before ``before``."""
+    keys = [
+        (turn_no, rank, int(compaction.get("seq") or 0))
+        for attempt_id, (_, turn_no, rank) in carried.items()
+        for compaction in (profiles.get(attempt_id) or {}).get("compactions") or []
+        if compaction.get("completed") is not False
+    ]
+    return max((key for key in keys if key < before), default=None)
 
 
 def platform_context(
@@ -552,8 +436,7 @@ def platform_context(
 ) -> dict[str, int]:
     """What the platform wrapped each carried attempt's prompt in, by category.
 
-    A wrapping is recorded when its attempt starts, so a compaction after it
-    drops it, as it drops the prompt it wrapped.
+    A wrapping is recorded when its attempt starts, so a later compaction drops it.
     """
     totals: dict[str, int] = {}
     for attempt_id, (_, turn_no, rank) in carried.items():
@@ -575,12 +458,11 @@ def locate_request(
     jobs: Sequence[Mapping[str, Any]],
     attempts: Sequence[Mapping[str, Any]],
 ) -> LocatedRequest:
-    """What surrounds ``point``, a request the Context view lists, for the reads to come.
-
-    The view's :func:`~cloud_agent.context.context_view.request_points` finds
-    the point; only a listed request has a composition or DNA bands.
-    """
-    by_job, turn_of = _attempt_ranks(jobs, attempts)
+    """What surrounds ``point``, a request the Context view lists, for the reads to come."""
+    by_job: dict[str, list[int]] = {}
+    for attempt in attempts:
+        by_job.setdefault(str(attempt["job_id"]), []).append(int(attempt["attempt_id"]))
+    turn_of = {str(job["job_id"]): int(job.get("turn_no") or 1) for job in jobs}
     profiles = {int(a["attempt_id"]): a.get("profile") or {} for a in attempts}
     carried: dict[int, tuple[str, int, int]] = {}
     superseded: list[int] = []
@@ -589,23 +471,22 @@ def locate_request(
     for job in jobs:
         job_id = str(job["job_id"])
         turn_no = turn_of[job_id]
-        rows = by_job.get(job_id, [])
-        if turn_no > point.turn_no or not rows:
+        ids = by_job.get(job_id, [])
+        if turn_no > point.turn_no or not ids:
             continue
-        ids = [int(row["attempt_id"]) for row in rows]
         chosen = point.attempt_id if job_id == point.job_id else ids[-1]
         rank = ids.index(chosen) if chosen in ids else len(ids) - 1
         carried[chosen] = (job_id, turn_no, rank)
-        superseded.extend(i for i in ids[:rank])
+        superseded.extend(ids[:rank])
         if job_id == point.job_id:
             rank_a = rank
             retried = rank < len(ids) - 1
     before = (point.turn_no, rank_a, point.seq)
-    boundary, boundary_key = _boundary(carried, profiles, before)
+    boundary_key = _boundary(carried, profiles, before)
     profile = profiles.get(point.attempt_id) or {}
     reports = [raw[0] for raw in profile.get("requests") or [] if raw and raw[0] < point.seq]
-    # The latest read before this request's report: reads happen as a turn
-    # starts, so it is this turn's, made before its first request was sent.
+    # Reads happen as a turn starts, so the latest one before this request's report is
+    # this turn's, made before its first request was sent.
     snapshot = next(
         (
             snap
@@ -628,7 +509,6 @@ def locate_request(
     return LocatedRequest(
         point=point,
         runtime=job.get("runtime"),
-        scope_attempt_rank=rank_a,
         carried_attempts=carried,
         superseded_attempts=superseded,
         carried_jobs=[
@@ -639,7 +519,6 @@ def locate_request(
         copied_turns=sum(
             1 for j in jobs if j.get("copied") and turn_of[str(j["job_id"])] <= point.turn_no
         ),
-        boundary=boundary,
         boundary_key=boundary_key,
         previous_report_seq=max(reports, default=0),
         report_after_response=report_after_response(profile.get("sources") or []),
@@ -681,9 +560,7 @@ _INVENTORY_NOT_EXPOSED = ("system_prompt", "instructions", "skills")
 def inventory_snapshot(harness: Any) -> dict[str, Any]:
     """Claude Code's start-up report as an account: names offered, no sizes.
 
-    The ``init`` line names the tools on the menu (``mcp__<server>__<tool>``
-    for an MCP server's) and the MCP servers it reached. It gives no sizes and
-    no system prompt, so every count here is absent rather than zero.
+    An MCP server's tool is named ``mcp__<server>__<tool>``. A size is absent, not zero.
     """
     harness = harness if isinstance(harness, Mapping) else {}
     tools = [name for name in harness.get("tools") or [] if isinstance(name, str)]
@@ -694,7 +571,6 @@ def inventory_snapshot(harness: Any) -> dict[str, Any]:
             "category": "mcp_tools" if server else "tool_definitions",
             "label": name[:200],
             "tokens": None,
-            "token_basis": "names_only",
         }
         if server:
             entry["source"] = server[:200]
@@ -713,37 +589,30 @@ def inventory_snapshot(harness: Any) -> dict[str, Any]:
         if isinstance(item, Mapping)
     ]
     return {
-        "v": 1,
         "source": "claude_init",
         "status": "ok",
         "token_basis": "names_only",
-        "total_tokens": None,
-        "context_window": None,
         "categories": categories,
         "entries": entries,
-        "entries_total": len(tools),
         "entries_omitted": max(0, len(tools) - len(entries)),
-        "tools_truncated": harness.get("tools_truncated") is True,
         "mcp_servers": servers[:MAX_REQUEST_ENTRIES],
     }
 
 
 def assemble_request(
     *,
-    thread_id: str,
     located: LocatedRequest,
     usage_id: str | None,
     prompts: Sequence[Mapping[str, Any]],
     events: Sequence[Mapping[str, Any]],
-    superseded: Mapping[str, int],
+    superseded: int,
     snapshot: Mapping[str, Any] | None,
     events_capped: bool,
     prefix_record: Mapping[str, Any] | None = None,
 ) -> RequestComposition:
     """Put the reads together into the request's composition.
 
-    ``prefix_record`` is the stored meter record of the attempt's measured
-    prefix, for its tools' names; the sizes are the profile's.
+    ``prefix_record`` is the measured prefix's stored record, for its tools' names.
     """
     carried = located.carried_attempts
     ranked = []
@@ -779,13 +648,11 @@ def assemble_request(
     else:
         native_status = _missing_snapshot(located)
     return RequestComposition(
-        thread_id=thread_id,
         request=located.point,
         runtime=located.runtime,
         native=dict(snapshot) if snapshot is not None else None,
         native_relation=(
             SnapshotRelation(
-                event_id=located.snapshot_event_id,
                 requests_before=located.requests_before,
                 compacted_since=located.compacted_since,
             )
@@ -801,7 +668,7 @@ def assemble_request(
         ],
         reconstructed=reconstructed(
             walk,
-            boundary=located.boundary,
+            boundary_key=located.boundary_key,
             copied_turns=located.copied_turns,
             events_capped=events_capped,
         ),
@@ -832,14 +699,10 @@ def measured_prefix(
         )
     tools = tools[:MAX_REQUEST_ENTRIES]
     return MeasuredPrefix(
-        event_id=prefix.get("event_id"),
-        protocol=prefix.get("protocol"),
-        mode=prefix.get("mode"),
         system_chars=int(prefix.get("system_chars") or 0),
         system_tokens=int(prefix.get("system_tokens") or 0),
         system_parts=int(prefix.get("system_parts") or 0),
         tool_count=int(prefix.get("tool_count") or 0),
-        tool_chars=int(prefix.get("tool_chars") or 0),
         tool_tokens=int(prefix.get("tool_tokens") or 0),
         tools=tools,
         tools_omitted=max(0, int(prefix.get("tool_count") or 0) - len(tools)),

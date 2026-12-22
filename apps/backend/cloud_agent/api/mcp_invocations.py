@@ -1,9 +1,7 @@
 """The owner's decisions on MCP calls that wait for one: the inbox, history and verdicts.
 
-Split from :mod:`cloud_agent.api.mcp_connections`, whose router serves these
-routes as its own. Every read is scoped to the owner in the query, because a
-held call's arguments are shown decrypted; a decision is conditional in SQL,
-so one that arrives after the call expired does not revive it.
+Every read is scoped to the owner in the query, because a held call's arguments are shown
+decrypted.
 """
 
 from __future__ import annotations
@@ -35,7 +33,6 @@ class InvocationView(BaseModel):
 
     id: int
     job_id: str
-    #: The attempt that raised the call, even when the job has since been retried.
     attempt_id: int | None = None
     thread_id: str
     thread_title: str | None = None
@@ -43,12 +40,10 @@ class InvocationView(BaseModel):
     connection_label: str | None = None
     capability_name: str
     capability_kind: str = CapabilityKind.TOOL.value
-    #: What the server says the capability does, from the catalogue the call
-    #: was held under. ``None`` once a newer discovery has replaced it, so a
-    #: card never explains a call with a description it was not made against.
+    #: What the server says the capability does; ``None`` once a newer discovery has replaced
+    #: the catalogue the call was held under.
     capability_description: str | None = None
-    #: The server's hints (title, read-only, destructive, ...). Untrusted and
-    #: for display only; they never decide authorization.
+    #: The server's hints. Untrusted and for display only; they never decide authorization.
     capability_annotations: dict[str, Any] = Field(default_factory=dict)
     status: str
     always_allow_status: str | None = None
@@ -90,12 +85,8 @@ async def list_invocations(
 ) -> InvocationsResponse:
     """Page one job's history, one conversation, or the owner's pending inbox.
 
-    The owner is part of the query, not a check after it. These rows carry the
-    tool call's arguments decrypted for display -- code, documents, whatever the
-    model was about to send -- so a listing that trusts the caller's ``job_id``
-    is a way to read another user's calls by guessing an id. The named job is
-    checked first so a caller learns "not yours" the same way it learns "does
-    not exist": with a 404 that says nothing about which it was.
+    The owner is part of the query: these rows carry decrypted arguments, so trusting the
+    caller's ``job_id`` would let a guessed id read another user's calls.
     """
     job_store = _require_store(store)
     if job_id is None and thread_id is None and not pending_only:
@@ -119,9 +110,8 @@ async def list_invocations(
     )
     has_more = len(rows) > limit
     rows = rows[:limit]
-    # One connection and one catalogue read per connection, not per row: a
-    # history page is mostly calls to the same few servers, a catalogue carries
-    # every schema, and the MCP pane reads the page again on every MCP push.
+    # One connection and one catalogue read per connection, not per row: a catalogue carries
+    # every schema.
     connections: dict[int, Mapping[str, Any] | None] = {}
     snapshots: dict[int, Mapping[str, Any] | None] = {}
     threads: dict[str, Mapping[str, Any] | None] = {}
@@ -142,12 +132,7 @@ async def decide_invocation(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _McpConnectionsStorage | None = Depends(get_storage),
 ) -> InvocationView:
-    """Approve or deny one pending call.
-
-    Scoped by owner at the read, and decided conditionally in SQL: an approval
-    that arrives after the call expired does not revive it, and a decision by
-    somebody who does not own the job is refused before anything is written.
-    """
+    """Approve or deny one pending call."""
     job_store = _require_store(store)
     existing = await job_store.mcp.get_mcp_invocation(invocation_id=invocation_id)
     if existing is None:
@@ -199,11 +184,7 @@ async def _invocation_view(
     threads: dict[str, Mapping[str, Any] | None] | None = None,
     connections: dict[int, Mapping[str, Any] | None] | None = None,
 ) -> InvocationView:
-    """Render one invocation, including the arguments the owner is approving.
-
-    ``snapshots``, ``threads`` and ``connections`` cache metadata across one
-    bounded page. Each is read exactly as an uncached row reads it.
-    """
+    """Render one invocation, including the arguments the owner is approving."""
     from cloud_agent.mcp.host import decode_arguments
     from cloud_agent.mcp.invocations import recovery_note
     from cloud_agent.mcp.models import Invocation, InvocationStatus as Status
@@ -245,8 +226,7 @@ async def _invocation_view(
     )
     status = Status(str(row["status"]))
     expires_at = row.get("expires_at")
-    # A worker persists expiry asynchronously. Display an elapsed deadline
-    # immediately, without writing during a read or reviving any decision.
+    # A worker persists expiry asynchronously; display an elapsed deadline immediately.
     if isinstance(expires_at, datetime) and status in {Status.PENDING, Status.APPROVED}:
         deadline = expires_at if expires_at.tzinfo is not None else expires_at.replace(tzinfo=UTC)
         if deadline <= datetime.now(UTC):
@@ -293,13 +273,7 @@ async def _invocation_view(
 def _held_capability(
     snapshot: Mapping[str, Any] | None, row: Mapping[str, Any], kind: str
 ) -> Mapping[str, Any] | None:
-    """The catalogue entry a held call names, if it is still the one it was held under.
-
-    A discovery that changed anything moves the capability revision, and a
-    call held under an older one cannot be dispatched on this approval. Its
-    entry in the newer catalogue may describe something else, so none is
-    returned rather than a description the call was not made against.
-    """
+    """The catalogue entry a held call names, if it is still the one it was held under."""
     if snapshot is None or snapshot.get("capability_revision") != row.get("capability_revision"):
         return None
     key = next((key for key, surface in _SNAPSHOT_SURFACES if surface.value == kind), None)
@@ -317,12 +291,3 @@ def mcp_invocation_cipher() -> Any:
     from cloud_agent.mcp.registry import invocation_cipher
 
     return invocation_cipher()
-
-
-__all__ = [
-    "DecisionRequest",
-    "InvocationView",
-    "InvocationsResponse",
-    "mcp_invocation_cipher",
-    "router",
-]

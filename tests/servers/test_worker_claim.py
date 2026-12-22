@@ -1,15 +1,4 @@
-"""What a claim checks before a host gets a turn, and what it hands over.
-
-A claim is where queued work meets the world as it is now. Every turn passes
-these fences here, including the ones no request admitted (a goal's round, a
-waiting message): the owner's access, the repository, the environment and its
-capabilities, and the turn's model connection. Each refusal is decided before
-any key is read, either ending the turn with a reason its owner can read or
-handing it back with no attempt spent.
-
-**The connection comes last.** Nothing below reads the owner's provider key
-until the turn is known to be runnable, which ``connection_reads`` pins.
-"""
+"""What a claim checks before a host gets a turn, and what it hands over."""
 
 from __future__ import annotations
 
@@ -120,12 +109,7 @@ class _ClaimStore(EmptyAttachments, AllCapabilities):
 
 
 class _Owners:
-    """The account's Agent access decision, as the claim re-reads it.
-
-    Allowed unless told otherwise. ``decision`` replaces the answer; ``error``
-    makes the lookup itself fail, which is how both a withdrawn account
-    (``subject_unavailable``) and an unreadable store arrive.
-    """
+    """The account's Agent access decision, as the claim re-reads it."""
 
     def __init__(
         self,
@@ -155,7 +139,7 @@ def _app(store: _ClaimStore, owners: _Owners | None = None) -> FastAPI:
     # Every claim asks the directory again whether the owner may use Agent.
     resolved = owners if owners is not None else _Owners()
     app.dependency_overrides[get_owner_directory] = lambda: resolved
-    app.dependency_overrides[agent_worker.verify_claiming_host] = lambda: {
+    app.dependency_overrides[agent_worker.authenticate_host] = lambda: {
         "host": "runner-test",
         "credential_hash": "test-credential-hash",
     }
@@ -274,12 +258,7 @@ async def test_claim_delivers_the_threads_plugins(claim, monkeypatch):
     ids=["denied", "subject_unavailable"],
 )
 async def test_an_owner_whose_agent_access_was_withdrawn_is_not_run(claim, owners):
-    """Queued work does not outlive its owner's access.
-
-    A goal's round or a waiting message is written with no request to admit
-    it, and any job can wait in the queue past a withdrawal. So the claim asks, and a "no" ends the job with the
-    reason rather than handing it back to be refused again at every claim.
-    """
+    """Queued work does not outlive its owner's access."""
     store = _ClaimStore()
 
     response = await claim(store, owners)
@@ -345,14 +324,7 @@ async def test_a_repository_refusal_is_decided_before_any_credential(claim, monk
 async def test_an_unexpected_failure_after_the_claim_hands_the_job_back(
     claim, monkeypatch, failing_step
 ):
-    """A claim that cannot be assembled must not be left holding the job.
-
-    Every refusal above releases its claim, but anything else that raised
-    between the claim and the answer — the MCP bindings read, the upload
-    count, building the response — used to escape as a 500 with the claim
-    still held. The job then waited out a lease nothing was using, and the
-    reaper charged it a retry for a turn no agent ever started.
-    """
+    """A claim that cannot be assembled must not be left holding the job."""
     store = _ClaimStore()
 
     async def broken_read(**_kwargs: Any) -> Any:
@@ -523,13 +495,11 @@ async def test_a_runner_reports_what_its_new_workspace_did_with_a_snapshot(monke
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
-    from cloud_agent.tokens import SCOPE_FULL, mint_worker_token
+    from cloud_agent.tokens import mint_worker_token
 
     store = _ClaimStore()
     store.environment_snapshots = SimpleNamespace(record_use=AsyncMock(return_value=True))
-    token = mint_worker_token(
-        job_id=_JOB, attempt_id=_ATTEMPT, lease_generation=_GENERATION, scope=SCOPE_FULL
-    )
+    token = mint_worker_token(job_id=_JOB, attempt_id=_ATTEMPT, lease_generation=_GENERATION)
     async with AsyncClient(
         transport=ASGITransport(app=_app(store)), base_url="http://test"
     ) as client:
@@ -557,17 +527,11 @@ async def test_a_runner_reports_what_its_new_workspace_did_with_a_snapshot(monke
 
 
 async def test_a_snapshot_report_from_a_token_that_lost_its_lease_is_refused():
-    """A worker token names its attempt's fence and never expires.
-
-    So the store asks whether that attempt still holds the job's lease: a
-    superseded attempt's token, or one from a finished turn or a removed host,
-    could otherwise delete a snapshot whole teams start from, or queue a build
-    at any commit, at any later time.
-    """
+    """A worker token names its attempt's fence and never expires."""
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
-    from cloud_agent.tokens import SCOPE_FULL, mint_worker_token
+    from cloud_agent.tokens import mint_worker_token
 
     async def record_use(**report: Any) -> bool:
         return (report.get("attempt_id"), report.get("lease_generation")) == (
@@ -578,7 +542,7 @@ async def test_a_snapshot_report_from_a_token_that_lost_its_lease_is_refused():
     store = _ClaimStore()
     store.environment_snapshots = SimpleNamespace(record_use=AsyncMock(side_effect=record_use))
     stale = mint_worker_token(
-        job_id=_JOB, attempt_id=_ATTEMPT + 1, lease_generation=_GENERATION + 1, scope=SCOPE_FULL
+        job_id=_JOB, attempt_id=_ATTEMPT + 1, lease_generation=_GENERATION + 1
     )
     async with AsyncClient(
         transport=ASGITransport(app=_app(store)), base_url="http://test"
@@ -601,12 +565,7 @@ async def test_a_snapshot_report_from_a_token_that_lost_its_lease_is_refused():
 
 
 async def test_an_ssh_claim_survives_a_group_that_kept_many_forks(monkeypatch):
-    """Every Fork leaves a membership row, deleted or failed, and the state lists them all.
-
-    Only the chats with a usable server change anything on the host, so the
-    claim still carries the state when the group has more rows than the
-    protocol's member bound.
-    """
+    """Every Fork leaves a membership row, deleted or failed, and the state lists them all."""
     from unittest.mock import AsyncMock
 
     from tests.support.ssh_keys import host_key as fresh_host_key

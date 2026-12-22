@@ -1,17 +1,4 @@
-"""Every reader of the stored archive policy, given one it can read and one it cannot.
-
-An administrator's AWS access key is stored sealed, as ``{"ciphertext": ...}``,
-and ``stored_archive_policy`` is the one parse that opens it. #984 was a reader
-that parsed the stored settings itself, and so refused every policy with a
-saved key. Each reader here is the real one, over a connection that answers its
-queries with the row ``set_sandbox_archive_settings`` writes.
-
-A policy whose key opens is read as stored. One that does not parse, or whose
-key no longer opens, gets each reader's own answer: the claim, the autoscaler,
-queue health, move-out, environment snapshots and deletion archives refuse what
-the policy would allow; the heartbeat answer reads it again once the beat's own work is done and
-fails there, as the admin read and write do.
-"""
+"""Every reader of the stored archive policy, given one it can read and one it cannot."""
 
 from __future__ import annotations
 
@@ -117,10 +104,7 @@ async def _transaction(**_options: Any):
 
 
 def test_the_stored_key_parses_only_once_it_is_opened(monkeypatch: pytest.MonkeyPatch) -> None:
-    """#984's trap: parsed as stored, the sealed key refuses the whole policy.
-
-    So a reader below that reads this policy has opened its key.
-    """
+    """#984's trap: parsed as stored, the sealed key refuses the whole policy."""
     monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", _SETTINGS_KEY)
     row = _row(seal_archive_storage(_POLICY.as_storage_dict()))
 
@@ -342,11 +326,7 @@ def _parses(source: str) -> set[str]:
 
 
 def test_no_other_control_plane_code_parses_a_policy_mapping() -> None:
-    """A stored policy reaches ``from_mapping`` only through ``stored_archive_policy``.
-
-    A new parse is either one of these, or added with the reason its mapping
-    holds no sealed key; one that is gone leaves the list.
-    """
+    """A stored policy reaches ``from_mapping`` only through ``stored_archive_policy``."""
     # Negative controls: a method, a function inside it, and a parse kept for later.
     negative_controls = (
         "class Store:\n"

@@ -1,8 +1,7 @@
 """Administrator resource lifecycle endpoints, independent of Host commands.
 
-Only identifiers and safe public projections cross this boundary. Provider
-credentials enter through connection writes; request-validation errors must
-never echo those inputs into a response or log.
+Only identifiers and safe public projections cross this boundary; request-validation errors must
+never echo provider credentials into a response or log.
 """
 
 from __future__ import annotations
@@ -47,11 +46,7 @@ from cloud_agent.schemas.compute import (  # noqa: TC001 - FastAPI request model
 
 logger = get_logger(__name__)
 
-# The guard is on the router, not only on each route: a route added to this
-# surface inherits it, so the next compute action cannot ship without one by
-# omission. Mutating routes keep their per-route ``actor`` parameter for the
-# audit trail — FastAPI runs a shared dependency once per request, so the two
-# do not check the caller twice.
+# On the router too, so a route added here cannot ship without the guard.
 router = APIRouter(
     prefix="/admin/agent",
     route_class=ComputeSensitiveRoute,
@@ -70,10 +65,9 @@ def get_compute_commands(request: Request) -> ComputeCommands:
 
 
 async def _audit(request: Request, actor: str, action: str, **identifiers: str) -> None:
-    # Never audit request bodies, provider parameters, secret material or user
-    # supplied connection names. IDs are enough to correlate durable intent.
-    # Only changes are audited: the Servers page polls the reads below every
-    # 30 seconds, and recording each one buried every change on the Audit log.
+    # Never audit request bodies, provider parameters, secret material or user supplied
+    # connection names. Only changes are audited: the Servers page polls the reads every 30
+    # seconds.
     await log_admin_action(
         app_storage(request),
         get_client_ip(request),
@@ -86,15 +80,8 @@ async def _audit(request: Request, actor: str, action: str, **identifiers: str) 
 async def _with_added_by(request: Request, connections: list[dict[str, Any]]) -> None:
     """Name who added each account and SSH key, as ``added_by``.
 
-    A connection's own row does not record it; the audit trail's
-    ``connection.create`` row does, with the actor as the Audit log shows it.
-    A connection without one (its audit write failed) gets ``None``.
-
-    Never raises. The routes that call this have already saved or read the
-    connection, so a failed audit read is logged and every connection gets
-    ``None``, as :func:`log_admin_action` treats a failed audit write. Raising
-    would report a saved key as not saved, and Generate SSH key retried would
-    save a second one.
+    Never raises: the connection is already saved, and an error would report a saved key as not
+    saved, so a retry would save a second one.
     """
     store = app_storage(request)
     rows: dict[str, dict[str, Any]] = {}
@@ -203,10 +190,7 @@ async def set_sign_in_key(
     actor: str = Depends(verify_admin_access),
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
-    """Name the saved SSH key every server and Server setup's machine sign in with.
-
-    The catalog (``GET /compute-providers``) reports it as ``ssh_connection_id``.
-    """
+    """Name the saved SSH key every server and Server setup's machine sign in with."""
     result = await commands.set_sign_in_key(payload)
     await _audit(request, actor, "ssh_key.set", connection_id=payload.ssh_connection_id)
     return result
@@ -360,11 +344,7 @@ async def validate_connection(
     _actor: str = Depends(verify_admin_access),
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
-    """Validate a configured connection without allocating resources.
-
-    A check changes nothing an administrator would look for later, so it is
-    not audited, as the reads above are not.
-    """
+    """Validate a configured connection without allocating resources."""
     connection = await commands.validate_connection(connection_id)
     await _with_added_by(request, [connection])
     return {"connection": connection}
@@ -397,11 +377,7 @@ async def check_server(
     actor: str = Depends(verify_admin_access),
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
-    """Check a machine against server setup before it is added, recording nothing.
-
-    The check only reads the machine, so, like a connection check, it is not
-    audited; a log line names the administrator and the address.
-    """
+    """Check a machine against server setup before it is added, recording nothing."""
     return {"check": await commands.check_server(payload, actor=actor)}
 
 
@@ -424,9 +400,8 @@ async def remove_server(
 ) -> dict[str, bool]:
     """Remove safe local inventory without orphaning provider resources or work.
 
-    A forced removal is audited as soon as the server ends, and a removal
-    refused after that answers ``server_ended_records_kept``: the server stays
-    recorded as gone, and an ordinary removal finishes once the reason clears.
+    A forced removal is audited as soon as the server ends; a refusal after that answers
+    ``server_ended_records_kept``, and an ordinary removal finishes later.
     """
     if force:
         kept_by = await commands.force_remove_server(

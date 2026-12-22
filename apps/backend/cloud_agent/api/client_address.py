@@ -1,25 +1,8 @@
 """Which address a request came from: a client's own, a proxy's, or one a caller chose.
 
-The socket peer is a proxy's whenever something sits in front of the control
-plane. Two kinds of proxy are believed when they say in ``X-Forwarded-For``
-who their client was:
-
-- the shipped edge (``deploy/control-plane/edge.nginx.conf``), which
-  overwrites that header with the address it derived. It is recognised by
-  its Compose service name, :data:`EDGE_SERVICE`: the peer must be an address
-  that name resolves to on the deployment's network. Without the edge the
-  name resolves to nothing, and nothing is believed this way;
-- with ``AGENT_TRUST_PROXY_HEADERS`` on, every peer, for a deployment whose
-  own proxy is the only way to the API.
-
-Anything else that reaches the API directly, such as a host through its
-tunnel or the web app's server, is recorded as the peer it is, and chooses
-no address of its own by sending the header.
-
-An address in a loopback, private or link-local range is a proxy's or a
-whole local network's, not one client's (:func:`is_local`). The per-address
-abuse limits never key a window on one, or every client behind that proxy
-would share one window that anyone could fill.
+Two kinds of peer are believed about their client in ``X-Forwarded-For``: the shipped
+edge, recognised by the addresses its Compose service name resolves to, and any peer
+with ``AGENT_TRUST_PROXY_HEADERS`` on. Anything else is recorded as the peer it is.
 """
 
 from __future__ import annotations
@@ -34,14 +17,10 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-#: The shipped edge's Compose service name, which Docker's resolver answers on
-#: the deployment's network for as long as the edge runs.
 EDGE_SERVICE = "edge"
-#: How long a resolution of the edge's name is used before it is made again:
-#: a restarted edge may come back on another address.
+#: A restarted edge may come back on another address.
 EDGE_REFRESH_S = 30.0
-#: Where a proxy, a tunnel's end or a local network connects from: the ranges
-#: the edge itself takes forwarded addresses from.
+#: Where a proxy, a tunnel's end or a local network connects from.
 LOCAL_NETWORKS = tuple(
     ipaddress.ip_network(network)
     for network in (
@@ -56,19 +35,12 @@ LOCAL_NETWORKS = tuple(
     )
 )
 
-#: An ``X-Forwarded-For`` entry that carries the caller's port as well:
-#: ``198.51.100.7:40001``, or ``[2001:db8::7]:40001``. A bracketed address may
-#: come without one.
+#: An ``X-Forwarded-For`` entry with the caller's port, or a bracketed address.
 _ENTRY_WITH_PORT = re.compile(r"\[(?P<bracketed>[^\]]+)\](?::[0-9]+)?|(?P<host>[^:\[\]]+):[0-9]+")
 
 
 def forwarded_address(entry: str) -> str | None:
-    """The IP address an ``X-Forwarded-For`` entry names, in one spelling; ``None`` if none.
-
-    Without its port, compressed and in lower case, and an IPv4 address mapped
-    into IPv6 (``::ffff:198.51.100.7``) as the IPv4 address: one caller is
-    recorded one way, as the abuse limits already key it (``client_bucket``).
-    """
+    """The IP address an ``X-Forwarded-For`` entry names, in one spelling; ``None`` if none."""
     with_port = _ENTRY_WITH_PORT.fullmatch(entry)
     address = entry if with_port is None else with_port["bracketed"] or with_port["host"]
     try:
@@ -102,11 +74,7 @@ def _resolve(name: str) -> frozenset[str]:
 class EdgePeers:
     """The addresses the edge's service name resolves to, refreshed off the request path.
 
-    A lookup never waits for the resolver: a request is matched against the
-    last answer, and a stale one starts a single refresh in a thread of its
-    own. Until the first answer, and for a moment after the edge comes back
-    on a new address, its requests are matched against none and count as the
-    local peer they are, never as a client of their own choosing.
+    Until the first answer, the edge's requests count as the local peer they are.
     """
 
     def __init__(
@@ -154,16 +122,4 @@ class EdgePeers:
             self._refreshing = False
 
 
-#: This process's view of the shipped edge.
 EDGE = EdgePeers()
-
-
-__all__ = [
-    "EDGE",
-    "EDGE_REFRESH_S",
-    "EDGE_SERVICE",
-    "LOCAL_NETWORKS",
-    "EdgePeers",
-    "forwarded_address",
-    "is_local",
-]

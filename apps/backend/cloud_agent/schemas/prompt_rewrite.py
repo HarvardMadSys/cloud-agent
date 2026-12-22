@@ -25,20 +25,13 @@ class PromptRewriteAnswer(_RewriteModel):
 
 
 class PromptRewriteRequest(_RewriteModel):
-    """A draft, the model to rewrite it with, and the answers to its questions.
-
-    It names no job, repository or conversation: a rewrite reads the draft
-    alone.
-    """
+    """A draft, the model to rewrite it with, and the answers to its questions."""
 
     prompt: str = Field(min_length=1, max_length=MAX_PROMPT_CHARS)
     model: str = Field(min_length=1, max_length=200)
     model_connection_id: str = Field(
         pattern=CONNECTION_ID_PATTERN,
-        description=(
-            "The connection `model` is called on: one of the owner's own, or one the "
-            "deployment provides."
-        ),
+        description="One of the owner's own connections, or a provided one.",
     )
     clarify: bool = Field(
         default=False,
@@ -77,13 +70,3 @@ PromptRewriteResponse = Annotated[
 REWRITE_RESPONSE: TypeAdapter[PromptRewriteQuestions | PromptRewritePrompt] = TypeAdapter(
     PromptRewriteResponse
 )
-
-__all__ = [
-    "MAX_PROMPT_CHARS",
-    "REWRITE_RESPONSE",
-    "PromptRewriteAnswer",
-    "PromptRewritePrompt",
-    "PromptRewriteQuestions",
-    "PromptRewriteRequest",
-    "PromptRewriteResponse",
-]

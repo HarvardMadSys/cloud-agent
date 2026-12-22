@@ -1,10 +1,4 @@
-"""SSH servers are registered, checked and selected only by their owner.
-
-The repository is an in-memory stand-in with the port's semantics; the network
-checks are replaced at the API's seams, so these tests pin what the routes do
-with their results: what is stored, what is shown, what is refused, and when a
-change is pushed to running groups.
-"""
+"""SSH servers are registered, checked and selected only by their owner."""
 
 from __future__ import annotations
 

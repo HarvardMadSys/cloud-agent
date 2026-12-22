@@ -1,15 +1,4 @@
-"""Signing in at the configured model provider for a key, from the start route to the save.
-
-The provider is stood in for at both ends: its authorization page is only a
-URL the start route answers, and its key URL is an ``httpx.MockTransport``
-behind the real exchange. The repository and the OAuth states are in-memory
-stand-ins with the ports' semantics, and model verification is the fake every
-connection test uses. What is pinned: the state and the verifier are bound to
-the owner and work once; everything that can be refused without a key is
-refused before the code is exchanged; the key is stored only as ciphertext and
-never answered; and the connection lists exactly the configured models an
-agent can use.
-"""
+"""Signing in at the configured model provider for a key, from the start route to the save."""
 
 from __future__ import annotations
 

@@ -1,22 +1,4 @@
-"""Owner authentication and authorization for the agent surface.
-
-The three names every owner-facing handler depends on: the session credential
-check, the account admission that follows it, and the ownership fence that
-turns another account's job into a 404. They live here rather than in the
-aggregator so the job, turn, thread, workspace, source-control, catalog and
-config routers all share one home for "who is this, and may they".
-
-These callables are the objects tests hand to ``dependency_overrides``, so the
-aggregator re-exports them unchanged rather than wrapping them: FastAPI matches
-an override by object identity.
-
-``Request`` is a runtime import here rather than a ``TYPE_CHECKING`` one on
-purpose. FastAPI resolves a dependency callable's signature while the app is
-being assembled, so a name that exists only for the type checker leaves the
-annotation an unresolved forward reference; FastAPI then reads ``request`` as an
-ordinary parameter, answers 422, and ``create_app().openapi()`` raises trying to
-build a schema for it.
-"""
+"""Owner authentication and authorization for the agent surface."""
 
 from __future__ import annotations
 
@@ -48,49 +30,26 @@ if TYPE_CHECKING:
     from cloud_agent.ports import ConversationQueries
 
 
-#: The longest one owner SSE response stays open: a job's events, the account's
-#: change feed, a terminal's output. Each stream ends within this long, at the
-#: point :func:`owner_stream_closes_at` draws for it, and every client resumes
-#: from what it last applied (an event id, a terminal sequence, or a ``hello``
-#: that re-reads its lists); that reconnect is admitted again.
+#: The longest one owner SSE response stays open; its client then resumes, admitted again.
 OWNER_STREAM_MAX_S = 15 * 60.0
 
-#: The last share of its cap in which an owner stream ends, at a random point.
 OWNER_STREAM_END_SPREAD = 0.15
 
 
 def owner_stream_closes_at(
     opened_at: float, cap: float, *, draw: Callable[[], float] = random.random
 ) -> float:
-    """When a stream opened at ``opened_at`` ends: a random point in its cap's last 15%.
-
-    Streams that open together, as every tab's do after a deploy, would
-    otherwise end together at each cap after it, and each end costs its tab a
-    reconnect and the reads that follow it. Drawn over the last
-    :data:`OWNER_STREAM_END_SPREAD` of the cap (135 s of 15 minutes), the ends
-    of streams opened in one second spread out, and further at each cap after.
-    A stream lives 7.5% less on average, so it reconnects about 8% more often.
-
-    ``cap`` is the caller's :data:`OWNER_STREAM_MAX_S`. ``draw`` returns a
-    float in ``[0, 1)``, as :func:`random.random` does, so the end is never
-    past ``opened_at + cap``.
-    """
+    """A random point in the last 15% of ``cap``, so streams opened together do not end together."""
     return opened_at + cap * (1.0 - OWNER_STREAM_END_SPREAD * draw())
 
 
-#: An open owner stream also re-reads its session and the account's
-#: admission this often, and ends on a refusal. Revoking or
-#: suspending an account therefore ends its streams within this bound plus
-#: one keepalive, not :data:`OWNER_STREAM_MAX_S`.
+#: How often an open owner stream re-reads its session and admission, which bounds how
+#: long a revoked or suspended account's stream lives.
 LOCAL_STREAM_RECHECK_S = 30.0
 
 
 def owner_stream_guard(request: Request, user_id: str) -> Callable[[], Awaitable[bool]]:
-    """A check an owner stream calls between frames; ``False`` ends the stream.
-
-    It re-reads the session and the account at most every
-    :data:`LOCAL_STREAM_RECHECK_S`, from this database, and fails closed.
-    """
+    """A check an owner stream calls between frames; ``False`` ends it. Fails closed."""
     checked = time.monotonic()
 
     async def admitted() -> bool:
@@ -116,18 +75,10 @@ async def authenticate_agent_owner(
     authorization: str | None = Header(None),
     storage: Any = Depends(get_storage),
 ) -> dict[str, Any]:
-    """Authenticate an Agent owner from their account session.
+    """Authenticate an Agent owner from their account session, by cookie or bearer.
 
-    There is **one** owner credential: the account session, carried in the
-    ``HttpOnly`` cookie sign-in sets (all the web app holds) or as a bearer of
-    the session's own shape, for a programmatic caller that has one.
-    ``get_current_user`` accepts both, preferring the cookie.
-
-    One namespace is refused **before** the session lookup sees it: a worker
-    capability token (``ajt.*``) is the runner's credential, and one that
-    escaped the runner must be told apart from an unknown one rather than
-    reported as a missing session, so it is a flat 403 ``insufficient_scope``.
-    The cookie still wins when both are present.
+    A worker token (``ajt.*``) with no cookie is a 403, to tell an escaped one from
+    a missing session.
     """
     presented = bearer_token(authorization)
     cookie = local_session_from_cookies(request.cookies)
@@ -143,21 +94,9 @@ async def require_agent_owner(
     user: dict[str, Any] = Depends(authenticate_agent_owner),
     owners: LocalOwnerDirectory = Depends(get_owner_directory),
 ) -> dict[str, Any]:
-    """Require the account's current ``agent.use`` for every owner read and write.
-
-    Identity selects the owner; the account's permission, read fresh from this
-    database, admits the request. Ownership checks still fence every resource.
-
-    The owner identity carries no admin flag. Admin authority lives behind
-    ``verify_admin_access`` on the ``/admin`` surface, which reads it itself;
-    an ``is_admin`` here would be a second answer to that question, and one
-    every owner route could branch on.
-    """
+    """Require the account's current ``agent.use`` for every owner read and write."""
     decision = await require_agent_access(owners, user["user_id"])
-    return {
-        **user,
-        "agent_access": decision.public().model_dump(),
-    }
+    return {**user, "agent_access": decision.public().model_dump()}
 
 
 async def _owned_job(
@@ -165,11 +104,7 @@ async def _owned_job(
     job_id: str,
     user: dict[str, Any],
 ) -> dict[str, Any]:
-    """Fetch a job the caller owns, or raise 404.
-
-    A job owned by someone else is reported as 404 rather than 403 so job ids
-    cannot be probed for existence across accounts.
-    """
+    """A job the caller owns, or a 404, so ids cannot be probed across accounts."""
     job = await store.get_job(job_id)
     if job is None or job["user_id"] != user["user_id"] or job.get("deleted_at") is not None:
         raise _no_such_job(job_id)
@@ -181,13 +116,7 @@ async def _require_owned_job(
     job_id: str,
     user: dict[str, Any],
 ) -> None:
-    """Refuse a job that is not the caller's, exactly as :func:`_owned_job` does.
-
-    For a route that reads nothing of the job but whether it may: two
-    primary-key probes instead of the full job read with its sandbox,
-    conversation-state and skills subqueries. The 404 is the same, so ids still
-    cannot be probed across accounts.
-    """
+    """Refuse a job that is not the caller's, without reading it whole."""
     if not await store.owns_job(job_id=job_id, user_id=user["user_id"]):
         raise _no_such_job(job_id)
 

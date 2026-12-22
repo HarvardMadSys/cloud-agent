@@ -1,20 +1,4 @@
-"""Administrator mail to accounts: templates, Markdown bodies and audiences.
-
-Adapted from HybridInference ``routers/admin/broadcast.py``, ``utils/email.py``
-(``render_broadcast_template``, ``render_markdown_email``) and
-``utils/email_scheduler.py`` at ``8b49872d1dcbed5c4bc8132b026b6740c3437aa7``
-(MIT License, Copyright (c) 2026 Harvard SEAS). An administrator previews the
-audience and the rendered message, sends it to themselves as a test, then
-sends it to every matching account now or at a time they choose. The
-recipients are fixed when it is created, so who receives it is who was
-previewed; each recipient's outcome is recorded once.
-
-What differs: the audience is chosen by account state and Agent application
-state (this service has no billing roles or spend), only a **verified**
-email receives it, and a custom body is Markdown with raw HTML disabled
-rather than arbitrary HTML. HybridInference's ``quota_change`` template
-belongs to its billing and has no counterpart.
-"""
+"""Administrator mail to accounts: templates and Markdown bodies, with raw HTML disabled."""
 
 from __future__ import annotations
 
@@ -28,7 +12,6 @@ from cloud_agent.settings import application_name
 
 _md = MarkdownIt("commonmark", {"html": False, "breaks": True}).enable(["table", "strikethrough"])
 
-#: The ready-made messages, HybridInference's account-wide ones.
 TEMPLATES: dict[str, dict[str, str]] = {
     "maintenance": {
         "subject": "Scheduled maintenance on {date}",
@@ -76,12 +59,7 @@ def render_broadcast(
     subject: str,
     body_markdown: str,
 ) -> RenderedBroadcast:
-    """Render a template with its variables, or a custom subject and Markdown body.
-
-    Raises:
-        ValueError: An unknown template, or a custom message without a
-            subject or a body.
-    """
+    """Render a template with its variables, or a custom subject and Markdown body."""
     if template_key is not None:
         template = TEMPLATES.get(template_key)
         if template is None:
@@ -122,11 +100,3 @@ def broadcast_mail(
             "text": rendered.text,
         },
     )
-
-
-__all__ = [
-    "TEMPLATES",
-    "RenderedBroadcast",
-    "broadcast_mail",
-    "render_broadcast",
-]

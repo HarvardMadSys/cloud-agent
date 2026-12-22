@@ -33,7 +33,6 @@ _PAIRED_BEFORE_PAGED_SQL = rf"""
            {PAYLOAD_SQL} AS payload,
            result.id AS result_id,
            (result.payload->>'is_error')::boolean AS result_error,
-           left(COALESCE(result.payload->>'content', ''), 4000) AS result_content,
            -- A structural skeleton of the result, for image evidence. Bulky
            -- string values of the payload fields (a base64 body, a text body)
            -- are replaced by a marker, so the block's own type and media type
@@ -285,7 +284,7 @@ async def test_the_pairs_are_the_oldest_result_of_the_calls_own_attempt(ledger_d
     for row in rows:
         payload = json.loads(row["payload"])
         if row["event_type"] == "tool_use" and payload.get("tool_id"):
-            answer = row["result_content"] if row["result_id"] else None
+            answer = row["result_skeleton"] if row["result_id"] else None
             pairs.setdefault((payload["turn_no"], payload["tool_id"]), []).append(answer)
     assert pairs[(1, "c1")] == ["first"]
     assert pairs[(1, "c2")] == [None]
@@ -301,13 +300,13 @@ async def test_the_pairs_are_the_oldest_result_of_the_calls_own_attempt(ledger_d
     assert (1, "sh1") not in pairs
     lifecycle = [row for row in rows if row["event_type"] == "lifecycle" and row["result_id"]]
     raw = [row for row in rows if row["event_type"] == "raw" and row["result_id"]]
-    assert [row["result_content"] for row in lifecycle + raw] == ["late", "ok"]
+    assert [row["result_skeleton"] for row in lifecycle + raw] == ["late", "ok"]
 
 
 def _operations(scan) -> dict[str, Any]:
     return {
         "operations": [operation.model_dump() for operation in scan.operations],
-        "counts": (scan.turns, scan.attempts, scan.events_scanned, scan.capped),
+        "counts": scan.coverage,
     }
 
 
@@ -331,7 +330,7 @@ async def test_the_scanned_operations_are_the_same_at_every_page_size_and_bound(
                 )
                 scans.append(_operations(scan))
             assert scans[0] == scans[1], (page_size, bound)
-            assert scans[0]["counts"][3] is (bound == 9)
+            assert scans[0]["counts"].events_capped is (bound == 9)
             if bound == 20_000:
                 # The comparison covered operations that failed, ran pending
                 # and were never answered, not only successes.

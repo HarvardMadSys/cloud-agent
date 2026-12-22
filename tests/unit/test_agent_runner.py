@@ -18,7 +18,7 @@ from tests.support.owners import connection_access, residency_connection
 from tests.support.process_state import flush_profiling_sink, forget_profiling
 from tests.support.turn_outcomes import completed_turn
 
-from cloud_agent.schemas import WorkerSandboxAbandonRequest
+from cloud_agent.schemas.workers import WorkerSandboxAbandonRequest
 from cloud_agent_host import control_plane_client, sandbox_manager_client, session_lifecycle
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec

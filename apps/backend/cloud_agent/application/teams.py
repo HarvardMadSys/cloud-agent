@@ -16,7 +16,7 @@ from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.application.owner_access import owner_may_use_agent
 from cloud_agent.domain.teams import INVITATION_TTL, TeamConflict, TeamForbidden, TeamNotFound
 from cloud_agent.profile.user_avatar import generate_user_avatar
-from cloud_agent.schemas import (
+from cloud_agent.schemas.teams import (
     AdminTeamAuditEvent,
     AdminTeamDetailResponse,
     AdminTeamInvitationCounts,

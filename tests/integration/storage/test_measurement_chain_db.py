@@ -23,7 +23,7 @@ from tests.support.process_state import (
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.app import create_app
 from cloud_agent.storage.assembly import Storage
-from cloud_agent.tokens import SCOPE_FULL, mint_worker_token
+from cloud_agent.tokens import mint_worker_token
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.control_plane_client import ControlPlane
 from cloud_agent_host.service.measurement_sender import deliver_measurement_record
@@ -192,12 +192,7 @@ def _base_url(server: Any) -> str:
 
 def _token(attempt_id: int = ATTEMPT_ID, generation: int = 3) -> str:
     """The runner's own full-scope credential for one attempt of this job."""
-    return mint_worker_token(
-        job_id=JOB_ID,
-        attempt_id=attempt_id,
-        lease_generation=generation,
-        scope=SCOPE_FULL,
-    )
+    return mint_worker_token(job_id=JOB_ID, attempt_id=attempt_id, lease_generation=generation)
 
 
 def _manifest(expires_at: datetime) -> dict[str, Any]:

@@ -1,44 +1,25 @@
 """Turn a host's archive operations into exact S3 requests, and decide whether it may make them.
 
-Hosts hold no S3 credential. Each archive operation reaches S3 as a request
-the control plane signed for that host, for one exact object, and only for an
-object the host is entitled to now. This module is the decision; the signing
-is :mod:`cloud_agent.sandbox_archive.archive_signer`.
+Hosts hold no S3 credential: the control plane signs one request per operation, for one
+exact object the host is entitled to now (the signing is
+:mod:`cloud_agent.sandbox_archive.archive_signer`). By the object's key:
 
-**What a host may touch.** The object's key says what it belongs to
-(:mod:`cloud_agent_shared.sandbox_archive_keys`):
+* *Writes* go to a lifecycle archive (in the namespace pinned to the host) or a
+  checkpoint of a sandbox the host holds at that generation, or to the environment
+  snapshot it was assigned to build.
+* A checkpoint is *read* only by the host restoring its group under a live lease, at the
+  recorded key and version.
+* A snapshot is read only by a host running a live attempt that may start from it, at
+  its recorded key and version.
+* Every read names a version: without one, S3 would serve whatever the key holds now.
+* The only *delete* is of a snapshot whose deletion is leased to this host.
 
-* *Writes* (``HEAD``, a single ``PUT``, and each step of a multipart upload) go
-  to a lifecycle archive or a checkpoint of a sandbox the host holds at that
-  generation, or to the environment snapshot the host was assigned to build. A
-  lifecycle key's namespace must also be the one the host's credential is
-  pinned to, but it is a digest of a Compose project name, not a secret.
-* A checkpoint is *read* only by the host that a restore of its group is
-  assigned to, under the restoring attempt's live lease, and only at the key
-  and version recorded for it.
-* An environment snapshot is read only by a host running a live attempt of a
-  job that may start from it, at its recorded key and version.
-* Every read names a version: without one, S3 would serve whatever the key
-  holds now.
-* The only *delete* is of an environment snapshot whose deletion was handed to
-  this host and whose lease has not run out.
+The bucket, encryption and expected owner come from the control plane's policy, never
+from the host. The conditional write, checksum, length and metadata are checked against
+the key and signed in, so S3 refuses a request that drops or changes them.
 
-Anything else is refused and logged. A host's ``aht.`` credential is what the
-request is authenticated with, so revoking or removing the host ends its
-archive access at once, apart from the URLs it was already given, each valid
-for :data:`ARCHIVE_REQUEST_EXPIRES_S` at most.
-
-**What a request may say.** The bucket, the encryption and the expected bucket
-owner come from the control plane's policy, never from the host. The
-conditional write, the checksum, the length and the metadata are checked
-against the key and signed in, so S3 refuses a request that drops or changes
-them: an object written once cannot be replaced, and a body that is not the
-declared one is not stored.
-
-Sizes are held to the largest any policy allows, not to the current policy's
-own limits. A host finishes an upload under the revision it began with, as a
-response-lost baseline or a pinned final stop does, and a revision that
-shrank a limit must not leave that upload refused for good.
+Sizes are held to the largest any policy allows, not the current policy's: a host
+finishes an upload under the revision it began with.
 """
 
 from __future__ import annotations
@@ -48,7 +29,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from cloud_agent.schemas.archive_requests import (
-    ARCHIVE_REQUEST_EXPIRES_S,
     AbortArchiveMultipartUpload,
     ArchiveHttpMethod,
     ArchiveObjectMetadata,
@@ -80,7 +60,6 @@ if TYPE_CHECKING:
     from cloud_agent.schemas.archive_requests import ArchiveOperation
     from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
-#: What a host must currently hold for one operation on one key.
 Entitlement = Literal["write", "restore", "use", "delete"]
 
 #: The most parts an archive of the largest size takes at the smallest part size.
@@ -99,7 +78,7 @@ _WRITE_ACTIONS = frozenset(
 
 
 class ArchiveRequestRefused(Exception):
-    """An operation this host may not have signed; ``reason`` says why, for the log."""
+    """An operation this host may not have signed; ``reason`` is for the log."""
 
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
@@ -131,10 +110,9 @@ class PlannedOperation:
 def plan_operation(operation: ArchiveOperation, policy: SandboxArchivePolicy) -> PlannedOperation:
     """Check one operation against its key, and name what to sign under the policy.
 
-    Raises:
-        ArchiveRequestRefused: The key is not an archive key, the action is
-            not one hosts make on its kind of object, or a value the request
-            would sign does not fit the object or any archive.
+    || Raises:
+
+        ArchiveRequestRefused: The key, the action on it, or a value to sign is not allowed.
     """
     target = parse_archive_key(operation.key)
     if target is None:
@@ -155,12 +133,7 @@ def plan_operation(operation: ArchiveOperation, policy: SandboxArchivePolicy) ->
 async def entitlement_refusal(
     access: HostPoolRepository, host: str, planned: PlannedOperation
 ) -> str | None:
-    """Why ``host`` may not make ``planned`` now, or ``None`` when it may.
-
-    Every question here only reads. A lifecycle key's namespace is checked
-    by :func:`first_refusal` once the whole batch has passed, because the
-    first namespace a host is granted is recorded.
-    """
+    """Why ``host`` may not make ``planned`` now, or ``None`` when it may; it only reads."""
     target = planned.target
     if planned.entitlement == "write":
         if target.kind == "snapshot":
@@ -195,11 +168,9 @@ async def first_refusal(
 ) -> tuple[PlannedOperation, str] | None:
     """The first operation ``host`` may not make, with the reason; ``None`` when it may make all.
 
-    The parts of one upload share a key, so each distinct object and
-    entitlement is checked once. The lifecycle keys' namespace is checked
-    last, and only for a batch that passed everything else: the first one a
-    host is granted after enrolling is recorded, so a refused request
-    records none.
+    The lifecycle keys' namespace is checked last: the first one a host is granted is
+
+    recorded, so a refused request must record none.
     """
     checked: set[tuple[str, str, str | None]] = set()
     for operation in planned:
@@ -293,9 +264,6 @@ def _head(operation: Any, target: ArchiveKey, policy: SandboxArchivePolicy) -> S
 def _get(
     operation: GetArchiveObject, target: ArchiveKey, policy: SandboxArchivePolicy
 ) -> SigningRequest:
-    # A read without a version reaches whatever the key holds now, not the
-    # object recorded for the restore or the snapshot; every recorded upload
-    # has one, since writes are signed only under bucket versioning.
     if not recorded_version_id(operation.version_id):
         raise ArchiveRequestRefused("a read must name the object version recorded for it")
     params = {**_object(policy, target), "VersionId": operation.version_id}
@@ -379,9 +347,8 @@ def _part(
 def _complete(
     operation: CompleteArchiveMultipartUpload, target: ArchiveKey, policy: SandboxArchivePolicy
 ) -> SigningRequest:
-    # The part list is the body, which a presigned request does not sign. S3
-    # assembles only parts uploaded to this upload id, each under the checksum
-    # its own signed request carried.
+    # The part list is the body, which a presigned request does not sign. S3 assembles only parts of
+    # this upload id, each under its own signed checksum.
     return SigningRequest(
         "complete_multipart_upload",
         "POST",
@@ -423,15 +390,3 @@ _SIGNERS: dict[type, Callable[[Any, ArchiveKey, SandboxArchivePolicy], SigningRe
     AbortArchiveMultipartUpload: _abort,
     DeleteArchiveObject: _delete,
 }
-
-
-__all__ = [
-    "ARCHIVE_REQUEST_EXPIRES_S",
-    "ArchiveRequestRefused",
-    "Entitlement",
-    "PlannedOperation",
-    "SigningRequest",
-    "entitlement_refusal",
-    "first_refusal",
-    "plan_operation",
-]

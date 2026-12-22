@@ -16,14 +16,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
 import { FILTER_ROW, FINE_PRINT, HEAD_ACTIONS, PAGE_HEAD, PAGE_STACK } from '../console';
-import {
-  accessDenied,
-  AdminRequired,
-  dateTime,
-  ErrorNotice,
-  ICON_BUTTON,
-  TOOLBAR_SELECT,
-} from '../shared';
+import { accessDenied, AdminRequired, ErrorNotice, ICON_BUTTON, TOOLBAR_SELECT } from '../shared';
 import { DailyChart } from './DailyChart';
 import { IDENTITY_LABELS, notFinal, previousWindow, shortDay } from './dashboard';
 import { costHint, Headline, showsCost } from './Headline';
@@ -326,13 +319,7 @@ function Filters({
         />
       ))}
       {summary && unfinished && pending && (
-        <p
-          className={`${FINE_PRINT} ml-auto`}
-          title={[
-            ...unfinished.detail,
-            `Usage is read from a cache; the oldest read is from ${dateTime(summary.oldest_queried_at)}.`,
-          ].join('\n')}
-        >
+        <p className={`${FINE_PRINT} ml-auto`} title={unfinished.detail.join('\n')}>
           Not final: {unfinished.clauses.join(' · ')}.
         </p>
       )}

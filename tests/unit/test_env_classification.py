@@ -1,40 +1,4 @@
-"""Every environment variable is classified, and settings are read through their resolver.
-
-``tests/support/env_inventory.py`` says where each variable belongs: an admin
-setting, a heartbeat-delivered host setting, deployment configuration, and so
-on. These tests hold the code to it:
-
-* **Classified.** A variable that Python reads, that a deploy or tooling shell
-  script takes from its environment (``tests/support/env_shell.py``), or that a
-  Compose file, an example env file, a Dockerfile ``ARG`` or the web app names,
-  has exactly one entry; an entry nothing names any more is removed. A shell
-  read whose variable the script computes is listed with its reason.
-* **Consistent.** The ``admin`` entries are exactly the environment names of
-  ``SETTINGS``, and the ``host_admin`` ones those of ``HOST_SETTINGS`` (plus a
-  host's slots).
-* **No bypass.** Backend code reads a registered setting through its resolver
-  (``setting_env``, ``settings_environment``, ``get_setting``). A raw read of
-  one is named in ``RAW_SETTING_READS`` with its reason; a host setting is read
-  from a host's environment only where that is its bootstrap value; a read
-  whose variable the source does not name is a registry loop listed in
-  ``REGISTRY_READS``; and backend code that hands its whole environment to a
-  child says where.
-* **Out of the template.** The managed host template
-  (``deploy/control-plane/compute-host.env.example``) offers nothing Admin
-  manages: such a line would only be an initial import, and the file is meant
-  to hold what Admin cannot. Production stacks ship no other example: a new
-  control plane needs no env file, and a host's is written by server setup.
-* **No new hand-supplied value.** A variable the deployment owns that nothing
-  supplies (``tests/support/env_suppliers.py``), and a Compose profile of a
-  production stack, is listed in ``deployment_config_baseline.json``. A new
-  one fails; one that is supplied or gone must leave the list, so it only
-  shrinks.
-
-The scan (``tests/support/env_scan.py``) follows the spellings this repository
-uses; what it cannot see is listed in its docstring and in the P1 spec. The
-checks are pure functions of the scan, so the tests at the end feed each one a
-regression and expect it to fail.
-"""
+"""Every environment variable is classified, and settings are read through their resolver."""
 
 from __future__ import annotations
 

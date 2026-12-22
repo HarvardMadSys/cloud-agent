@@ -181,7 +181,7 @@ class PostgresSubscriptionLoginRepository(SubscriptionLoginRepository):
     async def list_kept_logins(self, *, user_id: str) -> list[dict[str, Any]]:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                "SELECT runtime, updated_at FROM agent_subscription_logins "
+                "SELECT runtime FROM agent_subscription_logins "
                 "WHERE user_id = $1 AND login_ciphertext IS NOT NULL ORDER BY runtime",
                 user_id,
             )

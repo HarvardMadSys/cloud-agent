@@ -1,16 +1,4 @@
-"""Enrollment, heartbeat and the pool's admin surface, over HTTP.
-
-The store here is a fake, because what these tests are about is the *contract*:
-a replayed enrollment token is refused, a revoked credential stops working, a
-busy host is not removable by accident, and an illegal status change is a 409
-rather than a silent no-op. The database-backed half — atomicity, the reaper,
-slot arithmetic under concurrency — lives in the ``dbtest`` tier.
-
-The admin gate itself is deliberately not the subject: ``verify_admin_access``
-is overridden and ``log_admin_action``/``get_client_ip`` are patched, the same
-shape ``_build_app`` uses for the moved router. That is what makes these tests
-honest about *this* surface while saying nothing about the gate.
-"""
+"""Enrollment, heartbeat and the pool's admin surface, over HTTP."""
 
 from __future__ import annotations
 
@@ -58,13 +46,7 @@ ADMIN = {"Authorization": "Bearer test-admin"}
 
 
 class FakeHostPoolStore(AllCapabilities):
-    """The host-pool capability, in memory.
-
-    Mirrors the store's *decisions*, not its SQL: single-use token consumption,
-    the transition table gate, and the busy check on removal all live here in
-    the same place they live there, so a route that stops consulting one of
-    them fails a test rather than passing a different one.
-    """
+    """The host-pool capability, in memory."""
 
     def __init__(self) -> None:
         self.rows: dict[str, dict[str, Any]] = {}
@@ -300,12 +282,7 @@ class FakeHostPoolStore(AllCapabilities):
         capacity: dict[str, Any],
         sample_age_ms: int,
     ) -> None:
-        """Mirror the store's three acceptance conditions, in memory.
-
-        A stale credential, a sample this host has already stored, and an
-        observation older than the one on the row are each refused; the test
-        tier that proves it in SQL lives in the ``dbtest`` suite.
-        """
+        """Mirror the store's three acceptance conditions, in memory."""
         if credential_hash is None or row["credential_hash"] != credential_hash:
             return
         sample_id = str(capacity["sample_id"])
@@ -737,12 +714,7 @@ async def test_enrollment_returns_a_credential_and_starts_the_host_enrolling(cli
 
 
 async def test_a_replayed_enrollment_token_is_refused(client):
-    """Single-use, or a token pasted into a runbook enrols a fleet.
-
-    Both halves present the *same* name, which is what isolates single-use now
-    that the token names its host: a second name would be refused by the
-    binding and this test would pass without proving anything about replay.
-    """
+    """Single-use, or a token pasted into a runbook enrols a fleet."""
     async_client, _ = client
     issued = await async_client.post(
         "/admin/agent/runner-hosts/enroll-token", json={"host": "runner-a"}, headers=ADMIN
@@ -808,17 +780,7 @@ async def test_an_invalid_sandbox_manager_url_does_not_spend_the_enrollment_toke
 
 
 async def test_a_typo_cannot_evict_a_live_host(client):
-    """The eviction the name binding exists to prevent.
-
-    Registration upserts. Before the token named its host, a machine being set
-    up as ``runner-b`` that was typed as ``runner-a`` revoked the running
-    ``runner-a``'s credential and reset its row to ``enrolling`` — so a live
-    machine holding two attempts stopped authenticating, stopped heartbeating
-    and stopped being claimable, while still running the work it had leased.
-
-    The token now names the machine an admin decided to enrol, so the typo is
-    refused and the incumbent is untouched.
-    """
+    """The eviction the name binding exists to prevent."""
     async_client, store = client
     store.seed(
         "runner-a",
@@ -917,12 +879,7 @@ async def test_a_heartbeat_can_update_capacity_and_version(client):
 
 
 async def test_a_heartbeat_carries_the_version_stamp_to_the_admin_page(client):
-    """What runs on a host — runtime, image, CLI versions — is heartbeat-borne.
-
-    ``sandbox_runtime: ""`` is the interesting value: it is the host positively
-    attesting shared-kernel runc, and it must survive to the admin surface
-    rather than collapsing into "never reported".
-    """
+    """What runs on a host — runtime, image, CLI versions — is heartbeat-borne."""
     async_client, store = client
     credential = await _enroll(async_client, store)
 
@@ -949,12 +906,9 @@ async def test_a_heartbeat_carries_the_version_stamp_to_the_admin_page(client):
 async def test_a_host_holding_more_versions_than_a_menu_may_list_is_still_heard(
     client, monkeypatch
 ):
-    """The host cuts its menu to the cap: a refused beat takes it out of the pool.
-
-    That a longer menu is refused is the schema's own test
-    (``test_host_report_bounds.py``).
-    """
-    from cloud_agent.schemas import HOST_VERSION_MENU_MAX_ITEMS, WorkerClaimAttestation
+    """The host cuts its menu to the cap: a refused beat takes it out of the pool."""
+    from cloud_agent.schemas._host_reports import HOST_VERSION_MENU_MAX_ITEMS
+    from cloud_agent.schemas.workers import WorkerClaimAttestation
     from cloud_agent_host.container.sandbox import RUNTIME_VERSION_LABEL_PREFIX, ContainerBackend
     from cloud_agent_host.runtime_images import repository
 
@@ -1194,11 +1148,7 @@ async def test_a_revoked_credential_stops_working(client):
 
 
 async def test_a_deployment_with_no_signing_secret_refuses_for_now(client, monkeypatch):
-    """The secret is what verifies the credential; without it nothing does.
-
-    Neither a stack trace on every heartbeat nor a 401: the host would take
-    that as its removal, though its credential is good once the key is back.
-    """
+    """The secret is what verifies the credential; without it nothing does."""
     async_client, store = client
     credential = await _enroll(async_client, store)
     monkeypatch.delenv("AGENT_CONTROL_TOKEN_SECRET", raising=False)
@@ -1227,11 +1177,7 @@ async def test_another_hosts_credential_does_not_authenticate_this_one(client):
 
 
 class ClaimRecorder(FakeHostPoolStore):
-    """A pool store that also records what ``claim_job`` was asked for.
-
-    Returns ``None`` from the claim so the route stops there: everything after
-    it (token minting, entitlement, clone credentials) belongs to other tasks.
-    """
+    """A pool store that also records what ``claim_job`` was asked for."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -1346,7 +1292,7 @@ def test_a_claim_warns_about_a_new_untrusted_group_without_a_disk_quota(
 ):
     """A warning only: the claim itself is never changed by the quota."""
     from cloud_agent.application.turn_claim import warn_on_unbounded_untrusted_group
-    from cloud_agent.schemas import WorkerClaimAttestation
+    from cloud_agent.schemas.workers import WorkerClaimAttestation
 
     claim = {"id": "ajob_1", "execution_profile": profile, "thread_sandbox": thread_sandbox}
     attestation = WorkerClaimAttestation(sandbox_disk_limit_mib=disk_limit_mib)
@@ -1752,7 +1698,7 @@ async def test_fence_tokens_never_enter_the_admin_audit(client, monkeypatch):
     )
     assert forced.status_code == 200
     audit.assert_awaited_once()
-    assert audit.await_args.args[4] == {"host": "runner-a", "force": True}
+    assert audit.await_args.args[3] == {"host": "runner-a", "force": True}
     assert str(token) not in repr(audit.await_args)
 
 
@@ -1891,14 +1837,7 @@ async def test_removing_a_host_with_sandboxes_that_never_move_asks_first(client)
     ["file:///etc/passwd"],
 )
 def test_a_sandbox_manager_url_that_is_not_http_is_refused(url: str) -> None:
-    """**The control plane sends the pool's shared token to this address.**
-
-    A host proposes its own sandbox manager URL and nothing checked it, so a compromised
-    host — or one with a typo — could name anything and be handed a credential
-    good for *every* sandbox manager in the pool. The scheme check is the structural
-    half: a `file:` URL is not a sandbox manager, and the client would do something
-    surprising with it.
-    """
+    """**The control plane sends the pool's shared token to this address.**"""
     with pytest.raises(SandboxManagerUrlRefused):
         validate_sandbox_manager_url(url)
 
@@ -1916,13 +1855,7 @@ def test_a_sandbox_manager_url_that_is_not_http_is_refused(url: str) -> None:
 def test_a_link_local_sandbox_manager_url_is_refused_even_without_an_allowlist(
     monkeypatch, url
 ) -> None:
-    """No sandbox manager lives at a metadata address, whatever the allowlist says.
-
-    The control plane probes and calls a host's sandbox manager carrying the
-    pool's token. Pointed at the metadata service, that is a credentialed
-    request to the control plane's own instance identity, issued on the say-so
-    of one host credential.
-    """
+    """No sandbox manager lives at a metadata address, whatever the allowlist says."""
     monkeypatch.delenv(ENV_SANDBOX_MANAGER_HOSTS, raising=False)
     with pytest.raises(SandboxManagerUrlRefused):
         validate_sandbox_manager_url(url)
@@ -1933,13 +1866,7 @@ def test_a_link_local_sandbox_manager_url_is_refused_even_without_an_allowlist(
     ["http://169.254.169.254\x00:8092"],
 )
 def test_a_sandbox_manager_host_with_a_control_character_is_refused(monkeypatch, url) -> None:
-    """Refused as unusable, rather than parsed and either passed or crashed on.
-
-    The resolver stops reading a host at an embedded NUL, so
-    ``169.254.169.254\\x00`` names the metadata address to any client that
-    hands it on; and the address parser raises a plain ``ValueError`` on it,
-    which the heartbeat would have answered with a 500 instead of a 400.
-    """
+    """Refused as unusable, rather than parsed and either passed or crashed on."""
     monkeypatch.delenv(ENV_SANDBOX_MANAGER_HOSTS, raising=False)
     with pytest.raises(SandboxManagerUrlRefused):
         validate_sandbox_manager_url(url)
@@ -2366,12 +2293,7 @@ async def test_a_failed_checkpoint_lookup_still_offers_the_receipt(client, monke
 
 
 async def test_a_due_stop_is_fenced_to_the_activation_the_beat_reported(residency_client):
-    """The database answers a placeholder; the stop must name the live activation.
-
-    The sandbox manager refuses a stop whose activation differs from its
-    member's, so a placeholder made every control-plane stop of a used chat
-    stale (staging: activation 0 sent, 3 current).
-    """
+    """The database answers a placeholder; the stop must name the live activation."""
     client, store = residency_client
     credential = await _enroll(client, store)
     store.sandbox_stop_due = {

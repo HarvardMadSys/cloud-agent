@@ -1,18 +1,4 @@
-"""The relay's cost is what the inference gateway records for the same usage and prices.
-
-``_gateway_cost`` below is the gateway's own code, copied: hybridInference
-``apps/backend/serving/storage/utils.py`` (``billable_output_tokens``,
-``calculate_cost``) and ``apps/backend/serving/spend_ledger.py``
-(``counted_amount``), at ``dev`` ``b98678a42``. Cloud Agent may not import it
-(AGENTS.md, no Gateway dependency), so the copy is the oracle the relay's
-integer arithmetic is held to, over usage and prices drawn at random. A change
-on either side that makes them disagree fails here.
-
-Both compute in floating point and round the result half up to a millionth
-of a dollar, step for step, so they agree to the micro-dollar for every
-request, even where the exact cost is half of one and the float lands a hair
-below it.
-"""
+"""The relay's cost is what the inference gateway records for the same usage and prices."""
 
 from __future__ import annotations
 
@@ -126,11 +112,7 @@ def _microusd(price: str) -> int:
 
 
 def _relay_cost(usage: dict[str, Any], pricing: dict[str, str]) -> tuple[int, int]:
-    """The relay's cost in micro-dollars, and the exact cost's remainder in millionths of one.
-
-    The remainder tells where the exact cost is half a micro-dollar, which is
-    where floating point is most likely to tip the rounding.
-    """
+    """The relay's cost in micro-dollars, and the exact cost's remainder in millionths of one."""
     prices = ModelPrices(
         input=_microusd(pricing["prompt"]),
         output=_microusd(pricing["completion"]),

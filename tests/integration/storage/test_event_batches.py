@@ -21,7 +21,7 @@ from cloud_agent.ports.change_wakes import (
     JOB_EVENTS_CHANNEL as JOB_EVENTS,
     OWNER_CHANGES_CHANNEL as OWNER,
 )
-from cloud_agent.schemas import WorkerEventRequest
+from cloud_agent.schemas.events import WorkerEventRequest
 from cloud_agent.storage._sql import event_batches
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]

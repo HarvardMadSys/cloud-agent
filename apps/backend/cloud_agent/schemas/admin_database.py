@@ -1,9 +1,7 @@
-"""Reviewed, bounded metadata projections for the admin database browser.
+"""Reviewed metadata projections for the admin database browser.
 
-This policy is deliberately an allowlist. Adding a database column or table
-does not expose it to the browser. Credentials, user content, configuration,
-opaque JSON, error messages and transport handles are excluded before SQL is
-built; none can be selected, sorted or used as a filter.
+An allowlist: credentials, user content, configuration, opaque JSON and error
+messages can be neither selected, sorted nor filtered by.
 """
 
 from __future__ import annotations
@@ -12,9 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-# These columns describe execution identity, status, timing and resources.
-# Free-form content and configuration are intentionally absent even on tables
-# whose other columns are useful to an administrator.
+# Execution identity, status, timing and resources only.
 REVIEWED_TABLES: dict[str, tuple[str, ...]] = {
     "agent_threads": (
         "id",

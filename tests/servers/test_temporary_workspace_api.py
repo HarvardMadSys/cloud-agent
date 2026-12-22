@@ -1,10 +1,4 @@
-"""Temporary workspaces through the owner and worker APIs.
-
-A temporary workspace is a conversation created with ``repo: null``: its sandbox
-starts from one fixed empty commit, no repository check or credential applies,
-and nothing is published. The cases reuse the jobs API's in-memory store and
-fixtures, so they exercise the same routes the composer and the runner call.
-"""
+"""Temporary workspaces through the owner and worker APIs."""
 
 from __future__ import annotations
 
@@ -55,10 +49,7 @@ async def _create_temporary(client: AsyncClient) -> dict[str, Any]:
 async def test_null_repo_creates_a_temporary_workspace_and_follow_ups_on_the_fixed_base(
     client: AsyncClient, store: FakeStorage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No repository is checked, and the base is the empty commit every one starts from.
-
-    The next message is admitted on the owner's access alone, keeping the base.
-    """
+    """No repository is checked, and the base is the empty commit every one starts from."""
     _no_repository_check(
         monkeypatch, "cloud_agent.application.job_admission", "cloud_agent.application.follow_ups"
     )
@@ -162,10 +153,7 @@ async def test_conversation_and_session_lists_forward_the_temporary_filter(
 async def test_a_temporary_claim_carries_its_owners_memories_and_no_repository_credential(
     store: FakeStorage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With no repository there is nothing to clone and nothing to scope a token to.
-
-    The worker reads user memory with no repository and injects its fenced tool ids.
-    """
+    """With no repository there is nothing to clone and nothing to scope a token to."""
     from cloud_agent.api.deps import get_agent_app_credentials
 
     asked: list[str] = []

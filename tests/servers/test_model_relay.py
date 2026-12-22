@@ -232,12 +232,7 @@ async def _send(
 
 
 class _Caller:
-    """One CLI's connection to the relay, driven by hand so that it can leave.
-
-    ``spec_version`` is the ASGI version the server speaks. Up to 2.3 (what
-    uvicorn speaks) a streamed response is told its caller left; from 2.4 it
-    finds out when its next send fails.
-    """
+    """One CLI's connection to the relay, driven by hand so that it can leave."""
 
     #: The request every caller sends.
     BODY = json.dumps({"model": "model-1", "messages": []}).encode()
@@ -587,10 +582,7 @@ async def test_the_destination_is_the_connections_whatever_the_request_says() ->
 
 
 async def test_a_model_the_connection_does_not_list_is_refused() -> None:
-    """Not even a listed one in another letter case.
-
-    One it lists in no case: ``test_a_refusal_is_shaped_for_the_api_it_was_sent_to``.
-    """
+    """Not even a listed one in another letter case."""
     store, provider = _Store(), _Provider()
     response = await _send(store, provider, json={"model": "MODEL-1", "messages": []})
     assert response.status_code == 403
@@ -645,11 +637,7 @@ async def test_a_listed_model_cannot_route_to_an_unlisted_one(routing) -> None:
     ids=["model", "models", "models-long-s"],
 )
 async def test_a_model_field_in_another_letter_case_is_refused(body) -> None:
-    """The relay reads the exact name and forwards the body's bytes unchanged.
-
-    Go's ``encoding/json`` fills a field from any letter case of its name, so
-    a gateway built on it would serve ``model-9``.
-    """
+    """The relay reads the exact name and forwards the body's bytes unchanged."""
     store, provider = _Store(), _Provider()
     response = await _send(
         store, provider, content=body, headers={"content-type": "application/json"}
@@ -668,10 +656,7 @@ async def test_a_model_field_in_another_letter_case_is_refused(body) -> None:
     ids=["model-escaped", "another-field"],
 )
 async def test_a_body_that_repeats_a_field_is_refused(body) -> None:
-    """The relay keeps the last of repeated keys; a gateway may keep the first.
-
-    Then the relay admits ``model-1`` and the gateway serves ``model-9``.
-    """
+    """The relay keeps the last of repeated keys; a gateway may keep the first."""
     store, provider = _Store(), _Provider()
     response = await _send(
         store, provider, content=body, headers={"content-type": "application/json"}
@@ -693,11 +678,7 @@ async def test_a_body_that_repeats_a_field_is_refused(body) -> None:
     ],
 )
 async def test_a_body_sent_as_anything_but_json_is_refused(path, content_type) -> None:
-    """The relay reads the body as JSON; a gateway reads it as the type it is sent as.
-
-    Read as a form, this body names ``model-9``, which the connection does not
-    list, beside the ``model-1`` the relay would have admitted and charged for.
-    """
+    """The relay reads the body as JSON; a gateway reads it as the type it is sent as."""
     body = b'{"x":"&model=model-9&messages=hi&","model":"model-1"}'
     store, provider = _Store(), _Provider()
     response = await _send(

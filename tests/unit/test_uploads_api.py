@@ -52,10 +52,7 @@ def _body(content: bytes = b"hello world!", path: str = "specs/api.md") -> dict:
 
 
 def test_a_staged_upload_answers_with_its_id_and_size(api) -> None:
-    """The id is what the create request will name; the bytes never come back.
-
-    A folder upload keeps its shape under /uploads.
-    """
+    """The id is what the create request will name; the bytes never come back."""
     client, repository = api
     response = client.post("/v1/agent/uploads", json=_body(path="specs/diagrams/flow.svg"))
     assert response.status_code == 201

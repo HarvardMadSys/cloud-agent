@@ -94,11 +94,11 @@ describe('pushed records', () => {
   it('keeps the newest usage sent for a job; a later bare hint asks for a read', () => {
     const seen = collect();
     const first = {
-      runtime: { source: 'runtime', input_tokens: 1, output_tokens: 1, cache_read_tokens: null },
+      runtime: { input_tokens: 1, output_tokens: 1, cache_read_tokens: null },
       version: '1',
     } as AgentJobUsageApi;
     const second = {
-      runtime: { source: 'runtime', input_tokens: 2, output_tokens: 2, cache_read_tokens: null },
+      runtime: { input_tokens: 2, output_tokens: 2, cache_read_tokens: null },
       version: '2',
     } as AgentJobUsageApi;
     receiveHint('usage', 'ajob_1', first);

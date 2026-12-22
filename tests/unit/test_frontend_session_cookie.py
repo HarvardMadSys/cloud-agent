@@ -1,12 +1,4 @@
-"""The web app knows the session cookie's names.
-
-The server rendering a page reads whether its request carried a session cookie
-(``apps/frontend/src/lib/auth/sessionCookie.ts``), and with none shows the
-home page without waiting for the browser's read of the session (#1678). It
-names the cookie itself, so a name changed here alone would make every
-signed-in browser look as if it held no session. This reads the frontend file
-as text and compares its names with the control plane's.
-"""
+"""The web app knows the session cookie's names."""
 
 from __future__ import annotations
 

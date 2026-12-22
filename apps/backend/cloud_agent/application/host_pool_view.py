@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.execution_profiles import KATA_RUNTIME, default_execution_profile
 from cloud_agent.domain.host_pool import HOST_ONLINE
-from cloud_agent.schemas import (
+from cloud_agent.schemas.admin_hosts import (
     AgentRunnerHost,
     ListAgentRunnerHostsResponse,
     host_setting_definitions,

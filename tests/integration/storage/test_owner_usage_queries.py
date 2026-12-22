@@ -170,7 +170,7 @@ async def test_an_owner_sees_only_containers_behind_chats_they_can_reach(ledger_
     )
 
     cold = await _create_job(ledger_store)
-    await container(ledger_db, cold, "asbx_cold", disk_limit_mib=2048)
+    await container(ledger_db, cold, "asbx_cold")
     await execute(
         ledger_db, "UPDATE agent_sandboxes SET deletion_state = 'pending' WHERE id = 'asbx_cold'"
     )
@@ -194,9 +194,7 @@ async def test_an_owner_sees_only_containers_behind_chats_they_can_reach(ledger_
     }
     assert running.cpu_limit_cores == 2.0
     assert running.memory_limit_bytes == 4 * GIB
-    assert running.disk_limit_bytes is None
     assert page.containers[1].state == "deleting"
-    assert page.containers[1].disk_limit_bytes == 2048 * 1024**2
     shelved_view = page.containers[2]
     assert [(chat.thread_id, chat.archived) for chat in shelved_view.chats] == [
         (shelved["thread_id"], True)

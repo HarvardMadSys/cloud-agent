@@ -50,23 +50,22 @@ export function hasEndedTranscript(
   return !(selectedAttemptIsCurrent && isActiveJobState(job.state));
 }
 
-/** The agent's closing record, which reads "Agent finished". */
+/** The agent's closing record, which reads "Agent finished" in the Detailed view. */
 function isAgentEnd(event: AgentEvent): boolean {
   return event.kind === 'lifecycle' && !event.diagnostic && event.text === 'result';
 }
 
 /**
- * Rows only the Detailed view lists: diagnostics, and in a live transcript the agent's closing
- * record, since the platform is still saving the workspace.
+ * Rows only the Detailed view lists: diagnostics, and the agent's closing record, since the run's
+ * status already says whether it is finishing or done.
  */
 export function hiddenRows(
   events: readonly AgentEvent[],
   presentation?: TranscriptPresentation,
-  live = false,
 ): number[] {
   if (presentation === 'detailed') return [];
   return events.flatMap((event, index) =>
-    (live && isAgentEnd(event)) || (event.kind === 'lifecycle' && event.diagnostic) ? [index] : [],
+    isAgentEnd(event) || (event.kind === 'lifecycle' && event.diagnostic) ? [index] : [],
   );
 }
 
@@ -80,7 +79,7 @@ export function showsLiveStatus(
   presentation?: TranscriptPresentation,
 ): boolean {
   if (!live) return false;
-  const hidden = new Set(hiddenRows(events, presentation, live));
+  const hidden = new Set(hiddenRows(events, presentation));
   const last = lastDrawnRow(events, hidden);
   return events[last]?.kind !== 'model_retry' && !endsSettingUp(events, hidden, presentation);
 }

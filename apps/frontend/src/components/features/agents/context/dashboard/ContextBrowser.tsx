@@ -133,7 +133,7 @@ function browserNotes(composition: RequestCompositionApi | null, t: Translator):
   if (prefix && prefix.other_prefixes > 0) {
     notes.push({ text: t('dashboard.browser.prefix.others', { count: prefix.other_prefixes }) });
   }
-  if (reconstructed.boundary?.may_preserve_recent) {
+  if (reconstructed.boundary) {
     notes.push({ text: t('contextRequest.reconstructed.preserve') });
   }
   return notes;

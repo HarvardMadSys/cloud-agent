@@ -14,9 +14,8 @@ from cloud_agent.api.deps import (
     verify_admin_access,
 )
 from cloud_agent.domain.cursors import cursor_scope, decode_cursor
-from cloud_agent.domain.thread_stats import summarize_session_statistics
+from cloud_agent.domain.thread_stats import reduce_attempts, summarize_session_statistics
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.schemas import AgentAttemptTelemetry, AttemptResources, TurnResourceSummary
 from cloud_agent.schemas.admin_observability import (
     AdminAttempt,
     AdminRun,
@@ -27,7 +26,12 @@ from cloud_agent.schemas.admin_observability import (
     RunFilters,
     resolve_run_window,
 )
-from cloud_agent.usage.turn_report import summarize_job_usage, usage_source
+from cloud_agent.schemas.resources import (
+    AgentAttemptTelemetry,
+    AttemptResources,
+    TurnResourceSummary,
+)
+from cloud_agent.usage.turn_report import summarize_job_rollups, usage_source
 from cloud_agent_shared.turn_resources import summarize_turn_resources
 
 if TYPE_CHECKING:
@@ -46,11 +50,6 @@ def _no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "no-store"
 
 
-# The guard is on the router, not only on each route: a route added to this
-# surface inherits it, so the next runs read cannot ship without one by
-# omission. The routes that also name it as their ``_admin`` parameter do not
-# authenticate the administrator twice: FastAPI runs a shared dependency once
-# per request.
 router = APIRouter(
     prefix="/admin/agent/runs",
     dependencies=[Depends(_no_store), Depends(verify_admin_access)],
@@ -74,16 +73,7 @@ async def _run(queries: AdminRunQueries, job_id: str) -> dict[str, Any]:
 def _resources_with_turn_summary(telemetry: dict[str, Any]) -> AttemptResources | None:
     """Shape one attempt's resources, adding the derived whole-turn window.
 
-    The stored snapshot and the attempt's terminal state go through the shared
-    reducer, so this view and the Runs list derive ``interrupted`` the same way.
-    The reducer is total: a malformed or absent snapshot yields no
-    ``turn_summary`` and never fails the page, which is what keeps one damaged
-    row from taking down the detail view.
-
-    The same policy covers the model itself. The reducer checks the structure
-    it must understand, not every literal method string a modified row could
-    carry, so a snapshot that still cannot become a response is reported as
-    absent rather than as a 500 on the admin page.
+    A malformed snapshot yields no ``turn_summary`` instead of failing the page.
     """
     resources = _attempt_resources(telemetry)
     if resources is None:
@@ -138,18 +128,13 @@ async def get_admin_run(
     _admin: str = Depends(verify_admin_access),
     queries: AdminRunQueries = Depends(get_admin_run_queries),
 ) -> AdminRunDetail:
-    """Read a turn's metadata and its agent's usage report without owner impersonation.
-
-    A failed turn says why as a fixed reason, never its stored message.
-    """
+    """Read a turn's metadata and its agent's usage report; never its stored failure message."""
     run = await _run(queries, job_id)
     runtime_inputs = await queries.usage_inputs(job_id)
-    usage = summarize_job_usage(
-        runtime_inputs=runtime_inputs,
+    usage = summarize_job_rollups(
+        rollups=reduce_attempts(runtime_inputs["events"]),
         runtime=run["runtime"],
-        # Which connection stays the owner's; the reader learns only that the
-        # turn's provider bills it.
-        external_provider=bool(run.get("model_connection_id")),
+        # Which connection it was stays the owner's.
         source=usage_source(run.get("model_connection_id")),
     )
     reason = run.get("failure_reason")

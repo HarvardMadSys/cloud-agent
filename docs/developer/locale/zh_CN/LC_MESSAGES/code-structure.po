@@ -419,12 +419,9 @@ msgstr "API schema 按领域划分"
 
 #: ../developer/code-structure.md:116
 msgid ""
-"Import public models from `cloud_agent.schemas`, whose `__init__.py` "
-"exports them explicitly. Modules inside the package import each other "
-"directly, not through that facade."
-msgstr ""
-"公开模型从 `cloud_agent.schemas` 导入，它的 `__init__.py` "
-"显式导出这些模型。包内模块彼此直接导入，不经过这个门面。"
+"Import each model from the module that owns it, such as "
+"`cloud_agent.schemas.jobs`. The package itself exports nothing."
+msgstr "每个模型都从拥有它的模块导入，例如 `cloud_agent.schemas.jobs`。包本身不导出任何内容。"
 
 #: ../developer/code-structure.md
 msgid "Modules"
@@ -838,13 +835,13 @@ msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"OpenCode and Kilo: the launch they share (`adapter`), each CLI's name, "
-"wrapper binary and catalog entry (`opencode`, `kilo`), the bridge's "
-"records and live session (`parts`, `session`), Kilo's MCP runtime "
-"(`kilo_mcp`), and member home, launch steps and server locks (`member`)"
+"OpenCode and Kilo: the launch they share and each CLI's name, wrapper "
+"binary and catalog entry (`adapter`), the bridge's records and live "
+"session (`parts`, `session`), Kilo's MCP runtime (`kilo_mcp`), and member"
+" home, launch steps and server locks (`member`)"
 msgstr ""
 "OpenCode 和 "
-"Kilo：两者共用的启动方式（`adapter`），各自的名称、包装脚本名和运行时目录条目（`opencode`、`kilo`），桥接的记录和常驻会话（`parts`、`session`），Kilo"
+"Kilo：两者共用的启动方式以及各自的名称、包装脚本名和运行时目录条目（`adapter`），桥接的记录和常驻会话（`parts`、`session`），Kilo"
 " 的 MCP 运行时（`kilo_mcp`），以及成员主目录、启动步骤和服务器锁（`member`）"
 
 #: ../developer/code-structure.md

@@ -30,11 +30,9 @@ class _SettingsStorage(Protocol):
 
 
 class UpdateSettingsRequest(BaseModel):
-    """A partial settings update; omitted keys retain their existing values.
+    """A partial settings update; omitted keys keep their values.
 
-    ``expected_revision`` is the revision the change was reviewed against.
-    When given, the update applies only if nothing was saved since, so a
-    review cannot silently overwrite another administrator's change.
+    With ``expected_revision``, it applies only if nothing was saved since.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -70,11 +68,7 @@ def _refuse_managed(changes: dict[str, Any]) -> None:
 
 
 async def _refuse_unreachable_webhook(changes: dict[str, Any]) -> None:
-    """Refuse an alert webhook before it is saved, as its every delivery would be refused.
-
-    Whatever the administrator typed, the control plane will POST to it, so
-    its host has to resolve to public addresses only (``guard_webhook``).
-    """
+    """Refuse an alert webhook whose host does not resolve to public addresses only."""
     setting = settings.SETTINGS_BY_KEY[settings.ALERT_WEBHOOK_SETTING]
     url = changes.get(setting.key)
     if not isinstance(url, str) or not url.strip():
@@ -137,7 +131,6 @@ async def update_settings(
             ),
         ) from None
     except settings.InvalidSetting as exc:
-        # Names the setting it refused, so the editor can mark that field.
         raise HTTPException(
             status_code=422,
             detail={"error": {"type": "invalid_setting", "setting": exc.key, "message": str(exc)}},

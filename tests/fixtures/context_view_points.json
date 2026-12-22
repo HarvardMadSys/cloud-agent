@@ -1,20 +1,16 @@
 {
  "thread_id": "th",
  "generated_at": "2026-10-01T00:00:00Z",
- "capabilities": [
-  {"runtime": "claude-code", "turns": 6, "request_usage": "reported", "subagent_split": "reported", "compaction_events": "reported", "compaction_sizes": "partly_reported", "context_window": "partly_reported", "window_reported_turns": 3, "native_composition": "names_only", "snapshot_turns": 3, "live_occupancy": "not_collected"},
-  {"runtime": "codex", "turns": 1, "request_usage": "reported", "subagent_split": "reported", "compaction_events": "reported", "compaction_sizes": "not_reported", "context_window": "reported", "window_reported_turns": 0, "native_composition": "not_reported", "snapshot_turns": 0, "live_occupancy": "not_collected"}
- ],
- "latest": {"point": {"index": 26, "job_id": "j6", "turn_no": 6, "attempt_id": 9, "seq": 8, "event_id": 9008, "at": "2026-10-01T08:01:46.735000Z", "prompt_tokens": 34492, "cache_read_tokens": 34403, "cache_write_tokens": 63, "uncached_input_tokens": 26, "output_tokens": 241, "context_window": null, "model": null, "delta_tokens": 2982, "after_compaction": false, "categories": [211, 0, 0, 0, 0, 6443, 0, 19323], "step_ms": 17274, "usage_id": "msg_9_7"}, "window_share": null, "compacted_after": true, "turn_active": true},
+ "latest": {"point": {"index": 26, "job_id": "j6", "turn_no": 6, "attempt_id": 9, "seq": 8, "event_id": 9008, "at": "2026-10-01T08:01:46.735000Z", "prompt_tokens": 34492, "cache_read_tokens": 34403, "cache_write_tokens": 63, "uncached_input_tokens": 26, "output_tokens": 241, "context_window": null, "model": null, "delta_tokens": 2982, "after_compaction": false, "categories": [211, 0, 0, 0, 0, 6443, 0, 19323], "step_ms": 17274, "usage_id": "msg_9_7"}, "compacted_after": true, "turn_active": true},
  "peak": {"index": 7, "job_id": "j2", "turn_no": 2, "attempt_id": 2, "seq": 8, "event_id": 2008, "at": "2026-10-01T02:01:19.485000Z", "prompt_tokens": 150000, "cache_read_tokens": 149754, "cache_write_tokens": 214, "uncached_input_tokens": 32, "output_tokens": 118, "context_window": null, "model": null, "delta_tokens": 104169, "after_compaction": false, "categories": [203, 0, 450, 0, 0, 7643, 0, 22924], "step_ms": 10663, "usage_id": "msg_2_7"},
  "turns": [
-  {"job_id": "j1", "turn_no": 1, "created_at": "2026-10-01T01:00:00Z", "runtime": "claude-code", "model": "m", "state": "succeeded", "copied": false, "attempts": 1, "requests": 5, "subagent_requests": 0, "first_prompt_tokens": 13832, "last_prompt_tokens": 23428, "peak_prompt_tokens": 23428, "change_tokens": null, "compactions": 0, "context_window": 200000, "first_index": 0},
-  {"job_id": "j2", "turn_no": 2, "created_at": "2026-10-01T02:00:00Z", "runtime": "claude-code", "model": "m", "state": "succeeded", "copied": false, "attempts": 3, "requests": 7, "subagent_requests": 0, "first_prompt_tokens": 43923, "last_prompt_tokens": 13045, "peak_prompt_tokens": 150000, "change_tokens": -10383, "compactions": 1, "context_window": 200000, "first_index": 5},
-  {"job_id": "j3", "turn_no": 3, "created_at": "2026-10-01T03:00:00Z", "runtime": "claude-code", "model": "m", "state": "succeeded", "copied": true, "attempts": 1, "requests": 2, "subagent_requests": 0, "first_prompt_tokens": 5000, "last_prompt_tokens": 4000, "peak_prompt_tokens": 5000, "change_tokens": -9045, "compactions": 0, "context_window": null, "first_index": 12},
-  {"job_id": "j4", "turn_no": 4, "created_at": "2026-10-01T04:00:00Z", "runtime": "codex", "model": "m2", "state": "succeeded", "copied": false, "attempts": 2, "requests": 4, "subagent_requests": 1, "first_prompt_tokens": 30000, "last_prompt_tokens": 24000, "peak_prompt_tokens": 31000, "change_tokens": 20000, "compactions": 1, "context_window": null, "first_index": 14},
-  {"job_id": "j5", "turn_no": 5, "created_at": "2026-10-01T05:00:00Z", "runtime": "claude-code", "model": "m", "state": "succeeded", "copied": false, "attempts": 1, "requests": 6, "subagent_requests": 0, "first_prompt_tokens": 40000, "last_prompt_tokens": 20000, "peak_prompt_tokens": 150000, "change_tokens": -4000, "compactions": 0, "context_window": 200000, "first_index": 18},
-  {"job_id": "j6", "turn_no": 6, "created_at": "2026-10-01T06:00:00Z", "runtime": "claude-code", "model": "m", "state": "succeeded", "copied": false, "attempts": 1, "requests": 3, "subagent_requests": 0, "first_prompt_tokens": 26964, "last_prompt_tokens": 34492, "peak_prompt_tokens": 34492, "change_tokens": 14492, "compactions": 1, "context_window": null, "first_index": 24},
-  {"job_id": "j7", "turn_no": 7, "created_at": "2026-10-01T07:00:00Z", "runtime": "claude-code", "model": "m", "state": "queued", "copied": false, "attempts": 0, "requests": 0, "subagent_requests": 0, "first_prompt_tokens": null, "last_prompt_tokens": null, "peak_prompt_tokens": null, "change_tokens": null, "compactions": 0, "context_window": null, "first_index": null}
+  {"job_id": "j1", "turn_no": 1, "state": "succeeded", "requests": 5},
+  {"job_id": "j2", "turn_no": 2, "state": "succeeded", "requests": 7},
+  {"job_id": "j3", "turn_no": 3, "state": "succeeded", "requests": 2},
+  {"job_id": "j4", "turn_no": 4, "state": "succeeded", "requests": 4},
+  {"job_id": "j5", "turn_no": 5, "state": "succeeded", "requests": 6},
+  {"job_id": "j6", "turn_no": 6, "state": "succeeded", "requests": 3},
+  {"job_id": "j7", "turn_no": 7, "state": "queued", "requests": 0}
  ],
  "requests": [
   {"index": 0, "job_id": "j1", "turn_no": 1, "attempt_id": 1, "seq": 3, "event_id": 1003, "at": "2026-10-01T01:01:05.220000Z", "prompt_tokens": 13832, "cache_read_tokens": 13611, "cache_write_tokens": 186, "uncached_input_tokens": 35, "output_tokens": 138, "context_window": 200000, "model": null, "delta_tokens": null, "after_compaction": false, "categories": [101, 0, 450, 0, 0, 0, 0, 0], "step_ms": 19505, "usage_id": "msg_1_2"},
@@ -50,19 +46,7 @@
   {"job_id": "j4", "turn_no": 4, "attempt_id": 7, "seq": 8, "event_id": 7008, "at": "2026-10-01T06:01:27.412000Z", "source": "cli_compact_boundary", "trigger": "overflow", "pre_tokens": null, "post_tokens": null, "completed": true, "observed_before": 31000, "observed_after": 18000},
   {"job_id": "j6", "turn_no": 6, "attempt_id": 9, "seq": 11, "event_id": 9011, "at": "2026-10-01T08:01:57.871000Z", "source": "cli_compact_boundary", "trigger": "auto", "pre_tokens": 113228, "post_tokens": null, "completed": true, "observed_before": 34492, "observed_after": null}
  ],
- "largest_changes": [
-  {"direction": "growth", "delta_tokens": 104169, "from_index": 6, "to_index": 7, "compaction_between": false},
-  {"direction": "growth", "delta_tokens": 74000, "from_index": 21, "to_index": 22, "compaction_between": false},
-  {"direction": "growth", "delta_tokens": 26000, "from_index": 13, "to_index": 14, "compaction_between": false},
-  {"direction": "growth", "delta_tokens": 20495, "from_index": 4, "to_index": 5, "compaction_between": false},
-  {"direction": "growth", "delta_tokens": 18000, "from_index": 18, "to_index": 19, "compaction_between": false},
-  {"direction": "drop", "delta_tokens": -130000, "from_index": 22, "to_index": 23, "compaction_between": false},
-  {"direction": "drop", "delta_tokens": -89000, "from_index": 7, "to_index": 8, "compaction_between": false},
-  {"direction": "drop", "delta_tokens": -52000, "from_index": 8, "to_index": 9, "compaction_between": true},
-  {"direction": "drop", "delta_tokens": -13000, "from_index": 15, "to_index": 16, "compaction_between": true},
-  {"direction": "drop", "delta_tokens": -8045, "from_index": 11, "to_index": 12, "compaction_between": false}
- ],
- "coverage": {"turns": 7, "attempts": 9, "attempts_observed": 7, "main_requests": 27, "subagent_requests": 1, "compactions": 3, "compactions_unknown_outcome": 0, "points_omitted": 0, "unparsed_raw": 0},
+ "coverage": {"attempts_observed": 7, "main_requests": 27, "subagent_requests": 1},
  "category_keys": [
   "user",
   "inject",
@@ -73,7 +57,7 @@
   "tool_calls",
   "tool_results"
  ],
- "tokens": {"basis": "chars_cjk_v1", "recorded": [{"key": "user", "tokens": 625, "items": 6}, {"key": "skill", "tokens": 450, "items": 1}, {"key": "summary", "tokens": 1200, "items": 2}, {"key": "reasoning", "tokens": 16635, "items": 22}, {"key": "tool_results", "tokens": 49903, "items": 22}], "recorded_total": 68813, "not_recorded": ["system_prompt", "tool_schemas"], "turns_read": 5, "turns": 6, "truncated": false, "provider": {"requests": 25, "input_tokens": 1045474, "cache_read_tokens": 1041707, "cache_write_tokens": 3241, "output_tokens": 9813, "output_unreported": 0, "subagent_requests": 1, "subagent_input_tokens": 4000, "subagent_output_tokens": 508, "cache_hit": 0.9963968496586237}, "reported_by": "cli_relayed_provider_usage"},
+ "tokens": {"recorded": [{"key": "user", "tokens": 625, "items": 6}, {"key": "skill", "tokens": 450, "items": 1}, {"key": "summary", "tokens": 1200, "items": 2}, {"key": "reasoning", "tokens": 16635, "items": 22}, {"key": "tool_results", "tokens": 49903, "items": 22}], "recorded_total": 68813, "not_recorded": ["system_prompt", "tool_schemas"], "turns_read": 5, "turns": 6, "truncated": false},
  "events": [
   {"kind": "injection", "source": "platform_skills", "label": null, "names": ["a"], "items": 2, "job_id": "j1", "turn_no": 1, "attempt_id": 1, "seq": 1, "event_id": 1001, "at": "2026-10-01T01:01:02.357000Z", "chars": 900, "tokens": 450, "tokens_basis": "estimate", "before_tokens": null, "after_tokens": null, "from_value": null, "to_value": null, "superseded": false, "copied": false},
   {"kind": "compaction", "source": "cli_compact_boundary", "label": "auto", "names": [], "items": null, "job_id": "j2", "turn_no": 2, "attempt_id": 4, "seq": 5, "event_id": 4005, "at": "2026-10-01T03:01:28.573000Z", "chars": null, "tokens": null, "tokens_basis": null, "before_tokens": 158814, "after_tokens": null, "from_value": null, "to_value": null, "superseded": false, "copied": false},

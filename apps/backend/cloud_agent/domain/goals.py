@@ -1,25 +1,13 @@
-"""Goal vocabulary: why a goal paused, what a turn reported, what happens next.
-
-Pure values the goal flow, its ports and its storage all name. The rules that
-produce them stay in :mod:`cloud_agent.goals`: :mod:`~cloud_agent.goals.report`
-parses a final message into these, and :mod:`~cloud_agent.goals.decision`
-decides a :class:`GoalAction` from them.
-"""
+"""Goal vocabulary: why a goal paused, what a turn reported, what happens next."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Literal
 
-#: Why an ``active`` goal stopped continuing by itself. The first two are what
-#: an owner asks for; the rest are the platform telling the owner which
-#: condition stopped it. ``fork`` is recorded on the *child* task, never on the
-#: parent, because a fork copies an objective without inheriting the authority
-#: to run it.
-#:
-#: ``round_limit`` is not a default stop: it is reachable only when the owner
-#: stated a bound themselves. Resuming one releases the spent bound, so the
-#: state is never a dead end.
+#: Why an ``active`` goal stopped continuing by itself. ``fork`` is recorded on the child: a fork
+#: copies an objective without inheriting the authority to run it. ``round_limit`` applies only when
+#: the owner stated a bound; resuming releases it.
 GoalPauseReason = Literal[
     "user",
     "fork",
@@ -67,24 +55,17 @@ class ParsedGoalReport:
 class GoalReportEnvelope:
     """One turn's answer about its goal, as the control plane stores it.
 
-    The same four facts the runtime adapter produces, plus the provenance of the
-    message they were read out of. It crosses one boundary — the finish request —
-    and everything on the far side reads it as *what the model said*, never as
-    something the platform verified. The identity fields (job, attempt, lease,
-    goal, revision) are deliberately absent: they are bound by the authenticated
-    execution context, and a model's own claim about which goal it was working
-    on is not evidence about anything.
+    It is what the model said, never something the platform verified. It names no job, attempt,
+    lease or goal: the authenticated execution context binds those.
     """
 
     parse_result: GoalReportParse
     outcome: GoalReportOutcome | None = None
     reason: str | None = None
-    #: A list, not a tuple: this is the value that goes into a JSONB column, and
-    #: the driver will not encode a tuple into one.
+    #: A list: the JSONB column's driver does not encode a tuple.
     evidence: list[str] | None = None
     detail: str | None = None
-    #: Which final message this was read from. The audit trail points at it; the
-    #: report's content is not republished here.
+    #: Which final message this was read from, for the audit trail.
     source_digest: str | None = None
 
     @classmethod
@@ -111,7 +92,7 @@ GoalActionKind = Literal["none", "queue_work_round", "complete", "pause"]
 
 @dataclass(frozen=True)
 class GoalAction:
-    """The one thing to persist, and the counters that go with it."""
+    """The one thing to persist, and what goes with it."""
 
     kind: GoalActionKind
     reason: GoalPauseReason | None = None

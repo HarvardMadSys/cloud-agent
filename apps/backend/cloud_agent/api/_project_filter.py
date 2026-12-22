@@ -1,10 +1,4 @@
-"""The owner's project filter on conversation lists: one repository, or none.
-
-A list can be narrowed to one repository (``repo``) or to the temporary
-workspaces, the conversations with no repository (``temporary``). The two
-select disjoint sets, so asking for both is a contradiction rather than an
-empty page, and it is refused the same way on every list that offers them.
-"""
+"""The owner's project filter on conversation lists: one repository, or none."""
 
 from __future__ import annotations
 
@@ -14,7 +8,6 @@ from fastapi import Query
 
 from cloud_agent.api.errors import typed_error
 
-#: Shared by every list that filters by project, so the parameter reads alike.
 TemporaryFilter = Annotated[
     bool,
     Query(description="Only temporary workspaces: the conversations without a repository."),

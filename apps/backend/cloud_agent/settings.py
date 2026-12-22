@@ -1,12 +1,8 @@
 """Validated, database-backed application settings shared by both listeners.
 
-The environment is imported once when the settings row is first created, and
-the service keys it does not supply are generated then
-(:data:`GENERATED_ON_FIRST_START`). After that, the database is authoritative,
-including resets to registry defaults.
-Secrets are encrypted under a separate domain and never returned to the browser.
-Only database access, the settings root key, recovery access and process
-infrastructure remain bootstrap. Runtime identity and service keys are persisted.
+The environment is imported once, when the settings row is first created, and the service keys it
+lacks are generated then (:data:`GENERATED_ON_FIRST_START`). After that the database is
+authoritative. Secrets are encrypted under a separate domain and never returned to the browser.
 """
 
 from __future__ import annotations
@@ -23,6 +19,7 @@ from cloud_agent.crypto.domain_cipher import settings_root_key
 from cloud_agent.domain.model_sign_in import MODEL_SIGN_IN_SETTINGS
 from cloud_agent.domain.sign_in_provider import SIGN_IN_PROVIDER_SETTINGS
 from cloud_agent.domain.subscriptions import SUBSCRIPTION_SETTINGS
+from cloud_agent.logging_utils import apply_logging_settings, get_logger
 from cloud_agent.setting_definition import (
     MINIMUM_CREDENTIAL_BYTES as MINIMUM_CREDENTIAL_BYTES,
     InvalidSetting as InvalidSetting,
@@ -34,7 +31,6 @@ from cloud_agent.setting_definition import (
     _github_api_url,
     _github_install_url,
     _gitlab_redirect_uri,
-    _numeric,
     _package_registry_url,
 )
 
@@ -74,9 +70,8 @@ SETTINGS: tuple[Setting, ...] = (
         choices=("text", "json"),
         description="Text or structured JSON output. Applies to the control plane's own log handler without a restart.",
     ),
-    # Seconds between attempts to load an App that failed. Also the Retry-After
-    # a caller refused in the meantime is given.
-    _numeric(
+    # Also the Retry-After a caller refused in the meantime is given.
+    Setting(
         "github_reload_interval_s",
         "GitHub configuration retry interval (seconds)",
         "Source control",
@@ -84,11 +79,8 @@ SETTINGS: tuple[Setting, ...] = (
         1,
         3600,
     ),
-    # How long one user's repository answer is reused. Entitlement is asked on
-    # every workspace file read and terminal open; a minute keeps those off
-    # GitHub while bounding how long a revoked permission still reads as
-    # granted.
-    _numeric(
+    # Bounds how long a revoked permission still reads as granted.
+    Setting(
         "github_repository_cache_s",
         "GitHub repository cache duration (seconds)",
         "Source control",
@@ -96,7 +88,7 @@ SETTINGS: tuple[Setting, ...] = (
         1,
         3600,
     ),
-    _numeric(
+    Setting(
         "github_request_timeout_s",
         "GitHub request timeout (seconds)",
         "Source control",
@@ -104,7 +96,7 @@ SETTINGS: tuple[Setting, ...] = (
         0.1,
         300,
     ),
-    _numeric(
+    Setting(
         "gitlab_request_timeout_s",
         "GitLab request timeout (seconds)",
         "Source control",
@@ -120,7 +112,7 @@ SETTINGS: tuple[Setting, ...] = (
         url=True,
         https_only=True,
     ),
-    _numeric(
+    Setting(
         "mcp_catalog_sync_seconds",
         "MCP catalog refresh interval (seconds)",
         "MCP",
@@ -128,10 +120,10 @@ SETTINGS: tuple[Setting, ...] = (
         1,
         86400,
     ),
-    _numeric(
+    Setting(
         "mcp_catalog_retry_seconds", "MCP catalog retry interval (seconds)", "MCP", 300.0, 1, 3600
     ),
-    _numeric(
+    Setting(
         "mcp_catalog_sync_timeout_s",
         "MCP catalog refresh timeout (seconds)",
         "MCP",
@@ -139,7 +131,7 @@ SETTINGS: tuple[Setting, ...] = (
         0.1,
         600,
     ),
-    _numeric(
+    Setting(
         "mcp_catalog_request_timeout_s",
         "MCP catalog request timeout (seconds)",
         "MCP",
@@ -147,7 +139,7 @@ SETTINGS: tuple[Setting, ...] = (
         0.1,
         300,
     ),
-    _numeric(
+    Setting(
         "mcp_catalog_storage_timeout_s",
         "MCP catalog storage timeout (seconds)",
         "MCP",
@@ -155,13 +147,9 @@ SETTINGS: tuple[Setting, ...] = (
         0.1,
         300,
     ),
-    # An MCP call is a tool call: it can be a repository search or an issue
-    # fetch, and it is not a token stream. Generous, but bounded: a sandbox
-    # waiting on a hung upstream is a job burning its wall-clock timeout for
-    # nothing.
-    _numeric("mcp_request_timeout_s", "MCP request timeout (seconds)", "MCP", 120.0, 0.1, 300),
-    _numeric("mcp_connect_timeout_s", "MCP connection timeout (seconds)", "MCP", 10.0, 0.1, 300),
-    _numeric("mcp_metadata_timeout_s", "MCP metadata timeout (seconds)", "MCP", 20.0, 0.1, 300),
+    Setting("mcp_request_timeout_s", "MCP request timeout (seconds)", "MCP", 120.0, 0.1, 300),
+    Setting("mcp_connect_timeout_s", "MCP connection timeout (seconds)", "MCP", 10.0, 0.1, 300),
+    Setting("mcp_metadata_timeout_s", "MCP metadata timeout (seconds)", "MCP", 20.0, 0.1, 300),
     Setting(
         "web_search_provider",
         "Web search provider",
@@ -276,10 +264,8 @@ SETTINGS: tuple[Setting, ...] = (
         url=True,
         https_only=True,
     ),
-    _numeric(
-        "compute.poll_seconds", "Compute scheduling interval (seconds)", "Compute", 30, 5, 300
-    ),
-    _numeric(
+    Setting("compute.poll_seconds", "Compute scheduling interval (seconds)", "Compute", 30, 5, 300),
+    Setting(
         "compute.observation_seconds",
         "Compute observation interval (seconds)",
         "Compute",
@@ -430,10 +416,8 @@ SETTINGS: tuple[Setting, ...] = (
         ),
         guide="deployment-reliability.md#detection-after-deployment",
     ),
-    # How long a residency's lease lives between beats (design §7): the cap on
-    # how long an idle resident process keeps running after its host goes
-    # quiet.
-    _numeric(
+    # How long an idle resident process keeps running after its host goes quiet.
+    Setting(
         "residency_ttl_s",
         "Residency lease duration (seconds)",
         "Operations",
@@ -442,11 +426,11 @@ SETTINGS: tuple[Setting, ...] = (
         86400,
         env="AGENT_RESIDENCY_TTL_S",
     ),
-    _numeric("queue_alert_after_s", "Queue alert age (seconds)", "Operations", 600.0, 60, 86400),
-    _numeric(
+    Setting("queue_alert_after_s", "Queue alert age (seconds)", "Operations", 600.0, 60, 86400),
+    Setting(
         "queue_monitor_interval_s", "Queue check interval (seconds)", "Operations", 60.0, 5, 3600
     ),
-    _numeric(
+    Setting(
         "queue_alert_cooldown_s",
         "Alert reminder interval (seconds)",
         "Operations",
@@ -454,7 +438,7 @@ SETTINGS: tuple[Setting, ...] = (
         60,
         86400,
     ),
-    _numeric(
+    Setting(
         "turns.max_queued_per_user",
         "Queued turns per user",
         "Operations",
@@ -471,10 +455,8 @@ SETTINGS: tuple[Setting, ...] = (
             "Checked each time a turn is created; lowering it removes no waiting turn."
         ),
     ),
-    _numeric("max_attempts", "Maximum job attempts", "Operations", 3, 1, 20),
-    # The page serves at most 24 hours, so by default anything older is deleted
-    # rather than merely hidden.
-    _numeric(
+    Setting("max_attempts", "Maximum job attempts", "Operations", 3, 1, 20),
+    Setting(
         "turns.max_running_per_user",
         "Running turns per user",
         "Operations",
@@ -491,7 +473,8 @@ SETTINGS: tuple[Setting, ...] = (
             "Checked each time a server asks for a turn; lowering it stops no running turn."
         ),
     ),
-    _numeric(
+    Setting(
+        # The capacity page serves at most 24 hours.
         "capacity_history_retention_s",
         "Capacity history retention (seconds)",
         "Operations",
@@ -499,7 +482,7 @@ SETTINGS: tuple[Setting, ...] = (
         3600,
         31536000,
     ),
-    _numeric(
+    Setting(
         "attachments.max_file_bytes",
         "Maximum upload file size (bytes)",
         "Attachments",
@@ -507,7 +490,7 @@ SETTINGS: tuple[Setting, ...] = (
         1,
         5242880,
     ),
-    _numeric(
+    Setting(
         "attachments.max_total_bytes",
         "Maximum upload total size (bytes)",
         "Attachments",
@@ -515,11 +498,8 @@ SETTINGS: tuple[Setting, ...] = (
         1,
         20971520,
     ),
-    _numeric("attachments.max_files", "Maximum upload file count", "Attachments", 50, 1, 50),
-    # Abandoned staged uploads count against staging quota until collected.
-    # Pending-message and job-claimed rows are kept by the repository
-    # predicate.
-    _numeric(
+    Setting("attachments.max_files", "Maximum upload file count", "Attachments", 50, 1, 50),
+    Setting(
         "attachments.staged_retention_hours",
         "Abandoned upload retention (hours)",
         "Attachments",
@@ -528,11 +508,9 @@ SETTINGS: tuple[Setting, ...] = (
         8760,
         description="Remove uploads this old only when no job or pending message holds them. Changes apply on the next maintenance pass.",
     ),
-    # Everything one owner's uploads keep in the database, staged or attached
-    # to a conversation that still exists. Attached bytes stay until the
-    # conversation is deleted, so the per-turn bounds alone would let one
-    # account grow the shared database without end.
-    _numeric(
+    # Attached bytes stay until the conversation is deleted, so per-turn bounds alone would not stop
+    # one account from growing the database without end.
+    Setting(
         "attachments.max_user_bytes",
         "Maximum stored upload bytes per user",
         "Attachments",
@@ -544,8 +522,8 @@ SETTINGS: tuple[Setting, ...] = (
             "deleted. Applies to subsequent uploads after settings synchronize."
         ),
     ),
-    _numeric("skills.max_skill_bytes", "Maximum skill size (bytes)", "Skills", 65536, 1, 65536),
-    _numeric(
+    Setting("skills.max_skill_bytes", "Maximum skill size (bytes)", "Skills", 65536, 1, 65536),
+    Setting(
         "skills.max_selection_bytes",
         "Maximum selected skill size (bytes)",
         "Skills",
@@ -553,30 +531,20 @@ SETTINGS: tuple[Setting, ...] = (
         1,
         131072,
     ),
-    _numeric("skills.max_selected", "Maximum selected skills", "Skills", 16, 1, 16),
-    _numeric("skills.max_library", "Maximum library skills", "Skills", 100, 1, 100),
-    # How recently an active goal with no pending obligation must have moved
-    # for the recovery sweep to assume a consumer is still about to act on it.
-    # Long enough to cover a decision in flight, short enough that a goal
-    # nothing is working on is noticed rather than re-armed for ever.
-    _numeric("goals.arm_after_seconds", "Goal activation delay (seconds)", "Goals", 60.0, 1, 3600),
-    # How long an active goal may sit with no queued or running turn and no
-    # pending wakeup before the recovery sweep pauses it. This is a backstop
-    # for a path that forgot to schedule, not a mechanism: every ordinary way a
-    # goal stops being able to continue pauses it where and when it happens.
-    _numeric(
+    Setting("skills.max_selected", "Maximum selected skills", "Skills", 16, 1, 16),
+    Setting("skills.max_library", "Maximum library skills", "Skills", 100, 1, 100),
+    # Covers a decision in flight, yet a goal nothing is working on is noticed.
+    Setting("goals.arm_after_seconds", "Goal activation delay (seconds)", "Goals", 60.0, 1, 3600),
+    # A backstop for a path that forgot to schedule; every ordinary stop pauses the goal itself.
+    Setting(
         "goals.stalled_after_seconds", "Goal stall timeout (seconds)", "Goals", 900.0, 60, 86400
     ),
-    # How many times a wakeup may fail on temporary scheduling infrastructure
-    # before the goal is paused with scheduling_failed rather than retried
-    # forever behind a green "active" badge.
-    _numeric("goals.max_wakeup_attempts", "Maximum goal wakeup attempts", "Goals", 5, 1, 100),
-    # The first backoff step; each retry doubles it up to
-    # goals.wakeup_backoff_max_seconds.
-    _numeric(
+    Setting("goals.max_wakeup_attempts", "Maximum goal wakeup attempts", "Goals", 5, 1, 100),
+    # The first step; each retry doubles it up to goals.wakeup_backoff_max_seconds.
+    Setting(
         "goals.wakeup_backoff_seconds", "Goal wakeup retry delay (seconds)", "Goals", 5.0, 0.1, 300
     ),
-    _numeric(
+    Setting(
         "goals.wakeup_backoff_max_seconds",
         "Maximum goal retry delay (seconds)",
         "Goals",
@@ -628,7 +596,6 @@ SETTINGS: tuple[Setting, ...] = (
         "Allow database backup download",
         "Database tools",
         False,
-        kind="boolean",
         description=(
             "Lets administrators download a full database backup from Admin → Database. "
             "Each download is audited."
@@ -718,7 +685,6 @@ SETTINGS: tuple[Setting, ...] = (
         "Require HTTPS session cookies",
         "Security",
         True,
-        kind="boolean",
         env="AGENT_SESSION_COOKIE_SECURE",
         description="Keep enabled for HTTPS deployments. Disable only for local HTTP development.",
     ),
@@ -727,7 +693,6 @@ SETTINGS: tuple[Setting, ...] = (
         "Trust forwarded client addresses",
         "Security",
         False,
-        kind="boolean",
         env="AGENT_TRUST_PROXY_HEADERS",
         description=(
             "Only for a reverse proxy of your own that is the only way to the control plane. "
@@ -740,7 +705,6 @@ SETTINGS: tuple[Setting, ...] = (
         "Allow private MCP targets",
         "MCP",
         False,
-        kind="boolean",
         env="AGENT_MCP_ALLOW_PRIVATE_TARGETS",
         description="Allow MCP servers on private addresses. Takes effect for new MCP transports after restarting the MCP listener.",
     ),
@@ -749,11 +713,10 @@ SETTINGS: tuple[Setting, ...] = (
         "Allow HTTP MCP targets",
         "MCP",
         False,
-        kind="boolean",
         env="AGENT_MCP_ALLOW_PLAIN_HTTP",
         description="Allow unencrypted HTTP MCP connections. Takes effect for new MCP transports after restarting the MCP listener.",
     ),
-    _numeric(
+    Setting(
         "streams.max_per_user",
         "Live streams per account",
         "Operations",
@@ -793,7 +756,6 @@ SETTINGS: tuple[Setting, ...] = (
         "Serve API documentation",
         "Operations",
         False,
-        kind="boolean",
         env="AGENT_API_DOCS",
         description=(
             "Serves /docs, /redoc and /openapi.json without sign-in. Keep off in production; "
@@ -805,7 +767,7 @@ SETTINGS: tuple[Setting, ...] = (
     ),
 )
 SETTINGS += ACCOUNT_SETTINGS
-#: Administrator-only: none has an environment name, so none is imported.
+#: None of these three has an environment name, so none is imported.
 SETTINGS += MODEL_SIGN_IN_SETTINGS
 SETTINGS += SIGN_IN_PROVIDER_SETTINGS
 SETTINGS += SUBSCRIPTION_SETTINGS
@@ -840,17 +802,11 @@ def _decode(
 ) -> dict[str, SettingValue]:
     """Decrypt and check a stored snapshot, collecting what it cannot apply in ``problems``.
 
-    The snapshot is read the way the release after the one that saved it
-    must be able to: a value this registry no
-    longer accepts (a narrower bound, a stricter URL rule) falls back to its
-    default, and an ordering a stored pair breaks falls back to both defaults,
-    each described in ``problems`` rather than refusing every setting at once.
-    A stored value short of a newer minimum length is kept: it is the key
-    everything was signed or encrypted with, and the default is no key at all.
-    So is a refused value of a setting marked ``keep_refused_saved_value``:
-    its default is another destination, and its reader refuses the value.
-    ``changed`` keys stay strict, so an update cannot save what this refuses.
-    Decryption failures and unencrypted secrets always raise.
+    A value this registry no longer accepts falls back to its default, and a stored pair out of
+    order to both defaults, rather than refusing every setting at once. Two are kept: a key short of
+    a newer minimum length, whose default is no key at all, and one marked
+    ``keep_refused_saved_value``, whose default is another destination. ``changed`` keys stay
+    strict. Decryption failures and unencrypted secrets always raise.
     """
     values: dict[str, SettingValue] = {}
     for setting in SETTINGS:
@@ -860,8 +816,7 @@ def _decode(
             try:
                 value = cipher.decrypt(value["ciphertext"])
             except CredentialCipherError:
-                # Name the setting, never the value: the cipher's own message
-                # cannot say which of the stored secrets failed.
+                # Name the setting, never the value.
                 raise SettingsEncryptionError(
                     f"Stored secret for {setting.label} could not be decrypted"
                 ) from None
@@ -930,10 +885,8 @@ def encode_changes(changes: Mapping[str, Any]) -> dict[str, Any]:
 def validate_settings_update(previous: Mapping[str, Any], encoded: Mapping[str, Any]) -> None:
     """Validate an atomic update against the snapshot it replaces.
 
-    Only the changed keys are held to this registry. A value an earlier release
-    saved and this one refuses must never block the update that repairs it,
-    and the editor saves one key at a time. Stored credential encryption keys
-    stay stable.
+    Only the changed keys are held to this registry, so a value an earlier release saved cannot
+    block the update that repairs it. Stored credential encryption keys stay stable.
     """
     changed = {
         key
@@ -958,12 +911,9 @@ def _refuse_moving_secret(
 ) -> None:
     """Refuse to send a saved secret where it was not entered for.
 
-    A secret is write-only, so an administrator who can change where it goes
-    must not be able to have it sent somewhere new without knowing it. A
-    change to a setting in its ``sent_to`` needs the secret entered again, or
-    cleared, in the same update; a secret that was never saved needs nothing.
-    Each submission of a secret is a new ciphertext, so entering the same
-    value again counts as entering it.
+    An administrator who can change where a write-only secret goes must not have it sent somewhere
+    new without knowing it: a change to a setting in its ``sent_to`` needs the secret entered again,
+    or cleared, in the same update.
     """
     if not setting.sent_to or not before[setting.key] or setting.key in changed:
         return
@@ -1000,19 +950,13 @@ def _parse_env_value(setting: Setting, raw: str) -> Any:
 
 
 def initial_settings() -> dict[str, Any]:
-    """Import only registered environment variables into the initial settings row.
-
-    The first row refuses an invalid value, so a new deployment learns about
-    it before anything is stored.
-    """
+    """Import the registered environment variables, refusing an invalid value."""
     result: dict[str, Any] = {}
     values: dict[str, SettingValue] = {setting.key: setting.default for setting in SETTINGS}
     for setting in SETTINGS:
         value: Any = setting.default
         raw = os.environ.get(setting.env, "") if setting.env else ""
-        if raw == "" and setting.env and setting.empty_env_imports and setting.env in os.environ:
-            value = ""
-        elif raw:
+        if raw:
             try:
                 value = _parse_env_value(setting, raw)
             except SettingTooShort:
@@ -1031,8 +975,7 @@ def initial_settings() -> dict[str, Any]:
 def apply_settings(revision: int, encoded: Mapping[str, Any]) -> None:
     """Atomically adopt a committed snapshot, ignoring stale reads.
 
-    A stored value this registry refuses is reported once per adopted revision,
-    by key and never by value; :func:`_decode` says what applies instead.
+    A stored value this registry refuses is reported once per adopted revision, by key only.
     """
     global _values, _revision
     problems: list[str] = []
@@ -1048,12 +991,8 @@ def apply_settings(revision: int, encoded: Mapping[str, Any]) -> None:
             )
             _values, _revision = values, revision
             if logging_changed:
-                from cloud_agent.logging_utils import apply_logging_settings
-
                 apply_logging_settings(str(values["log_level"]), str(values["log_format"]))
     if adopted and problems:
-        from cloud_agent.logging_utils import get_logger
-
         logger = get_logger(__name__)
         for problem in problems:
             logger.warning("saved setting not applied as stored: %s", problem)
@@ -1166,8 +1105,6 @@ def get_setting(key: str, fallback: SettingValue | None = None) -> SettingValue:
             return _values[key]
     if setting.env:
         raw = os.environ.get(setting.env)
-        if raw == "" and setting.empty_env_imports:
-            return ""
         if raw:
             if setting.kind == "integer":
                 return int(raw)
@@ -1184,9 +1121,9 @@ def integer_setting(key: str, fallback: int | None = None) -> int:
     return int(get_setting(key, fallback))
 
 
-def number_setting(key: str, fallback: float | None = None) -> float:
+def number_setting(key: str) -> float:
     """Read a numeric setting."""
-    return float(get_setting(key, fallback))
+    return float(get_setting(key))
 
 
 def text_setting(key: str, fallback: str | None = None) -> str:
@@ -1194,23 +1131,18 @@ def text_setting(key: str, fallback: str | None = None) -> str:
     return str(get_setting(key, fallback))
 
 
-def boolean_setting(key: str, fallback: bool | None = None) -> bool:
+def boolean_setting(key: str) -> bool:
     """Read a boolean setting."""
-    return bool(get_setting(key, fallback))
+    return bool(get_setting(key))
 
 
 def application_name() -> str:
-    """The deployment's application name (``site.app_name``), as the web app shows it.
-
-    Text users read (account mail, a third party's consent screen) names the
-    product by this, never by a fixed name, so a distribution that renames it
-    in Admin → Settings → Appearance is called the same everywhere.
-    """
+    """The deployment's application name, as the web app and every text users read show it."""
     return text_setting("site.app_name").strip() or DEFAULT_APPLICATION_NAME
 
 
 def setting_env(name: str, default: str | None = None) -> str | None:
-    """Adapt legacy string readers without writing secrets into the process environment."""
+    """Read a setting, or an unregistered variable, by its environment name."""
     setting = _SETTINGS_BY_ENV.get(name)
     with _lock:
         if _values is not None and setting is not None:
@@ -1220,11 +1152,10 @@ def setting_env(name: str, default: str | None = None) -> str | None:
 
 
 def public_api_url() -> str:
-    """This API's configured public base URL, without a trailing slash, or ``""``.
+    """This API's configured public base URL without a trailing slash, or ``""``.
 
-    Read from the operator's ``AGENT_PUBLIC_API_URL`` only, never from request
-    headers. Anything other than an absolute HTTP(S) URL with no credentials,
-    query or fragment answers ``""``, so a caller treats it as unconfigured.
+    Read from the operator's setting only, never from request headers. Anything but an absolute
+    HTTP(S) URL without credentials, query or fragment answers ``""``.
     """
     from urllib.parse import urlsplit
 
@@ -1257,25 +1188,13 @@ def settings_environment() -> dict[str, str]:
 
 
 def weak_credentials() -> list[str]:
-    """Name each configured credential shorter than :data:`MINIMUM_CREDENTIAL_BYTES`.
-
-    Names only; no value leaves this function. A saved setting shorter than
-    its minimum is reported when its snapshot is adopted (:func:`apply_settings`),
-    so this reads only ``ADMIN_TOKEN``, from the process environment, the only
-    place it lives: it is not refused, because the recovery door closing would
-    be a silent lock-out, but it is reported.
-    """
+    """Name ``ADMIN_TOKEN`` if it is weak: refusing it would be a silent lock-out."""
     admin = (os.environ.get("ADMIN_TOKEN") or "").strip()
     return ["ADMIN_TOKEN"] if admin and len(admin.encode()) < MINIMUM_CREDENTIAL_BYTES else []
 
 
-#: Keys a new deployment needs and nobody has to choose. When the settings row
-#: is first created and the environment supplies none, each is generated into
-#: it; a seed racing that one keeps whichever row was stored first. Never into
-#: an existing row: what it holds, empty included, is the deployment's.
-#:
-#: The sandbox manager credential is among them because no person copies it
-#: any more: server setup writes the stored value into each host it deploys.
+#: Keys a new deployment needs and nobody has to choose, generated only into the first settings row;
+#: server setup writes the sandbox manager credential into each host it deploys.
 GENERATED_ON_FIRST_START = (
     "control_signing_secret",
     "source_control_encryption_key",
@@ -1285,11 +1204,9 @@ GENERATED_ON_FIRST_START = (
 
 
 def first_settings() -> tuple[dict[str, Any], list[str]]:
-    """The first settings row: the environment's import plus the keys it lacks.
+    """The first settings row: the environment's import, plus the names of the keys it lacks.
 
-    Returns the encoded row and the names of the keys generated, never their
-    values. Without a settings root key nothing secret can be stored, so
-    nothing is generated; the setup status names the root key instead.
+    Without a settings root key nothing secret can be stored, so nothing is generated.
     """
     encoded = initial_settings()
     if len(settings_root_key().encode()) < MINIMUM_CREDENTIAL_BYTES:
@@ -1311,8 +1228,6 @@ async def initialize_settings(repository: SettingsRepository, *, seed: bool = Tr
             values, generated = first_settings()
             revision, encoded = await repository.seed_settings(values)
             if generated:
-                from cloud_agent.logging_utils import get_logger
-
                 get_logger(__name__).info(
                     "first settings row: generated %s, which the environment did not set",
                     ", ".join(generated),
@@ -1330,8 +1245,6 @@ async def initialize_settings(repository: SettingsRepository, *, seed: bool = Tr
                     "The main control plane must initialize admin settings before the relay starts"
                 )
     apply_settings(revision, encoded)
-    from cloud_agent.logging_utils import get_logger
-
     for name in weak_credentials():
         get_logger(__name__).warning(
             "agent_weak_credential %s is shorter than %d bytes; "
@@ -1344,8 +1257,6 @@ async def initialize_settings(repository: SettingsRepository, *, seed: bool = Tr
 
 async def synchronize_settings(repository: SettingsRepository) -> None:
     """Refresh every listener's snapshot; failed reads retain the last committed values."""
-    from cloud_agent.logging_utils import get_logger
-
     logger = get_logger(__name__)
     while True:
         await asyncio.sleep(5)
