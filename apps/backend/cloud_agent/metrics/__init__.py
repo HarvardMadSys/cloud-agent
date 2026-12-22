@@ -6,8 +6,8 @@ on a second port. The application itself gets no route, so neither its own
 listener nor the public edge in front of it can answer a scrape.
 
 No label holds anything a user supplies: no id, name, repository or raw path.
-Labels are route templates, methods, status classes, fixed words, and Host
-names, which administrators choose.
+Labels are route templates, methods, status classes, fixed words, the names of
+background loops, and Host names, which administrators choose.
 """
 
 from __future__ import annotations

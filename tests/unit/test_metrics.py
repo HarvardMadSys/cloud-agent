@@ -34,6 +34,7 @@ from starlette.responses import PlainTextResponse, StreamingResponse
 from tests.support.fake_postgres import FakePostgres
 
 from cloud_agent import app as app_module
+from cloud_agent.bootstrap.background_loops import LoopState
 from cloud_agent.bootstrap.lifespan import DATABASE_POOL_SIZE, create_database_pool
 from cloud_agent.domain.metrics import DeploymentReading, HostSlots, PoolUsage, TurnProgress
 from cloud_agent.metrics import (
@@ -63,6 +64,8 @@ DEPLOYMENT_METRICS = {
     "cloud_agent_host_slots_used": {"host"},
     "cloud_agent_db_pool_connections_in_use": set(),
     "cloud_agent_db_pool_connections_max": set(),
+    "cloud_agent_background_loop_up": {"loop"},
+    "cloud_agent_background_loop_restarts": {"loop"},
 }
 PROCESS_METRICS = {
     "cloud_agent_http_requests": {"route", "method", "status_class"},
@@ -101,6 +104,10 @@ class _Source:
         if isinstance(answer, Exception):
             raise answer
         return answer
+
+
+def _loops(*states: LoopState) -> SimpleNamespace:
+    return SimpleNamespace(states=lambda: list(states))
 
 
 def _samples(text: str) -> dict[tuple[str, tuple[tuple[str, str], ...]], float]:
@@ -170,6 +177,11 @@ def _application(source: _Source, port: int) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
         app.state.storage = SimpleNamespace(metrics=source)
+        app.state.background_loops = _loops(
+            LoopState("reaper_task", alive=True, started_at=NOW, restarts=0),
+            LoopState("settings_task", alive=False, started_at=NOW, restarts=1),
+            LoopState("capacity_task", alive=True, started_at=NOW, restarts=7, crash_looping=True),
+        )
         yield {"kept": True}
 
     app = FastAPI(lifespan=lifespan)
@@ -222,8 +234,47 @@ async def test_a_scrape_holds_the_expected_metrics_and_labels_and_nothing_a_user
     assert samples[("cloud_agent_db_pool_connections_in_use", ())] == 4
     assert samples[("cloud_agent_db_pool_connections_max", ())] == 10
 
+    # Every loop the process started, and no other. One that is alive between
+    # two crashes does not count as up.
+    for metric, expected in (
+        ("up", {"reaper_task": 1, "settings_task": 0, "capacity_task": 0}),
+        ("restarts_total", {"reaper_task": 0, "settings_task": 1, "capacity_task": 7}),
+    ):
+        name = f"cloud_agent_background_loop_{metric}"
+        assert {
+            labels[0][1]: value for (sample, labels), value in samples.items() if sample == name
+        } == expected
+
     with pytest.raises(OSError):
         await asyncio.open_connection("127.0.0.1", port)
+
+
+async def test_no_scrape_is_answered_while_the_application_starts_or_stops() -> None:
+    """Loops that are not started yet, or already cancelled, are never seen as down."""
+    port = _free_port()
+    refused = []
+
+    async def probe(when: str) -> None:
+        with pytest.raises(OSError):
+            await asyncio.open_connection("127.0.0.1", port)
+        refused.append(when)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        app.state.storage = SimpleNamespace(metrics=_Source(_reading()))
+        app.state.background_loops = _loops()
+        await probe("starting")
+        yield
+        await probe("stopping")
+
+    app = FastAPI(lifespan=lifespan)
+    install_metrics(app, port=port)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as scraper,
+    ):
+        assert (await scraper.get("/metrics")).status_code == 200
+    assert refused == ["starting", "stopping"]
 
 
 _SERVED = """
@@ -231,7 +282,7 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 from fastapi import FastAPI
-from tests.unit.test_metrics import _reading, _Source
+from tests.unit.test_metrics import _loops, _reading, _Source
 
 from cloud_agent.metrics import install_metrics
 
@@ -239,6 +290,7 @@ from cloud_agent.metrics import install_metrics
 @asynccontextmanager
 async def lifespan(app):
     app.state.storage = SimpleNamespace(metrics=_Source(_reading()))
+    app.state.background_loops = _loops()
     yield
 
 

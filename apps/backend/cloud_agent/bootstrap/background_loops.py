@@ -66,6 +66,11 @@ class LoopState:
     #: its next pass, without doing its work.
     crash_looping: bool = False
 
+    @property
+    def working(self) -> bool:
+        """Whether it does its work: running, and not only between two crashes."""
+        return self.alive and not self.crash_looping
+
 
 @dataclass
 class _Loop:
