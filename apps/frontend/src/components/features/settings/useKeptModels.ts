@@ -2,41 +2,51 @@
 
 import { useEffect, useState } from 'react';
 import { listKeptModels, type KeptModelOffer } from '@/lib/api/modelConnections';
-import { MODEL_CONNECTIONS_CHANGED } from '../agents/composer/modelConnectionEvents';
+import {
+  keepModelAnswer,
+  lastModelAnswer,
+  modelConnectionChanges,
+  onModelConnectionsChanged,
+} from './lastModelAnswers';
 
 const NONE: KeptModelOffer[] = [];
 
 /**
  * What the deployment's sign-in provider offers the owner's connections: read while `active`, and
- * again whenever those change in any tab. A failed read is silent.
+ * again whenever those change in any tab. With an `account`, the last answer read for it is given
+ * until the first one here. `answered` says whether there is any. A failed read is silent.
  */
-export function useKeptModels(active: boolean): KeptModelOffer[] {
-  const [offers, setOffers] = useState<KeptModelOffer[]>(NONE);
+export function useKeptModels(
+  active: boolean,
+  account?: string,
+): { offers: KeptModelOffer[]; answered: boolean } {
+  const [read, setRead] = useState(() => ({
+    account,
+    offers: lastModelAnswer('kept-models', account),
+  }));
   const [version, setVersion] = useState(0);
 
-  useEffect(() => {
-    const changed = () => setVersion((value) => value + 1);
-    const storage = (event: StorageEvent) => {
-      if (event.key === MODEL_CONNECTIONS_CHANGED) changed();
-    };
-    window.addEventListener(MODEL_CONNECTIONS_CHANGED, changed);
-    window.addEventListener('storage', storage);
-    return () => {
-      window.removeEventListener(MODEL_CONNECTIONS_CHANGED, changed);
-      window.removeEventListener('storage', storage);
-    };
-  }, []);
+  useEffect(() => onModelConnectionsChanged(() => setVersion((value) => value + 1)), []);
 
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
+    const sentAt = modelConnectionChanges();
     listKeptModels(controller.signal)
-      .then((value) => {
-        if (!controller.signal.aborted) setOffers(value);
+      .then((offers) => {
+        if (controller.signal.aborted || sentAt !== modelConnectionChanges()) return;
+        keepModelAnswer('kept-models', account, offers);
+        setRead({ account, offers });
       })
-      .catch(() => {});
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setRead((current) =>
+          current.account === account && current.offers ? current : { account, offers: NONE },
+        );
+      });
     return () => controller.abort();
-  }, [active, version]);
+  }, [active, version, account]);
 
-  return active ? offers : NONE;
+  const offers = active && read.account === account ? read.offers : null;
+  return { offers: offers ?? NONE, answered: offers !== null };
 }

@@ -4,17 +4,16 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
-import {
-  listModelConnections,
-  type KeptModelOffer,
-  type ModelConnection,
-  type ModelConnectionList,
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
+import type {
+  KeptModelOffer,
+  ModelConnection,
+  ModelConnectionList,
 } from '@/lib/api/modelConnections';
 import { ModelConnectionCard, cardFocus, type Refreshed } from './ModelConnectionCard';
 import { ModelConnectionForm } from './ModelConnectionForm';
 import { ModelSignInCard } from './ModelSignInButton';
 import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
-import { ConnectionOps, type Operate, type Settlement } from './connectionOps';
 import {
   DisclosureChevron,
   SettingsGroup,
@@ -28,8 +27,8 @@ import {
   NEW_MODELS_ANCHOR,
 } from './navigation';
 import { setAsideModels, useNewModelsLanding } from './newModels';
+import { useConnectionList, type ConnectionList } from './useConnectionList';
 import { useKeptModels } from './useKeptModels';
-import { announceModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
 import '@/lib/i18n/dictionaries/modelConnections';
 
 const SECTION_ID = 'settings-connections';
@@ -54,20 +53,18 @@ function offerFor(
   return { ...offer, models, room: list.max_models - connection.models.length };
 }
 
+const isAvailable = (list: ModelConnectionList) => list.configured && list.enabled;
+
 /**
  * Whether one of the owner's connections could take a model the provider keeps for this service.
  */
-function anyOfferable(list: ModelConnectionList | null) {
-  return Boolean(
-    list?.connections.some(
+function anyOfferable(list: ModelConnectionList) {
+  return (
+    isAvailable(list) &&
+    list.connections.some(
       (connection) => connection.enabled && connection.has_api_key && connection.relayed === true,
-    ),
+    )
   );
-}
-
-function useCardOffers(list: ModelConnectionList | null, available: boolean) {
-  const offers = useKeptModels(available && anyOfferable(list));
-  return (connection: ModelConnection) => (list ? offerFor(offers, list, connection) : undefined);
 }
 
 /**
@@ -144,23 +141,24 @@ function ListState({
 }
 
 /**
- * The connections themselves, read when first drawn. `adding` is an Add connection pressed before
- * then: the form opens once the list is read.
+ * The connections themselves. `adding` is an Add connection pressed before they were drawn: the
+ * form opens once the list is read.
  */
 function Connections({
+  list: { data, setData, failed, reread, operate },
+  offers,
   actionSlot,
   adding,
   onAdding,
 }: {
+  list: ConnectionList;
+  offers: KeptModelOffer[];
   actionSlot?: HTMLElement | null;
   adding: boolean;
   /** Add connection was pressed, or the press `adding` stands for was taken up. */
   onAdding: (pressed: boolean) => void;
 }) {
   const t = useT();
-  const [data, setData] = useState<ModelConnectionList | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [reload, setReload] = useState(0);
   const [editing, setEditing] = useState<ModelConnection | 'new' | null>(null);
   // Closing the form returns focus to the control that opened it, on its card as redrawn.
   const addButton = useRef<HTMLButtonElement>(null);
@@ -205,47 +203,6 @@ function Connections({
   const [setAside] = useState(setAsideModels);
   const isNew = (model: string) => !setAside.includes(model);
   useNewModelsLanding(cards);
-  // Answers about one connection apply only when nothing else touched it meanwhile; otherwise the
-  // list is re-read once they all settle.
-  const ops = useRef(new ConnectionOps());
-  const operate = useCallback<Operate>(async (id, action) => {
-    const ticket = ops.current.begin(id);
-    let outcome: Settlement | undefined;
-    try {
-      const value = await action();
-      outcome = ops.current.settle(ticket);
-      return outcome === 'apply' ? value : undefined;
-    } catch (cause) {
-      outcome = ops.current.settle(ticket);
-      throw cause;
-    } finally {
-      if (outcome === 'refresh') setReload((value) => value + 1);
-      // A failed response may still have committed; ask the server again.
-      announceModelConnectionsChanged();
-    }
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    const version = ops.current.version;
-    setFailed(false);
-    void listModelConnections()
-      .then((value) => {
-        if (!active) return;
-        if (version !== ops.current.version) {
-          setReload((current) => current + 1);
-          return;
-        }
-        // A later mutation can be queued in the same React batch.
-        setData((current) => (version === ops.current.version ? value : current));
-      })
-      .catch(() => {
-        if (active) setFailed(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [reload]);
 
   /** Only a create adds a card: an edit's answer never brings back one deleted meanwhile. */
   function saved(connection: ModelConnection, { created = false } = {}) {
@@ -265,8 +222,7 @@ function Connections({
     setRefreshed((current) => (note || current[id] ? { ...current, [id]: note } : current));
   }
 
-  const available = Boolean(data?.configured && data.enabled);
-  const offerOf = useCardOffers(data, available);
+  const available = Boolean(data && isAvailable(data));
   useEffect(() => {
     if (!adding || !available) return;
     setEditing((current) => current ?? 'new');
@@ -294,13 +250,9 @@ function Connections({
         failed={failed}
         loading={!data && !failed}
         unavailable={Boolean(data) && !available}
-        onRetry={() => setReload((value) => value + 1)}
+        onRetry={reread}
       />
-      <ModelSignInCard
-        list={data}
-        editing={editing !== null}
-        onChanged={() => setReload((value) => value + 1)}
-      />
+      <ModelSignInCard list={data} editing={editing !== null} onChanged={reread} />
       <DisclosingSlot>
         {editing && data ? (
           <ModelConnectionForm
@@ -329,7 +281,7 @@ function Connections({
             available={available && !editing}
             operate={operate}
             refreshed={refreshed[connection.id]}
-            offer={offerOf(connection)}
+            offer={offerFor(offers, data, connection)}
             isNew={isNew}
             opened={opened[connection.id]}
             onOpen={(model, open) =>
@@ -366,20 +318,70 @@ function Connections({
   );
 }
 
+interface SectionProps {
+  /** `null` until it is known: nothing is drawn, while the lists are read. */
+  folded?: boolean | null;
+  actionSlot?: HTMLElement | null;
+  /** Called once the section has its length: folded, or its lists answered or failed. */
+  onSettled?: () => void;
+}
+
 /**
  * The owner's own connections, as a section of the Models page. `folded` starts it as its label
  * alone, for a deployment that provides models; arriving late, it does not close an open section.
  * `actionSlot` is the header element Add connection is drawn into.
  */
-export function ModelConnectionsSettings({
+export function ModelConnectionsSettings(props: SectionProps) {
+  const account = useSignedInAccount();
+  // Another account starts anew, with nothing read for this one.
+  return <AccountConnections key={account ?? ''} account={account} {...props} />;
+}
+
+/**
+ * Reads both lists as soon as it mounts. What the provider keeps depends on the connections, which
+ * the server reads itself: it is asked without waiting for them, and once they are here only while
+ * one of them could take such a model.
+ */
+function AccountConnections({
+  account,
   folded = false,
+  ...section
+}: SectionProps & { account: string | undefined }) {
+  const list = useConnectionList(account);
+  const asking = !list.data || anyOfferable(list.data);
+  const { offers, answered } = useKeptModels(asking, account);
+  if (folded === null) return null;
+  return (
+    <ConnectionsSection
+      {...section}
+      folded={folded}
+      list={list}
+      offers={offers}
+      read={list.failed || (list.data !== null && (answered || !asking))}
+    />
+  );
+}
+
+function ConnectionsSection({
+  folded,
+  list,
+  offers,
+  read,
   actionSlot,
-}: {
-  folded?: boolean;
-  actionSlot?: HTMLElement | null;
+  onSettled,
+}: SectionProps & {
+  folded: boolean;
+  list: ConnectionList;
+  offers: KeptModelOffer[];
+  /** Both lists have answered, or the connections failed. */
+  read: boolean;
 }) {
   const t = useT();
   const { open, drawn, toggle, reveal } = useFold(folded);
+  const settled = read || !drawn;
+  useEffect(() => {
+    if (settled) onSettled?.();
+  }, [settled, onSettled]);
   const [adding, setAdding] = useState(false);
   const onAdding = useCallback(
     (pressed: boolean) => {
@@ -413,7 +415,13 @@ export function ModelConnectionsSettings({
         >
           <div id={BODY_ID} data-disclosure-body="" hidden={!open}>
             {drawn ? (
-              <Connections actionSlot={actionSlot} adding={adding} onAdding={onAdding} />
+              <Connections
+                list={list}
+                offers={offers}
+                actionSlot={actionSlot}
+                adding={adding}
+                onAdding={onAdding}
+              />
             ) : null}
           </div>
         </SettingsSection>

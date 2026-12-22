@@ -1806,14 +1806,24 @@ the panel keeps listing them until the page is left. Once a model is added,
 the next **Add** takes focus, and once the last is added the list goes and
 focus returns to the models. The Models page opens the connections section for that address, and once the
 offers are read scrolls to the first card's offered models with a new one,
-unless the owner has scrolled, pressed a key or clicked since. The Models page
-asks `GET /v1/agent/model-connections/kept-models` only while one of the
-owner's enabled connections is `relayed`, which every answer about a
-connection carries, so a save that makes one eligible counts at once. The
-composer asks only while `/v1/agent/config` says `kept_models`, and not while
+unless the owner has scrolled, pressed a key or clicked since. The
+composer asks for the offers (`GET /v1/agent/model-connections/kept-models`)
+only while `/v1/agent/config` says `kept_models`, and not while
 the owner runs on their own subscription. **Add** sends `{model}` to
 `POST /v1/agent/model-connections/{id}/models`, which verifies that model with
 the saved key and adds it as an edit would.
+
+The Models page asks for `/v1/agent/config`, the owner's connections and the
+offers at the same time; none of the three waits for another. Once the
+connections are read, it asks for the offers again only while one of the
+enabled ones is `relayed`, which every answer about a connection carries, so a
+save that makes one eligible counts at once. The next visit shows the last
+connections and offers at once and reads them again behind. Both are kept for
+the signed-in account, in this tab's memory, until a connection changes in any
+tab ([`lastModelAnswers.ts`](../../apps/frontend/src/components/features/settings/lastModelAnswers.ts)).
+The sign-ins kept for the owner's tasks are drawn once the connections above
+them have their length, or after four seconds, so an answer does not push them
+down.
 
 [`new-models.spec.ts`](../../apps/frontend/e2e/new-models.spec.ts) checks the
 chip's dot, the new models' layout and keyboard use in the panel at 884 x 685

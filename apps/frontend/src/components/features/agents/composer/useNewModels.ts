@@ -19,7 +19,7 @@ import { useKeptModels } from '@/components/features/settings/useKeptModels';
  * plan.
  */
 export function useNewModels(config: AgentConfigApi | null, hidden: boolean) {
-  const offers = useKeptModels(
+  const { offers } = useKeptModels(
     !hidden && config?.model_connections_enabled === true && config.kept_models,
   );
   const [seen, setSeen] = useState<string[]>(setAsideModels);

@@ -1,4 +1,5 @@
-import { noUnknownCalls } from './fixture';
+import { type Route } from '@playwright/test';
+import { box, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
 import { chatOnly, connectionList, connectionView, offers } from './modelConnectionFixtures';
@@ -115,7 +116,8 @@ test('personal connections fold beneath available models and keep a half-filled 
   const heading = section.getByRole('button', { name: 'Personal model connections', exact: true });
   const key = page.getByLabel('API key', { exact: true });
   await expect(heading).toHaveAttribute('aria-expanded', 'false');
-  expect(reads).toBe(0);
+  // Read once, with the page, and not again when it opens.
+  await expect.poll(() => reads).toBe(1);
 
   await page.getByRole('button', { name: 'Add connection', exact: true }).click();
   await expect(heading).toHaveAttribute('aria-expanded', 'true');
@@ -136,4 +138,96 @@ test('personal connections fold beneath available models and keep a half-filled 
   });
   await expect(heading).toHaveAttribute('aria-expanded', 'true');
   await expect(key).toHaveValue('browser-test-not-a-real-key');
+});
+
+test('the Models page asks for everything at once, and shows the last lists at once on the next visit', async ({
+  page,
+}) => {
+  const connection = (name: string) => ({
+    ...connectionView({
+      id: 'mconn_fixture',
+      name,
+      base_url: 'https://provider.example/v1',
+      model_status: [chatOnly('fixture-model')],
+      updated_at: name,
+    }),
+    relayed: true,
+  });
+  let name = 'Fixture provider';
+  const answers: Record<string, (route: Route) => Promise<object>> = {
+    config: async (route) => (await route.fetch()).json(),
+    'model-connections': async () => connectionList([connection(name)]),
+    'kept-models': async () => ({
+      offers: [
+        {
+          connection_id: 'mconn_fixture',
+          connection_name: name,
+          models: ['kept-model'],
+          room: 15,
+        },
+      ],
+    }),
+    'subscription-logins': async () => ({
+      kept: [{ runtime: 'codex', agent: 'Codex', account: 'ChatGPT' }],
+    }),
+  };
+  // Every read waits here until the test lets it answer.
+  let waiting = new Map<string, () => Promise<void>>();
+  const hold = (read: string) => async (route: Route) => {
+    waiting.set(read, async () => route.fulfill({ json: await answers[read](route) }));
+  };
+  const answer = async (read: string) => {
+    await waiting.get(read)!();
+    waiting.delete(read);
+  };
+  const reads = ['config', 'kept-models', 'model-connections', 'subscription-logins'];
+  const menu = page.getByRole('navigation', { name: 'Settings' });
+  const card = page.getByRole('article', { name: 'Fixture provider' });
+  const offer = page.getByRole('button', { name: 'Add kept-model' });
+  const signIns = page.getByRole('region', { name: 'Sign-ins kept for your tasks' });
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1084, height: 685 });
+  await page.goto('/settings/keyboard-shortcuts');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await page.route('**/api/v1/agent/config', hold('config'));
+  await page.route('**/api/v1/agent/model-connections', hold('model-connections'));
+  await page.route('**/api/v1/agent/model-connections/kept-models', hold('kept-models'));
+  await page.route('**/api/v1/agent/subscription-logins', hold('subscription-logins'));
+
+  await menu.getByRole('link', { name: 'Models' }).click();
+  // None waits for another's answer.
+  await expect.poll(() => [...waiting.keys()].sort()).toEqual(reads);
+  await answer('subscription-logins');
+  await answer('config');
+  await expect(page.getByRole('region', { name: 'Personal model connections' })).toBeVisible();
+  await expect(page.getByText('No personal connections yet.')).toHaveCount(0);
+  // Drawn when what is above it has its length, so nothing pushes it down.
+  await expect(signIns).toHaveCount(0);
+  await answer('model-connections');
+  await expect(card).toBeVisible();
+  await answer('kept-models');
+  await expect(offer).toBeVisible();
+  await expect(signIns).toBeVisible();
+
+  const [cardAt, signInsAt] = [await box(card), await box(signIns)];
+  await menu.getByRole('link', { name: 'Keyboard shortcuts' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Keyboard shortcuts' })).toBeVisible();
+  waiting = new Map();
+  await menu.getByRole('link', { name: 'Models' }).click();
+  await expect(card).toBeVisible();
+  await expect(offer).toBeVisible();
+  await expect.poll(() => [...waiting.keys()].sort()).toEqual(reads);
+  await answer('subscription-logins');
+  await expect(signIns).toBeVisible();
+  expect((await box(card)).y).toBe(cardAt.y);
+  expect((await box(signIns)).y).toBe(signInsAt.y);
+
+  // What changed meanwhile lands behind it.
+  name = 'Renamed elsewhere';
+  await answer('model-connections');
+  await expect(page.getByRole('article', { name: 'Renamed elsewhere' })).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await answer('kept-models');
+  await answer('config');
 });

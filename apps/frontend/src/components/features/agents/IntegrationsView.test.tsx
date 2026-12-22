@@ -44,6 +44,7 @@ vi.mock('@/lib/api/modelConnections', () => ({
   MAX_MODELS: 16,
   listModelConnections: () =>
     Promise.resolve({ configured: true, enabled: false, connections: [] }),
+  listKeptModels: () => Promise.resolve([]),
 }));
 // It lists the owner's kept sign-ins too; this owner has none.
 vi.mock('@/lib/api/subscriptionLogins', () => ({

@@ -15,6 +15,7 @@ import { connectionList, modelConnection, readyModel } from '@/test/modelConnect
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
   listModelConnections: vi.fn(),
+  listKeptModels: vi.fn(),
   createModelConnection: vi.fn(),
   updateModelConnection: vi.fn(),
   deleteModelConnection: vi.fn(),
@@ -46,6 +47,7 @@ function editBaseUrl(value: string) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(api.listKeptModels).mockResolvedValue([]);
   localStorage.clear();
   localStorage.setItem(LOCALE_STORAGE_KEY, 'en');
   vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([connection]));

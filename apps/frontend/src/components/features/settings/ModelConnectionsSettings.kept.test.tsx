@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
+import { announceModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 import { connectionList, modelConnection, readyModel } from '@/test/modelConnections';
 
@@ -119,19 +120,22 @@ describe('models the provider keeps for this service', () => {
     expect(screen.queryByRole('button', { name: 'Add kept-b' })).not.toBeInTheDocument();
   });
 
-  it('are not asked about unless a connection could take one', async () => {
+  it('are asked about with the connections, and not again while none could take one', async () => {
     vi.mocked(api.listModelConnections).mockResolvedValue(
       connectionList([{ ...connection, relayed: false }]),
     );
     renderSettings();
+    expect(api.listKeptModels).toHaveBeenCalledTimes(1);
 
     expect(await screen.findByText('Example Inference')).toBeInTheDocument();
-    expect(api.listKeptModels).not.toHaveBeenCalled();
+    act(() => announceModelConnectionsChanged());
+    await waitFor(() => expect(api.listModelConnections).toHaveBeenCalledTimes(2));
+    expect(api.listKeptModels).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('group', { name: /Also available/ })).not.toBeInTheDocument();
   });
 
   it('are asked about as soon as a save makes a connection eligible', async () => {
-    // Disabled, nothing is asked; the answer to Enable says it is relayed.
+    // Disabled, it is offered nothing; the answer to Enable says it is relayed.
     vi.mocked(api.listModelConnections).mockResolvedValue(
       connectionList([{ ...connection, enabled: false }]),
     );

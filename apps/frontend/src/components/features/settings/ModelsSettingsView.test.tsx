@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
-import { listModelConnections } from '@/lib/api/modelConnections';
+import { listKeptModels, listModelConnections } from '@/lib/api/modelConnections';
 import { listKeptSignIns } from '@/lib/api/subscriptionLogins';
 import { agentConfig, providedSource } from '@/test/connectionConfig';
 
@@ -19,6 +19,7 @@ vi.mock('@/lib/api/agents', () => ({ getAgentConfig: vi.fn() }));
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
   listModelConnections: vi.fn(),
+  listKeptModels: vi.fn(),
 }));
 vi.mock('@/lib/api/subscriptionLogins', () => ({
   listKeptSignIns: vi.fn(),
@@ -73,6 +74,7 @@ beforeEach(() => {
     max_models: 8,
     connections: [own],
   });
+  vi.mocked(listKeptModels).mockReset().mockResolvedValue([]);
   vi.mocked(listKeptSignIns).mockReset().mockResolvedValue([]);
   window.location.hash = '';
 });
@@ -160,7 +162,8 @@ describe('the owner’s own connections, beneath provided models', () => {
     const body = document.getElementById(heading.getAttribute('aria-controls')!)!;
     expect(section).toContainElement(body);
     expect(body).not.toBeVisible();
-    expect(listModelConnections).not.toHaveBeenCalled();
+    // Read with the page, so that they are there when it opens.
+    expect(listModelConnections).toHaveBeenCalledTimes(1);
     expect(within(section).queryByRole('button', { name: 'Add connection' })).toBeNull();
     expect(addConnection()).toBeInTheDocument();
 
@@ -180,7 +183,6 @@ describe('the owner’s own connections, beneath provided models', () => {
     render(<ModelsSettingsView />);
     const section = await connections();
     const heading = fold(section)!;
-    expect(listModelConnections).not.toHaveBeenCalled();
 
     fireEvent.click(addConnection()!);
     expect(heading).toHaveAttribute('aria-expanded', 'true');
@@ -322,7 +324,7 @@ describe('until it is known what is provided', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Models' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Loading');
     expect(screen.queryByRole('region')).not.toBeInTheDocument();
-    expect(listModelConnections).not.toHaveBeenCalled();
+    expect(listModelConnections).toHaveBeenCalledTimes(1);
 
     answer(config({ provided_sources: [providedSource(['house-fast'])] }));
     expect(fold(await connections())).toHaveAttribute('aria-expanded', 'false');

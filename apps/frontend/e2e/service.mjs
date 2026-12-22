@@ -288,6 +288,15 @@ export function createFixture() {
     else if (api === '/v1/agent/skills') json(res, { skills: [] });
     else if (api === '/v1/agent/ssh-servers') json(res, { servers: [] });
     else if (api === '/v1/agent/subscription-logins') json(res, { kept: [] });
+    else if (api === '/v1/agent/model-connections' && req.method === 'GET')
+      json(res, {
+        configured: true,
+        enabled: true,
+        checks_per_hour: 20,
+        max_models: 16,
+        connections: [],
+      });
+    else if (api === '/v1/agent/model-connections/kept-models') json(res, { offers: [] });
     else if (api === '/v1/agent/mcp/connections') json(res, { connections: [] });
     else if (api === '/v1/agent/mcp/invocations')
       json(res, { invocations: [], has_more: false, next_before_id: null });
