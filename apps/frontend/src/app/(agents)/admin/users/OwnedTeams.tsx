@@ -8,7 +8,7 @@ import { Select } from '@/components/ui/Select';
 import { useT } from '@/components/providers/LocaleProvider';
 import { listOwnedTeams, transferOwnedTeam, type OwnedTeam } from '@/lib/api/accountAdmin';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { Notice } from './detail';
+import { Notice } from '../console';
 
 function TeamRow({
   accountId,

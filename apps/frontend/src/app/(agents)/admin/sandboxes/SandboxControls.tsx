@@ -35,7 +35,7 @@ export function SandboxControls(props: ControlProps) {
   const { controlsBlocked } = props.actionState;
   return (
     <>
-      {controlsBlocked && <p className="mt-3 text-xs text-secondary">{controlsBlocked}</p>}
+      {controlsBlocked && <p className="text-xs text-secondary">{controlsBlocked}</p>}
       <StopControl {...props} />
       <InventoryControl {...props} />
       <DeleteControl {...props} />
@@ -55,7 +55,7 @@ function StopControl({
 }: ControlProps) {
   const { stopBlocked, controlsBlocked } = actionState;
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-3">
+    <div className="flex flex-wrap items-center gap-3 border-t border-border/60 pt-3">
       <button
         type="button"
         className={BUTTON}
@@ -85,7 +85,7 @@ function InventoryControl({
 }: ControlProps) {
   const { inventoryBlocked, controlsBlocked, staleInventoryEntry, deletionComplete } = actionState;
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-3">
+    <div className="flex flex-wrap items-center gap-3">
       <button
         type="button"
         className={BUTTON}
@@ -126,7 +126,7 @@ function DeleteControl({ actionState, pendingAction, busy, loading, onAction }: 
   const { stopBlocked, deleteBlocked, controlsBlocked, forceDelete, deletionRetryExhausted } =
     actionState;
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-border pt-4">
+    <div className="flex flex-wrap items-center gap-3 border-t border-border/60 pt-3">
       <button
         type="button"
         className={DANGER_BUTTON}
@@ -177,7 +177,7 @@ function DiscardControl({
   const discardText = discardHint(sandbox, deleteBlocked, discardBlocked);
   const blocked = discardBlocked !== null || deletionRetryExhausted;
   return (
-    <div className="mt-3 space-y-3">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"

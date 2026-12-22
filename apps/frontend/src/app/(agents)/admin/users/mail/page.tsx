@@ -17,9 +17,8 @@ import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../AdminPageHeader';
-import { DETAIL_COLUMN, PAGE_STACK, Section } from '../../console';
+import { DETAIL_COLUMN, PAGE_STACK, Section, BackLink, DetailHead, Notice } from '../../console';
 import { dateTime, timeTitle } from '../../shared';
-import { BackLink, DetailHead, HEAD_NOTE, Notice } from '../detail';
 import { stateLabel } from '../options';
 import { MailComposer } from './MailComposer';
 
@@ -262,10 +261,9 @@ export default function AccountMailPage() {
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
         <DetailHead
           back={<BackLink href="/admin/users">{t('adminAccounts.back')}</BackLink>}
-          title={t('adminAccounts.tool.mail')}
-        >
-          <p className={HEAD_NOTE}>{t('adminAccounts.mail.description')}</p>
-        </DetailHead>
+          name={t('adminAccounts.tool.mail')}
+          description={t('adminAccounts.mail.description')}
+        />
         <AdminNavigation current="users" />
         <div className={`${DETAIL_COLUMN} max-w-4xl`}>
           <MailComposer onSent={() => setReload((v) => v + 1)} />

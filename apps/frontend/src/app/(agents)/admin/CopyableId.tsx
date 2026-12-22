@@ -22,12 +22,12 @@ export function CopyableId({ value, name }: { value: string; name: string }) {
     }
   };
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-secondary">
-      <span className="select-all break-all font-mono">{value}</span>
+    <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs leading-5">
+      <span className="select-all break-all font-mono text-muted">{value}</span>
       <button
         type="button"
         aria-label={`Copy ${name}`}
-        className="ui-focus-ring inline-flex min-h-7 items-center rounded-lg px-1 text-accent hover:underline [@media(pointer:coarse)]:min-h-11"
+        className="ui-focus-ring -my-1 inline-flex min-h-7 items-center rounded-lg px-1 text-accent hover:underline [@media(pointer:coarse)]:min-h-11"
         onClick={() => void copy()}
       >
         {copied === true ? 'Copied' : 'Copy'}

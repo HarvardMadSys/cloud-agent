@@ -20,8 +20,7 @@ import {
 import { say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { dateTime } from '../../shared';
-import { Section } from '../../console';
-import { FORM_ACTIONS, FORM_LABEL, FORM_ROW, Notice } from '../detail';
+import { Section, FORM_ACTIONS, FORM_LABEL, FORM_ROW, Notice } from '../../console';
 import { FILTERS, STATES, stateLabel } from '../options';
 
 // A closed account (stored as `deleted`) is never mailed, so it is no audience.

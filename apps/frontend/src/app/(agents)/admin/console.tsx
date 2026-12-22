@@ -1,4 +1,7 @@
+import Link from 'next/link';
 import type { ReactNode } from 'react';
+
+import { CopyableId } from './CopyableId';
 
 // What the admin pages are drawn with: flat tables on the page itself, a strip
 // of headline figures, underlined view tabs and one row of filters. A page
@@ -129,6 +132,140 @@ export const QUICK_VIEW =
 // A detail page (one account, one sandbox, one turn) is drawn the same way: a
 // head row with the thing's name, its state and its actions; its facts as
 // label-and-value rows; then sections, each under a hairline.
+
+/** The quiet way back to the list, over a detail page's heading. */
+export function BackLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <Link
+      href={href}
+      className="ui-focus-ring -my-2.5 inline-flex min-h-11 items-center gap-1 self-start rounded text-sm text-secondary transition-colors hover:text-foreground"
+    >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.6}
+        className="h-3.5 w-3.5 shrink-0"
+      >
+        <path d="m10 4-4 4 4 4" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      {children}
+    </Link>
+  );
+}
+
+/** A word beside a detail page's name that says what the thing is, such as Admin. */
+export const NAME_MARK = 'shrink-0 text-xs font-normal tracking-normal text-secondary';
+
+/** States under a heading, each with what it is the state of. */
+export const HEAD_STATES = 'flex flex-wrap items-center gap-x-6 gap-y-1 text-sm leading-5';
+export const HEAD_STATE = 'flex min-w-0 items-center gap-2';
+
+/**
+ * A detail page's head: the way back, then one row with the `h1` that names
+ * the thing and the page's actions at the far end. Under the name, in this
+ * order: its states, its id, anything else said about it, and one line on what
+ * the page is for. The heading is set in the type of `AdminPageHeader`'s.
+ */
+export function DetailHead({
+  back,
+  name,
+  mark,
+  states,
+  id,
+  idName,
+  description,
+  actions,
+  children,
+}: {
+  back: ReactNode;
+  name: ReactNode;
+  /** A word beside the name, inside the heading. */
+  mark?: ReactNode;
+  /** The thing's state, as `Status`, and anything said beside it. */
+  states?: ReactNode;
+  id?: string;
+  /** What the id is called, such as "turn ID". When given, a button copies the id. */
+  idName?: string;
+  description?: ReactNode;
+  actions?: ReactNode;
+  /** Lines between the id and the description. */
+  children?: ReactNode;
+}) {
+  return (
+    <header className="flex flex-col gap-2">
+      {back}
+      <div className={PAGE_HEAD}>
+        <div className="min-w-0 flex-1 basis-80">
+          <h1 className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 text-[1.375rem] font-semibold leading-7 tracking-[-0.02em] text-foreground">
+            <span className="min-w-0 break-words">{name}</span>
+            {mark}
+          </h1>
+          {states ? <div className={`mt-2 ${HEAD_STATES}`}>{states}</div> : null}
+          {id && idName ? <CopyableId value={id} name={idName} /> : null}
+          {id && !idName ? (
+            <p className="mt-1 break-all font-mono text-xs leading-5 text-muted">{id}</p>
+          ) : null}
+          {children}
+          {description ? (
+            <p className="mt-1 max-w-3xl text-sm leading-5 text-secondary">{description}</p>
+          ) : null}
+        </div>
+        {actions ? <div className={HEAD_ACTIONS}>{actions}</div> : null}
+      </div>
+    </header>
+  );
+}
+
+/** A link in a fact's value, a table cell or a line of text, to the page of what it names. */
+export const DETAIL_LINK = 'ui-focus-ring rounded-sm text-accent hover:underline';
+/** The same, for an ID. */
+export const ID_LINK = `font-mono text-xs ${DETAIL_LINK}`;
+
+/** A line a page, a form or a panel says about itself, in the warning ink. */
+export const WARNING_TEXT = 'text-sm leading-6 text-status-warning';
+
+/**
+ * What a page, a form or a list says about a read or a change, as text on the
+ * page: an error in the error ink and announced at once, a warning in the
+ * warning ink, anything else quietly.
+ */
+export function Notice({
+  error,
+  warning,
+  children,
+}: {
+  error?: boolean;
+  warning?: boolean;
+  children: ReactNode;
+}) {
+  const ink = error ? 'text-status-error' : warning ? 'text-status-warning' : 'text-secondary';
+  return (
+    <p role={error ? 'alert' : 'status'} className={`break-words text-sm leading-6 ${ink}`}>
+      {children}
+    </p>
+  );
+}
+
+/**
+ * One row of a form on a detail page: its label and help on one side, its
+ * control on the other, a hairline over every row but the first. The label
+ * stays the control's own `<label>`, so the row is a plain block.
+ */
+export const FORM_ROW =
+  'grid items-start gap-x-8 gap-y-2 border-t border-border/60 py-3.5 first:border-t-0 first:pt-1 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]';
+export const FORM_LABEL = 'block text-sm text-secondary sm:pt-2';
+/**
+ * The same row where there is no room for the label beside the control, as in
+ * one of two columns: the label over the control.
+ */
+export const FORM_STACK =
+  'flex min-w-0 flex-col gap-1.5 border-t border-border/60 py-3.5 first:border-t-0 first:pt-1';
+export const STACK_LABEL = 'block text-sm text-secondary';
+export const FORM_HELP = 'text-xs leading-5 text-secondary';
+/** The buttons under a form's rows. */
+export const FORM_ACTIONS = 'flex flex-wrap items-center gap-2 pt-3';
 
 /** The column a detail page's sections sit in: wide enough for a table. */
 export const DETAIL_COLUMN = 'flex min-w-0 flex-col gap-9';

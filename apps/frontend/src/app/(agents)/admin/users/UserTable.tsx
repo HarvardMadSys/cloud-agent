@@ -29,10 +29,11 @@ import {
   Status,
   TABLE_SCROLL,
   type StatusTone,
+  HEAD_STATE,
+  HEAD_STATES,
 } from '../console';
 import { dateTime, Time } from '../shared';
 import type { Density } from './density';
-import { HEAD_STATE, HEAD_STATES } from './detail';
 import { accountLabel, accountName, signInLabel } from './naming';
 import { FILTERS, STATES, stateLabel } from './options';
 import { SideScroll } from './SideScroll';

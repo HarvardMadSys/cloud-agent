@@ -6,9 +6,8 @@ import type { AdminAttempt, AdminRunDetail } from '@/lib/api/adminRuns';
 import { AccountName } from '../accountNames';
 import { adminSandboxHref } from '../adminLinks';
 import { ServerName } from '../serverName';
-import { EMPTY_VALUE, Fact, Facts } from '../console';
+import { EMPTY_VALUE, Fact, Facts, DETAIL_LINK as LINK, ID_LINK } from '../console';
 import { TimeWithUtc } from '../shared';
-import { DETAIL_LINK as LINK, ID_LINK } from './detail';
 
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 

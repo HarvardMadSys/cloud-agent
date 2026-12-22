@@ -28,7 +28,7 @@ import ComputeServerList, { State, type ComputeServerGroup } from './ComputeServ
 import { addServerBlocked, NO_SECRET_STORE } from './InventoryActions';
 import { buttonClass, ErrorNotice, Field, inputClass, OperationDetails, Panel } from './compute-ui';
 import { allocationHosts, serverStatus } from './serverStatus';
-import { PAGE_STACK, Status } from '../console';
+import { FINE_PRINT, Notice, PAGE_STACK, Status } from '../console';
 import { accessDenied, Time } from '../shared';
 import type { ServerLoad } from './serverLoad';
 
@@ -296,22 +296,22 @@ export default function ComputeResources({
         onAdd={() => setPanel({ kind: 'add' })}
       />
       {banners}
-      {removalNotice && (
-        <p role="status" className="rounded-lg bg-surface-muted px-3 py-2 text-sm">
-          {removalNotice}
-        </p>
-      )}
+      {removalNotice && <Notice>{removalNotice}</Notice>}
       {catalog && !catalog.secret_store_configured && (
         <p className="text-sm text-status-warning">{NO_SECRET_STORE}</p>
       )}
       {error && (
-        <div className="rounded-lg border border-status-warning/30 p-4">
+        <div className="[&>[role=alert]]:my-0">
           <ErrorNotice error={error} />
-          <p className="text-xs text-secondary">
+          <p className={FINE_PRINT}>
             Last updated <Time value={readAt} fallback="Not observed" />. Displayed data may be
             stale.
           </p>
-          <button className="mt-2 text-sm underline" type="button" onClick={() => void refresh()}>
+          <button
+            className="ui-focus-ring mt-1 rounded text-sm text-secondary underline underline-offset-2 hover:text-foreground"
+            type="button"
+            onClick={() => void refresh()}
+          >
             Refresh resource state
           </button>
         </div>

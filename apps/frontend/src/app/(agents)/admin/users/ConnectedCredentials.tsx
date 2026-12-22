@@ -15,8 +15,7 @@ import {
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { EMPTY_VALUE, Section, Status } from '../console';
-import { Notice } from './detail';
+import { EMPTY_VALUE, Section, Status, Notice } from '../console';
 
 /** The kinds in the order the page lists them, each under its own heading. */
 const KINDS: { kind: CredentialKind; label: TranslationKey }[] = [

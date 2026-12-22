@@ -6,9 +6,9 @@
 import Link from 'next/link';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
-import { NAME_MARK } from './detail';
 import { accountPage } from './UserTable';
 import { accountName } from './naming';
+import { NAME_MARK } from '../console';
 
 export function SameNameNotice({ account }: { account: AccountEntry }) {
   const t = useT();

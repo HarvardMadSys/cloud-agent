@@ -1,4 +1,13 @@
+/*
+ * A server's hosts inside its panel. The markup is a table, so each host keeps
+ * its row header and its cells; it is drawn flat, as the panel's fact rows
+ * are: the host's name as a row head, then one row per cell with the cell's
+ * label on the left, a hairline under each, and the actions at the end.
+ */
+/* A block, so the table is as wide as the panel and not as wide as the widest
+   thing in a details band, which scrolls in its own box. */
 .table {
+  display: block;
   width: 100%;
 }
 
@@ -11,40 +20,49 @@
 }
 
 .table > tbody,
-.table > tbody > tr:not(.hostRow),
+.table > tbody > tr,
 .table > tbody > tr:not(.hostRow) > td {
   display: block;
   width: 100%;
 }
 
-.hostRow {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-  padding: 20px;
+.table > tbody > .hostRow:not(:first-child) {
+  margin-top: 28px;
 }
 
 .hostRow > th {
-  grid-column: 1 / -1;
-  padding: 0;
+  display: block;
+  border-bottom: 1px solid rgb(var(--ui-border));
+  padding: 0 0 8px;
   overflow-wrap: anywhere;
 }
 
 .hostRow > td {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 24px;
+  row-gap: 2px;
   min-width: 0;
-  padding: 0;
+  border-bottom: 1px solid rgb(var(--ui-border) / 0.6);
+  padding: 10px 0;
 }
 
 .hostRow > td[data-label]::before {
-  display: block;
-  margin-bottom: 6px;
-  color: rgb(var(--ui-muted));
+  flex-shrink: 0;
+  width: 10rem;
+  color: rgb(var(--ui-ink-secondary));
   content: attr(data-label);
-  font-size: 12px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.value {
+  flex: 1 1 12rem;
+  min-width: 0;
 }
 
 .hostRow > .actions {
-  grid-column: 1 / -1;
-  border-top: 1px solid rgb(var(--ui-border));
-  padding-top: 16px;
+  border-bottom: 0;
+  padding-top: 12px;
 }

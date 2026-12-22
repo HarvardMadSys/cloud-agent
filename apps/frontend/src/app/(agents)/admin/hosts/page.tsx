@@ -604,10 +604,10 @@ function HostsView() {
         ) : scopedVisible.length === 0 ? (
           <p className="mt-4 text-sm text-secondary">No servers available.</p>
         ) : (
-          <div className="mt-4 overflow-x-auto border-y border-border">
+          <div className="mt-4">
             <table className={`${hostStyles.table} w-full text-left text-sm`}>
               <HostTableHead className="text-xs text-muted" />
-              <tbody className="divide-y divide-border">
+              <tbody>
                 {scopedVisible.map(({ name, host, members }) => {
                   if (!host) return null;
                   const facts = groupCapacityFacts(members, elapsedMs);

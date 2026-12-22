@@ -9,7 +9,7 @@ import { hasAgentPermission } from '@/components/providers/AuthProvider';
 
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../AdminPageHeader';
-import { DETAIL_COLUMN, HEAD_ACTIONS, PAGE_HEAD, Status } from '../../console';
+import { BackLink, DETAIL_COLUMN, DetailHead, PAGE_STACK, Status } from '../../console';
 import { useServerNames } from '../../serverNames';
 import { AdminRequired, BUTTON, ErrorNotice } from '../../shared';
 import { isDeletionPending, observedAt } from '../sandboxActions';
@@ -84,52 +84,43 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
 
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
-      <section className={ADMIN_PAGE}>
-        <Link
-          href="/admin/sandboxes"
-          className="ui-focus-ring inline-flex min-h-11 items-center rounded text-sm text-secondary hover:text-foreground hover:underline"
-        >
-          ← All sandboxes
-        </Link>
-        <div className={PAGE_HEAD}>
-          <header className="min-w-0">
-            <h1 className="break-words text-[1.375rem] font-semibold leading-7 tracking-[-0.02em] text-foreground">
-              {sandbox ? (sandbox.title ?? sandbox.id) : 'Sandbox'}
-            </h1>
-            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm leading-5 text-foreground">
-              {sandbox && (
-                <Status tone={sandbox.active_attempt_count > 0 ? 'active' : 'off'}>
-                  {deletionComplete ? 'deleted' : sandbox.state.replaceAll('_', ' ')}
-                </Status>
-              )}
-              <span className="break-all font-mono text-xs text-muted">
-                {sandbox?.id ?? sandboxId}
-              </span>
-            </p>
-          </header>
-          <div className={HEAD_ACTIONS}>
-            <Link
-              href={`/admin/audit?${new URLSearchParams({ target_type: 'sandbox', target_id: sandboxId }).toString()}`}
-              className="ui-focus-ring inline-flex min-h-11 items-center rounded px-2 text-sm text-secondary hover:text-foreground hover:underline"
-            >
-              Audit history
-            </Link>
-            <button
-              type="button"
-              className={BUTTON}
-              disabled={loading || deleting}
-              onClick={() => {
-                setActionError(null);
-                setRevision((value) => value + 1);
-              }}
-            >
-              Refresh trajectory
-            </button>
-          </div>
-        </div>
+      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
+        <DetailHead
+          back={<BackLink href="/admin/sandboxes">All sandboxes</BackLink>}
+          name={sandbox ? (sandbox.title ?? sandbox.id) : 'Sandbox'}
+          states={
+            sandbox && (
+              <Status tone={sandbox.active_attempt_count > 0 ? 'active' : 'off'}>
+                {deletionComplete ? 'deleted' : sandbox.state.replaceAll('_', ' ')}
+              </Status>
+            )
+          }
+          id={sandbox?.id ?? sandboxId}
+          actions={
+            <>
+              <Link
+                href={`/admin/audit?${new URLSearchParams({ target_type: 'sandbox', target_id: sandboxId }).toString()}`}
+                className="ui-focus-ring inline-flex min-h-11 items-center rounded px-2 text-sm text-secondary hover:text-foreground hover:underline"
+              >
+                Audit history
+              </Link>
+              <button
+                type="button"
+                className={BUTTON}
+                disabled={loading || deleting}
+                onClick={() => {
+                  setActionError(null);
+                  setRevision((value) => value + 1);
+                }}
+              >
+                Refresh trajectory
+              </button>
+            </>
+          }
+        />
         <AdminNavigation current="sandboxes" />
 
-        <div className="mt-4 flex flex-col gap-3 [&>[role=alert]]:my-0">
+        <div className="flex flex-col gap-3 empty:hidden [&>[role=alert]]:my-0">
           {loadError && <ErrorNotice>{loadError}</ErrorNotice>}
           {actionError && <ErrorNotice>{actionError}</ErrorNotice>}
           {loading && !trajectory && (
@@ -141,7 +132,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
         </div>
 
         {trajectory && sandbox && (
-          <div className={`mt-4 ${DETAIL_COLUMN}`}>
+          <div className={DETAIL_COLUMN}>
             <SandboxFacts
               sandbox={sandbox}
               memberCount={memberCount}

@@ -14,11 +14,10 @@ import type { Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../AdminPageHeader';
-import { DETAIL_COLUMN, PAGE_STACK } from '../../console';
+import { DETAIL_COLUMN, PAGE_STACK, BackLink, DetailHead, NAME_MARK, Notice } from '../../console';
 import { ErasureSummary, SUMMARY } from '../AccountActions';
 import { AccountPanel } from '../AccountPanel';
 import { ConnectedCredentials } from '../ConnectedCredentials';
-import { BackLink, DetailHead, HEAD_ID, NAME_MARK, Notice } from '../detail';
 import { peopleHref } from '../filters';
 import { accountName, signInLabel } from '../naming';
 import { AccountStates, AccountSummary } from '../UserTable';
@@ -72,14 +71,13 @@ function AccountView() {
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
         <DetailHead
           back={<BackLink href={back}>{t('adminAccounts.back')}</BackLink>}
-          title={title}
+          name={title}
           mark={
             account?.is_admin && <span className={NAME_MARK}>{t('adminAccounts.adminBadge')}</span>
           }
-        >
-          <p className={HEAD_ID}>{detail}</p>
-          {account && <AccountStates account={account} />}
-        </DetailHead>
+          states={account && <AccountStates account={account} />}
+          id={detail}
+        />
         <AdminNavigation current="users" />
         {erasure && (
           <div role="status" className={SUMMARY}>

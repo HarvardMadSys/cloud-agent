@@ -7,8 +7,7 @@ import { Select } from '@/components/ui/Select';
 import { saveRunningTurns } from '@/lib/api/accountAdmin';
 import type { AccountEntry, RunningTurns, RunningTurnsMode } from '@/lib/api/accounts';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { Section } from '../console';
-import { FORM_ACTIONS, FORM_HELP, Notice } from './detail';
+import { Section, FORM_ACTIONS, FORM_HELP, Notice } from '../console';
 
 /** As the control plane accepts. */
 const MAX_LIMIT = 10_000;

@@ -34,6 +34,7 @@ import {
   DATA_TD,
   DATA_TH,
   DETAIL_COLUMN,
+  DETAIL_LINK,
   Fact,
   Facts,
   FINE_PRINT,
@@ -41,8 +42,9 @@ import {
   Section,
   Status,
   TABLE_SCROLL,
+  BackLink,
+  DetailHead,
 } from '../../../console';
-import { BackLink, DetailHead, HEAD_ID } from '../../detail';
 import { accessDenied, AdminRequired, BUTTON, ErrorNotice, Time } from '../../../shared';
 
 /** A cell of the members table that stays on one line; the table scrolls sideways instead. */
@@ -83,7 +85,7 @@ function ShowInPeople({ team }: { team: AdminTeamSummary }) {
   return (
     <Link
       href={`/admin/users?team=${encodeURIComponent(team.id)}`}
-      className="ui-focus-ring rounded text-sm text-accent hover:underline"
+      className={`text-sm ${DETAIL_LINK}`}
     >
       Show in People
     </Link>
@@ -237,19 +239,18 @@ export default function AdminTeamPage() {
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
         <DetailHead
           back={<BackLink href="/admin/users/teams">Admin · Users · Teams</BackLink>}
-          title={team?.name ?? (missing ? 'Team not found' : 'Team')}
-        >
-          <p className={HEAD_ID}>{teamId}</p>
-          {team?.state === 'deleted' && (
-            <p className="mt-2 text-sm leading-5">
+          name={team?.name ?? (missing ? 'Team not found' : 'Team')}
+          states={
+            team?.state === 'deleted' && (
               <Status tone="off">
                 <span>
                   Deleted <Time value={team.deleted_at} />
                 </span>
               </Status>
-            </p>
-          )}
-        </DetailHead>
+            )
+          }
+          id={teamId}
+        />
         <AdminNavigation current="users" />
         <OwnerNotice detail={detail} />
 

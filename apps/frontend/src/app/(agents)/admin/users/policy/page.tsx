@@ -16,17 +16,18 @@ import {
 import { getErrorMessage } from '@/lib/utils/errors';
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../AdminPageHeader';
-import { DETAIL_COLUMN, PAGE_STACK, Section } from '../../console';
-import { TypedConfirmation } from '../../TypedConfirmation';
 import {
+  DETAIL_COLUMN,
+  PAGE_STACK,
+  Section,
   BackLink,
   DetailHead,
-  FLAT_CONFIRMATION,
   FORM_LABEL,
   FORM_ROW,
-  HEAD_NOTE,
   Notice,
-} from '../detail';
+} from '../../console';
+import { TypedConfirmation } from '../../TypedConfirmation';
+import { FLAT_CONFIRMATION } from '../detail';
 
 function DomainList() {
   const t = useT();
@@ -217,10 +218,9 @@ export default function AccountPolicyPage() {
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
         <DetailHead
           back={<BackLink href="/admin/users">{t('adminAccounts.back')}</BackLink>}
-          title={t('adminAccounts.tool.policy')}
-        >
-          <p className={HEAD_NOTE}>{t('adminAccounts.policy.description')}</p>
-        </DetailHead>
+          name={t('adminAccounts.tool.policy')}
+          description={t('adminAccounts.policy.description')}
+        />
         <AdminNavigation current="users" />
         <div className={`${DETAIL_COLUMN} max-w-3xl`}>
           <DomainList />

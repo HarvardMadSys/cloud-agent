@@ -1,6 +1,7 @@
 import type { AdminSandbox, AdminSandboxDetail } from '@/lib/api/adminSandboxes';
 
-import { ErrorNotice, number, Time } from '../shared';
+import { Notice, SECTION_HEADING } from '../console';
+import { number, Time } from '../shared';
 
 /**
  * Where a deletion stands: in progress, finished, out of automatic retries,
@@ -20,19 +21,19 @@ export function SandboxDeletionNotes({
   return (
     <>
       {sandbox.deletion_state === 'pending' && !sandbox.deletion_retry_exhausted_at && (
-        <p role="status" className="mt-2 text-sm text-amber-700 dark:text-amber-400">
+        <Notice warning>
           {sandbox.deletion_discard
             ? 'Deleting the retained container without an S3 archive. Workspace files will not be uploaded.'
             : 'Archiving to S3. Waiting for the archive to be uploaded and verified before deletion.'}
-        </p>
+        </Notice>
       )}
       {sandbox.deletion_state === 'archived' && !sandbox.deletion_retry_exhausted_at && (
-        <p role="status" className="mt-2 text-sm text-amber-700 dark:text-amber-400">
+        <Notice warning>
           Archive verified in S3. Waiting for the host to delete the retained container.
-        </p>
+        </Notice>
       )}
       {deletionComplete && (
-        <p role="status" className="mt-2 text-sm text-gray-700 dark:text-gray-200">
+        <Notice>
           {sandbox.deletion_discard
             ? 'Sandbox deleted without an S3 archive. Workspace files and native session history on the host are gone; live native resume is no longer available.'
             : 'Sandbox deleted. Its files and native session history are archived in S3; live native resume is no longer available.'}
@@ -42,21 +43,21 @@ export function SandboxDeletionNotes({
               Deleted <Time value={sandbox.deleted_at} />.
             </>
           )}
-        </p>
+        </Notice>
       )}
       {sandbox.deletion_retry_exhausted_at && (
-        <ErrorNotice>
+        <Notice error>
           Automatic deletion retries stopped. Resume deletion to continue the same request and
           retain any verified archive receipt.
-        </ErrorNotice>
+        </Notice>
       )}
       {sandbox.deletion_state === 'failed' && (
-        <ErrorNotice>
+        <Notice error>
           Deletion failed:{' '}
           {sandbox.deletion_error ?? 'The host could not complete the archive and deletion.'}
-        </ErrorNotice>
+        </Notice>
       )}
-      {retryError && <ErrorNotice>Deletion is waiting to retry: {retryError}</ErrorNotice>}
+      {retryError && <Notice error>Deletion is waiting to retry: {retryError}</Notice>}
     </>
   );
 }
@@ -64,7 +65,7 @@ export function SandboxDeletionNotes({
 /** The S3 archive a deletion uploaded: its key, and its checksum and size when known. */
 export function DeletionArchiveReceipt({ sandbox }: { sandbox: AdminSandbox }) {
   return (
-    <div className="mt-2 break-all text-xs text-secondary">
+    <div className="break-all text-xs leading-5 text-secondary">
       <p>
         S3 archive: <code>{sandbox.deletion_archive_key}</code>
       </p>
@@ -87,12 +88,12 @@ export function DeletionAttempts({
   attempts: AdminSandboxDetail['deletion_attempts'];
 }) {
   return (
-    <section aria-label="Deletion attempts" className="mt-3 space-y-2">
-      <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100">Deletion attempts</h3>
+    <section aria-label="Deletion attempts">
+      <h3 className={`border-b border-border pb-2 ${SECTION_HEADING}`}>Deletion attempts</h3>
       {attempts.map((attempt) => (
         <article
           key={attempt.correlation_id}
-          className="rounded border border-gray-200 p-2 text-xs text-gray-600 dark:border-white/10 dark:text-gray-300"
+          className="border-b border-border/60 py-2.5 text-xs leading-5 text-secondary last:border-b-0"
         >
           <p>
             Attempt {attempt.attempt_number} · {attempt.outcome.replaceAll('_', ' ')} ·{' '}

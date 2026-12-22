@@ -14,7 +14,6 @@ import {
 import type { AdminRunFilters } from '@/lib/api/adminRuns';
 
 import { AdminNavigation } from '../../AdminNavigation';
-import { CopyableId } from '../../CopyableId';
 import { ADMIN_PAGE } from '../../AdminPageHeader';
 import {
   DATA_ROW,
@@ -30,8 +29,11 @@ import {
   PAGE_STACK,
   Section,
   TABLE_SCROLL,
+  BackLink,
+  DETAIL_LINK,
+  DetailHead,
 } from '../../console';
-import { BackLink, DetailHead, SECTION_TEXT } from '../../runs/detail';
+import { SECTION_TEXT } from '../../runs/detail';
 import { RunStatus } from '../../runs/RunStatus';
 import { AdminRequired, BUTTON, ErrorNotice, Time, TimeWithUtc } from '../../shared';
 import { useCursorPages } from '../../useCursorPages';
@@ -103,8 +105,8 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK} [&_[role=alert]]:my-0`}>
-        <BackLink href={`/admin/activity${context}`}>← All sessions</BackLink>
         <SessionHead
+          back={<BackLink href={`/admin/activity${context}`}>All sessions</BackLink>}
           conversation={page?.conversation}
           actions={
             <button
@@ -163,18 +165,21 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
 
 /** The session's name, state and ID; "Session details" until it is read. */
 function SessionHead({
+  back,
   conversation,
   actions,
 }: {
+  back: ReactNode;
   conversation: AdminConversationDetail['conversation'] | undefined;
   actions: ReactNode;
 }) {
   return (
     <DetailHead
+      back={back}
       name={conversation ? sessionHeading(conversation) : 'Session details'}
       description="Inspect session activity, agent turns, and resource usage."
       actions={actions}
-      status={
+      states={
         conversation && (
           <>
             <RunStatus state={conversation.state} />
@@ -186,8 +191,9 @@ function SessionHead({
           </>
         )
       }
+      id={conversation?.thread_id}
+      idName="session ID"
     >
-      {conversation && <CopyableId value={conversation.thread_id} name="session ID" />}
       {conversation && !conversation.title && (
         <p className={`mt-1 ${FINE_PRINT}`}>
           Admin pages do not show titles taken from the owner&apos;s prompt.
@@ -265,7 +271,7 @@ function TurnsTable({
                 {turn.fork_source_job_id && (
                   <Link
                     href={`/admin/runs/${encodeURIComponent(turn.fork_source_job_id)}`}
-                    className="ui-focus-ring block rounded-sm text-xs text-accent hover:underline"
+                    className={`block text-xs ${DETAIL_LINK}`}
                   >
                     Inherited · view original execution
                   </Link>

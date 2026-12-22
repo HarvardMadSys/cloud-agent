@@ -14,6 +14,9 @@ import { FINE_PRINT, SECTION_HEADING, Status, type StatusTone } from '../console
 import { SETTING_LABEL, SETTING_ROW } from '../settings/settingRows';
 import { Time } from '../shared';
 
+/** A line a form or a panel says about itself, in the warning ink: the console's. */
+export { WARNING_TEXT } from '../console';
+
 export const inputClass =
   'ui-input min-h-11 w-full disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-status-error';
 export const buttonClass = 'ui-button ui-button-secondary min-h-11';
@@ -33,9 +36,6 @@ export function revealInvalidControl(event: SyntheticEvent<HTMLFormElement>) {
     section = section.parentElement?.closest('details') ?? null;
   }
 }
-
-/** A line a form or a panel says about itself, in the warning ink, on the page. */
-export const WARNING_TEXT = 'text-sm leading-6 text-status-warning';
 
 /** One row of a form that is not a labelled field: a tick box, a note or a choice. */
 export const FORM_ROW = 'border-t border-border/60 py-3.5 first:border-t-0';

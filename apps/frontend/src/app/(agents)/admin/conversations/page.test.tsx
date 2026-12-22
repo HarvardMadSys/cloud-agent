@@ -435,7 +435,7 @@ describe('session turns', () => {
       'href',
       `/admin/runs/job-3?${context.query}`,
     );
-    expect(screen.getByRole('link', { name: '← All sessions' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'All sessions' })).toHaveAttribute(
       'href',
       `/admin/activity?${context.query}`,
     );
@@ -460,7 +460,7 @@ describe('session turns', () => {
     render(<SessionDetail />);
     await screen.findByRole('heading', { name: 'Fix login' });
     await screen.findByRole('link', { name: 'Turn 1' });
-    expect(screen.getByRole('link', { name: '← All sessions' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'All sessions' })).toHaveAttribute(
       'href',
       '/admin/activity',
     );

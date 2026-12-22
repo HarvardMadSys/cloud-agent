@@ -13,7 +13,6 @@ import { conversationLink } from '../../conversations/filters';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { AdminNavigation } from '../../AdminNavigation';
-import { CopyableId } from '../../CopyableId';
 import { ADMIN_PAGE } from '../../AdminPageHeader';
 import { Resources } from '../Resources';
 import { serverName } from '../../serverName';
@@ -23,8 +22,14 @@ import { TurnFailure } from '../TurnFailure';
 import { duration, sampleResult } from '../../measurements/present';
 import { EMPTY_SELECTION, MEASUREMENTS_PATH, selectionHref } from '../../measurements/selection';
 import { accessDenied, AdminRequired, BUTTON, dateTime, ErrorNotice } from '../../shared';
-import { DETAIL_COLUMN, PAGE_STACK } from '../../console';
-import { BackLink, DETAIL_LINK, DetailHead } from '../detail';
+import {
+  DETAIL_COLUMN,
+  PAGE_STACK,
+  BackLink,
+  DETAIL_LINK,
+  DetailHead,
+  WARNING_TEXT,
+} from '../../console';
 import { RunStatus } from '../RunStatus';
 import { UsageSnapshot } from '../UsageSnapshot';
 
@@ -166,10 +171,12 @@ function RunDetails({ jobId }: { jobId: string }) {
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK} [&_[role=alert]]:my-0`}>
-        <BackLink href={sessionHref ?? '/admin/activity'}>
-          {sessionHref ? '← Back to session' : '← All sessions'}
-        </BackLink>
         <TurnHead
+          back={
+            <BackLink href={sessionHref ?? '/admin/activity'}>
+              {sessionHref ? 'Back to session' : 'All sessions'}
+            </BackLink>
+          }
           run={detail?.run}
           sessionHref={sessionHref}
           actions={
@@ -202,7 +209,7 @@ function RunDetails({ jobId }: { jobId: string }) {
                 sessionHref={sessionHref}
               />
               {restarted && (
-                <p className="text-sm leading-6 text-status-warning" title={RESTART_SCOPE}>
+                <p className={WARNING_TEXT} title={RESTART_SCOPE}>
                   {restarted}
                 </p>
               )}
@@ -226,20 +233,25 @@ function RunDetails({ jobId }: { jobId: string }) {
 
 /** The turn's number, session title, state and ID; "Turn details" until it is read. */
 function TurnHead({
+  back,
   run,
   sessionHref,
   actions,
 }: {
+  back: ReactNode;
   run: AdminRunDetail['run'] | undefined;
   sessionHref: string | null;
   actions: ReactNode;
 }) {
   return (
     <DetailHead
+      back={back}
       name={run ? `Turn ${run.turn_no}` : 'Turn details'}
       description="Inspect execution results, inference requests, and resource usage for this turn."
       actions={actions}
-      status={
+      id={run?.id}
+      idName="turn ID"
+      states={
         run && (
           <>
             <RunStatus state={run.state} />
@@ -259,7 +271,6 @@ function TurnHead({
           )}
         </p>
       )}
-      {run && <CopyableId value={run.id} name="turn ID" />}
     </DetailHead>
   );
 }
