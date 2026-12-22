@@ -690,3 +690,17 @@ def require_store(store: _StoreT | None) -> _StoreT:
     if store is None:
         raise typed_error(503, "unavailable", "Agent jobs require a configured database.")
     return store
+
+
+def require_jobs_store(store: _StoreT | None) -> _StoreT:
+    """Return the store or 503 — agent jobs are an optional deployment part.
+
+    :func:`require_store` for the routes that manage and serve the runner hosts,
+    whose refusal is a plain sentence rather than a typed error.
+    """
+    if store is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Agent jobs are not configured for this deployment.",
+        )
+    return store

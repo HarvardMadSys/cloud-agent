@@ -57,7 +57,7 @@ from cloud_agent.api._mcp_relay_callers import (
     recheck_authorized,
     recheck_fence,
     refresh_catalogue_entry,
-    refused,
+    require_relay_store,
     residency_fence,
     resolve_live_binding,
 )
@@ -911,10 +911,7 @@ async def mcp_host_post(
     store: McpRelayStorage | None = Depends(get_storage),
 ) -> Any:
     """Serve every connection of one job from a single MCP endpoint."""
-    if store is None:
-        raise refused(
-            503, "invalid_request_error", "MCP is unavailable without a configured database."
-        )
+    store = require_relay_store(store)
     identity = await authorize_fence(authorization, store)
     return await _host_post(
         identity=identity, store=store, request=request, authorization=authorization

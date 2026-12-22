@@ -89,16 +89,12 @@ async def start_model_sign_in(
     try:
         url = await start_sign_in(require_store(store), user_id=user["user_id"])
     except SignInLimitReached:
-        raise HTTPException(
+        raise typed_error(
             429,
-            {
-                "error": {
-                    "type": "model_sign_in_rate_limited",
-                    "message": "You started signing in too many times in the last hour. "
-                    "Try again later, or add the connection by hand.",
-                }
-            },
-            headers={"Retry-After": "3600"},
+            "model_sign_in_rate_limited",
+            "You started signing in too many times in the last hour. "
+            "Try again later, or add the connection by hand.",
+            **{"Retry-After": "3600"},
         ) from None
     return ModelSignInStart(authorization_url=url)
 
