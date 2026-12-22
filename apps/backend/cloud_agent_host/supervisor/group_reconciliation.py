@@ -627,8 +627,9 @@ class GroupReconciler:
                 raise SessionLeaseLost("shared sandbox membership changed during observation")
             if group.inspection == observed and group.life.generation == lifecycle_generation:
                 if current is None:
-                    member.context_status = "lost"
-                    member.resident_state = "lost"
+                    # The container is shared: every member lost it, as
+                    # list_for_thread and the inspection check also record.
+                    self._state.mark_container_lost_locked(group)
                     raise RetainedChatLost("shared sandbox container is missing")
                 self._state.accept_inspection_locked(group, current)
             elif group.life.container_lost:
