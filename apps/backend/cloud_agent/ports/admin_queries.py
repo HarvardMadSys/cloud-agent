@@ -185,7 +185,10 @@ class AdminRunQueries(Protocol):
     async def get_run(self, job_id: str) -> dict[str, Any] | None:
         """Fetch the list's metadata fields, the session's sandbox and a failure's reason name.
 
-        Never SELECT *, and never a failure's stored message.
+        Never SELECT *, and never a failure's stored message. For a failed turn
+        the reason is the name of the first failure pattern its stored message
+        matches, and the exit code the message names; the message itself stays
+        in the database (:mod:`cloud_agent.domain.turn_failures`).
         """
         ...
 
@@ -194,11 +197,23 @@ class AdminRunQueries(Protocol):
         ...
 
     async def usage_inputs(self, job_id: str) -> dict[str, Any]:
-        """Project numeric usage and hashed identities for accounting and timing."""
+        """Project numeric usage and hashed identities for accounting and timing.
+
+        Hashing response and tool IDs preserves equality without fetching their
+        arbitrary text. Tool pairs stay within an execution. Attempt totals,
+        duplicate blocks, zero-output detection and each runtime's cache
+        convention still use the shared summarizer.
+        """
         ...
 
     async def resources(self, job_id: str, attempt_id: int) -> dict[str, Any] | None:
-        """Read one attempt's resource rows with their original source and gaps."""
+        """Read one attempt's resource rows with their original source and gaps.
+
+        ``turn_summary`` is returned as the stored snapshot, not as the
+        response projection: the caller runs it through the shared reducer,
+        which is also what the Runs list uses. Selecting the projection here
+        would be a second implementation of the same rules.
+        """
         ...
 
 
@@ -272,6 +287,19 @@ class AdminUsageQueries(Protocol):
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Read one selection's jobs and their attempts' usage from one view.
 
+        Every statement shares one read-only repeatable-read transaction, so
+        the job metadata the aggregate counts and the usage it sums can only
+        describe the same instant: never a run still ``running`` beside the
+        usage its finished attempt had already reported.
+
+        The cohort is read first, then its attempts are counted before any is
+        read. An oversized selection is refused rather than trimmed, so no total
+        is quietly computed from a subset of the runs that matched.
+
+        Returns:
+            The cohort rows, and one row per attempt with ``job_id``,
+            ``attempt_id``, ``attempt_no``, ``saw_usage`` and its token counters.
+
         Raises:
             UsageQueryTooLarge: If the selection exceeds any budget.
             UsageQueryUnavailable: If a statement fails or exceeds its timeout.
@@ -290,6 +318,21 @@ class AdminUsageQueries(Protocol):
         deadline: float,
     ) -> AsyncIterator[tuple[list[dict[str, Any]], list[dict[str, Any]]]]:
         """Yield one owner's selection, or every owner's, as consecutive bounded batches.
+
+        ``user_id`` ``None`` selects every owner's runs, as :meth:`selection`
+        does without a user filter.
+
+        Every batch is read in the same read-only repeatable-read transaction,
+        so the batches together describe one instant exactly as a single
+        selection would. A batch holds at most ``max_runs`` runs and
+        ``max_attempts`` attempts; one that would not is retried at half the
+        size, down to :data:`MIN_BATCH_RUNS`. Nothing is skipped: the batches
+        partition every run the predicate selects. Rollups reduced on the way
+        are stored once the read is over, as :meth:`selection` stores them.
+
+        Yields:
+            Each batch's cohort rows and their attempt rows, shaped as
+            :meth:`selection` returns them.
 
         Raises:
             UsageQueryTooLarge: If even the smallest batch exceeds a budget.

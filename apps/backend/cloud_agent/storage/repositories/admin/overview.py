@@ -10,7 +10,9 @@ audit rows whose actor is that token, as the Audit log records them.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
+
+from cloud_agent.ports.admin_queries import AdminOverviewQueries
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -24,15 +26,15 @@ if TYPE_CHECKING:
 SHARED_TOKEN_ACTOR = "admin-token"
 
 
-class PostgresAdminOverviewQueries:
+class PostgresAdminOverviewQueries(AdminOverviewQueries):
     """Read-only counts for the admin Overview."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Use the Agent database's existing connection pool."""
         self._pool = pool
 
+    @override
     async def pending_applications(self) -> tuple[int, datetime | None]:
-        """How many applications wait for review, and when the oldest was submitted."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT count(*) AS waiting, min(submitted_at) AS oldest "
@@ -42,8 +44,8 @@ class PostgresAdminOverviewQueries:
             return 0, None
         return int(row["waiting"]), row["oldest"]
 
+    @override
     async def failed_turns(self, *, since: datetime, until: datetime) -> int:
-        """How many turns created in ``[since, until)`` ended failed."""
         async with self._pool.acquire() as conn:
             count = await conn.fetchval(
                 "SELECT count(*) FROM agent_jobs "
@@ -53,8 +55,8 @@ class PostgresAdminOverviewQueries:
             )
         return int(count or 0)
 
+    @override
     async def shared_token_actions(self, *, since: datetime) -> tuple[int, datetime | None]:
-        """How many audit entries the shared ``ADMIN_TOKEN`` wrote from ``since``, and the newest."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT count(*) AS actions, max(created_at) AS latest "

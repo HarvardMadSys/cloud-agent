@@ -19,8 +19,9 @@ matching nothing.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
+from cloud_agent.ports.admin_queries import AdminAccountImpactQueries
 from cloud_agent.storage._sql.local_accounts import TERMINATION_OPEN_SQL
 from cloud_agent.storage._sql.local_erasure import (
     HOST_UNSETTLED_RUNS_SQL,
@@ -107,15 +108,15 @@ WHERE v.kind = 'provider' AND starts_with(v.value_normalized, $1 || ' ')
 """
 
 
-class PostgresAdminAccountImpactQueries:
+class PostgresAdminAccountImpactQueries(AdminAccountImpactQueries):
     """Counts behind an administrator's confirmation of an account action or an issuer change."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Use the shared Agent database pool."""
         self._pool = pool
 
+    @override
     async def account_impact(self, account_id: str) -> dict[str, Any]:
-        """Each count for the account, and whether its earlier termination is still open."""
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
@@ -129,8 +130,8 @@ class PostgresAdminAccountImpactQueries:
             found["termination_open"] = bool(await conn.fetchval(TERMINATION_OPEN_SQL, account_id))
         return found
 
+    @override
     async def provider_links(self, issuer: str, actor_account_id: str | None) -> dict[str, Any]:
-        """The accounts linked at ``issuer``: how many, administrators, without another way in."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(_PROVIDER_LINKS_SQL, issuer, actor_account_id)
         return {

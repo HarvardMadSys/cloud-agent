@@ -12,7 +12,9 @@ stores no token, client secret or program key.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
+
+from cloud_agent.ports.admin_queries import AdminCredentialQueries
 
 if TYPE_CHECKING:
     import asyncpg
@@ -79,15 +81,15 @@ _LAST_TURNS_SQL = """
 """
 
 
-class PostgresAdminCredentialQueries:
+class PostgresAdminCredentialQueries(AdminCredentialQueries):
     """The rows behind an account's list of connected credentials."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Use the shared Agent database pool."""
         self._pool = pool
 
+    @override
     async def account_credentials(self, account_id: str) -> dict[str, list[dict[str, Any]]]:
-        """The account's live rows of each kind, and the newest turn on each source."""
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),

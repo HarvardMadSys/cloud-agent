@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 from cloud_agent.domain.cursors import cursor_scope, encode_cursor
+from cloud_agent.ports.admin_queries import AdminConversationQueries
 from cloud_agent.schemas.admin_conversations import (
     AdminConversation,
     AdminConversationDetail,
@@ -66,7 +67,7 @@ _FROM = """
 """
 
 
-class PostgresAdminConversationQueries:
+class PostgresAdminConversationQueries(AdminConversationQueries):
     """Bounded admin projections, independent of owner-authenticated readers."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
@@ -82,6 +83,7 @@ class PostgresAdminConversationQueries:
             await conn.execute("SET LOCAL statement_timeout = '5s'")
             yield conn
 
+    @override
     async def list_conversations(
         self,
         *,
@@ -91,7 +93,7 @@ class PostgresAdminConversationQueries:
         cursor: ConversationCursor | None,
         limit: int,
     ) -> AdminConversationList:
-        """Group before paginating so each conversation appears exactly once."""
+        # Group before paginating so each conversation appears exactly once.
         async with self._read() as conn:
             rows = await conn.fetch(
                 f"""
@@ -144,6 +146,7 @@ class PostgresAdminConversationQueries:
             next_cursor=next_cursor,
         )
 
+    @override
     async def detail(
         self,
         thread_id: str,
@@ -154,7 +157,6 @@ class PostgresAdminConversationQueries:
         cursor: ConversationTurnsCursor | None,
         limit: int,
     ) -> AdminConversationDetail | None:
-        """Keep all turns in context, marking matches instead of hiding siblings."""
         async with self._read() as conn:
             header = await conn.fetchrow(
                 f"SELECT {_COLUMNS} {_FROM} WHERE t.id = $1",

@@ -8,11 +8,12 @@ identifiers are source constants; user selectors are bound parameters.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.domain.cursors import cursor_scope, encode_cursor
 from cloud_agent.domain.thread_stats import TOKEN_KEY_GROUPS
 from cloud_agent.domain.turn_failures import EXIT_CODE_PATTERN, FAILURE_PATTERNS
+from cloud_agent.ports.admin_queries import AdminRunQueries
 from cloud_agent.schemas import AttemptResources, ProcessObservation, ToolCallResources
 from cloud_agent.schemas.admin_observability import AdminRun, AdminRunList, RunCursor, RunFilters
 from cloud_agent.storage._sql.rows import load_json
@@ -121,7 +122,7 @@ def _fold_run_resource_summary(row: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
-class PostgresAdminRunQueries:
+class PostgresAdminRunQueries(AdminRunQueries):
     """Admin-only queries, kept separate from ownership-enforcing store reads."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
@@ -137,6 +138,7 @@ class PostgresAdminRunQueries:
             await conn.execute("SET LOCAL statement_timeout = '5s'")
             yield conn
 
+    @override
     async def list_runs(
         self,
         *,
@@ -146,7 +148,7 @@ class PostgresAdminRunQueries:
         cursor: RunCursor | None,
         limit: int,
     ) -> AdminRunList:
-        """Read a page of turns across owners, with a creation-time tie breaker."""
+        # Read a page of turns across owners, with a creation-time tie breaker.
         async with self._read() as conn:
             rows = await conn.fetch(
                 f"""
@@ -194,14 +196,8 @@ class PostgresAdminRunQueries:
             )
         return AdminRunList(runs=page, since=since, until=until, next_cursor=next_cursor)
 
+    @override
     async def get_run(self, job_id: str) -> dict[str, Any] | None:
-        """Fetch the same explicit metadata fields as the list, never SELECT *.
-
-        The detail also names the session's sandbox and, for a failed turn,
-        why it failed: the name of the first failure pattern its stored
-        message matches, and the exit code the message names. The message
-        itself stays in the database (:mod:`cloud_agent.domain.turn_failures`).
-        """
         reasons, patterns = zip(*FAILURE_PATTERNS, strict=True)
         async with self._read() as conn:
             row = await conn.fetchrow(
@@ -230,11 +226,8 @@ class PostgresAdminRunQueries:
             return None
         return _fold_run_resource_summary(dict(row))
 
+    @override
     async def attempts(self, job_id: str) -> list[dict[str, Any]]:
-        """Read execution identities without lease credentials or failure text.
-
-        Each names its host by ID and by the name the Servers page shows.
-        """
         async with self._read() as conn:
             rows = await conn.fetch(
                 f"""
@@ -249,14 +242,8 @@ class PostgresAdminRunQueries:
             )
         return [dict(row) for row in rows]
 
+    @override
     async def usage_inputs(self, job_id: str) -> dict[str, Any]:
-        """Project numeric usage and hashed identities for accounting and timing.
-
-        Hashing response and tool IDs preserves equality without fetching their
-        arbitrary text. Tool pairs stay within an execution. Attempt totals,
-        duplicate blocks, zero-output detection and each runtime's cache
-        convention still use the shared summarizer.
-        """
         async with self._read() as conn:
             attempts = await conn.fetch(
                 "SELECT id AS attempt_id, job_id, started_at FROM agent_attempts WHERE job_id = $1",
@@ -308,14 +295,8 @@ class PostgresAdminRunQueries:
             "events": [{**dict(row), "payload": load_json(row["payload"])} for row in rows],
         }
 
+    @override
     async def resources(self, job_id: str, attempt_id: int) -> dict[str, Any] | None:
-        """Read one attempt's resource rows with their original source and gaps.
-
-        ``turn_summary`` is returned as the stored snapshot, not as the
-        response projection: the caller runs it through the shared reducer,
-        which is also what the Runs list uses. Selecting the projection here
-        would be a second implementation of the same rules.
-        """
         async with self._read() as conn:
             row = await conn.fetchrow(
                 f"""
