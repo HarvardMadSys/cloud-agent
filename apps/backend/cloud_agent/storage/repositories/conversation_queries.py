@@ -10,10 +10,11 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
 from cloud_agent.domain.thread_history import THREAD_PAGE_SIZE
+from cloud_agent.ports.conversation_queries import ConversationQueries
 from cloud_agent.storage._sql.jobs import (
     CONVERSATION_STATE_SQL,
     JOB_SELECT,
@@ -62,27 +63,27 @@ if TYPE_CHECKING:
 _PIN_KEY = "COALESCE(t.pinned_at, '-infinity'::timestamptz)"
 
 
-class PostgresConversationQueries:
+class PostgresConversationQueries(ConversationQueries):
     """Reading conversations, their jobs, and the project list."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
+    @override
     async def notification_state(
         self, *, user_id: str, cursor: str | None = None, limit: int = 200
     ) -> dict[str, Any]:
-        """Bootstrap active jobs, then read only durable owner changes."""
         if not 1 <= limit <= 200:
             raise ValueError("Notification-state page size must be between 1 and 200")
         return await read_notification_state(
             self._pool, user_id=user_id, cursor_value=cursor, limit=limit
         )
 
+    @override
     async def list_read_receipts(
         self, *, user_id: str, after: int | None = None, limit: int = READ_RECEIPT_BATCH_SIZE
     ) -> dict[str, Any]:
-        """Page changed receipts after a committed revision, including an empty checkpoint."""
         if not 1 <= limit <= READ_RECEIPT_BATCH_SIZE:
             raise ValueError(
                 f"Read receipt page size must be between 1 and {READ_RECEIPT_BATCH_SIZE}"
@@ -113,6 +114,7 @@ class PostgresConversationQueries:
             "sync_cursor": cursor,
         }
 
+    @override
     async def get_thread_for_job(
         self,
         *,
@@ -123,7 +125,6 @@ class PostgresConversationQueries:
         limit: int = THREAD_PAGE_SIZE,
         anchor: bool = False,
     ) -> dict[str, Any] | None:
-        """Return a bounded, prompt-first page of an owned, undeleted conversation."""
         async with self._pool.acquire() as conn:
             return await read_thread_page(
                 conn,
@@ -135,6 +136,7 @@ class PostgresConversationQueries:
                 anchor=anchor,
             )
 
+    @override
     async def get_thread_message_chunk(
         self,
         *,
@@ -144,7 +146,6 @@ class PostgresConversationQueries:
         offset: int,
         limit: int,
     ) -> dict[str, Any] | None:
-        """Read a bounded content slice without exposing another owner's message."""
         async with self._pool.acquire() as conn:
             return await read_message_chunk(
                 conn,
@@ -155,19 +156,16 @@ class PostgresConversationQueries:
                 limit=limit,
             )
 
+    @override
     async def get_job(self, job_id: str) -> dict[str, Any] | None:
-        """Fetch one job by id."""
         async with self._pool.acquire() as conn:
             return await read_job(conn, job_id)
 
+    @override
     async def owns_job(self, *, job_id: str, user_id: str) -> bool:
-        """Whether the job is this owner's and its conversation is not deleted.
-
-        :meth:`get_job` answers the same question for a route that checks
-        ownership and then reads nothing of the job, at the price of the job's
-        summary columns, its skills, and every sandbox subquery. This is two
-        primary-key probes, under the same join and the same conditions.
-        """
+        # get_job answers the same question at the price of the job's summary
+        # columns, its skills, and every sandbox subquery. This is two
+        # primary-key probes, under the same join and the same conditions.
         async with self._pool.acquire() as conn:
             owned = await conn.fetchval(
                 """
@@ -183,30 +181,23 @@ class PostgresConversationQueries:
             )
         return bool(owned)
 
+    @override
     async def at_running_turn_cap(
         self, *, user_id: str, default_cap: int, except_job_id: str | None = None
     ) -> bool:
-        """Whether this owner's running turns, but for one, have reached their effective cap."""
         async with self._pool.acquire() as conn:
             return await owner_at_running_cap(
                 conn, user_id, default=default_cap, except_job_id=except_job_id
             )
 
+    @override
     async def owner_changes(
         self, *, user_id: str, job_ids: list[str], thread_ids: list[str]
     ) -> dict[str, list[dict[str, Any]]]:
-        """The current values an owner's tabs show for these jobs and threads.
-
-        ``jobs`` and ``threads``, each row with its ``revision``; a thread also
-        with its goal's ``goal_revision``, which every goal write moves. Only
-        rows the owner holds are returned; an id that is missing was removed or
-        is not theirs, and the caller reports it as gone.
-
-        Planned for the owner every time, as the list reads are: each of the
-        owner's tabs runs this for every change it is sent, and the generic
-        plan looked for the rows among all of the owner's (with 10,000
-        conversations, 2 to 10 ms instead of 0.5 ms).
-        """
+        # Planned for the owner every time, as the list reads are: each of the
+        # owner's tabs runs this for every change it is sent, and the generic
+        # plan looked for the rows among all of the owner's (with 10,000
+        # conversations, 2 to 10 ms instead of 0.5 ms).
         jobs: list[asyncpg.Record] = []
         threads: list[asyncpg.Record] = []
         async with self._pool.acquire() as conn, conn.transaction(readonly=True):
@@ -235,13 +226,8 @@ class PostgresConversationQueries:
                 )
         return {"jobs": [dict(row) for row in jobs], "threads": [dict(row) for row in threads]}
 
+    @override
     async def latest_turn(self, *, thread_id: str) -> dict[str, Any] | None:
-        """The newest turn of this conversation, whatever state it is in.
-
-        Deliberately not only finished turns: the decision has to be able to see
-        a turn that is still running, because "a person's turn is in flight" is
-        the reason to wait rather than the reason to schedule.
-        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
@@ -258,41 +244,19 @@ class PostgresConversationQueries:
             )
         return None if row is None else job_row_to_dict(row)
 
+    @override
     async def get_job_for_update(self, *, conn: Any, job_id: str) -> dict[str, Any] | None:
-        """Read one turn inside the caller's transaction, taking its row lock.
-
-        The decision re-reads the turn it is about to judge under the same
-        transaction that writes the outcome. Between the read that built the
-        context and this one the turn can have been reaped, retried or
-        superseded, and a decision made about a turn that has since changed is a
-        decision about nothing.
-        """
         row = await conn.fetchrow(
             f"{JOB_SELECT} WHERE j.id = $1 FOR UPDATE OF j",
             job_id,
         )
         return None if row is None else job_row_to_dict(row)
 
+    @override
     async def latest_assistant_message_state(self, *, job_id: str) -> dict[str, Any] | None:
-        """The last assistant message, and whether the runtime clipped it.
-
-        ``truncated`` is the difference between "the model said nothing more"
-        and "the transport stopped carrying what it said". A report reader has
-        to tell those apart: the report block is at the *end* of a message, so a
-        clipped one is a message whose answer may have been removed, and reading
-        it as silence is exactly the failure the completeness rule exists to
-        prevent.
-
-        Ordered by insert, not by time: every assistant message mirrors exactly
-        one ``message`` event, and the insert order *is* the order the runtime
-        emitted them. A turn that produced no assistant text reports ``None``
-        rather than the previous turn's words, which is what makes "no report"
-        distinguishable from "reported".
-
-        Read through the conversation's transcript index. No index orders a
-        reply by its job, so a read by job alone scanned every conversation's
-        transcript, once for each automatic round that finished.
-        """
+        # Read through the conversation's transcript index. No index orders a
+        # reply by its job, so a read by job alone scanned every conversation's
+        # transcript, once for each automatic round that finished.
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
@@ -307,6 +271,7 @@ class PostgresConversationQueries:
             return None
         return {"content": str(row["content"]), "truncated": bool(row["truncated"])}
 
+    @override
     async def list_jobs(
         self,
         *,
@@ -316,13 +281,6 @@ class PostgresConversationQueries:
         repo: str | None = None,
         temporary: bool = False,
     ) -> list[dict[str, Any]]:
-        """List a user's jobs with pinned threads first, then newest first.
-
-        ``repo`` narrows the page to one project, which is how the sidebar
-        pages a single project past the global newest-first window.
-        ``temporary`` narrows it to the conversations without a repository.
-        A side chat's turns are left out, as the conversation list leaves it.
-        """
         async with self._pool.acquire() as conn, conn.transaction(readonly=True):
             await conn.execute(CUSTOM_PLANS_SQL)
             rows = await conn.fetch(
@@ -348,6 +306,7 @@ class PostgresConversationQueries:
             )
         return [job_row_to_dict(row) for row in rows]
 
+    @override
     async def list_conversations(
         self,
         *,
@@ -360,34 +319,18 @@ class PostgresConversationQueries:
         cursor: str | None = None,
         temporary: bool = False,
     ) -> dict[str, Any]:
-        """Page complete owned conversations, searching their canonical title.
-
-        ``temporary`` keeps only the conversations without a repository. A
-        side chat (``side_chat_of``) is never listed: it belongs to the
-        conversation it was opened beside.
-
-        Activity is the thread's own update or the most recently updated of
-        its turns, whichever is later. Any turn counts, not only the newest:
-        an earlier turn completes or records a pull request after a later one
-        was cancelled, and that completion is the activity. Triggers keep it
-        on the thread's row, ``last_activity_at``, which is ``NULL`` for a
-        thread without a turn, so a page is one range of an index in the
-        list's order, and the newest turn is fetched in full only for the
-        bounded result page. Messages and job transitions move a thread; lease
-        heartbeats do not. The unique thread id breaks ties.
-
-        Pinned threads come first, by pin time: ``COALESCE(pinned_at,
-        '-infinity')`` orders as ``pinned_at DESC NULLS LAST`` does, because a
-        check keeps every pin time later than ``-infinity``. A cursor at an
-        unpinned thread is said with an equality on that key and a comparison
-        of activity and id, rather than one comparison of all three: Postgres
-        estimates a row comparison from its first column alone, and the first
-        column says nothing about how many unpinned threads remain.
-
-        A cursor is scoped to its owner and filters, and is a pagination hint,
-        never authority to read a thread. Updates may move a thread ahead of a
-        previously issued cursor; refreshing starts again from the latest page.
-        """
+        # Triggers keep activity on the thread's row, ``last_activity_at``, which
+        # is ``NULL`` for a thread without a turn, so a page is one range of an
+        # index in the list's order, and the newest turn is fetched in full only
+        # for the bounded result page.
+        #
+        # ``COALESCE(pinned_at, '-infinity')`` orders as ``pinned_at DESC NULLS
+        # LAST`` does, because a check keeps every pin time later than
+        # ``-infinity``. A cursor at an unpinned thread is said with an equality
+        # on that key and a comparison of activity and id, rather than one
+        # comparison of all three: Postgres estimates a row comparison from its
+        # first column alone, and the first column says nothing about how many
+        # unpinned threads remain.
         q = q.strip()
         if not 1 <= limit <= 200 or len(q) > 200 or "\x00" in q:
             raise ValueError("Invalid conversation search parameters")
@@ -475,21 +418,8 @@ class PostgresConversationQueries:
             "next_cursor": next_cursor,
         }
 
+    @override
     async def list_projects(self, *, user_id: str, archived: bool = False) -> list[dict[str, Any]]:
-        """Summarize a user's repos, most recently active first.
-
-        The sidebar groups tasks by project, so it needs every repo the user
-        has ever run in — not just those represented in the newest-first job
-        page, which would silently drop dormant projects from the tree. Side
-        chats are not counted, as the conversation list does not show them.
-
-        The order-independent refresh fingerprint folds fixed-width row hashes,
-        not bodies or a growing string aggregate. IDs cover membership changes;
-        revisions cover mutations that leave the maximum activity unchanged.
-        The membership fingerprint also detects equal-count repo swaps, which
-        cannot safely reuse an activity-only first-page merge. Both are only
-        invalidation hints, never authority or stable cursors.
-        """
         async with self._pool.acquire() as conn, conn.transaction(readonly=True):
             await conn.execute(CUSTOM_PLANS_SQL)
             rows = await conn.fetch(
@@ -533,6 +463,7 @@ class PostgresConversationQueries:
             for row in rows
         ]
 
+    @override
     async def list_sessions(
         self,
         *,
@@ -546,18 +477,6 @@ class PostgresConversationQueries:
         include_summary: bool = True,
         temporary: bool = False,
     ) -> dict[str, Any]:
-        """Page complete conversations independently of their number of turns.
-
-        ``temporary`` selects the conversations without a repository, the way
-        ``repo`` selects one project; the facets always count every project.
-
-        Project facets apply search/state/archive filters before the selected
-        repo. The page and its counts share a database snapshot; the opaque
-        keyset remains valid when earlier rows are unarchived or deleted.
-        Row-only requests skip the full-history aggregate and return null counts.
-        Side chats are left out: archiving or deleting their conversation
-        archives or deletes them with it.
-        """
         scope = session_cursor_scope(user_id, archived, search, repo, state, temporary=temporary)
         after_at, after_id = decode_session_cursor(cursor, scope)
         async with (
@@ -632,8 +551,8 @@ class PostgresConversationQueries:
             ),
         }
 
+    @override
     async def get_thread(self, thread_id: str) -> dict[str, Any] | None:
-        """Read a visible thread for the owner's MCP selection surface."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT id, user_id, title FROM agent_threads WHERE id = $1 AND deleted_at IS NULL",

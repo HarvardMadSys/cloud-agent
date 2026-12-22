@@ -21,7 +21,7 @@ class ConversationCommands(Protocol):
     async def merge_read_receipts(
         self, *, user_id: str, receipts: list[dict[str, Any]]
     ) -> list[dict[str, Any]]:
-        """Advance owned completion receipts, ignoring invalid or obsolete inputs."""
+        """Advance owned completion receipts, ignoring invalid or obsolete inputs, without modifying chat activity."""
         ...
 
     async def create_job(
@@ -50,14 +50,16 @@ class ConversationCommands(Protocol):
     ) -> dict[str, Any]:
         """Create a queued job and return it.
 
-        ``environment_selection`` chooses the environment the new conversation
-        is bound to, and its setup script; the binding is frozen in the same
-        transaction, so every conversation created has one.
+        A null ``repo`` creates a temporary workspace: a conversation whose
+        sandbox starts empty and whose turns are never published.
 
-        ``ssh_server_ids`` enables the owner's ready SSH servers for the new
-        chat in the same transaction, so its first turn can already reach
-        them; one that is not raises ``SshServerUnavailable`` and creates
-        nothing.
+        ``environment_selection`` chooses the environment the conversation is
+        bound to (:func:`bind_environment`), and its setup script; the binding
+        is frozen in this transaction, so every conversation created has one.
+
+        ``ssh_server_ids`` are enabled for the new chat in this transaction,
+        so its first claim already carries them; any that is not the owner's
+        ready server raises ``SshServerUnavailable`` and nothing is created.
 
         ``goal`` sets the conversation's completion condition in the same
         transaction that creates it, so the first turn is already working
@@ -118,7 +120,8 @@ class ConversationCommands(Protocol):
 
         Raises ``QueuedTurnLimitReached``, having written nothing, when the
         owner already has ``max_queued_turns_per_user`` queued turns (0: no
-        limit). The caller's transaction stays usable.
+        limit). The caller's transaction stays usable: the controller puts the
+        wakeup back in it.
         """
         ...
 
@@ -127,6 +130,9 @@ class ConversationCommands(Protocol):
     ) -> dict[str, Any]:
         """Set every owned selected thread's archive state, or change none.
 
+        A selected conversation's side chats are archived or restored with it.
+        The sessions returned are the selection's, as the owner chose them.
+
         Raises ``SelectedSessionsNotFound`` when one of them is not the owner's.
         """
         ...
@@ -134,12 +140,26 @@ class ConversationCommands(Protocol):
     async def delete_sessions(self, *, thread_ids: list[str], user_id: str) -> dict[str, Any]:
         """Irreversibly hide chats from their owner while retaining audit rows.
 
-        A chat need not be archived or idle: the same commit cancels its
-        queued turns, asks a running turn to stop, pauses its goal and
-        releases its residency. ``released_residencies`` lists each released
-        generation with its host, for the caller to close on the owning host.
-        The job, residency and sandbox ledgers are kept; uploaded files and
-        unsent messages are deleted outright.
+        A chat need not be archived or idle. The thread lock serializes owner
+        deletion against follow-up insertion, native-fork preparation and
+        archive changes, so the same commit can end everything the chat would
+        otherwise keep doing: queued turns are cancelled, a running turn is
+        asked to stop, an active goal is paused, and the chat's residency is
+        released. The caller asks each returned residency's host to close
+        that member's process; a missed request is repeated by the host's next
+        residency heartbeat, which now finds it lost.
+
+        The job, residency and sandbox ledgers are kept. A fork's shared
+        workspace is never removed here; the sandbox deletion worker removes a
+        stopped sandbox once every chat in it is deleted.
+
+        Files the owner uploaded are the exception: those rows are deleted
+        rather than hidden, because they are the owner's content rather than an
+        audit trail, and nothing else would ever remove them.
+
+        A selected conversation's side chats are deleted with it, since no list
+        shows them; their residencies are among those released. The
+        ``thread_ids`` returned are the selection, as the owner chose it.
 
         Raises ``SelectedSessionsNotFound``, or ``SelectedSessionForking`` while
         a Fork of a selected chat is being made. Nothing is deleted then.
@@ -149,7 +169,10 @@ class ConversationCommands(Protocol):
     async def set_thread_archived(
         self, *, job_id: str, user_id: str, archived: bool
     ) -> dict[str, Any] | None:
-        """Archive or restore the owned thread containing ``job_id``."""
+        """Archive or restore the owned thread containing ``job_id``.
+
+        Its side chats are archived or restored with it.
+        """
         ...
 
     async def set_thread_title(
@@ -167,7 +190,9 @@ class ConversationCommands(Protocol):
         turns, and only while the title is the one taken from the prompt
         (``fallback``) or an earlier agent name (``generated``), never over an
         owner's rename or a fork's inherited title. The title is stored as
-        ``generated``.
+        ``generated``. A first turn's prompt starts with the platform's notes,
+        so Claude Code runs a ``/rename`` only from a later turn. A rename that
+        commits first is seen here, as the row is re-read once its lock is free.
         """
         ...
 

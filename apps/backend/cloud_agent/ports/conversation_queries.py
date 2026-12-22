@@ -27,7 +27,11 @@ class ConversationQueries(Protocol):
     async def list_read_receipts(
         self, *, user_id: str, after: int | None = None, limit: int = READ_RECEIPT_BATCH_SIZE
     ) -> dict[str, Any]:
-        """Page the owner's completion receipts, including archived but not deleted chats."""
+        """Page the owner's completion receipts changed after a committed revision.
+
+        Archived but not deleted chats are included, and so is an empty
+        checkpoint.
+        """
         ...
 
     async def get_thread_for_job(
@@ -40,7 +44,7 @@ class ConversationQueries(Protocol):
         limit: int = THREAD_PAGE_SIZE,
         anchor: bool = False,
     ) -> dict[str, Any] | None:
-        """Return a bounded, prompt-first page; cursor reads older, after reads newer."""
+        """Return a bounded, prompt-first page of an owned, undeleted conversation; cursor reads older, after reads newer."""
         ...
 
     async def get_thread_message_chunk(
@@ -143,6 +147,7 @@ class ConversationQueries(Protocol):
         ``repo`` narrows the page to one project, which is how the sidebar
         pages a single project past the global newest-first window.
         ``temporary`` narrows it to the conversations without a repository.
+        A side chat's turns are left out, as the conversation list leaves it.
         """
         ...
 
@@ -160,16 +165,17 @@ class ConversationQueries(Protocol):
     ) -> dict[str, Any]:
         """Page complete owned conversations, searching their canonical title.
 
-        ``temporary`` keeps only the conversations without a repository.
+        ``temporary`` keeps only the conversations without a repository. A
+        side chat (``side_chat_of``) is never listed: it belongs to the
+        conversation it was opened beside.
 
         Activity is the thread's own update or the most recently updated of
         its turns, whichever is later. Any turn counts, not only the newest:
         an earlier turn completes or records a pull request after a later one
-        was cancelled, and that completion is the activity. It is one probe of the
-        ``(thread_id, updated_at)`` index per owned thread, never an aggregate
-        over the whole history, and the newest turn is fetched in full only
-        for the bounded result page. Messages and job transitions move a
-        thread; lease heartbeats do not. The unique thread id breaks ties.
+        was cancelled, and that completion is the activity. Messages and job
+        transitions move a thread; lease heartbeats do not. Pinned threads come
+        first, by pin time, and the unique thread id breaks ties.
+
         A cursor is scoped to its owner and filters, and is a pagination hint,
         never authority to read a thread. Updates may move a thread ahead of a
         previously issued cursor; refreshing starts again from the latest page.
@@ -181,7 +187,15 @@ class ConversationQueries(Protocol):
 
         The sidebar groups tasks by project, so it needs every repo the user
         has ever run in — not just those represented in the newest-first job
-        page, which would silently drop dormant projects from the tree.
+        page, which would silently drop dormant projects from the tree. Side
+        chats are not counted, as the conversation list does not show them.
+
+        The order-independent refresh fingerprint folds fixed-width row hashes,
+        not bodies or a growing string aggregate. IDs cover membership changes;
+        revisions cover mutations that leave the maximum activity unchanged.
+        The membership fingerprint also detects equal-count repo swaps, which
+        cannot safely reuse an activity-only first-page merge. Both are only
+        invalidation hints, never authority or stable cursors.
         """
         ...
 
@@ -207,6 +221,8 @@ class ConversationQueries(Protocol):
         repo. The page and its counts share a database snapshot; the opaque
         keyset remains valid when earlier rows are unarchived or deleted.
         Row-only requests skip the full-history aggregate and return null counts.
+        Side chats are left out: archiving or deleting their conversation
+        archives or deletes them with it.
         """
         ...
 
