@@ -14,6 +14,7 @@ export const environmentZhCN: Record<keyof typeof environmentEn, string> = {
   'environment.loading': '正在加载…',
   'environment.loadFailed': '环境加载失败。仍然可以用仓库默认环境运行任务，或者重试。',
   'environment.retry': '重试',
+  'environment.everyProject': '所有项目',
   'environment.globalVariables': '个人全局变量',
   'environment.globalScope': '在你所有的项目里可用，包括空白项目',
   'environment.globalDescription': '在你所有的项目里可用，包括空白项目；环境里的同名变量优先。',

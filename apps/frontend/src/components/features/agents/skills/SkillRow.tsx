@@ -9,7 +9,7 @@ import {
   MENU_ACTIONS,
 } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
-import { SkillIcon, SkillSwitch } from './SkillDialog';
+import { SettingsRow, Switch } from '@/components/features/settings/layout';
 
 export const SOURCE_LABELS = {
   created: 'Created by you',
@@ -65,64 +65,66 @@ export function SkillRow({
   ];
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_4rem_2rem] items-center gap-2 py-4 sm:grid-cols-[minmax(0,1fr)_8rem_4rem_2rem] sm:gap-3">
-      <button
-        type="button"
-        onClick={() => onAction('view')}
-        aria-label={`View ${skill.name}`}
-        className="group flex min-w-0 items-center gap-3 text-left"
-      >
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-gray-200 text-gray-500 dark:border-white/10 dark:text-gray-400">
-          <SkillIcon />
-        </span>
-        <span className="min-w-0">
-          <span
-            className="block truncate text-sm font-medium text-gray-900 group-hover:underline dark:text-gray-100"
-            title={skill.name}
-          >
-            {skill.name}
-          </span>
-          <span className="mt-0.5 block truncate text-xs text-secondary">
+    <SettingsRow
+      as="li"
+      mono
+      title={
+        <button
+          type="button"
+          onClick={() => onAction('view')}
+          aria-label={`View ${skill.name}`}
+          className="ui-focus-ring rounded-sm text-left hover:underline"
+        >
+          {skill.name}
+        </button>
+      }
+      description={
+        <>
+          <span className="block truncate">
             {SOURCE_LABELS[skill.source]} · {skill.description}
           </span>
           {added ? (
-            <time dateTime={skill.created_at} className="mt-1 block text-xs text-muted sm:hidden">
+            <time
+              dateTime={skill.created_at}
+              title={new Date(skill.created_at).toLocaleString()}
+              className="block"
+            >
               {added}
             </time>
           ) : null}
-        </span>
-      </button>
-      <span className="hidden text-right text-xs text-muted sm:block">
-        {added ? (
-          <time dateTime={skill.created_at} title={new Date(skill.created_at).toLocaleString()}>
-            {added}
-          </time>
-        ) : null}
+        </>
+      }
+    >
+      <span
+        aria-hidden="true"
+        title="Automatically enable skills in new tasks"
+        className="text-[13px] leading-5 text-muted"
+      >
+        Auto-use
       </span>
-      <span className="flex justify-center">
-        <SkillSwitch
-          label={`Auto-use ${skill.name} in new tasks`}
-          checked={skill.default_enabled}
-          onChange={onToggle}
-          busy={busy}
-        />
-      </span>
+      <Switch
+        aria-label={`Auto-use ${skill.name} in new tasks`}
+        checked={skill.default_enabled}
+        onChange={onToggle}
+        busy={busy}
+      />
       <div className="relative">
         <button
           ref={trigger}
           type="button"
           aria-label={`Manage ${skill.name}`}
+          title={`Manage ${skill.name}`}
           aria-haspopup="menu"
           aria-expanded={open}
           aria-controls={open ? id : undefined}
           onClick={() => setOpen(!open)}
           onKeyDown={popup.triggerKeyDown}
-          className="ui-focus-ring flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-surface-hover hover:text-foreground"
+          className="ui-icon-button ui-button-ghost min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
         >
-          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-            <circle cx="12" cy="5" r="1.75" />
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="5" cy="12" r="1.75" />
             <circle cx="12" cy="12" r="1.75" />
-            <circle cx="12" cy="19" r="1.75" />
+            <circle cx="19" cy="12" r="1.75" />
           </svg>
         </button>
         {open ? (
@@ -153,6 +155,6 @@ export function SkillRow({
           </div>
         ) : null}
       </div>
-    </div>
+    </SettingsRow>
   );
 }

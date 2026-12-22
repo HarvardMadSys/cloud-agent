@@ -2,6 +2,15 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
+import {
+  SettingsBadge,
+  SettingsGroup,
+  SettingsRow,
+  SettingsSection,
+  StatusText,
+  type StatusTone,
+} from '@/components/features/settings/layout';
+import { SettingsPage } from '@/components/features/settings/SettingsPage';
 import { Select } from '@/components/ui/Select';
 import {
   MENU_POSITIONED,
@@ -21,18 +30,26 @@ import {
 } from '@/lib/api/environments';
 import type { EnvironmentConfig, EnvironmentTeam, SavedEnvironment } from '@/lib/api/environments';
 import { listTeams } from '@/lib/api/teams';
-import { failure, say, type Message } from '@/lib/i18n/translate';
+import { failure, say, type Message, type Translator } from '@/lib/i18n/translate';
 import { EnvironmentDialog } from './EnvironmentDialog';
 import { OwnerSelect } from './OwnerSelect';
-import {
-  ACTIVE_STATES,
-  Badge,
-  SnapshotBadge,
-  TeamBadge,
-  TestBadge,
-  variableCount,
-} from './EnvironmentStatus';
-import { ErrorText } from '@/components/ui/ErrorText';
+import { ACTIVE_STATES, snapshotStatus, testStatus, variableCount } from './EnvironmentStatus';
+
+// A row's controls are a line high; a finger gets the full target.
+const ROW_HEIGHT = 'min-h-8 [@media(pointer:coarse)]:min-h-11';
+const ROW_BUTTON = `ui-button ui-button-secondary ${ROW_HEIGHT}`;
+const ROW_GHOST = `ui-button ui-button-ghost ${ROW_HEIGHT}`;
+/** What opens under a row: set off by a hairline, with no box of its own. */
+const DETAILS = 'border-t border-border/60 pt-3';
+
+/** A test's tone as the settings pages show it: one still running is not yet a result. */
+const STATUS_TONE: Record<ReturnType<typeof testStatus>['tone'], StatusTone> = {
+  success: 'success',
+  error: 'error',
+  warning: 'warning',
+  progress: 'neutral',
+  neutral: 'neutral',
+};
 
 export function emptyEnvironment(repo: string | null): EnvironmentConfig {
   return {
@@ -140,6 +157,75 @@ function RowMenu({
   );
 }
 
+/** What a row's menu offers for `item`. */
+function rowActions(t: Translator, item: SavedEnvironment, snapshotsEnabled: boolean) {
+  const editable = item.can_edit !== false;
+  const menu: { action: RowAction; label: string }[] = [
+    { action: 'copy', label: t('environment.copy') },
+  ];
+  if (!item.is_default) menu.push({ action: 'default', label: t('environment.makeDefault') });
+  // A team's snapshots and the environment itself are every member's, so only
+  // its owner and admins change them.
+  if (editable && snapshotsEnabled && item.setup_script)
+    menu.push({ action: 'rebuild', label: t('environment.snapshot.rebuild') });
+  if (editable && snapshotsEnabled && item.snapshot?.state === 'ready')
+    menu.push({ action: 'discard', label: t('environment.snapshot.delete') });
+  if (editable) menu.push({ action: 'remove', label: t('environment.remove') });
+  return menu;
+}
+
+/** An environment's name and its tags. Two can follow a name, and a row's own `badge` holds one. */
+function RowTitle({ environment }: { environment: SavedEnvironment }) {
+  const t = useT();
+  const team = environment.team
+    ? t('environment.teamBadge', { team: environment.team.name })
+    : null;
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span className="min-w-0 break-words">{environment.name}</span>
+      {environment.is_default || team ? (
+        <span className="flex flex-wrap items-center gap-1.5 font-sans">
+          {environment.is_default ? (
+            <SettingsBadge>{t('environment.default')}</SettingsBadge>
+          ) : null}
+          {team ? <SettingsBadge>{team}</SettingsBadge> : null}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/** What an environment holds, its version, and the state of its saved installation. */
+function RowDescription({
+  environment,
+  snapshots,
+}: {
+  environment: SavedEnvironment;
+  snapshots: boolean;
+}) {
+  const t = useT();
+  // An environment with nothing to install has nothing to prebuild.
+  const snapshot =
+    snapshots && environment.setup_script ? snapshotStatus(environment.snapshot) : null;
+  return (
+    <>
+      {variableCount(t, environment.variables.length)} ·{' '}
+      {t('environment.versionLabel', { revision: environment.revision })}
+      {snapshot ? (
+        <>
+          {' · '}
+          <span
+            title={snapshot.title}
+            className={snapshot.tone === 'error' ? 'text-status-error' : ''}
+          >
+            {t(snapshot.key)}
+          </span>
+        </>
+      ) : null}
+    </>
+  );
+}
+
 /** The teams whose environments you may add and change: those you own or administer. */
 async function editableTeams(): Promise<EnvironmentTeam[]> {
   const teams = await listTeams();
@@ -149,7 +235,7 @@ async function editableTeams(): Promise<EnvironmentTeam[]> {
 }
 
 /**
- * The Environments card in My Settings: personal global variables, then each
+ * The Environments page of My Settings: personal global variables, then each
  * repository's environments, your own and your teams'. Editing happens in
  * `EnvironmentDialog`; copying, removing and deleting a saved installation are
  * confirmed in place under their row. A team's environment is changed only by
@@ -257,113 +343,222 @@ export function EnvironmentManager() {
   // The rows as shown, for the one that takes a removed row's place.
   const order = sorted.flatMap(([, environments]) => environments.map((item) => item.id));
   return (
-    <section aria-labelledby="settings-environments" className="ui-card mt-4 bg-surface p-3 sm:p-4">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1 basis-56">
-          <h2
-            id="settings-environments"
-            ref={heading}
-            tabIndex={-1}
-            className="text-base font-semibold text-foreground focus:outline-none"
-          >
-            {t('environment.sectionTitle')}
-          </h2>
-          <p className="mt-1 max-w-2xl text-sm leading-6 text-secondary">
-            {t('environment.description')}
-          </p>
-        </div>
-        <button
-          type="button"
-          className="ui-button ui-button-primary min-h-9"
-          disabled={items === null}
-          onClick={() => setEditing(emptyEnvironment(''))}
-        >
-          <span aria-hidden="true">+</span>
-          {t('environment.new')}
-        </button>
-      </div>
-
-      <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-border px-3 py-2.5">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-foreground">{t('environment.globalVariables')}</p>
-          <p className="text-xs text-secondary">
-            {variableCount(t, globals.variables.length)} · {t('environment.globalScope')}
-          </p>
-        </div>
+    <SettingsPage
+      title={t('settings.environments')}
+      description={t('environment.description')}
+      headingRef={heading}
+      action={
         <button
           type="button"
           className="ui-button ui-button-secondary"
           disabled={items === null}
-          onClick={() => setEditing(globals)}
+          onClick={() => setEditing(emptyEnvironment(''))}
         >
-          {t('environment.edit')}
+          {t('environment.new')}
         </button>
-      </div>
+      }
+    >
+      <SettingsSection title={t('environment.everyProject')}>
+        <SettingsGroup>
+          <SettingsRow
+            title={t('environment.globalVariables')}
+            description={`${variableCount(t, globals.variables.length)} · ${t('environment.globalScope')}`}
+          >
+            <button
+              type="button"
+              className={ROW_BUTTON}
+              disabled={items === null}
+              onClick={() => setEditing(globals)}
+            >
+              {t('environment.edit')}
+            </button>
+          </SettingsRow>
+        </SettingsGroup>
+      </SettingsSection>
 
       {items === null && !error ? (
-        <p role="status" className="mt-4 text-sm text-muted">
+        <p role="status" className="mt-6 text-[13px] leading-5 text-muted">
           {t('environment.loading')}
         </p>
       ) : null}
       {items?.length === 0 ? (
-        <p className="mt-4 rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-secondary">
-          {t('environment.empty')}
-        </p>
+        <SettingsSection>
+          <SettingsGroup>
+            <SettingsRow description={t('environment.empty')} />
+          </SettingsGroup>
+        </SettingsSection>
       ) : null}
       {sorted.map(([repo, environments]) => (
-        <div key={repo} className="mt-5">
-          <h3 className="mb-1.5 truncate text-xs font-medium text-secondary" title={repo}>
-            {repo}
-          </h3>
-          <ul className="divide-y divide-border rounded-lg border border-border">
+        <SettingsSection
+          key={repo}
+          title={
+            <span className="break-all font-mono" title={repo}>
+              {repo}
+            </span>
+          }
+        >
+          <SettingsGroup as="ul">
             {environments.map((item) => {
               const editable = item.can_edit !== false;
-              const menu: { action: RowAction; label: string }[] = [
-                { action: 'copy', label: t('environment.copy') },
-              ];
-              if (!item.is_default)
-                menu.push({ action: 'default', label: t('environment.makeDefault') });
-              // A team's snapshots and the environment itself are every
-              // member's, so only its owner and admins change them.
-              if (editable && snapshotsEnabled && item.setup_script)
-                menu.push({ action: 'rebuild', label: t('environment.snapshot.rebuild') });
-              if (editable && snapshotsEnabled && item.snapshot?.state === 'ready')
-                menu.push({ action: 'discard', label: t('environment.snapshot.delete') });
-              if (editable) menu.push({ action: 'remove', label: t('environment.remove') });
+              const menu = rowActions(t, item, snapshotsEnabled);
+              const test = testStatus(item, globals.revision);
+              const confirm = (
+                text: string,
+                label: string,
+                onCancel: () => void,
+                onConfirm: () => void,
+              ) => (
+                <div className={`${DETAILS} flex flex-wrap items-center gap-2`}>
+                  <p className="mr-auto text-sm leading-5 text-foreground">{text}</p>
+                  <button type="button" className={ROW_GHOST} onClick={onCancel}>
+                    {t('environment.cancel')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`${ROW_HEIGHT} ui-button ui-button-held bg-status-error text-white hover:bg-status-error/90`}
+                    aria-disabled={busy}
+                    onClick={onConfirm}
+                  >
+                    {label}
+                  </button>
+                </div>
+              );
               return (
                 <li key={item.id} data-environment-row={item.id}>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
+                  <SettingsRow
+                    mono
+                    title={<RowTitle environment={item} />}
+                    description={<RowDescription environment={item} snapshots={snapshotsEnabled} />}
+                    details={
+                      discarding === item.id ? (
+                        confirm(
+                          t('environment.snapshot.deleteConfirm', { name: item.name }),
+                          t('environment.snapshot.delete'),
+                          () => {
+                            setDiscarding(null);
+                            rowMenu(item.id)?.focus();
+                          },
+                          () =>
+                            void perform(async () => {
+                              await deleteEnvironmentSnapshot(item.id);
+                              setDiscarding(null);
+                              rowMenu(item.id)?.focus();
+                            }),
+                        )
+                      ) : removing === item.id ? (
+                        confirm(
+                          t('environment.removeConfirm', { name: item.name }),
+                          t('environment.remove'),
+                          () => {
+                            setRemoving(null);
+                            rowMenu(item.id)?.focus();
+                          },
+                          () => {
+                            // The row that takes its place, else the one before,
+                            // else the page's heading.
+                            const index = order.indexOf(item.id);
+                            const next = order[index + 1] ?? order[index - 1];
+                            void perform(async () => {
+                              await deleteEnvironment(item.id, item.revision);
+                              setRemoving(null);
+                              (rowControl(next) ?? heading.current)?.focus();
+                            });
+                          },
+                        )
+                      ) : copying?.id === item.id ? (
+                        <div className={`${DETAILS} space-y-3`}>
+                          <div
+                            className={`grid gap-3 ${teams.length ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}
+                          >
+                            <label className="space-y-1 text-sm">
+                              <span className="text-muted">{t('environment.name')}</span>
+                              <input
+                                className="ui-input w-full"
+                                value={copyName}
+                                onChange={(e) => setCopyName(e.target.value)}
+                              />
+                            </label>
+                            <label className="space-y-1 text-sm">
+                              <span className="text-muted">{t('environment.repository')}</span>
+                              <Select
+                                className="ui-input block w-full"
+                                value={copyRepo}
+                                onValueChange={setCopyRepo}
+                                options={[...new Set([copyRepo, ...repos])].map((r) => ({
+                                  value: r,
+                                  label: r,
+                                }))}
+                              />
+                            </label>
+                            {teams.length ? (
+                              <OwnerSelect
+                                label={t('environment.copyTo')}
+                                teams={teams}
+                                value={copyTeam}
+                                onChange={setCopyTeam}
+                              />
+                            ) : null}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="mr-auto max-w-lg text-pretty text-[13px] leading-5 text-muted">
+                              {t('environment.copySecrets')}
+                            </p>
+                            <button
+                              type="button"
+                              className={ROW_GHOST}
+                              onClick={() => {
+                                setCopying(null);
+                                rowMenu(item.id)?.focus();
+                              }}
+                            >
+                              {t('environment.cancel')}
+                            </button>
+                            <button
+                              type="button"
+                              className={`${ROW_HEIGHT} ui-button ui-button-primary ui-button-held`}
+                              disabled={!copyName.trim()}
+                              aria-disabled={busy}
+                              onClick={() =>
+                                void perform(async () => {
+                                  // One key per distinct request, so a retry after
+                                  // a lost response cannot make a second copy.
+                                  const fingerprint = JSON.stringify([
+                                    copying.id,
+                                    copying.revision,
+                                    copyRepo,
+                                    copyName.trim(),
+                                    copyTeam,
+                                  ]);
+                                  if (copyRequest.current?.fingerprint !== fingerprint)
+                                    copyRequest.current = { fingerprint, key: crypto.randomUUID() };
+                                  const copy = await copyEnvironment(
+                                    copying.id,
+                                    copying.revision,
+                                    copyRepo,
+                                    copyName,
+                                    copyRequest.current.key,
+                                    copyTeam || null,
+                                  );
+                                  copied.current = { from: copying.id, to: copy.id };
+                                  setCopying(null);
+                                  setEditing(copy);
+                                })
+                              }
+                            >
+                              {t('environment.copy')}
+                            </button>
+                          </div>
+                        </div>
+                      ) : null
+                    }
+                  >
+                    <StatusText tone={STATUS_TONE[test.tone]}>{t(test.key)}</StatusText>
                     <button
                       type="button"
-                      className="group min-w-0 flex-1 text-left"
+                      className={ROW_BUTTON}
                       aria-label={t(editable ? 'environment.editItem' : 'environment.viewItem', {
                         name: item.name,
                       })}
-                      onClick={() => setEditing(item)}
-                    >
-                      <span className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-sm font-medium text-foreground group-hover:underline">
-                          {item.name}
-                        </span>
-                        {item.team ? <TeamBadge name={item.team.name} /> : null}
-                        {item.is_default ? (
-                          <Badge tone="neutral" dot={false}>
-                            {t('environment.default')}
-                          </Badge>
-                        ) : null}
-                        <TestBadge environment={item} globalRevision={globals.revision} />
-                        {snapshotsEnabled && item.setup_script ? (
-                          <SnapshotBadge snapshot={item.snapshot} />
-                        ) : null}
-                      </span>
-                      <span className="mt-0.5 block text-xs text-muted">
-                        {variableCount(t, item.variables.length)} ·{' '}
-                        {t('environment.versionLabel', { revision: item.revision })}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className="ui-button ui-button-secondary"
                       onClick={() => setEditing(item)}
                     >
                       {t(editable ? 'environment.edit' : 'environment.view')}
@@ -394,166 +589,17 @@ export function EnvironmentManager() {
                         }
                       }}
                     />
-                  </div>
-                  {discarding === item.id ? (
-                    <div className="flex flex-wrap items-center gap-2 border-t border-border bg-surface-muted/50 px-3 py-2.5">
-                      <p className="mr-auto text-sm">
-                        {t('environment.snapshot.deleteConfirm', { name: item.name })}
-                      </p>
-                      <button
-                        type="button"
-                        className="ui-button ui-button-ghost"
-                        onClick={() => {
-                          setDiscarding(null);
-                          rowMenu(item.id)?.focus();
-                        }}
-                      >
-                        {t('environment.cancel')}
-                      </button>
-                      <button
-                        type="button"
-                        className="ui-button ui-button-held bg-status-error text-white hover:bg-status-error/90"
-                        aria-disabled={busy}
-                        onClick={() =>
-                          void perform(async () => {
-                            await deleteEnvironmentSnapshot(item.id);
-                            setDiscarding(null);
-                            rowMenu(item.id)?.focus();
-                          })
-                        }
-                      >
-                        {t('environment.snapshot.delete')}
-                      </button>
-                    </div>
-                  ) : null}
-                  {removing === item.id ? (
-                    <div className="flex flex-wrap items-center gap-2 border-t border-border bg-surface-muted/50 px-3 py-2.5">
-                      <p className="mr-auto text-sm">
-                        {t('environment.removeConfirm', { name: item.name })}
-                      </p>
-                      <button
-                        type="button"
-                        className="ui-button ui-button-ghost"
-                        onClick={() => {
-                          setRemoving(null);
-                          rowMenu(item.id)?.focus();
-                        }}
-                      >
-                        {t('environment.cancel')}
-                      </button>
-                      <button
-                        type="button"
-                        className="ui-button ui-button-held bg-status-error text-white hover:bg-status-error/90"
-                        aria-disabled={busy}
-                        onClick={() => {
-                          // The row that takes its place, else the one before,
-                          // else the list's heading.
-                          const index = order.indexOf(item.id);
-                          const next = order[index + 1] ?? order[index - 1];
-                          void perform(async () => {
-                            await deleteEnvironment(item.id, item.revision);
-                            setRemoving(null);
-                            (rowControl(next) ?? heading.current)?.focus();
-                          });
-                        }}
-                      >
-                        {t('environment.remove')}
-                      </button>
-                    </div>
-                  ) : null}
-                  {copying?.id === item.id ? (
-                    <div className="space-y-2 border-t border-border bg-surface-muted/50 px-3 py-3">
-                      <div
-                        className={`grid gap-2 ${teams.length ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}
-                      >
-                        <label className="space-y-1 text-sm">
-                          <span className="text-secondary">{t('environment.name')}</span>
-                          <input
-                            className="ui-input w-full"
-                            value={copyName}
-                            onChange={(e) => setCopyName(e.target.value)}
-                          />
-                        </label>
-                        <label className="space-y-1 text-sm">
-                          <span className="text-secondary">{t('environment.repository')}</span>
-                          <Select
-                            className="ui-input block w-full"
-                            value={copyRepo}
-                            onValueChange={setCopyRepo}
-                            options={[...new Set([copyRepo, ...repos])].map((r) => ({
-                              value: r,
-                              label: r,
-                            }))}
-                          />
-                        </label>
-                        {teams.length ? (
-                          <OwnerSelect
-                            label={t('environment.copyTo')}
-                            teams={teams}
-                            value={copyTeam}
-                            onChange={setCopyTeam}
-                          />
-                        ) : null}
-                      </div>
-                      <p className="text-xs text-secondary">{t('environment.copySecrets')}</p>
-                      <div className="flex justify-end gap-2">
-                        <button
-                          type="button"
-                          className="ui-button ui-button-ghost"
-                          onClick={() => {
-                            setCopying(null);
-                            rowMenu(item.id)?.focus();
-                          }}
-                        >
-                          {t('environment.cancel')}
-                        </button>
-                        <button
-                          type="button"
-                          className="ui-button ui-button-primary ui-button-held"
-                          disabled={!copyName.trim()}
-                          aria-disabled={busy}
-                          onClick={() =>
-                            void perform(async () => {
-                              // One key per distinct request, so a retry after
-                              // a lost response cannot make a second copy.
-                              const fingerprint = JSON.stringify([
-                                copying.id,
-                                copying.revision,
-                                copyRepo,
-                                copyName.trim(),
-                                copyTeam,
-                              ]);
-                              if (copyRequest.current?.fingerprint !== fingerprint)
-                                copyRequest.current = { fingerprint, key: crypto.randomUUID() };
-                              const copy = await copyEnvironment(
-                                copying.id,
-                                copying.revision,
-                                copyRepo,
-                                copyName,
-                                copyRequest.current.key,
-                                copyTeam || null,
-                              );
-                              copied.current = { from: copying.id, to: copy.id };
-                              setCopying(null);
-                              setEditing(copy);
-                            })
-                          }
-                        >
-                          {t('environment.copy')}
-                        </button>
-                      </div>
-                    </div>
-                  ) : null}
+                  </SettingsRow>
                 </li>
               );
             })}
-          </ul>
-        </div>
+          </SettingsGroup>
+        </SettingsSection>
       ))}
       {error ? (
-        <ErrorText role="alert" className="mt-3 text-sm">
+        <p role="alert" className="mt-4 text-[13px] leading-5 text-status-error">
           {say(t, error)}
-        </ErrorText>
+        </p>
       ) : null}
       {editing ? (
         <EnvironmentDialog
@@ -574,6 +620,6 @@ export function EnvironmentManager() {
           }}
         />
       ) : null}
-    </section>
+    </SettingsPage>
   );
 }

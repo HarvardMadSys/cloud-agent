@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
 import {
   listModelConnections,
@@ -12,7 +13,7 @@ import { ModelConnectionCard, cardFocus, type Refreshed } from './ModelConnectio
 import { ModelConnectionForm } from './ModelConnectionForm';
 import { ModelSignInCard } from './ModelSignInButton';
 import { ConnectionOps, type Operate, type Settlement } from './connectionOps';
-import { ChevronIcon } from './icons';
+import { DisclosureChevron, SettingsGroup, SettingsRow, SettingsSection } from './layout';
 import {
   MODEL_CONNECTIONS_ANCHOR,
   MODEL_CONNECTIONS_REQUESTED,
@@ -21,9 +22,12 @@ import {
 import { setAsideModels, useNewModelsLanding } from './newModels';
 import { useKeptModels } from './useKeptModels';
 import { announceModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
-import { ErrorText } from '@/components/ui/ErrorText';
 
+const SECTION_ID = 'settings-connections';
 const BODY_ID = 'settings-connections-body';
+
+/** Add connection, the page's one action: in the page's header where it has one. */
+const ADD_CLASS = 'ui-button ui-button-secondary [@media(pointer:coarse)]:min-h-11';
 
 /**
  * What `connection` is offered, as the list now stands: a model any of the
@@ -78,13 +82,14 @@ function useCardOffers(list: ModelConnectionList | null, available: boolean) {
 function useFold(folded: boolean) {
   const [open, setOpen] = useState(!folded);
   const [drawn, setDrawn] = useState(!folded);
-  const section = useRef<HTMLElement>(null);
+  const reveal = useCallback(() => {
+    setOpen(true);
+    setDrawn(true);
+    // The section, which its heading names.
+    const section = document.getElementById(SECTION_ID)?.closest('section');
+    section?.scrollIntoView?.({ block: 'start' });
+  }, []);
   useEffect(() => {
-    const reveal = () => {
-      setOpen(true);
-      setDrawn(true);
-      section.current?.scrollIntoView?.({ block: 'start' });
-    };
     const named = () => {
       if ([MODEL_CONNECTIONS_ANCHOR, NEW_MODELS_ANCHOR].includes(window.location.hash)) reveal();
     };
@@ -95,16 +100,75 @@ function useFold(folded: boolean) {
       window.removeEventListener('hashchange', named);
       window.removeEventListener(MODEL_CONNECTIONS_REQUESTED, reveal);
     };
-  }, []);
+  }, [reveal]);
   const toggle = () => {
     setOpen((current) => !current);
     setDrawn(true);
   };
-  return { open, drawn, toggle, section };
+  return { open, drawn, toggle, reveal };
 }
 
-/** The connections themselves: read when first drawn, so a section never opened asks nothing. */
-function Connections() {
+/** Where Add connection is drawn: the page's header (`slot`), or without one, here. */
+function AddPlace({ slot, children }: { slot?: HTMLElement | null; children: React.ReactNode }) {
+  if (!children) return null;
+  if (slot === undefined) return <div className="mt-3">{children}</div>;
+  return slot ? createPortal(children, slot) : null;
+}
+
+/** What the list says in place of connections: it could not be read, is being read, or is off. */
+function ListState({
+  failed,
+  loading,
+  unavailable,
+  onRetry,
+}: {
+  failed: boolean;
+  loading: boolean;
+  unavailable: boolean;
+  onRetry: () => void;
+}) {
+  const t = useT();
+  return (
+    <>
+      {failed ? (
+        <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 text-[13px] leading-5">
+          <span className="text-status-error">{t('connections.loadError')}</span>
+          <button
+            type="button"
+            className="ui-button ui-button-secondary min-h-8 [@media(pointer:coarse)]:min-h-11"
+            onClick={onRetry}
+          >
+            {t('common.retry')}
+          </button>
+        </div>
+      ) : null}
+      {loading ? (
+        <p className="mt-3 text-[13px] leading-5 text-muted">{t('common.loading')}</p>
+      ) : null}
+      {unavailable ? (
+        <p className="mt-3 text-[13px] leading-5 text-muted">{t('connections.unavailable')}</p>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * The connections themselves: read when first drawn, so a section never
+ * opened asks nothing. Add connection goes in `actionSlot`, the page's
+ * header, and without one at the head of the list. `adding` is an Add
+ * connection pressed before this was drawn: the form opens once the list is
+ * read and says connections can be added.
+ */
+function Connections({
+  actionSlot,
+  adding,
+  onAdding,
+}: {
+  actionSlot?: HTMLElement | null;
+  adding: boolean;
+  /** Add connection was pressed, or the press `adding` stands for was taken up. */
+  onAdding: (pressed: boolean) => void;
+}) {
   const t = useT();
   const [data, setData] = useState<ModelConnectionList | null>(null);
   const [failed, setFailed] = useState(false);
@@ -157,8 +221,9 @@ function Connections() {
   // what it said about the one before; a refresh's answer is such a version,
   // so what the refresh found is kept here, by connection.
   const [refreshed, setRefreshed] = useState<Record<string, Refreshed | null>>({});
-  // So is whether a card's Details is open: a refresh is made from there.
-  const [details, setDetails] = useState<Record<string, boolean>>({});
+  // So is which of a card's model rows the owner opened or closed: a re-check
+  // is made from an open row.
+  const [opened, setOpened] = useState<Record<string, Record<string, boolean>>>({});
   // New is what the composer's run settings mark New: offered, and not yet
   // seen there in this browser.
   const [setAside] = useState(setAsideModels);
@@ -230,42 +295,40 @@ function Connections() {
 
   const available = Boolean(data?.configured && data.enabled);
   const offerOf = useCardOffers(data, available);
+  useEffect(() => {
+    if (!adding || !available) return;
+    setEditing((current) => current ?? 'new');
+    onAdding(false);
+  }, [adding, available, onAdding]);
+  const add =
+    available && !editing ? (
+      <button
+        ref={addButton}
+        type="button"
+        className={ADD_CLASS}
+        onClick={() => {
+          // The section may be folded shut: the form opens inside it.
+          onAdding(true);
+          setEditing('new');
+        }}
+      >
+        {t('connections.add')}
+      </button>
+    ) : null;
   return (
     <>
-      <p className="mt-1.5 max-w-2xl text-sm leading-6 text-secondary">
-        {t('connections.description')}
-      </p>
-      {failed ? (
-        <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 text-sm">
-          <ErrorText as="span">{t('connections.loadError')}</ErrorText>
-          <button
-            type="button"
-            className="ui-button ui-button-secondary min-h-11"
-            onClick={() => setReload((value) => value + 1)}
-          >
-            {t('common.retry')}
-          </button>
-        </div>
-      ) : null}
-      {!data && !failed ? <p className="mt-3 text-sm text-muted">{t('common.loading')}</p> : null}
-      {data && !available ? (
-        <p className="mt-3 text-sm text-secondary">{t('connections.unavailable')}</p>
-      ) : null}
+      <AddPlace slot={actionSlot}>{add}</AddPlace>
+      <ListState
+        failed={failed}
+        loading={!data && !failed}
+        unavailable={Boolean(data) && !available}
+        onRetry={() => setReload((value) => value + 1)}
+      />
       <ModelSignInCard
         list={data}
         editing={editing !== null}
         onChanged={() => setReload((value) => value + 1)}
       />
-      {available && !editing ? (
-        <button
-          ref={addButton}
-          type="button"
-          className="ui-button ui-button-secondary mt-4 min-h-11"
-          onClick={() => setEditing('new')}
-        >
-          {t('connections.add')}
-        </button>
-      ) : null}
       {editing && data ? (
         <ModelConnectionForm
           key={editing === 'new' ? 'new' : editing.id}
@@ -280,9 +343,11 @@ function Connections() {
         />
       ) : null}
       {data?.connections.length === 0 && !editing ? (
-        <p className="mt-4 text-sm text-secondary">{t('connections.empty')}</p>
+        <SettingsGroup>
+          <SettingsRow description={t('connections.empty')} />
+        </SettingsGroup>
       ) : null}
-      <div ref={cards} className="mt-4 space-y-3">
+      <div ref={cards}>
         {data?.connections.map((connection, index, all) => (
           <ModelConnectionCard
             key={`${connection.id}:${connection.updated_at}`}
@@ -292,8 +357,13 @@ function Connections() {
             refreshed={refreshed[connection.id]}
             offer={offerOf(connection)}
             isNew={isNew}
-            details={Boolean(details[connection.id])}
-            onDetails={(open) => setDetails((current) => ({ ...current, [connection.id]: open }))}
+            opened={opened[connection.id]}
+            onOpen={(model, open) =>
+              setOpened((current) => ({
+                ...current,
+                [connection.id]: { ...current[connection.id], [model]: open },
+              }))
+            }
             editRef={(button) => {
               if (button) editButtons.current.set(connection.id, button);
               else editButtons.current.delete(connection.id);
@@ -323,41 +393,65 @@ function Connections() {
 }
 
 /**
- * The owner's own connections. `folded` is for a deployment that provides
- * models: the section then starts as its heading alone. A section already
- * open stays open if `folded` arrives late; it only gains the heading's fold.
+ * The owner's own connections, as a section of the Models page. `folded` is
+ * for a deployment that provides models: the section then starts as its label
+ * alone, which opens it. A section already open stays open if `folded`
+ * arrives late; it only gains the label's fold. `actionSlot` is the element
+ * in the page's header that Add connection is drawn into; pressed while the
+ * section is folded, it opens the section and then the form.
  */
-export function ModelConnectionsSettings({ folded = false }: { folded?: boolean }) {
+export function ModelConnectionsSettings({
+  folded = false,
+  actionSlot,
+}: {
+  folded?: boolean;
+  actionSlot?: HTMLElement | null;
+}) {
   const t = useT();
-  const { open, drawn, toggle, section } = useFold(folded);
-  return (
-    <section
-      ref={section}
-      aria-labelledby="settings-connections"
-      className="ui-card mt-4 min-w-0 scroll-mt-4 bg-surface p-4 sm:p-5"
+  const { open, drawn, toggle, reveal } = useFold(folded);
+  const [adding, setAdding] = useState(false);
+  const onAdding = useCallback(
+    (pressed: boolean) => {
+      setAdding(pressed && !drawn);
+      if (pressed) reveal();
+    },
+    [drawn, reveal],
+  );
+  const title = folded ? (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={BODY_ID}
+      onClick={toggle}
+      className="ui-focus-ring -mx-1.5 inline-flex min-h-8 items-center gap-1.5 rounded-md px-1.5 text-left hover:text-foreground [@media(pointer:coarse)]:min-h-11"
     >
-      <h2 id="settings-connections" className="text-base font-semibold">
-        {folded ? (
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={BODY_ID}
-            onClick={toggle}
-            className="ui-focus-ring -mx-2 -my-1.5 flex min-h-11 w-[calc(100%+1rem)] items-center gap-2 rounded-lg px-2 text-left hover:bg-surface-hover"
-          >
-            <ChevronIcon
-              className={`h-4 w-4 shrink-0 text-muted transition-transform ${open ? 'rotate-90' : ''}`}
-            />
-            {t('connections.title')}
+      {t('connections.title')}
+      <DisclosureChevron open={open} />
+    </button>
+  ) : (
+    t('connections.title')
+  );
+  return (
+    <>
+      <SettingsSection
+        id={SECTION_ID}
+        className="min-w-0 scroll-mt-4"
+        title={title}
+        description={open ? t('connections.description') : undefined}
+      >
+        <div id={BODY_ID} hidden={!open}>
+          {drawn ? (
+            <Connections actionSlot={actionSlot} adding={adding} onAdding={onAdding} />
+          ) : null}
+        </div>
+      </SettingsSection>
+      {drawn ? null : (
+        <AddPlace slot={actionSlot ?? null}>
+          <button type="button" className={ADD_CLASS} onClick={() => onAdding(true)}>
+            {t('connections.add')}
           </button>
-        ) : (
-          t('connections.title')
-        )}
-      </h2>
-      {/* Folded, the heading is a button that reaches past its own line. */}
-      <div id={BODY_ID} hidden={!open} className={folded ? 'pt-2' : undefined}>
-        {drawn ? <Connections /> : null}
-      </div>
-    </section>
+        </AddPlace>
+      )}
+    </>
   );
 }

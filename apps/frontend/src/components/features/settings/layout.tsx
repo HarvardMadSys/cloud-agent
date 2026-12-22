@@ -145,7 +145,7 @@ export function SettingsRow({
 /** A small neutral tag: a role, "Default", "New". */
 export function SettingsBadge({ children }: { children: React.ReactNode }) {
   return (
-    <span className="inline-flex h-[1.125rem] items-center rounded-[5px] bg-surface-hover px-1.5 text-[11.5px] font-medium text-foreground/80">
+    <span className="inline-flex h-[1.125rem] items-center rounded-[5px] bg-surface-hover px-1.5 text-xs font-medium text-foreground/80">
       {children}
     </span>
   );

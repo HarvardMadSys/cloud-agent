@@ -9,8 +9,18 @@ export function SshConnectionsView() {
   const t = useT();
   const heading = useRef<HTMLHeadingElement>(null);
   return (
-    <SettingsPage title={t('settings.ssh')} description={t('ssh.description')} headingRef={heading}>
-      <SshServersSection heading={heading} />
-    </SettingsPage>
+    <SshServersSection
+      heading={heading}
+      frame={(action, body) => (
+        <SettingsPage
+          title={t('settings.ssh')}
+          description={t('ssh.description')}
+          headingRef={heading}
+          action={action}
+        >
+          {body}
+        </SettingsPage>
+      )}
+    />
   );
 }

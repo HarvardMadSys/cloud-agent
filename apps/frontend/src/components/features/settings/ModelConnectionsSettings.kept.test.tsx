@@ -160,7 +160,8 @@ describe('models the provider keeps for this service', () => {
     });
     renderSettings();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Enable' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^More actions for / }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Enable' }));
 
     await waitFor(() =>
       expect(api.updateModelConnection).toHaveBeenCalledWith(connection.id, { enabled: true }),

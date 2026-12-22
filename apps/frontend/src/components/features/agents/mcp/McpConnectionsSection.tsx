@@ -15,7 +15,15 @@ import {
 } from '@/lib/api/mcp';
 import { describeMcpAuthorizationFailure } from '@/lib/authorizationOutcome';
 import { failureText } from '@/lib/utils/errors';
-import { ErrorIcon, ErrorText } from '@/components/ui/ErrorText';
+import {
+  DisclosureChevron,
+  SettingsGroup,
+  SettingsRow,
+  SettingsSection,
+  StatusText,
+  Switch,
+  type StatusTone,
+} from '@/components/features/settings/layout';
 
 interface CapabilityCounts {
   tool_count: number;
@@ -66,7 +74,77 @@ function needsSignIn(connection: McpConnectionApi) {
   );
 }
 
-const BUTTON = 'ui-button ui-button-secondary min-h-11';
+const COARSE = '[@media(pointer:coarse)]:min-h-11';
+const BUTTON = `ui-button ui-button-secondary min-h-8 ${COARSE}`;
+const QUIET = `ui-button ui-button-ghost min-h-8 ${COARSE}`;
+const ICON = `ui-icon-button ui-button-ghost min-h-8 min-w-8 ${COARSE} [@media(pointer:coarse)]:min-w-11`;
+
+/** What a server is, as plain lines, and the two ways to end or renew its sign-in. */
+function ServerDetails({
+  id,
+  connection,
+  busy,
+  onSignIn,
+  onDisconnect,
+}: {
+  id: string;
+  connection: McpConnectionApi;
+  busy: boolean;
+  onSignIn: () => void;
+  onDisconnect: () => void;
+}) {
+  return (
+    <div id={id}>
+      <dl className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13px] leading-5">
+        <dt className="text-muted">{connection.transport === 'stdio' ? 'Command' : 'URL'}</dt>
+        <dd className="break-all font-mono text-foreground">
+          {connection.url ?? connection.argv.join(' ')}
+        </dd>
+        <dt className="text-muted">Connection</dt>
+        <dd className="break-words text-foreground">{connectionKind(connection.location)}</dd>
+        {connection.server_name ? (
+          <>
+            <dt className="text-muted">Server</dt>
+            <dd className="break-words text-foreground">
+              {connection.server_name} {connection.server_version}
+            </dd>
+          </>
+        ) : null}
+        {connection.protocol_version ? (
+          <>
+            <dt className="text-muted">Protocol</dt>
+            <dd className="break-words text-foreground">{connection.protocol_version}</dd>
+          </>
+        ) : null}
+        {connection.has_credential ? (
+          <>
+            <dt className="text-muted">Credential stored</dt>
+            <dd className="break-words text-foreground">
+              {connection.account_label ?? connection.secret_hint}
+            </dd>
+          </>
+        ) : null}
+      </dl>
+      {connection.status !== 'disabled' ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {connection.auth_kind === 'oauth' && connection.has_credential ? (
+            <button type="button" disabled={busy} onClick={onSignIn} className={QUIET}>
+              Sign in again
+            </button>
+          ) : null}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onDisconnect}
+            className={`${QUIET} text-status-error`}
+          >
+            Disconnect
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 /** A server list with one next action, automatic discovery, and optional details. */
 export function McpConnectionsSection({
@@ -87,6 +165,7 @@ export function McpConnectionsSection({
   } | null>(null);
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
+  const [opened, setOpened] = useState<Set<number>>(new Set());
   const authorizationNoticeChecked = useRef(false);
 
   const load = useCallback(async () => {
@@ -287,331 +366,243 @@ export function McpConnectionsSection({
 
   const connections = data?.connections ?? [];
   return (
-    <section aria-labelledby="mcp-servers-heading" lang="en">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1 basis-64">
-          <h2 id="mcp-servers-heading" className="text-base font-semibold text-foreground">
-            MCP servers
-          </h2>
-          <p className="mt-1 text-sm leading-6 text-secondary">
-            Connect once. Enabled servers are available automatically in your tasks.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={loading || busy.size > 0}
-            onClick={() => setAdding('json')}
-            className={BUTTON}
-          >
-            Add with JSON
-          </button>
+    <div lang="en">
+      <SettingsSection
+        id="mcp-servers-heading"
+        title="MCP servers"
+        description="Connect once. Enabled servers are available automatically in your tasks."
+        action={
+          // JSON configuration is a tab of the same dialog.
           <button
             type="button"
             disabled={loading || busy.size > 0}
             onClick={() => setAdding('servers')}
-            className="ui-button ui-button-primary min-h-11"
+            className={BUTTON}
           >
             Add server
           </button>
-        </div>
-      </div>
-      {notice ? (
-        <p
-          role="status"
-          className="mt-4 break-words rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-300"
-        >
-          {notice}
-        </p>
-      ) : null}
-      {error ? (
-        <div
-          role="alert"
-          className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400"
-        >
-          <span className="min-w-0 break-words">
-            <ErrorIcon className="mr-1.5 align-[-0.15em]" />
-            {error}
-          </span>
-          <button
-            type="button"
-            disabled={busy.size > 0}
-            onClick={() => {
-              setError(null);
-              void load().catch((cause: unknown) =>
-                setError(failureText(cause, 'Could not load your servers.')),
-              );
-            }}
-            className="ui-button ui-focus-ring min-h-11 hover:bg-red-100 dark:hover:bg-red-500/10"
-          >
-            Refresh
-          </button>
-        </div>
-      ) : null}
-      <div className="mt-5 overflow-hidden rounded-xl border border-border bg-surface-muted/40">
-        {loading && !data ? (
-          <p role="status" className="p-5 text-sm text-muted">
-            Loading servers…
+        }
+      >
+        {notice ? (
+          <p role="status" className="mt-3 break-words text-[13px] leading-5 text-foreground/80">
+            {notice}
           </p>
         ) : null}
-        {!loading && !connections.length ? (
-          <div className="px-5 py-10 text-center">
-            <span
-              aria-hidden="true"
-              className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-border bg-surface text-accent"
+        {error ? (
+          <div
+            role="alert"
+            className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5 text-status-error"
+          >
+            <span className="min-w-0 break-words">{error}</span>
+            <button
+              type="button"
+              disabled={busy.size > 0}
+              onClick={() => {
+                setError(null);
+                void load().catch((cause: unknown) =>
+                  setError(failureText(cause, 'Could not load your servers.')),
+                );
+              }}
+              className={QUIET}
             >
-              <svg
-                className="h-6 w-6"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-              >
-                <rect x="3" y="3" width="18" height="7" rx="2" />
-                <rect x="3" y="14" width="18" height="7" rx="2" />
-                <path d="M7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6" strokeLinecap="round" />
-              </svg>
-            </span>
-            <p className="text-sm font-semibold text-foreground">Your tools, in every task</p>
-            <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-secondary">
-              Browse MCP servers or paste an MCP JSON configuration to get started.
-            </p>
+              Refresh
+            </button>
           </div>
         ) : null}
-        {connections.map((connection) => {
-          const working = busy.has(connection.id);
-          const signIn = needsSignIn(connection) && connection.auth_kind !== 'static';
-          const enabled = connection.enabled !== false;
-          const active = enabled && connection.status === 'active' && !signIn;
-          const state = working
-            ? 'Connecting…'
-            : !enabled
-              ? 'Off'
-              : signIn
-                ? 'Sign-in required'
-                : active
-                  ? 'Connected'
-                  : connection.status === 'disabled'
-                    ? 'Disconnected'
-                    : connection.status === 'draft'
-                      ? 'Ready to connect'
-                      : 'Connection failed';
-          return (
-            <div key={connection.id} className="border-t border-border p-4 first:border-t-0 sm:p-5">
-              <div className="flex flex-col items-start justify-between gap-3 lg:flex-row">
-                <div className="min-w-0 max-w-full flex-1">
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
-                    <span
-                      aria-hidden="true"
-                      className={`h-2 w-2 shrink-0 rounded-full ${working ? 'animate-pulse bg-amber-400' : active ? 'bg-emerald-500' : signIn ? 'bg-amber-500' : 'bg-gray-400 dark:bg-gray-500'}`}
-                    />
-                    <h3 className="min-w-0 break-words text-sm font-semibold text-foreground">
-                      {connection.label}
-                    </h3>
-                    <span
-                      className={`rounded-full px-2.5 py-1 text-xs font-medium ${active ? 'bg-emerald-50 text-status-success dark:bg-emerald-500/10' : signIn || working ? 'bg-amber-50 text-status-warning dark:bg-amber-500/10' : 'bg-surface-hover text-muted'}`}
-                    >
-                      {state}
-                    </span>
-                  </div>
-                  <p className="mt-2 break-all text-xs leading-5 text-secondary">
-                    {cardSummary(connection, active)}
-                  </p>
-                </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-2">
-                  {/* This button and the switch are marked aria-disabled while a
-                      server is checked or switched, not disabled: a browser
-                      takes focus from a disabled control, and these are the
-                      ones the owner just pressed. */}
-                  {enabled && connection.status !== 'disabled' ? (
-                    <button
-                      type="button"
-                      aria-disabled={busy.size > 0}
-                      onClick={() => {
-                        if (busy.size > 0) return;
-                        void (signIn ? authorize(connection) : check([connection]));
-                      }}
-                      className={`${BUTTON} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
-                    >
-                      {working
-                        ? 'Connecting…'
-                        : signIn
-                          ? connection.template === 'github'
-                            ? 'Sign in with GitHub'
-                            : 'Sign in'
-                          : active
-                            ? 'Refresh tools'
-                            : 'Retry connection'}
-                    </button>
-                  ) : null}
-                  {connection.status !== 'disabled' ? (
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-label={`Enable ${connection.label}`}
-                      aria-checked={enabled}
-                      aria-disabled={busy.size > 0}
-                      onClick={() => {
-                        if (busy.size === 0) void toggle(connection);
-                      }}
-                      className="ui-focus-ring relative h-11 w-12 shrink-0 rounded-lg aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={`absolute left-0.5 top-1/2 h-6 w-11 -translate-y-1/2 rounded-full transition-colors motion-reduce:transition-none ${enabled ? 'bg-accent' : 'bg-gray-200 dark:bg-white/20'}`}
-                      >
-                        <span
-                          className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none dark:bg-white ${enabled ? 'translate-x-5' : ''}`}
-                        />
-                      </span>
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-              {connection.error_detail && !working ? (
-                <ErrorText className="mt-2 break-words text-xs leading-5">
-                  {connection.error_detail}
-                </ErrorText>
-              ) : null}
-              {clientIdFor?.id === connection.id ? (
-                <form
-                  className="mt-4 rounded-xl border border-border bg-surface p-4"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void authorize(connection, clientId.trim(), clientSecret || undefined);
-                  }}
-                >
-                  <p className="break-words text-sm leading-6 text-secondary">
-                    {clientIdFor.message}
-                  </p>
-                  {clientIdFor.redirectUri ? (
-                    <label className="mt-3 block text-sm font-medium text-foreground">
-                      Register this OAuth redirect URI with your provider
-                      <input
-                        aria-label="OAuth redirect URI"
-                        readOnly
-                        value={clientIdFor.redirectUri}
-                        className="ui-input mt-2 min-h-11 w-full font-mono text-xs"
-                      />
-                    </label>
-                  ) : null}
-                  <label
-                    className="mt-3 block text-sm font-medium text-foreground"
-                    htmlFor={`mcp-client-id-${connection.id}`}
-                  >
-                    OAuth client ID
-                  </label>
-                  <div className="mt-2">
-                    <input
-                      id={`mcp-client-id-${connection.id}`}
-                      value={clientId}
-                      autoComplete="off"
-                      disabled={working}
-                      onChange={(event) => setClientId(event.target.value)}
-                      className="ui-input min-h-11 w-full"
-                    />
-                    <label className="mt-3 block text-sm font-medium text-foreground">
-                      OAuth client secret
-                      <input
-                        type="password"
-                        autoComplete="off"
-                        value={clientSecret}
-                        onChange={(event) => setClientSecret(event.target.value)}
-                        disabled={working}
-                        className="ui-input mt-2 min-h-11 w-full"
-                      />
-                    </label>
-                    <p className="mt-2 text-xs text-secondary">
-                      Required for Slack and Google Drive. Leave blank if your provider uses a
-                      public client.
-                    </p>
-                    <button
-                      type="submit"
-                      disabled={!clientId.trim() || busy.size > 0}
-                      className={`mt-3 ${BUTTON}`}
-                    >
-                      Continue
-                    </button>
-                  </div>
-                </form>
-              ) : null}
-              <details className="group mt-2 text-xs text-secondary">
-                <summary className="ui-focus-ring flex min-h-11 w-fit cursor-pointer items-center gap-2 rounded-lg px-1 font-medium hover:text-foreground">
-                  <svg
-                    aria-hidden="true"
-                    className="h-3.5 w-3.5 transition-transform group-open:rotate-90 motion-reduce:transition-none"
-                    viewBox="0 0 20 20"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                  >
-                    <path d="m7 5 5 5-5 5" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                  Server details
-                </summary>
-                <dl className="mt-1 grid gap-4 rounded-lg border border-border bg-surface p-4 sm:grid-cols-2">
-                  <div className="min-w-0 sm:col-span-2">
-                    <dt className="font-medium">
-                      {connection.transport === 'stdio' ? 'Command' : 'URL'}
-                    </dt>
-                    <dd className="mt-1 break-all font-mono">
-                      {connection.url ?? connection.argv.join(' ')}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="font-medium">Connection</dt>
-                    <dd className="mt-1 break-words">{connectionKind(connection.location)}</dd>
-                  </div>
-                  {connection.server_name ? (
-                    <div>
-                      <dt className="font-medium">Server</dt>
-                      <dd className="mt-1 break-words">
-                        {connection.server_name} {connection.server_version}
-                      </dd>
-                    </div>
-                  ) : null}
-                  {connection.protocol_version ? (
-                    <div>
-                      <dt className="font-medium">Protocol</dt>
-                      <dd className="mt-1 break-words">{connection.protocol_version}</dd>
-                    </div>
-                  ) : null}
-                  {connection.has_credential ? (
-                    <div>
-                      <dt className="font-medium">Credential stored</dt>
-                      <dd className="mt-1 break-words">
-                        {connection.account_label ?? connection.secret_hint}
-                      </dd>
-                    </div>
-                  ) : null}
-                </dl>
-                {connection.status !== 'disabled' ? (
-                  <div className="mt-3 flex flex-wrap items-center gap-3">
-                    {connection.auth_kind === 'oauth' && connection.has_credential ? (
-                      <button
-                        type="button"
-                        disabled={busy.size > 0}
-                        onClick={() => void authorize(connection)}
-                        className={BUTTON}
-                      >
-                        Sign in again
-                      </button>
+        <SettingsGroup as="ul">
+          {loading && !data ? (
+            <SettingsRow as="li" description={<span role="status">Loading servers…</span>} />
+          ) : null}
+          {!loading && !connections.length ? (
+            <SettingsRow
+              as="li"
+              description={
+                <>
+                  <span className="block">Your tools, in every task</span>
+                  <span className="block">
+                    Browse MCP servers or paste an MCP JSON configuration to get started.
+                  </span>
+                </>
+              }
+            />
+          ) : null}
+          {connections.map((connection) => {
+            const working = busy.has(connection.id);
+            const signIn = needsSignIn(connection) && connection.auth_kind !== 'static';
+            const enabled = connection.enabled !== false;
+            const active = enabled && connection.status === 'active' && !signIn;
+            const state = working
+              ? 'Connecting…'
+              : !enabled
+                ? 'Off'
+                : signIn
+                  ? 'Sign-in required'
+                  : active
+                    ? 'Connected'
+                    : connection.status === 'disabled'
+                      ? 'Disconnected'
+                      : connection.status === 'draft'
+                        ? 'Ready to connect'
+                        : 'Connection failed';
+            const tone: StatusTone = working
+              ? 'warning'
+              : !enabled
+                ? 'neutral'
+                : signIn
+                  ? 'warning'
+                  : active
+                    ? 'success'
+                    : connection.status === 'disabled' || connection.status === 'draft'
+                      ? 'neutral'
+                      : 'error';
+            const open = opened.has(connection.id);
+            const detailsId = `mcp-details-${connection.id}`;
+            const form = clientIdFor?.id === connection.id ? clientIdFor : null;
+            return (
+              <SettingsRow
+                as="li"
+                key={connection.id}
+                title={connection.label}
+                description={
+                  <>
+                    <span className="block break-all">{cardSummary(connection, active)}</span>
+                    {connection.error_detail && !working ? (
+                      <span className="block text-status-error">{connection.error_detail}</span>
                     ) : null}
-                    <button
-                      type="button"
-                      disabled={busy.size > 0}
-                      onClick={() => void disconnect(connection)}
-                      className="ui-button min-h-11 text-status-error hover:bg-red-50 disabled:opacity-50 dark:hover:bg-red-500/10"
-                    >
-                      Disconnect
-                    </button>
-                  </div>
+                  </>
+                }
+                details={
+                  form || open ? (
+                    <div className="space-y-4 border-t border-border/60 pt-3">
+                      {form ? (
+                        <form
+                          className="max-w-lg"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            void authorize(connection, clientId.trim(), clientSecret || undefined);
+                          }}
+                        >
+                          <p className="break-words text-[13px] leading-5 text-muted">
+                            {form.message}
+                          </p>
+                          {form.redirectUri ? (
+                            <label className="mt-3 block text-[13px] font-medium text-foreground">
+                              Register this OAuth redirect URI with your provider
+                              <input
+                                aria-label="OAuth redirect URI"
+                                readOnly
+                                value={form.redirectUri}
+                                className="ui-input mt-1.5 w-full font-mono text-[13px]"
+                              />
+                            </label>
+                          ) : null}
+                          <label
+                            className="mt-3 block text-[13px] font-medium text-foreground"
+                            htmlFor={`mcp-client-id-${connection.id}`}
+                          >
+                            OAuth client ID
+                          </label>
+                          <input
+                            id={`mcp-client-id-${connection.id}`}
+                            value={clientId}
+                            autoComplete="off"
+                            disabled={working}
+                            onChange={(event) => setClientId(event.target.value)}
+                            className="ui-input mt-1.5 w-full"
+                          />
+                          <label className="mt-3 block text-[13px] font-medium text-foreground">
+                            OAuth client secret
+                            <input
+                              type="password"
+                              autoComplete="off"
+                              value={clientSecret}
+                              onChange={(event) => setClientSecret(event.target.value)}
+                              disabled={working}
+                              className="ui-input mt-1.5 w-full"
+                            />
+                          </label>
+                          <p className="mt-1.5 text-[13px] leading-5 text-muted">
+                            Required for Slack and Google Drive. Leave blank if your provider uses a
+                            public client.
+                          </p>
+                          <button
+                            type="submit"
+                            disabled={!clientId.trim() || busy.size > 0}
+                            className={`mt-3 ${BUTTON}`}
+                          >
+                            Continue
+                          </button>
+                        </form>
+                      ) : null}
+                      {open ? (
+                        <ServerDetails
+                          id={detailsId}
+                          connection={connection}
+                          busy={busy.size > 0}
+                          onSignIn={() => void authorize(connection)}
+                          onDisconnect={() => void disconnect(connection)}
+                        />
+                      ) : null}
+                    </div>
+                  ) : undefined
+                }
+              >
+                <StatusText tone={tone}>{state}</StatusText>
+                {/* This button and the switch are marked aria-disabled while a
+                    server is checked or switched, not disabled: a browser
+                    takes focus from a disabled control, and these are the
+                    ones the owner just pressed. */}
+                {enabled && connection.status !== 'disabled' ? (
+                  <button
+                    type="button"
+                    aria-disabled={busy.size > 0}
+                    onClick={() => {
+                      if (busy.size > 0) return;
+                      void (signIn ? authorize(connection) : check([connection]));
+                    }}
+                    className={`${BUTTON} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+                  >
+                    {working
+                      ? 'Connecting…'
+                      : signIn
+                        ? connection.template === 'github'
+                          ? 'Sign in with GitHub'
+                          : 'Sign in'
+                        : active
+                          ? 'Refresh tools'
+                          : 'Retry connection'}
+                  </button>
                 ) : null}
-              </details>
-            </div>
-          );
-        })}
-      </div>
+                {connection.status !== 'disabled' ? (
+                  <Switch
+                    aria-label={`Enable ${connection.label}`}
+                    checked={enabled}
+                    busy={busy.size > 0}
+                    onChange={() => void toggle(connection)}
+                  />
+                ) : null}
+                <button
+                  type="button"
+                  aria-label={`Server details: ${connection.label}`}
+                  title="Server details"
+                  aria-expanded={open}
+                  aria-controls={open ? detailsId : undefined}
+                  onClick={() =>
+                    setOpened((current) => {
+                      const next = new Set(current);
+                      if (!next.delete(connection.id)) next.add(connection.id);
+                      return next;
+                    })
+                  }
+                  className={ICON}
+                >
+                  <DisclosureChevron open={open} />
+                </button>
+              </SettingsRow>
+            );
+          })}
+        </SettingsGroup>
+      </SettingsSection>
       {adding ? (
         <McpAddDialog
           templates={data?.templates ?? []}
@@ -620,6 +611,6 @@ export function McpConnectionsSection({
           onAdded={(connections) => void added(connections)}
         />
       ) : null}
-    </section>
+    </div>
   );
 }

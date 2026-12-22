@@ -18,13 +18,13 @@ import {
 } from '@/lib/api/accountSelf';
 import { departure } from '@/lib/utils/tripReturn';
 import { leaveFor } from '../agents/githubAccess';
-import { AccountNotice } from './AccountFrame';
+import { StatusText } from '@/components/features/settings/layout';
 import {
   AccountRow,
   ActionError,
-  Badge,
   FormActions,
   OwnerProofFields,
+  RowNotice,
   escapeCancels,
   useAction,
   type FormProps,
@@ -100,7 +100,7 @@ function PhoneRemoveForm({ account, options, onChanged, onDone, onCancel }: Form
   return (
     <form className="space-y-3" onSubmit={submit} onKeyDown={escapeCancels(busy, onCancel)}>
       <ActionError error={error} code={code} provider={options?.sign_in_provider} />
-      <p className="text-sm text-secondary">{t('security.removePhoneExplain')}</p>
+      <p className="text-sm text-muted">{t('security.removePhoneExplain')}</p>
       <OwnerProofFields
         account={account}
         purpose="remove_phone"
@@ -125,7 +125,7 @@ export function PhoneRow({ account, options, onChanged }: RowProps) {
         account.phone ? (
           <>
             <span className="min-w-0 break-all">{account.phone}</span>
-            <Badge ok>{t('security.verified')}</Badge>
+            <StatusText tone="success">{t('security.verified')}</StatusText>
           </>
         ) : (
           t('security.notAdded')
@@ -133,7 +133,6 @@ export function PhoneRow({ account, options, onChanged }: RowProps) {
       }
       action={account.phone ? t('security.remove') : t('security.add')}
       actionName={account.phone ? t('security.removePhoneName') : t('security.bindPhone')}
-      danger={Boolean(account.phone)}
       form={(props) =>
         account.phone ? (
           <PhoneRemoveForm account={account} options={options} onChanged={onChanged} {...props} />
@@ -171,8 +170,8 @@ function ProviderLinkForm({
   }
   return (
     <form className="space-y-3" onSubmit={submit} onKeyDown={escapeCancels(busy, onCancel)}>
-      {error && <AccountNotice error>{error}</AccountNotice>}
-      <p className="text-sm text-secondary">{t('providerSignIn.linkExplain', { name })}</p>
+      {error && <RowNotice error>{error}</RowNotice>}
+      <p className="text-sm text-muted">{t('providerSignIn.linkExplain', { name })}</p>
       <OwnerProofFields
         account={account}
         purpose="link_provider"
@@ -215,8 +214,8 @@ function ProviderUnlinkForm({
   }
   return (
     <form className="space-y-3" onSubmit={submit} onKeyDown={escapeCancels(busy, onCancel)}>
-      {error && <AccountNotice error>{error}</AccountNotice>}
-      <p className="text-sm text-secondary">{t('providerSignIn.unlinkExplain', { name })}</p>
+      {error && <RowNotice error>{error}</RowNotice>}
+      <p className="text-sm text-muted">{t('providerSignIn.unlinkExplain', { name })}</p>
       <OwnerProofFields
         account={account}
         purpose="unlink_provider"
@@ -242,7 +241,11 @@ function ProviderLinkRow({ account, options, name, onChanged }: RowProps & { nam
     <AccountRow
       label={name}
       value={
-        linked ? <Badge ok>{t('providerSignIn.linked')}</Badge> : t('providerSignIn.notLinked')
+        linked ? (
+          <StatusText tone="success">{t('providerSignIn.linked')}</StatusText>
+        ) : (
+          t('providerSignIn.notLinked')
+        )
       }
       action={linked ? t('providerSignIn.unlink') : t('providerSignIn.link')}
       actionName={t(linked ? 'providerSignIn.unlinkName' : 'providerSignIn.linkName', { name })}

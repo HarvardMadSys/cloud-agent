@@ -94,6 +94,49 @@ describe('TeamsSettingsView', () => {
     expect(screen.getByText('3 members')).toBeVisible();
   });
 
+  it('opens a sole team by itself, and one of several when asked', async () => {
+    view();
+    const sole = await screen.findByRole('button', { name: /^Platform/ });
+    expect(sole).toHaveAttribute('aria-expanded', 'true');
+    expect(await screen.findByRole('region', { name: 'Members' })).toBeVisible();
+    cleanup();
+
+    vi.mocked(listTeams).mockResolvedValue([
+      owned,
+      { ...owned, id: 'ateam_2', name: 'Data', role: 'member', member_count: 3 },
+    ]);
+    view();
+    const data = await screen.findByRole('button', { name: /^Data/ });
+    expect(data).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('region', { name: 'Members' })).not.toBeInTheDocument();
+    fireEvent.click(data);
+    expect(data).toHaveAttribute('aria-expanded', 'true');
+    const members = await screen.findByRole('region', { name: 'Members' });
+    // One bordered group per section, and none inside another.
+    expect(within(members).getAllByRole('list')).toHaveLength(1);
+    expect(document.querySelector('.ui-card')).toBeNull();
+    fireEvent.click(data);
+    expect(screen.queryByRole('region', { name: 'Members' })).not.toBeInTheDocument();
+  });
+
+  it('lists your own requests that wait for approval', async () => {
+    vi.mocked(listOwnJoinRequests).mockResolvedValue([
+      {
+        id: 'atjr_9',
+        team_id: 'ateam_9',
+        team_name: 'Research',
+        state: 'pending',
+        created_at: '2026-10-15T00:00:00Z',
+        expires_at: '2026-10-16T00:00:00Z',
+      },
+    ] as never);
+    view();
+    const waiting = await screen.findByRole('region', { name: 'Waiting for approval' });
+    expect(within(waiting).getByText('Research')).toBeVisible();
+    expect(within(waiting).getByText('Awaiting approval')).toBeVisible();
+    expect(within(waiting).getByText(/^Valid until /)).toBeVisible();
+  });
+
   it('shows a new invitation link once, with the token only in its fragment', async () => {
     vi.mocked(createInvitation).mockResolvedValue({
       invitation: {
@@ -177,7 +220,13 @@ describe('TeamsSettingsView', () => {
     vi.mocked(listTeams).mockResolvedValue([]);
     vi.mocked(createTeam).mockRejectedValueOnce(new Error('network')).mockResolvedValue(owned);
     view();
-    const input = await screen.findByLabelText('New team');
+    // The page's one action opens the form, and typing starts in it.
+    const open = await screen.findByRole('button', { name: 'New team' });
+    expect(open).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(open);
+    expect(open).toHaveAttribute('aria-expanded', 'true');
+    const input = screen.getByLabelText('Team name');
+    expect(input).toHaveFocus();
     fireEvent.change(input, { target: { value: '  Platform  ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create team' }));
     expect(await screen.findByRole('alert')).toBeVisible();
@@ -186,6 +235,9 @@ describe('TeamsSettingsView', () => {
     const [first, second] = vi.mocked(createTeam).mock.calls;
     expect(first[0]).toBe('Platform');
     expect(second[1]).toBe(first[1]);
+    // Created: the form closes, and focus goes back to the button that opened it.
+    await waitFor(() => expect(open).toHaveAttribute('aria-expanded', 'false'));
+    expect(open).toHaveFocus();
   });
 
   it('gives admins daily management but no ownership or role controls', async () => {
@@ -201,9 +253,8 @@ describe('TeamsSettingsView', () => {
     expect(screen.getByLabelText('Team name')).toBeVisible();
     expect(screen.getByRole('region', { name: 'Join requests' })).toBeVisible();
     expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(1);
-    expect(screen.queryByRole('button', { name: 'Make owner' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Make admin' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Remove admin role' })).not.toBeInTheDocument();
+    // Role changes and the handover are the owner's, in each member's menu.
+    expect(screen.queryByRole('button', { name: /^More actions for/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete team' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Leave team' })).toBeVisible();
   });
@@ -222,14 +273,27 @@ describe('TeamsSettingsView', () => {
       return { ...owned, revision: 2 };
     });
     view();
-    fireEvent.click(await screen.findByRole('button', { name: 'Make admin' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Bob' }));
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Make admin',
+      'Make owner',
+      'Remove',
+    ]);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Make admin' }));
     expect(setTeamMemberRole).not.toHaveBeenCalled();
     const confirmation = await screen.findByRole('group', { name: 'Make Bob an admin?' });
     fireEvent.click(within(confirmation).getByRole('button', { name: 'Make admin' }));
     await waitFor(() =>
       expect(setTeamMemberRole).toHaveBeenCalledExactlyOnceWith(owned, 'bob', 'admin'),
     );
-    expect(await screen.findByRole('button', { name: 'Remove admin role' })).toBeVisible();
+    await waitFor(() => expect(listMembers).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.queryByRole('group', { name: 'Make Bob an admin?' })).not.toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Bob' }));
+    expect(await screen.findByRole('menuitem', { name: 'Remove admin role' })).toBeVisible();
+    // The owner's own row has nothing to offer.
+    expect(screen.queryByRole('button', { name: 'More actions for Alice' })).toBeNull();
   });
 
   it('re-reads the team list when a demoted admin opens the team', async () => {
@@ -289,7 +353,8 @@ describe('TeamsSettingsView', () => {
       return { ...owned, role: 'member', owner_user_id: 'bob', revision: 2 };
     });
     view();
-    fireEvent.click(await screen.findByRole('button', { name: 'Make owner' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Bob' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Make owner' }));
     const confirm = await screen.findByRole('group', { name: 'Make Bob the owner?' });
     fireEvent.click(within(confirm).getByRole('button', { name: 'Make owner' }));
     expect(await screen.findByRole('button', { name: 'Leave team' })).toBeVisible();

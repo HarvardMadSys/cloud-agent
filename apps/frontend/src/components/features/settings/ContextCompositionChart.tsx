@@ -24,30 +24,35 @@ export function ContextCompositionChart({ composition }: { composition: ContextC
     count: recorded.turns_truncated.toLocaleString(locale),
   });
   return (
-    <section aria-label={t('contextInsights.composition')} className="mt-4">
-      <h4 className="text-xs font-semibold text-foreground">{t('contextInsights.composition')}</h4>
+    <section aria-label={t('contextInsights.composition')} className="bg-surface px-4 py-4">
+      <h3 className="text-sm font-medium leading-5 text-foreground">
+        {t('contextInsights.composition')}
+      </h3>
       {recorded.total_tokens === 0 ? (
-        <p className="mt-1 text-xs text-secondary">{t('contextInsights.composition.none')}</p>
+        <p className="mt-0.5 text-[13px] leading-5 text-muted">
+          {t('contextInsights.composition.none')}
+        </p>
       ) : (
-        <div className="mt-2 min-w-0 rounded-lg border border-border p-3">
-          <p className="text-xs font-medium text-foreground">
+        <div className="min-w-0">
+          <p className="mt-0.5 text-[13px] leading-5 text-muted">
             {t('contextInsights.composition.recorded')}
-          </p>
-          <p className="mt-0.5 text-sm tabular-nums text-foreground">
-            {t('contextInsights.composition.total', {
-              tokens: compactCount(recorded.total_tokens),
-            })}
+            <span aria-hidden="true"> · </span>
+            <span className="tabular-nums text-foreground">
+              {t('contextInsights.composition.total', {
+                tokens: compactCount(recorded.total_tokens),
+              })}
+            </span>
           </p>
           <Bar parts={parts} label={t('contextInsights.composition.recorded')} />
           <Legend parts={parts} />
-          <p className="mt-2 text-[12px] text-secondary">
+          <p className="mt-3 max-w-2xl text-pretty text-[12px] leading-[1.125rem] text-muted">
             {t('contextInsights.composition.coverage', {
               profiled: recorded.turns_profiled.toLocaleString(locale),
               turns: recorded.turns.toLocaleString(locale),
             })}
             {recorded.turns_truncated > 0 ? ` · ${truncated}` : ''}
           </p>
-          <p className="mt-1 text-[12px] text-secondary">
+          <p className="mt-1 max-w-2xl text-pretty text-[12px] leading-[1.125rem] text-muted">
             {t('contextInsights.composition.recordedNote')}
           </p>
         </div>
@@ -63,7 +68,7 @@ export function Bar({ parts, label }: { parts: CompositionSlice[]; label: string
     <div
       role="img"
       aria-label={label}
-      className="mt-2 flex h-2.5 w-full overflow-hidden rounded-full bg-surface-muted"
+      className="mt-2 flex h-2 w-full overflow-hidden rounded-full bg-surface-hover"
     >
       {parts.map((part) => (
         <span
@@ -80,10 +85,10 @@ export function Bar({ parts, label }: { parts: CompositionSlice[]; label: string
 function Legend({ parts }: { parts: CompositionSlice[] }) {
   const { t } = useLocale();
   return (
-    <ul className="mt-2 grid grid-cols-1 gap-x-6 gap-y-0.5 text-xs sm:grid-cols-2">
+    <ul className="mt-3 grid grid-cols-1 gap-x-8 gap-y-1 text-[13px] leading-5 sm:grid-cols-2">
       {parts.map((part) => (
         <li key={part.key} className="flex items-center justify-between gap-2">
-          <span className="flex min-w-0 items-center gap-1.5 text-secondary">
+          <span className="flex min-w-0 items-center gap-1.5 text-muted">
             <span
               aria-hidden="true"
               className={`h-2 w-2 shrink-0 rounded-full ${sliceColor(part)}`}

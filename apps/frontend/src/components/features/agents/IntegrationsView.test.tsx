@@ -21,7 +21,7 @@ import { MemorySettingsView } from '../settings/MemorySettingsView';
 import { ModelsSettingsView } from '../settings/ModelsSettingsView';
 import { MySettingsView } from '../settings/MySettingsView';
 import { PluginsSettingsView } from '../settings/PluginsSettingsView';
-import { EnvironmentsSettingsView } from '../settings/EnvironmentsSettingsView';
+import EnvironmentsPage from '@/app/(agents)/settings/environments/page';
 import { SshConnectionsView } from '../settings/SshConnectionsView';
 import type { AgentIntegrationProviderApi, AgentIntegrationsApi } from '@/lib/api/agents';
 
@@ -221,9 +221,9 @@ describe('IntegrationsView', () => {
   it('shows environment management even while the capability request is unavailable', async () => {
     vi.mocked(getAgentConfig).mockRejectedValue(new Error('Config unavailable'));
     mockedGetIntegrations.mockResolvedValue(integrations);
-    render(<EnvironmentsSettingsView />);
+    // The manager draws the whole page, its heading included (asserted in its own test).
+    render(<EnvironmentsPage />);
     expect(screen.getByTestId('environment-manager')).toBeInTheDocument();
-    await screen.findByRole('heading', { level: 1, name: 'Environments' });
   });
   it('shows connected source-control accounts independently of other settings', async () => {
     mockedGetIntegrations.mockResolvedValue(integrations);
@@ -243,12 +243,12 @@ describe('IntegrationsView', () => {
   });
   it('keeps profile and notifications in My Settings', async () => {
     render(<MySettingsView />);
-    expect(screen.getByRole('heading', { level: 1, name: 'My settings' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'General' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Profile' })).toBeInTheDocument();
     expect(screen.queryByText('Integrations & MCP')).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Notifications' })).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Agent questions' })).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Finished runs' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Agent questions' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Finished runs' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Memory' })).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -282,7 +282,8 @@ describe('IntegrationsView', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: 'Keyboard shortcuts' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Navigation' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Built-in shortcuts' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reset to defaults' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Memory' })).not.toBeInTheDocument();
     expect(getUserProfile).not.toHaveBeenCalled();
@@ -305,7 +306,6 @@ describe('IntegrationsView', () => {
     render(<PluginsSettingsView />);
     expect(screen.getByRole('heading', { level: 1, name: 'Plugins & MCPs' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'MCP servers' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add with JSON' })).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Add server' })).toBeInTheDocument();
     expect(listSkills).toHaveBeenCalled();
     expect(mockedGetIntegrations).not.toHaveBeenCalled();
@@ -392,7 +392,7 @@ describe('IntegrationsView', () => {
       </LocaleProvider>,
     );
 
-    expect(await screen.findByRole('heading', { level: 1, name: '我的设置' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: '通用' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '个人资料' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: '记忆' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '记忆' })).toBeInTheDocument();
@@ -404,7 +404,7 @@ describe('IntegrationsView', () => {
     expect(screen.getByRole('tab', { name: '项目记忆' })).toBeInTheDocument();
     expect(screen.getByText('管理你的个人资料和通知。')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: '键盘快捷键' })).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: '键盘快捷键' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '导航' })).toBeInTheDocument();
   });
 
   it('marks providers that need operator configuration', async () => {
@@ -428,10 +428,12 @@ describe('IntegrationsView', () => {
 
     render(<IntegrationsView />);
 
-    expect(await screen.findByText('HarvardMadSys · Temporarily unavailable')).toBeInTheDocument();
-    expect(screen.queryByText(/Connected as/)).not.toBeInTheDocument();
+    // The accounts are the row's description, the state the words beside it.
+    expect(await screen.findByText('HarvardMadSys')).toBeInTheDocument();
+    expect(screen.getByText('Temporarily unavailable')).toBeInTheDocument();
+    expect(screen.queryByText(/Connected/)).not.toBeInTheDocument();
     expect(screen.queryByText('Reauthorize GitHub')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Manage GitHub' }));
     expect(screen.getByRole('menuitem', { name: 'Disconnect GitHub' })).toBeInTheDocument();
   });
 
@@ -519,25 +521,25 @@ describe('IntegrationsView', () => {
       await act(async () => {
         render(<IntegrationsView />);
       });
-      expect(screen.getByText('HarvardMadSys · Temporarily unavailable')).toBeInTheDocument();
+      expect(screen.getByText('HarvardMadSys')).toBeInTheDocument();
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(30_000); // the re-check goes out, unanswered
       });
-      fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Manage GitHub' }));
       fireEvent.click(screen.getByRole('menuitem', { name: 'Disconnect GitHub' }));
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
         await vi.advanceTimersByTimeAsync(0);
       });
-      expect(screen.queryByText('HarvardMadSys · Temporarily unavailable')).not.toBeInTheDocument();
+      expect(screen.queryByText('HarvardMadSys')).not.toBeInTheDocument();
 
       await act(async () => {
         answerStaleCheck(connectedWhileDown);
         await vi.advanceTimersByTimeAsync(0);
       });
 
-      expect(screen.queryByText('HarvardMadSys · Temporarily unavailable')).not.toBeInTheDocument();
+      expect(screen.queryByText('HarvardMadSys')).not.toBeInTheDocument();
       expect(screen.getByText('Temporarily unavailable')).toBeInTheDocument();
       expect(screen.queryByLabelText('Loading GitHub')).not.toBeInTheDocument();
     } finally {
@@ -598,7 +600,7 @@ describe('IntegrationsView', () => {
     render(<IntegrationsView />);
 
     await screen.findByText('Connected as HarvardMadSys · 2 repositories');
-    expect(screen.getByRole('button', { name: 'Manage' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Manage GitHub' })).toBeInTheDocument();
     // Was 1, from the GitLab row this response omits — that row now reads
     // "Coming soon" instead, and GitHub's is the connected one.
     expect(screen.queryAllByText('Admin setup required')).toHaveLength(0);
@@ -634,7 +636,7 @@ describe('IntegrationsView', () => {
     mockedGetIntegrations.mockResolvedValue(integrations);
     render(<IntegrationsView />);
     await screen.findByText('Connected as HarvardMadSys · 2 repositories');
-    const trigger = screen.getByRole('button', { name: 'Manage' });
+    const trigger = screen.getByRole('button', { name: 'Manage GitHub' });
     fireEvent.keyDown(trigger, { key: 'ArrowDown' });
     const menu = screen.getByRole('menu', { name: 'Manage GitHub' });
     expect(within(menu).getByRole('menuitem', { name: 'Disconnect GitHub' })).toHaveFocus();
@@ -660,7 +662,7 @@ describe('IntegrationsView', () => {
 
     render(<IntegrationsView />);
     await screen.findByText('Connected as HarvardMadSys · 2 repositories');
-    fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Manage GitHub' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Disconnect GitHub' }));
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
 
@@ -689,7 +691,7 @@ describe('IntegrationsView', () => {
     });
     const view = render(<IntegrationsView />);
     await screen.findByText('Connected as HarvardMadSys · 2 repositories');
-    fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Manage GitHub' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Disconnect GitHub' }));
     view.rerender(<IntegrationsView connectedProvider="github" />);
     expect(screen.getByLabelText('Loading GitHub')).toBeInTheDocument();
@@ -717,7 +719,7 @@ describe('IntegrationsView', () => {
       });
     render(<IntegrationsView />);
     await screen.findByText('Connected as HarvardMadSys · 2 repositories');
-    fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Manage GitHub' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Disconnect GitHub' }));
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
 
@@ -743,7 +745,8 @@ describe('IntegrationsView', () => {
 
     render(<IntegrationsView />);
     await screen.findByText('Connected as HarvardMadSys · 2 repositories');
-    const [githubMenu, gitlabMenu] = screen.getAllByRole('button', { name: 'Manage' });
+    const githubMenu = screen.getByRole('button', { name: 'Manage GitHub' });
+    const gitlabMenu = screen.getByRole('button', { name: 'Manage GitLab' });
     fireEvent.click(githubMenu);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Disconnect GitHub' }));
     expect(screen.getByText(/^Disconnect GitHub\?/)).toBeInTheDocument();
@@ -779,7 +782,7 @@ describe('IntegrationsView', () => {
 
     render(<IntegrationsView />);
 
-    expect(await screen.findByText('Manage')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Manage GitLab' })).toBeInTheDocument();
     // None left: GitLab's is gone because it is connected, and the MCP section
     // no longer carries a placeholder pill.
     expect(screen.queryAllByText('Coming soon')).toHaveLength(0);
@@ -848,7 +851,7 @@ describe('IntegrationsView in Chinese', () => {
     expect(screen.getByText('即将推出')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '配置仓库' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '管理' }));
+    fireEvent.click(screen.getByRole('button', { name: '管理 GitHub' }));
     expect(screen.getByRole('menu', { name: '管理 GitHub' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('menuitem', { name: '断开 GitHub' }));
     expect(screen.getByText('断开 GitHub？重新连接之前，Agent 将无法使用它。')).toBeVisible();

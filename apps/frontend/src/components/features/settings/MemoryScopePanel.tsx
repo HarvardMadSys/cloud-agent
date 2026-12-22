@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocale } from '@/components/providers';
 import {
   addMemory,
@@ -15,24 +16,16 @@ import {
   type AgentMemory,
   type AgentMemoryScope,
 } from '@/lib/api/agentMemory';
-import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
-import { ChevronIcon, PencilIcon, TrashIcon } from './icons';
-import { ErrorText } from '@/components/ui/ErrorText';
-
-const CONTENT_LIMIT = 240;
-
-// A control is marked aria-disabled while a change is sent, not disabled: a
-// browser takes focus from a disabled control, and that is often the one just
-// pressed. A press then does nothing. It looks as a disabled one would.
-const BUSY = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
-
-/** Who wrote a memory, as the owner reads it under the memory. */
-const ORIGIN_LABEL: Record<AgentMemory['origin'], TranslationKey> = {
-  agent: 'settings.memory.originAgent',
-  manual: 'settings.memory.originManual',
-  native: 'settings.memory.originNative',
-};
+import { DisclosureChevron, SettingsGroup, SettingsRow, SettingsSection, Switch } from './layout';
+import {
+  AddMemoryForm,
+  BUSY,
+  ClearConfirm,
+  MemoryRow,
+  ROW_BUTTON,
+  ScopeUnread,
+} from './MemoryScopeParts';
 
 const PROBLEMS = {
   error: 'settings.memory.error',
@@ -52,29 +45,37 @@ function problemOf(cause: unknown): Problem {
   return 'error';
 }
 
-/** The memories of every project when `repo` is null, otherwise of that repository. */
-export function MemoryScopePanel({ repo }: { repo: string | null }) {
+type Change = (signal: AbortSignal) => Promise<unknown>;
+
+/**
+ * The memories of every project when `repo` is null, otherwise of that repository.
+ * `title` labels the first section, with Clear beside it. A parent that draws
+ * that section itself, to keep a control in it through a change of `repo`,
+ * passes `headerSlot` instead: the element beside its label that Clear goes in.
+ */
+export function MemoryScopePanel({
+  repo,
+  title,
+  headerSlot,
+}: {
+  repo: string | null;
+  title?: React.ReactNode;
+  headerSlot?: HTMLElement | null;
+}) {
   const { t, locale } = useLocale();
   const [scope, setScope] = useState<AgentMemoryScope | null>(null);
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
-  const [draft, setDraft] = useState('');
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const mounted = useRef(false);
   const request = useRef<AbortController | null>(null);
-  const addField = useRef<HTMLInputElement>(null);
   const addId = useId();
-  const importHintId = useId();
-  const pendingTitleId = useId();
 
   /** Run one change, then show the scope as stored; a failure keeps drafts. */
   const run = useCallback(
-    async (
-      change?: (signal: AbortSignal) => Promise<unknown>,
-      returnsScope = false,
-    ): Promise<boolean> => {
+    async (change?: Change, returnsScope = false): Promise<boolean> => {
       request.current?.abort();
       const controller = new AbortController();
       request.current = controller;
@@ -119,22 +120,35 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
 
   // The control to give focus to once the one just pressed has gone with the
   // change it made: a confirmation or an editor that closed, a memory deleted
-  // or restored, the last archive page loaded. Its `data-focus` names it, and
-  // 'add' the field for a new memory. Focus moved elsewhere meanwhile stays.
+  // or restored, the last archive page loaded. Its `data-focus` names it,
+  // 'add' the field for a new memory and 'clear' the Clear button, which may be
+  // drawn in the parent's header, outside the panel. Focus moved elsewhere
+  // meanwhile stays.
   const panel = useRef<HTMLDivElement>(null);
+  const clearButton = useRef<HTMLButtonElement>(null);
   const [refocus, setRefocus] = useState<string | null>(null);
   useEffect(() => {
     if (refocus === null) return;
     setRefocus(null);
     const active = document.activeElement;
     if (active && active !== document.body) return;
+    if (refocus === 'add') {
+      document.getElementById(addId)?.focus();
+      return;
+    }
+    if (refocus === 'clear') {
+      clearButton.current?.focus();
+      return;
+    }
     const controls = panel.current?.querySelectorAll<HTMLElement>('[data-focus]') ?? [];
-    const target =
-      refocus === 'add'
-        ? document.getElementById(addId)
-        : [...controls].find((control) => control.dataset.focus === refocus);
-    target?.focus();
+    [...controls].find((control) => control.dataset.focus === refocus)?.focus();
   }, [addId, refocus]);
+
+  /** One change made from a row; once it is stored, focus goes to `target`. */
+  const change = async (send: Change, target: string) => {
+    if (pending) return;
+    if (await run(send)) setRefocus(target);
+  };
 
   const loadArchives = async () => {
     if (!scope?.archived_next_cursor || pending) return;
@@ -153,462 +167,351 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
     new Date(value).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
 
   if (!scope) {
-    return problem ? (
-      <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-sm">
-        <ErrorText as="span">{t('settings.memory.error')}</ErrorText>
-        <button
-          type="button"
-          onClick={() => void run()}
-          disabled={pending}
-          className="ui-button ui-button-secondary min-h-11"
-        >
-          {t('settings.memory.retry')}
-        </button>
-      </div>
-    ) : (
-      <p role="status" className="mt-4 text-sm text-muted">
-        {t('settings.memory.loading')}
-      </p>
+    return (
+      <FirstSection title={title} headerSlot={headerSlot}>
+        <ScopeUnread failed={problem !== null} pending={pending} onRetry={() => void run()} />
+      </FirstSection>
     );
   }
 
   const clearTitle = repo
     ? t('settings.projectMemory.confirmTitle', { repo })
     : t('settings.memory.confirmTitle');
+  const closeClear = () => {
+    setConfirmClear(false);
+    setRefocus('clear');
+  };
 
   return (
     <div ref={panel} aria-busy={pending}>
-      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1">
-        <label className="flex min-h-11 items-center gap-3 text-sm font-medium text-foreground">
-          <input
-            type="checkbox"
-            role="switch"
-            checked={scope.enabled}
-            onChange={(event) => {
-              if (pending) return;
-              const enabled = event.target.checked;
-              void run((signal) => setMemoryEnabled(repo, enabled, signal), true);
+      <FirstSection
+        title={title}
+        headerSlot={headerSlot}
+        action={
+          <button
+            ref={clearButton}
+            type="button"
+            aria-expanded={confirmClear}
+            onClick={() => {
+              if (!pending) setConfirmClear((current) => !current);
             }}
             aria-disabled={pending}
-            className={`h-4 w-4 accent-crimson ${BUSY}`}
-          />
-          {t('settings.memory.enabled')}
-        </label>
-        <button
-          type="button"
-          data-focus="clear"
-          aria-expanded={confirmClear}
-          onClick={() => {
-            if (!pending) setConfirmClear((current) => !current);
-          }}
-          aria-disabled={pending}
-          className={`ui-button ui-button-ghost min-h-11 aria-expanded:bg-surface-hover aria-expanded:text-foreground sm:ml-auto ${BUSY}`}
-        >
-          {t('settings.memory.clear')}
-        </button>
-      </div>
-      {!scope.enabled ? (
-        <p className="mt-1 text-xs leading-relaxed text-secondary">{t('settings.memory.paused')}</p>
-      ) : null}
-
-      {/* A repository's own switch: Claude Code's notes in its sandboxes are
-          offered here, each waiting for approval, unless its owner turns this off. */}
-      {repo ? (
-        <>
-          <label className="mt-1 flex min-h-11 items-center gap-3 text-sm font-medium text-foreground">
-            <input
-              type="checkbox"
-              role="switch"
-              checked={scope.native_import ?? false}
-              onChange={(event) => {
-                if (pending) return;
-                const enabled = event.target.checked;
-                void run((signal) => setNativeImport(repo, enabled, signal), true);
-              }}
-              aria-disabled={pending}
-              aria-describedby={importHintId}
-              className={`h-4 w-4 accent-crimson ${BUSY}`}
-            />
-            {t('settings.memory.nativeImport')}
-          </label>
-          <p id={importHintId} className="text-xs leading-relaxed text-secondary">
-            {t('settings.memory.nativeImportHint')}
-          </p>
-        </>
-      ) : null}
-
-      {confirmClear ? (
-        <div
-          role="group"
-          aria-label={clearTitle}
-          className="mt-2 rounded-lg border border-border bg-surface-muted p-3"
-        >
-          <p className="text-sm font-medium text-foreground">{clearTitle}</p>
-          <p className="mt-1 text-xs leading-relaxed text-secondary">
-            {t('settings.memory.confirmDescription')}
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={async () => {
-                if (pending || !(await run((signal) => clearMemories(repo, signal)))) return;
-                setConfirmClear(false);
-                setRefocus('clear');
-              }}
-              aria-disabled={pending}
-              className={`ui-button ui-button-secondary min-h-11 text-status-error ${BUSY}`}
-            >
-              {t('settings.memory.confirmClear')}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (pending) return;
-                setConfirmClear(false);
-                setRefocus('clear');
-              }}
-              aria-disabled={pending}
-              className={`ui-button ui-button-ghost min-h-11 ${BUSY}`}
-            >
-              {t('settings.memory.cancel')}
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {problem ? (
-        <ErrorText role="alert" className="mt-3 text-sm">
-          {t(PROBLEMS[problem])}
-        </ErrorText>
-      ) : null}
-
-      <form
-        className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-start"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          const content = draft.trim();
-          if (!content || pending) return;
-          const form = event.currentTarget;
-          if (await run((signal) => addMemory(repo, content, signal))) setDraft('');
-          // Add is disabled while the memory is sent, and a browser takes focus
-          // from it: give focus back to the field, for the next memory or to
-          // correct a refused one, unless the owner has moved on meanwhile.
-          const active = document.activeElement;
-          if (!active || active === document.body || form.contains(active)) {
-            addField.current?.focus();
-          }
-        }}
+            className={`ui-button ui-button-ghost ${ROW_BUTTON} aria-expanded:bg-surface-hover aria-expanded:text-foreground ${BUSY}`}
+          >
+            {t('settings.memory.clear')}
+          </button>
+        }
       >
-        <label htmlFor={addId} className="sr-only">
-          {t('settings.memory.addLabel')}
-        </label>
-        {/* Read-only, not disabled, while a memory is sent: a disabled field
-            loses focus, and what the owner types next with it. */}
-        <input
-          ref={addField}
-          id={addId}
-          value={draft}
-          maxLength={CONTENT_LIMIT}
-          onChange={(event) => setDraft(event.target.value)}
-          placeholder={t('settings.memory.addPlaceholder')}
-          readOnly={pending}
-          className="ui-input min-h-11 min-w-0 flex-1 rounded-lg"
-        />
-        <button
-          type="submit"
-          disabled={pending || !draft.trim()}
-          className="ui-button ui-button-primary min-h-11"
-        >
-          {t('settings.memory.add')}
-        </button>
-      </form>
-
-      {scope.pending?.length ? (
-        <section aria-labelledby={pendingTitleId} className="mt-4">
-          <h2 id={pendingTitleId} className="text-sm font-semibold text-foreground">
-            {t('settings.memory.pendingTitle')}
-          </h2>
-          <p className="mt-1 text-xs leading-relaxed text-secondary">
-            {t('settings.memory.pendingHint')}
+        <SettingsGroup>
+          <ScopeSwitches
+            scope={scope}
+            repo={repo}
+            pending={pending}
+            onChange={(send) => void run(send, true)}
+          />
+          <AddMemoryForm
+            id={addId}
+            pending={pending}
+            onAdd={(content) => run((signal) => addMemory(repo, content, signal))}
+          />
+        </SettingsGroup>
+        {confirmClear ? (
+          <ClearConfirm
+            title={clearTitle}
+            pending={pending}
+            onConfirm={async () => {
+              if (pending || !(await run((signal) => clearMemories(repo, signal)))) return;
+              closeClear();
+            }}
+            onCancel={() => {
+              if (!pending) closeClear();
+            }}
+          />
+        ) : null}
+        {problem ? (
+          <p role="alert" className="mt-3 px-4 text-[13px] leading-5 text-status-error">
+            {t(PROBLEMS[problem])}
           </p>
-          <ul className="mt-2 max-h-96 divide-y divide-border overflow-y-auto rounded-lg border border-border">
-            {scope.pending.map((memory, index) => {
-              // The next memory waiting, else the one before, else the field.
-              const neighbour = () => {
-                const list = scope.pending ?? [];
-                const next = list[index + 1] ?? list[index - 1];
-                return next ? `approve:${next.id}` : 'add';
-              };
-              return (
-                <li key={memory.id} className="flex flex-wrap items-start gap-2 p-3">
-                  <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm text-foreground">
-                    {memory.content}
-                  </p>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      data-focus={`approve:${memory.id}`}
-                      onClick={async () => {
-                        if (pending) return;
-                        const target = neighbour();
-                        if (!(await run((signal) => approveMemory(memory, signal)))) return;
-                        setRefocus(target);
-                      }}
-                      aria-disabled={pending}
-                      className={`ui-button ui-button-secondary min-h-11 ${BUSY}`}
-                    >
-                      {t('settings.memory.approve')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (pending) return;
-                        const target = neighbour();
-                        if (!(await run((signal) => deleteMemory(memory, signal)))) return;
-                        setRefocus(target);
-                      }}
-                      aria-disabled={pending}
-                      className={`ui-button ui-button-ghost min-h-11 ${BUSY}`}
-                    >
-                      {t('settings.memory.discard')}
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ) : null}
+        ) : null}
+      </FirstSection>
 
-      <div className="mt-4 flex items-baseline justify-between gap-3">
-        <h2 className="text-sm font-semibold text-foreground">{t('settings.memory.memories')}</h2>
-        <span className="text-xs text-muted">
-          {t('settings.memory.count', { count: scope.memories.length })}
-        </span>
-      </div>
-      {scope.memories.length ? (
-        <ul className="mt-2 max-h-96 divide-y divide-border overflow-y-auto rounded-lg border border-border">
-          {scope.memories.map((memory, index) => (
-            <MemoryRow
-              key={memory.id}
-              memory={memory}
-              pending={pending}
-              editing={editing?.id === memory.id ? editing.text : null}
-              removing={removing === memory.id}
-              formatDate={formatDate}
-              onEdit={(text) => {
-                if (pending) return;
-                setEditing(text === null ? null : { id: memory.id, text });
-                if (text === null) setRefocus(`edit:${memory.id}`);
-              }}
-              onSave={async () => {
-                if (!editing || pending) return;
-                const text = editing.text.trim();
-                if (!(await run((signal) => updateMemory(memory, text, memory.repo, signal))))
-                  return;
-                setEditing(null);
-                setRefocus(`edit:${memory.id}`);
-              }}
-              onRemove={(confirming) => {
-                if (pending) return;
-                setRemoving(confirming ? memory.id : null);
-                if (!confirming) setRefocus(`remove:${memory.id}`);
-              }}
-              onConfirmRemove={async () => {
-                if (pending) return;
-                // The memory that takes its place, else the one before, else the field.
-                const next = scope.memories[index + 1] ?? scope.memories[index - 1];
-                if (!(await run((signal) => deleteMemory(memory, signal)))) return;
-                setRemoving(null);
-                setRefocus(next ? `edit:${next.id}` : 'add');
-              }}
-            />
-          ))}
-        </ul>
-      ) : (
-        <p className="mt-2 text-sm leading-relaxed text-secondary">{t('settings.memory.empty')}</p>
-      )}
+      <PendingSection memories={scope.pending ?? []} pending={pending} change={change} />
 
-      {scope.archived.length ? (
-        <details className="group mt-4 rounded-lg border border-border">
-          <summary className="ui-focus-ring flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg px-3 text-sm font-medium text-foreground hover:bg-surface-hover [&::-webkit-details-marker]:hidden">
-            <ChevronIcon className="h-4 w-4 shrink-0 text-muted transition-transform group-open:rotate-90" />
-            {t('settings.memory.archived', {
-              count: `${scope.archived.length}${scope.archived_next_cursor ? '+' : ''}`,
-            })}
-          </summary>
-          <div className="border-t border-border p-3">
-            <p className="text-xs leading-relaxed text-secondary">
-              {t('settings.memory.archivedHint')}
-            </p>
-            <ul className="mt-2 space-y-2">
-              {scope.archived.map((memory, index) => (
-                <li key={memory.id} className="flex items-start gap-3">
-                  <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm text-secondary">
-                    {memory.content}
-                  </p>
-                  <button
-                    type="button"
-                    data-focus={`restore:${memory.id}`}
-                    onClick={async () => {
-                      if (pending) return;
-                      // The next archived memory to restore, else the one restored.
-                      const next = scope.archived[index + 1] ?? scope.archived[index - 1];
-                      if (!(await run((signal) => restoreMemory(memory, signal)))) return;
-                      setRefocus(next ? `restore:${next.id}` : `edit:${memory.id}`);
-                    }}
-                    aria-disabled={pending}
-                    className={`ui-button ui-button-secondary min-h-11 ${BUSY}`}
-                  >
-                    {t('settings.memory.restore')}
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {scope.archived_next_cursor ? (
-              <button
-                type="button"
-                aria-disabled={pending}
-                onClick={() => void loadArchives()}
-                className={`ui-button ui-button-secondary mt-2 min-h-11 ${BUSY}`}
-              >
-                {t('sidebar.loadMore')}
-              </button>
-            ) : null}
-          </div>
-        </details>
-      ) : null}
+      <SettingsSection
+        title={
+          <>
+            {t('settings.memory.memories')}{' '}
+            <span className="tabular-nums">
+              {t('settings.memory.count', { count: scope.memories.length })}
+            </span>
+          </>
+        }
+      >
+        {scope.memories.length ? (
+          <SettingsGroup as="ul">
+            {scope.memories.map((memory, index) => (
+              <MemoryRow
+                key={memory.id}
+                memory={memory}
+                pending={pending}
+                editing={editing?.id === memory.id ? editing.text : null}
+                removing={removing === memory.id}
+                formatDate={formatDate}
+                onEdit={(text) => {
+                  if (pending) return;
+                  setEditing(text === null ? null : { id: memory.id, text });
+                  if (text === null) setRefocus(`edit:${memory.id}`);
+                }}
+                onSave={async () => {
+                  if (!editing || pending) return;
+                  const text = editing.text.trim();
+                  if (!(await run((signal) => updateMemory(memory, text, memory.repo, signal))))
+                    return;
+                  setEditing(null);
+                  setRefocus(`edit:${memory.id}`);
+                }}
+                onRemove={(confirming) => {
+                  if (pending) return;
+                  setRemoving(confirming ? memory.id : null);
+                  if (!confirming) setRefocus(`remove:${memory.id}`);
+                }}
+                onConfirmRemove={async () => {
+                  if (pending) return;
+                  // The memory that takes its place, else the one before, else the field.
+                  const next = scope.memories[index + 1] ?? scope.memories[index - 1];
+                  if (!(await run((signal) => deleteMemory(memory, signal)))) return;
+                  setRemoving(null);
+                  setRefocus(next ? `edit:${next.id}` : 'add');
+                }}
+              />
+            ))}
+          </SettingsGroup>
+        ) : (
+          <SettingsGroup>
+            <SettingsRow description={t('settings.memory.empty')} />
+          </SettingsGroup>
+        )}
+      </SettingsSection>
+
+      <ArchivedSection
+        scope={scope}
+        pending={pending}
+        change={change}
+        onMore={() => void loadArchives()}
+      />
     </div>
   );
 }
 
-function MemoryRow({
-  memory,
-  pending,
-  editing,
-  removing,
-  formatDate,
-  onEdit,
-  onSave,
-  onRemove,
-  onConfirmRemove,
+/** The first section: the parent's, when it draws the header, else one of its own. */
+function FirstSection({
+  title,
+  headerSlot,
+  action,
+  children,
 }: {
-  memory: AgentMemory;
+  title?: React.ReactNode;
+  headerSlot?: HTMLElement | null;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  if (headerSlot === undefined) {
+    return (
+      <SettingsSection title={title} action={action}>
+        {children}
+      </SettingsSection>
+    );
+  }
+  return (
+    <>
+      {headerSlot && action ? createPortal(action, headerSlot) : null}
+      {children}
+    </>
+  );
+}
+
+/** Use memory, and for a repository whether Claude Code's notes are imported. */
+function ScopeSwitches({
+  scope,
+  repo,
+  pending,
+  onChange,
+}: {
+  scope: AgentMemoryScope;
+  repo: string | null;
   pending: boolean;
-  editing: string | null;
-  removing: boolean;
-  formatDate: (value: string) => string;
-  onEdit: (text: string | null) => void;
-  onSave: () => void;
-  onRemove: (confirming: boolean) => void;
-  onConfirmRemove: () => void;
+  onChange: (send: Change) => void;
 }) {
   const { t } = useLocale();
-  const editorId = useId();
-
+  const enabledTitleId = useId();
+  const pausedId = useId();
+  const importTitleId = useId();
+  const importHintId = useId();
   return (
-    <li className="p-3">
-      {editing !== null ? (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            onSave();
-          }}
+    <>
+      <SettingsRow
+        title={t('settings.memory.enabled')}
+        titleId={enabledTitleId}
+        description={scope.enabled ? undefined : t('settings.memory.paused')}
+        descriptionId={pausedId}
+      >
+        <Switch
+          checked={scope.enabled}
+          busy={pending}
+          onChange={(enabled) => onChange((signal) => setMemoryEnabled(repo, enabled, signal))}
+          aria-labelledby={enabledTitleId}
+          aria-describedby={scope.enabled ? undefined : pausedId}
+        />
+      </SettingsRow>
+      {/* A repository's own switch: Claude Code's notes in its sandboxes are
+          offered here, each waiting for approval, unless its owner turns this off. */}
+      {repo ? (
+        <SettingsRow
+          title={t('settings.memory.nativeImport')}
+          titleId={importTitleId}
+          description={t('settings.memory.nativeImportHint')}
+          descriptionId={importHintId}
         >
-          <label htmlFor={editorId} className="text-xs font-medium text-foreground">
-            {t('settings.memory.editLabel')}
-          </label>
-          <textarea
-            id={editorId}
-            value={editing}
-            maxLength={CONTENT_LIMIT}
-            rows={2}
-            autoFocus
-            onChange={(event) => onEdit(event.target.value)}
-            disabled={pending}
-            className="ui-input mt-1 block w-full rounded-lg"
+          <Switch
+            checked={scope.native_import ?? false}
+            busy={pending}
+            onChange={(enabled) => onChange((signal) => setNativeImport(repo, enabled, signal))}
+            aria-labelledby={importTitleId}
+            aria-describedby={importHintId}
           />
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <button
-              type="submit"
-              disabled={!editing.trim()}
-              aria-disabled={pending}
-              className={`ui-button ui-button-primary min-h-11 ${BUSY}`}
+        </SettingsRow>
+      ) : null}
+    </>
+  );
+}
+
+/** Notes offered for this scope, each to approve or discard. */
+function PendingSection({
+  memories,
+  pending,
+  change,
+}: {
+  memories: AgentMemory[];
+  pending: boolean;
+  change: (send: Change, target: string) => void;
+}) {
+  const { t } = useLocale();
+  if (memories.length === 0) return null;
+  return (
+    <SettingsSection
+      title={t('settings.memory.pendingTitle')}
+      description={t('settings.memory.pendingHint')}
+    >
+      <SettingsGroup as="ul">
+        {memories.map((memory, index) => {
+          // The next memory waiting, else the one before, else the field.
+          const next = memories[index + 1] ?? memories[index - 1];
+          const target = next ? `approve:${next.id}` : 'add';
+          return (
+            <SettingsRow
+              key={memory.id}
+              as="li"
+              plain
+              title={<span className="whitespace-pre-wrap">{memory.content}</span>}
             >
-              {t('settings.memory.save')}
-            </button>
+              <button
+                type="button"
+                onClick={() => change((signal) => deleteMemory(memory, signal), target)}
+                aria-disabled={pending}
+                className={`ui-button ui-button-ghost ${ROW_BUTTON} ${BUSY}`}
+              >
+                {t('settings.memory.discard')}
+              </button>
+              <button
+                type="button"
+                data-focus={`approve:${memory.id}`}
+                onClick={() => change((signal) => approveMemory(memory, signal), target)}
+                aria-disabled={pending}
+                className={`ui-button ui-button-secondary ${ROW_BUTTON} ${BUSY}`}
+              >
+                {t('settings.memory.approve')}
+              </button>
+            </SettingsRow>
+          );
+        })}
+      </SettingsGroup>
+    </SettingsSection>
+  );
+}
+
+/** One row that opens the archived memories under it, each with Restore. */
+function ArchivedSection({
+  scope,
+  pending,
+  change,
+  onMore,
+}: {
+  scope: AgentMemoryScope;
+  pending: boolean;
+  change: (send: Change, target: string) => void;
+  onMore: () => void;
+}) {
+  const { t } = useLocale();
+  const [open, setOpen] = useState(false);
+  const { archived } = scope;
+  if (archived.length === 0) return null;
+  const more = scope.archived_next_cursor ? '+' : '';
+  const shown = open ? archived : [];
+  return (
+    <SettingsSection>
+      <SettingsGroup as="ul">
+        <li className="bg-surface">
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen((current) => !current)}
+            className="ui-focus-ring flex min-h-[3.25rem] w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm font-medium leading-5 text-foreground -outline-offset-2 transition-colors hover:bg-surface-hover motion-reduce:transition-none"
+          >
+            {t('settings.memory.archived', { count: `${archived.length}${more}` })}
+            <DisclosureChevron open={open} />
+          </button>
+          {open ? (
+            <p className="max-w-lg text-pretty px-4 pb-3 pt-1 text-[13px] leading-5 text-muted">
+              {t('settings.memory.archivedHint')}
+            </p>
+          ) : null}
+        </li>
+        {shown.map((memory, index) => {
+          // The next archived memory to restore, else the one restored.
+          const next = archived[index + 1] ?? archived[index - 1];
+          const target = next ? `restore:${next.id}` : `edit:${memory.id}`;
+          return (
+            <SettingsRow
+              key={memory.id}
+              as="li"
+              plain
+              title={<span className="whitespace-pre-wrap text-muted">{memory.content}</span>}
+            >
+              <button
+                type="button"
+                data-focus={`restore:${memory.id}`}
+                onClick={() => change((signal) => restoreMemory(memory, signal), target)}
+                aria-disabled={pending}
+                className={`ui-button ui-button-secondary ${ROW_BUTTON} ${BUSY}`}
+              >
+                {t('settings.memory.restore')}
+              </button>
+            </SettingsRow>
+          );
+        })}
+        {open && scope.archived_next_cursor ? (
+          <li className="bg-surface">
             <button
               type="button"
-              onClick={() => onEdit(null)}
               aria-disabled={pending}
-              className={`ui-button ui-button-ghost min-h-11 ${BUSY}`}
+              onClick={onMore}
+              className={`ui-focus-ring flex min-h-11 w-full items-center px-4 text-left text-[13px] font-medium text-muted -outline-offset-2 transition-colors hover:bg-surface-hover hover:text-foreground motion-reduce:transition-none ${BUSY}`}
             >
-              {t('settings.memory.cancel')}
+              {t('sidebar.loadMore')}
             </button>
-            <span className="ml-auto text-xs text-muted">
-              {t('settings.memory.limit', { count: editing.length })}
-            </span>
-          </div>
-        </form>
-      ) : (
-        <div className="flex items-start gap-2">
-          <div className="min-w-0 flex-1">
-            <p className="whitespace-pre-wrap break-words text-sm text-foreground">
-              {memory.content}
-            </p>
-            <p className="mt-1 text-xs text-secondary">
-              {t(ORIGIN_LABEL[memory.origin])}
-              {memory.last_used_at
-                ? ` · ${t('settings.memory.lastUsed', { date: formatDate(memory.last_used_at) })}`
-                : ''}
-            </p>
-          </div>
-          <button
-            type="button"
-            data-focus={`edit:${memory.id}`}
-            onClick={() => onEdit(memory.content)}
-            aria-disabled={pending}
-            aria-label={t('settings.memory.edit')}
-            title={t('settings.memory.edit')}
-            className={`ui-icon-button ui-button-ghost min-h-11 min-w-11 ${BUSY}`}
-          >
-            <PencilIcon />
-          </button>
-          <button
-            type="button"
-            data-focus={`remove:${memory.id}`}
-            onClick={() => onRemove(!removing)}
-            aria-disabled={pending}
-            aria-expanded={removing}
-            aria-label={t('settings.memory.remove')}
-            title={t('settings.memory.remove')}
-            className={`ui-icon-button ui-button-ghost min-h-11 min-w-11 ${BUSY}`}
-          >
-            <TrashIcon />
-          </button>
-        </div>
-      )}
-      {removing && editing === null ? (
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-secondary">{t('settings.memory.removeTitle')}</span>
-          <button
-            type="button"
-            onClick={onConfirmRemove}
-            aria-disabled={pending}
-            className={`ui-button ui-button-secondary min-h-11 text-status-error ${BUSY}`}
-          >
-            {t('settings.memory.confirmRemove')}
-          </button>
-          <button
-            type="button"
-            onClick={() => onRemove(false)}
-            aria-disabled={pending}
-            className={`ui-button ui-button-ghost min-h-11 ${BUSY}`}
-          >
-            {t('settings.memory.cancel')}
-          </button>
-        </div>
-      ) : null}
-    </li>
+          </li>
+        ) : null}
+      </SettingsGroup>
+    </SettingsSection>
   );
 }

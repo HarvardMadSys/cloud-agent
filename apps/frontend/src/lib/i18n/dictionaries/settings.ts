@@ -29,6 +29,7 @@ export const settingsEn = {
   'settings.helpEnvironment': 'Optional: set up a repository environment',
   'settings.title': 'My settings',
   'settings.shortcuts.title': 'Keyboard shortcuts',
+  'settings.shortcuts.navigation': 'Navigation',
   'settings.shortcuts.description':
     'Customize navigation shortcuts. Changes apply immediately and are saved for your account in this browser.',
   'settings.shortcuts.recordingHelp':
@@ -152,6 +153,7 @@ export const settingsEn = {
   'settings.projectMemory.noProjects': 'Projects you work in appear here, except Scratch.',
   'settings.projectMemory.confirmTitle': 'Clear the memory of {repo}?',
   'settings.notifications.title': 'Notifications',
+  'settings.notifications.browser': 'Browser notifications',
   'settings.notifications.description':
     'Get browser notifications when an agent asks a question or finishes a run. Keep the app open to receive them.',
   'settings.notifications.enable': 'Enable notifications',
@@ -180,4 +182,11 @@ export const settingsEn = {
   'settings.gettingStarted.help': 'Takes you from connecting a model to your first task.',
   'settings.gettingStarted.show': 'Show again',
   'settings.gettingStarted.shown': 'Shown',
+  'settings.gettingStarted.step': '{number}. {step}',
+  'settings.gettingStarted.done': 'Done',
+  'settings.gettingStarted.act.model': 'Connect',
+  'settings.gettingStarted.act.enable': 'Enable',
+  'settings.gettingStarted.act.connect': 'Connect',
+  'settings.gettingStarted.act.repository': 'Grant',
+  'settings.gettingStarted.act.task': 'Start',
 };

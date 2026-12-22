@@ -59,6 +59,12 @@ function connections() {
   return screen.findByRole('region', { name: 'Personal model connections' });
 }
 
+/** Add connection, the page's one action, in its header beside the title. */
+function addConnection() {
+  const header = screen.getByRole('heading', { level: 1 }).closest('header')!;
+  return within(header).queryByRole('button', { name: 'Add connection' });
+}
+
 /** The heading that folds the owner's connections, where there is one. */
 function fold(section: HTMLElement) {
   return within(section).queryByRole('button', { name: 'Personal model connections' });
@@ -110,9 +116,15 @@ describe('the models a deployment provides, in Settings', () => {
     // Nothing about money or limits: the provider's key bounds them.
     expect(card).not.toHaveTextContent(/\$|5\.00|1\.80|3\.20|left today|budget|resets/i);
     expect(within(card).queryByRole('table')).not.toBeInTheDocument();
-    // One source needs no name, and the list no heading.
+    // One source needs no name: the section's label is the only heading.
     expect(within(card).queryByText('House models')).not.toBeInTheDocument();
-    expect(within(card).queryByRole('heading')).not.toBeInTheDocument();
+    expect(
+      within(card)
+        .getAllByRole('heading')
+        .map((heading) => heading.textContent),
+    ).toEqual(['Available models']);
+    // One group holds every model: nothing bordered inside it.
+    expect(within(card).getAllByRole('list')).toHaveLength(1);
     // Where a model comes from is not said anywhere on the page.
     expect(document.body).not.toHaveTextContent(/deployment|provided/i);
   });
@@ -133,7 +145,7 @@ describe('the models a deployment provides, in Settings', () => {
     const card = await provided();
     expect(
       within(card)
-        .getAllByRole('heading', { level: 2 })
+        .getAllByRole('heading', { level: 3 })
         .map((heading) => heading.textContent),
     ).toEqual(['House models', 'Second house']);
     expect(within(card).getByRole('list', { name: 'House models' })).toHaveTextContent(
@@ -161,17 +173,46 @@ describe('the owner’s own connections, beneath provided models', () => {
     expect(body).not.toBeVisible();
     // Never opened, the section asks the server for nothing.
     expect(listModelConnections).not.toHaveBeenCalled();
+    // Add connection is the page's action, in its header, and not in the section.
     expect(within(section).queryByRole('button', { name: 'Add connection' })).toBeNull();
+    expect(addConnection()).toBeInTheDocument();
 
     fireEvent.click(heading);
     expect(heading).toHaveAttribute('aria-expanded', 'true');
     expect(await within(section).findByText('My provider')).toBeInTheDocument();
-    expect(within(section).getByRole('button', { name: 'Add connection' })).toBeInTheDocument();
+    expect(addConnection()).toBeInTheDocument();
 
     fireEvent.click(heading);
     expect(heading).toHaveAttribute('aria-expanded', 'false');
     expect(within(section).getByText('My provider')).not.toBeVisible();
     expect(within(section).queryByRole('button', { name: 'Add connection' })).toBeNull();
+  });
+
+  it('open, and then open the form, from Add connection in the page’s header', async () => {
+    providing(providedSource(['house-fast']));
+    render(<ModelsSettingsView />);
+    const section = await connections();
+    const heading = fold(section)!;
+    expect(listModelConnections).not.toHaveBeenCalled();
+
+    // Pressed while folded: the section opens, the list is read, then the form opens.
+    fireEvent.click(addConnection()!);
+    expect(heading).toHaveAttribute('aria-expanded', 'true');
+    const name = await within(section).findByLabelText('Connection name');
+    expect(name).toBeVisible();
+    expect(name).toHaveFocus();
+    expect(listModelConnections).toHaveBeenCalledTimes(1);
+    // The form is open: the action steps aside until it closes, then takes focus back.
+    expect(addConnection()).toBeNull();
+    fireEvent.click(within(section).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(addConnection()).toHaveFocus());
+
+    // Folded shut again, it opens the section for the form it opens.
+    fireEvent.click(heading);
+    expect(heading).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(addConnection()!);
+    expect(heading).toHaveAttribute('aria-expanded', 'true');
+    expect(within(section).getByLabelText('Connection name')).toBeVisible();
   });
 
   it('keep a half-filled form through a fold, and read the list once', async () => {
@@ -181,7 +222,8 @@ describe('the owner’s own connections, beneath provided models', () => {
     const heading = fold(section)!;
 
     fireEvent.click(heading);
-    fireEvent.click(await within(section).findByRole('button', { name: 'Add connection' }));
+    await within(section).findByText('My provider');
+    fireEvent.click(addConnection()!);
     fireEvent.change(within(section).getByLabelText('Connection name'), {
       target: { value: 'Half typed' },
     });
@@ -252,7 +294,7 @@ describe('where nothing is provided', () => {
     const section = await connections();
     expect(fold(section)).toBeNull();
     expect(await within(section).findByText('My provider')).toBeInTheDocument();
-    expect(within(section).getByRole('button', { name: 'Add connection' })).toBeInTheDocument();
+    expect(addConnection()).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Available models' })).not.toBeInTheDocument();
   }
 
@@ -318,7 +360,7 @@ describe('until it is known what is provided', () => {
     expect(screen.queryByRole('region', { name: 'Available models' })).not.toBeInTheDocument();
 
     // The answer still counts when it comes, and folds nothing under the reader.
-    fireEvent.click(within(section).getByRole('button', { name: 'Add connection' }));
+    fireEvent.click(addConnection()!);
     answer(config({ provided_sources: [providedSource(['house-fast'])] }));
     await act(() => vi.advanceTimersByTimeAsync(0));
 

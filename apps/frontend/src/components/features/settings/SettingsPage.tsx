@@ -30,7 +30,9 @@ export function SettingsPage({
           >
             {title}
           </h1>
-          <p className="mt-2 max-w-xl text-pretty text-[15px] leading-[1.375rem] text-secondary">{description}</p>
+          <p className="mt-2 max-w-xl text-pretty text-[15px] leading-[1.375rem] text-muted">
+            {description}
+          </p>
         </div>
         {action ? <div className="flex flex-wrap items-center gap-2">{action}</div> : null}
       </header>

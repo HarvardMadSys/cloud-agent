@@ -8,7 +8,6 @@ export const teamsEn = {
     'Invite the people you work with. An owner or admin reviews each request to join.',
   'teams.signIn': 'Sign in to see your teams.',
   'teams.pendingTitle': 'Waiting for approval',
-  'teams.pendingItem': '{team} — awaiting approval until {expires}',
   'teams.loadFailed': 'Teams could not be loaded.',
   'teams.retry': 'Retry',
   'teams.loading': 'Loading…',
@@ -27,6 +26,7 @@ export const teamsEn = {
   'teams.rename.save': 'Save name',
   'teams.members.title': 'Members',
   'teams.members.you': '(you)',
+  'teams.members.more': 'More actions for {name}',
   'teams.members.makeOwner': 'Make owner',
   'teams.members.makeAdmin': 'Make admin',
   'teams.members.revokeAdmin': 'Remove admin role',
@@ -51,6 +51,7 @@ export const teamsEn = {
   'teams.invitations.create': 'Create invitation link',
   'teams.invitations.help':
     'Each link works once, for 24 hours. Opening it only asks to join; you still approve each request here.',
+  'teams.invitations.empty': 'No invitation links yet.',
   'teams.invitations.linkLabel': 'New invitation link',
   'teams.invitations.linkHelp':
     'Copy it now and send it yourself — it is shown only once. Anyone who has it can ask to join until someone uses it.',

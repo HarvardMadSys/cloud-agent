@@ -13,7 +13,7 @@ import {
 } from '@/lib/api/modelConnections';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
-import { ErrorText } from '@/components/ui/ErrorText';
+import { SettingsGroup, SettingsRow } from './layout';
 
 interface AddFailure {
   key: TranslationKey;
@@ -47,11 +47,10 @@ export function nearby(models: readonly string[], model: string): string[] {
   return [...models.slice(at + 1), ...models.slice(0, Math.max(at, 0)).reverse()];
 }
 
-/** One offered model: its id, New where it is one, and the button that adds it. */
-function OfferedRow({
+/** One offered model in a small panel: its id, New where it is one, and the button that adds it. */
+function CompactRow({
   model,
   fresh,
-  compact,
   adding,
   disabled,
   focus,
@@ -59,7 +58,6 @@ function OfferedRow({
 }: {
   model: string;
   fresh: boolean;
-  compact: boolean;
   /** The model being added, if any. */
   adding: string | null;
   disabled: boolean;
@@ -69,7 +67,7 @@ function OfferedRow({
   const t = useT();
   const busy = adding === model;
   return (
-    <li className={`flex min-w-0 items-center gap-2 ${compact ? 'py-0.5' : 'py-1.5'}`}>
+    <li className="flex min-w-0 items-center gap-2 py-0.5">
       <span className="min-w-0 break-all font-mono text-[13px]">{model}</span>
       {fresh ? (
         <span className="shrink-0 rounded-full bg-accent-subtle px-2 py-0.5 text-[12px] font-medium text-accent">
@@ -81,9 +79,7 @@ function OfferedRow({
         data-focus={focus}
         // The row shows the model; the button's name says which it adds.
         aria-label={t(busy ? 'connections.kept.adding' : 'connections.kept.add', { model })}
-        className={`ui-button ui-button-secondary ml-auto shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${
-          compact ? 'min-h-6 py-0 [@media(pointer:coarse)]:min-h-11' : 'min-h-11'
-        }`}
+        className="ui-button ui-button-secondary ml-auto min-h-6 shrink-0 py-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
         disabled={disabled}
         // Waiting, not disabled, while one is added: a browser takes focus
         // from a disabled button, and one of these was just pressed. A press
@@ -94,6 +90,126 @@ function OfferedRow({
         {t(busy ? 'connections.kept.addingShort' : 'connections.kept.addShort')}
       </button>
     </li>
+  );
+}
+
+/** One offered model on Settings → Models: a row of the group, with Add as its button. */
+function SettingsOfferedRow({
+  model,
+  fresh,
+  adding,
+  disabled,
+  focus,
+  onAdd,
+}: {
+  model: string;
+  fresh: boolean;
+  adding: string | null;
+  disabled: boolean;
+  focus?: string;
+  onAdd: () => void;
+}) {
+  const t = useT();
+  const busy = adding === model;
+  return (
+    <SettingsRow as="li" mono title={model} badge={fresh ? t('connections.kept.new') : undefined}>
+      <button
+        type="button"
+        data-focus={focus}
+        aria-label={t(busy ? 'connections.kept.adding' : 'connections.kept.add', { model })}
+        className="ui-button ui-button-secondary min-h-8 shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+        disabled={disabled}
+        // Waiting, not disabled, as in the small panel's row.
+        aria-disabled={adding !== null}
+        onClick={onAdd}
+      >
+        {t(busy ? 'connections.kept.addingShort' : 'connections.kept.addShort')}
+      </button>
+    </SettingsRow>
+  );
+}
+
+interface GroupProps {
+  /** The group's name for assistive technology. */
+  label: string;
+  title: string | null;
+  /** `new` where the group holds a new model, for the Models page's landing. */
+  marked: string;
+  className: string;
+  /** What adding costs, or that the connection is full. */
+  hint: string;
+  status: string | null;
+  alert: string | null;
+  children: React.ReactNode;
+}
+
+/** The offered models on Settings → Models: a label, what adding costs, and one group of rows. */
+function SettingsOfferedGroup({
+  label,
+  title,
+  marked,
+  className,
+  hint,
+  status,
+  alert,
+  children,
+}: GroupProps) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      data-offered-models={marked}
+      className={`${className} min-w-0`}
+    >
+      {title ? <p className="text-[13px] font-medium leading-5 text-muted">{title}</p> : null}
+      <p className="mt-0.5 max-w-xl text-pretty text-[13px] leading-5 text-muted">{hint}</p>
+      <SettingsGroup as="ul">{children}</SettingsGroup>
+      {status ? (
+        <p role="status" className="mt-3 text-[13px] leading-5 text-muted">
+          {status}
+        </p>
+      ) : null}
+      {alert ? (
+        <p role="alert" className="mt-3 text-[13px] leading-5 text-status-error">
+          {alert}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** The offered models in a small panel: tight rows, with what adding costs after them. */
+function CompactGroup({
+  label,
+  title,
+  marked,
+  className,
+  hint,
+  status,
+  alert,
+  children,
+}: GroupProps) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      data-offered-models={marked}
+      className={`${className} min-w-0 space-y-2`}
+    >
+      {title ? <p className="text-sm font-medium">{title}</p> : null}
+      <ul className="divide-y divide-border">{children}</ul>
+      <p className="text-xs leading-5 text-muted">{hint}</p>
+      {status ? (
+        <p role="status" className="text-xs text-muted">
+          {status}
+        </p>
+      ) : null}
+      {alert ? (
+        <p role="alert" className="text-sm text-status-error">
+          {alert}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -170,45 +286,29 @@ export function OfferedModels({
 
   const title =
     heading === undefined ? t('connections.kept.title', { name: offer.connection_name }) : heading;
-  const hint = (
-    <p className="text-xs leading-5 text-secondary">
-      {t(full ? 'connections.kept.full' : 'connections.kept.hint')}
-    </p>
-  );
+  const Group = compact ? CompactGroup : SettingsOfferedGroup;
+  const Row = compact ? CompactRow : SettingsOfferedRow;
   return (
-    <div
-      role="group"
-      aria-label={title ?? offer.connection_name}
-      data-offered-models={models.some((model) => isNew?.(model)) ? 'new' : ''}
-      className={`${className} min-w-0 space-y-2`}
+    <Group
+      label={title ?? offer.connection_name}
+      title={title}
+      marked={models.some((model) => isNew?.(model)) ? 'new' : ''}
+      className={className}
+      hint={t(full ? 'connections.kept.full' : 'connections.kept.hint')}
+      status={adding ? t('connections.kept.verifying', { model: adding }) : null}
+      alert={failure ? t(failure.key, failure.values) : null}
     >
-      {title ? <p className="text-sm font-medium">{title}</p> : null}
-      {compact ? null : hint}
-      <ul className="divide-y divide-border">
-        {models.map((model) => (
-          <OfferedRow
-            key={model}
-            model={model}
-            fresh={Boolean(isNew?.(model))}
-            compact={compact}
-            adding={adding}
-            disabled={disabled || full}
-            focus={focusName?.(model)}
-            onAdd={() => void addOne(model)}
-          />
-        ))}
-      </ul>
-      {compact ? hint : null}
-      {adding ? (
-        <p role="status" className="text-xs text-secondary">
-          {t('connections.kept.verifying', { model: adding })}
-        </p>
-      ) : null}
-      {failure ? (
-        <ErrorText role="alert" className="text-sm">
-          {t(failure.key, failure.values)}
-        </ErrorText>
-      ) : null}
-    </div>
+      {models.map((model) => (
+        <Row
+          key={model}
+          model={model}
+          fresh={Boolean(isNew?.(model))}
+          adding={adding}
+          disabled={disabled || full}
+          focus={focusName?.(model)}
+          onAdd={() => void addOne(model)}
+        />
+      ))}
+    </Group>
   );
 }

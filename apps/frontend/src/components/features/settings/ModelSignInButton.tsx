@@ -13,7 +13,7 @@ import { departure } from '@/lib/utils/tripReturn';
 import { announceModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
 import { leaveFor } from '../agents/githubAccess';
 import { rememberReturn } from '../agents/githubReturn';
-import { ErrorText } from '@/components/ui/ErrorText';
+import { SettingsGroup, SettingsRow } from './layout';
 
 /**
  * Off to the deployment's model provider to sign up or sign in there and
@@ -89,16 +89,16 @@ export function ModelSignInButton({
         {label}
       </button>
       {error ? (
-        <ErrorText role="alert" className="text-sm">
+        <p role="alert" className="text-sm text-status-error">
           {say(t, error)}
-        </ErrorText>
+        </p>
       ) : null}
     </div>
   );
 }
 
 /**
- * The Models page's offer: what signing in does, and the button. Shown while
+ * The Models page's offer, as one row: what signing in does, and the button. Shown while
  * the owner can add connections, is not in the middle of editing one, and the
  * server offers a provider (it stops once a connection uses that provider).
  */
@@ -115,13 +115,20 @@ export function ModelSignInCard({
   const offer = list?.configured && list.enabled && !editing ? list.sign_in : null;
   if (!offer) return null;
   return (
-    <div className="mt-4 space-y-2 rounded-xl border border-border p-4">
-      <p className="max-w-2xl text-sm leading-6 text-secondary">
-        {offer.creates_account
-          ? t('modelSignIn.setUpDescription')
-          : t('modelSignIn.description', { name: offer.name })}
-      </p>
-      <ModelSignInButton offer={offer} onChanged={onChanged} />
-    </div>
+    <SettingsGroup>
+      <SettingsRow
+        description={
+          offer.creates_account
+            ? t('modelSignIn.setUpDescription')
+            : t('modelSignIn.description', { name: offer.name })
+        }
+      >
+        <ModelSignInButton
+          offer={offer}
+          onChanged={onChanged}
+          className="ui-button ui-button-primary min-h-8 [@media(pointer:coarse)]:min-h-11"
+        />
+      </SettingsRow>
+    </SettingsGroup>
   );
 }

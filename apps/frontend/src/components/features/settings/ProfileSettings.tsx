@@ -13,7 +13,7 @@ import {
   type ProfileNames,
 } from '@/components/features/profile/accountName';
 import { cacheUserProfile } from '@/components/features/profile/useUserProfile';
-import { ErrorText } from '@/components/ui/ErrorText';
+import { SettingsGroup, SettingsRow } from './layout';
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 /**
@@ -70,10 +70,8 @@ async function usable(url: string, type: string): Promise<boolean> {
   return Boolean(IMAGE_TYPES.get(type)?.(head)) && (await decodes(url));
 }
 
-const ROW =
-  'grid gap-3 border-b border-border py-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-center md:gap-6';
-const INPUT =
-  'ui-focus-ring w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground disabled:opacity-50';
+// About 14rem beside the row's label, and the row's whole width where it wraps.
+const INPUT = 'ui-input w-56 max-w-full';
 
 /**
  * Whether Save would send `draft`, the picture the server refused at Save,
@@ -112,9 +110,9 @@ type ImageError = 'type' | 'size' | 'read';
 function ImageAlerts({ picked, refused }: { picked: ImageError | null; refused: boolean }) {
   const t = useT();
   const alert = (reason: ImageError) => (
-    <ErrorText role="alert" className="w-full text-sm">
+    <p role="alert" className="text-[13px] leading-5 text-status-error">
       {t(`settings.profile.imageError.${reason}`)}
-    </ErrorText>
+    </p>
   );
   return (
     <>
@@ -137,7 +135,7 @@ function SaveButton({ ready, saving }: { ready: boolean; saving: boolean }) {
   return (
     <button
       type="submit"
-      className="ui-button ui-button-primary ui-focus-ring rounded-lg aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+      className="ui-button ui-button-primary min-h-8 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
       disabled={!ready && !focused}
       aria-disabled={!ready && focused}
       onFocus={() => setFocused(true)}
@@ -156,28 +154,30 @@ export function ProfileSettings() {
   const { state } = useAuth();
   const t = useT();
   const heading = useRef<HTMLHeadingElement>(null);
+  // The section as `SettingsSection` draws one, with a heading that can take focus.
   return (
-    <section aria-labelledby="profile-heading" className="mt-6">
-      <h2
-        ref={heading}
-        id="profile-heading"
-        tabIndex={-1}
-        className="mb-3 text-base font-medium text-foreground focus:outline-none"
-      >
-        {t('settings.profile.title')}
-      </h2>
+    <section aria-labelledby="profile-heading" className="mt-10">
+      <div className="flex min-h-8 items-center">
+        <h2
+          ref={heading}
+          id="profile-heading"
+          tabIndex={-1}
+          className="text-[13px] font-medium leading-5 text-muted focus:outline-none"
+        >
+          {t('settings.profile.title')}
+        </h2>
+      </div>
       {state.user?.id ? (
-        <>
-          <ProfileEditor
-            key={state.user.id}
-            userId={state.user.id}
-            signUpName={state.user.identity?.user_name}
-            heading={heading}
-          />
-          <AvatarGuide />
-        </>
+        <ProfileEditor
+          key={state.user.id}
+          userId={state.user.id}
+          signUpName={state.user.identity?.user_name}
+          heading={heading}
+        />
       ) : (
-        <p className="text-sm text-secondary">{t('settings.profile.signIn')}</p>
+        <SettingsGroup>
+          <SettingsRow description={t('settings.profile.signIn')} />
+        </SettingsGroup>
       )}
     </section>
   );
@@ -198,10 +198,49 @@ function SignUpNameHint({
   const t = useT();
   const name = signUpName?.trim();
   if (!saved || !name || profileName(saved)) return null;
+  return <p>{t('settings.profile.signUpName', { name })}</p>;
+}
+
+/**
+ * What the last load or save came to: its failure, with a way to read the
+ * profile again, or "saved".
+ */
+function ProfileStatus({
+  error,
+  failedReads,
+  loading,
+  notice,
+  onReload,
+}: {
+  error: 'load' | 'save' | 'conflict' | null;
+  failedReads: number;
+  loading: boolean;
+  notice: boolean;
+  onReload: () => void;
+}) {
+  const t = useT();
   return (
-    <p className="pb-1 text-xs leading-5 text-secondary">
-      {t('settings.profile.signUpName', { name })}
-    </p>
+    <>
+      {error ? (
+        <div role="alert" className="flex min-w-0 flex-wrap items-center gap-2 text-status-error">
+          {/* Put there anew by each failed read, to be said again in the same words. */}
+          <span key={failedReads}>{t(`settings.profile.error.${error}`)}</span>
+          {error === 'load' || error === 'conflict' ? (
+            <button
+              type="button"
+              className="ui-button ui-button-secondary min-h-8 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              aria-disabled={loading}
+              onClick={() => {
+                if (!loading) onReload();
+              }}
+            >
+              {error === 'load' ? t('settings.profile.retry') : t('settings.profile.reload')}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {notice ? <p role="status">{t('settings.profile.saved')}</p> : null}
+    </>
   );
 }
 
@@ -423,25 +462,28 @@ function ProfileEditor({
 
   return (
     <form
-      className="rounded-2xl border border-border bg-surface-raised px-4 shadow-xs sm:px-6"
       aria-busy={loading || saving}
       onSubmit={(event) => {
         event.preventDefault();
         void save();
       }}
     >
-      <div className={ROW}>
-        <span id="profile-email-label" className="text-sm text-foreground">
-          {t('settings.profile.email')}
-        </span>
-        <p aria-labelledby="profile-email-label" className="min-w-0 break-all text-sm text-muted">
-          {loading ? t('settings.profile.loading') : (saved?.email ?? '—')}
-        </p>
-      </div>
-      <div className={ROW}>
-        <span className="text-sm text-foreground">{t('settings.profile.image')}</span>
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-muted text-lg text-foreground">
+      <SettingsGroup>
+        <SettingsRow
+          title={t('settings.profile.image')}
+          description={
+            <div id="profile-image-help">
+              <p>{t('settings.profile.imageHelp')}</p>
+              <p>{t('settings.profile.defaultImageHelp')}</p>
+            </div>
+          }
+          details={
+            imageError || imageRefused ? (
+              <ImageAlerts picked={imageError} refused={imageRefused} />
+            ) : null
+          }
+        >
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-muted text-base text-foreground">
             <AvatarImage imageDataUrl={image} companionDataUrl={saved?.companion_data_url} />
           </div>
           <input
@@ -461,7 +503,7 @@ function ProfileEditor({
           <button
             ref={upload}
             type="button"
-            className="ui-button ui-button-secondary ui-focus-ring shrink-0 rounded-lg aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            className="ui-button ui-button-secondary min-h-8 shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             disabled={disabled}
             // Waiting, not disabled, while the picked file is read: it keeps focus.
             aria-disabled={readingImage}
@@ -474,7 +516,7 @@ function ProfileEditor({
           {image ? (
             <button
               type="button"
-              className="ui-focus-ring rounded px-1 py-2 text-sm text-secondary hover:text-foreground"
+              className="ui-button ui-button-ghost min-h-8 shrink-0"
               disabled={disabled || readingImage}
               onClick={() => {
                 setImage(null);
@@ -487,83 +529,73 @@ function ProfileEditor({
               {t('settings.profile.remove')}
             </button>
           ) : null}
-          <div id="profile-image-help" className="text-xs leading-5 text-secondary">
-            <p>{t('settings.profile.imageHelp')}</p>
-            <p>{t('settings.profile.defaultImageHelp')}</p>
-          </div>
-          <ImageAlerts picked={imageError} refused={imageRefused} />
-        </div>
-      </div>
-      <div className={ROW}>
-        <label htmlFor="profile-first-name" className="text-sm text-foreground">
-          {t('settings.profile.firstName')}
-        </label>
-        <input
-          id="profile-first-name"
-          name="given-name"
-          autoComplete="given-name"
-          maxLength={PROFILE_NAME_MAX_LENGTH}
-          className={INPUT}
-          value={firstName}
-          disabled={unloaded}
-          readOnly={saving}
-          onChange={(event) => {
-            setFirstName(event.target.value);
-            setNotice(false);
-          }}
-        />
-      </div>
-      <div className={`${ROW} border-b-0`}>
-        <label htmlFor="profile-last-name" className="text-sm text-foreground">
-          {t('settings.profile.lastName')}
-        </label>
-        <input
-          id="profile-last-name"
-          name="family-name"
-          autoComplete="family-name"
-          maxLength={PROFILE_NAME_MAX_LENGTH}
-          className={INPUT}
-          value={lastName}
-          disabled={unloaded}
-          readOnly={saving}
-          onChange={(event) => {
-            setLastName(event.target.value);
-            setNotice(false);
-          }}
-        />
-      </div>
-      <SignUpNameHint saved={saved} signUpName={signUpName} />
-      <div className="flex flex-wrap items-center justify-end gap-3 pb-5 pt-2">
-        {error ? (
-          <div role="alert" className="mr-auto flex min-w-0 flex-wrap items-center gap-2 text-sm">
-            {/* Put there anew by each failed read, to be said again in the same words. */}
-            <ErrorText as="span" key={failedReads}>
-              {t(`settings.profile.error.${error}`)}
-            </ErrorText>
-            {error === 'load' || error === 'conflict' ? (
-              <button
-                type="button"
-                className="ui-button ui-button-secondary ui-focus-ring rounded-lg aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                aria-disabled={loading}
-                onClick={() => {
-                  if (!loading) setReload((value) => value + 1);
-                }}
-              >
-                {error === 'load' ? t('settings.profile.retry') : t('settings.profile.reload')}
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-        {notice ? (
-          <p role="status" className="mr-auto text-sm text-secondary">
-            {t('settings.profile.saved')}
+        </SettingsRow>
+        <AvatarGuide />
+        <SettingsRow
+          title={<label htmlFor="profile-first-name">{t('settings.profile.firstName')}</label>}
+        >
+          <input
+            id="profile-first-name"
+            name="given-name"
+            autoComplete="given-name"
+            maxLength={PROFILE_NAME_MAX_LENGTH}
+            className={INPUT}
+            value={firstName}
+            disabled={unloaded}
+            readOnly={saving}
+            onChange={(event) => {
+              setFirstName(event.target.value);
+              setNotice(false);
+            }}
+          />
+        </SettingsRow>
+        <SettingsRow
+          title={<label htmlFor="profile-last-name">{t('settings.profile.lastName')}</label>}
+        >
+          <input
+            id="profile-last-name"
+            name="family-name"
+            autoComplete="family-name"
+            maxLength={PROFILE_NAME_MAX_LENGTH}
+            className={INPUT}
+            value={lastName}
+            disabled={unloaded}
+            readOnly={saving}
+            onChange={(event) => {
+              setLastName(event.target.value);
+              setNotice(false);
+            }}
+          />
+        </SettingsRow>
+        <SettingsRow title={t('settings.profile.email')} titleId="profile-email-label">
+          <p
+            aria-labelledby="profile-email-label"
+            className="min-w-0 break-all text-[13px] leading-5 text-muted"
+          >
+            {loading ? t('settings.profile.loading') : (saved?.email ?? '—')}
           </p>
-        ) : null}
-        <SaveButton
-          ready={!disabled && dirty && !readingImage && !imageRefused && error !== 'conflict'}
-          saving={saving}
-        />
-      </div>
+        </SettingsRow>
+        {/* The left side is always there: an alert in it keeps its place, and its button focus. */}
+        <SettingsRow
+          description={
+            <>
+              <SignUpNameHint saved={saved} signUpName={signUpName} />
+              <ProfileStatus
+                error={error}
+                failedReads={failedReads}
+                loading={loading}
+                notice={notice}
+                onReload={() => setReload((value) => value + 1)}
+              />
+            </>
+          }
+        >
+          <SaveButton
+            ready={!disabled && dirty && !readingImage && !imageRefused && error !== 'conflict'}
+            saving={saving}
+          />
+        </SettingsRow>
+      </SettingsGroup>
     </form>
   );
 }

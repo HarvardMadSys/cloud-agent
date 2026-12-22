@@ -15,7 +15,8 @@ export const contextEn = {
   'usage.range.allSince': 'Everything since {since}, the first UTC day with a run or container.',
   'usage.range.allEmpty': 'Everything recorded — nothing yet.',
   'usage.range.scope': 'Range for History and Context insights',
-  'usage.range.scopeNote': 'Containers above are live and not limited to this range.',
+  'usage.range.scopeNote':
+    'This range also applies to Context insights below. Containers above are live and not limited to it.',
   'usage.range.bucket.day': 'One bar per day.',
   'usage.range.bucket.week': 'One bar per week, Monday to Sunday.',
   'usage.range.bucket.month': 'One bar per calendar month.',

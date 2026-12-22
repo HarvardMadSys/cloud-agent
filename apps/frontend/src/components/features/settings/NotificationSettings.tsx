@@ -6,6 +6,7 @@ import {
   NOTIFICATION_PERMISSION_EVENT,
   useNotificationPreferences,
 } from '@/components/features/agents/notificationPreferences';
+import { SettingsGroup, SettingsRow, SettingsSection, Switch } from './layout';
 
 function supported(): boolean {
   return typeof Notification === 'function' && typeof Notification.requestPermission === 'function';
@@ -70,63 +71,56 @@ export function NotificationSettings() {
           : 'settings.notifications.off';
 
   return (
-    <section
-      aria-labelledby="settings-notifications"
-      className="ui-card mt-4 bg-surface p-3 sm:p-4"
-    >
-      <h2 id="settings-notifications" className="text-base font-semibold text-foreground">
-        {t('settings.notifications.title')}
-      </h2>
-      <p className="mt-3 text-sm leading-6 text-secondary">
-        {t('settings.notifications.description')}
-      </p>
-      <p aria-live="polite" className="mt-2 text-sm text-secondary">
-        {t(guidance)}
-      </p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {preferences.enabled ? (
-          <button
-            type="button"
-            onClick={() => updatePreferences({ enabled: false })}
-            className="ui-button ui-button-secondary min-h-11"
-          >
-            {t('settings.notifications.disable')}
-          </button>
-        ) : null}
-        {!enabled ? (
-          <button
-            type="button"
-            onClick={() => void enable()}
-            disabled={!userId || permission === null || permission === 'denied' || requesting}
-            className="ui-button ui-button-primary min-h-11 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {t(requesting ? 'settings.notifications.enabling' : 'settings.notifications.enable')}
-          </button>
-        ) : null}
-      </div>
-      <fieldset className="mt-3 space-y-2">
-        <legend className="sr-only">{t('settings.notifications.events')}</legend>
-        <label className="flex min-h-11 items-center gap-2 text-sm text-foreground">
-          <input
-            type="checkbox"
+    <SettingsSection id="settings-notifications" title={t('settings.notifications.title')}>
+      <SettingsGroup>
+        <SettingsRow
+          title={t('settings.notifications.browser')}
+          titleId="settings-notifications-browser"
+          description={
+            <>
+              <p id="settings-notifications-help">{t('settings.notifications.description')}</p>
+              <p aria-live="polite" className="mt-1">
+                {t(guidance)}
+              </p>
+            </>
+          }
+        >
+          <Switch
+            checked={enabled}
+            onChange={(next) => {
+              if (next) void enable();
+              else updatePreferences({ enabled: false });
+            }}
+            // Off, it is the way to ask the browser: nothing to ask where it cannot answer.
+            disabled={!enabled && (!userId || permission === null || permission === 'denied')}
+            busy={requesting}
+            aria-labelledby="settings-notifications-browser"
+            aria-describedby="settings-notifications-help"
+          />
+        </SettingsRow>
+        <SettingsRow
+          title={t('settings.notifications.questions')}
+          titleId="settings-notifications-questions"
+        >
+          <Switch
             checked={preferences.questions}
-            onChange={(event) => updatePreferences({ questions: event.target.checked })}
+            onChange={(questions) => updatePreferences({ questions })}
             disabled={!userId}
-            className="h-4 w-4 accent-crimson"
+            aria-labelledby="settings-notifications-questions"
           />
-          {t('settings.notifications.questions')}
-        </label>
-        <label className="flex min-h-11 items-center gap-2 text-sm text-foreground">
-          <input
-            type="checkbox"
+        </SettingsRow>
+        <SettingsRow
+          title={t('settings.notifications.turns')}
+          titleId="settings-notifications-turns"
+        >
+          <Switch
             checked={preferences.turns}
-            onChange={(event) => updatePreferences({ turns: event.target.checked })}
+            onChange={(turns) => updatePreferences({ turns })}
             disabled={!userId}
-            className="h-4 w-4 accent-crimson"
+            aria-labelledby="settings-notifications-turns"
           />
-          {t('settings.notifications.turns')}
-        </label>
-      </fieldset>
-    </section>
+        </SettingsRow>
+      </SettingsGroup>
+    </SettingsSection>
   );
 }

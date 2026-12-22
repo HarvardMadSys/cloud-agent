@@ -7,9 +7,9 @@ import type { ModelStatus } from '@/lib/api/modelConnections';
 import { isModelId, withModel } from './modelConnectionChanges';
 import { ModelSuggestions } from './ModelSuggestions';
 import type { Suggestions } from './useModelSuggestions';
-import { ErrorText } from '@/components/ui/ErrorText';
 
-const inputClass = 'ui-input block min-h-11 w-full min-w-0 rounded-lg font-mono text-sm';
+const inputClass =
+  'ui-input block min-h-9 w-full min-w-0 rounded-lg font-mono text-sm [@media(pointer:coarse)]:min-h-11';
 
 function RemoveIcon() {
   return (
@@ -34,22 +34,12 @@ function ModelChip({
   const t = useT();
   const refused = result !== undefined && result.runtimes.length === 0;
   return (
-    <li
-      className={`flex max-w-full min-w-0 items-center gap-1 rounded-md border py-1 pl-2 ${
-        refused
-          ? 'border-amber-300 bg-amber-50 dark:border-amber-500/40 dark:bg-amber-500/10'
-          : 'border-gray-200 bg-gray-50 dark:border-white/10 dark:bg-white/5'
-      }`}
-    >
+    <li className="flex max-w-full min-w-0 items-center gap-1 rounded-md bg-surface-hover py-1 pl-2">
       <span className="min-w-0">
-        <span className="block break-all font-mono text-[12px] text-gray-800 dark:text-gray-100">
-          {model}
-        </span>
+        <span className="block break-all font-mono text-[12px] text-foreground">{model}</span>
         {result ? (
           <span
-            className={`block text-[12px] ${
-              refused ? 'text-amber-800 dark:text-amber-300' : 'text-status-success'
-            }`}
+            className={`block text-[12px] ${refused ? 'text-status-warning' : 'text-status-success'}`}
           >
             {refused
               ? t('connections.modelRefused', { reason: connectionReason(result.category, t) })
@@ -63,7 +53,7 @@ function ModelChip({
         aria-label={t('connections.removeModel', { model })}
         onClick={onRemove}
         // A small icon in a touch-sized target, kept inside the chip's height.
-        className="ui-focus-ring -my-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-muted hover:text-gray-700 disabled:opacity-50 dark:hover:text-gray-200"
+        className="ui-focus-ring -my-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-muted hover:text-foreground disabled:opacity-50"
       >
         <RemoveIcon />
       </button>
@@ -135,7 +125,7 @@ export function ModelIdsField({
 
   return (
     <div>
-      <label htmlFor={`${id}-model`} className="block text-sm font-medium">
+      <label htmlFor={`${id}-model`} className="block text-[13px] font-medium leading-5 text-muted">
         {t('connections.models')}
       </label>
       {models.length ? (
@@ -173,17 +163,17 @@ export function ModelIdsField({
           type="button"
           onClick={add}
           disabled={disabled || full || !draft.trim()}
-          className="ui-button ui-button-secondary min-h-11 shrink-0"
+          className="ui-button ui-button-secondary min-h-9 shrink-0 [@media(pointer:coarse)]:min-h-11"
         >
           {t('connections.addModel')}
         </button>
       </div>
       {problem ? (
-        <ErrorText id={`${id}-problem`} className="mt-1 text-xs leading-5">
+        <p id={`${id}-problem`} className="mt-1 text-[13px] leading-5 text-status-error">
           {t('connections.invalid.model')}
-        </ErrorText>
+        </p>
       ) : null}
-      <p id={`${id}-hint`} className="mt-1 text-xs leading-5 text-secondary">
+      <p id={`${id}-hint`} className="mt-1 text-[13px] leading-5 text-muted">
         {t('connections.modelsHint', { max })}
       </p>
       {suggest ? (

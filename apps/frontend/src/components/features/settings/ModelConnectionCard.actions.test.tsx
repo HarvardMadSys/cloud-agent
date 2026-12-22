@@ -67,7 +67,14 @@ function show(...connections: api.ModelConnection[]) {
 const card = (name: string) => screen.getByRole('article', { name });
 const more = (name: string) =>
   within(card(name)).getByRole('button', { name: `More actions for ${name}` });
-const details = (name: string) => within(card(name)).getByRole('button', { name: 'Details' });
+/** The disclosure of a model's row, which opens what each agent found and its levels. */
+const details = (name: string, model: string) =>
+  within(card(name)).getByRole('button', { name: `Details for ${model}` });
+/** Open a connection's More menu and choose one of its actions. */
+function choose(name: string, item: string) {
+  fireEvent.click(more(name));
+  fireEvent.click(within(card(name)).getByRole('menuitem', { name: item }));
+}
 const LEVELS = 'Reasoning levels: Auto, Low, High';
 
 beforeEach(() => {
@@ -79,7 +86,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('the More menu', () => {
-  it('opens from the keyboard on Delete, and Escape closes it with focus back on More', async () => {
+  it('opens from the keyboard with Delete last, and Escape closes it with focus back on More', async () => {
     show(first);
     await screen.findByRole('article', { name: first.name });
     const button = more(first.name);
@@ -97,10 +104,11 @@ describe('the More menu', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['Delete']);
-    expect(within(menu).getByRole('menuitem', { name: 'Delete' })).toHaveFocus();
+    ).toEqual(['Refresh reasoning levels', 'Disable', 'Delete']);
+    const refresh = within(menu).getByRole('menuitem', { name: 'Refresh reasoning levels' });
+    expect(refresh).toHaveFocus();
 
-    fireEvent.keyDown(within(menu).getByRole('menuitem', { name: 'Delete' }), { key: 'Escape' });
+    fireEvent.keyDown(refresh, { key: 'Escape' });
     expect(within(card(first.name)).queryByRole('menu')).toBeNull();
     expect(button).toHaveFocus();
     expect(within(card(first.name)).queryByRole('group', { name: 'Confirm' })).toBeNull();
@@ -132,7 +140,8 @@ describe('the More menu', () => {
       }),
     );
     show(first);
-    fireEvent.click(await screen.findByRole('button', { name: 'Disable' }));
+    await screen.findByRole('article', { name: first.name });
+    choose(first.name, 'Disable');
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
 
     expect(more(first.name)).toHaveAttribute('aria-disabled', 'true');
@@ -144,33 +153,57 @@ describe('the More menu', () => {
   });
 });
 
-describe('Details', () => {
-  it('is closed at first: the card lists each model and its agents, not their levels', async () => {
+describe('a model’s row', () => {
+  it('is closed at first: it names the model and its agents in a few words, not their levels', async () => {
     show(first);
     await screen.findByRole('article', { name: first.name });
 
-    const toggle = details(first.name);
+    const toggle = details(first.name, 'a-model');
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    const region = document.getElementById(toggle.getAttribute('aria-controls')!)!;
-    expect(region).not.toBeVisible();
-    expect(card(first.name)).toHaveTextContent('Works with Codex');
+    expect(toggle).not.toHaveAttribute('aria-controls');
+    const row = within(card(first.name)).getByText('a-model').closest('li')!;
+    // No verification named the agents left out: the row names the ones it knows.
+    expect(row).toHaveTextContent('a-modelCodex');
     expect(card(first.name)).not.toHaveTextContent('Reasoning levels');
-    expect(
-      within(card(first.name)).queryByRole('button', { name: 'Refresh reasoning levels' }),
-    ).toBeNull();
+    expect(card(first.name)).not.toHaveTextContent('Works');
 
     fireEvent.click(toggle);
 
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const region = document.getElementById(toggle.getAttribute('aria-controls')!)!;
     expect(region).toBeVisible();
-    expect(region).toHaveAccessibleName('Details');
     expect(within(region).getByText(LEVELS)).toBeVisible();
-    expect(within(region).getByRole('button', { name: 'Refresh reasoning levels' })).toBeEnabled();
+    // One line for each agent.
+    expect(within(region).getByText('Codex')).toBeVisible();
+    expect(within(region).getByText('Works')).toBeVisible();
 
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(region).not.toBeVisible();
     expect(card(first.name)).not.toHaveTextContent('Reasoning levels');
+  });
+
+  it('starts open where some agent cannot use the model, and says why in that agent’s line', async () => {
+    const limited: api.ModelStatus = {
+      ...ready('a-model'),
+      protocols: {
+        responses: { status: 'failed', category: 'rate_limited', message: '', http_status: 429 },
+      },
+      unavailable: { 'claude-code': ['responses'] },
+    };
+    show({ ...first, model_status: [limited, { ...ready('b-model'), unavailable: {} }] });
+    await screen.findByRole('article', { name: first.name });
+
+    const row = within(card(first.name)).getByText('a-model').closest('li')!;
+    expect(details(first.name, 'a-model')).toHaveAttribute('aria-expanded', 'true');
+    expect(row).toHaveTextContent('Codex only');
+    expect(within(row).getByText('Claude Code')).toBeVisible();
+    expect(within(row).getByText(/^Responses check: /)).toHaveClass('text-status-warning');
+    expect(within(row).getByRole('button', { name: 'Re-check a-model' })).toBeEnabled();
+    // The model every agent can use stays closed, and says so.
+    expect(within(card(first.name)).getByText('b-model').closest('li')).toHaveTextContent(
+      'All agents',
+    );
+    expect(details(first.name, 'b-model')).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('stays open on the card drawn for a refresh’s answer, and each card’s is its own', async () => {
@@ -181,10 +214,8 @@ describe('Details', () => {
     show(first, second);
     await screen.findByRole('article', { name: second.name });
 
-    fireEvent.click(details(first.name));
-    fireEvent.click(
-      within(card(first.name)).getByRole('button', { name: 'Refresh reasoning levels' }),
-    );
+    fireEvent.click(details(first.name, 'a-model'));
+    choose(first.name, 'Refresh reasoning levels');
 
     // The answer draws the card anew.
     await waitFor(() =>
@@ -192,8 +223,8 @@ describe('Details', () => {
         'Checked again: the provider declares the same reasoning levels.',
       ),
     );
-    expect(details(first.name)).toHaveAttribute('aria-expanded', 'true');
+    expect(details(first.name, 'a-model')).toHaveAttribute('aria-expanded', 'true');
     expect(within(card(first.name)).getByText(LEVELS)).toBeVisible();
-    expect(details(second.name)).toHaveAttribute('aria-expanded', 'false');
+    expect(details(second.name, 'b-model')).toHaveAttribute('aria-expanded', 'false');
   });
 });

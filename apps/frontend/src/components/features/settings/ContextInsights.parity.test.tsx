@@ -236,7 +236,7 @@ it('filters to one project or to the conversations without a repository', async 
 
 it('groups by project, with the no-repository bucket, and opens one group', async () => {
   show();
-  fireEvent.click(await screen.findByRole('checkbox', { name: 'Group by project' }));
+  fireEvent.click(await screen.findByRole('switch', { name: 'Group by project' }));
   expect(screen.queryByRole('link', { name: 'Conversation a' })).not.toBeInTheDocument();
   const groups = screen.getAllByRole('button', { name: 'List tasks' });
   expect(groups).toHaveLength(2);
@@ -247,7 +247,7 @@ it('groups by project, with the no-repository bucket, and opens one group', asyn
   await waitFor(() =>
     expect(lastFilters()).toEqual(expect.objectContaining({ temporary: true, repo: null })),
   );
-  expect(screen.getByRole('checkbox', { name: 'Group by project' })).not.toBeChecked();
+  expect(screen.getByRole('switch', { name: 'Group by project' })).not.toBeChecked();
 });
 
 it('tells each day of the heatmap and lists the conversations of a chosen day', async () => {
@@ -269,7 +269,7 @@ it('analyses recorded content only, not the reported input the history already s
   show();
   const chart = await screen.findByRole('region', { name: 'Composition' });
   expect(within(chart).getByText('Recorded content (estimate)')).toBeInTheDocument();
-  expect(within(chart).getByText('3,000 tokens recorded')).toBeInTheDocument();
+  expect(within(chart).getByText('About 3,000 tokens recorded')).toBeInTheDocument();
   expect(within(chart).getByText('Tool results')).toBeInTheDocument();
   expect(within(chart).getByText('2,400 · 80%')).toBeInTheDocument();
   expect(
@@ -297,5 +297,5 @@ it('analyses recorded content only, not the reported input the history already s
   expect(within(chart).queryByText(/System prompt/)).not.toBeInTheDocument();
   // Each conversation carries its own recorded content.
   const item = screen.getByRole('link', { name: 'Conversation a' }).closest('li')!;
-  expect(within(item).getByText('1,200 recorded')).toBeInTheDocument();
+  expect(within(item).getByText('About 1,200 recorded')).toBeInTheDocument();
 });

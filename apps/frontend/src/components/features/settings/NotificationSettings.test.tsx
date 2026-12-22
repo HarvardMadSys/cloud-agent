@@ -56,33 +56,41 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const browser = () => screen.getByRole('switch', { name: 'Browser notifications' });
+
 describe('notification settings', () => {
-  it('requests permission only from Enable and applies categories immediately', async () => {
+  it('requests permission only from the switch and applies categories immediately', async () => {
     renderSettings();
     const monitor = renderHook(() => useNotificationPreferences(auth.userId));
     expect(requestPermission).not.toHaveBeenCalled();
     expect(screen.getByText(/Keep the app open/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Agent questions' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Agent questions' }));
+    expect(screen.getByRole('switch', { name: 'Agent questions' })).not.toBeChecked();
     expect(monitor.result.current[0].questions).toBe(false);
     expect(requestPermission).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Enable notifications' }));
+    expect(browser()).not.toBeChecked();
+    expect(browser()).toHaveAccessibleDescription(/Keep the app open/);
+    fireEvent.click(browser());
 
-    await screen.findByRole('button', { name: 'Disable notifications' });
+    await waitFor(() => expect(browser()).toBeChecked());
     expect(requestPermission).toHaveBeenCalledOnce();
     expect(monitor.result.current[0].enabled).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Disable notifications' }));
+    fireEvent.click(browser());
     expect(monitor.result.current[0].enabled).toBe(false);
+    expect(browser()).not.toBeChecked();
+    expect(requestPermission).toHaveBeenCalledOnce();
   });
 
   it('does not enable notifications when permission is denied or dismissed', async () => {
     requestPermission.mockResolvedValueOnce('denied');
     renderSettings();
     const monitor = renderHook(() => useNotificationPreferences(auth.userId));
-    fireEvent.click(screen.getByRole('button', { name: 'Enable notifications' }));
+    fireEvent.click(browser());
     expect(await screen.findByText(/Notifications are blocked/)).toBeInTheDocument();
     expect(monitor.result.current[0].enabled).toBe(false);
-    expect(screen.getByRole('button', { name: 'Enable notifications' })).toBeDisabled();
+    expect(browser()).not.toBeChecked();
+    expect(browser()).toBeDisabled();
   });
 
   it('offers to restore permission when saved notifications are enabled but browser permission resets', async () => {
@@ -94,27 +102,30 @@ describe('notification settings', () => {
     );
     renderSettings();
     expect(screen.getByText('Browser notifications are off.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Disable notifications' })).toBeEnabled();
+    expect(browser()).not.toBeChecked();
+    expect(browser()).toBeEnabled();
     expect(requestPermission).not.toHaveBeenCalled();
     expect(permissionChanged).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Enable notifications' }));
+    fireEvent.click(browser());
 
     await screen.findByText('Browser notifications are enabled for this account.');
     expect(requestPermission).toHaveBeenCalledOnce();
     expect(permissionChanged).toHaveBeenCalledOnce();
-    expect(screen.queryByRole('button', { name: 'Enable notifications' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Disable notifications' })).toBeEnabled();
+    expect(browser()).toBeChecked();
+    expect(browser()).toBeEnabled();
   });
 
   it('leaves a dismissed permission prompt disabled with an available retry', async () => {
     requestPermission.mockResolvedValueOnce('default');
     renderSettings();
     const monitor = renderHook(() => useNotificationPreferences(auth.userId));
-    fireEvent.click(screen.getByRole('button', { name: 'Enable notifications' }));
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Enable notifications' })).toBeEnabled(),
-    );
+    fireEvent.click(browser());
+    // Waiting on the browser, the switch ignores presses but keeps focus.
+    expect(browser()).toHaveAttribute('aria-disabled', 'true');
+    await waitFor(() => expect(browser()).not.toHaveAttribute('aria-disabled'));
+    expect(browser()).toBeEnabled();
+    expect(browser()).not.toBeChecked();
     expect(monitor.result.current[0].enabled).toBe(false);
   });
 
@@ -122,7 +133,7 @@ describe('notification settings', () => {
     vi.stubGlobal('Notification', undefined);
     const first = renderSettings();
     expect(screen.getByText(/This browser cannot send notifications/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Enable notifications' })).toBeDisabled();
+    expect(browser()).toBeDisabled();
     first.unmount();
     vi.stubGlobal(
       'Notification',
@@ -132,9 +143,9 @@ describe('notification settings', () => {
       }),
     );
     renderSettings();
-    fireEvent.click(screen.getByRole('button', { name: 'Enable notifications' }));
+    fireEvent.click(browser());
     expect(await screen.findByText(/Could not enable notifications/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Enable notifications' })).toBeEnabled();
+    expect(browser()).toBeEnabled();
   });
 
   it('ignores a permission response after the active account changes', async () => {
@@ -142,7 +153,7 @@ describe('notification settings', () => {
     requestPermission.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
     const view = renderSettings();
     const originalUser = auth.userId!;
-    fireEvent.click(screen.getByRole('button', { name: 'Enable notifications' }));
+    fireEvent.click(browser());
     auth.userId = 'different-notification-user';
     view.rerender(
       <LocaleProvider>
@@ -162,6 +173,7 @@ describe('notification settings', () => {
     vi.stubGlobal('Notification', Object.assign(vi.fn(), { permission, requestPermission }));
     renderSettings();
     expect(await screen.findByText(/通知已被阻止/)).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Agent 提问' })).toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Agent 提问' })).toBeChecked();
+    expect(screen.getByRole('switch', { name: '浏览器通知' })).toBeDisabled();
   });
 });

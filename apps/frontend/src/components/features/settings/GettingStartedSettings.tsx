@@ -3,11 +3,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useFirstRun, useFirstRunSteps } from '@/components/features/agents/firstRun';
 import {
-  GettingStartedStepList,
+  StepAction,
+  leavesForGitHub,
+  stepLabel,
   type ShownStep,
 } from '@/components/features/agents/GettingStartedSteps';
 import { useT } from '@/components/providers';
-import { CheckIcon, HelpIcon } from './icons';
+import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
+import { DisclosureChevron, SettingsGroup, SettingsRow, StatusText } from './layout';
 
 /** Every step, before `/config` has said which apply and which are done. */
 const UNKNOWN: ShownStep[] = [
@@ -17,30 +20,156 @@ const UNKNOWN: ShownStep[] = [
   { id: 'task' },
 ];
 
+// What each step that leaves for GitHub says first (`GITHUB_STEPS` in
+// GettingStartedSteps, which draws the same steps for the sidebar).
+const GITHUB_ABOUT = {
+  connect: 'gettingStarted.connectAbout',
+  repository: 'gettingStarted.repositoryAbout',
+} as const;
+
+const ACTION =
+  'ui-button min-h-8 shrink-0 aria-disabled:cursor-wait aria-disabled:opacity-70 [@media(pointer:coarse)]:min-h-11';
+
 /**
- * The steps to a first task, each ticked once it is behind the owner, for
- * anyone who opens this page: the same answer the sidebar row and the new-task
- * checklist read. Until it is in, or if it never comes, every step is listed
- * unticked, each still a way to take it.
+ * One step as a row: its number and name, and on the right "Done" or the way
+ * to take it. The control shows a short verb and is named in full by the step.
+ * A step that leaves for GitHub opens under itself a sentence on what GitHub
+ * will be asked, with the button that goes there.
  */
-export function GettingStartedProgress() {
+function StepRow({
+  step,
+  number,
+  next,
+  open,
+  onToggle,
+}: {
+  step: ShownStep;
+  number: number;
+  /** The first step still ahead: its control stands out. */
+  next: boolean;
+  open: boolean;
+  onToggle: () => void;
+}) {
   const t = useT();
-  const steps = useFirstRunSteps();
+  const { branding } = useSiteConfig();
+  const panelId = useId();
+  const aboutId = useId();
+  // Kept here, not in the button inside the panel: closing the step while GitHub
+  // is opening must not forget the trip, or a second press would start another.
+  const trip = useState(false);
+  const label = t(stepLabel(step));
+  const title = t('settings.gettingStarted.step', { number, step: label });
+
+  if (step.done) {
+    return (
+      <SettingsRow
+        as="li"
+        title={
+          <>
+            <span aria-hidden="true" className="font-normal text-muted">
+              {title}
+            </span>
+            <span className="sr-only">{t('gettingStarted.stepDone', { step: label })}</span>
+          </>
+        }
+      >
+        <span aria-hidden="true" className="inline-flex">
+          <StatusText tone="success">{t('settings.gettingStarted.done')}</StatusText>
+        </span>
+      </SettingsRow>
+    );
+  }
+
+  const className = `${ACTION} ${next ? 'ui-button-secondary' : 'ui-button-ghost'}`;
+  const verb = (
+    <>
+      <span aria-hidden="true">
+        {t(`settings.gettingStarted.act.${step.enable ? 'enable' : step.id}`)}
+      </span>
+      <span className="sr-only">{label}</span>
+    </>
+  );
+
+  if (leavesForGitHub(step.id)) {
+    return (
+      <SettingsRow
+        as="li"
+        title={title}
+        details={
+          open ? (
+            <div id={panelId}>
+              <p id={aboutId} className="max-w-lg text-pretty text-[13px] leading-5 text-muted">
+                {t(GITHUB_ABOUT[step.id], { app_name: branding.appName })}
+              </p>
+              <StepAction
+                step={step.id}
+                describedBy={aboutId}
+                trip={trip}
+                className={`${ACTION} ui-button-secondary mt-3`}
+              >
+                {(leaving) =>
+                  leaving ? t('connect.leaving') : t('gettingStarted.continueToGitHub')
+                }
+              </StepAction>
+            </div>
+          ) : null
+        }
+      >
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={open ? panelId : undefined}
+          onClick={onToggle}
+          className={`${className} gap-1.5`}
+        >
+          {verb}
+          <DisclosureChevron open={open} />
+        </button>
+      </SettingsRow>
+    );
+  }
+
   return (
-    <GettingStartedStepList
-      steps={steps ?? UNKNOWN}
-      label={t('gettingStarted.title')}
-      className="mt-6 max-w-md space-y-0.5"
-    />
+    <SettingsRow as="li" title={title}>
+      <StepAction step={step.id} className={className}>
+        {() => verb}
+      </StepAction>
+    </SettingsRow>
   );
 }
 
-/** Restore the sidebar guide for a newcomer who skipped it. */
+/**
+ * The steps to a first task, each marked done once it is behind the owner, for
+ * anyone who opens this page: the same answer the sidebar row and the new-task
+ * checklist read. Until it is in, or if it never comes, every step is listed
+ * as still ahead, each a way to take it. One step is open at a time.
+ */
+export function GettingStartedProgress() {
+  const t = useT();
+  const steps = useFirstRunSteps() ?? UNKNOWN;
+  const [open, setOpen] = useState<ShownStep['id'] | null>(null);
+  const next = steps.find((step) => step.done === false)?.id;
+  return (
+    <SettingsGroup as="ol" aria-label={t('gettingStarted.title')}>
+      {steps.map((step, index) => (
+        <StepRow
+          key={step.id}
+          step={step}
+          number={index + 1}
+          next={step.id === next}
+          open={open === step.id}
+          onToggle={() => setOpen((current) => (current === step.id ? null : step.id))}
+        />
+      ))}
+    </SettingsGroup>
+  );
+}
+
+/** A row that restores the sidebar guide for a newcomer who skipped it. */
 export function GettingStartedSettings() {
   const firstRun = useFirstRun();
   const t = useT();
   const [shown, setShown] = useState(false);
-  const [helpOpen, setHelpOpen] = useState(false);
   const helpId = useId();
   const shownNote = useRef<HTMLSpanElement>(null);
   const restored = shown && !firstRun.hidden;
@@ -53,58 +182,28 @@ export function GettingStartedSettings() {
   if (!firstRun.hidden && !shown) return null;
 
   return (
-    <section
-      aria-labelledby="settings-getting-started"
-      className="ui-card mt-4 bg-surface p-3 sm:p-4"
+    <SettingsRow
+      title={t('gettingStarted.title')}
+      description={t('settings.gettingStarted.help')}
+      descriptionId={helpId}
     >
-      <div className="flex flex-wrap items-center gap-1">
-        <h2 id="settings-getting-started" className="text-base font-semibold text-foreground">
-          {t('gettingStarted.title')}
-        </h2>
-        <span className="group/help relative inline-flex">
-          <button
-            type="button"
-            onClick={() => setHelpOpen((open) => !open)}
-            aria-label={t('settings.gettingStarted.about')}
-            aria-describedby={helpId}
-            aria-expanded={helpOpen}
-            className="ui-icon-button ui-button-ghost h-11 w-11 rounded-full"
-          >
-            <HelpIcon />
-          </button>
-          <span
-            id={helpId}
-            role="tooltip"
-            className={`pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 w-56 max-w-[calc(100vw-4rem)] -translate-x-1/2 rounded-lg border border-border bg-surface-raised px-3 py-2 text-xs leading-relaxed text-muted shadow-lg transition-opacity group-hover/help:opacity-100 group-focus-within/help:opacity-100 ${
-              helpOpen ? 'opacity-100' : 'opacity-0'
-            }`}
-          >
-            {t('settings.gettingStarted.help')}
-          </span>
+      {restored ? (
+        <span ref={shownNote} role="status" tabIndex={-1} className="inline-flex outline-none">
+          <StatusText tone="success">{t('settings.gettingStarted.shown')}</StatusText>
         </span>
-        {restored ? (
-          <span
-            ref={shownNote}
-            role="status"
-            tabIndex={-1}
-            className="ml-auto inline-flex min-h-11 shrink-0 items-center gap-1.5 text-sm text-status-success outline-none"
-          >
-            <CheckIcon className="h-3.5 w-3.5 shrink-0" />
-            {t('settings.gettingStarted.shown')}
-          </span>
-        ) : (
-          <button
-            type="button"
-            onClick={() => {
-              firstRun.show();
-              setShown(true);
-            }}
-            className="ui-button ui-button-secondary ml-auto min-h-11 shrink-0"
-          >
-            {t('settings.gettingStarted.show')}
-          </button>
-        )}
-      </div>
-    </section>
+      ) : (
+        <button
+          type="button"
+          aria-describedby={helpId}
+          onClick={() => {
+            firstRun.show();
+            setShown(true);
+          }}
+          className="ui-button ui-button-secondary min-h-8 shrink-0 [@media(pointer:coarse)]:min-h-11"
+        >
+          {t('settings.gettingStarted.show')}
+        </button>
+      )}
+    </SettingsRow>
   );
 }
