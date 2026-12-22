@@ -75,13 +75,12 @@ def _outcome(runtime_id: str, state_dir: str, lines: list[dict[str, Any]]) -> tu
     """How a turn whose process prints ``lines`` and then nothing ends, and its answer."""
     process, turn = opened_turn(runtime_id, state_dir)
     process.feed += [json.dumps(line) for line in lines]
-    frames = turns._turn_frames(
+    frames = turns._TurnStream(
         _OWNER,  # type: ignore[arg-type]
         "athr_1",
         "lease",
         turn,
-        turns._TurnBoundary(),
-    )
+    ).frames()
     *_, last = [json.loads(frame) for frame in frames if frame]
     if last["kind"] == "error" and "could not be read" in last["detail"]:
         return "unreadable", ""

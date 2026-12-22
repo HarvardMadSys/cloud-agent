@@ -105,119 +105,130 @@ def _frame(value: dict[str, Any]) -> str:
     return json.dumps(value, separators=(",", ":")) + "\n"
 
 
-class _TurnBoundary:
-    """Whether a turn's activation boundary has closed, as completed or aborted."""
+class _TurnStream:
+    """One turn's frames, and its activation boundary, which closes once."""
 
-    closed = False
+    def __init__(
+        self,
+        owner: SharedChatSessionSupervisor,
+        thread_id: str,
+        token: str,
+        turn: HarnessTurn[Any],
+    ) -> None:
+        self._owner = owner
+        self._thread_id = thread_id
+        self._token = token
+        self._turn = turn
+        # The frames' thread and the stream's end can each close it.
+        self._boundary_lock = threading.Lock()
+        self._boundary_closed = False
 
+    def close_boundary(self, *, completed: bool) -> SharedTurnTelemetry | None:
+        """Complete or abort the turn's activation boundary, unless it has closed already.
 
-def _failed_turn_telemetry(
-    exc: Exception,
-    owner: SharedChatSessionSupervisor,
-    thread_id: str,
-    token: str,
-    turn: HarnessTurn[Any],
-    boundary: _TurnBoundary,
-) -> SharedTurnTelemetry | None:
-    """Close a failed turn's boundary, if it is still open, and return its telemetry."""
-    telemetry = exc.telemetry if isinstance(exc, SharedTurnBoundaryError) else None
-    if telemetry is not None:
-        boundary.closed = True
-    if not boundary.closed:
-        try:
-            telemetry = owner.abort_turn(thread_id, token, turn)
-            boundary.closed = True
-        except SharedTurnBoundaryError as boundary_exc:
-            telemetry = boundary_exc.telemetry
-            boundary.closed = True
-        except Exception:
-            telemetry = None
-    return telemetry
-
-
-def _turn_frames(
-    owner: SharedChatSessionSupervisor,
-    thread_id: str,
-    token: str,
-    turn: HarnessTurn[Any],
-    boundary: _TurnBoundary,
-) -> Generator[str, None, None]:
-    """The turn's frames: its checkpoints and events, then one result or error."""
-    tool_windows = ToolWindowTracker()
-    resources: dict[str, Any] | None = None
-
-    def observed_events() -> Iterator[Any]:
-        for event in turn.lines():
-            # At the native read boundary: backpressure must not move a tool's message window
-            # past the trusted guest hook marks collected within it.
-            tool_windows.observe(event.event_type, event.payload, mono=time.monotonic())
-            yield event
-
-    events = OutputPump(observed_events(), name="shared-turn-events")
-    try:
-        while True:
-            # Forwarded while the CLI is silent too, so a crash keeps the latest one.
-            checkpoint = _take_reported_checkpoint(owner, thread_id, turn)
-            if checkpoint is not None:
-                yield _frame({"kind": "resource_checkpoint", "turn_resources": checkpoint})
-            if turn.take_question_change():
-                yield _frame({"kind": "question_changed"})
+        A failed boundary closes too, and raises with its telemetry. Any other failure leaves
+        it open, for an abort to try again.
+        """
+        with self._boundary_lock:
+            if self._boundary_closed:
+                return None
+            close = self._owner.complete_turn if completed else self._owner.abort_turn
             try:
-                event = events.get(timeout=0.25)
-            except queue.Empty:
-                # Not a frame: here the thread pulling the frames learns that its stream ended.
-                yield ""
-                continue
-            if event is None:
-                break
+                telemetry = close(self._thread_id, self._token, self._turn)
+            except SharedTurnBoundaryError:
+                self._boundary_closed = True
+                raise
+            self._boundary_closed = True
+            return telemetry
+
+    def _failure_telemetry(self, exc: Exception) -> SharedTurnTelemetry | None:
+        """Close a failed turn's boundary, if it is still open, and return its telemetry."""
+        if isinstance(exc, SharedTurnBoundaryError):
+            return exc.telemetry
+        try:
+            return self.close_boundary(completed=False)
+        except SharedTurnBoundaryError as boundary_exc:
+            return boundary_exc.telemetry
+        except Exception:
+            return None
+
+    def frames(self) -> Generator[str, None, None]:
+        """The turn's frames: its checkpoints and events, then one result or error."""
+        owner, thread_id, turn = self._owner, self._thread_id, self._turn
+        tool_windows = ToolWindowTracker()
+        resources: dict[str, Any] | None = None
+
+        def observed_events() -> Iterator[Any]:
+            for event in turn.lines():
+                # At the native read boundary: backpressure must not move a tool's message
+                # window past the trusted guest hook marks collected within it.
+                tool_windows.observe(event.event_type, event.payload, mono=time.monotonic())
+                yield event
+
+        events = OutputPump(observed_events(), name="shared-turn-events")
+        try:
+            while True:
+                # Forwarded while the CLI is silent too, so a crash keeps the latest one.
+                checkpoint = _take_reported_checkpoint(owner, thread_id, turn)
+                if checkpoint is not None:
+                    yield _frame({"kind": "resource_checkpoint", "turn_resources": checkpoint})
+                if turn.take_question_change():
+                    yield _frame({"kind": "question_changed"})
+                try:
+                    event = events.get(timeout=0.25)
+                except queue.Empty:
+                    # Not a frame: here the thread pulling the frames learns that its stream
+                    # ended.
+                    yield ""
+                    continue
+                if event is None:
+                    break
+                yield _frame(
+                    {
+                        "kind": "event",
+                        "event_type": event.event_type,
+                        "payload": event.payload,
+                        # The runner keeps only this much of the raw lines.
+                        "raw_line": (
+                            None
+                            if event.raw_line is None
+                            else utf8_tail(event.raw_line, STDERR_TAIL_BYTES)
+                        ),
+                    }
+                )
+            result = turn.wait()
+            # The activation boundary is part of success: it reaps escaped background processes
+            # and normalizes shared writes, and if either fails the runner must see an error
+            # frame.
+            telemetry = self.close_boundary(completed=True)
+            resources = build_turn_resources(telemetry, tool_windows, thread_id=thread_id)
             yield _frame(
                 {
-                    "kind": "event",
-                    "event_type": event.event_type,
-                    "payload": event.payload,
-                    # The runner keeps only this much of the raw lines.
-                    "raw_line": (
-                        None
-                        if event.raw_line is None
-                        else utf8_tail(event.raw_line, STDERR_TAIL_BYTES)
-                    ),
+                    "kind": "result",
+                    "status": result.status,
+                    "final_output": result.final_output,
+                    "exit_code": result.exit_code,
+                    "native_turn_settled": result.native_turn_settled,
+                    # Whole: the runner masks it before it keeps its own tail, so a value the
+                    # cut would split is masked first.
+                    "stderr": turn.stderr_text(),
+                    "resources": resources,
                 }
             )
-        result = turn.wait()
-        # The activation boundary is part of success: it reaps escaped background processes
-        # and normalizes shared writes, and if either fails the runner must see an error frame.
-        telemetry: SharedTurnTelemetry | None = owner.complete_turn(thread_id, token, turn)
-        boundary.closed = True
-        resources = build_turn_resources(telemetry, tool_windows, thread_id=thread_id)
-        yield _frame(
-            {
-                "kind": "result",
-                "status": result.status,
-                "final_output": result.final_output,
-                "exit_code": result.exit_code,
-                "native_turn_settled": result.native_turn_settled,
-                # Whole: the runner masks it before it keeps its own tail, so a value the cut
-                # would split is masked first.
-                "stderr": turn.stderr_text(),
-                "resources": resources,
-            }
-        )
-    except Exception as exc:
-        telemetry = _failed_turn_telemetry(exc, owner, thread_id, token, turn, boundary)
-        yield _frame(
-            {
-                "kind": "error",
-                "detail": str(exc),  # Whole, for the same reason.
-                "resources": resources
-                or build_turn_resources(telemetry, tool_windows, thread_id=thread_id),
-            }
-        )
-    finally:
-        events.close()
-        with contextlib.suppress(Exception):
-            if not boundary.closed:
-                owner.abort_turn(thread_id, token, turn)
-                boundary.closed = True
+        except Exception as exc:
+            telemetry = self._failure_telemetry(exc)
+            yield _frame(
+                {
+                    "kind": "error",
+                    "detail": str(exc),  # Whole, for the same reason.
+                    "resources": resources
+                    or build_turn_resources(telemetry, tool_windows, thread_id=thread_id),
+                }
+            )
+        finally:
+            events.close()
+            with contextlib.suppress(Exception):
+                self.close_boundary(completed=False)
 
 
 _Fed = str | Exception | None
@@ -332,16 +343,15 @@ class TurnRoutes:
                 reasoning_effort=body.reasoning_effort,
             )
 
-        boundary = _TurnBoundary()
-        feed = _TurnFeed(_turn_frames(owner, thread_id, body.token, turn, boundary))
+        stream = _TurnStream(owner, thread_id, body.token, turn)
+        feed = _TurnFeed(stream.frames())
 
         def end_stream() -> None:
             # Closing the frames aborts a turn they started; a reader gone before they
             # started leaves it to this.
             feed.end()
-            if not boundary.closed:
-                with contextlib.suppress(Exception):
-                    owner.abort_turn(thread_id, body.token, turn)
+            with contextlib.suppress(Exception):
+                stream.close_boundary(completed=False)
 
         async def ended() -> None:
             # The member's turn, lease and lock must not wait for a collector. Once sealed,

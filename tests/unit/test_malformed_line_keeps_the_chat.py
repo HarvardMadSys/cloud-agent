@@ -81,8 +81,7 @@ class _Host:
         turn = self.owner.start_turn(
             "athr_source", token, prompt="go", model="m", reasoning_effort=None
         )
-        boundary = turns._TurnBoundary()
-        frames = turns._turn_frames(self.owner, "athr_source", token, turn, boundary)
+        frames = turns._TurnStream(self.owner, "athr_source", token, turn).frames()
         return _Stream(json.loads(frame) for frame in frames if frame)
 
     def abandon(self, _thread_id: str, *, token: str, lost: bool) -> None:
