@@ -4,6 +4,7 @@ import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   UI_DURATION_EXIT_MS,
+  UI_DURATION_FAST_MS,
   UI_DURATION_SMOOTH_MS,
   UI_EASE,
   UI_SPRING_SMOOTH,
@@ -99,6 +100,34 @@ const slides = (started: Started[]) =>
     .map(
       ({ element, frames }) => `${element.getAttribute('data-flip-key')} ${frames[0].transform}`,
     );
+
+function Projects({
+  open,
+  tasks = ['t1', 't2', 't3', 't4', 't5'],
+}: {
+  open: boolean;
+  tasks?: string[];
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  useFlipRows(list);
+  return (
+    <div ref={list} data-testid="list">
+      <div data-flip-key="p1">
+        <h2>p1</h2>
+        {open && (
+          <div data-flip-group="g1">
+            {tasks.map((task) => (
+              <div key={task} data-flip-key={task}>
+                {task}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      <div data-flip-key="p2">p2</div>
+    </div>
+  );
+}
 
 describe('useFlipRows', () => {
   const animate = Element.prototype.animate;
@@ -205,6 +234,45 @@ describe('useFlipRows', () => {
       'p2 translateY(-30px)',
       't2 translateY(60px)',
     ]);
+  });
+
+  it('opens and closes a group as one, however many rows it has, and moves what is below', async () => {
+    const started = browser();
+    const { rerender, getByTestId } = render(<Projects open={false} />);
+
+    rerender(<Projects open />);
+    await followed();
+    const group = getByTestId('list').querySelector('[data-flip-group]');
+    const fades = () => started.filter(({ frames }) => 'opacity' in frames[0]);
+    expect(fades().map(({ element }) => element)).toEqual([group]);
+    expect(slides(started)).toContain('p2 translateY(-150px)');
+    // The heading it was opened from holds its place.
+    expect(slides(started).some((slide) => slide.startsWith('p1'))).toBe(false);
+
+    started.length = 0;
+    rerender(<Projects open={false} />);
+    await followed();
+    const copy = getByTestId('list').querySelector<HTMLElement>('[data-exit-ghost]')!;
+    expect(fades().map(({ element }) => element)).toEqual([copy]);
+    expect(copy.style.top).toBe('30px');
+    expect(copy.querySelector('[data-flip-key]')).toBeNull();
+    expect(slides(started)).toEqual(['p2 translateY(150px)']);
+  });
+
+  it('fades in the rows an open group loads, and only fades a group with reduced motion', async () => {
+    const started = browser();
+    const first = render(<Projects open tasks={[]} />);
+    first.rerender(<Projects open />);
+    await followed();
+    expect(started.filter(({ frames }) => 'opacity' in frames[0])).toHaveLength(5);
+    first.unmount();
+
+    const reduced = browser({ reduced: true });
+    const second = render(<Projects open />);
+    second.rerender(<Projects open={false} />);
+    await followed();
+    expect(slides(reduced)).toEqual([]);
+    expect(reduced.map(({ timing }) => timing.duration)).toEqual([UI_DURATION_FAST_MS]);
   });
 
   it('leaves a row whose menu is open where it is', async () => {

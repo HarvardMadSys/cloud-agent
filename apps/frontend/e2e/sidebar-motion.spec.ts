@@ -1,0 +1,361 @@
+import { type Page } from '@playwright/test';
+import { settled } from './motion';
+import { expect, test } from './network-change';
+
+// How the task list opens, closes and marks its rows: a project's rows and the
+// search panel arrive and leave while what is below them moves
+// (`lib/useFlipRows.ts`, `lib/inPlace.ts`), the open task's bar slides between
+// rows, and an archive can neither hit a second row nor be final.
+
+const SECOND = 'fixture/second';
+
+/** Two projects: the fixture's, and one of three tasks. Archiving is answered here. */
+async function twoProjects(page: Page) {
+  const archived = new Set<string>();
+  let version = 0;
+  await page.route('**/api/v1/agent/jobs/*/archive', (route) => {
+    const id = route.request().url().split('/').at(-2)!;
+    const off = route.request().method() === 'DELETE';
+    if (off) archived.delete(id);
+    else archived.add(id);
+    version += 1;
+    return route.fulfill({
+      json: { thread_id: `thread-${id}`, archived: !off, archived_at: off ? null : 'now' },
+    });
+  });
+  await page.route('**/api/v1/agent/projects*', async (route) => {
+    const response = await route.fetch();
+    const { projects } = await response.json();
+    const token = `${projects[0].refresh_token} ${version}`;
+    const first = { ...projects[0], refresh_token: token, membership_token: token };
+    await route.fulfill({
+      response,
+      json: { projects: [first, { ...first, repo: SECOND, task_count: 3 }] },
+    });
+  });
+  await page.route('**/api/v1/agent/conversations?*', async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const response = await route.fetch();
+    const { conversations } = await response.json();
+    const extra = ['one', 'two', 'three'].map((name) => ({
+      ...conversations[0],
+      title: `Extra ${name}`,
+      job: { ...conversations[0].job, id: name, thread_id: `thread-${name}`, repo: SECOND },
+    }));
+    const all = [...conversations, ...extra].filter((row) => !archived.has(row.job.id));
+    const repo = params.get('repo');
+    await route.fulfill({
+      response,
+      json: {
+        conversations:
+          params.get('pinned') === 'true'
+            ? []
+            : all.filter((row) => !repo || row.job.repo === repo),
+        next_cursor: null,
+      },
+    });
+  });
+  return archived;
+}
+
+async function openTask(page: Page) {
+  await page.goto('/source');
+  await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
+  const sidebar = page.locator('#agents-sidebar');
+  await expect(sidebar.getByRole('link', { name: 'Other conversation' })).toBeVisible();
+  await expect(sidebar.getByRole('button', { name: /second/, expanded: false })).toBeVisible();
+  await settled(sidebar);
+  return sidebar;
+}
+
+interface Frame {
+  at: number;
+  /** The top of each thing asked for; null while it is not drawn. */
+  tops: (number | null)[];
+  copies: number;
+}
+
+/**
+ * Presses `press` (a selector clicked, `times` over, 60 ms apart) and reads
+ * where each of `watch` is drawn after every paint for `length` ms. A frame's
+ * callback runs before the observers that set things moving, so positions are
+ * read from a message posted there, which comes after the paint.
+ */
+function sample(page: Page, press: string, watch: string[], { times = 1, length = 700 } = {}) {
+  return page.evaluate(
+    ([selector, watched, count, ms]) =>
+      new Promise<Frame[]>((resolve) => {
+        const frames: Frame[] = [];
+        const channel = new MessageChannel();
+        const read = () => ({
+          at: performance.now() - start,
+          tops: watched.map(
+            (one) =>
+              [...document.querySelectorAll(one)]
+                .find((element) => !element.closest('[data-exit-ghost]'))
+                ?.getBoundingClientRect().top ?? null,
+          ),
+          copies: document.querySelectorAll('#agents-sidebar [data-exit-ghost]').length,
+        });
+        let start = performance.now();
+        frames.push(read());
+        channel.port1.onmessage = () => {
+          frames.push(read());
+          if (performance.now() - start > ms) resolve(frames);
+          else requestAnimationFrame(() => channel.port2.postMessage(0));
+        };
+        start = performance.now();
+        for (let turn = 0; turn < count; turn += 1) {
+          setTimeout(() => document.querySelector<HTMLElement>(selector)!.click(), turn * 60);
+        }
+        requestAnimationFrame(() => channel.port2.postMessage(0));
+      }),
+    [press, watch, times, length] as const,
+  );
+}
+
+const largestStep = (tops: (number | null)[]) =>
+  Math.max(...tops.slice(1).map((top, index) => Math.abs((top ?? NaN) - (tops[index] ?? NaN))));
+
+const FIRST_HEADING = '[data-flip-key="project:fixture/repository"] button';
+const SECOND_ROW = `[data-flip-key="project:${SECOND}"]`;
+const BAR = '#agents-sidebar [data-active-row-bar]';
+
+test.beforeEach(async ({ request }) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+});
+
+test('a project closes and opens with the rows below moving, its heading still', async ({
+  page,
+}) => {
+  await twoProjects(page);
+  const sidebar = await openTask(page);
+
+  for (const closing of [true, false]) {
+    const frames = await sample(page, FIRST_HEADING, [FIRST_HEADING, SECOND_ROW]);
+    const heading = frames.map(({ tops }) => tops[0]);
+    const below = frames.map(({ tops }) => tops[1]!);
+    expect(Math.max(...(heading as number[])) - Math.min(...(heading as number[]))).toBeLessThan(1);
+    const travelled = Math.abs(below.at(-1)! - below[0]);
+    expect(travelled).toBeGreaterThan(60);
+    // It is drawn on the way, not only at the two ends.
+    const between = below.filter(
+      (top) => Math.abs(top - below[0]) > 2 && Math.abs(top - below.at(-1)!) > 2,
+    );
+    expect(between.length).toBeGreaterThan(3);
+    expect(frames.some(({ copies }) => copies === 1)).toBe(closing);
+    expect(frames.at(-1)!.copies).toBe(0);
+    await expect(sidebar.getByRole('link', { name: 'Other conversation' })).toHaveCount(
+      closing ? 0 : 1,
+    );
+  }
+  // Nothing is left on the rows: a menu in one is placed against the window.
+  await expect(page.locator(SECOND_ROW)).toHaveCSS('transform', 'none');
+});
+
+test('a project closed and opened again at once turns back without a jump', async ({ page }) => {
+  await twoProjects(page);
+  await openTask(page);
+  const frames = await sample(page, FIRST_HEADING, [SECOND_ROW], { times: 2 });
+  const tops = frames.map((frame) => frame.tops[0]);
+  expect(Math.abs(tops.at(-1)! - tops[0]!)).toBeLessThan(1);
+  // The rows below never reached the closed position.
+  const moved = Math.max(...tops.map((top) => Math.abs(top! - tops[0]!)));
+  expect(moved).toBeGreaterThan(2);
+  expect(largestStep(tops)).toBeLessThan(45);
+  expect(frames.at(-1)!.copies).toBe(0);
+});
+
+test('with reduced motion a project fades and the rows below are simply in place', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await twoProjects(page);
+  await openTask(page);
+  const frames = await sample(page, FIRST_HEADING, [SECOND_ROW]);
+  const places = new Set(frames.map(({ tops }) => Math.round(tops[0]!)));
+  expect(places.size).toBe(2);
+  expect(frames.some(({ copies }) => copies === 1)).toBe(true);
+  expect(frames.at(-1)!.copies).toBe(0);
+});
+
+test('the search panel has focus at once, and Escape half way turns it back', async ({ page }) => {
+  await twoProjects(page);
+  const sidebar = await openTask(page);
+  const before = (await page.locator(SECOND_ROW).boundingBox())!;
+  const button = sidebar.getByRole('button', { name: 'Search and filter tasks', exact: true });
+
+  const during = await button.evaluate(async (element) => {
+    (element as HTMLElement).click();
+    await Promise.resolve();
+    const field = document.activeElement as HTMLElement;
+    const focused = field.getAttribute('aria-label');
+    await new Promise((done) => setTimeout(done, 90));
+    const panel = field.closest<HTMLElement>('.mb-3')!;
+    const arriving = Number(getComputedStyle(panel).opacity);
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await new Promise((done) => requestAnimationFrame(done));
+    const copy = document.querySelector<HTMLElement>('#agents-sidebar [data-leaving="search"]');
+    return {
+      focused,
+      arriving,
+      leaving: copy && Number(getComputedStyle(copy).opacity),
+      inert: copy?.hasAttribute('inert'),
+    };
+  });
+  expect(during.focused).toBe('Search tasks');
+  expect(during.arriving).toBeGreaterThan(0);
+  expect(during.arriving).toBeLessThan(1);
+  // It leaves from where it had got to.
+  expect(during.leaving).toBeLessThanOrEqual(during.arriving + 0.01);
+  expect(during.inert).toBe(true);
+  await expect(button).toBeFocused();
+  await expect(sidebar.getByRole('textbox', { name: 'Search tasks' })).toHaveCount(0);
+  await expect(page.locator('#agents-sidebar [data-exit-ghost]')).toHaveCount(0);
+  await settled(sidebar);
+  expect((await page.locator(SECOND_ROW).boundingBox())!.y).toBeCloseTo(before.y, 0);
+});
+
+test('a second click where an archived row was archives nothing, and Undo brings the row back', async ({
+  page,
+}) => {
+  const archived = await twoProjects(page);
+  const sidebar = await openTask(page);
+  await sidebar.getByRole('button', { name: /second/ }).click();
+  const row = (name: string) => sidebar.getByRole('link', { name: `Extra ${name}`, exact: true });
+  await expect(row('one')).toBeVisible();
+  await settled(sidebar);
+
+  await row('one').hover();
+  const action = (name: string) =>
+    row(name).locator('..').getByRole('button', { name: 'Archive task', exact: true });
+  const at = (await action('one').boundingBox())!;
+  const x = at.x + at.width / 2;
+  const y = at.y + at.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.click(x, y);
+  await expect(row('one')).toHaveCount(0);
+  await settled(sidebar);
+  // The next row's Archive is under the pointer, which has not moved.
+  await expect(action('two')).toBeDisabled();
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  expect([...archived]).toEqual(['one']);
+  expect(page.url()).toMatch(/\/source$/);
+
+  await page.mouse.move(x + 3, y);
+  await expect(action('two')).toBeEnabled();
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(row('one')).toBeVisible();
+  expect([...archived]).toEqual([]);
+});
+
+test('from the keyboard, Undo has focus after an archive, and Escape goes back to the list', async ({
+  page,
+}) => {
+  await twoProjects(page);
+  const sidebar = await openTask(page);
+  const other = sidebar.getByRole('link', { name: 'Other conversation' });
+  const more = other.locator('..').getByRole('button', { name: /^More actions for/ });
+  await sidebar.getByRole('link', { name: 'New task', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  while (!(await more.evaluate((element) => element === document.activeElement))) {
+    await page.keyboard.press('Tab');
+  }
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'Archive task' }).focus();
+  await page.keyboard.press('Enter');
+
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  await expect(undo).toBeFocused();
+  await expect(other).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(undo).toHaveCount(0);
+  expect(
+    await page.evaluate(() => Boolean(document.activeElement?.closest('#agents-sidebar'))),
+  ).toBe(true);
+});
+
+test('the open task’s bar slides from one row to the next', async ({ page }) => {
+  await twoProjects(page);
+  await openTask(page);
+  const link = '#agents-sidebar a[href="/other"]';
+  const frames = await sample(page, link, [BAR, link], { length: 500 });
+  const bar = frames.map(({ tops }) => tops[0]!);
+  const [from, to] = [bar[0], bar.at(-1)!];
+  expect(Math.abs(to - from)).toBeGreaterThan(20);
+  expect(
+    bar.filter((top) => Math.abs(top - from) > 1 && Math.abs(top - to) > 1).length,
+  ).toBeGreaterThan(2);
+  await page.waitForURL('**/other');
+  // It is in its row, so it goes where the row goes.
+  await expect(page.locator(`${link} [data-active-row-bar]`)).toHaveCount(1);
+});
+
+test('a list opened again shows its rows in the first frame, with no loading line', async ({
+  page,
+}) => {
+  await twoProjects(page);
+  const sidebar = await openTask(page);
+  await sidebar.getByRole('button', { name: 'Collapse task list' }).click();
+  await expect(sidebar).toHaveCount(0);
+  const seen = await page.evaluate(
+    () =>
+      new Promise<string[]>((resolve) => {
+        const texts: string[] = [];
+        const read = () => {
+          texts.push(document.getElementById('agents-sidebar')?.innerText ?? '');
+          if (texts.length > 40) resolve(texts);
+          else requestAnimationFrame(read);
+        };
+        document.getElementById('agents-sidebar-toggle')!.click();
+        requestAnimationFrame(read);
+      }),
+  );
+  const drawn = seen.filter((text) => text !== '');
+  expect(drawn.length).toBeGreaterThan(30);
+  expect(drawn.every((text) => text.includes('Other conversation'))).toBe(true);
+  expect(drawn.some((text) => text.includes('Loading'))).toBe(false);
+});
+
+test('a submenu of the account menu grows from its row and fades out like the menu', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Account menu/ }).click();
+  const parent = page.getByRole('menuitem', { name: 'Appearance' });
+  await settled(page.getByRole('menu', { name: 'Account menu' }));
+  await parent.hover();
+  const submenu = page.getByRole('menu', { name: 'Appearance' });
+  await expect(submenu).toBeVisible();
+  expect(await submenu.evaluate((element) => getComputedStyle(element).animationName)).toContain(
+    'ui-pop-in',
+  );
+  await settled(submenu);
+  await expect(submenu).toHaveCSS('transform', 'none');
+  const row = (await parent.boundingBox())!;
+  const panel = (await submenu.boundingBox())!;
+  const origin = await submenu.evaluate((element) => element.style.transformOrigin);
+  const [originX, originY] = origin.split(' ').map(Number.parseFloat);
+  expect(originX).toBe(0);
+  expect(Math.abs(panel.y + originY - (row.y + row.height / 2))).toBeLessThan(2);
+
+  // The next submenu arrives as this one leaves.
+  const copies = page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        new MutationObserver((_records, observer) => {
+          const copy = document.querySelectorAll('body > [data-exit-ghost]').length;
+          if (!copy) return;
+          observer.disconnect();
+          resolve(copy);
+        }).observe(document.body, { childList: true });
+      }),
+  );
+  await page.getByRole('menuitem', { name: 'Language' }).hover();
+  await expect(page.getByRole('menu', { name: 'Language' })).toBeVisible();
+  expect(await copies).toBe(1);
+  await expect(submenu).toHaveCount(0);
+});

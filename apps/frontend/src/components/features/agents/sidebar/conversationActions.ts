@@ -1,5 +1,12 @@
 import { useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
-import { archiveAgentJob, deleteAgentSessions, pinAgentJob, unpinAgentJob } from '@/lib/api/agents';
+import { showActionToast } from '@/components/ui/ActionToast';
+import {
+  archiveAgentJob,
+  deleteAgentSessions,
+  pinAgentJob,
+  restoreAgentJob,
+  unpinAgentJob,
+} from '@/lib/api/agents';
 import { failure, say, type Message, type Translator } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { SESSION_ERROR_KEYS } from './ArchiveControls';
@@ -35,6 +42,29 @@ export function useConversationActionState() {
   };
 }
 
+/** Whether the control the reader just used was used from the keyboard. */
+function usedKeyboard(): boolean {
+  try {
+    return document.activeElement?.matches(':focus-visible') ?? false;
+  } catch {
+    return false;
+  }
+}
+
+/** Gives focus to the row beside the focused one, once that one has gone. */
+function focusRowBeside(): () => void {
+  const row = document.activeElement?.closest('[aria-busy]');
+  const links = [row?.nextElementSibling, row?.previousElementSibling].map((beside) =>
+    beside?.querySelector('a'),
+  );
+  return () => {
+    const link =
+      links.find((candidate) => candidate?.isConnected) ??
+      document.querySelector<HTMLElement>('#agents-sidebar a[href="/"]');
+    link?.focus();
+  };
+}
+
 /**
  * Archive, pin and delete for the sidebar's rows. The sidebar builds them on
  * every render, so each reads the rows of the render that built it.
@@ -62,6 +92,7 @@ export function conversationActions(
     reloadProjects,
     setSelected,
     setHiddenThreads,
+    holdRows,
   }: {
     activeKey: string | null;
     current: SidebarConversation | undefined;
@@ -75,17 +106,43 @@ export function conversationActions(
     reloadProjects: () => void;
     setSelected: Dispatch<SetStateAction<SelectedConversation | null>>;
     setHiddenThreads: Dispatch<SetStateAction<Set<string>>>;
+    /** Turns the rows' actions off while they move under a still pointer (`useRowGuard`). */
+    holdRows: () => void;
   },
 ) {
+  // Unarchiving is announced to every list (`agentSessionEvents.ts`), which
+  // read again and show the row where it was.
+  async function undoArchive(key: string, jobId: string) {
+    try {
+      await restoreAgentJob(jobId);
+    } catch (cause) {
+      showActionToast({
+        id: `archived:${key}`,
+        kind: 'error',
+        message: say(t, failure(cause, 'sessionArchive.restoreFailed')),
+        action: { label: t('sidebar.retry'), run: () => void undoArchive(key, jobId) },
+      });
+    }
+  }
   async function archiveConversation(key: string, jobId: string) {
+    const keyboard = usedKeyboard();
+    const returnFocus = focusRowBeside();
     setArchiving(key);
     setActionError(null);
     try {
       await archiveAgentJob(jobId);
+      if (!keyboard) holdRows();
       setHiddenThreads((old) => new Set(old).add(key));
       reload();
       reloadProjects();
       if (activeKey === key) router.replace('/');
+      showActionToast({
+        id: `archived:${key}`,
+        message: t('sidebar.taskArchived'),
+        action: { label: t('sidebar.undoArchive'), run: () => void undoArchive(key, jobId) },
+        takeFocus: keyboard,
+        returnFocus,
+      });
     } catch (cause) {
       setActionError(failure(cause, 'sidebar.archiveFailed'));
     } finally {

@@ -113,8 +113,10 @@ export function useSearchShortcut(
         ) {
           return;
         }
+        // The field takes focus itself as it opens (`SearchControls`); one
+        // that is open already takes it back here.
         setSearchOpen(true);
-        requestAnimationFrame(() => searchInput.current?.focus());
+        searchInput.current?.focus();
       }
     };
     document.addEventListener('keydown', keydown);

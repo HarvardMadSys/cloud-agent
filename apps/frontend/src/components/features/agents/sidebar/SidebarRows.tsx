@@ -14,6 +14,7 @@ import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
 import { PinIcon, TaskRowMenu } from './TaskRowMenu';
 import { useRowLongPress } from './useRowLongPress';
 import { useRowOpening } from './useRowOpening';
+import { ActiveRowBar } from './ActiveRowBar';
 import { taskFlipKey } from './useSidebarRowMotion';
 import { ErrorText } from '@/components/ui/ErrorText';
 export function Highlight({ text, query }: { text: string; query: string }) {
@@ -142,13 +143,13 @@ const ROW_INDENT = { flat: 'pl-2', project: 'pl-[26px]' } as const;
 
 /**
  * The ink of a row: the current one is filled and carries a short crimson bar
- * at its leading edge, a stopped one steps back. Pressed, a row takes the
+ * at its leading edge (`ActiveRowBar`), a stopped one steps back. Pressed, a row takes the
  * tint one step past its hover. It is not scaled: More's menu is drawn inside
  * the row at a fixed position.
  */
 function rowTone(isActive: boolean, stopped: boolean): string {
   if (isActive) {
-    return 'relative bg-surface-hover font-medium text-foreground active:bg-border before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-accent';
+    return 'relative bg-surface-hover font-medium text-foreground active:bg-border';
   }
   return `${stopped ? 'text-muted' : 'text-foreground'} hover:bg-surface-hover active:bg-border`;
 }
@@ -207,9 +208,21 @@ export interface RowActions {
   pinning: string | null;
   /** The row whose permanent deletion is being confirmed or sent. */
   deleting: string | null;
+  /** Rows are still moving under the pointer after an archive (`useRowGuard`). */
+  held?: boolean;
   onArchive: (key: string, jobId: string, jobIds: string[]) => void;
   onSetPinned: (key: string, jobId: string, repo: string, pinned: boolean) => void;
   onDelete: (row: SidebarConversation) => void;
+}
+/** Which of a row's actions are off: while one is in flight, or rows move under the pointer. */
+function rowActionsOff(
+  row: SidebarConversation,
+  { archiving, pinning, deleting, held }: RowActions,
+) {
+  const busy = archiving === row.key || pinning === row.key;
+  const more = busy || Boolean(held);
+  const pin = more || deleting === row.key;
+  return { busy, more, pin, archive: row.archived || pin };
 }
 export function TaskRow({
   row,
@@ -217,15 +230,7 @@ export function TaskRow({
   query = '',
   search = false,
   reorderProps,
-  activeKey,
-  isUnread,
-  onRead,
-  archiving,
-  pinning,
-  deleting,
-  onArchive,
-  onSetPinned,
-  onDelete,
+  ...actions
 }: RowActions & {
   row: SidebarConversation;
   flat?: boolean;
@@ -234,6 +239,7 @@ export function TaskRow({
   reorderProps?: SidebarReorderProps;
 }) {
   const t = useT();
+  const { activeKey, isUnread, onRead, onArchive, onSetPinned, onDelete } = actions;
   const { key, job, jobIds } = row;
   const isActive = key === activeKey;
   const { conversationState } = job;
@@ -242,11 +248,9 @@ export function TaskRow({
   const status = useRowStatus(job);
   const statusId = useId();
   const [menuOpen, setMenuOpen] = useState(false);
-  const menuDisabled = archiving === key || pinning === key;
-  const pinDisabled = menuDisabled || deleting === key;
-  const archiveDisabled = row.archived || pinDisabled;
+  const off = rowActionsOff(row, actions);
   const press = useRowLongPress(() => {
-    if (!menuDisabled) setMenuOpen(true);
+    if (!off.more) setMenuOpen(true);
   });
   const opening = useRowOpening(row, isActive);
   useEffect(() => {
@@ -262,7 +266,7 @@ export function TaskRow({
     // pulses; its buttons are disabled meanwhile.
     <div
       className="group relative"
-      aria-busy={menuDisabled}
+      aria-busy={off.busy}
       data-flip-key={taskFlipKey(key, search)}
       {...reorderProps}
     >
@@ -292,6 +296,7 @@ export function TaskRow({
         title={`${projectTitle(job.repo, t)} · ${job.title}`}
         className={`ui-focus-ring flex min-h-[34px] w-full items-center rounded-md py-1 pr-2 text-left text-[13.5px] leading-5 transition-colors max-md:min-h-12 max-md:pr-12 [@media(pointer:coarse)]:min-h-12 [@media(pointer:coarse)]:select-none [@media(pointer:coarse)]:pr-12 [@media(pointer:coarse)]:[-webkit-touch-callout:none] ${ROW_INDENT[flat ? 'flat' : 'project']} ${rowTone(isActive, status === 'stopped')}`}
       >
+        {isActive ? <ActiveRowBar /> : null}
         <span
           className={`flex min-w-0 flex-1 items-center gap-2 group-aria-busy:ui-pulse ${FADE_UNDER_ACTIONS}`}
         >
@@ -340,22 +345,22 @@ export function TaskRow({
       <div className={ROW_ACTIONS}>
         <RowQuickActions
           pinned={Boolean(job.pinnedAt)}
-          pinDisabled={pinDisabled}
+          pinDisabled={off.pin}
           onPin={pin}
-          archiveDisabled={archiveDisabled}
+          archiveDisabled={off.archive}
           onArchive={archive}
         />
         <TaskRowMenu
           title={job.title}
           // Not held while its confirmation is open: that is modal, and focus
           // goes back here when it closes, which a disabled button cannot take.
-          disabled={menuDisabled}
+          disabled={off.more}
           open={menuOpen}
           onOpenChange={setMenuOpen}
           pinned={Boolean(job.pinnedAt)}
-          pinDisabled={pinDisabled}
+          pinDisabled={off.pin}
           onPin={pin}
-          archiveDisabled={archiveDisabled}
+          archiveDisabled={off.archive}
           onArchive={archive}
           onDelete={() => onDelete(row)}
           className={ROW_MORE}
@@ -501,13 +506,11 @@ export function ProjectFolder({
     readPage,
   });
   const [shown, setShown] = useState(15);
-  // Whether the reader opened the project here, so its rows fade in. A
-  // project that is open when the list loads does not: nothing changed.
-  const [opened, setOpened] = useState(false);
   useEffect(() => {
     registerRows(list.rows, list.loadedRefresh);
   }, [list.rows, list.loadedRefresh, registerRows]);
-  // Keep pagination and loaded rows while settings replaces the chat sidebar.
+  // Keep pagination and loaded rows while settings replaces the chat sidebar,
+  // or while it is collapsed: shown again, it draws them and refreshes quietly.
   // Unmount the rows themselves so hidden sessions do not keep polling reviews.
   if (!enabled) return null;
   const byKey = new Map(initial.map((row) => [row.key, row]));
@@ -551,10 +554,7 @@ export function ProjectFolder({
           aria-controls={listId}
           aria-current={active ? 'true' : undefined}
           title={projectTitle(repo, t)}
-          onClick={() => {
-            setOpened(!expanded);
-            onToggle();
-          }}
+          onClick={onToggle}
           className="ui-focus-ring flex min-h-[34px] min-w-0 flex-1 items-center gap-2 rounded-md py-1 pl-2 pr-1 text-left text-[13.5px] font-medium leading-5 text-foreground max-md:min-h-12 [@media(pointer:coarse)]:min-h-12"
         >
           <svg
@@ -599,9 +599,9 @@ export function ProjectFolder({
         </Link>
       </div>
       {expanded && (
-        // Opacity only: a row's menu is drawn inside this at a fixed position,
-        // which a transform here, even a passing one, would re-anchor.
-        <div id={listId} className={`space-y-px ${opened ? 'ui-enter' : ''}`}>
+        // The rows fade and the projects below move as this opens and closes
+        // (`useFlipRows`).
+        <div id={listId} data-flip-group={repo} className="space-y-px">
           {visible.map((row) => (
             <TaskRow key={row.key} row={row} {...actions} reorderProps={taskReorder(rows, row)} />
           ))}

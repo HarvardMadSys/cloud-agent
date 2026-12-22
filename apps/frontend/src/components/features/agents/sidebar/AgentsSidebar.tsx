@@ -40,6 +40,8 @@ import { flatListRows, pinnedListRows, visibleRows } from './sidebarListRows';
 import { SidebarViewMenu, viewChanged } from './SidebarViewMenu';
 import { SearchControls } from './SearchControls';
 import { AddWorkspace } from './AddWorkspace';
+import { ActiveRowSlide } from './ActiveRowBar';
+import { useRowGuard } from './useRowGuard';
 import { useActiveRowKey } from './useActiveRowKey';
 import { useConversationReadState } from './useConversationReadState';
 import { useConversationList, type SidebarConversation } from './useConversationList';
@@ -79,6 +81,9 @@ export function AgentsSidebar({
   const routeParams = useSearchParams();
   const replacement = sidebarReplacement(settingsNavigation, adminNavigation);
   const active = !replacement;
+  // Collapsed, the list keeps what it has read but draws no rows, as behind
+  // the settings: opened again it shows them at once and refreshes quietly.
+  const shown = active && !collapsed;
   const lastLocation = useRef({ pathname: route, search: routeParams.toString() });
   if (active) lastLocation.current = { pathname: route, search: routeParams.toString() };
   const { pathname, search: queryString } = lastLocation.current;
@@ -92,7 +97,7 @@ export function AgentsSidebar({
   const { state } = useAuth();
   const userId = state.user?.id;
   const [shortcuts] = useKeyboardShortcuts(userId);
-  const scrollRef = useSidebarScroll(active && !collapsed, userId);
+  const scrollRef = useSidebarScroll(shown, userId);
   const reads = useAgentReads();
   const [preferences, updatePreferences] = useSidebarPreferences(userId);
   const { isUnread, markRead, isReady } = useConversationReadState(userId);
@@ -342,6 +347,7 @@ export function AgentsSidebar({
     searching,
     t,
   );
+  const guard = useRowGuard(scrollRef);
   const { archiveConversation, requestDelete, confirmDelete, setConversationPinned } =
     conversationActions(actionState, {
       activeKey,
@@ -356,6 +362,7 @@ export function AgentsSidebar({
       reloadProjects,
       setSelected,
       setHiddenThreads,
+      holdRows: guard.hold,
     });
   const actions: RowActions = {
     activeKey,
@@ -364,6 +371,7 @@ export function AgentsSidebar({
     archiving,
     pinning,
     deleting: pendingDelete?.key ?? null,
+    held: guard.held,
     onArchive: archiveConversation,
     onSetPinned: setConversationPinned,
     onDelete: requestDelete,
@@ -375,10 +383,9 @@ export function AgentsSidebar({
   );
   const pinnedSelectedIndex = pinnedRows.findIndex((row) => row.key === activeKey);
   const visiblePinned = pinnedRows.slice(0, Math.max(pinnedShown, pinnedSelectedIndex + 1));
-  if (collapsed) return null;
   return (
     <>
-      {replacement && (
+      {replacement && !collapsed && (
         <replacement.Sidebar
           collapsed={collapsed}
           headerAction={headerAction}
@@ -387,13 +394,13 @@ export function AgentsSidebar({
         />
       )}
       <aside
-        id={active ? 'agents-sidebar' : undefined}
-        hidden={!active}
+        id={shown ? 'agents-sidebar' : undefined}
+        hidden={!shown}
         style={{ width: pane.width }}
         // A phone's list arrives with its frame instead (`AgentsShell`).
-        className={`${active ? 'md:ui-enter flex' : 'hidden'} min-h-0 shrink-0 flex-col bg-surface-muted ${stale}`}
+        className={`${shown ? 'md:ui-enter flex' : 'hidden'} min-h-0 shrink-0 flex-col bg-surface-muted ${stale}`}
       >
-        <SidebarBrand action={active && headerAction} />
+        <SidebarBrand action={shown && headerAction} />
         {/* Under a phone's header the list has no top row of its own, so it
             keeps a margin above its first row. */}
         <div
@@ -402,6 +409,7 @@ export function AgentsSidebar({
           // and a row that left can be drawn where it was (`useFlipRows`).
           className={`relative min-h-0 flex-1 overflow-y-auto px-2 pb-2 ${headerAction ? '' : 'pt-2'}`}
         >
+          <ActiveRowSlide on={activeKey} list={scrollRef} />
           <Link
             href="/"
             aria-current={pathname === '/' ? 'page' : undefined}
@@ -420,7 +428,7 @@ export function AgentsSidebar({
                 {t('sidebar.pinned')}
               </h2>
               <div className="space-y-px">
-                {(active ? visiblePinned : []).map((row) => (
+                {(shown ? visiblePinned : []).map((row) => (
                   <TaskRow
                     key={row.key}
                     row={row}
@@ -454,10 +462,7 @@ export function AgentsSidebar({
                 shortcut={shortcuts.search}
                 onClick={() => {
                   if (searchOpen) closeSearch();
-                  else {
-                    setSearchOpen(true);
-                    requestAnimationFrame(() => searchInput.current?.focus());
-                  }
+                  else setSearchOpen(true);
                 }}
               />
               <AddWorkspace
@@ -543,7 +548,7 @@ export function AgentsSidebar({
                 else if (event.key === 'ArrowUp') searchInput.current?.focus();
               }}
             >
-              {active &&
+              {shown &&
                 debounced === query.trim() &&
                 visibleRows(
                   reconcileSidebarPins(search.rows, pinUpdates, search.loadedRefresh),
@@ -563,7 +568,7 @@ export function AgentsSidebar({
             </div>
           ) : preferences.group === 'flat' ? (
             <div className="space-y-px">
-              {(active ? flatRows : []).map((row) => (
+              {(shown ? flatRows : []).map((row) => (
                 <TaskRow
                   key={row.key}
                   row={row}
@@ -600,7 +605,7 @@ export function AgentsSidebar({
                     }))
                   }
                   initial={[]}
-                  enabled={active}
+                  enabled={shown}
                   selected={current?.job.repo === folder.repo ? current : undefined}
                   userId={userId}
                   {...projectRefresh.forRepo(folder.repo)}
@@ -635,7 +640,7 @@ export function AgentsSidebar({
           </span>
         </div>
 
-        {active && <GettingStarted />}
+        {shown && <GettingStarted />}
 
         <div className="shrink-0 px-2 pb-2">
           <Link
@@ -666,11 +671,11 @@ export function AgentsSidebar({
             {t('sidebar.archived')}
           </Link>
           <div aria-hidden="true" className="mx-2 my-2 h-px bg-border" />
-          {active && <AccountMenu variant="sidebar" />}
+          {shown && <AccountMenu variant="sidebar" />}
         </div>
       </aside>
-      {active && <PaneResizer pane={pane} label={t('sidebar.resize')} controls="agents-sidebar" />}
-      {active && pendingDelete ? (
+      {shown && <PaneResizer pane={pane} label={t('sidebar.resize')} controls="agents-sidebar" />}
+      {shown && pendingDelete ? (
         <ArchiveDeleteDialog
           count={1}
           scope={t('archive.scopeSession', { title: pendingDelete.job.title })}

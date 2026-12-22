@@ -1,0 +1,110 @@
+'use client';
+
+import { useEffect, useRef } from 'react';
+import toast, { type Toast } from 'react-hot-toast';
+
+/** Long enough to read what happened, decide, and get to the button. */
+const ACTION_TOAST_MS = 8000;
+
+export interface ActionToastOptions {
+  /** One toast per thing acted on: showing the same `id` again replaces it. */
+  id: string;
+  kind?: 'success' | 'error';
+  message: string;
+  action: { label: string; run: () => void };
+  /**
+   * The control the reader used is gone, and they used it from the keyboard:
+   * focus goes to the action, unless it is somewhere else by then.
+   */
+  takeFocus?: boolean;
+  /** Where focus goes when the toast closes with focus on its action. */
+  returnFocus?: () => void;
+}
+
+function ActionToastBody({
+  message,
+  label,
+  visible,
+  takeFocus,
+  onAct,
+  onHold,
+  onClose,
+}: {
+  message: string;
+  label: string;
+  /** False once it is leaving: focus moving off it then brings nothing back. */
+  visible: boolean;
+  takeFocus: boolean;
+  onAct: () => void;
+  onHold: (held: boolean) => void;
+  onClose: () => void;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  const focusOnce = useRef(takeFocus);
+  useEffect(() => {
+    if (!focusOnce.current) return;
+    focusOnce.current = false;
+    const focused = document.activeElement;
+    // The menu button of a row being removed is disabled first, and a browser
+    // may still name it as focused.
+    if (!focused || focused === document.body || focused.matches(':disabled')) {
+      button.current?.focus();
+    }
+  }, []);
+  return (
+    <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <span>{message}</span>
+      <button
+        ref={button}
+        type="button"
+        onClick={onAct}
+        onFocus={() => visible && onHold(true)}
+        onBlur={() => visible && onHold(false)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }}
+        className="ui-focus-ring ui-press ui-link rounded-sm [@media(pointer:coarse)]:min-h-11"
+      >
+        {label}
+      </button>
+    </span>
+  );
+}
+
+/**
+ * Says what was done, with one button that answers it, such as Undo. It stays
+ * for 8 s. The timer stops while the pointer is on the toasts, which the
+ * toaster does for every toast, and while the button has focus; when focus
+ * leaves, the 8 s start again. Escape on the button closes it.
+ */
+export function showActionToast(options: ActionToastOptions): void {
+  const { id, kind = 'success', message, action, takeFocus = false, returnFocus } = options;
+  let closed = false;
+  const close = () => {
+    closed = true;
+    const focused = document.activeElement;
+    toast.dismiss(id);
+    if (focused?.closest('[role="status"], [role="alert"]')) returnFocus?.();
+  };
+  const show = (duration: number) => {
+    if (!closed) toast[kind](body, { id, duration });
+  };
+  const body = (shown: Toast) => (
+    <ActionToastBody
+      message={message}
+      label={action.label}
+      visible={shown.visible}
+      takeFocus={takeFocus}
+      onAct={() => {
+        close();
+        action.run();
+      }}
+      onHold={(held) => show(held ? Infinity : ACTION_TOAST_MS)}
+      onClose={close}
+    />
+  );
+  show(ACTION_TOAST_MS);
+}
