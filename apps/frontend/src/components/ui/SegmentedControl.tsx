@@ -43,7 +43,8 @@ const LAYOUTS = {
 /** Only the ink is eased: the pill that travels to a segment hands over to its ground. */
 const SEGMENT =
   'ui-segment flex cursor-pointer items-center justify-center whitespace-nowrap rounded-md py-1 text-center font-medium transition-[color] group-data-[travelling]/pills:!bg-transparent group-data-[travelling]/pills:!shadow-none [@media(pointer:coarse)]:min-h-11';
-const CURRENT = 'bg-surface-raised text-foreground shadow-sm';
+/** Lighter than its tray in both themes. */
+const CURRENT = 'bg-surface-raised text-foreground shadow-sm dark:bg-surface-hover';
 const OTHER = 'text-secondary hover:text-foreground';
 const DISABLED = 'cursor-not-allowed opacity-50';
 
@@ -103,7 +104,7 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
       role={ROLES[props.kind]}
       aria-label={label}
       onKeyDown={props.kind === 'tab' ? moveBetweenTabs : undefined}
-      className={`${PILL_BAR} flex gap-0.5 rounded-lg bg-surface-hover p-0.5 ${LAYOUTS[layout].bar} ${layout === 'fit' ? '' : className}`}
+      className={`${PILL_BAR} flex gap-0.5 rounded-lg bg-surface-hover p-0.5 dark:bg-surface-muted ${LAYOUTS[layout].bar} ${layout === 'fit' ? '' : className}`}
     >
       <TravellingPill pill={pill} />
       {items.map((item) => {

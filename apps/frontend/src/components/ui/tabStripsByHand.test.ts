@@ -28,7 +28,7 @@ const ALLOWED = [
 ];
 
 /** Buttons of which one is pressed, and radio buttons drawn as anything else. */
-const CHOICE_BY_HAND = /aria-pressed=\{[^}]*===|role="radio"/;
+const CHOICE_BY_HAND = /aria-pressed=\{([^}]*===|(active|selected|current|chosen)\})|role="radio"/;
 
 const OTHER_CHOICES = [
   // Filters of a list, as chips that wrap.
@@ -37,6 +37,10 @@ const OTHER_CHOICES = [
   'app/(agents)/admin/hosts/CloudLabExperimentSettings.tsx',
   // Buttons that each start a review.
   'app/(agents)/admin/sandboxes/BatchSandboxManagement.tsx',
+  // Filters of a list, as chips that wrap.
+  'app/(agents)/admin/users/Toolbar.tsx',
+  'components/features/agents/context/FilterChip.tsx',
+  'components/features/agents/context/commands/CommandExecutions.tsx',
   // The programs a run called, of which one can narrow the list.
   'components/features/agents/context/commands/CommandExecutionsRail.tsx',
   // A run's executions, as many as there are, each with its status.
@@ -46,6 +50,8 @@ const OTHER_CHOICES = [
   // The home page and its picture of the app, with their own styles.
   'components/features/landing/LandingDemo.tsx',
   'components/features/landing/ProductWindow.tsx',
+  // Days of a calendar, of which one can be picked.
+  'components/features/settings/ContextActivityHeatmap.tsx',
 ];
 
 function sources(folder: string): string[] {
