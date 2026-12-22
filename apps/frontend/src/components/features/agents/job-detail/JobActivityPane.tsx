@@ -56,9 +56,14 @@ export function useActivityPane({
   const activityVisible = activityOpen && has && !workspaceOpen && inspector === null;
   const closeActivity = useCallback(() => {
     setActivityOpen(false);
-    const find = () =>
-      document.querySelector<HTMLButtonElement>(`button[data-activity-toggle="${kind}"]`) ??
-      activityToggleRef.current;
+    // A narrow header leaves the to-dos' toggle to the message box, so the one that shows takes it.
+    const find = () => {
+      const toggles = [
+        ...document.querySelectorAll<HTMLButtonElement>(`button[data-activity-toggle="${kind}"]`),
+      ];
+      const shown = toggles.find((toggle) => toggle.getClientRects().length > 0);
+      return shown ?? toggles[0] ?? activityToggleRef.current;
+    };
     const toggle = find();
     toggle?.focus();
     // A sheet leaves the page inert until the commit that closes it.

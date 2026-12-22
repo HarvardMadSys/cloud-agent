@@ -176,8 +176,9 @@ for (const width of [1680, 1084, 884, 404]) {
   });
 }
 
+// At 700px its toggle leads the header's row; a phone's header leaves it to the message box.
 for (const width of [700, 404]) {
-  test(`at ${width}px the first to-do of a run moves no control after its toggle`, async ({
+  test(`at ${width}px the first to-do of a run moves no control of the header`, async ({
     page,
     request,
   }) => {
@@ -195,21 +196,11 @@ for (const width of [700, 404]) {
     await emitEvents(request, [
       event(5, 'tool_use', { id: 'call_1', name: 'TodoWrite', input: { todos: TODOS } }),
     ]);
-    await expect(todos).toBeVisible();
-    expect((await box(todos)).x).toBeLessThan(before[0][0]);
-    const after = await Promise.all(controls.map(place));
-    const row = (await box(views(page))).height;
-    if (width === 700) {
-      expect(after).toEqual(before);
-      expect((await box(header)).height).toBe(height);
-    } else {
-      for (const [index, [x, y, w]] of after.entries()) {
-        expect([x, w]).toEqual([before[index][0], before[index][2]]);
-        expect(y).toBeGreaterThan(before[index][1]);
-      }
-      expect((await box(header)).height).toBeGreaterThan(height);
-      expect((await box(header)).height).toBeLessThanOrEqual(height + row + 4);
-    }
+    await expect(page.getByRole('button', { name: 'To-dos 0 of 2 done' })).toBeVisible();
+    if (width === 700) expect((await box(todos)).x).toBeLessThan(before[0][0]);
+    else await expect(todos).toHaveCount(0);
+    expect(await Promise.all(controls.map(place))).toEqual(before);
+    expect((await box(header)).height).toBe(height);
   });
 }
 

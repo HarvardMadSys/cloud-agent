@@ -104,11 +104,13 @@ function Todos({
       onClick={(event) => {
         const control = event.currentTarget;
         toggle();
-        // Closing returns focus to the header's toggle; one closed from here stays here.
+        // Closing returns focus to the first toggle that shows, the header's where it has one; one
+        // closed from here stays here.
         if (open) control.focus();
       }}
       aria-expanded={open}
       aria-controls={ACTIVITY_PANE_ID}
+      data-activity-toggle="todos"
       aria-label={t('composer.todosLabel', { done, total })}
       data-fresh={fresh ? 'true' : undefined}
       className={`ui-focus-ring relative flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 ui-press-wide hover:bg-surface-hover hover:text-foreground aria-expanded:text-foreground [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-y-2.5 [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:content-[''] ${

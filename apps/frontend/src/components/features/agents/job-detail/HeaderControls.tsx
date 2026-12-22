@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Fragment,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -37,7 +38,9 @@ const VIEW_LABELS = {
 
 /**
  * Every tab has the regular weight, so it keeps its width when it becomes current. Until the
- * sliding rule is placed, and in forced colours, the current tab draws the rule itself.
+ * sliding rule is placed, and in forced colours, the current tab draws the rule itself. Below 38rem
+ * the tabs give up width so that the controls stay in their row: the space between them first, then
+ * the ends of the longer words (`agent-view-tabs` in `globals.css`).
  */
 export function ViewTabs({ tab, setTab }: Pick<JobDetailPanels, 'tab' | 'setTab'>) {
   const t = useT();
@@ -48,22 +51,24 @@ export function ViewTabs({ tab, setTab }: Pick<JobDetailPanels, 'tab' | 'setTab'
     <nav
       ref={rule.strip}
       aria-label={t('jobPage.views')}
-      className={`agent-view-tabs flex shrink-0 items-center gap-4 text-[13px] ${SLIDING_STRIP}`}
+      className={`agent-view-tabs flex shrink-0 items-center text-[13px] ${SLIDING_STRIP}`}
     >
-      {(['chat', 'trajectory', 'context'] as const).map((view) => (
-        <button
-          key={view}
-          type="button"
-          onClick={() => setTab(view)}
-          aria-current={tab === view ? 'page' : undefined}
-          className={`ui-focus-ring ui-press-wide relative min-h-9 rounded-sm capitalize after:absolute after:inset-x-0 after:bottom-0.5 after:h-[1.5px] after:rounded-full after:transition-colors [@media(pointer:coarse)]:min-h-11 ${
-            tab === view
-              ? 'text-foreground after:bg-accent group-data-[sliding]/strip:after:bg-transparent'
-              : 'text-secondary after:bg-transparent hover:text-foreground'
-          }`}
-        >
-          {t(VIEW_LABELS[view])}
-        </button>
+      {(['chat', 'trajectory', 'context'] as const).map((view, index) => (
+        <Fragment key={view}>
+          {index > 0 ? <span aria-hidden="true" className="agent-view-tabs-space w-4" /> : null}
+          <button
+            type="button"
+            onClick={() => setTab(view)}
+            aria-current={tab === view ? 'page' : undefined}
+            className={`ui-focus-ring ui-press-wide relative min-h-9 truncate rounded-sm capitalize after:absolute after:inset-x-0 after:bottom-0.5 after:h-[1.5px] after:rounded-full after:transition-colors [@media(pointer:coarse)]:min-h-11 ${
+              tab === view
+                ? 'text-foreground after:bg-accent group-data-[sliding]/strip:after:bg-transparent'
+                : 'text-secondary after:bg-transparent hover:text-foreground'
+            }`}
+          >
+            {t(VIEW_LABELS[view])}
+          </button>
+        </Fragment>
       ))}
       {/* 3.5px up from the tab's bottom edge: the rule's height and the 2px
           the tab's own rule keeps under it. */}
@@ -126,11 +131,12 @@ function useHiddenPlace(shown: boolean) {
 /**
  * A place for a control that comes and goes, as wide as the widest of its control and `sizes`,
  * which share its grid cell. A header too narrow to keep the place gives none to a hidden control
- * or an `empty` one (`agent-conversation-slot` in `globals.css`).
+ * or an `empty` one, nor to one `onComposer` (`agent-conversation-slot` in `globals.css`).
  */
 export function HeaderSlot({
   shown,
   empty = false,
+  onComposer = false,
   sizes = [],
   className = 'grid',
   children,
@@ -138,6 +144,8 @@ export function HeaderSlot({
   shown: boolean;
   /** A shown control with nothing to count yet: a narrow header gives it no place. */
   empty?: boolean;
+  /** The message box has the same control: a header below 34rem leaves this one out. */
+  onComposer?: boolean;
   /** Stand-ins for the widest the control gets, drawn invisibly. */
   sizes?: ReactNode[];
   className?: string;
@@ -148,6 +156,7 @@ export function HeaderSlot({
     <div
       ref={place}
       data-shown={shown && !empty}
+      data-on-composer={onComposer || undefined}
       className={`agent-conversation-slot ${className} shrink-0 items-center [&>*]:col-start-1 [&>*]:row-start-1`}
     >
       {sizes.map((size, index) => (
@@ -176,14 +185,15 @@ const WIDE_CHANGE_COUNT = 999;
 
 /**
  * Changes opens the workspace's Git tab. It shows from the start, with a count of zero until the
- * turn changes a file. Its place fits a count of hundreds; a wider count widens the place.
+ * turn changes a file. Its place fits a count of hundreds; a wider count widens the place. Below
+ * 34rem its place comes with the first changed file and is as wide as its count.
  */
 export function ChangesSlot({ count, onOpen }: { count: number; onOpen: () => void }) {
   const t = useT();
   const { locale } = useLocale();
   const changes = useChangeCount(count);
   const sizes = [
-    <span key="wide" className={CHANGES_BUTTON}>
+    <span key="wide" className={`agent-conversation-changes-size ${CHANGES_BUTTON}`}>
       {t('jobPage.changes')}
       <span className={CHANGES_COUNT}>
         {changeCountLabel(WIDE_CHANGE_COUNT, LOCALE_HTML_LANG[locale])}
@@ -208,13 +218,13 @@ export function ChangesSlot({ count, onOpen }: { count: number; onOpen: () => vo
 }
 
 const STOP_BUTTON =
-  'ui-button ui-button-secondary min-h-9 whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] [@media(pointer:coarse)]:min-h-11';
+  'ui-button ui-button-secondary min-h-9 min-w-9 whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
 
 function StopFace({ label, shortcut }: { label: string; shortcut: boolean }) {
   return (
     <>
       <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-[2px] bg-current" />
-      {label}
+      <span className="agent-conversation-stop-word">{label}</span>
       {shortcut ? (
         <kbd
           aria-hidden="true"
@@ -229,11 +239,11 @@ function StopFace({ label, shortcut }: { label: string; shortcut: boolean }) {
 
 /**
  * Stop, while the shown turn's run is live. Its place is as wide as the wider of Stop and
- * Stopping…; below 42rem, Stop alone.
+ * Stopping…; below 42rem, Stop alone, and below 34rem its square alone.
  *
  * Once the run is over the button keeps the word it had while its place fades: Stop would read
  * there as an offer to stop again. Then it is Stop again, unseen: the hidden button still has its
- * place, and on a phone the wider word would hold the controls on a row of their own.
+ * place, and in a narrow header the wider word would take width from the view tabs.
  */
 export function StopSlot({
   live,
@@ -323,19 +333,23 @@ export function ActivityToggle({
 
 /**
  * The to-dos' toggle, on Chat from the start: "0/0" until the turn has to-dos. A header below 42rem
- * gives it no place until then, and puts it before Stop (`agent-conversation-list-slot`).
+ * gives it no place until then, and puts it before Stop (`agent-conversation-list-slot`). One below
+ * 34rem leaves it to the line on the message box, which has it too, unless that is not on the page.
  */
 export function TodosSlot({
   shown,
   empty,
+  onComposer,
   children,
 }: {
   shown: boolean;
   empty: boolean;
+  /** Whether the message box is on the page, with its line. */
+  onComposer: boolean;
   children: ReactNode;
 }) {
   const size = (
-    <span className={COUNT_TOGGLE}>
+    <span className={`agent-conversation-list-size ${COUNT_TOGGLE}`}>
       <ActivityIcon />
       {`${WIDE_COUNT}/${WIDE_COUNT}`}
     </span>
@@ -344,6 +358,7 @@ export function TodosSlot({
     <HeaderSlot
       shown={shown}
       empty={empty}
+      onComposer={onComposer}
       sizes={[size]}
       className="agent-conversation-list-slot grid"
     >
@@ -358,7 +373,7 @@ export function TodosSlot({
  */
 export function SubagentsSlot({ shown, children }: { shown: boolean; children: ReactNode }) {
   const size = (
-    <span className={`${COUNT_TOGGLE} border`}>
+    <span className={`agent-conversation-list-size ${COUNT_TOGGLE} border`}>
       <BoxesIcon />
       {WIDE_COUNT}
     </span>

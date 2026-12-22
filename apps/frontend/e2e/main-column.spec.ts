@@ -266,7 +266,9 @@ test.describe('the to-dos and subagents pane', () => {
     const sheet = page.getByRole('dialog', { name: 'To-dos pane' });
     await expect(sheet).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Show to-dos' }).click();
+    // A phone's header leaves the to-dos to the line on the message box.
+    const todos = page.getByRole('button', { name: 'To-dos 6 of 6 done' });
+    await todos.click();
     await expect(sheet).toBeVisible();
     await settled(sheet);
     const found = await box(sheet);
@@ -274,8 +276,9 @@ test.describe('the to-dos and subagents pane', () => {
     expect(found.x + found.width).toBeLessThanOrEqual(404.5);
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
+    await expect(todos).toBeFocused();
 
-    await page.getByRole('button', { name: 'Show to-dos' }).click();
+    await todos.click();
     await expect(sheet).toBeVisible();
     await page.reload();
     await expect(page.getByText('All 48 tests pass.')).toBeVisible();

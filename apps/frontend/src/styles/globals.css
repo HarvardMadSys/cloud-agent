@@ -1083,7 +1083,7 @@
 }
 
 /*
- * Below this width the controls' row would wrap: Stop drops its Esc hint and its place holds less
+ * Below this width the controls' row holds less: Stop drops its Esc hint and its place holds less
  * (`HeaderControls.tsx`), the to-dos' toggle at zero is left out and, with the subagents', leads the
  * row so that the first of either moves nothing after it, the meter keeps its size and share, and
  * the status pill shows the time while the run is live and the state once it ended.
@@ -1117,16 +1117,70 @@
 }
 
 /*
- * No room here for a control that is not shown or counts nothing yet (`HeaderControls.tsx`): below
- * 34rem Changes takes none before the turn has changed a file, and below 22rem neither do the
- * activity control nor Stop, and the context meter is left out.
+ * From here down the controls keep one row whatever the task records, so the header does not grow as
+ * a task's data arrives. The list toggles take the width of their own counts, and the view tabs give
+ * up what is still missing: the space between them, then the ends of Trajectory and Context, whose
+ * whole names a screen reader still says. The row wraps only where the controls would leave the tabs
+ * less than 5rem.
+ */
+@container conversation-header (width < 38rem) {
+  .agent-view-tabs {
+    flex: 1 1 5rem;
+    min-width: 0;
+    max-width: max-content;
+  }
+
+  /* The factor is so large that the words lose less than a pixel's 64th, and so no end, before the
+     space between them is at its least. */
+  .agent-view-tabs-space {
+    flex: 0 1000000 1rem;
+    min-width: 0.375rem;
+  }
+
+  .agent-view-tabs > button:not(:first-child) {
+    min-width: 0;
+  }
+
+  .agent-view-tabs > button:first-child {
+    flex-shrink: 0;
+  }
+
+  .agent-conversation-list-size {
+    display: none;
+  }
+}
+
+/*
+ * A phone's header, or one beside the sidebar on a tablet: Stop is its square alone, the to-dos'
+ * toggle is left to the line on the message box, and Changes takes no room before the turn has
+ * changed a file and then leads the row beside the subagents, so that it moves nothing after it
+ * (`HeaderControls.tsx`).
  */
 @container conversation-header (width < 34rem) {
+  .agent-conversation-controls {
+    column-gap: 0.25rem;
+  }
+
+  .agent-conversation-actions {
+    column-gap: 0;
+  }
+
+  .agent-conversation-stop-word {
+    @apply sr-only;
+  }
+
+  .agent-conversation-changes-slot {
+    order: -1;
+  }
+
+  .agent-conversation-changes-size,
+  .agent-conversation-slot[data-on-composer],
   .agent-conversation-changes-slot[data-shown='false'] {
     display: none;
   }
 }
 
+/* No room for the place of a hidden activity control or Stop either, nor for the context meter. */
 @container conversation-header (width < 22rem) {
   .agent-conversation-meter,
   .agent-conversation-slot[data-shown='false'] {
