@@ -162,6 +162,11 @@ test('a pill travels between the reasoning levels, and a new choice turns it rou
       );
     const seen: { left: number; width: number; joined: boolean; turned: boolean }[] = [];
     let turned = false;
+    const startsAt = () =>
+      element.querySelectorAll('[aria-hidden="true"] > span > span')[1].getBoundingClientRect()
+        .left;
+    const moving = () => element.getAnimations({ subtree: true });
+    const turn = { from: 0, to: 0 };
     high.click();
     for (let frame = 0; frame < 120; frame += 1) {
       await painted();
@@ -176,12 +181,24 @@ test('a pill travels between the reasoning levels, and a new choice turns it rou
         turned,
       });
       if (!turned && seen.length === 4) {
+        // Stopped while it turns, so the place it sets off from can be
+        // compared with the last one drawn whatever the frame rate.
+        moving().forEach((one) => one.pause());
+        turn.from = startsAt();
         low.click();
+        await painted();
+        const back = moving();
+        back.forEach((one) => {
+          one.pause();
+          one.currentTime = 0;
+        });
+        turn.to = startsAt();
+        back.forEach((one) => one.play());
         turned = true;
       }
     }
     const box = low.parentElement!.getBoundingClientRect();
-    return { seen, low: { left: box.left, width: box.width } };
+    return { seen, turn, low: { left: box.left, width: box.width } };
   });
   expect(frames.seen.length).toBeGreaterThan(6);
   expect(frames.seen.every((frame) => frame.joined)).toBe(true);
@@ -189,10 +206,8 @@ test('a pill travels between the reasoning levels, and a new choice turns it rou
   const after = frames.seen.filter((frame) => frame.turned);
   // It was on its way right, and goes back from there without a jump.
   expect(before.at(-1)!.left).toBeGreaterThan(before[0].left);
-  const furthest = Math.max(...frames.seen.map((frame) => frame.left));
-  expect(Math.abs(after[0].left - before.at(-1)!.left)).toBeLessThan(
-    furthest - frames.low.left + 1,
-  );
+  expect(frames.turn.from).toBeGreaterThan(frames.low.left + 3);
+  expect(Math.abs(frames.turn.to - frames.turn.from)).toBeLessThan(1);
   expect(Math.abs(after.at(-1)!.left - frames.low.left)).toBeLessThan(3);
   expect(Math.abs(after.at(-1)!.width - frames.low.width)).toBeLessThan(3);
 
