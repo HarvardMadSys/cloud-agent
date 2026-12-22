@@ -8,7 +8,8 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 
-import { LiveAgentStatus, latestOutputLines } from './LiveAgentStatus';
+import { OUTPUT_LINE_MS } from './LatestOutputLine';
+import { LatestOutput, LiveAgentStatus } from './LiveAgentStatus';
 import type { LiveNote, LiveTool } from '../trajectory/agentLiveStatus';
 import type { AgentJob } from '../types';
 import { soleTurnConversationState } from '@/test/conversationState';
@@ -287,47 +288,76 @@ describe('the running call', () => {
     );
   });
 
-  it('shows the latest output lines in a box of fixed height, outside the announced status', () => {
-    const { rerender } = render(
-      <LiveAgentStatus job={job(running({ id: 'loop', input: { command: 'make' } }))} />,
-    );
-    expect(screen.queryByRole('group', { name: 'Latest output' })).not.toBeInTheDocument();
+  const outputLine = () => document.querySelector('[data-output-line]') as HTMLElement;
+  const make = { id: 'loop', input: { command: 'make' } };
 
-    rerender(
-      <LiveAgentStatus
-        job={job(running({ id: 'loop', input: { command: 'make' } }, 'one\ntwo\nthree\nfour\n'))}
-      />,
-    );
+  it('shows the last line of the output outside the announced status, and the lines before in its tooltip', () => {
+    render(<LiveAgentStatus job={job(running(make, 'one\ntwo\nthree\nfour\n\n'))} />);
+    const output = screen.getByRole('group', { name: 'Latest output' });
+    expect(output).toHaveTextContent(/^four$/);
+    expect(output).toHaveAttribute('title', 'two\nthree\nfour');
+    // Output changes often; only the status line is a live region.
+    expect(screen.getByRole('status', { name: 'Agent status' })).not.toContainElement(output);
+    expect(output.closest('[aria-live]')).toBeNull();
+  });
+
+  it('shows the Trajectory the last three lines in a box of fixed height', () => {
+    render(<LatestOutput output={'one\ntwo\nthree\nfour\n'} />);
     const output = screen.getByRole('group', { name: 'Latest output' });
     expect([...output.children].map((line) => line.textContent)).toEqual(['two', 'three', 'four']);
     expect(output).toHaveClass('h-14', 'overflow-hidden');
-    // Output changes often; only the status line is a live region.
-    const status = screen.getByRole('status', { name: 'Agent status' });
-    expect(status).not.toContainElement(output);
-    expect(output.closest('[aria-live]')).toBeNull();
-  });
-});
-
-describe('a running call’s latest output lines', () => {
-  it('keeps the last lines, without trailing blank ones', () => {
-    expect(latestOutputLines('a\nb\nc\nd\n\n')).toEqual(['b', 'c', 'd']);
-    expect(latestOutputLines('only')).toEqual(['only']);
-    expect(latestOutputLines('\n\n')).toEqual([]);
   });
 
-  it('reads colours and carriage returns as a terminal shows them', () => {
-    const escape = String.fromCharCode(27);
-    expect(latestOutputLines(`${escape}[32mok${escape}[0m\n10%\r50%\r100%\n`)).toEqual([
-      'ok',
-      '100%',
-    ]);
+  it('keeps the line’s place without output, for an agent that reports any', () => {
+    const { rerender } = render(<LiveAgentStatus job={job()} />);
+    const space = outputLine().className;
+    expect(space).toMatch(/(^| )h-4( |$)/);
+    expect(outputLine()).toBeEmptyDOMElement();
+    expect(outputLine()).toHaveAttribute('aria-hidden', 'true');
+
+    rerender(<LiveAgentStatus job={job(running(make))} />);
+    expect(outputLine().className).toBe(space);
+    rerender(<LiveAgentStatus job={job(running(make, 'one\n'))} />);
+    expect(outputLine()).toHaveTextContent('one');
+    expect(outputLine().className).toBe(space);
+    rerender(<LiveAgentStatus job={job()} />);
+    expect(outputLine()).toBeEmptyDOMElement();
+
+    rerender(<LiveAgentStatus job={job({ runtime: 'claude-code' })} />);
+    expect(outputLine()).toBeNull();
   });
 
-  // A pty ends its lines with CRLF, and a progress bar ends its chunk with the
-  // "\r" it redraws after.
-  it('keeps lines that end in a carriage return', () => {
-    expect(latestOutputLines('build ok\r\ntest ok\r\n')).toEqual(['build ok', 'test ok']);
-    expect(latestOutputLines('step 1\n10%\r50%\r')).toEqual(['step 1', '50%']);
+  it('shows the first output at once, then the newest a few times a second', () => {
+    const { rerender, unmount } = render(<LiveAgentStatus job={job(running(make))} />);
+    const print = (output: string) =>
+      rerender(<LiveAgentStatus job={job(running(make, output))} />);
+    print('tick 1\n');
+    expect(outputLine()).toHaveTextContent('tick 1');
+    // A steady flow does not put the next one off.
+    print('tick 2\n');
+    act(() => vi.advanceTimersByTime(OUTPUT_LINE_MS / 2));
+    print('tick 3\n');
+    expect(outputLine()).toHaveTextContent('tick 1');
+    act(() => vi.advanceTimersByTime(OUTPUT_LINE_MS / 2));
+    expect(outputLine()).toHaveTextContent('tick 3');
+    print('tick 4\n');
+    expect(outputLine()).toHaveTextContent('tick 3');
+    act(() => vi.advanceTimersByTime(OUTPUT_LINE_MS));
+    expect(outputLine()).toHaveTextContent('tick 4');
+    print('tick 5\n');
+    // The next call starts with nothing of this one's.
+    rerender(<LiveAgentStatus job={job(running({ ...make, id: 'next' }))} />);
+    expect(outputLine()).toBeEmptyDOMElement();
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('says that output too long to follow shows when the command ends', () => {
+    const cut = running(make);
+    render(
+      <LiveAgentStatus job={job({ ...cut, liveTool: { ...cut.liveTool!, outputCut: true } })} />,
+    );
+    expect(outputLine()).toHaveTextContent(/^The output is too long to follow here\./);
   });
 });
 

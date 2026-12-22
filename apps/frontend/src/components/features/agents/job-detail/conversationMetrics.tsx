@@ -26,6 +26,7 @@ import { useLiveAttempts } from '../trajectory/liveAttempts';
 import type { TrajectoryStep } from '../trajectory/trajectorySteps';
 import { executionSteps } from '../trajectory/trajectoryStepText';
 import type { AgentJob } from '../types';
+import { ClaimsProvider } from './claimedAt';
 
 /**
  * The longest a running turn's step count waits to catch up: counting builds the trajectory's
@@ -189,7 +190,11 @@ export function ConversationMetricsProvider({
   return (
     <Attempts.Provider value={timing}>
       <Metrics.Provider value={value}>
-        <SteerSteps.Provider value={tally?.steers ?? NOT_COUNTED}>{children}</SteerSteps.Provider>
+        <SteerSteps.Provider value={tally?.steers ?? NOT_COUNTED}>
+          <ClaimsProvider jobs={jobs} attempts={recorded}>
+            {children}
+          </ClaimsProvider>
+        </SteerSteps.Provider>
       </Metrics.Provider>
     </Attempts.Provider>
   );

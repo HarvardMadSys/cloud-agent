@@ -84,6 +84,7 @@ def _attempt_summary_response(telemetry: dict[str, Any]) -> AgentAttemptSummary:
         attempt_no=telemetry["attempt_no"],
         continuity_mode=telemetry.get("continuity_mode"),
         context_status=telemetry.get("context_status"),
+        started_at=_iso(telemetry.get("started_at")),
         duration_ms=_attempt_duration_ms(telemetry),
     )
 

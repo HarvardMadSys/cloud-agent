@@ -8,7 +8,9 @@ import { useNow } from '@/lib/useNow';
 import { connectionAgentName } from '@/components/features/settings/modelConnectionDisplay';
 import type { AgentJob } from '../types';
 import type { RunState } from '../runState';
-import type { LiveNote, LiveTool } from '../trajectory/agentLiveStatus';
+import { REPORTS_OUTPUT, type LiveNote, type LiveTool } from '../trajectory/agentLiveStatus';
+import { LatestOutputLine } from './LatestOutputLine';
+import { latestOutputLines } from './latestOutputLines';
 import { toolKind, toolSummary } from './toolSummary';
 
 const NOTES: Record<LiveNote, TranslationKey> = {
@@ -33,23 +35,6 @@ const NOTED: ReadonlySet<RunState> = new Set([
   'runningTool',
   'thinking',
 ]);
-
-const OUTPUT_LINES = 3;
-
-/** A terminal's escape sequences, such as colours, which a browser would show as text. */
-const ESCAPES = new RegExp(`${String.fromCharCode(27)}\\[[0-?]*[ -/]*[@-~]`, 'g');
-
-export function latestOutputLines(output: string, count = OUTPUT_LINES): string[] {
-  const lines = output
-    .replace(ESCAPES, '')
-    .split('\n')
-    // A line ends in "\r" before "\n" (CRLF) and before a redraw; the text after the last other
-    // "\r" is what the terminal shows.
-    .map((line) => line.replace(/\r+$/, ''))
-    .map((line) => line.slice(line.lastIndexOf('\r') + 1));
-  while (lines.length > 0 && !lines[lines.length - 1].trim()) lines.pop();
-  return lines.slice(-count);
-}
 
 export function ActivityTimer({ startedAt }: { startedAt?: string }) {
   const t = useT();
@@ -125,8 +110,9 @@ export function StatusWords({
 }
 
 /**
- * In a box as tall as the lines it may hold, so new output never moves what is below it. Not a
- * live region: it changes too often to be announced.
+ * The last lines a running call has printed, for the Trajectory. In a box as tall as the lines it
+ * may hold, so new output never moves what is below it. Not a live region: it changes too often to
+ * be announced.
  */
 export function LatestOutput({ output }: { output: string }) {
   const t = useT();
@@ -173,8 +159,8 @@ export function liveStatusOf(job: AgentJob, run: RunState | undefined): LiveStat
 }
 
 /**
- * What the running agent is doing now and for how long, in one line, with a running call's latest
- * output below.
+ * What the running agent is doing now and for how long, in one line. The line below it is a running
+ * command's latest output, and is there for the whole run of an agent that reports any.
  */
 export function LiveAgentStatus({
   job,
@@ -216,7 +202,9 @@ export function LiveAgentStatus({
           <ActivityTimer key={status.doing} startedAt={startedAt} />
         </div>
       </div>
-      {tool?.output ? <LatestOutput output={tool.output} /> : null}
+      {REPORTS_OUTPUT.has(job.runtime) ? (
+        <LatestOutputLine key={tool?.call.id} tool={tool} />
+      ) : null}
     </div>
   );
 }

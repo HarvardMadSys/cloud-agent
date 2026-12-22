@@ -784,12 +784,17 @@ Rows that report the run's progress, rather than the agent's work, take one
 row each (`StatusRows.tsx`, `transcriptStatus.ts`):
 
 - Sandbox setup is one row. While the sandbox is prepared it reads **Setting
-  up sandbox…** with the seconds since the first setup phase, and it settles
-  as **Sandbox ready** with how long setup took once `workspace_ready` or the
-  agent's `init` arrives. The row carries every phase's reading anchor. The
-  **Detailed** view lists the phases one per row. A setup that never got
-  ready, because it failed or was stopped, also keeps one row per phase, so
-  the step that failed stays visible.
+  up sandbox…** with the seconds since a host claimed the run, as the header's
+  pill counts them, and it settles as **Sandbox ready** with how long setup
+  took on the same clock once `workspace_ready` or the agent's `init` arrives.
+  Its tooltip gives the two parts: starting the container, which ends at the
+  `started` phase, and preparing the workspace. The claim is the attempt's
+  `started_at` (`claimedAt.tsx`). Where no claim is known the row counts from
+  the first phase and names the figure **workspace prepared in**. The time
+  before the claim is the queue's and shows as **Queued**. The row carries
+  every phase's reading anchor. The **Detailed** view lists the phases one per
+  row. A setup that never got ready, because it failed or was stopped, also
+  keeps one row per phase, so the step that failed stays visible.
 - The model provider's retries of one request (`api_retry` lifecycle events)
   fold into one row that updates in place, such as "The model provider is
   busy. Retrying (6 of 15), next try in 18s." The countdown runs from the
@@ -811,13 +816,10 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   output it names two steps, described below. From the agent's closing
   `result` record until the job ends it reads **Finishing…**, and after Stop
   **Stopping…**. Only the **Detailed** view, which lists every record, shows
-  the **Agent finished** row. The line's timer counts from the recorded start of the named call or of the
-  step it names, during setup from the run's start, and
-  otherwise from when the page first showed the line. While a Codex command
-  runs, the line shows the last three lines of the command's output in a box
-  of fixed height, from the `item/commandExecution/outputDelta` notifications.
-  No other agent sends a call's output before the call ends. The words are a
-  polite live region; the timer and the output are not announced. The
+  the **Agent finished** row. The line's timer counts from the recorded start
+  of the named call or of the step it names, during setup from the run's start,
+  and otherwise from when the page first showed the line. The words are a
+  polite live region; the timer and the output below are not announced. The
   Trajectory shows the line as the last row of its step list, Context above
   the composer, and Side chat after its turns. In the Trajectory, a running
   call or a streaming answer that is already the list's last step counts the
@@ -825,6 +827,18 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   (`TrajectoryLiveRow.tsx`). While the list shows one subagent's steps, the
   line is above the composer. The line hides while a retry row is the last row
   of Chat, since that row says what is happening.
+- Below that line is a running command's latest output: its last line that is
+  not empty, cut to the width, with the lines before it in the tooltip
+  (`LatestOutputLine.tsx`). It changes at most once every 300 ms. Its place is
+  kept for the whole run, so output that appears or ends moves nothing. The
+  Trajectory's own row shows the last three lines in a box of fixed height.
+  Three agents' events carry a command's output while it runs. Codex sends each
+  piece (`item/commandExecution/outputDelta`). OpenCode and Kilo send all of
+  the output again with each piece, and the host keeps the first 4,000
+  characters of that record, so once a command has printed more than fits, the
+  line says that the output shows when the command ends
+  (`bridgeToolOutput.ts`). For every other agent the line has no place, since
+  no stored event carries a call's output before the call ends.
 
 Between **Sandbox ready** and the agent's first output, the status line and
 the header's pill name each step from recorded events, never from a timer

@@ -66,6 +66,7 @@ function list(
     presentation?: TranscriptPresentation;
     completed?: boolean;
     firstRun?: boolean;
+    startedAt?: string;
   } = {},
 ) {
   const events = displayEvents(log, RUNNING_JOB);
@@ -99,9 +100,11 @@ afterEach(() => {
 });
 
 describe("a sandbox's setup", () => {
-  it('is one row that counts the seconds, then settles as ready', () => {
-    vi.setSystemTime(at(8));
-    const { rerender } = render(list(SETUP.slice(0, 2), { live: true }));
+  it('is one row that counts the seconds since the run was claimed, then settles as ready', () => {
+    // Claimed four seconds before the container ran, which is the first milestone.
+    const startedAt = '2026-12-19T09:59:56Z';
+    vi.setSystemTime(at(4));
+    const { rerender } = render(list(SETUP.slice(0, 2), { live: true, startedAt }));
 
     const row = anchor(1) as HTMLElement;
     expect(row).toHaveTextContent(/^Setting up sandbox…8s$/);
@@ -110,22 +113,36 @@ describe("a sandbox's setup", () => {
     expect(row).toHaveTextContent(/^Setting up sandbox…10s$/);
     expect(screen.queryByText(/Run started|Preparing workspace/i)).not.toBeInTheDocument();
 
-    rerender(list(SETUP.slice(0, 3), { live: true }));
+    rerender(list(SETUP.slice(0, 3), { live: true, startedAt }));
     expect(anchor(1)).toBe(row);
     expect(row).toHaveTextContent(/^Setting up sandbox…/);
 
-    rerender(list(SETUP, { live: true }));
-    // The same row, now ready, with how long it took from the first milestone.
+    rerender(list(SETUP, { live: true, startedAt }));
+    // The same row, now ready, with how long it took on the same clock.
     expect(anchor(1)).toBe(row);
-    expect(row).toHaveTextContent(/^Sandbox ready15s$/);
+    expect(row).toHaveTextContent(/^Sandbox ready19s$/);
+    expect(
+      screen.getByTitle('Container started in 4s, workspace prepared in 15s'),
+    ).toHaveTextContent('Sandbox ready');
     expect(screen.queryByRole('timer')).not.toBeInTheDocument();
     expect(screen.queryByText(/workspace|Agent ready/i)).not.toBeInTheDocument();
     // Every milestone keeps its reading anchor, laid over the one row.
     for (const id of [2, 3, 4, 5]) expect(row).toContainElement(anchor(id) as HTMLElement);
   });
 
+  it('names the workspace’s part where nothing says when the run was claimed', () => {
+    vi.setSystemTime(at(8));
+    const { rerender } = render(list(SETUP.slice(0, 2), { live: true }));
+    expect(anchor(1)).toHaveTextContent(/^Setting up sandbox…8s$/);
+    rerender(list(SETUP));
+    expect(anchor(1)).toHaveTextContent(/^Sandbox readyworkspace prepared in 15s$/);
+    // The row's start is its newest run's, which these milestones came before.
+    rerender(list(SETUP, { startedAt: at(40) }));
+    expect(anchor(1)).toHaveTextContent(/^Sandbox readyworkspace prepared in 15s$/);
+  });
+
   it('reads as ready in a stored turn, and as one milestone each in the Detailed view', () => {
-    const { rerender } = render(list(SETUP));
+    const { rerender } = render(list(SETUP, { startedAt: at(0) }));
     expect(anchor(1)).toHaveTextContent(/^Sandbox ready15s$/);
 
     rerender(list(SETUP, { presentation: 'detailed' }));

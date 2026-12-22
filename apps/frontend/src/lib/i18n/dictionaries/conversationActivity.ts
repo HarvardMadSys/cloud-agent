@@ -65,6 +65,8 @@ export const conversationActivityEn = {
   'liveStatus.runningTool': 'Running tool call',
   'liveStatus.running': 'Running',
   'liveStatus.output': 'Latest output',
+  'liveStatus.outputLater':
+    'The output is too long to follow here. It shows when the command ends.',
   'liveStatus.waiting': 'Thinking…',
   'liveStatus.receiving': 'Receiving LLM response',
   'liveStatus.finishing': 'Finishing…',
@@ -84,6 +86,9 @@ export const conversationActivityEn = {
 
   'runStatus.settingUp': 'Setting up sandbox…',
   'runStatus.sandboxReady': 'Sandbox ready',
+  'runStatus.setupParts': 'Container started in {container}, workspace prepared in {workspace}',
+  'runStatus.setupWorkspace': 'Workspace prepared in {workspace}',
+  'runStatus.workspaceTook': 'workspace prepared in {duration}',
   'runStatus.providerBusy': 'The model provider is busy.',
   'runStatus.providerUnavailable': 'The model provider is temporarily unavailable.',
   'runStatus.providerWasBusy': 'The model provider was busy.',

@@ -4,16 +4,6 @@ import { expect, test } from './network-change';
 
 const COMMAND = 'for i in 1 2 3 4 5 6; do echo "step $i"; sleep 5; done';
 
-function printed(id: number, text: string) {
-  return event(id, 'raw', {
-    protocol: 'codex-app-server',
-    notification: {
-      method: 'item/commandExecution/outputDelta',
-      params: { itemId: 'call_1', delta: text },
-    },
-  });
-}
-
 function runningTurn() {
   return [
     event(1, 'lifecycle', { phase: 'started' }, 60),
@@ -69,31 +59,6 @@ test.describe('in an 884px window', () => {
     await expect(
       page.getByText('Still running. The result appears here when the call ends.'),
     ).toBeVisible();
-  });
-
-  test('a Codex command’s latest output shows under the line in a box that keeps its height', async ({
-    page,
-    request,
-  }) => {
-    await run(request);
-    await openRunningTurn(page);
-    const toggle = page.getByRole('list', { name: 'Tool calls' }).getByRole('listitem').first();
-
-    await expect
-      .poll(async () => (await emit(request, { job: 'source' })).streams)
-      .toBeGreaterThan(0);
-    await emit(request, { job: 'source', events: [printed(6, 'step 1\n')] });
-    const output = page.getByRole('group', { name: 'Latest output', exact: true });
-    await expect(output).toHaveText('step 1');
-    const first = await box(output);
-    const before = await box(toggle);
-
-    await emit(request, { job: 'source', events: [printed(7, 'step 2\nstep 3\nstep 4\n')] });
-    await expect(output.locator('div')).toHaveText(['step 2', 'step 3', 'step 4']);
-    const later = await box(output);
-    expect(later.height).toBeCloseTo(first.height, 0);
-    expect(later.y).toBeCloseTo(first.y, 0);
-    expect((await box(toggle)).y).toBeCloseTo(before.y, 0);
   });
 });
 

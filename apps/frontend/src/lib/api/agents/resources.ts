@@ -190,6 +190,8 @@ export interface AgentAttemptSummaryApi {
   attempt_no: number;
   continuity_mode: 'hot' | 'warm_native' | null;
   context_status: 'new' | 'live' | 'restored' | 'lost' | null;
+  /** When a host claimed the turn, before its container was started. */
+  started_at?: string | null;
   duration_ms: number | null;
 }
 

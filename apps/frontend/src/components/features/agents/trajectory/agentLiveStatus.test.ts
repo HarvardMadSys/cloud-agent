@@ -540,6 +540,51 @@ describe('live agent status', () => {
     expect(agentLiveStatus(job, events)?.tool).toBeUndefined();
   });
 
+  describe('a running OpenCode or Kilo command', () => {
+    /** The host's record of a tool part: the CLI sends the whole output again with each piece. */
+    const part = (id: number, state: Record<string, unknown>, tool = 'bash', callID = 'cmd') => {
+      const properties = { part: { type: 'tool', tool, callID, state } };
+      const line = { bridge: 'event', event: { type: 'message.part.updated', properties } };
+      return timedEvent(id, 'raw', later, { text: JSON.stringify(line) });
+    };
+    const running = (output: string) => ({ metadata: { output }, status: 'running', input: {} });
+    const call = (name: string) =>
+      timedEvent(1, 'tool_use', start, { id: 'cmd', name, input: { command: 'make' } });
+
+    it('keeps the end of what it has printed so far', () => {
+      const events = [call('bash'), part(2, running('')), part(3, running('step 1\n'))];
+      expect(agentLiveStatus(job, events)).toMatchObject({
+        note: 'Running tool call',
+        startedAt: start,
+        tool: { call: { id: 'cmd', at: start }, output: 'step 1\n' },
+      });
+      events.push(part(4, running('step 1\nstep 2\n')), part(5, running('other'), 'bash', 'b'));
+      expect(agentLiveStatus(job, events)?.tool?.output).toBe('step 1\nstep 2\n');
+      events.push(part(6, running(`${'x'.repeat(2500)}end`)));
+      expect(agentLiveStatus(job, events)?.tool?.output).toMatch(/^x{1997}end$/);
+      events.push(timedEvent(7, 'tool_result', end, { tool_use_id: 'cmd' }));
+      expect(agentLiveStatus(job, events)?.tool).toBeUndefined();
+    });
+
+    it('drops output whose record was cut, since the cut took the newest of it', () => {
+      const long = part(3, running(`"callID":"b" ${'y'.repeat(9000)}`));
+      const text = String(long.payload?.text).slice(0, 4000);
+      const events = [
+        call('bash'),
+        part(2, running('step 1\n')),
+        { ...long, payload: { text, truncated: true } },
+      ];
+      const tool = agentLiveStatus(job, events)?.tool;
+      expect(tool).toMatchObject({ call: { id: 'cmd' }, outputCut: true });
+      expect(tool?.output).toBeUndefined();
+    });
+
+    it('reads no other tool’s metadata as output', () => {
+      const events = [call('edit'), part(2, running('a diff'), 'edit')];
+      expect(agentLiveStatus(job, events)?.tool?.output).toBeUndefined();
+    });
+  });
+
   it('keeps the named call’s identity while nothing about it changes', () => {
     const reader = liveStatusReader(job)!;
     reader.read(timedEvent(1, 'tool_use', start, { id: 'a', name: 'Bash' }));
