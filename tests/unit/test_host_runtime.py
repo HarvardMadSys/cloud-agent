@@ -1,14 +1,4 @@
-"""The host's turn accounting, and the handover that decides what may be requeued.
-
-Two things are being asserted here and they carry different weight. The
-arithmetic — how many turns are in flight, when another may be claimed, how a
-run of failures backs off — is ordinary and tested with fakes. The handover is
-not ordinary: it is the rule that decides whether a user's message goes back to
-the queue or waits out a lease, and getting it wrong in the permissive
-direction runs someone's instruction twice. So every outcome it can produce is
-tested, including with a real child process, and the ambiguous case is asserted
-to stay ambiguous rather than resolve itself into a requeue.
-"""
+"""The host's turn accounting, and the handover that decides what may be requeued."""
 
 from __future__ import annotations
 
@@ -121,13 +111,7 @@ def test_a_saved_limit_is_honoured_only_inside_the_protocols_bounds() -> None:
 
 
 def test_a_claimed_turn_occupies_its_slot_from_the_moment_it_is_launched(pool) -> None:
-    """Including while its child is still starting.
-
-    Waiting for the handover before counting a turn would let a second claim
-    land during the first handover, and the host would run one turn more than
-    it was allowed to. A run of uncertain handovers counts as failures, so the
-    host stops claiming into whatever is wrong; the turns are still not requeued.
-    """
+    """Including while its child is still starting."""
     turns, scripted, _launched, _clock = pool
     for _ in range(3):
         scripted.append(LaunchResult(LAUNCH_UNCERTAIN, FakeHandle(), "no answer yet"))
@@ -215,7 +199,7 @@ def test_a_shutting_down_host_claims_nothing_more_and_lets_every_turn_finish(poo
     turns, _scripted, _launched, _clock = pool
     for n in range(3):
         turns.launch(_job(f"ajob_{n}", n))
-    handles = [turn.handle for turn in turns.turns()]
+    handles = [turn.handle for turn in turns._turns]
 
     def wait(_seconds: float) -> None:
         assert turns.may_claim(10) is False, "claimed again while shutting down"
@@ -252,7 +236,7 @@ def test_graceful_shutdown_never_signals_an_uncertain_handover(pool) -> None:
 def test_an_immediate_shutdown_kills(pool) -> None:
     turns, _scripted, _launched, _clock = pool
     turns.launch(_job())
-    handles = [turn.handle for turn in turns.turns()]
+    handles = [turn.handle for turn in turns._turns]
 
     turns.shutdown(immediate=True, wait=lambda _s: None)
 
@@ -268,12 +252,7 @@ needs_waitid = pytest.mark.skipif(not hasattr(os, "waitid"), reason="no os.waiti
 
 @needs_waitid
 def test_a_real_childs_exit_ends_the_wait_and_only_reap_collects_it() -> None:
-    """The watcher waits without collecting the child; reap()'s poll does, exactly once.
-
-    Collected by the watcher, the child's PID would be free while ``Popen``
-    still took it for alive, and a kill in that moment could reach another
-    process.
-    """
+    """The watcher waits without collecting the child; reap()'s poll does, exactly once."""
     process = subprocess.Popen(
         [sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE
     )
@@ -345,11 +324,7 @@ def test_a_launch_backoff_is_waited_out_whatever_comes_free(pool) -> None:
 
 
 def test_a_turn_round_trips_and_anything_else_is_not_a_turn() -> None:
-    """``decode_turn`` is the child's proof that it was given something to run.
-
-    Strictly a parse, because guessing would let a child accept a turn it was
-    not given — and the host would then never hand that turn back.
-    """
+    """``decode_turn`` is the child's proof that it was given something to run."""
     payload = {"job_id": "ajob_1", "attempt_id": 7, "worker_token": "t"}
     assert decode_turn(encode_turn(payload).decode()) == payload
 
@@ -378,11 +353,7 @@ def test_a_child_that_floods_the_descriptor_is_not_an_answer() -> None:
 
 
 def test_writing_an_answer_leaves_standard_output_open(capfd) -> None:
-    """The deployment check reads the answer from the process's own output.
-
-    Closing it would take that process's stdout away from everything after the
-    answer, which is exactly what the probe then has to read.
-    """
+    """The deployment check reads the answer from the process's own output."""
     write_handover(1, "the answer")
     os.write(1, b"still open\n")
     assert capfd.readouterr().out == "the answer\nstill open\n"
@@ -397,13 +368,7 @@ def test_writing_an_answer_never_raises_when_the_host_has_gone() -> None:
 
 
 def test_a_real_child_answers_before_it_does_anything_else(tmp_path: Path) -> None:
-    """The ordering the whole requeue rule rests on.
-
-    The child writes its answer and only then touches anything an operator or
-    a user could observe. The test proves the order by having the child record
-    its "side effect" after answering, and reading the answer before the file
-    exists.
-    """
+    """The ordering the whole requeue rule rests on."""
     marker = tmp_path / "side-effect"
     script = tmp_path / "child.py"
     script.write_text(

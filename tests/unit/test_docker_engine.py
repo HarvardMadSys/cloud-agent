@@ -174,10 +174,8 @@ def test_the_batch_readers_parse_an_engine_answer(daemon, monkeypatch):
     def run(argv, *, timeout):
         return run_docker(argv, timeout=timeout, engine=daemon.engine)
 
-    assert [raw["Id"] for raw in inspect_many(run, "docker", "container", ["one", "two"])] == [
-        "id-one"
-    ]
-    found, failed = inspect_each(run, "docker", "network", ["net-a", "net-b"])
+    assert [raw["Id"] for raw in inspect_many(run, "docker", ["one", "two"])] == ["id-one"]
+    found, failed = inspect_each(run, "docker", ["net-a", "net-b"])
     assert ([raw["Id"] for raw in found], failed) == (["nid"], {})
     assert list(containers_by_ref(run, "docker", ["one", "two"])) == ["one"]
 

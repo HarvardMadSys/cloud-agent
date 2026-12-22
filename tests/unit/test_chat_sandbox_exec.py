@@ -348,18 +348,18 @@ def test_a_privileged_helper_is_still_refused_a_proven_container_not_under_kata(
 
 def test_only_an_inspection_of_exactly_the_spec_is_recorded_as_its_proof(monkeypatch):
     manager, _docker, spec = _proven(monkeypatch)
-    proven = manager.exact.proven_container(spec)
+    proven = manager.exact.proven.get(spec)
     assert proven is not None
-    manager.exact.forget_proof(spec)
-    assert manager.exact.proven_container(spec) is None, "a proof goes with its container"
+    manager.exact.proven.forget(spec)
+    assert manager.exact.proven.get(spec) is None, "a proof goes with its container"
     other = _spec(generation=4)
 
     with pytest.raises(SandboxError, match="outside this chat/generation"):
         manager.exact.record_proof(other, proven)
-    assert manager.exact.proven_container(other) is None
+    assert manager.exact.proven.get(other) is None
     assert manager.exact.record_proof(spec, proven) is proven
-    assert manager.exact.proven_container(spec) is proven
-    assert manager.exact.proven_container(other) is None, "another generation inspects first"
+    assert manager.exact.proven.get(spec) is proven
+    assert manager.exact.proven.get(other) is None, "another generation inspects first"
 
 
 def test_creating_a_container_forgets_the_proof_its_name_held(monkeypatch):
@@ -378,7 +378,7 @@ def test_creating_a_container_forgets_the_proof_its_name_held(monkeypatch):
 
     manager.create(spec)
 
-    assert manager.exact._proven.get(spec) is None
+    assert manager.exact.proven.get(spec) is None
 
 
 # ── the host listing ──────────────────────────────────────────────────

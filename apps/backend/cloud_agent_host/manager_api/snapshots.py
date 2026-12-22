@@ -20,7 +20,6 @@ from cloud_agent_host.manager_api.routing import route
 if TYPE_CHECKING:
     from cloud_agent_host.manager_api.context import ManagerContext
 
-# The sandbox manager's own logger: its snapshot events keep their name.
 logger = get_logger("cloud_agent_host.sandbox_manager")
 
 
@@ -45,8 +44,6 @@ class SnapshotRoutes:
             raise HTTPException(status_code=409, detail="snapshots are not configured here")
         spec = environment_run_spec(body.run_id, body.lease_generation, body.sandbox_image_digest)
         try:
-            # ``docker container inspect`` can take its whole timeout on a slow
-            # daemon, so it runs off the event loop like the capture itself.
             inspection = await self._context.endpoint_calls.run(
                 retained_manager.inspect, spec.container_name
             )
@@ -108,8 +105,7 @@ class SnapshotRoutes:
                         version_id=item.version_id,
                     )
                 except Exception as exc:
-                    # Without the delete permission the bucket's lifecycle
-                    # rule removes the object later.
+                    # The bucket's lifecycle rule removes the object later.
                     logger.warning(
                         "environment snapshot object was not deleted",
                         extra={
@@ -123,6 +119,3 @@ class SnapshotRoutes:
 
         await self._context.endpoint_calls.run(run)
         return {"deleted": deleted}
-
-
-__all__ = ["SnapshotRoutes"]

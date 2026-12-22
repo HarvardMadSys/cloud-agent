@@ -11,29 +11,21 @@ from typing import TYPE_CHECKING, Literal
 if TYPE_CHECKING:
     from pathlib import Path
 
-DirectorySync = Literal["strict", "best_effort"]
-
 
 def atomic_replace_bytes(
     path: Path,
     payload: bytes,
     *,
-    directory_sync: DirectorySync,
+    directory_sync: Literal["strict", "best_effort"],
 ) -> None:
     """Replace ``path`` with durable ``payload`` from a private temporary file.
 
-    The caller creates and protects the parent directory and holds any lock
-    needed for a read-modify-write. ``strict`` propagates a directory-sync
-    failure after the replacement is visible; it cannot roll that replacement
-    back. ``best_effort`` keeps the published file and suppresses that failure.
+    The caller protects the parent directory and holds any read-modify-write lock. ``strict``
+    raises a directory-sync failure although the replacement is already visible;
+    ``best_effort`` suppresses it.
     """
-    if directory_sync not in {"strict", "best_effort"}:
-        raise ValueError("directory sync policy must be strict or best_effort")
-
     descriptor, temporary = tempfile.mkstemp(
-        dir=path.parent,
-        prefix=f".{path.name}.",
-        suffix=".tmp",
+        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
     )
     try:
         try:
@@ -66,6 +58,3 @@ def atomic_replace_bytes(
     except OSError:
         if directory_sync == "strict":
             raise
-
-
-__all__ = ["DirectorySync", "atomic_replace_bytes"]

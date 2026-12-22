@@ -1,4 +1,4 @@
-"""Refresh immutable MCP adapters in retained, pre-deployment containers."""
+"""Refresh immutable MCP adapters in retained containers."""
 
 from __future__ import annotations
 
@@ -12,8 +12,6 @@ from cloud_agent_host.member_setup.trusted_files import install_trusted_file
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
-    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxInspection
-    from cloud_agent_host.container.exact_container import ExactContainer
 
 _HELPERS = {
     "pi": ("pi-freeinference", "pi-mcp-bridge.ts"),
@@ -44,9 +42,7 @@ def _helpers(runtime: str) -> list[_Helper]:
     """``runtime``'s adapters, each read once from this host's copy."""
     source_root = Path("/usr/local/libexec/mcp-runtime")
     if not source_root.is_dir():
-        # Source checkouts run the same tests as the packaged host.
-        # `parents[4]`: this file's `member_setup/`, `cloud_agent_host/`,
-        # `backend/`, `apps/` — three levels deeper than the package was at the root.
+        # A source checkout.
         source_root = Path(__file__).resolve().parents[4] / "deploy/sandbox"
     helpers = []
     for name in _HELPERS.get(runtime, ()):
@@ -61,52 +57,29 @@ def install_mcp_helpers_once(
 ) -> None:
     """Install ``runtime``'s adapters under the chat's install lock, once per container.
 
-    Each adapter is root's and no one else can write it, in the image's
-    root-owned ``/usr/local``, so no member can change it, and root changes it
-    only here, to the content this host ships. Once found with that content
-    in the container ``spec``'s last proof verified, it is not looked for
-    there again, and a launch does not queue behind another install into the
-    container for it. It is remembered with its content's digest and
-    forgotten when it is replaced, so a host that ships other content still
-    installs it.
+    No member can change one, so an adapter found with its content in the container
+    ``spec``'s last proof verified is not looked for again, until this host ships
+    other content.
     """
-    proven = manager.exact.proven_container(spec)
+    proven = manager.exact.proven.get(spec)
     missing = [
-        helper for helper in _helpers(runtime) if not manager.exact.holds_helper(proven, helper.key)
+        helper
+        for helper in _helpers(runtime)
+        if not manager.exact.proven.holds_helper(proven, helper.key)
     ]
     if missing:
         with install_lock(spec.container_name):
-            _install(manager, spec, runtime, missing, found=(manager.exact, proven))
-
-
-def _install(
-    manager: ChatSandboxManager,
-    spec: ChatSandboxSpec,
-    runtime: str,
-    helpers: list[_Helper],
-    *,
-    found: tuple[ExactContainer, ChatSandboxInspection | None] | None = None,
-) -> None:
-    """Probe each helper as root, and install the ones that differ.
-
-    ``found`` remembers, for that container, each helper in place afterwards.
-    The probe, staged copy and rename are ``install_trusted_file``'s, shared
-    with the other trusted files this host installs into a retained container.
-    """
-    for helper in helpers:
-        directory, name = helper.target.rsplit("/", 1)
-        if found is not None:
-            # A key names the file's content as well as its path: whatever this
-            # path held before this probe is about to be replaced or re-checked.
-            found[0].forget_helpers(found[1], f"{helper.target}@")
-        install_trusted_file(
-            manager,
-            spec,
-            directory=directory,
-            name=name,
-            content=helper.content,
-            mode=helper.mode,
-            what=f"{runtime} MCP adapter",
-        )
-        if found is not None:
-            found[0].note_helper(found[1], helper.key)
+            for helper in missing:
+                directory, name = helper.target.rsplit("/", 1)
+                # Whatever content this path was known to hold is about to be replaced.
+                manager.exact.proven.forget_helpers(proven, f"{helper.target}@")
+                install_trusted_file(
+                    manager,
+                    spec,
+                    directory=directory,
+                    name=name,
+                    content=helper.content,
+                    mode=helper.mode,
+                    what=f"{runtime} MCP adapter",
+                )
+                manager.exact.proven.note_helper(proven, helper.key)

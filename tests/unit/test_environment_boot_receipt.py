@@ -24,12 +24,7 @@ from cloud_agent_shared.environment import BoundEnvironment
 
 
 def _restarted(tmp_path, *, read_while: str):
-    """A group whose receipt prepared boot-one, which stopped; its next start is boot-two.
-
-    The environment's status is read once, as the control plane's environment
-    view does: while boot-one still ``"running"``, or once it has
-    ``"stopped"``. Either read is fresh when the group starts again.
-    """
+    """A group whose receipt prepared boot-one, which stopped; its next start is boot-two."""
     manager, supervisor, lease, preparer = _booted(tmp_path, _installed())
     name = _spec().container_name
     backend = SimpleNamespace(manager=manager, spec=_spec())
@@ -131,14 +126,7 @@ def test_a_receipt_prepares_only_the_running_boot_it_names(receipt, inspection, 
 
 @pytest.mark.parametrize("running", [True, False], ids=["prepared-boot", "start-first"])
 def test_environment_preparation_reads_docker_outside_the_supervisor_lock(monkeypatch, running):
-    """Preparation inspects the container and reads its receipt without the lock.
-
-    Every turn with an environment binding prepares first, and so does every
-    terminal that requires its environment. Holding the supervisor-wide lock
-    across those reads stalled every other group for as long as Docker took.
-    A running group's prepared boot is answered on those reads alone; a stopped
-    one is started, and then read the same way.
-    """
+    """Preparation inspects the container and reads its receipt without the lock."""
     manager = _Manager()
     name = _spec().container_name
     manager.items[name] = replace(

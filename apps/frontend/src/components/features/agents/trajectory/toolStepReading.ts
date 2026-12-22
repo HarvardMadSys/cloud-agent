@@ -43,10 +43,14 @@ export function rowShowsResult(step: TrajectoryStep, reading: ToolCallReading | 
 }
 
 /**
- * One line of its call's result: a command's last output line, where it says how it ended, or the
- * start of any other result.
+ * One line of its call's result: a command's last output line with a letter or digit, where it says
+ * how it ended, or the start of any other result.
  */
 export function rowResultText(step: TrajectoryStep, reading: ToolCallReading | null): string {
   const text = withoutErrorTag(step.result?.text ?? step.outputPreview ?? '');
-  return preview(reading?.kind === 'command' ? lastLines(text, 1).lines.join('') : text);
+  if (reading?.kind !== 'command') return preview(text);
+  const lines = text.split('\n');
+  return preview(
+    lines.findLast((line) => /[\p{L}\p{N}]/u.test(line)) ?? lastLines(text, 1).lines[0],
+  );
 }

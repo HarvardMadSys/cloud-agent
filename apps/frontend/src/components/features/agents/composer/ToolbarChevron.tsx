@@ -8,7 +8,7 @@ export function ToolbarChevron({ open }: { open: boolean }) {
       strokeWidth={1.4}
       strokeLinecap="round"
       strokeLinejoin="round"
-      className={`h-2.5 w-2.5 shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`}
+      className={`h-2.5 w-2.5 shrink-0 text-muted transition-transform duration-snappy ease-spring-snappy ${open ? 'rotate-180' : ''}`}
     >
       <path d="m2.5 3.75 2.5 2.5 2.5-2.5" />
     </svg>

@@ -1,9 +1,4 @@
-"""The errors a live driver raises.
-
-Kept apart from :mod:`cloud_agent_host.drivers`, which re-exports them, so
-that :mod:`cloud_agent_host.native_process_input`, which the drivers build
-on, can raise them without importing the drivers.
-"""
+"""The errors a live driver raises, importable without the drivers."""
 
 from __future__ import annotations
 
@@ -11,9 +6,8 @@ from __future__ import annotations
 class DriverError(Exception):
     """Raised when a driver cannot honour a request."""
 
-    #: The models a CLI on its owner's sign-in listed before it failed to
-    #: start, which its turn never got to report: the sandbox manager sends
-    #: them with the failure (``LISTED_MODELS_HEADER``).
+    #: What a CLI on its owner's sign-in listed before it failed to start, sent on with the
+    #: failure (``LISTED_MODELS_HEADER``).
     listed_models: tuple[str, ...] = ()
 
 

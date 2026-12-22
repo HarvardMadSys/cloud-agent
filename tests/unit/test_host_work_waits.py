@@ -1,12 +1,4 @@
-"""How long an idle host waits for work, and sleeps when a wait fails.
-
-Each wait, and each sleep after a failed one, lasts a random half to all of the
-host's interval. Never longer, so whatever the control plane cannot signal is
-still found within the interval; and random, so hosts released together, by a
-control plane that restarted or a listener that reconnected, do not go on
-claiming together at every interval after. The claim loop's use of the wait is
-in ``test_runner_host_service.py``.
-"""
+"""How long an idle host waits for work, and sleeps when a wait fails."""
 
 from __future__ import annotations
 
@@ -51,7 +43,7 @@ def test_a_failed_wait_sleeps_its_interval_and_starts_over(monkeypatch):
     monkeypatch.setattr(time, "sleep", sleeps.append)
     monkeypatch.setattr(host_service, "wait_for_work", wait)
     drawn = _draws(monkeypatch, [1.0, 0.6, 0.9])
-    waiter = host_service._WorkWaiter(base_url="http://control", interval_s=5.0)
+    waiter = host_service._WorkWaiter(base_url="http://control", interval_s=5.0, client=None)
     held: list[host_service.WorkWait | None] = []
 
     for _ in range(3):

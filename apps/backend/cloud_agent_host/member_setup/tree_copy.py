@@ -1,10 +1,6 @@
 """Copy a root-owned tree from a trusted image into a retained chat.
 
-A downloaded agent CLI and the patched Kilo build reach a retained chat the
-same way: out of a stopped, networkless container of a trusted image, into a
-staging directory in the chat, after which the caller's root-only script
-checks the files and activates them. Nothing passes through the host's own
-filesystem, whose ownership may differ in development.
+Never through the host's own filesystem, whose ownership may differ.
 """
 
 from __future__ import annotations
@@ -57,11 +53,9 @@ def staged_tree(
 ) -> Iterator[None]:
     """Copy ``source`` out of ``image()`` into the new directory ``stage`` in the chat.
 
-    ``image`` is called only after the chat is found, so a chat that has gone
-    is reported as gone, not as a failure to find the image. Run the
-    activation inside the block. ``stage`` and the source container are
-    removed when it ends, whether or not anything failed, and a removal that
-    fails never hides a failure before it. ``what`` names the tree in errors.
+    ``image`` is called only after the chat is found, so a chat that has gone is
+    reported as gone. The caller's block activates the tree; ``stage`` and the
+    source container are then removed, and a failed removal hides no earlier failure.
     """
     docker = manager.backend.docker_binary
     current = manager.exact.require(spec)
@@ -71,8 +65,7 @@ def staged_tree(
             "create",
             "--network",
             "none",
-            # A copy source, so one this process dies before removing is
-            # removed once it is too old to be a copy still running.
+            # Removed later if this process dies before it removes it.
             "--label",
             f"{SOURCE_LABEL}={manager.backend.sandbox_namespace}",
             "--entrypoint",
@@ -95,8 +88,8 @@ def staged_tree(
         )
         if made.returncode != 0:
             raise SandboxError(f"could not prepare {what} in this chat")
-        # Streamed, not buffered: a CLI is a few hundred megabytes. Root
-        # ownership stays in Docker's archive the whole way.
+        # Streamed, not buffered: a CLI is a few hundred megabytes. Docker's
+        # archive keeps root ownership.
         try:
             reader = subprocess.Popen(
                 [docker, "cp", f"{source_id}:{source}", "-"],

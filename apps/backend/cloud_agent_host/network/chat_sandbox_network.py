@@ -1,13 +1,7 @@
 """Per-group bridges, relay membership, and fail-closed sandbox network proof.
 
-The container manager supplies exact identity checks and bounded Docker/guest
-operations. This component owns network creation, reconciliation, verification,
-and release; it never owns member state or archive policy. Fresh evidence is
-kept only for the current operation, never cached across starts. The one
-thing kept longer is :mod:`~cloud_agent_host.network.guest_network_resync`'s
-proof that a guest's network files are shared with the host, for one boot of
-one container and for a bounded time; the files themselves are read again
-every time.
+Evidence is kept for the current operation only, never across starts, except
+:mod:`~cloud_agent_host.network.guest_network_resync`'s proof that a guest's files are shared.
 """
 
 from __future__ import annotations
@@ -25,10 +19,8 @@ from cloud_agent_host.container.chat_sandbox_inspect import containers_by_ref, i
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_GENERATION_LABEL,
     CHAT_NAMESPACE_LABEL,
-    CHAT_NETWORK_GENERATION_LABEL,
     CHAT_NETWORK_LABEL,
     CHAT_NETWORK_POOL_LABEL,
-    CHAT_NETWORK_SANDBOX_ID_LABEL,
     CHAT_NETWORK_SERVICES_LABEL,
     CHAT_SANDBOX_ID_LABEL,
     ENVIRONMENT_TEST_LABEL,
@@ -38,7 +30,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     RetainedChatLost,
 )
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
-from cloud_agent_host.network import chat_network_disconnect, chat_network_ownership
+from cloud_agent_host.network import chat_network_ownership
 from cloud_agent_host.network.guest_network_check import GuestNetworkCheckMixin
 from cloud_agent_host.network.guest_network_resync import GuestNetworkResync
 from cloud_agent_host.network.network_guard import GUARD_RENEW_S
@@ -54,30 +46,25 @@ if TYPE_CHECKING:
     from cloud_agent_shared.egress import SandboxNetwork
     from cloud_agent_shared.operation_profiling import StageObserver
 
-# Keep the deployment's existing log selection and operational event names.
+# The chat sandbox's logger name, under which operators find these records.
 logger = logging.getLogger("cloud_agent_host.chat_sandbox")
 
 CHAT_NETWORK_PREFIX = "freeinference-chat-net"
 CHAT_NETWORK_PREFIX_LENGTH = 29
 CHAT_NETWORK_PRUNE_GRACE_S = 300
-#: Docker's option naming a bridge's host interface. Group bridges carry this
-#: deployment's prefix there, which is how the host's rules recognise them.
+#: Docker's option naming a bridge's host interface. Its prefix is how the host's rules recognise
+#: this deployment's group bridges.
 CHAT_NETWORK_BRIDGE_OPTION = "com.docker.network.bridge.name"
-#: The gateway priority a relay joins every group bridge with. A container on
-#: several networks takes its default route from the highest priority, then by
-#: network name, and ``freeinference-chat-net-*`` sorts before a stack's own
-#: network: at Docker's default of 0 the first group bridge a relay joined would
-#: become its way out, and its SSH upstream would meet the sandbox rules — which
-#: drop it, for every group sharing that relay. Below zero, never.
+#: The gateway priority a relay joins every group bridge with. A container's default route comes
+#: from its highest-priority network, then by network name; at Docker's default of 0 a group bridge
+#: would become the relay's way out, and the sandbox rules would drop its SSH upstream for every
+#: group sharing that relay.
 RELAY_GATEWAY_PRIORITY = -1
 CHAT_BOOTSTRAP_NETWORK = "bridge"
-#: Docker's built-in null network. A container reports it once its last real
-#: endpoint is gone, which is exactly the state a completed release leaves
-#: behind, so it means "no network" rather than "a network nobody claims".
+#: Docker's built-in null network, which a container reports once its last endpoint is gone.
 CHAT_NULL_NETWORK = "none"
-#: The resolver for a container created with no group network at all (the
-#: guest observer probe runs on Docker's null network): loopback, so nothing
-#: resolves. Every group sandbox is given the deployment's one resolver.
+#: The resolver of a container created with no group network, as the guest observer probe is:
+#: loopback, so nothing resolves.
 CHAT_OFFLINE_DNS = "127.0.0.1"
 
 
@@ -117,11 +104,8 @@ class ChatNetworkContainers(Protocol):
     ) -> subprocess.CompletedProcess[str]:
         """Write the guest's relay hosts and its one resolver, as Kata guest root.
 
-        The group network's one guest-root operation, with no argv of its own.
-        Running a helper as guest root is not one of :attr:`exact`'s
-        operations: only the sandbox manager has it
-        (:mod:`cloud_agent_host.container.guest_root_exec`). ``mark`` also
-        writes that mark into both files.
+        The group network's one guest-root operation, with no argv of its own. ``mark`` also writes
+        that mark into both files.
         """
         ...
 
@@ -158,7 +142,6 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
 
     def __init__(self, containers: ChatNetworkContainers) -> None:
         self._containers = containers
-        #: Skips of a reused guest's network rewrite; off until configured.
         self.guest_resync = GuestNetworkResync(containers)
 
     @property
@@ -171,11 +154,10 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         return self.backend.require_sandbox_network()
 
     def network_for(self, spec: ChatSandboxSpec) -> str:
-        """Return this group's one network name.
+        """Return this group's one network name, which depends on the group's identity alone.
 
-        It depends on nothing but the group's identity, so setup, the agent
-        and every fork member meet on the same bridge for the life of the
-        sandbox generation, and a new generation gets a new bridge.
+        So setup, the agent and every fork member meet on one bridge for the life of the sandbox
+        generation, and a new generation gets a new bridge.
         """
         digest = hashlib.sha256(
             (
@@ -186,15 +168,14 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         return f"{CHAT_NETWORK_PREFIX}-{digest}"
 
     def _relay_aliases(self) -> tuple[str, ...]:
-        """The relay names a group bridge carries, validated by the config."""
         return self._network().relay_hosts
 
     def _network_labels(self, spec: ChatSandboxSpec) -> dict[str, str]:
         return {
             CHAT_NETWORK_LABEL: "true",
             CHAT_NAMESPACE_LABEL: self.backend.sandbox_namespace,
-            CHAT_NETWORK_SANDBOX_ID_LABEL: spec.sandbox_id,
-            CHAT_NETWORK_GENERATION_LABEL: str(spec.generation),
+            CHAT_SANDBOX_ID_LABEL: spec.sandbox_id,
+            CHAT_GENERATION_LABEL: str(spec.generation),
             CHAT_NETWORK_SERVICES_LABEL: ",".join(self._relay_aliases()),
             CHAT_NETWORK_POOL_LABEL: str(self._network().pool),
         }
@@ -231,9 +212,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
             network.get("Name") != expected_name
             or network.get("Driver") != "bridge"
             or network.get("Scope") not in (None, "local")
-            # Routable on purpose: the host's rules, not Docker's internal flag,
-            # decide what a group reaches. An internal network carrying this
-            # name is not one this deployment made, and is never adopted.
+            # Routable on purpose: the host's rules decide what a group reaches. An internal network
+            # of this name is not one this deployment made.
             or network.get("Internal") is not False
             or network.get("EnableIPv6") is True
             or not isinstance(options, dict)
@@ -268,14 +248,13 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         )
 
     def _inspect_containers(self, container_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
-        """Inspect many containers in one call, keyed by the id asked for."""
         return containers_by_ref(
             self._containers.exact.run, self.backend.docker_binary, container_ids
         )
 
     @staticmethod
     def _endpoint_aliases(raw: dict[str, Any], network: str) -> set[str] | None:
-        """Every name one container answers to on ``network``, or ``None``."""
+        """Every name one container answers to on ``network``, or ``None`` if it is not on it."""
         endpoint = ((raw.get("NetworkSettings") or {}).get("Networks") or {}).get(network)
         if endpoint is None:
             return None
@@ -288,17 +267,15 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
     def _network_aliases_for(
         self, container_ids: Sequence[str], network: str
     ) -> dict[str, set[str]]:
-        """``_container_network_aliases`` for many containers, in one call."""
-        inspected = self._inspect_containers(container_ids)
-        resolved: dict[str, set[str]] = {}
-        for container_id, raw in inspected.items():
-            aliases = self._endpoint_aliases(raw, network)
-            if aliases is not None:
-                resolved[container_id] = aliases
-        return resolved
+        """The names on ``network`` of each of these containers that is on it, in one call."""
+        resolved = {
+            container_id: self._endpoint_aliases(raw, network)
+            for container_id, raw in self._inspect_containers(container_ids).items()
+        }
+        return {ref: aliases for ref, aliases in resolved.items() if aliases is not None}
 
     def _discover_relays(self) -> tuple[dict[str, list[str]], dict[str, dict[str, Any]]]:
-        """Resolve owners and keep their inspected endpoints for this operation."""
+        """Resolve each relay alias to its one running container; return owners and inspections."""
         base = self._network().relay_network
         aliases = self._relay_aliases()
         network = self._inspect_network(base)
@@ -308,27 +285,19 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         if not isinstance(containers, dict):
             raise SandboxError(f"configured relay network {base!r} is invalid")
         matches: dict[str, list[str]] = {alias: [] for alias in aliases}
-        # One inspection for the whole relay network. A container that Compose
-        # replaced between the network inspection and this one is simply
-        # absent, and the exact-one check below turns that race into a
-        # retryable activation failure rather than selecting a different
-        # container — which is what the per-container non-zero exit used to do.
+        # A container that Compose replaced since the network inspection is absent here, and the
+        # exact-one check below makes that a retryable activation failure.
         inspected = self._inspect_containers([str(entry) for entry in containers])
         for container_id, raw in inspected.items():
             try:
                 if not bool((raw.get("State") or {}).get("Running")):
                     continue
-                endpoint = ((raw.get("NetworkSettings") or {}).get("Networks") or {}).get(
-                    base
-                ) or {}
-                names = {
+                names = (self._endpoint_aliases(raw, base) or set()) | {
                     str(name).lower().rstrip(".")
-                    for name in [
+                    for name in (
                         str(raw.get("Name") or "").removeprefix("/"),
-                        *((raw.get("Config") or {}).get("Hostname") or "",),
-                        *(endpoint.get("Aliases") or []),
-                        *(endpoint.get("DNSNames") or []),
-                    ]
+                        (raw.get("Config") or {}).get("Hostname"),
+                    )
                     if name
                 }
             except (TypeError, AttributeError):
@@ -353,17 +322,11 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         """Resolve each relay alias to one running container on the relay network."""
         return self._discover_relays()[0]
 
-    def _container_network_aliases(self, container_id: str, network: str) -> set[str] | None:
-        """One container's names on ``network``; ``None`` if it is not on it."""
-        return self._network_aliases_for([container_id], network).get(container_id)
-
     def relay_addresses(self, network: str) -> dict[str, str]:
         """Resolve only the configured relays to their addresses on one bridge."""
         if not self._relay_aliases():
             return {}
-        owners = self._relay_owners()
-        raw = self._inspect_network(network)
-        return self._relay_addresses_from(owners, raw)
+        return self._relay_addresses_from(self._relay_owners(), self._inspect_network(network))
 
     @staticmethod
     def _relay_addresses_from(
@@ -394,13 +357,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
     ) -> None:
         """Write the guest's relay names and its one resolver after activation.
 
-        Docker's 127.0.0.11 resolver lives in a host network namespace, not in
-        the Kata guest, so neither the relay aliases nor any other name
-        resolves there by itself. A trusted guest-root helper writes both: the
-        relay block in ``/etc/hosts`` and this deployment's resolver in
-        ``/etc/resolv.conf``, the only DNS server the host's rules let a group
-        reach. Under runc the container shares Docker's resolver, which
-        forwards to the same server, and needs neither.
+        Docker's 127.0.0.11 resolver lives in a host network namespace, not in the Kata guest, so
+        nothing resolves there by itself. Under runc the container shares it and needs neither.
         """
         if self.backend.runtime != KATA_RUNTIME or not current.running:
             return
@@ -424,20 +382,18 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
     ) -> None:
         """The guest rewrite of an activation that reuses a running, proved guest.
 
-        :meth:`_sync_kata_guest_network`, unchanged, unless this sandbox
-        manager was given ``kata_guest_network_resync_s`` and reads Docker's
-        Engine API, and no rewrite of this guest in the last interval failed
-        to prove sharing: then :class:`GuestNetworkResync` skips it while
-        both files read back current. A guest without a start time is always
-        rewritten.
+        :class:`GuestNetworkResync` may skip it while it is enabled for this guest. A guest without
+        a start time is always rewritten.
         """
-        if not current.started_at or not self.guest_resync.tries(spec.container_name):
-            self._sync_kata_guest_network(spec, current, addresses)
-            return
-        if self.backend.runtime != KATA_RUNTIME or not current.running:
-            return
         network = self.network_for(spec)
-        if current.networks != (network,):
+        if (
+            self.backend.runtime != KATA_RUNTIME
+            or not current.running
+            or current.networks != (network,)
+            or not current.started_at
+            or not self.guest_resync.tries(spec.container_name)
+        ):
+            self._sync_kata_guest_network(spec, current, addresses)
             return
         if addresses is None:
             addresses = self.relay_addresses(network)
@@ -485,8 +441,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
                 )
             if priority < 0:
                 return
-            # Attached without the priority, for example by hand: this bridge
-            # may already be the relay's way out. Attach it again below.
+            # Attached without the priority, for example by hand: this bridge may already be the
+            # relay's way out.
             self._disconnect_endpoint(network, container_id)
         command = [
             self.backend.docker_binary,
@@ -524,11 +480,9 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
     ) -> dict[str, Any]:
         """Keep a group bridge limited to this chat and its current relays.
 
-        Compose replaces relay containers during a rollout. Their old endpoints
-        can remain on a retained group bridge after the relay network names the
-        replacement. An old endpoint carrying one of the reviewed relay aliases
-        is safe to detach; any other peer is an ownership violation and fails
-        closed rather than being silently evicted.
+        Compose replaces relay containers during a rollout, and an old one's endpoint can stay on a
+        retained bridge. One that carries a reviewed relay alias is detached; any other peer is an
+        ownership violation and fails closed.
         """
         inspected = self._inspect_network(network)
         if inspected is None:
@@ -545,13 +499,14 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
             self._containers.exact.verify_identity(sandbox, spec)
             permitted.add(sandbox.container_id)
 
-        required_aliases = set(service_aliases)
         unexpected = sorted(set(map(str, containers)) - permitted)
-        peer_aliases = self._network_aliases_for(unexpected, network)
+        chat_network_ownership.require_service_peers(
+            network,
+            set(service_aliases),
+            unexpected,
+            self._network_aliases_for(unexpected, network),
+        )
         for container_id in unexpected:
-            endpoint_aliases = peer_aliases.get(container_id)
-            if not endpoint_aliases or not endpoint_aliases.intersection(required_aliases):
-                raise SandboxError(f"group network {network!r} contains an unexpected peer")
             disconnected = self._containers.exact.run(
                 [
                     self.backend.docker_binary,
@@ -588,10 +543,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
     def _candidate_chat_subnets(self, network_name: str) -> Iterator[ipaddress.IPv4Network]:
         """Yield every /29 once, starting from a stable per-network hash.
 
-        Docker remains the cross-process allocator: two runner replicas may
-        race on one subnet, but only one ``network create`` can claim it. The
-        loser advances through this deterministic ring instead of relying on a
-        process-local lock that would not cover the sandbox manager and runner replicas.
+        Docker is the cross-process allocator: when two processes race on one subnet, only one
+        ``network create`` can claim it, and the loser moves on through the ring.
         """
         pool = self._network().pool
         subnet_count = 1 << (CHAT_NETWORK_PREFIX_LENGTH - pool.prefixlen)
@@ -628,8 +581,6 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
                 "create",
                 "--driver",
                 "bridge",
-                # The interface name is how the host's rules recognise this
-                # deployment's groups, so it is chosen here, never by Docker.
                 "--opt",
                 f"{CHAT_NETWORK_BRIDGE_OPTION}={bridge}",
                 "--subnet",
@@ -641,8 +592,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
             created = self._containers.exact.run(command, timeout=30)
             network = self._inspect_network(expected)
             if network is not None:
-                # This includes a same-name create won by another process. The
-                # caller verifies every ownership label and the chosen subnet.
+                # Perhaps a same-name create won by another process: the caller verifies every
+                # ownership label and the subnet.
                 return network
             if created.returncode == 0:
                 raise SandboxError("Docker created the group network but it cannot be inspected")
@@ -682,10 +633,9 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
     ) -> None:
         """Make the host's relay exceptions for one bridge match its relays.
 
-        One exception per configured endpoint, not per relay name: a single
-        relay may serve both the gateway and the MCP port. ``network_id``, the
-        bridge's Docker id from this reconciliation, lets the guard skip an
-        update it already made for that same network.
+        One per configured endpoint, not per relay name: a relay may serve both the gateway and the
+        MCP port. ``network_id`` lets the guard skip an update it already made for that same
+        network.
         """
         config = self._network()
         if addresses is None:
@@ -703,10 +653,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
     def _drop_relay_exceptions(self, network_name: str) -> None:
         """Forget a removed bridge's relay and SSH exceptions, without failing the removal.
 
-        They match nothing once the bridge is gone, and a later bridge with the
-        same name has its own relays written when they attach and its own SSH
-        targets written before its first turn. A guard that cannot run here
-        fails the next activation instead.
+        They match nothing once the bridge is gone, and a later bridge of the same name has its own
+        written before anything uses them.
         """
         try:
             self.backend.network_guard().release_bridge(self._network().bridge_name(network_name))
@@ -726,9 +674,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
     ) -> _GroupNetworkSnapshot:
         """Attach and verify the relays, then mirror them into the host's rules.
 
-        ``sync_exceptions=False`` leaves the host's relay exceptions as they are,
-        for a caller that reconciles again before anything can send on the
-        bridge and syncs them then.
+        ``sync_exceptions=False`` is for a caller that reconciles again, and syncs them, before
+        anything can send on the bridge.
         """
         aliases = self._relay_aliases()
         discovery = self._discover_relays() if aliases else ({}, {})
@@ -741,8 +688,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
             service_aliases=aliases,
             sandbox=sandbox,
         )
-        # Compose can replace a relay while reconciliation runs. Refuse that
-        # race rather than giving an old owner's address to the guest or nft.
+        # Compose can replace a relay while reconciliation runs: never give an old owner's address
+        # to the guest or nft.
         if aliases:
             latest_owners, latest_inspected = self._discover_relays()
             if latest_owners != owners:
@@ -765,10 +712,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
     def sync_ssh_targets(self, spec: ChatSandboxSpec, endpoints: set[tuple[str, int]]) -> None:
         """Make the group bridge's SSH exceptions exactly ``endpoints``.
 
-        The caller proves the group network first (:meth:`require_network`
-        through the manager), so the bridge exists and the rules are verified.
-        The guard is told which Docker network they are for, so a table the
-        sweep reinstalls gives them back to that network and no other.
+        The caller proves the group network first. The guard is told which Docker network they are
+        for, so a reinstalled table gives them back to that network and no other.
         """
         network = self.network_for(spec)
         inspected = self._inspect_network(network)
@@ -780,14 +725,12 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
 
     def require_host_rules(self) -> None:
         """Verify the host rules unless a recent check stands, and warm the helper a start uses."""
-        self.backend.network_guard().ensure(warm=True)
+        guard = self.backend.network_guard()
+        guard.ensure()
+        guard.warm()
 
     def renew_host_rules(self) -> None:
-        """Renew the host-rule verification before it lapses, so a start need not.
-
-        The sweep calls this on an empty host (:mod:`cloud_agent_host.network.idle_host_rules`);
-        no network, no-op.
-        """
+        """Renew the host-rule verification before it lapses, so a start need not."""
         if self.backend.sandbox_network is not None:
             self.backend.network_guard().ensure(max_age_s=GUARD_RENEW_S)
 
@@ -800,8 +743,7 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         sync_exceptions: bool = True,
     ) -> str:
         """Create/reconcile the group bridge, its relays and their exceptions."""
-        # Rules first: no group bridge exists on a host that has not proved it
-        # enforces them.
+        # Rules first: no group bridge exists on a host that has not proved it enforces them.
         self.backend.network_guard().ensure()
         expected = self.network_for(spec)
         network = self._inspect_network(expected)
@@ -820,8 +762,6 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
                 network = self._inspect_network(expected)
         if network is None:
             network = self._create_group_network(expected, spec)
-        if network is None:
-            raise SandboxError("Docker created the group network but it cannot be inspected")
         self._verify_group_network(network, spec)
         result = self._ensure_group_services(
             expected, spec, sandbox=current, sync_exceptions=sync_exceptions
@@ -840,8 +780,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         return bool(
             labels.get(CHAT_NETWORK_LABEL) == "true"
             and labels.get(CHAT_NAMESPACE_LABEL) == self.backend.sandbox_namespace
-            and labels.get(CHAT_NETWORK_SANDBOX_ID_LABEL) == spec.sandbox_id
-            and labels.get(CHAT_NETWORK_GENERATION_LABEL) == str(spec.generation)
+            and labels.get(CHAT_SANDBOX_ID_LABEL) == spec.sandbox_id
+            and labels.get(CHAT_GENERATION_LABEL) == str(spec.generation)
         )
 
     def _disconnect_endpoint(
@@ -851,9 +791,51 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         *,
         network_name: str | None = None,
     ) -> None:
-        chat_network_disconnect.disconnect_endpoint(
-            self, network, container_id, network_name=network_name
+        """Disconnect one endpoint, allowing an already-removed immutable network."""
+        disconnected = self._containers.exact.run(
+            [self.backend.docker_binary, "network", "disconnect", "--force", network, container_id],
+            timeout=30,
         )
+        # An id-pinned cleanup can lose to another process that already removed the old bridge; a
+        # same-name replacement is unrelated.
+        if disconnected.returncode == 0 or self._inspect_network(network) is None:
+            return
+        name = network_name or network
+        if container_id in self._network_aliases_for([container_id], name):
+            raise SandboxError(
+                f"container {container_id[:12]} could not leave network {name!r}: "
+                + disconnected.stderr.strip()[:300]
+            )
+
+    def _stopped_network_record(
+        self, spec: ChatSandboxSpec, network_name: str, network_id: str | None, container_id: str
+    ) -> bool:
+        """Whether one exact stopped container still records the network with that id."""
+        current = self._release_sandbox(spec, container_id)
+        if current is None or network_name not in current.networks:
+            return False
+        if not network_id or dict(current.network_ids).get(network_name) != network_id:
+            raise SandboxError("stopped chat sandbox network identity changed during release")
+        return True
+
+    def _forget_stopped_network(
+        self, spec: ChatSandboxSpec, network_name: str, network_id: str | None, container_id: str
+    ) -> None:
+        """Clear only an exact stopped container's record of an absent network.
+
+        Docker removes that saved setting by name, even after its network is gone; an absent
+        network ID cannot address it. A same-name replacement gives no authority to alter it.
+        """
+        if not self._stopped_network_record(spec, network_name, network_id, container_id):
+            return
+        if self._inspect_network(network_name) is not None:
+            raise SandboxError("group network reappeared during stopped intent cleanup")
+        self._disconnect_endpoint(network_name, container_id)
+        released = self._containers.exact.require_exact(spec, container_id)
+        if released.running:
+            raise SandboxError("chat sandbox restarted during network release")
+        if network_name in released.networks:
+            raise SandboxError("stopped chat sandbox network intent could not be cleared")
 
     def _release_sandbox(
         self, spec: ChatSandboxSpec, expected_container_id: str | None
@@ -886,14 +868,13 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         network = self._inspect_network(network_name)
         if network is None:
             if expected_container_id is not None and not only_if_sandbox_unattached:
-                chat_network_disconnect.forget_stopped_network(
-                    self, spec, network_name, expected_network_id, expected_container_id
+                self._forget_stopped_network(
+                    spec, network_name, expected_network_id, expected_container_id
                 )
             return
         network_id = str(network.get("Id") or "")
         if expected_network_id is not None and network_id != expected_network_id:
-            # The old bridge disappeared and Docker reused its deterministic
-            # name. Never let stale cleanup mutate the replacement.
+            # Docker reused the old bridge's name: never let stale cleanup mutate the replacement.
             return
         network_ref = network_id or network_name
         containers = chat_network_ownership.owned_bridge_endpoints(
@@ -901,8 +882,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         )
         sandbox_id = sandbox.container_id if sandbox is not None else None
         if only_if_sandbox_unattached and sandbox_id in containers:
-            # Opportunistic orphan pruning must never detach a sandbox that
-            # won the race and connected after the caller's first inspection.
+            # Opportunistic pruning must never detach a sandbox that connected after the caller's
+            # inspection.
             return
         peers = [
             container_id
@@ -911,7 +892,7 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         ]
         chat_network_ownership.require_service_peers(
             network_name,
-            network.get("Labels") or {},
+            chat_network_ownership.recorded_aliases(network.get("Labels") or {}),
             peers,
             self._network_aliases_for(peers, network_name),
         )
@@ -920,9 +901,7 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         if (
             expected_container_id is not None
             and not only_if_sandbox_unattached
-            and chat_network_disconnect.stopped_network_record(
-                self, spec, network_name, network_id, expected_container_id
-            )
+            and self._stopped_network_record(spec, network_name, network_id, expected_container_id)
         ):
             endpoint_ids.add(expected_container_id)
         for container_id in sorted(endpoint_ids):
@@ -937,9 +916,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         )
         remaining = self._inspect_network(network_ref) if removed.returncode != 0 else None
         if remaining is not None and only_if_sandbox_unattached:
-            # A runner may attach the sandbox after the endpoint snapshot above.
-            # Restore relays before deciding whether the failed opportunistic
-            # prune is now a live group bridge.
+            # A runner may have attached the sandbox since: restore the relays before deciding
+            # whether this is now a live group bridge.
             self._verify_group_network(remaining, spec)
             self._ensure_group_services(network_name, spec)
             refreshed_sandbox = self._containers.inspect(spec.container_name)
@@ -957,26 +935,15 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         """Delete one ownerless bridge by immutable ID and repair a lost attach race."""
         network_name = str(network.get("Name") or "")
         network_id = str(network.get("Id") or "")
-        labels = network.get("Labels") or {}
         containers = network.get("Containers") or {}
-        recorded_aliases = tuple(
-            sorted(
-                value.strip().lower().rstrip(".")
-                for value in str(labels.get(CHAT_NETWORK_SERVICES_LABEL) or "").split(",")
-                if value.strip()
-            )
-        )
-        if not network_name or not network_id or not recorded_aliases:
-            raise SandboxError("orphan group network has invalid ownership metadata")
-        if not isinstance(containers, dict):
+        aliases = chat_network_ownership.recorded_aliases(network.get("Labels") or {})
+        if not network_name or not network_id or not aliases or not isinstance(containers, dict):
             raise SandboxError("orphan group network has invalid ownership metadata")
         peers = sorted(map(str, containers))
-        peer_aliases = self._network_aliases_for(peers, network_name)
+        chat_network_ownership.require_service_peers(
+            network_name, aliases, peers, self._network_aliases_for(peers, network_name)
+        )
         for container_id in peers:
-            endpoint_aliases = peer_aliases.get(container_id)
-            if not endpoint_aliases or not endpoint_aliases.intersection(recorded_aliases):
-                raise SandboxError("orphan group network contains an unexpected peer")
-        for container_id in sorted(map(str, containers)):
             self._disconnect_endpoint(
                 network_id,
                 container_id,
@@ -991,9 +958,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
             self._drop_relay_exceptions(network_name)
             return
 
-        # A new sandbox can attach to the old ID after the endpoint snapshot.
-        # Put the relays back, with their host exceptions, before preserving
-        # that now-live bridge.
+        # A new sandbox can attach to the old ID after the endpoint snapshot. Put the relays back
+        # before preserving that now-live bridge.
         service_ids = self._attach_relays(network_name)
         self._sync_relay_exceptions(network_name)
         refreshed = self._inspect_network(network_id)
@@ -1022,17 +988,14 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         network_ids = dict(current.network_ids)
         for network_name in current.networks:
             if network_name == CHAT_NULL_NETWORK:
-                # Docker reports null after its last endpoint is gone, so there is
-                # no connectivity to withdraw. This is an already-successful release:
-                # treating it as ownerless made reconcile stops fail and could block
-                # the sandbox manager from starting.
+                # Its last endpoint is gone already: a completed release.
                 continue
             if (
                 network_name == CHAT_BOOTSTRAP_NETWORK
                 and current.status is ChatSandboxStatus.CREATED
             ):
-                # Recover an interrupted first create before the container ever
-                # ran. The daemon-wide bridge itself is not owned by this chat.
+                # An interrupted first create, before the container ever ran. This chat does not own
+                # the daemon-wide bridge.
                 self._disconnect_endpoint(network_name, current.container_id)
                 continue
             if network_name == self.network_for(spec) or self._owned_network_matches(
@@ -1045,8 +1008,7 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
                     expected_container_id=expected_container_id,
                 )
                 continue
-            # A stopped container can retain an endpoint after its bridge was
-            # pruned. Nothing remains to release or treat as an ownership breach.
+            # A stopped container can retain an endpoint after its bridge was pruned.
             if self._inspect_network(network_name) is None:
                 self._disconnect_endpoint(network_name, current.container_id)
                 continue
@@ -1083,9 +1045,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
     def _environment_run_attached(self, network: dict[str, Any], identity: tuple[str, str]) -> bool:
         """Whether the environment test or prebuild this bridge was made for is on it.
 
-        Such a run's container carries the bridge's sandbox id and generation and
-        an environment-test label, and discovery never adopts it, so no retained
-        group names its bridge. The run removes that bridge itself when it ends.
+        Discovery never adopts such a run's container, so no retained group names its bridge; the
+        run removes that bridge itself when it ends.
         """
         containers = network.get("Containers") or {}
         if not isinstance(containers, dict):
@@ -1111,12 +1072,9 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
     ) -> None:
         """Remove stale owned bridges without racing a create or activation.
 
-        Only this namespace's bridges are listed, and they are inspected
-        together, or one by one when that fails. ``observed``, the containers
-        the caller just listed, says which bridge each retained container is
-        on; without it, each one is inspected here. A bridge that cannot be
-        examined or removed is logged and left for the next pass; it never
-        keeps the others, or the caller's reconciliation, from going on.
+        ``observed`` is the containers the caller just listed; without it, each one is inspected
+        here. A bridge that cannot be examined or removed is logged and left for the next pass; it
+        never keeps the others from going on.
         """
         result = self._containers.exact.run(
             [
@@ -1134,7 +1092,7 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         if result.returncode != 0:
             raise SandboxError("group network listing failed: " + result.stderr.strip()[:300])
         networks, unread = inspect_each(
-            self._containers.exact.run, self.backend.docker_binary, "network", result.stdout.split()
+            self._containers.exact.run, self.backend.docker_binary, result.stdout.split()
         )
         for ref, exc in unread.items():
             logger.warning(
@@ -1157,17 +1115,16 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
                     or not bridge.startswith(prefix)
                     or not str(network.get("Name") or "").startswith(f"{CHAT_NETWORK_PREFIX}-")
                 ):
-                    # Labelled as this namespace's, but not a group bridge as
-                    # this deployment creates one. It is reported, never
-                    # adopted, repaired or removed.
+                    # Not a group bridge as this deployment creates one: reported, never adopted,
+                    # repaired or removed.
                     logger.warning(
                         "chat_network_unrecognized",
                         extra={"network": str(network.get("Name") or network_id)},
                     )
                     continue
                 identity = (
-                    str(labels.get(CHAT_NETWORK_SANDBOX_ID_LABEL) or ""),
-                    str(labels.get(CHAT_NETWORK_GENERATION_LABEL) or ""),
+                    str(labels.get(CHAT_SANDBOX_ID_LABEL) or ""),
+                    str(labels.get(CHAT_GENERATION_LABEL) or ""),
                 )
                 spec = by_identity.get(identity)
                 if spec is not None:
@@ -1177,15 +1134,12 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
                         else sandboxes.get(spec.container_name)
                     )
                     if sandbox is not None and str(network["Name"]) in sandbox.networks:
-                        # This is the live bridge of a retained container, not an
-                        # orphan. reconcile() also runs for status polling, so
-                        # pruning it here would silently disconnect an active turn
-                        # from its relay and the internet.
+                        # The live bridge of a retained container. Status polling runs this too, so
+                        # pruning it would cut an active turn off.
                         continue
                     if not self._network_is_stale_for_prune(network):
-                        # Runner and sandbox manager use separate Docker clients. During
-                        # create or wake the bridge exists briefly before the
-                        # sandbox endpoint is attached.
+                        # During create or wake the bridge exists briefly before the sandbox
+                        # endpoint is attached.
                         continue
                     self._release_owned_network(
                         str(network["Name"]),
@@ -1195,14 +1149,11 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
                     )
                     continue
 
-                # No retained container on this sandbox manager owns the labelled bridge.
-                # A runner can create the bridge just before its new container
-                # appears in the daemon-wide list, so absence alone is not enough
-                # proof that the bridge is orphaned.
+                # No retained container here owns it, but a runner creates the bridge just before
+                # its new container appears in the daemon-wide list.
                 if not self._network_is_stale_for_prune(network):
                     continue
                 if self._environment_run_attached(network, identity):
-                    # An environment test or prebuild still runs on it.
                     continue
                 self._release_orphan_network(network)
             except SandboxError as exc:
@@ -1220,20 +1171,16 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         """Distinguish a live/pending endpoint from Docker's stale stopped metadata."""
         if network_name not in current.networks:
             return False
-        endpoint_ids = dict(current.network_ids)
-        recorded_id = endpoint_ids.get(network_name, "")
+        recorded_id = dict(current.network_ids).get(network_name, "")
         if recorded_id == "":
-            # Docker records a stopped container's pending connection by name
-            # and fills NetworkID only when the container starts.
+            # Docker fills NetworkID in only when the container starts: a pending connection.
             return True
         if network is None:
             network = self._inspect_network(network_name)
         if network is None:
             return False
         current_id = str(network.get("Id") or "")
-        # A network connected while the container is stopped has no NetworkID
-        # until start. A non-empty, different ID is a tombstone left after the
-        # old same-name bridge was deleted and must be reconnected explicitly.
+        # A different ID is a tombstone of a deleted same-name bridge; it must be reconnected.
         return bool(current_id and recorded_id == current_id)
 
     def _refuse_foreign_networks(
@@ -1266,17 +1213,13 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         sources = tuple(current.networks)
         self._refuse_foreign_networks(sources, current, expected)
         if current.running:
-            # A running Kata guest does not see network changes until it
-            # restarts, so a running sandbox is never rewired underneath it.
+            # A running Kata guest does not see network changes until it restarts.
             raise SandboxError(
                 "a running retained chat is not on exactly its group bridge; stop it "
                 "before it can be resumed"
             )
-        # The relay exceptions wait for the reconciliation after the mutations
-        # below: the sandbox is stopped until then, so nothing can send on the
-        # bridge, and an exception that is missing meanwhile refuses traffic
-        # rather than allowing it. Syncing here too only cost a host-rule
-        # helper container on every first start and wake.
+        # The reconciliation below syncs the relay exceptions: nothing can send on the bridge until
+        # the sandbox starts.
         expected = self._ensure_group_network(spec, current=current, sync_exceptions=False)
         if not self._endpoint_is_current(current, expected):
             connected = self._containers.exact.run(
@@ -1303,9 +1246,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         moved = self._containers.exact.require(spec)
         if set(moved.networks) != {expected} or not self._endpoint_is_current(moved, expected):
             raise SandboxError("retained chat did not end up on exactly its group bridge")
-        # Connect/disconnect may race a relay rollout or bridge replacement.
-        # Evidence read before those mutations cannot be handed to the guest:
-        # reconcile again and apply the same final check as a hot activation.
+        # Connect/disconnect may race a relay rollout or bridge replacement, so evidence read before
+        # them cannot be handed to the guest.
         observed = snapshot if snapshot is not None else _GroupNetworkSnapshot()
         self._ensure_group_network(spec, current=moved, snapshot=observed)
         verified = self._verify_group_snapshot(spec, moved, observed)
@@ -1327,8 +1269,7 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         network = self._inspect_network(expected)
         if network is not None:
             self._verify_group_network(network, spec)
-            # A snapshot is useful only if it still names this bridge and its
-            # exact peers. Fail a mutation instead of using old addresses.
+            # Fail a mutation instead of using old addresses.
             endpoints = network.get("Containers") or {}
             if not isinstance(endpoints, dict):
                 raise SandboxError("Docker returned invalid group-network endpoints")
@@ -1368,15 +1309,12 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
     ) -> None:
         """Prove the host still enforces this deployment's rules, repairing them if not.
 
-        Reads the kernel's tables every call, so the sweep sees a flushed ruleset
-        on its next pass; a difference, or a verification ``renew_after_s`` old
-        (:meth:`HostNetworkGuard.recheck`), reinstalls and reads back. A raise
-        means the host cannot show the boundary its running groups started behind.
+        Reads the kernel's tables every call (:meth:`HostNetworkGuard.recheck`). A raise means the
+        host cannot show the boundary its running groups started behind.
 
-        A reinstalled table holds no group's exceptions, so each group in
-        ``running`` whose bridge the read-back shows without them gets them
-        back rather than stay cut off from its relays and SSH servers. One
-        that cannot is logged: the rules stand, and its next activation syncs.
+        A reinstalled table holds no group's exceptions, so each group in ``running`` whose bridge
+        lacks them gets them back. One that cannot is logged: the rules stand, and its next
+        activation syncs.
         """
         held = self.backend.network_guard().recheck(renew_after_s=renew_after_s)
         if held is None:
@@ -1393,20 +1331,16 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
     def _restore_exceptions(self, spec: ChatSandboxSpec, held: HeldExceptions) -> None:
         """Give a running group's live bridge back the exceptions the kernel lost.
 
-        Relays come from what Docker reports now, as an activation's would.
-        SSH targets come from the guard, only for the network they were
-        written for. Nothing changes on Docker, and a group that is not on its
-        bridge any more gets nothing.
+        Relays come from what Docker reports now. SSH targets come from the guard, only for the
+        network they were written for.
         """
         config = self._network()
         network = self.network_for(spec)
         bridge = config.bridge_name(network)
         guard = self.backend.network_guard()
-        # One relay exception gone cuts the group off from that relay as
-        # surely as all of them. What the guard last wrote for the bridge says
-        # which, whatever ports the relays share; the configured ports stand
-        # in when it has written none since it started. Neither asks Docker
-        # on a healthy pass.
+        # One relay exception gone cuts the group off from that relay. What the guard last wrote
+        # says which, whatever ports the relays share; the configured ports stand in when it has
+        # written none since it started. Neither asks Docker on a healthy pass.
         held_relays = held.relays.get(bridge, frozenset())
         written_relays = guard.written_relays(bridge)
         relays_lost = not {relay.port for relay in config.relays} <= {

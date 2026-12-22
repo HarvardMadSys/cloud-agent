@@ -26,7 +26,7 @@ describe('ContextOverview', () => {
   it('names the latest reported request while a run is live, and claims no live occupancy', () => {
     show(true);
     const fact = screen.getByText('Latest request').parentElement!;
-    expect(fact).toHaveTextContent('9k · Run 2');
+    expect(fact).toHaveTextContent('9K · Run 2');
     expect(screen.getByRole('status')).toHaveTextContent(
       'Run in progress; newer requests will appear.',
     );

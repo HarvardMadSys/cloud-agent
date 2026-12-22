@@ -1,10 +1,7 @@
 """One interactive terminal in a retained chat container.
 
-A PTY process with a bounded, resumable output ring, the limits on that ring
-and its viewers, and two lifetimes, one idle and one absolute. The sandbox
-manager's registry (``_TerminalManager``) holds these terminals: its reaper
-thread closes one past either lifetime, and until then a request treats it as
-already gone (:meth:`_TerminalSession.lapsed`).
+A PTY process with a bounded, resumable output ring and two lifetimes, one idle and one
+absolute; ``_TerminalManager``'s reaper closes one past either.
 """
 
 from __future__ import annotations
@@ -12,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import codecs
 import contextlib
-import os
 import threading
 import time
 from collections import deque
@@ -28,13 +24,10 @@ from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
     from cloud_agent_host.bounded_output import ReadyThread
     from cloud_agent_host.container.sandbox import TerminalProcess
 
-#: Its records keep the sandbox manager's logger name, which they had before
-#: this module was split from it: a log selection by name must not lose them.
 logger = get_logger("cloud_agent_host.sandbox_manager")
 
 _DEFAULT_SETTINGS = default_values(SANDBOX_MANAGER_SETTING_KEYS)
@@ -83,7 +76,6 @@ class _TerminalSession:
         *,
         terminal_id: str,
         process: TerminalProcess,
-        workdir: Path | None,
         rows: int,
         cols: int,
         now: float,
@@ -109,7 +101,6 @@ class _TerminalSession:
         self._summary_decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self._safe_output = ""
         self._exit_code: int | None = None
-        self._workdir = workdir
         self._on_closed = on_closed
         self._on_result = on_result
         self._activity_released = False
@@ -117,10 +108,8 @@ class _TerminalSession:
         self._buffer_bytes = 0
         self._last_seq = 0
         self._condition = threading.Condition(threading.RLock())
-        # Orders input against suspension. Both wait on the process -- a PTY
-        # write blocks while the shell reads nothing, and a signal is a Docker
-        # exec -- so neither may hold the condition, which the output pump and
-        # every viewer, on the event loop too, take.
+        # Orders input against suspension. Both wait on the process, so neither may hold the
+        # condition, which the output pump and every viewer, on the event loop too, take.
         self._control_lock = threading.Lock()
         self._close_lock = threading.Lock()
         self._closed = False
@@ -135,10 +124,7 @@ class _TerminalSession:
         )
 
     def start(self, ready: ReadyThread | None = None) -> None:
-        """Start draining output immediately so the PTY can never back up.
-
-        On ``ready`` when given: started before the shell, it cannot fail now.
-        """
+        """Start draining output, on ``ready`` when given, so the PTY can never back up."""
         if ready is not None:
             self._pump_thread = ready.give(self._pump)
         else:
@@ -169,12 +155,7 @@ class _TerminalSession:
 
     @property
     def holds_process(self) -> bool:
-        """Whether this session still owns a process, and with it a terminal slot.
-
-        An exited shell keeps its output for replay until it is closed or
-        reaped, but runs nothing, so it never refuses a new terminal: the
-        oldest exited shells are unlisted to make room instead.
-        """
+        """Whether this session still owns a process, and with it a terminal slot."""
         with self._condition:
             return not self._closed and self.state != "exited"
 
@@ -195,9 +176,7 @@ class _TerminalSession:
     def lapsed(self, *, now: float, idle_ttl_s: float, hard_ttl_s: float) -> bool:
         """Whether the session outlived a lifetime and only the reaper's close is left.
 
-        A request treats it as gone, as it did when it closed the session
-        itself. One whose cleanup failed is not lapsed: it still holds its
-        process, and stays listed so that a kill can retry it.
+        One whose cleanup failed still holds its process, and stays listed for a retry.
         """
         with self._condition:
             return (
@@ -207,12 +186,9 @@ class _TerminalSession:
             )
 
     def _outlived_locked(self, *, now: float, idle_ttl_s: float, hard_ttl_s: float) -> bool:
-        effective_idle_ttl_s = (
-            min(idle_ttl_s, self._idle_ttl_s) if self._idle_ttl_s is not None else idle_ttl_s
-        )
-        return (
-            now - self.last_active_at >= effective_idle_ttl_s or now - self.created_at >= hard_ttl_s
-        )
+        if self._idle_ttl_s is not None:
+            idle_ttl_s = min(idle_ttl_s, self._idle_ttl_s)
+        return now - self.last_active_at >= idle_ttl_s or now - self.created_at >= hard_ttl_s
 
     def write(self, data: bytes, *, now: float) -> dict[str, Any]:
         """Write terminal input, rejecting writes after exit/close."""
@@ -225,22 +201,15 @@ class _TerminalSession:
                 self._process.write(data)
             except SandboxError as exc:
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
-        self._touch_workdir()
         return self.descriptor()
-
-    def _touch_workdir(self) -> None:
-        if self._workdir is not None:
-            with contextlib.suppress(OSError):
-                os.utime(self._workdir, None)
 
     def _release_activity(self) -> None:
         if self._on_result is not None:
             try:
                 self._on_result(self.safe_output())
             except Exception:
-                # The durable launch tombstone still prevents a replay. A
-                # failed result write must not retain the workspace activity
-                # token after the process has already exited.
+                # The launch tombstone still prevents a replay; the workspace activity token
+                # must be released once the process has exited.
                 logger.warning("workspace_action_result_persist_failed")
         callback: Callable[[float], None] | None = None
         last_activity_at = 0.0
@@ -278,10 +247,8 @@ class _TerminalSession:
             try:
                 self._process.resume()
             except (SandboxError, OSError):
-                # A backend may report failure after a partially effective
-                # CONT. Best-effort STOP it again before preserving the
-                # logical suspension; callers must never treat an uncertain
-                # resume as an open preparation barrier.
+                # CONT may have partly worked: STOP again, because an uncertain resume must
+                # never be treated as an open preparation barrier.
                 with contextlib.suppress(SandboxError, OSError):
                     self._process.suspend()
                 raise
@@ -333,13 +300,10 @@ class _TerminalSession:
             return self.descriptor()
 
     async def events_after_async(self, after: int, *, wait_s: float) -> list[_TerminalEvent]:
-        """Wait for output without occupying Starlette's shared thread pool.
+        """Wait for output on the event loop, holding no pool thread.
 
-        Reading buffered events (and, in particular, an SSE keepalive) is not
-        terminal activity. Input, resize, process output, and process exit
-        update the clock at their actual source. Treating a passive viewer as
-        activity would let an abandoned browser tab keep both the PTY and its
-        retained chat container alive forever.
+        A passive viewer is not activity: an abandoned browser tab would otherwise keep the PTY
+        and its chat container alive forever.
         """
         loop = asyncio.get_running_loop()
         with self._condition:
@@ -398,22 +362,15 @@ class _TerminalSession:
             self._safe_output = (
                 self._safe_output + self._summary_redactor.feed(self._summary_decoder.decode(data))
             )[-65536:]
-            chunk_truncated = len(data) > self._limits.buffer_bytes
-            if chunk_truncated:
+            if len(data) > self._limits.buffer_bytes:
                 data = data[-self._limits.buffer_bytes :]
-            if chunk_truncated:
-                # The retained tail is not a complete output event. Give the
-                # reset its own cursor so reconnecting after it resumes at the
-                # retained output instead of receiving the reset forever.
+                # The reset gets its own cursor, so a reconnect after it resumes at the
+                # retained tail instead of receiving the reset forever.
                 self._events.clear()
                 self._buffer_bytes = 0
                 self._last_seq += 1
                 self._events.append(
-                    _TerminalEvent(
-                        self._last_seq,
-                        "reset",
-                        reason="output_truncated",
-                    )
+                    _TerminalEvent(self._last_seq, "reset", reason="output_truncated")
                 )
             self._last_seq += 1
             self._events.append(_TerminalEvent(self._last_seq, "output", data=data))
@@ -476,7 +433,6 @@ class _TerminalSession:
                             self._wake_async_waiters_locked()
                     break
                 self._append_output(chunk)
-                self._touch_workdir()
         except Exception:
             logger.exception("workspace_terminal_output_failed")
             try:

@@ -196,7 +196,7 @@ describe('the follow-up’s line', () => {
 
   it('gives the tool schemas’ size only when the latest request’s was measured', () => {
     show({ mcp }, measured);
-    expect(chips()).toEqual(['MCP Notion', 'Skills review', 'Tool schemas 20.9k']);
+    expect(chips()).toEqual(['MCP Notion', 'Skills review', 'Tool schemas 20.9K']);
     cleanup();
     show({ mcp }, measured.slice(1));
     expect(chips()).toEqual(['MCP Notion', 'Skills review']);
@@ -222,7 +222,7 @@ describe('the follow-up’s line', () => {
 
   it('says that the tool schemas’ size is estimated', () => {
     show({ mcp }, measured);
-    expect(screen.getByTitle(/^Estimated size/)).toHaveTextContent('Tool schemas 20.9k');
+    expect(screen.getByTitle(/^Estimated size/)).toHaveTextContent('Tool schemas 20.9K');
   });
 
   it('leaves out servers the task’s agent cannot be given, and hides while the composer rests', () => {

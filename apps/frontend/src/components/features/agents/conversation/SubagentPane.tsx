@@ -12,7 +12,12 @@ import { PaneResizer } from '../PaneResizer';
 import type { ResizablePane } from '../useResizablePane';
 import type { AgentEvent } from '../types';
 import { Chevron, ToolIcon } from './activityIcons';
-import { subagentReturn, subagentStatus, type OverviewSubagent } from './activityOverview';
+import {
+  subagentFinalMessage,
+  subagentReturn,
+  subagentStatus,
+  type OverviewSubagent,
+} from './activityOverview';
 import { EventList } from './ChatMessages';
 import type { InspectTranscriptEvent } from './ToolCallChip';
 import type { DelegationReply } from './toolActivity';
@@ -154,6 +159,7 @@ function SubagentBox({
           presentation={presentation}
           completed={status === 'completed'}
           onInspectEvent={onInspectEvent}
+          finalMessage={subagentFinalMessage(agent, events)}
         />
         {returned ? (
           <div className="mt-2">

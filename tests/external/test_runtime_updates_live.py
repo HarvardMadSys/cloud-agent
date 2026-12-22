@@ -30,7 +30,7 @@ from cloud_agent_host.container.sandbox import ContainerBackend, runtime_bin_dir
 from cloud_agent_host.member_setup.runtime_install import ensure_downloaded_runtime
 from cloud_agent_host.runtime_downloads import RuntimeDownloads
 from cloud_agent_host.runtime_images import discover
-from cloud_agent_host.runtime_probe import probe_runtime
+from cloud_agent_host.runtime_probe import probe_runtime, sandbox_bounds
 
 pytestmark = pytest.mark.external
 
@@ -160,6 +160,8 @@ def test_a_version_that_is_not_installed_fails_its_check():
         runtime_id="claude-code",
         version="9.9.9",
         label="org.freeinference.runtime-download.work=runtime-update-test",
+        container_runtime=None,
+        bounds=sandbox_bounds(4096, 2000),
     )
     assert not result.ok
     assert "does not report version 9.9.9" in result.detail

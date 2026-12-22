@@ -4,9 +4,10 @@
 
 import { useLocale } from '@/components/providers';
 import type { ThreadCommandsApi } from '@/lib/api/agents';
+import { formatDuration } from '@/lib/metricFormat';
 import { formatShare } from '@/components/features/settings/usagePresent';
 import { CHIP_INK } from '@/components/features/agents/chipInks';
-import { clip, durationLabel } from './commandsPresent';
+import { clip } from './commandsPresent';
 import { ForkParentLink } from '../../fork/ForkParent';
 
 export function SummaryRail({ page }: { page: ThreadCommandsApi }) {
@@ -17,7 +18,7 @@ export function SummaryRail({ page }: { page: ThreadCommandsApi }) {
       ? null
       : `${(summary.failure_rate * 100).toFixed(1).replace(/\.0$/, '')}%`;
   // No measured duration is unknown, not a zero sum.
-  const cumulative = summary.durations_known === 0 ? null : durationLabel(summary.cumulative_ms);
+  const cumulative = summary.durations_known === 0 ? null : formatDuration(summary.cumulative_ms);
   return (
     <div className="min-w-0 shrink-0">
       <h4
@@ -178,7 +179,7 @@ export function Attention({
       key: 'slowest',
       label: t('executions.rail.slowest'),
       value: clip(attention.slowest.command, 34),
-      count: durationLabel(attention.slowest.duration_ms) ?? '',
+      count: formatDuration(attention.slowest.duration_ms) ?? '',
     });
   }
   if (attention.failing) {

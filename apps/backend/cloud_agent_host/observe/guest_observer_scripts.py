@@ -1,18 +1,14 @@
 """The fixed scripts the guest observer's host side runs inside a Kata guest.
 
-Each is a constant. Only the observer's own fixed paths and the cursor's
-integers are passed as arguments, never job input, so nothing a turn controls
-is run in the guest. Kept apart from ``guest_observer`` so that module stays
-within its size budget.
+Each is a constant, given only the observer's own fixed paths and the cursor's integers as
+arguments, never job input.
 """
 
 from __future__ import annotations
 
-#: The status read every fixed observer script is built on, so the opening,
-#: flushing and draining reads cannot drift into subtly different fences.
-#: ``published`` returns the helper's status, journal size and guest clock only
-#: once that status names a live process running the trusted binary and the
-#: journal on disk is the file it publishes and at least as long. A
+#: The status read every fixed observer script is built on. ``published`` returns the helper's
+#: status, journal size and guest clock only once that status names a live process running the
+#: trusted binary and the journal on disk is the file it publishes and at least as long. A
 #: non-negative ``wanted`` waits for a publication from a later poll.
 STATUS_READER = (
     "import json, os, sys, time\n"
@@ -49,21 +45,16 @@ STATUS_READER = (
     "    return {'status': status, 'journal_size': size, 'guest_mono_ns': time.monotonic_ns()}\n"
 )
 
-#: One status read.
 SNAPSHOT_SCRIPT = STATUS_READER + (
     "status_path, events_path, expected_binary = sys.argv[1:4]\n"
-    "snapshot = published(status_path, events_path, expected_binary, "
-    "int(sys.argv[4]), float(sys.argv[5]))\n"
+    "snapshot = published(status_path, events_path, expected_binary, -1, float(sys.argv[4]))\n"
     "print(json.dumps(snapshot, separators=(',', ':')))\n"
 )
 
-#: A turn's whole begin in one exec: the opening publication and the guest's
-#: boot identifier, then a wait until the helper has published two polls after
-#: that publication, and the fence read then. An unreadable boot identifier is
-#: reported empty rather than invented, and does not fail the read. Each
-#: publication is printed on its own line, the opening one before the wait, so
-#: the host can tell an opening read that failed, which a restart answers, from
-#: a fence that failed after it, which a restart would not.
+#: A turn's whole begin in one exec: the opening publication and the guest's boot identifier, then
+#: the fence, read once the helper has published two more polls. The opening one is printed before
+#: the wait, so the host can tell a failed opening read, which a restart answers, from a failed
+#: fence, which it would not.
 BEGIN_SCRIPT = STATUS_READER + (
     "status_path, events_path, expected_binary = sys.argv[1:4]\n"
     "opening = published(status_path, events_path, expected_binary, -1, float(sys.argv[4]))\n"
@@ -78,10 +69,8 @@ BEGIN_SCRIPT = STATUS_READER + (
     "print(json.dumps(fence, separators=(',', ':')))\n"
 )
 
-#: A member window's unread journal bytes: from the window's offset towards
-#: the end, at most the limit given, read only from a journal file whose own
-#: device and inode are still the cursor's, and never from behind that offset.
-#: A longer backlog is read over several calls, each from where the last ended.
+#: A member window's unread journal bytes, at most ``limit``, read only from a journal file whose
+#: device and inode are still the cursor's, and never from behind its offset.
 WINDOW_DELTA_SCRIPT = (
     "import os, sys\n"
     "filename, offset, expected_dev, expected_ino, limit = sys.argv[1], int(sys.argv[2]), "
@@ -98,12 +87,9 @@ WINDOW_DELTA_SCRIPT = (
     "    sys.stdout.buffer.write(handle.read(count))\n"
 )
 
-#: A turn's whole close in one exec: the closing publication, a wait until the
-#: helper has published two polls after it, and the cursor's slice, read only
-#: from a journal file whose own device and inode are still the cursor's. It
-#: prints both publications as one JSON line, then the slice. A journal shorter
-#: than the cursor's offset is not read at all; the host reports that from the
-#: publication it returns.
+#: A turn's whole close in one exec: the closing publication, the flushed one two polls later, and
+#: the cursor's slice, read only from the cursor's own journal file. A journal shorter than the
+#: cursor's offset is not read; the host reports that.
 DRAIN_SCRIPT = STATUS_READER + (
     "status_path, events_path, expected_binary = sys.argv[1:4]\n"
     "offset, expected_dev, expected_ino, limit = (int(item) for item in sys.argv[4:8])\n"
@@ -127,9 +113,8 @@ DRAIN_SCRIPT = STATUS_READER + (
     "sys.stdout.buffer.write(header.encode() + b'\\n' + payload)\n"
 )
 
-#: Stop a stale helper and remove what it published. Only a live process
-#: running the trusted binary is signalled, SIGTERM first and then SIGKILL,
-#: and the status and journal are removed only once it has exited.
+#: Stop a stale helper, only if its PID still runs the trusted binary, and remove what it published
+#: once it has exited.
 CLEANUP_SCRIPT = (
     "import json, os, signal, sys, time\n"
     "status, events, expected_binary = sys.argv[1:4]\n"
@@ -164,12 +149,3 @@ CLEANUP_SCRIPT = (
     "    except FileNotFoundError:\n"
     "        pass\n"
 )
-
-__all__ = [
-    "BEGIN_SCRIPT",
-    "CLEANUP_SCRIPT",
-    "DRAIN_SCRIPT",
-    "SNAPSHOT_SCRIPT",
-    "STATUS_READER",
-    "WINDOW_DELTA_SCRIPT",
-]

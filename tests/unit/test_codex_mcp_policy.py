@@ -1,9 +1,4 @@
-"""Retained Codex containers admit this deployment's MCP relay and the sandbox gateway, only.
-
-The guest script runs here against a private root: the four constants that
-name the guest's paths and their owner are pointed at a temporary directory,
-and every other line is the script the host sends.
-"""
+"""Retained Codex containers admit this deployment's MCP relay and the sandbox gateway, only."""
 
 from __future__ import annotations
 
@@ -106,12 +101,7 @@ def test_the_current_policy_is_left_as_it_is(tmp_path):
 
 
 def test_a_moved_relay_replaces_the_platforms_own_policy(tmp_path):
-    """Retained Codex containers follow the deployment's relay when it moves.
-
-    The policy names the relay URL, which is host configuration a retained
-    container outlives. Refusing every policy that differed left each Codex
-    group that had ever used MCP unable to use it again after the move.
-    """
+    """Retained Codex containers follow the deployment's relay when it moves."""
     result, policy = _install(tmp_path, _policy(OLD))
 
     assert result.returncode == 0, result.stderr

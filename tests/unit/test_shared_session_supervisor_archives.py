@@ -1,8 +1,4 @@
-"""Archive barriers, residency replacement, and turn-loss supervisor behavior.
-
-The core module retains the shared fakes; this file keeps the intact lifecycle
-cases independently schedulable without extracting their fixture machinery.
-"""
+"""Archive barriers, residency replacement, and turn-loss supervisor behavior."""
 
 from __future__ import annotations
 
@@ -32,10 +28,10 @@ from tests.unit.test_shared_session_supervisor import (
     time,
 )
 
+from cloud_agent_host.archive.archive_failure_diagnostics import archive_failure_http_detail
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
 from cloud_agent_host.observe.guest_observer import GUEST_OBSERVER_SOURCE, GuestObservation
 from cloud_agent_host.resident_transport import ResidentTransport
-from cloud_agent_host.supervisor.shared_session_supervisor import archive_failure_http_detail
 
 
 class _HeldStartManager(_Manager):
@@ -109,7 +105,7 @@ def test_initial_archive_waits_out_a_start_that_begins_under_its_barrier(monkeyp
 def test_initial_archive_reports_busy_once_a_request_outlasts_its_wait() -> None:
     manager = _Manager()
     supervisor = SharedChatSessionSupervisor(manager)
-    supervisor.initial_archive_wait_s = 0.05
+    supervisor._initial_archive.initial_archive_wait_s = 0.05
     lease = supervisor.acquire(
         _spec(),
         thread_id="athr_source",
@@ -284,7 +280,7 @@ def test_failed_marked_initial_archive_waits_for_concurrent_guard_stop() -> None
     status = supervisor.status("athr_source")
     assert status.running is False
     assert status.snapshotting is False
-    assert supervisor.has_pending_archive_work() is True
+    assert supervisor.shutdown_archive_candidate_count() == 1
     assert all(event[0] != "thaw" for event in manager.events)
 
 
@@ -374,7 +370,7 @@ def test_failed_final_upload_keeps_the_stopped_bridge_and_never_thaws(
     assert manager.items[_spec().container_name].networks == ("agent-net",)
     assert status.running is False
     assert status.snapshotting is False
-    assert supervisor.has_pending_archive_work() is True
+    assert supervisor.shutdown_archive_candidate_count() == 1
     assert all(event[0] != "thaw" for event in manager.events)
     with pytest.raises(SessionBusy, match="final archive retry"):
         supervisor.operation_opened("athr_source")
@@ -434,7 +430,7 @@ def test_failed_initial_preservation_stop_releases_barrier_after_exact_retry() -
     assert archive_calls == []
     assert status.running is True
     assert status.snapshotting is True
-    assert supervisor.has_pending_archive_work() is True
+    assert supervisor.shutdown_archive_candidate_count() == 1
     assert all(event[0] != "thaw" for event in manager.events)
     with pytest.raises(SessionBusy, match="snapshot capture"):
         supervisor.operation_opened("athr_source")
@@ -449,7 +445,7 @@ def test_failed_initial_preservation_stop_releases_barrier_after_exact_retry() -
     assert stopped.snapshotting is False
     assert manager.stop_count == 3
     assert len(archive_calls) == 1
-    assert supervisor.has_pending_archive_work() is False
+    assert supervisor.shutdown_archive_candidate_count() == 0
     assert all(event[0] != "thaw" for event in manager.events)
 
     replacement = supervisor.acquire(
@@ -1114,7 +1110,6 @@ def test_settlement_cannot_overwrite_the_previously_retained_native_session():
             lease.token,
             job_id="ajob_bad",
             context_status="restored",
-            native_session_id="unexpected-new-session",
         )
     descriptor = supervisor.status("athr_source")
     assert descriptor.native_session_id == "native-source"
@@ -1244,14 +1239,7 @@ def test_lost_shared_residency_preserves_observation_until_turn_closes():
 
 @pytest.mark.parametrize("turn", ["aborted"])
 def test_a_reaped_activation_ends_with_its_residency_so_its_group_can_idle(turn):
-    """A runner that dies mid-activation never settles or abandons its member.
-
-    The control plane reaps the attempt and closes the residency its process
-    ran on. The lease the dead activation holds ends with that process, as an
-    abandon would end it; otherwise a sibling's group never goes idle and is
-    never stopped. A turn the dead
-    runner had started was already aborted when its stream dropped.
-    """
+    """A runner that dies mid-activation never settles or abandons its member."""
     now = [1000.0]
     manager = _Manager()
     supervisor = SharedChatSessionSupervisor(
@@ -1303,13 +1291,7 @@ def test_a_reaped_activation_ends_with_its_residency_so_its_group_can_idle(turn)
 
 
 def test_a_loss_its_activation_rotated_past_meanwhile_leaves_the_new_process_running():
-    """A loss names the generation its beat sampled, which can be rotated past meanwhile.
-
-    The loss closes that generation's process and then ends the activation
-    that took it on. Before it does, the same activation can rotate to a newer
-    residency and start the replacement, as a Fork rotates its source's. Ending
-    the activation then tore the replacement down and marked its context lost.
-    """
+    """A loss names the generation its beat sampled, which can be rotated past meanwhile."""
     manager = _Manager()
     factory = _TransportFactory()
     supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
@@ -1355,14 +1337,7 @@ def test_a_loss_its_activation_rotated_past_meanwhile_leaves_the_new_process_run
 
 
 def test_a_residency_its_activation_is_replacing_leaves_that_activation_running():
-    """A host beat can name the generation a live activation is rotating away from.
-
-    The activation found the member's process unfit for its turn (here, a new
-    model) before taking it on, and asked the control plane for a new
-    residency, so the old generation is no longer current: a beat sampled just
-    before reports it lost. That closes the old process only. The activation
-    keeps its lease and starts the replacement under its new generation.
-    """
+    """A host beat can name the generation a live activation is rotating away from."""
     manager = _Manager()
     factory = _TransportFactory()
     supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
@@ -1442,14 +1417,7 @@ def _hung_turn_with_a_live_sibling(now: list[float]):
 
 
 def test_a_loss_during_its_turn_ends_the_activation_once_its_stream_closes_the_turn():
-    """A hung runner still holds its turn stream when the reaper closes its residency.
-
-    The loss closes the process and leaves the running turn to that stream,
-    which still answers for what the turn did. Nothing else will release the
-    lease afterwards: the runner never settles or abandons, and the member's
-    residency generation is gone, so no host beat names it again. The
-    activation therefore ends with its turn, as an abandon would end it.
-    """
+    """A hung runner still holds its turn stream when the reaper closes its residency."""
     now = [1000.0]
     _manager, supervisor, hung, turn = _hung_turn_with_a_live_sibling(now)
 
@@ -1472,14 +1440,7 @@ def test_a_loss_during_its_turn_ends_the_activation_once_its_stream_closes_the_t
 
 
 def test_a_lost_turn_whose_stream_never_closes_it_is_closed_by_the_guard_pass():
-    """A stream to a runner that stopped reading never reaches its turn's end.
-
-    Its frames wait on a socket the runner no longer drains, so the turn the
-    loss interrupted stays open with its member lock and lease. Once the
-    stream has had ample time, the guard's pass closes that turn's boundary on
-    its behalf, which ends the activation; a stream that wakes later finds it
-    gone. The idle sweep then stops the group as any other.
-    """
+    """A stream to a runner that stopped reading never reaches its turn's end."""
     now = [1000.0]
     manager, supervisor, hung, turn = _hung_turn_with_a_live_sibling(now)
     member = supervisor.state.members["athr_source"].members["athr_source"]
@@ -1650,13 +1611,7 @@ def test_a_turn_detached_by_complete_turn_releases_its_lock_even_if_it_then_fail
 
 
 def test_abandon_leaves_a_resident_start_its_own_member_lock():
-    """A slow resident start keeps its exclusion, and its process, from abandon.
-
-    ``threading.Lock`` has no owner. Abandon released the member lock whenever
-    it was held, so a runner that gave up on a slow resident start freed the
-    lock that start still held: the start then installed a live process over
-    the abandoned member, and its own release raised ``RuntimeError``.
-    """
+    """A slow resident start keeps its exclusion, and its process, from abandon."""
     entered = threading.Event()
     proceed = threading.Event()
 

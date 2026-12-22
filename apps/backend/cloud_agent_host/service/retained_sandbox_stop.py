@@ -10,12 +10,9 @@ from cloud_agent_host.logging_utils import get_logger
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-# Log records keep the name they had while all of this was runner.py.
 logger = get_logger("cloud_agent_host.runner")
 
-
 _RETAINED_STOP_COMMAND_MAX = 128
-
 
 _RetainedStopKey = tuple[str, int, int]
 
@@ -24,21 +21,12 @@ class RetainedSandboxStopWorker:
     """Keep synchronous sandbox manager stops off the host-heartbeat thread.
 
     The control plane repeats a durable stop fence until Docker reports the
-    group stopped. Exact duplicate fences are ignored and overflow is left for
-    a later heartbeat. Closing discards pending work but joins the one request
-    already in flight, including a bounded synchronous final archive.
+    group stopped, so duplicates are ignored and overflow waits for a later
+    heartbeat. Closing joins the one request already in flight.
     """
 
-    def __init__(
-        self,
-        apply: Callable[[list[dict[str, Any]]], None],
-        *,
-        max_commands: int = _RETAINED_STOP_COMMAND_MAX,
-    ) -> None:
-        if max_commands < 1:
-            raise ValueError("retained stop worker capacity must be positive")
+    def __init__(self, apply: Callable[[list[dict[str, Any]]], None]) -> None:
         self._apply = apply
-        self._max_commands = max_commands
         self._condition = threading.Condition()
         self._pending: dict[_RetainedStopKey, dict[str, Any]] = {}
         self._active: set[_RetainedStopKey] = set()
@@ -77,7 +65,7 @@ class RetainedSandboxStopWorker:
                     continue
                 if key in self._pending or key in self._active:
                     continue
-                if len(self._pending) + len(self._active) >= self._max_commands:
+                if len(self._pending) + len(self._active) >= _RETAINED_STOP_COMMAND_MAX:
                     overflow += 1
                     continue
                 self._pending[key] = dict(command)
@@ -100,7 +88,7 @@ class RetainedSandboxStopWorker:
                 extra={
                     "event": "agent_retained_stop_queue_full",
                     "count": overflow,
-                    "capacity": self._max_commands,
+                    "capacity": _RETAINED_STOP_COMMAND_MAX,
                 },
             )
 

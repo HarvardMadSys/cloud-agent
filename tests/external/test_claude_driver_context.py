@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from tests.external.test_credential_rotation import _pinned_cli_version
 from tests.support.claude_cli import FakeAnthropicGateway
+from tests.support.model_urls import connection_url
 
 import cloud_agent_host.drivers as drivers
 import cloud_agent_host.runtimes.claude.session as claude_session
@@ -58,9 +59,8 @@ def native_driver(tmp_path, monkeypatch):
 
     context = drivers.LaunchContext(
         workdir=str(workdir),
-        model_base_url=f"http://127.0.0.1:{gateway.port}",
+        model_base_url=connection_url("claude-code", f"http://127.0.0.1:{gateway.port}"),
         credential="local-context-test",
-        provides_isolation=False,
         state_dir=str(tmp_path),
         spawn_live=spawn,
     )

@@ -90,7 +90,7 @@ describe('TokenStats, reported', () => {
     );
     expect(within(card).getByText('5.9M')).toBeInTheDocument();
     expect(row(card, 'Input, not cached')).toContain('5.8M');
-    expect(row(card, 'Output (with reasoning)')).toContain('89.7k');
+    expect(row(card, 'Output (with reasoning)')).toContain('89.7K');
     // A measured zero is a fact and is shown as one.
     expect(row(card, 'Cache read')).toContain('0');
     expect(within(card).getByText('Cache hit 0%')).toBeInTheDocument();
@@ -109,8 +109,8 @@ describe('TokenStats, reported', () => {
       }),
     );
 
-    expect(row(card, 'Input, not cached')).toContain('1k');
-    expect(row(card, 'Cache read')).toContain('9k');
+    expect(row(card, 'Input, not cached')).toContain('1K');
+    expect(row(card, 'Cache read')).toContain('9K');
     expect(row(card, 'Cache write')).toContain('500');
     expect(within(card).getByText('Cache hit 86%')).toBeInTheDocument();
     const tip = (label: string) => within(card).getByText(label).closest('li')!.title;
@@ -128,6 +128,11 @@ describe('TokenStats, reported', () => {
     );
     expect(within(card).queryByText('Cache read')).not.toBeInTheDocument();
     expect(within(card).queryByText(/Cache hit/)).not.toBeInTheDocument();
+  });
+
+  it('never writes a cache hit above zero as 0%', () => {
+    const card = show(makeStats({ cache_hit_ratio: 0.004 }));
+    expect(within(card).getByText('Cache hit <1%')).toBeInTheDocument();
   });
 
   it('shows a measured zero speed instead of treating it as missing', () => {
@@ -164,7 +169,7 @@ describe('TokenStats, reported', () => {
     expect(within(card).getByText('Loading context…')).toBeInTheDocument();
     expect(within(card).queryByText('Nothing recorded yet.')).not.toBeInTheDocument();
     fireEvent.click(within(card).getByRole('button', { name: 'Estimated' }));
-    expect(within(card).getByText('59.4k')).toBeInTheDocument();
+    expect(within(card).getByText('59.4K')).toBeInTheDocument();
   });
 
   it('says the totals could not be read when the read failed, not that nothing was recorded', () => {
@@ -186,8 +191,8 @@ describe('TokenStats, estimated', () => {
     const card = show(makeStats());
     fireEvent.click(within(card).getByRole('button', { name: 'Estimated' }));
 
-    expect(within(card).getByText('59.4k')).toBeInTheDocument();
-    expect(row(card, 'User messages')).toContain('9.9k');
+    expect(within(card).getByText('59.4K')).toBeInTheDocument();
+    expect(row(card, 'User messages')).toContain('9.9K');
     expect(within(card).getByText('estimated')).toBeInTheDocument();
   });
 });

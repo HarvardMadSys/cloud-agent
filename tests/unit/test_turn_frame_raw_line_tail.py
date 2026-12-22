@@ -1,10 +1,4 @@
-"""A turn's frames carry no more of a raw line than the runner keeps of it.
-
-The runner keeps only the last ``STDERR_TAIL_BYTES`` of a turn's raw lines, so
-the sandbox manager sends each line's tail, not the whole line, across the
-loopback. A turn's stderr and the reason it failed are sent as they were kept,
-uncut: the runner masks them before it cuts them.
-"""
+"""A turn's frames carry no more of a raw line than the runner keeps of it."""
 
 from __future__ import annotations
 
@@ -14,7 +8,11 @@ import threading
 from types import SimpleNamespace
 
 import pytest
-from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
+from tests.support.sandbox_manager_stand_ins import (
+    QuestionlessTurn,
+    SharedSupervisor,
+    manager_app,
+)
 from tests.unit.test_secret_redaction import STRADDLED, held_pieces
 
 from cloud_agent_host.bounded_output import STDERR_TAIL_BYTES, TextTail, utf8_tail
@@ -25,21 +23,14 @@ from cloud_agent_host.manager_api.models import SharedTurnRequest
 
 @pytest.mark.asyncio
 async def test_a_turn_frame_carries_no_more_of_a_raw_line_than_the_runner_keeps():
-    """A line the runner's tail holds whole is sent as it is; a longer one, only that tail.
-
-    The runner keeps the last ``STDERR_TAIL_BYTES`` of the raw lines, yet each
-    frame carried its line whole, up to eight MiB, across the loopback and
-    through the runner's parse and encode, to be cut there. A line the tail
-    holds is sent byte for byte as before, and a longer one leaves the
-    runner's tail as it was, but for the piece of a character the cut split.
-    """
+    """A line the runner's tail holds whole is sent as it is; a longer one, only that tail."""
     fits = 'fits 界😀 "\\ \n'
     ascii_line = "x" * (3 * STDERR_TAIL_BYTES) + "end"
     # Three bytes a character: the last STDERR_TAIL_BYTES split one.
     wide_line = "界" * STDERR_TAIL_BYTES
     released = threading.Event()
 
-    class LongLines:
+    class LongLines(QuestionlessTurn):
         @staticmethod
         def lines():
             for line in (fits, ascii_line, wide_line):
@@ -95,28 +86,19 @@ async def test_a_turn_frame_carries_no_more_of_a_raw_line_than_the_runner_keeps(
 
 @pytest.mark.parametrize("limit", [0, -1])
 def test_a_tail_of_no_bytes_keeps_nothing(limit):
-    """A limit of zero or less keeps nothing of a line, as ``TextTail(limit=0)`` keeps nothing.
-
-    Slicing a line from ``-0`` takes all of it, and from ``1`` all but its
-    first character, so a cut made by the limit alone kept some of the line.
-    """
+    """A limit of zero or less keeps nothing of a line, as ``TextTail(limit=0)`` keeps nothing."""
     assert utf8_tail("界😀界", limit) == ""
 
 
 @pytest.mark.parametrize("failure", [None, "the turn failed: "])
 def test_a_turns_last_frame_carries_its_stderr_and_reason_uncut(failure):
-    """Cut here, before the runner masks them, a value at the cut kept a piece of itself.
-
-    The stderr is the end the process kept (``STDERR_TAIL_BYTES``) and the
-    reason is the error's own text; the runner keeps the end of the one and
-    the start of the other once it has masked them.
-    """
+    """Cut here, before the runner masks them, a value at the cut kept a piece of itself."""
     stderr = "z" * 100 + STRADDLED + "y" * (4000 - 12)
     prefix = failure or ""
     reason = f"{prefix}{'x' * (1000 - 12 - len(prefix))}{STRADDLED}{'z' * 100}"
     assert held_pieces(stderr[-4000:]) and held_pieces(reason[:1000])
 
-    class Turn:
+    class Turn(QuestionlessTurn):
         @staticmethod
         def lines():
             return iter(())

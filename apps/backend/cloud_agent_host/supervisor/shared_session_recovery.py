@@ -29,9 +29,8 @@ logger = logging.getLogger(__name__)
 class SharedSessionRecovery:
     """Drain finalization before closing archive services, never on ASGI's pool.
 
-    The reconciler reserves each exact group's lifecycle check before submit.
-    That reservation deduplicates listings and fences mutations until recovery
-    finishes. Explicit reconciliation and startup stay synchronous.
+    The reconciler reserves each group's lifecycle check before submit, which
+    deduplicates listings and fences mutations until recovery finishes.
     """
 
     def __init__(self, state: SharedSessionState, recover: RecoverGroup) -> None:
@@ -52,7 +51,6 @@ class SharedSessionRecovery:
             self._closed = True
             executor = self._executor
         if executor is not None:
-            # Do not cancel queued checks or abandon archive services in use.
             executor.shutdown(wait=True)
         with self._lock:
             self._executor = None
@@ -66,7 +64,7 @@ class SharedSessionRecovery:
         read_marker: bool,
         background: bool,
     ) -> list[SharedSessionDescriptor] | None:
-        """Run or enqueue one already-reserved exact-group recovery."""
+        """Run or enqueue one already-reserved group recovery."""
         if not background:
             return self._recover(check, inspection, discovered, read_marker)
         try:
@@ -77,8 +75,6 @@ class SharedSessionRecovery:
                     self._executor = ThreadPoolExecutor(
                         max_workers=1, thread_name_prefix="shared-sandbox-recovery"
                     )
-                # At most one queued item per reserved group, regardless of
-                # how many heartbeats request observations while it uploads.
                 self._executor.submit(
                     self._recover_background, check, inspection, discovered, read_marker
                 )
@@ -111,8 +107,7 @@ class SharedSessionRecovery:
                 check, inspection, discovered=discovered, read_marker=read_marker
             )
         except SandboxError as exc:
-            # A changed/lost group retains its last observation and can retry
-            # next listing; it must not cost other groups their observations.
+            # One changed group must not cost the others their observations.
             logger.warning(
                 "shared sandbox group was not reconciled",
                 extra={

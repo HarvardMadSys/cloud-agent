@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from tests.support.model_urls import connection_url
+
 from cloud_agent_host.drivers import LaunchContext, TurnInput
 from cloud_agent_host.runtimes import SubscriptionBaseUrl
 from cloud_agent_host.runtimes.live import get_driver
@@ -480,7 +482,7 @@ class _Script:
     #: ``ANSWER``, said after everything else.
     answer: list[dict[str, Any]]
     model: str = "m"
-    model_base_url: str = "http://gw"
+    model_base_url: str = ""
 
 
 def _bridge_script(driver: str) -> _Script:
@@ -596,9 +598,8 @@ def opened_session(runtime_id: str, state_dir: str) -> tuple[ScriptedProcess, An
     process.feed = [json.dumps(line) for line in script.opening]
     context = LaunchContext(
         workdir="/w",
-        model_base_url=script.model_base_url,
+        model_base_url=script.model_base_url or connection_url(runtime_id),
         credential="" if runtime_id == "grok" else "agr",
-        provides_isolation=True,
         state_dir=state_dir,
         spawn_live=lambda _argv, _env: process,  # type: ignore[arg-type, return-value]
         member_config_dir="/home/agent/member",

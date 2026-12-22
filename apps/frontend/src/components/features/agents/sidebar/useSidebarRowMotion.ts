@@ -1,5 +1,6 @@
 import { type RefObject } from 'react';
 import { useFlipRows } from '@/lib/useFlipRows';
+import type { TreeRow } from './sidebarTree';
 
 /**
  * The task list's rows slide to where a pin, an archive or a drag puts them
@@ -19,4 +20,9 @@ export function useSidebarRowMotion(
  */
 export function taskFlipKey(key: string, search: boolean | undefined): string | undefined {
   return search ? undefined : key;
+}
+
+/** The task whose fold hides a fork's row, so that a family of any size fades as it is folded. */
+export function taskFlipUnder(tree: TreeRow | undefined): string | undefined {
+  return tree?.parent?.row.key;
 }

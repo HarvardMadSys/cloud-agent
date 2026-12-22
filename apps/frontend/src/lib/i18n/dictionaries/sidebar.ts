@@ -56,6 +56,8 @@ export const sidebarEn = {
   'sidebar.unpinTask': 'Unpin task',
   'sidebar.archiveTask': 'Archive task',
   'sidebar.archiveFailed': 'Could not archive the task.',
+  'sidebar.taskArchived': 'Task archived',
+  'sidebar.undoArchive': 'Undo',
   'sidebar.moreActions': 'More actions for {title}',
   'sidebar.moreActionsTask': 'More actions',
   'sidebar.deleteForever': 'Permanently delete…',

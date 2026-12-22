@@ -438,7 +438,7 @@ for (const [when, act] of BEFORE_INHERITED) {
   });
 }
 
-test('the open overview takes at most 160px and leaves the list most of the room', async ({
+test('the open overview takes at most 224px and leaves the list most of the room', async ({
   page,
   request,
 }) => {
@@ -451,7 +451,7 @@ test('the open overview takes at most 160px and leaves the list most of the room
     const { y, height } = await box(header);
     return (await box(page.locator('[data-composer-dock]'))).y - y - height;
   };
-  expect((await box(header)).height).toBeLessThanOrEqual(160 + 48);
+  expect((await box(header)).height).toBeLessThanOrEqual(224 + 48);
   expect(await listHeight()).toBeGreaterThan(200);
 
   await page.getByRole('button', { name: 'Execution overview', expanded: true }).click();

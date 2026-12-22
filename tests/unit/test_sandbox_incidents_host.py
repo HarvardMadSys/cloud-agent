@@ -1,17 +1,4 @@
-"""The host's sandbox incident observer: what becomes a row, and when it is sent.
-
-Each property is one way an incident record could mislead an operator, the
-user or the agent:
-
-- a stop the platform asked for must not read as a crash;
-- a crash loop must not flood the table, and nothing may be counted by
-  changing a row already sent (the table is append-only);
-- one member's MCP failure must reach that member only, even after its slot
-  is reused;
-- a row is held until the control plane confirms it, and sent again until then;
-- a shutdown must not wait for an event that may never come, nor read as a
-  lost event stream.
-"""
+"""The host's sandbox incident observer: what becomes a row, and when it is sent."""
 
 from __future__ import annotations
 
@@ -31,7 +18,6 @@ from typing import TYPE_CHECKING
 import httpx
 import pytest
 
-from cloud_agent_host.observe.resources import Sample
 from cloud_agent_host.observe.sandbox_resources import DockerResourceReading
 from cloud_agent_host.sandbox_incidents import (
     BROWSER_JOURNAL,
@@ -160,14 +146,14 @@ def test_a_stop_the_platform_asked_for_is_not_an_incident() -> None:
     incidents = _observer()
     incidents.handle_event(_event("kill", 100, signal="15"))
     incidents.handle_event(_event("die", 105, exitCode="143"))
-    assert incidents.pending("sb") == []
+    assert incidents.outbox.pending("sb") == []
 
 
 def test_an_exit_nobody_asked_for_and_an_oom_are_incidents() -> None:
     incidents = _observer()
     incidents.handle_event(_event("oom", 100))
     incidents.handle_event(_event("die", 101, exitCode="137"))
-    rows = incidents.pending("sb")
+    rows = incidents.outbox.pending("sb")
     assert [row["kind"] for row in rows] == ["out_of_memory", "container_exited"]
     assert rows[1]["details"]["exit_code"] == 137
     assert rows[0]["incident_id"].startswith("docker:cccccccccccc:")
@@ -176,7 +162,7 @@ def test_an_exit_nobody_asked_for_and_an_oom_are_incidents() -> None:
 def test_another_containers_events_are_ignored() -> None:
     incidents = _observer()
     incidents.handle_event({**_event("oom", 100), "id": "d" * 64, "Actor": {"ID": "d" * 64}})
-    assert incidents.pending("sb") == []
+    assert incidents.outbox.pending("sb") == []
 
 
 # -- replays are counted once ---------------------------------------------------------
@@ -189,18 +175,18 @@ def test_a_replayed_docker_event_is_not_a_repeat() -> None:
         incidents.handle_event(_event("oom", 100))
     incidents.outbox._clock.now += 120  # the window closes
     incidents.outbox.tick()
-    assert [row["kind"] for row in incidents.pending("sb")] == ["out_of_memory"]
+    assert [row["kind"] for row in incidents.outbox.pending("sb")] == ["out_of_memory"]
 
 
 def test_a_replay_after_its_row_was_confirmed_is_still_the_same_observation() -> None:
     incidents = _observer()
     incidents.handle_event(_event("oom", 100))
-    [row] = incidents.pending("sb")
+    [row] = incidents.outbox.pending("sb")
     incidents.confirm({"sb": [row["incident_id"]]})
     incidents.handle_event(_event("oom", 100))
     incidents.outbox._clock.now += 3600
     incidents.outbox.tick()
-    assert incidents.pending("sb") == []
+    assert incidents.outbox.pending("sb") == []
 
 
 def test_two_different_events_in_a_window_are_one_row_and_a_repeat() -> None:
@@ -210,7 +196,7 @@ def test_two_different_events_in_a_window_are_one_row_and_a_repeat() -> None:
     incidents.handle_event(_event("oom", 130))  # that one's replay
     incidents.outbox._clock.now += 3600
     incidents.outbox.tick()
-    rows = incidents.pending("sb")
+    rows = incidents.outbox.pending("sb")
     assert [(row["kind"], row["count"]) for row in rows] == [
         ("out_of_memory", 1),
         ("out_of_memory.repeated", 1),
@@ -295,9 +281,9 @@ def test_closing_ends_a_quiet_daemons_stream_at_once_and_reports_nothing_lost(
     others = _observer_threads()
     incidents = _observer()
     incidents.start()
-    _until(lambda: incidents.pending("sb"))
+    _until(lambda: incidents.outbox.pending("sb"))
     # The subscription is open and read; the daemon now sends nothing more.
-    assert [row["kind"] for row in incidents.pending("sb")] == ["out_of_memory"]
+    assert [row["kind"] for row in incidents.outbox.pending("sb")] == ["out_of_memory"]
     _closes_at_once(incidents, others)
 
     # Started again, it subscribes again, and closing ends that as promptly.
@@ -349,7 +335,7 @@ def test_a_failure_stays_with_its_member_after_the_slot_is_reused() -> None:
         {"sb": {0: "new-thread"}},
     )
     incidents.drain("sb")
-    assert [row["thread_id"] for row in incidents.pending("sb")] == ["old-thread"]
+    assert [row["thread_id"] for row in incidents.outbox.pending("sb")] == ["old-thread"]
 
 
 def test_a_stopped_members_journal_is_still_read_and_still_its_own() -> None:
@@ -364,7 +350,7 @@ def test_a_stopped_members_journal_is_still_read_and_still_its_own() -> None:
     incidents.sync([{"sandbox_id": "sb", "container_id": CONTAINER, "running": True}], {"sb": {}})
     incidents.drain("sb")
     assert slot_journal(3) in requests[0]["journals"]  # no member holds slot 3 now
-    assert [row["thread_id"] for row in incidents.pending("sb")] == ["old-thread"]
+    assert [row["thread_id"] for row in incidents.outbox.pending("sb")] == ["old-thread"]
 
 
 def test_failures_in_one_slot_go_to_whichever_member_each_was_served_to() -> None:
@@ -372,7 +358,10 @@ def test_failures_in_one_slot_go_to_whichever_member_each_was_served_to() -> Non
     reply = {slot_journal(0): [_mcp(OLD, 1), _mcp(NEW, 2)]}
     incidents = _observer(lambda *_: json.dumps(reply).encode(), members=members)
     incidents.drain("sb")
-    assert [row["thread_id"] for row in incidents.pending("sb")] == ["old-thread", "new-thread"]
+    assert [row["thread_id"] for row in incidents.outbox.pending("sb")] == [
+        "old-thread",
+        "new-thread",
+    ]
 
 
 def test_the_member_registry_is_bounded_and_keeps_the_newest() -> None:
@@ -389,7 +378,8 @@ def test_the_member_registry_is_bounded_and_keeps_the_newest() -> None:
 
 def _reading(memory: int, pids: int) -> DockerResourceReading:
     return DockerResourceReading(
-        counters=Sample(mono=0.0, mem_bytes=memory),
+        mono=0.0,
+        mem_bytes=memory,
         memory_limit_bytes=1000,
         pids=pids,
         pids_limit=100,
@@ -400,11 +390,11 @@ def test_a_reading_near_a_limit_is_one_incident_until_it_falls_back() -> None:
     incidents = _observer()
     for memory in (950, 990, 850):  # stays above the re-arm line
         incidents.observe_reading(CONTAINER, _reading(memory, 10))
-    assert [row["kind"] for row in incidents.pending("sb")] == ["memory_high"]
-    assert incidents.pending("sb")[0]["details"] == {"peak": 950, "limit": 1000}
+    assert [row["kind"] for row in incidents.outbox.pending("sb")] == ["memory_high"]
+    assert incidents.outbox.pending("sb")[0]["details"] == {"peak": 950, "limit": 1000}
 
     incidents.observe_reading(CONTAINER, _reading(100, 95))  # re-arms memory; pids high
-    assert [row["kind"] for row in incidents.pending("sb")] == ["memory_high", "pids_high"]
+    assert [row["kind"] for row in incidents.outbox.pending("sb")] == ["memory_high", "pids_high"]
 
 
 # -- journals ------------------------------------------------------------------------
@@ -434,7 +424,7 @@ def test_journals_are_read_from_their_cursor_and_owned_by_the_member_served() ->
 
     incidents = _observer(read)
     assert incidents.drain("sb") == 2
-    rows = incidents.pending("sb")
+    rows = incidents.outbox.pending("sb")
     assert [row["kind"] for row in rows] == ["browser_crashed", "mcp_server_failed"]
     assert rows[0]["scope"] == "sandbox" and rows[0]["details"]["signal"] == 11
     member = rows[1]
@@ -462,7 +452,7 @@ def test_an_unknown_or_malformed_journal_line_is_ignored() -> None:
     }
     incidents = _observer(lambda *_: json.dumps(reply).encode())
     incidents.drain("sb")
-    assert incidents.pending("sb") == []
+    assert incidents.outbox.pending("sb") == []
 
 
 @pytest.mark.parametrize("ts", [1e12, 1.0, "soon"])
@@ -481,7 +471,7 @@ def test_a_journal_time_far_from_the_hosts_is_replaced_by_the_hosts(ts) -> None:
     )
     incidents = _observer(lambda *_: json.dumps({slot_journal(0): [line]}).encode())
     incidents.drain("sb")
-    assert [row["observed_at"] for row in incidents.pending("sb")] == [1_800_000_000.0]
+    assert [row["observed_at"] for row in incidents.outbox.pending("sb")] == [1_800_000_000.0]
 
 
 def test_the_drain_script_reads_only_lines_past_each_cursor(tmp_path: Path) -> None:
@@ -489,7 +479,9 @@ def test_the_drain_script_reads_only_lines_past_each_cursor(tmp_path: Path) -> N
     browser.write_text("\n".join([_line("j", 1, "a"), _line("j", 2, "b"), "garbage"]) + "\n")
     slot.write_text(_line("k", 5, "c") + "\n")
     request = {
-        "journals": {str(browser): ["j", 1], str(slot): ["other", 9], str(tmp_path / "x"): None}
+        "journals": {str(browser): ["j", 1], str(slot): ["other", 9], str(tmp_path / "x"): None},
+        "known": {},
+        "budget": MAX_DRAIN_BYTES,
     }
     result = subprocess.run(
         [sys.executable, "-I", "-c", DRAIN_SCRIPT],
@@ -504,17 +496,14 @@ def test_the_drain_script_reads_only_lines_past_each_cursor(tmp_path: Path) -> N
 
 
 def test_a_drain_prints_no_more_than_its_budget_however_its_lines_escape(tmp_path: Path) -> None:
-    """A journal is the sandbox's to write: its lines' length is no bound on what they print.
-
-    Each of these characters is one in its line and twelve once printed.
-    """
+    """A journal is the sandbox's to write: its lines' length is no bound on what they print."""
     slot = tmp_path / "slot.jsonl"
     lines = [
         json.dumps({"journal": "k", "seq": seq, "note": "\U0001f600" * 200}, ensure_ascii=False)
         for seq in range(1, 3001)
     ]
     slot.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    request = {"journals": {str(slot): ["", 0]}, "budget": MAX_DRAIN_BYTES}
+    request = {"journals": {str(slot): ["", 0]}, "known": {}, "budget": MAX_DRAIN_BYTES}
 
     result = subprocess.run(
         [sys.executable, "-I", "-c", DRAIN_SCRIPT],

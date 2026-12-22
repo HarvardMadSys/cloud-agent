@@ -1,13 +1,7 @@
 """In-memory ownership the supervisor's components share: one lock over every group.
 
-:class:`SharedSessionState` owns the metadata lock and its condition, the
-group and membership maps, the sandboxes a registration is creating, and the
-input held for turns that have not started here. The supervisor constructs one
-and hands that same object to each of its components, which read and change
-these only under its lock. The lock protects in-memory ownership only: Docker,
-marker and archive I/O run without it, and their results are revalidated under
-it. The methods here are the checks and the bookkeeping more than one
-component makes under that lock.
+The lock protects in-memory ownership only: Docker, marker and archive I/O run without it, and
+their results are revalidated under it.
 """
 
 from __future__ import annotations
@@ -37,16 +31,11 @@ if TYPE_CHECKING:
     import builtins
     from collections.abc import Callable
 
-    from cloud_agent_host.drivers import DialectRuntime, PendingInput
-    from cloud_agent_host.observe.guest_observer import (
-        GuestObserverCursor,
-    )
+    from cloud_agent_host.drivers import DialectRuntime, HarnessTurn, PendingInput
+    from cloud_agent_host.observe.guest_observer import GuestObserverCursor
     from cloud_agent_host.observe.member_window_census import MemberWindow
     from cloud_agent_host.observe.tool_windows import ToolMarkReader
-    from cloud_agent_host.resident_transport import (
-        ResidentTransport,
-        ResidentTurn,
-    )
+    from cloud_agent_host.resident_transport import ResidentTransport
     from cloud_agent_host.supervisor.group_archive_policy import GroupArchivePolicy
     from cloud_agent_shared.sandbox_manager_wire import ContextStatus, ResidentState
 
@@ -90,37 +79,21 @@ class SharedSessionLease:
     context_status: ContextStatus
     resident_state: ResidentState
     resident_slot_id: int
-    #: What this activation actually did to the container: ``created``,
-    #: ``adopted``, ``started``, ``reused`` or ``unknown``. The runner cannot
-    #: derive it from the container's state afterwards, and the four startup
-    #: paths differ precisely by this action.
+    #: What this activation did to the container (``SandboxActionFacts.container_action``).
     container_action: str = "unknown"
-    #: Sub-stage durations measured in this process, if it is part of an
-    #: experiment. Durations only: another process's monotonic offsets would
-    #: not be comparable with the caller's.
+    #: Sub-stage durations measured in this process, if it is part of an experiment.
     stages: list[dict[str, Any]] = field(default_factory=list)
-    #: Which caller call this answers, echoed back so a retry is a second
-    #: fragment rather than a replacement for the first.
+    #: Which caller call this answers, echoed back.
     profiling_call_id: str | None = None
-    #: Whether this process finished collecting for that call. Distinct from
-    #: `stages` being empty: a reuse that legitimately did no timed work still
-    #: collected, and reporting it as missing made every reuse incomplete.
+    #: Whether this process finished collecting for that call, even with nothing to time.
     profiling_recorded: bool = False
     #: Whether that collection was cut short by this process's own deadline.
-    #: An empty `stages` means "collected and nothing to time" only when this
-    #: is false -- otherwise it means the stages were skipped and never
-    #: measured, which must not pass for a complete fragment.
     profiling_truncated: bool = False
-    #: Whether this call proved the group bridge, as ``ChatSandboxManager.start``
-    #: does before answering. The runner's commands for the turn rely on that
-    #: proof for a minute instead of repeating it. False when the same owner
-    #: acquires again and is handed its existing lease untouched.
+    #: Whether this call proved the group bridge, a proof the turn's commands rely on.
     network_verified: bool = False
     #: The installation snapshot the group's container was created from.
     environment_snapshot_id: str | None = None
-    #: Why a snapshot handed for this group was not used: ``unavailable``
-    #: (it could not be fetched or loaded here) or ``invalid`` (it does not
-    #: match its record). The group was created from the sandbox image instead.
+    #: Why a snapshot handed for this group was not used: ``unavailable`` or ``invalid``.
     environment_snapshot_failure: str | None = None
 
 
@@ -150,12 +123,8 @@ class SharedSessionDescriptor:
     native_session_id: str | None
     idle_deadline_monotonic: float | None
     context_status: ContextStatus
-    #: What the resident call did to the member's CLI process: ``reuse`` kept
-    #: the live process, ``resume`` reopened the native session, ``new``
-    #: started a process with no session to resume.
+    #: What the resident call did to the member's CLI process: ``reuse``, ``resume`` or ``new``.
     resident_action: str = "unknown"
-    #: Sub-stage durations measured in this process, if it is part of an
-    #: experiment. See :class:`SharedSessionLease`.
     stages: list[dict[str, Any]] = field(default_factory=list)
     #: See :class:`SharedSessionLease`.
     profiling_call_id: str | None = None
@@ -169,11 +138,10 @@ class SharedSessionDescriptor:
 class _LostTurn:
     """A running turn whose process a residency loss closed.
 
-    ``residency`` is the lease and the generation the loss named. The lease
-    ends when this turn's boundary closes, by its stream or by the sweep.
+    ``residency`` is the lease and the generation the loss named.
     """
 
-    turn: ResidentTurn[DialectRuntime]
+    turn: HarnessTurn[DialectRuntime]
     residency: tuple[str, int]
     lost_at: float
 
@@ -191,34 +159,41 @@ class _Member:
     last_settled_job_id: str | None = None
     lease_token: str | None = None
     lease_owner: str | None = None
-    #: The lease whose activation took on the member's process, by reusing it
-    #: or by starting it, and that process's residency generation. Losing
-    #: that residency ends the activation; losing one it is replacing, before
-    #: it has taken on the new one, does not.
+    #: The lease whose activation took on the member's process, and that process's residency
+    #: generation. Losing that residency ends the activation.
     lease_residency: tuple[str, int] | None = None
-    #: The running turn whose process a residency loss closed, if any. Its
-    #: activation ends with it.
+    #: The running turn whose process a residency loss closed; its activation ends with it.
     lost_turn: _LostTurn | None = field(default=None, repr=False)
     # Only the last completed activation can replay its acknowledgement.
     settlement_receipt: tuple[str, SharedSessionDescriptor] | None = field(default=None, repr=False)
     transport: ResidentTransport[DialectRuntime] | None = None
-    current_turn: ResidentTurn[DialectRuntime] | None = None
+    current_turn: HarnessTurn[DialectRuntime] | None = None
     activation_processes: tuple[tuple[int, int], ...] | None = None
     observer_cursor: GuestObserverCursor | None = None
     tool_mark_reader: ToolMarkReader | None = None
-    #: The member execution window this activation opened, if any. It is
-    #: dropped wherever the cursor is dropped: a window belongs to exactly one
-    #: activation, and a restarting member must never resume another one's.
+    #: Belongs to exactly one activation, as the cursor does.
     window: MemberWindow | None = None
     turn_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def clear_turn(self) -> None:
+        """Forget the turn, its fences and its measurement window."""
+        self.current_turn = None
+        self.activation_processes = None
+        self.observer_cursor = None
+        self.tool_mark_reader = None
+        self.window = None
+
+    def lose(self) -> None:
+        """Mark the member's context and process lost for good."""
+        self.context_status = "lost"
+        self.resident_state = "lost"
 
 
 @dataclass
 class _Group:
     spec: ChatSandboxSpec
     inspection: ChatSandboxInspection
-    #: The group's lifecycle: operations in progress, records, barriers, and
-    #: the run label. Only its own ``*_locked`` transitions change it.
+    #: Only its own ``*_locked`` transitions change it.
     life: GroupLifecycleState
     members: dict[str, _Member] = field(default_factory=dict)
     terminal_tokens: dict[str, str] = field(default_factory=dict)
@@ -227,8 +202,7 @@ class _Group:
     environment_snapshot_failure: str | None = None
     environment_cancel: threading.Event | None = field(default=None, repr=False)
     environment_owner: str | None = field(default=None, repr=False)
-    #: The lifecycle generation an admission last proved the network in, and
-    #: when that proof began (``shared_admission_proof``).
+    #: The lifecycle generation of the last admission proof, and when it began.
     network_proof: tuple[int, float] | None = None
     idle_deadline: float | None = None
     fork_mutex: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -252,7 +226,7 @@ class _LifecycleCheck:
 
 @dataclass(frozen=True)
 class _HeldInput:
-    """A message for an owner's turn that has not started on this sandbox manager yet."""
+    """A message for an owner's turn that has not started here yet."""
 
     owner: str
     pending: PendingInput
@@ -271,7 +245,6 @@ class SharedSessionState:
         idle_timeout_s: float,
     ) -> None:
         self.manager = manager
-        #: The final-archive policy, fixed for the supervisor's lifetime.
         self.archive = archive
         self.archives_finals = archive.archives_finals
         self.clock = clock
@@ -279,8 +252,7 @@ class SharedSessionState:
         self.idle_timeout_s = idle_timeout_s
         self.groups: dict[str, _Group] = {}
         self.members: dict[str, _Group] = {}
-        #: Sandboxes a registration is creating or adopting outside the lock.
-        #: The group does not exist yet, so this set is their admission barrier.
+        #: Sandboxes a registration is creating outside the lock: their admission barrier.
         self.creating: set[str] = set()
         self.held_inputs: dict[str, list[_HeldInput]] = {}
         self.lock = threading.RLock()
@@ -292,6 +264,13 @@ class SharedSessionState:
             self.condition,
             archives_finals=self.archives_finals,
             run=RunLabel(sealed_seq=sealed_seq),
+        )
+
+    def holds_locked(self, group: _Group, member: _Member) -> bool:
+        """Whether ``member`` is still exactly the one its thread has in ``group``."""
+        return (
+            self.members.get(member.thread_id) is group
+            and group.members.get(member.thread_id) is member
         )
 
     @staticmethod
@@ -318,9 +297,7 @@ class SharedSessionState:
         group.life.mark_lost_locked()
         group.idle_deadline = None
         for member in group.members.values():
-            member.context_status = "lost"
-            member.resident_state = "lost"
-        group.lifecycle.record_combination(site="container_lost")
+            member.lose()
 
     def accept_inspection_locked(
         self,
@@ -329,10 +306,8 @@ class SharedSessionState:
     ) -> ChatSandboxInspection:
         """Refresh status only for the immutable Docker object first adopted.
 
-        Docker names and ownership labels are reusable.  The container ID in
-        the group's first inspection is therefore its lifetime fence: never
-        replace it with a later same-name object, especially not before a
-        final archive whose key belongs to the original generation.
+        Docker names and labels are reusable, so the container ID of the group's first
+        inspection is its lifetime fence.
         """
         if inspection.container_id != group.inspection.container_id:
             self.mark_container_lost_locked(group)
@@ -355,7 +330,6 @@ class SharedSessionState:
             tuple(group.members.items()),
         )
         group.life.begin_check_locked(check)
-        group.lifecycle.record_combination(site="begin_lifecycle_check")
         return check
 
     def require_lifecycle_check_locked(self, check: _LifecycleCheck) -> None:
@@ -378,8 +352,7 @@ class SharedSessionState:
 
     def end_lifecycle_check_locked(self, check: _LifecycleCheck) -> None:
         """Release only this operation's reservation, including on failure."""
-        if check.group.life.end_check_locked(check):
-            check.group.lifecycle.record_combination(site="end_lifecycle_check")
+        check.group.life.end_check_locked(check)
 
     def require_current_inspection(self, group: _Group) -> ChatSandboxInspection:
         """Inspect and accept only the exact Docker object owned by ``group``."""
@@ -393,8 +366,8 @@ class SharedSessionState:
     def wait_while_locked(self, busy: Callable[[], str | None], *, deadline: float) -> None:
         """Wait on the condition while ``busy`` names a transition still in progress.
 
-        Gives up with that name once ``deadline`` passes. The lock is released
-        while waiting, so the caller rechecks anything it read before.
+        Gives up with that name at ``deadline``. The lock is released while waiting, so the
+        caller rechecks anything it read before.
         """
         while (reason := busy()) is not None:
             remaining = deadline - time.monotonic()
@@ -405,13 +378,7 @@ class SharedSessionState:
     def wait_for_start_locked(
         self, group: _Group, *, retry_failed: bool = False, wait_until: float | None = None
     ) -> None:
-        """Wait for an in-flight bridge check without holding the metadata lock.
-
-        Workspace reads and terminal opens revalidate even a running container.
-        Their temporary start fence must not reject an already leased member's
-        prompt. Callers recheck membership and activation after this wait,
-        which ends at ``wait_until`` (see :func:`conflict_deadline`).
-        """
+        """Wait for a start in progress; the caller rechecks what it read before."""
         self.wait_while_locked(
             lambda: group.lifecycle.busy_reason(Operation.START_WAIT),
             deadline=conflict_deadline(wait_until),
@@ -425,13 +392,8 @@ class SharedSessionState:
     def join_run_locked(group: _Group, start_seq: int | _SameRun | None) -> None:
         """Count a request admitted while the group runs in that run's label.
 
-        Called where the request is admitted, under the lock that keeps the
-        group from stopping before its work is done. A request without a
-        fence leaves the run unlabelled, so its checkpoint covers nothing.
-
-        A run with no label yet (one found going after a restart) takes the
-        request's: every request it ran before took a lower fence, and one
-        that arrives after its stop is refused as sealed.
+        A request without a fence leaves the run unlabelled, so its checkpoint covers nothing.
+        A run with no label yet takes the request's.
         """
         if start_seq is _SAME_RUN:
             return
@@ -447,8 +409,7 @@ class SharedSessionState:
     ) -> None:
         """Arm the idle deadline from ``last_activity``, or from now, if nothing holds it off.
 
-        A lost group's last observation may still say running, but nothing
-        stops it again: armed, the sweep would pick it on every pass.
+        A lost group may still read as running; armed, the sweep would pick it on every pass.
         """
         if (
             group.lifecycle.is_quiescent(allow_lifecycle_check=allow_lifecycle_check)
@@ -533,11 +494,3 @@ class SharedSessionState:
             profiling_recorded=recorded,
             profiling_truncated=truncated,
         )
-
-
-__all__ = [
-    "SharedMemberManifest",
-    "SharedSessionDescriptor",
-    "SharedSessionLease",
-    "SharedSessionState",
-]

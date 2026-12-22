@@ -1,10 +1,4 @@
-"""A runtime's credentials reach its resident exec by name, never on the client's argv.
-
-A resident exec lives for the whole residency, and every host user can read its
-argv. Every runtime that runs on a model connection is driven here; Grok Build
-runs on its owner's own sign-in alone and is handed no credential
-(``test_acp_session``).
-"""
+"""A runtime's credentials reach its resident exec by name, never on the client's argv."""
 
 from __future__ import annotations
 
@@ -12,6 +6,7 @@ import inspect
 from types import SimpleNamespace
 
 import pytest
+from tests.support.model_urls import connection_url
 from tests.unit.test_chat_sandbox import _inspect_payload
 
 from cloud_agent_host.container.chat_sandbox import (
@@ -30,21 +25,14 @@ from cloud_agent_shared.model_connections import runtime_protocol
 
 @pytest.mark.parametrize("name", [n for n in registered_runtimes() if runtime_protocol(n)])
 def test_every_runtime_credential_reaches_a_resident_exec_by_name_only(monkeypatch, name):
-    """Each runtime's live grant and MCP token stay off the resident client's argv.
-
-    A resident exec lives for the whole residency, and every host user can read
-    its argv. This drives each runtime's real live environment through
-    ``spawn``, so a credential handed over under a name the Docker client reads
-    for itself, which therefore still travels by value, fails here.
-    """
+    """Each runtime's live grant and MCP token stay off the resident client's argv."""
     grant, token = "agr.grant-sentinel", "mcp-token-sentinel"
     runtime = get_runtime(name)
     arguments = {
         "workdir": CHAT_WORKDIR,
         "model": "glm-5.1",
-        "model_base_url": "http://agent-gateway:8080",
+        "model_base_url": connection_url(name),
         "credential": grant,
-        "provides_isolation": True,
         "mcp_config": RuntimeMCPConfig(
             server_ids=("server",), base_url="http://agent-mcp:8000", credential=token
         ),

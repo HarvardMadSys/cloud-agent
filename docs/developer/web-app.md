@@ -481,7 +481,7 @@ with a square for its icon, so it does not compete with the message box's send
 button, and it stays until the run has ended.
 
 Left of the pill, the context meter shows the input size of the main agent's
-latest finished request, such as `38.8k / 200k · 19%`, and opens the Context
+latest finished request, such as `38.8K / 200K · 19%`, and opens the Context
 tab (`ContextMeter.tsx`). The window and the share show only when the agent
 reported a window. Claude Code reports its windows when a turn ends, so until
 then a run takes the window last reported in the conversation by a run of the
@@ -923,7 +923,9 @@ Claude Code's, OpenCode's, Kilo's and pi's command, read, write and edit tools,
 Codex's commands, and an ACP agent's call whose recorded `kind` is `execute`,
 `read` or `edit`. An MCP call and any other tool show their arguments as JSON.
 A trajectory row stays one line. A command's row ends with the last line of
-its output, and a file call's row shows its result only when the call failed.
+its output that has a letter or a digit, and a file call's row shows its result
+only when the call failed. A message or a to-do shows its inline code in the
+code font, without the backticks (`inlineCode.tsx`).
 The inspector and the **Detailed** view show a write or an edit as
 a diff of up to 200 lines, and a command's exit code when the runtime recorded
 one: Codex's `exit_code`, or the `Exit code N` line that starts a failed Claude
@@ -1225,6 +1227,7 @@ says what it counts and names the other view's number where the two differ:
 |---|---|---|
 | Elapsed time | The composer's status line, **Elapsed** in the Trajectory, and the total of Timing stats in Context | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded. A running attempt counts from the start its turn's row records to now, once a second, in both places from one value (`liveAttempts.ts`), and the Trajectory marks it with a pulsing dot. Its tooltip says that runs are left out while an attempt whose row records no start has not ended, or while the steps include a turn the page has not loaded. A turn's **Tool call measurements** show its own attempt's part. |
 | Using tools, other work | The parts of **Elapsed** in the Trajectory, and a turn's time split | The tool windows the sandbox measured (`tool_time_ms`), overlapping calls once. Other work is the elapsed time minus it. The Trajectory's card draws the two as shares of one bar under **Elapsed**; its folded strip names them in the tooltip of **Elapsed**. What a total leaves out, what `—` means, and that some tool calls are timed from messages, is in each number's tooltip. |
+| Call to result, Duration | A tool call's row in the Trajectory, and its details | **Call to result** is the time from the call's stored record to its result's, and is the one a row shows. **Duration** in the details is the tool's own run as the sandbox hooks measured it, with **Call to result** beside it. For a call without that measurement, **Duration** is the time between the two records. |
 | Timing stats slices | The share bar and the strip of Timing stats in Context | Each execution's first recorded event to its last, divided by `GET …/thread/context/timing` into tool runs, thinking, answers, tool arguments and model + harness. **Start-up and wrap-up** is the rest of the elapsed time. It is drawn only when every turn is loaded, every attempt has ended and has its length, and the elapsed time is longer than the spans; only then does the bar add up to the total over it. Otherwise the bar is the spans alone, and on a partly loaded page the total's tooltip says that runs are left out. The strip draws the recorded spans in order; its axis marks no end, since its length is not the elapsed time. |
 | Tool runs | Timing stats in Context | Each call to its result as the platform received them, outside model requests, overlapping calls once. It times the same calls as **Using tools** from the stored events, so the two can differ by a few seconds of delivery. |
 | Tool calls | The composer's status line | The steps of `executionSteps` that start from a tool call's record, from every turn, loaded or not. Every runtime writes one record per call, so the count means the same for each. |
@@ -1236,8 +1239,8 @@ says what it counts and names the other view's number where the two differ:
 | A request's composition | The parts under **What the agent sees now** and the Context browser | One read of `GET …/thread/context/requests/{event_id}` and one ledger of it, `requestLedger`: the system prompt and tool schemas the request meter measured, the text the platform added around the runs' prompts (`platform`), and the stored items by category. Both cards show the same total, and each category has the size the trend's hover gives it for that request. A part nothing measured is named as not recorded. A request of the newest turn is read again with each read of the view, because its measured prefix can arrive after it is listed; one with nothing to read yet is read again when it is shown again. |
 
 Token counts are written by `formatTokens` in
-[`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): lowercase k,
-uppercase M and B, and at most one decimal (`523.3k`, `5.8M`). An estimate is
+[`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): uppercase K,
+M and B, and at most one decimal (`523.3K`, `5.8M`). An estimate is
 written the same way: no number carries an approximation or lower-bound sign.
 Durations are written by `formatDuration` in the same file. The tool-call count is taken from the
 trajectory's projection. While a turn runs it is counted at most once every 15
@@ -1262,8 +1265,9 @@ heading. Its heading button, or a click on the small lanes, opens the full
 card, and its heading button folds it again. The choice is kept in the browser for every task
 (`agents.trajectory.overview.expanded`, `overviewPreference.ts`).
 
-The open card is at most 160px high, so the step list keeps its room, and what
-does not fit scrolls inside it.
+The open card is at most 224px high, so the step list keeps its room, and what
+does not fit scrolls inside it. That height shows its four lanes, their axis
+and the heading of the time breakdown, which says that there is more below.
 
 The card's axis counts steps in **Steps** and elapsed time since the run's
 first record in **Time**. A short run keeps the width of ten steps, so one
@@ -1643,7 +1647,7 @@ parent's model and connection together, and marks the selection unavailable
 rather than switch to another source with the same model name.
 
 Under a provided model, one line gives the context size and the input and output
-prices its provider lists (*200k context · $0.30 in / $1.20 out per 1M
+prices its provider lists (*200K context · $0.30 in / $1.20 out per 1M
 tokens*). A part the provider does not list is left out, and a listed price of
 zero reads *$0.00*; prices whose unit is in doubt are left out
 ([operations](operations.md#provided-models)). While a row shows either, a note under the last row says

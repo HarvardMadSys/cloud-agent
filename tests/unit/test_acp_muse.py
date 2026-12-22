@@ -1,10 +1,4 @@
-"""Muse Code's live session: the ACP session Grok Build uses, on Muse's own terms.
-
-What differs from Grok Build (``test_acp_session``) is tested here: how the
-member's ``muse acp`` is started, that only its owner's Meta sign-in may run
-it, and that the platform's instructions, which Muse Code does not read from
-``session/new``, go ahead of the first prompt of a new session and of no other.
-"""
+"""Muse Code's live session: the ACP session Grok Build uses, on Muse's own terms."""
 
 from __future__ import annotations
 
@@ -42,7 +36,6 @@ def _session(
         workdir="/workspace",
         model_base_url=base_url,
         credential="",
-        provides_isolation=True,
         state_dir=str(tmp_path),
         spawn_live=spawn_live,
         member_config_dir=_HOME,

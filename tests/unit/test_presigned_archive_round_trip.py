@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import io
 import tempfile
+from base64 import b64encode
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
@@ -44,9 +45,9 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
     S3_READ_TIMEOUT_S,
     SandboxArchiveAlreadyExists,
     SandboxArchiveReceipt,
-    SandboxArchiveS3Config,
     SandboxArchiveS3Uploader,
     SandboxArchiveUploadError,
+    archive_destination,
 )
 from cloud_agent_shared.environment_snapshots import owner_hash
 from cloud_agent_shared.sandbox_archive_settings import MIB, MIN_MULTIPART_PART_BYTES
@@ -93,9 +94,7 @@ def archive(monkeypatch: pytest.MonkeyPatch) -> Iterator[Archive]:
 
     with relayed_signer(store, versioning, credential) as signer:
         client = PresignedS3ArchiveClient(signer, transport=httpx.MockTransport(send))
-        uploader = SandboxArchiveS3Uploader(
-            SandboxArchiveS3Config.from_policy(PARTED), client=client
-        )
+        uploader = SandboxArchiveS3Uploader(archive_destination(PARTED), client=client)
         yield Archive(uploader, signer, s3, store, versioning, timeouts)
         uploader.close()
         client.close()
@@ -139,8 +138,8 @@ def test_an_initial_archive_is_written_once_and_a_lost_answer_is_found_again(
     stored = archive.s3.current(receipt.key)
     assert stored is not None and stored.body == body
     assert len(archive.s3.versions[receipt.key]) == 1
-    assert (receipt.etag, receipt.version_id) == (stored.etag, stored.version_id)
-    assert receipt.s3_checksum_sha256 == stored.checksum_sha256
+    assert receipt.version_id == stored.version_id
+    assert stored.checksum_sha256 == b64encode(hashlib.sha256(body).digest()).decode()
     assert (missing, found) == (False, True)
     # Both retries met S3's own condition; the stored object's metadata told them apart.
     assert [code for code, _message in archive.s3.refused] == [
@@ -177,8 +176,7 @@ def test_a_large_archive_goes_in_parts_signed_a_window_at_a_time(
 
     stored = archive.s3.current(receipt.key)
     assert stored is not None and stored.body == body
-    assert receipt.multipart and receipt.version_id == stored.version_id
-    assert receipt.s3_checksum_sha256 == stored.checksum_sha256
+    assert receipt.version_id == stored.version_id
     assert stored.checksum_sha256 is not None and stored.checksum_sha256.endswith("-3")
     assert archive.s3.uploads == {}
     # Parts of 5, 5 and 1 MiB and the completion were named before the first

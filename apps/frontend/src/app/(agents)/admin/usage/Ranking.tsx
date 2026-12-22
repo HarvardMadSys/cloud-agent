@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 
+import { formatShare } from '@/components/features/settings/usagePresent';
 import type {
   AdminUsageAccount,
   AdminUsageAggregate,
@@ -152,7 +153,7 @@ function rowDetail(usage: AdminUsageAggregate, tokens: number | null, part: numb
     tokens === null
       ? 'no usage reported yet'
       : `${number(tokens)} token${tokens === 1 ? '' : 's'} reported`,
-    `${Math.round(part * 100)}% of the selection`,
+    `${formatShare(part)} of the selection`,
   ].join(' · ');
 }
 

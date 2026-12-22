@@ -1,13 +1,7 @@
-"""Terminal and workspace-operation references: each keeps its group awake until it closes.
-
-Opening one admits it like any workspace mutation and proves the group network,
-or stands on a proof that still holds
-(:func:`~cloud_agent_host.supervisor.shared_admission_proof.admit_running`).
-"""
+"""Terminal and workspace-operation references: each keeps its group awake until it closes."""
 
 from __future__ import annotations
 
-import logging
 import math
 import secrets
 from typing import TYPE_CHECKING
@@ -29,10 +23,6 @@ if TYPE_CHECKING:
         _Member,
     )
 
-# The supervisor's operational log names are stable: this component logs
-# under the supervisor's logger, as it did before it was split out.
-logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
-
 
 class WorkspaceReferences:
     """Open and close the references that keep a group running."""
@@ -45,19 +35,13 @@ class WorkspaceReferences:
     def operation_opened(
         self, thread_id: str, *, start_seq: int | None = None
     ) -> tuple[str, SharedSessionDescriptor]:
-        """Reference-count one shared workspace operation without serializing it.
-
-        ``start_seq`` is the fence the control plane took for this request.
-        """
+        """Reference-count one shared workspace operation without serializing it."""
         return self._open_reference(thread_id, start_seq=start_seq, terminal=False)
 
     def terminal_opened(
         self, thread_id: str, *, start_seq: int | None = None
     ) -> tuple[str, SharedSessionDescriptor]:
-        """Reference-count one member-owned PTY against the shared group.
-
-        ``start_seq`` is the fence the control plane took for this request.
-        """
+        """Reference-count one member-owned PTY against the shared group."""
         return self._open_reference(thread_id, start_seq=start_seq, terminal=True)
 
     def _open_reference(
@@ -65,8 +49,7 @@ class WorkspaceReferences:
     ) -> tuple[str, SharedSessionDescriptor]:
         """Admit one terminal or workspace operation; its token keeps the group awake.
 
-        Admission proves the group network, or an operation's stands on a proof
-        that still holds (:func:`admit_running`); the caller runs on that proof.
+        ``start_seq`` is the fence the control plane took for this request.
         """
         kind = "terminal" if terminal else "operation"
         with self._state.lock:
@@ -74,18 +57,15 @@ class WorkspaceReferences:
         self._lifecycle.recover_start_archive_completion(group)
         with self._state.lock:
             self._state.wait_for_start_locked(group, retry_failed=True)
-            current_group, current_member = self._state.member(thread_id)
-            if current_group is not group or current_member is not member:
+            if not self._state.holds_locked(group, member):
                 raise SessionLeaseLost(f"shared membership changed before {kind} admission")
             group.lifecycle.admit(Operation.MUTATION)
             lifecycle_generation = group.life.generation
         admit_running(self._lifecycle, group, start_seq=start_seq, reuse=not terminal)
         with self._state.lock:
             self._state.wait_for_start_locked(group)
-            current_group, current_member = self._state.member(thread_id)
             if (
-                current_group is not group
-                or current_member is not member
+                not self._state.holds_locked(group, member)
                 or group.life.generation != lifecycle_generation
             ):
                 raise SessionLeaseLost(f"shared sandbox lifecycle changed during {kind} admission")
@@ -119,8 +99,7 @@ class WorkspaceReferences:
                 if activity_at < 0 or not math.isfinite(activity_at):
                     raise ValueError("terminal last activity timestamp is invalid")
                 activity_at = min(activity_at, now)
-            # Validation comes first: a malformed close request is retryable
-            # and must not consume the reference that keeps this group awake.
+            # A malformed close is retryable, so it must not consume the token.
             group.terminal_tokens.pop(token, None)
             self._state.arm_idle_if_quiescent(group, last_activity=activity_at)
             return None if member is None else self._state.descriptor(group, member)
@@ -143,10 +122,8 @@ class WorkspaceReferences:
     ) -> tuple[_Group, _Member | None]:
         """Find the group a terminal or operation token was opened in, and its opener.
 
-        The token is what keeps its group awake, and only its own close can
-        release it. A later manifest can drop the opener while the token is
-        open -- a deleted chat whose resident slot a Fork reclaimed -- so an
-        opener that is no longer a member is found through its token instead.
+        A later manifest can drop the opener while its token is open (a deleted
+        chat whose slot a Fork reclaimed), so it is then found by the token.
         """
         group = self._state.members.get(thread_id)
         if group is not None:
@@ -165,8 +142,3 @@ class WorkspaceReferences:
             group, _ = self._state.member(thread_id)
             proved_at = backend_proved_at(group, network_proved_at)
             return RetainedChatBackend(self._manager, group.spec, network_proved_at=proved_at)
-
-
-__all__ = [
-    "WorkspaceReferences",
-]

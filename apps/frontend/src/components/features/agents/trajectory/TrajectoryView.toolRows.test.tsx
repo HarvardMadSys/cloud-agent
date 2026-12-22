@@ -81,6 +81,17 @@ describe('a trajectory row of a common call', () => {
     expect(row('Bash')).not.toHaveTextContent('collected 3 items');
   });
 
+  it('looks past closing punctuation for the last line, unless there is nothing else', () => {
+    const manifest = '{\n  "name": "demo",\n  "private": true\n}\n';
+    const events = [
+      ...call(1, 'Bash', { command: 'cat package.json' }, { content: manifest }),
+      ...call(2, 'Bash', { command: 'echo "{}"' }, { content: '{\n}\n' }),
+    ];
+    render(<Harness events={events} />);
+    expect(row('Bash')).toHaveTextContent('$ cat package.json→"private": true0ms');
+    expect(row('Bash', 1)).toHaveTextContent('$ echo "{}"→}0ms');
+  });
+
   it('reads a change as its file and counts, and a read as its file and lines', () => {
     render(<Harness events={EVENTS} />);
     expect(row('Edit')).toHaveTextContent(/^tool\s*Editsrc\/app\.ts\+2 −10ms$/);

@@ -10,11 +10,20 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
+import toast, { Toaster } from 'react-hot-toast';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { jobRow } from '@/test/agentJobs';
+import { chooseRowAction } from '@/test/sidebarRows';
 
-const api = vi.hoisted(() => ({ list: vi.fn(), projects: vi.fn(), job: vi.fn(), thread: vi.fn() }));
+const api = vi.hoisted(() => ({
+  list: vi.fn(),
+  projects: vi.fn(),
+  job: vi.fn(),
+  thread: vi.fn(),
+  archive: vi.fn(),
+  restore: vi.fn(),
+}));
 const review = vi.hoisted(() => vi.fn());
 const receipts = vi.hoisted(() => vi.fn());
 const nav = vi.hoisted(() => ({ pathname: '/', search: '' }));
@@ -38,7 +47,8 @@ vi.mock('@/lib/api/agents', () => ({
   listAgentProjects: api.projects,
   getAgentJob: api.job,
   getAgentJobThread: api.thread,
-  archiveAgentJob: vi.fn(),
+  archiveAgentJob: api.archive,
+  restoreAgentJob: api.restore,
   pinAgentJob: vi.fn(),
   unpinAgentJob: vi.fn(),
 }));
@@ -158,6 +168,50 @@ describe('forks under their tasks', () => {
     expect(order()).toEqual(['child', 'grandchild', 'other']);
     expect(rowLink('child')).toHaveAccessibleName('child (Fork)');
     expect(rowLink('grandchild')).toHaveAccessibleName('grandchild, a fork of child');
+  });
+
+  it.each([
+    { id: 'root', without: ['child', 'grandchild', 'other'] },
+    { id: 'child', without: ['root', 'other', 'grandchild'] },
+    { id: 'grandchild', without: ['root', 'child', 'other'] },
+  ])('puts $id back in its place in the family on Undo', async ({ id, without }) => {
+    // Archived, it is out of the lists that are read; its forks still name it.
+    const all = listed;
+    let reads = 0;
+    api.projects.mockImplementation(async () => [
+      {
+        repo: 'owner/repo',
+        task_count: listed.length,
+        active_count: 0,
+        last_activity_at: null,
+        refresh_token: `read-${(reads += 1)}`,
+        membership_token: 'members',
+      },
+    ]);
+    const change = (archived: boolean) => async () => {
+      listed = all.filter((row) => !archived || row.job.id !== id);
+      announceAgentSessionsChanged({ threadIds: [id], archived });
+    };
+    api.archive.mockImplementation(change(true));
+    api.restore.mockImplementation(change(false));
+    // The toaster asks it about reduced motion.
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    render(
+      <>
+        <AgentsSidebar />
+        <Toaster toastOptions={{ removeDelay: 0 }} />
+      </>,
+    );
+    await screen.findByRole('link', { name: 'other' });
+    chooseRowAction(id, 'Archive task');
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    await waitFor(() => expect(order().sort()).toEqual([...without].sort()));
+    fireEvent.click(undo);
+    await waitFor(() => expect(order()).toEqual(['root', 'child', 'grandchild', 'other']));
+    expect(rowLink('child')).toHaveAccessibleName('child, a fork of root');
+    expect(rowLink('grandchild')).toHaveAccessibleName('grandchild, a fork of child');
+    act(() => toast.remove());
+    vi.unstubAllGlobals();
   });
 
   it('nests in the one flat list, and leaves the pinned rows flat', async () => {
@@ -296,6 +350,30 @@ describe('folding a family', () => {
     }
     expect(remembered().foldedForks).toEqual(['root']);
   });
+
+  it.each(['project', 'flat'] as const)(
+    'reads nothing for a hidden fork while the sidebar is collapsed, and stays folded (%s)',
+    async (group) => {
+      remember({ foldedForks: ['root'], group });
+      listed[1] = task('child', 'root', { state: 'running', conversation_state: 'running' });
+      const { rerender } = render(<AgentsSidebar />);
+      await screen.findByRole('link', { name: /^other/ });
+      const asked = () => review.mock.calls.filter(([job]) => job.id === 'child').length;
+      expect(asked()).toBeGreaterThan(0);
+
+      rerender(<AgentsSidebar collapsed />);
+      expect(rowLink('root')).toBeNull();
+      review.mockClear();
+      act(() => announceAgentSessionsChanged({ threadIds: ['other'], title: 'Renamed' }));
+      rerender(<AgentsSidebar collapsed />);
+      expect(review).not.toHaveBeenCalled();
+
+      rerender(<AgentsSidebar />);
+      await waitFor(() => expect(order()).toEqual(['root', 'other']));
+      expect(rowLink('root')).toHaveAccessibleDescription(/^A fork is running/);
+      expect(asked()).toBeGreaterThan(0);
+    },
+  );
 
   it('unfolds again when the task is opened again', async () => {
     openGrandchild();
