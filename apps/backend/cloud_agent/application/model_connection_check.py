@@ -1,59 +1,20 @@
 """Checking an owner's model connection the way an agent will use it.
 
-A ``GET /models`` that answers says the key opens *something*; it says nothing
-about whether the agent's CLI can stream a reply and call a tool through it,
-which is all the CLI does. So a check runs exactly that, for one model and
-one protocol, in that protocol's own wire format and at the URL the CLI will
-call: a streaming request offering one tool, then a second streaming request
-carrying the tool's result back. Verifying a model (``verify_model``) runs the
-native check of each protocol side by side and keeps only those facts; which
-agents reach the model through the compatibility helper is derived from them.
-Chat Completions and Responses are read here; Anthropic Messages in
-``model_connection_anthropic``.
+A check is what the agent's CLI does, for one model on one native protocol: a
+streaming request offering one tool, then a second carrying the tool's result.
+Chat Completions and Responses are read here, Anthropic Messages in
+``model_connection_anthropic``. Which agents reach the model through the
+compatibility helper is derived from these facts elsewhere.
 
-``check_connection`` can also check a *translated* plan -- Codex or Claude
-Code on Chat Completions -- through the compatibility layer the member will
-run (``cloud_agent_shared.protocol_compat``): the client's probe passes the
-same gate, goes to ``/chat/completions`` with the connection's bearer key, and
-the upstream's stream comes back through the same converter, to be read by
-the client protocol's own parser. Verification does not: it stores upstream
-facts only, and the translator is proven by its own tests. Only both steps
-succeeding is ``supported``. A provider that answers but cannot do one of them is
-``unsupported``; one that cannot be reached, refuses the key or fails is
-``failed``, with a category the owner can act on.
+The control plane dials an address the owner typed: HTTPS only, every resolved
+address checked, the connection pinned to the checked IPv4 ones (a sandbox
+reaches no IPv6), no redirect followed and no proxy from the environment. Nothing
+the upstream sends is echoed back, since its bodies may repeat the key.
 
-The control plane dials an address the owner typed, so the same rules the MCP
-connections use apply, plus the sandbox's own: HTTPS only; every address the
-name resolves to checked, the connection pinned to the checked addresses so a
-second lookup cannot answer differently; IPv4 only, since a sandbox reaches no
-IPv6; no redirect followed; no proxy from the environment. Nothing the
-upstream sends is echoed back -- its bodies may repeat the key or carry
-anything else -- only the HTTP status and what was parsed out of the stream.
-
-A verification spends the owner's own quota upstream, so it runs only when they
-press the button, within an hourly limit every replica reserves from atomically.
-The reservation bounds how many checks run, not how many run at once.
-
-A provider often rate limits a key minted moments before its first save, for a
-few seconds only, and a stored ``rate_limited`` keeps the model from every
-agent on that API until the next save. So a check asks again, at most
-``_RATE_LIMIT_RETRIES`` times per request, after the ``Retry-After`` the
-provider sent or a short doubling back-off, each wait with a random part so
-the checks one save runs side by side do not all ask again at once. A provider
-that asks for longer than ``_MAX_RATE_LIMIT_WAIT_S`` is not asked again, and
-one check waits ``_RATE_LIMIT_WAIT_BUDGET_S`` in all at most, so a save's
-deadline is not spent waiting; the check then ends ``rate_limited`` as before.
-A check that cannot finish (``INCONCLUSIVE_FAILURES``) is still no verdict on
-the API: the owner's per-model re-check asks again, and keeps what an earlier
-check found for any API it cannot finish either.
-
-The checks one save runs share a pace toward the provider (``_Pace``). A rate
-limit any of them meets slows the whole save: from then on it verifies at most
-``_FEWEST_MODELS_AT_ONCE`` models at a time instead of ``VERIFY_CONCURRENCY``,
-and the wait it asks again after holds every request of the save, so the other
-checks do not each run into the same limit and spend their repeats on it. A
-save that has no rate limit keeps its full pace and its deadline. The save
-holds its requests ``_SAVE_RATE_LIMIT_WAIT_S`` in all at most.
+Providers often rate limit a key minted moments before its first save, and a
+stored ``rate_limited`` keeps the model from every agent on that API. So a
+rate-limited request is asked again within bounds, and all the checks of one save
+share a pace (``_Pace``).
 """
 
 from __future__ import annotations
@@ -63,7 +24,7 @@ import ipaddress
 import json
 import secrets
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Any
@@ -101,14 +62,10 @@ from cloud_agent.mcp.transports import pinned_transport
 from cloud_agent_shared.model_connections import (
     ANTHROPIC_MESSAGES,
     CHAT_COMPLETIONS,
-    COMPAT_UPSTREAMS,
     MODEL_ID,
     PROTOCOLS,
     RESPONSES,
-    ProtocolPlan,
 )
-from cloud_agent_shared.protocol_compat.gate import CompatRejected, Prepared, prepare
-from cloud_agent_shared.protocol_compat.stream import ClientStream, parse_frames
 from cloud_agent_shared.ssh_access import SshAccessError, require_public_ipv4
 
 if TYPE_CHECKING:
@@ -150,7 +107,7 @@ _TOOL_PARAMETERS = {
     "additionalProperties": False,
 }
 
-#: Owner-facing sentences, by category. None repeats anything the upstream said.
+#: What each outcome of a check tells its reader. None repeats anything the upstream said.
 CHECK_MESSAGES: dict[str, str] = {
     "supported": "Streaming and a tool call round trip both worked.",
     "blocked_address": (
@@ -182,13 +139,8 @@ CHECK_MESSAGES: dict[str, str] = {
     "unexpected_status": "The provider answered with an unexpected HTTP status.",
     "invalid_response": "The provider's answer could not be read in the expected format.",
 }
-#: Failures that say only that a check could not finish this time, never
-#: whether the API works: the provider rate limited it, did not answer in time
-#: or failed (5xx); answered with a status no category names (a 402, 408 or
-#: 409, say); reported an error inside the stream (an overloaded model) or
-#: cut its answer short; ended the stream before the answer finished; or sent
-#: more than a check reads. A re-check keeps the outcome an API had before for
-#: any of these (``model_connection_save.rechecked_entry``).
+#: Failures that say only that a check could not finish this time. A re-check keeps the
+#: outcome an API had before (``model_connection_save.rechecked_entry``).
 INCONCLUSIVE_FAILURES = frozenset(
     {
         "rate_limited",
@@ -200,35 +152,19 @@ INCONCLUSIVE_FAILURES = frozenset(
         "too_large",
     }
 )
-#: Failures of the connection itself rather than of one check: its address
-#: is not one a sandbox may reach, its certificate does not verify, it
-#: redirects, or the provider refuses the key. An agent would meet the same
-#: failure on every request, so a re-check takes one for a verdict and stores
-#: it over whatever an earlier check found.
+#: Failures of the connection itself: an agent would meet them on every request, so a
+#: re-check stores one over whatever an earlier check found.
 _CONNECTION_FAILURES = frozenset({"blocked_address", "tls", "redirected", "auth"})
 _FAILED = INCONCLUSIVE_FAILURES | _CONNECTION_FAILURES
 
 
-@dataclass
+@dataclass(frozen=True)
 class CheckResult:
-    """What a check found, as stored on the connection and shown to its owner."""
+    """What a check of one API found."""
 
-    #: The client protocol tested: what the runtime's CLI speaks.
     protocol: str
-    model: str
     category: str
-    #: What the request went out as; empty is ``protocol`` itself (direct).
-    upstream_protocol: str = ""
-    streaming: bool = False
-    tool_call: bool = False
-    final_answer: bool = False
     http_status: int | None = None
-    checked_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
-
-    @property
-    def plan(self) -> ProtocolPlan:
-        """The plan this check tested."""
-        return ProtocolPlan(self.protocol, self.upstream_protocol or self.protocol)
 
     @property
     def status(self) -> str:
@@ -236,23 +172,6 @@ class CheckResult:
         if self.category == "supported":
             return SUPPORTED
         return FAILED if self.category in _FAILED else UNSUPPORTED
-
-    def as_dict(self) -> dict[str, Any]:
-        """The stored and answered form."""
-        return {
-            "status": self.status,
-            "category": self.category,
-            "message": CHECK_MESSAGES[self.category],
-            "protocol": self.protocol,
-            "upstream_protocol": self.plan.upstream_protocol,
-            "mode": self.plan.mode,
-            "model": self.model,
-            "streaming": self.streaming,
-            "tool_call": self.tool_call,
-            "final_answer": self.final_answer,
-            "http_status": self.http_status,
-            "checked_at": self.checked_at,
-        }
 
 
 async def _system_resolve(host: str, port: int) -> list[str]:
@@ -270,10 +189,9 @@ async def guard_base_url(
 ) -> None:
     """Refuse a Base URL whose host a sandbox could not, or must not, reach.
 
-    Every resolved address must pass the MCP connection policy (public only,
-    never metadata, platform or the deployment's protected ranges) and, for
-    IPv4, the sandbox's protected ranges; at least one must be IPv4. The dial
-    that follows in this task is pinned to the checked IPv4 addresses only.
+    Every resolved address must pass the MCP connection policy and, for IPv4, the
+    sandbox's protected ranges. The dial that follows in this task is pinned to the
+    checked IPv4 addresses only.
     """
     policy = protected_policy()
     try:
@@ -295,7 +213,7 @@ async def guard_base_url(
         raise CheckStop("blocked_address") from None
     if not ipv4:
         raise CheckStop("blocked_address")
-    # Pin the dial to the IPv4 addresses alone, which is all a sandbox reaches.
+    # Pins the dial.
     check_addresses(endpoint.host, ipv4, policy)
 
 
@@ -308,11 +226,8 @@ def _client(
         trust_env=False,
         timeout=httpx.Timeout(_READ_TIMEOUT_S, connect=_CONNECT_TIMEOUT_S),
         headers=IDENTITY_ENCODING_HEADERS,
-        # A request to the sign-in provider carries the deployment's secret,
-        # as a turn's does through the model relay: a model the provider keeps
-        # for this deployment must verify and list here as it will run there.
-        # Only the second listing of the kept-model read goes without it
-        # (``application.kept_models``), to see what the key reaches alone.
+        # The sign-in provider gets the deployment's secret, as in a turn. Only the
+        # kept-model read's second listing leaves it out, to see what the key reaches alone.
         event_hooks={"request": [add_secret] if secret else []},
     )
 
@@ -384,8 +299,7 @@ def _now() -> float:
 class _Pace:
     """How one save asks one provider: how many models at once, and when to send.
 
-    Every check of a save shares one, so a rate limit that one of them meets
-    slows them all (as the module says); a check run on its own has its own.
+    A rate limit any check meets slows them all, so the others do not each run into it.
     """
 
     def __init__(self, models_at_once: int = VERIFY_CONCURRENCY) -> None:
@@ -410,21 +324,13 @@ class _Pace:
                 self._turn.notify_all()
 
     async def ready(self) -> None:
-        """Wait out a hold another check's rate limit started, before sending.
-
-        Each held request adds its own random part, as a repeat does, so the
-        save's requests do not all go out again at the same moment.
-        """
+        """Wait out a hold another check's rate limit started, with a random part of its own."""
         delay = self._hold_until - _now()
         if delay > _CLOCK_SLACK_S:
             await _pause(delay + _RATE_LIMIT_JITTER_S * secrets.randbelow(1001) / 1000)
 
     def rate_limited(self, wait: float | None) -> bool:
-        """Note a 429; with ``wait``, hold every request that long, if the save can.
-
-        Fewer models start at once from now on. ``False`` when the save has no
-        hold left for ``wait``: the check keeps its rate limit then.
-        """
+        """Note a 429; with ``wait``, hold every request that long. ``False`` if it cannot."""
         self.models_at_once = min(self.models_at_once, _FEWEST_MODELS_AT_ONCE)
         if wait is None:
             return False
@@ -493,7 +399,6 @@ def _responses_event(turn: StreamedTurn, payload: dict[str, Any]) -> None:
         turn.finished = True
         output = response.get("output") if isinstance(response, dict) else None
         if isinstance(output, list) and output and all(isinstance(i, dict) for i in output):
-            # The response's own record of its output is the authority.
             turn.output = list(output)
     elif kind in _RESPONSES_FAILED:
         turn.failed = True
@@ -518,8 +423,6 @@ class _Dialect:
     new_turn: Callable[[], StreamedTurn]
     event: Callable[[StreamedTurn, dict[str, Any]], None]
     settle: Callable[[StreamedTurn], None]
-    #: The client protocol to translate from onto Chat Completions; empty is direct.
-    translate: str = ""
 
 
 def _bearer(api_key: str) -> dict[str, str]:
@@ -555,61 +458,6 @@ _DIALECTS: dict[str, _Dialect] = {
 }
 
 
-def _translated_dialect(client: str) -> _Dialect:
-    """``client``'s parser, reading a Chat Completions upstream through the converter."""
-    own = _DIALECTS[client]
-    return _Dialect(
-        url=lambda base: base + "/chat/completions",
-        headers=_bearer,
-        new_turn=own.new_turn,
-        event=own.event,
-        settle=own.settle,
-        translate=client,
-    )
-
-
-def _dialect(plan: ProtocolPlan) -> _Dialect:
-    return (
-        _translated_dialect(plan.client_protocol)
-        if plan.translated
-        else _DIALECTS[plan.client_protocol]
-    )
-
-
-def _wire_body(dialect: _Dialect, body: dict[str, Any], model: str) -> Prepared:
-    """What goes upstream: the probe itself, or its Chat Completions translation."""
-    if not dialect.translate:
-        return Prepared(chat=body)
-    try:
-        return prepare(dialect.translate, body, model)
-    except CompatRejected:
-        raise CheckStop("request_rejected") from None
-
-
-async def _read_events(
-    response: httpx.Response,
-    turn: StreamedTurn,
-    dialect: _Dialect,
-    converter: ClientStream | None,
-    observe: Callable[[bytes], None] | None = None,
-) -> None:
-    """Every event of the answer into ``turn``, converted first on a translated plan."""
-    async for payload in sse_events(response, observe=observe):
-        turn.events += 1
-        if converter is None:
-            if payload is not None:
-                dialect.event(turn, payload)
-            continue
-        if payload is None:
-            # ``[DONE]``: the member's helper stops reading here too.
-            break
-        for converted in parse_frames(converter.feed(payload)):
-            dialect.event(turn, converted)
-    if converter is not None:
-        for converted in parse_frames(converter.finish()):
-            dialect.event(turn, converted)
-
-
 async def _stream(
     client: httpx.AsyncClient,
     url: str,
@@ -617,20 +465,13 @@ async def _stream(
     body: dict[str, Any],
     dialect: _Dialect,
     *,
-    model: str = "",
     observe: Callable[[bytes], None] | None = None,
 ) -> StreamedTurn:
     """One streamed answer, refused unless it ended successfully."""
     turn = dialect.new_turn()
     headers = {**dialect.headers(api_key), "accept": "text/event-stream"}
-    wire = _wire_body(dialect, body, model)
-    converter = (
-        ClientStream(dialect.translate, model=model, request_body=body, names=wire.names)
-        if dialect.translate
-        else None
-    )
     try:
-        async with client.stream("POST", url, json=wire.chat, headers=headers) as response:
+        async with client.stream("POST", url, json=body, headers=headers) as response:
             category = _status_category(response.status_code)
             if category is not None:
                 raise CheckStop(
@@ -638,7 +479,10 @@ async def _stream(
                     http_status=response.status_code,
                     retry_after=_retry_after(response) if category == "rate_limited" else None,
                 )
-            await _read_events(response, turn, dialect, converter, observe)
+            async for payload in sse_events(response, observe=observe):
+                turn.events += 1
+                if payload is not None:
+                    dialect.event(turn, payload)
     except httpx.ConnectError as exc:
         tls = "CERTIFICATE" in str(exc).upper() or "SSL" in str(exc).upper()
         raise CheckStop("tls" if tls else "unreachable") from None
@@ -663,20 +507,15 @@ async def _stream_retrying(
     body: dict[str, Any],
     dialect: _Dialect,
     *,
-    model: str,
     budget: _WaitBudget,
     pace: _Pace,
 ) -> StreamedTurn:
-    """``_stream``, asked again after a rate limit the check can still wait out.
-
-    The wait also holds the save's other requests (``_Pace``), and every
-    request first waits out a hold another check started.
-    """
+    """``_stream``, asked again after a rate limit the check can still wait out."""
     attempt = 0
     while True:
         await pace.ready()
         try:
-            return await _stream(client, url, api_key, body, dialect, model=model)
+            return await _stream(client, url, api_key, body, dialect)
         except CheckStop as stop:
             if stop.category != "rate_limited":
                 raise
@@ -692,11 +531,7 @@ async def _stream_retrying(
 
 
 def _the_call(turn: StreamedTurn, nonce: str) -> StreamedCall:
-    """The one call to the offered tool, with a real id and the value asked for.
-
-    Exactly one call, and to the offered tool: a call to anything else, beside
-    it or instead of it, is not the round trip the agent depends on.
-    """
+    """The one call to the offered tool, with a real id and the value asked for."""
     calls = list(turn.calls.values())
     if len(calls) != 1 or calls[0].name != _TOOL_NAME:
         raise CheckStop("no_tool_call")
@@ -737,16 +572,15 @@ def _requests(
                 "parameters": _TOOL_PARAMETERS,
             },
         }
-        # Usage is asked for as the member's helper and the Chat clients ask
-        # for it, so a provider refusing that is found here, not mid-task.
+        # The Chat clients ask for usage, so a provider refusing that is found here.
         usage = {"include_usage": True}
-        first = {
+        first: dict[str, Any] = {
             "model": model,
             "stream": True,
             "stream_options": usage,
             "messages": [{"role": "user", "content": ask}],
+            "tools": [tool],
         }
-        first["tools"] = [tool]
 
         def second(turn: StreamedTurn, call: StreamedCall) -> dict[str, Any]:
             del turn
@@ -784,8 +618,8 @@ def _requests(
     first = {"model": model, "stream": True, "input": [user], "tools": [tool]}
 
     def second_responses(turn: StreamedTurn, call: StreamedCall) -> dict[str, Any]:
-        # Every output item goes back as it came, reasoning included: a
-        # reasoning model refuses a tool result whose reasoning context is gone.
+        # Every output item goes back: a reasoning model refuses a tool result whose
+        # reasoning context is gone.
         return {
             "model": model,
             "stream": True,
@@ -802,40 +636,31 @@ def _requests(
 
 
 async def _run(
-    result: CheckResult,
+    *,
     base_url: str,
     api_key: str,
-    *,
+    protocol: str,
+    model: str,
     transport: httpx.AsyncBaseTransport | None,
     pace: _Pace,
 ) -> None:
+    """The round trip; a ``CheckStop`` says where it failed."""
     nonce = f"check-{secrets.token_hex(4)}"
-    first, second = _requests(result.protocol, result.model, nonce)
-    dialect = _dialect(result.plan)
+    first, second = _requests(protocol, model, nonce)
+    dialect = _DIALECTS[protocol]
     url = dialect.url(base_url)
-    model = result.model
     budget = _WaitBudget()
     async with _client(transport) as client:
         turn = await _stream_retrying(
-            client, url, api_key, first, dialect, model=model, budget=budget, pace=pace
+            client, url, api_key, first, dialect, budget=budget, pace=pace
         )
-        result.streaming = True
-        call = _the_call(turn, nonce)
-        result.tool_call = True
+        body = second(turn, _the_call(turn, nonce))
         final = await _stream_retrying(
-            client,
-            url,
-            api_key,
-            second(turn, call),
-            dialect,
-            model=model,
-            budget=budget,
-            pace=pace,
+            client, url, api_key, body, dialect, budget=budget, pace=pace
         )
-        # An answer that asks for another tool has not answered yet.
-        if final.calls or nonce not in final.text:
-            raise CheckStop("no_final_answer")
-        result.final_answer = True
+    # An answer that asks for another tool has not answered yet.
+    if final.calls or nonce not in final.text:
+        raise CheckStop("no_final_answer")
 
 
 async def streamed_answer(
@@ -850,16 +675,10 @@ async def streamed_answer(
 ) -> StreamedTurn:
     """One streamed answer to ``body`` on a native ``protocol``, dialed as a check is.
 
-    For a caller that asks a connection's model something other than the
-    check's own question (``application.prompt_rewrite``). The same rules hold:
-    the Base URL is guarded and the dial pinned to the checked addresses, no
-    redirect is followed, the answer is bounded, and nothing the upstream sent
-    is raised or logged, only a :class:`CheckStop` category. ``observe`` is
-    shown the bytes of a served answer as they arrive. The caller bounds the
-    time.
+    Nothing the upstream sent is raised or logged, only a :class:`CheckStop`
+    category. ``observe`` is shown the bytes of a served answer as they arrive. The
+    caller bounds the time.
     """
-    if protocol not in _DIALECTS:
-        raise ValueError("unknown protocol")
     dialect = _DIALECTS[protocol]
     await guard_base_url(base_url, resolve=resolve)
     async with _client(transport) as client:
@@ -872,38 +691,29 @@ async def check_connection(
     api_key: str,
     protocol: str,
     model: str,
-    upstream_protocol: str | None = None,
     resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
     pace: _Pace | None = None,
 ) -> CheckResult:
-    """Run one check and say what it found; never raises for an upstream's behaviour.
-
-    ``protocol`` is the client protocol tested; ``upstream_protocol``, when it
-    differs, is the Chat Completions upstream of a translated plan. ``pace``
-    is the save's, when the check is one of a save's; else its own.
-    """
-    upstream = upstream_protocol or protocol
+    """Run one check and say what it found; never raises for an upstream's behaviour."""
     if protocol not in PROTOCOLS or not MODEL_ID.fullmatch(model):
         raise ValueError("unknown protocol or model id")
-    if upstream != protocol and COMPAT_UPSTREAMS.get(protocol) != upstream:
-        raise ValueError("no translated plan for that pair")
-    result = CheckResult(
-        protocol=protocol,
-        model=model,
-        category="supported",
-        upstream_protocol=upstream if upstream != protocol else "",
-    )
     try:
         async with asyncio.timeout(_CHECK_TIMEOUT_S):
             await guard_base_url(base_url, resolve=resolve)
-            await _run(result, base_url, api_key, transport=transport, pace=pace or _Pace())
+            await _run(
+                base_url=base_url,
+                api_key=api_key,
+                protocol=protocol,
+                model=model,
+                transport=transport,
+                pace=pace or _Pace(),
+            )
     except CheckStop as stop:
-        result.category = stop.category
-        result.http_status = stop.http_status
+        return CheckResult(protocol, stop.category, stop.http_status)
     except TimeoutError:
-        result.category = "unreachable"
-    return result
+        return CheckResult(protocol, "unreachable")
+    return CheckResult(protocol, "supported")
 
 
 async def verify_model(
@@ -915,18 +725,7 @@ async def verify_model(
     transport: httpx.AsyncBaseTransport | None = None,
     pace: _Pace | None = None,
 ) -> dict[str, Any]:
-    """Which native APIs ``model`` streams a tool round trip on, as stored per model.
-
-    One native check per API (``PROTOCOLS``), run side by side: at most three
-    checks of two requests each, every one under ``check_connection``'s own
-    timeout, address guard and pinned transport. Nothing is translated here;
-    which agents reach the model through the helper is derived from these
-    facts (``domain.model_connections.model_paths``). Each API's outcome is
-    ``supported``, ``unsupported`` (the provider answered and could not) or
-    ``failed`` (it could not be determined) -- a failure is never read as the
-    API existing, nor as it missing. A rate-limited request is asked again
-    first, as the module says; ``pace`` is the save's, else the model's own.
-    """
+    """Which native APIs ``model`` streams a tool round trip on, as stored per model."""
     pace = pace or _Pace()
     results = await asyncio.gather(
         *(
@@ -960,16 +759,8 @@ async def verify_models(
     base_url: str,
     api_key: str,
     models: list[str],
-    resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None = None,
-    transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """``verify_model`` for each of ``models``, at most ``VERIFY_CONCURRENCY`` at a time.
-
-    All share one ``_Pace``: once the provider rate limits any request, at most
-    ``_FEWEST_MODELS_AT_ONCE`` models run at a time and the wait it names
-    holds every request. The caller bounds ``models`` (``MAX_MODELS``) and has
-    reserved one hourly check per model; every check is under its own timeout.
-    """
+    """``verify_model`` for each of ``models``, all sharing one ``_Pace``."""
     pace = _Pace()
 
     async def one(model: str) -> dict[str, Any]:
@@ -978,8 +769,6 @@ async def verify_models(
                 base_url=base_url,
                 api_key=api_key,
                 model=model,
-                resolve=resolve,
-                transport=transport,
                 pace=pace,
             )
 
@@ -994,11 +783,7 @@ async def bounded_get(
     headers: dict[str, str],
     secret: bool = True,
 ) -> bytes:
-    """One authenticated GET, read only up to the model-list bound.
-
-    ``secret=False`` leaves out the sign-in provider's secret, which every
-    other request to its origin carries.
-    """
+    """One authenticated GET, read only up to the model-list bound."""
     chunks: list[bytes] = []
     total = 0
     async with _client(client_transport, secret=secret) as client:
@@ -1020,12 +805,7 @@ async def bounded_get(
 
 
 def listing_requests(base_url: str, api_key: str) -> list[tuple[str, dict[str, str]]]:
-    """Where to list models, and how to authenticate, in the order to try.
-
-    An OpenAI-style ``GET /models`` under the Base URL, then the way the
-    Anthropic CLI would ask, ``GET /v1/models`` with ``x-api-key``. The model
-    relay asks the same to learn whether the provider refuses a key itself.
-    """
+    """Where to list models, and how to authenticate: the OpenAI way, then Anthropic's."""
     return [
         (base_url + "/models", _bearer(api_key)),
         (models_url(base_url), anthropic_headers(api_key)),
@@ -1038,12 +818,11 @@ _TRY_NEXT_LISTING = frozenset({"endpoint_missing", "auth", "invalid_response"})
 
 @dataclass(frozen=True)
 class ListedModel:
-    """One model a provider's listing names, and what it says the model costs and takes, if anything."""
+    """One model a provider's listing names."""
 
     id: str
-    #: The entry's ``pricing`` object as listed; ``None`` when it has none.
     pricing: dict[str, Any] | None = None
-    #: The entry's ``context_length`` as listed, unread; ``None`` when it has none.
+    #: As listed, unread.
     context_length: Any = None
 
 
@@ -1055,13 +834,7 @@ async def discover_listing(
     transport: httpx.AsyncBaseTransport | None = None,
     secret: bool = True,
 ) -> list[ListedModel]:
-    """What the provider lists for this key, in its order, each with its listed pricing and context size.
-
-    At most two requests, the second only when the first API's listing is
-    missing; the same bounds as verification. ``secret=False`` asks without
-    the sign-in provider's secret (``application.kept_models``). Raises
-    ``CheckStop``.
-    """
+    """What the provider lists for this key, in its order. Raises ``CheckStop``."""
     attempts = listing_requests(base_url, api_key)
     async with asyncio.timeout(_CONNECT_TIMEOUT_S + _READ_TIMEOUT_S):
         await guard_base_url(base_url, resolve=resolve)
@@ -1085,12 +858,7 @@ async def discover_models(
     resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> list[str]:
-    """The model ids the provider lists, for the owner to pick from.
-
-    A convenience only: many providers have no such endpoint, and a list says
-    nothing about whether a model can run an agent. At most two requests, the
-    second only when the first API's listing is missing. Raises ``CheckStop``.
-    """
+    """The model ids the provider lists, for the owner to pick from. Raises ``CheckStop``."""
     listed = await discover_listing(
         base_url=base_url, api_key=api_key, resolve=resolve, transport=transport
     )

@@ -18,8 +18,8 @@ from tests.support.mcp_connections import connect as _connect, invocation as _in
 from tests.support.pg_listen import listen as _listen
 from tests.support.usage import job_usage_inputs, rollups_from_events
 
-from cloud_agent.workers.mcp_decision_signal import CHANNEL as DECISIONS
-from cloud_agent.workers.owner_change_signal import CHANNEL as OWNER
+from cloud_agent.ports.change_wakes import OWNER_CHANGES_CHANNEL as OWNER
+from cloud_agent.workers.mcp_decision_signal import McpDecisionSignal
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -165,7 +165,7 @@ async def test_a_held_call_leaving_pending_wakes_the_relay_holding_it(job_store,
     approved = await _invocation(job_store, job, connection)
     denied = await _invocation(job_store, job, connection)
     expired = await _invocation(job_store, job, connection)
-    decisions = await _listen(DECISIONS)
+    decisions = await _listen(McpDecisionSignal.channel)
     try:
         assert await job_store.mcp.decide_mcp_invocation(
             invocation_id=int(approved["id"]), approve=True, decided_by=job["user_id"]

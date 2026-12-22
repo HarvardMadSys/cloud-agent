@@ -1,16 +1,16 @@
 """Provider-backed web search for the platform's built-in MCP tool.
 
 Administrator API keys stay in the control plane's encrypted settings document.
-A sandbox calls the attempt-fenced MCP relay, and this module adds exactly one
-selected provider credential to a fixed outbound request. Calls never fall back
-to a second provider, so one admitted tool invocation creates one billable
-upstream request at most.
+A sandbox calls the attempt-fenced MCP relay, and this module adds the selected
+provider's credential to a fixed outbound request. Calls never fall back to a
+second provider, so one tool invocation is one billable request at most.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -34,7 +34,6 @@ TOOL_NAME = "web_search"
 
 Provider = Literal["serper", "brave", "parallel"]
 
-_DEFAULT_RESULTS = 10
 _MAX_RESULTS = 10
 _MAX_QUERY_CHARS = 600
 _MAX_QUERY_WORDS = 75
@@ -43,157 +42,22 @@ _REQUEST_TIMEOUT_S = 20.0
 _BRAVE_API_VERSION = "2023-01-01"
 _PARALLEL_QUERY_CHARS = 200
 _PARALLEL_EXCERPT_CHARS = 1200
-_PARALLEL_MODE = "fast"
-_SERPER_FRESHNESS = {
-    "day": "qdr:d",
-    "week": "qdr:w",
-    "month": "qdr:m",
-    "year": "qdr:y",
-}
-_BRAVE_FRESHNESS = {
-    "day": "pd",
-    "week": "pw",
-    "month": "pm",
-    "year": "py",
-}
-_BRAVE_COUNTRIES = frozenset(
-    {
-        "ar",
-        "au",
-        "at",
-        "be",
-        "br",
-        "ca",
-        "cl",
-        "dk",
-        "fi",
-        "fr",
-        "de",
-        "gr",
-        "hk",
-        "in",
-        "id",
-        "it",
-        "jp",
-        "kr",
-        "my",
-        "mx",
-        "nl",
-        "nz",
-        "no",
-        "cn",
-        "pl",
-        "pt",
-        "ph",
-        "ru",
-        "sa",
-        "za",
-        "es",
-        "se",
-        "ch",
-        "tw",
-        "tr",
-        "gb",
-        "us",
-    }
-)
-_BRAVE_LANGUAGES = frozenset(
-    {
-        "ar",
-        "eu",
-        "bn",
-        "bg",
-        "ca",
-        "zh-hans",
-        "zh-hant",
-        "hr",
-        "cs",
-        "da",
-        "nl",
-        "en",
-        "en-gb",
-        "et",
-        "fi",
-        "fr",
-        "gl",
-        "de",
-        "el",
-        "gu",
-        "he",
-        "hi",
-        "hu",
-        "is",
-        "it",
-        "ja",
-        "jp",
-        "kn",
-        "ko",
-        "lv",
-        "lt",
-        "ms",
-        "ml",
-        "mr",
-        "nb",
-        "pl",
-        "pt-br",
-        "pt-pt",
-        "pa",
-        "ro",
-        "ru",
-        "sr",
-        "sk",
-        "sl",
-        "es",
-        "sv",
-        "ta",
-        "te",
-        "th",
-        "tr",
-        "uk",
-        "vi",
-    }
-)
-_PARALLEL_LOCATIONS = frozenset(
-    {
-        "ar",
-        "au",
-        "at",
-        "be",
-        "br",
-        "ca",
-        "cl",
-        "cn",
-        "dk",
-        "fi",
-        "fr",
-        "de",
-        "gr",
-        "hk",
-        "in",
-        "id",
-        "it",
-        "jp",
-        "my",
-        "mx",
-        "nl",
-        "nz",
-        "no",
-        "ph",
-        "pl",
-        "pt",
-        "ru",
-        "sa",
-        "za",
-        "kr",
-        "es",
-        "se",
-        "ch",
-        "tw",
-        "tr",
-        "gb",
-        "us",
-    }
-)
+_SERPER_FRESHNESS = {"day": "qdr:d", "week": "qdr:w", "month": "qdr:m", "year": "qdr:y"}
+_BRAVE_FRESHNESS = {"day": "pd", "week": "pw", "month": "pm", "year": "py"}
+# fmt: off
+#: The countries Brave and Parallel search by; both support the same.
+_COUNTRIES = frozenset((
+    "ar", "at", "au", "be", "br", "ca", "ch", "cl", "cn", "de", "dk", "es", "fi", "fr",
+    "gb", "gr", "hk", "id", "in", "it", "jp", "kr", "mx", "my", "nl", "no", "nz", "ph",
+    "pl", "pt", "ru", "sa", "se", "tr", "tw", "us", "za",
+))
+_BRAVE_LANGUAGES = frozenset((
+    "ar", "bg", "bn", "ca", "cs", "da", "de", "el", "en", "en-gb", "es", "et", "eu", "fi",
+    "fr", "gl", "gu", "he", "hi", "hr", "hu", "is", "it", "ja", "jp", "kn", "ko", "lt",
+    "lv", "ml", "mr", "ms", "nb", "nl", "pa", "pl", "pt-br", "pt-pt", "ro", "ru", "sk",
+    "sl", "sr", "sv", "ta", "te", "th", "tr", "uk", "vi", "zh-hans", "zh-hant",
+))
+# fmt: on
 _FRESHNESS_DAYS = {"day": 1, "week": 7, "month": 30, "year": 365}
 
 
@@ -218,7 +82,7 @@ TOOL_DEFINITION: dict[str, Any] = {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": _MAX_RESULTS,
-                "default": _DEFAULT_RESULTS,
+                "default": _MAX_RESULTS,
                 "description": "Maximum number of organic results to request.",
             },
             "country": {
@@ -277,39 +141,20 @@ class _ProviderConfig:
     header: str
 
 
+#: In the order "auto" picks from.
+_PROVIDERS: tuple[tuple[Provider, str, str, str], ...] = (
+    ("serper", SERPER_API_URL, SERPER_API_KEY_SETTING, "X-API-KEY"),
+    ("brave", BRAVE_API_URL, BRAVE_API_KEY_SETTING, "X-Subscription-Token"),
+    ("parallel", PARALLEL_API_URL, PARALLEL_API_KEY_SETTING, "x-api-key"),
+)
+
+
 def _provider_config() -> _ProviderConfig | None:
     """Resolve one provider from the current synchronized settings snapshot."""
     selection = text_setting(PROVIDER_SETTING).strip().lower()
-    serper_key = text_setting(SERPER_API_KEY_SETTING).strip()
-    brave_key = text_setting(BRAVE_API_KEY_SETTING).strip()
-    parallel_key = text_setting(PARALLEL_API_KEY_SETTING).strip()
-
-    if selection == "serper":
-        return (
-            _ProviderConfig("serper", SERPER_API_URL, serper_key, "X-API-KEY")
-            if serper_key
-            else None
-        )
-    if selection == "brave":
-        return (
-            _ProviderConfig("brave", BRAVE_API_URL, brave_key, "X-Subscription-Token")
-            if brave_key
-            else None
-        )
-    if selection == "parallel":
-        return (
-            _ProviderConfig("parallel", PARALLEL_API_URL, parallel_key, "x-api-key")
-            if parallel_key
-            else None
-        )
-    if selection != "auto":
-        return None
-    if serper_key:
-        return _ProviderConfig("serper", SERPER_API_URL, serper_key, "X-API-KEY")
-    if brave_key:
-        return _ProviderConfig("brave", BRAVE_API_URL, brave_key, "X-Subscription-Token")
-    if parallel_key:
-        return _ProviderConfig("parallel", PARALLEL_API_URL, parallel_key, "x-api-key")
+    for name, url, key_setting, header in _PROVIDERS:
+        if selection in {name, "auto"} and (key := text_setting(key_setting).strip()):
+            return _ProviderConfig(name, url, key, header)
     return None
 
 
@@ -324,37 +169,20 @@ def selected_provider() -> Provider | None:
     return provider.name if provider is not None else None
 
 
-def _optional_country(arguments: Mapping[str, Any]) -> str | None:
-    value = arguments.get("country")
+def _optional_code(
+    arguments: Mapping[str, Any], name: str, pattern: str, problem: str
+) -> str | None:
+    value = arguments.get(name)
     if value is None:
         return None
-    if not isinstance(value, str) or len(value) != 2 or not value.isascii() or not value.isalpha():
-        raise WebSearchInputError("country must be a two-letter code")
-    return value.lower()
-
-
-def _optional_language(arguments: Mapping[str, Any]) -> str | None:
-    value = arguments.get("language")
-    if value is None:
-        return None
-    if not isinstance(value, str) or not value.isascii():
-        raise WebSearchInputError("language must be a supported language code")
-    parts = value.split("-")
-    valid = (
-        len(parts) in {1, 2}
-        and len(parts[0]) == 2
-        and parts[0].isalpha()
-        and (len(parts) == 1 or (2 <= len(parts[1]) <= 4 and parts[1].isalpha()))
-    )
-    if not valid:
-        raise WebSearchInputError("language must be a supported language code")
+    if not isinstance(value, str) or not re.fullmatch(pattern, value):
+        raise WebSearchInputError(problem)
     return value.lower()
 
 
 def validate(arguments: Mapping[str, Any], *, provider: Provider | None = None) -> SearchRequest:
     """Validate the provider-neutral MCP arguments before admission."""
-    unknown = set(arguments) - {"query", "num_results", "country", "language", "freshness"}
-    if unknown:
+    if set(arguments) - set(TOOL_DEFINITION["inputSchema"]["properties"]):
         raise WebSearchInputError("web_search received unsupported arguments")
 
     query = arguments.get("query")
@@ -364,7 +192,7 @@ def validate(arguments: Mapping[str, Any], *, provider: Provider | None = None) 
     if len(query.split()) > _MAX_QUERY_WORDS:
         raise WebSearchInputError(f"query must contain at most {_MAX_QUERY_WORDS} words")
 
-    num_results = arguments.get("num_results", _DEFAULT_RESULTS)
+    num_results = arguments.get("num_results", _MAX_RESULTS)
     if type(num_results) is not int or not 1 <= num_results <= _MAX_RESULTS:
         raise WebSearchInputError(f"num_results must be an integer from 1 to {_MAX_RESULTS}")
 
@@ -377,12 +205,19 @@ def validate(arguments: Mapping[str, Any], *, provider: Provider | None = None) 
     request = SearchRequest(
         query=query,
         num_results=num_results,
-        country=_optional_country(arguments),
-        language=_optional_language(arguments),
+        country=_optional_code(
+            arguments, "country", "[A-Za-z]{2}", "country must be a two-letter code"
+        ),
+        language=_optional_code(
+            arguments,
+            "language",
+            "[A-Za-z]{2}(?:-[A-Za-z]{2,4})?",
+            "language must be a supported language code",
+        ),
         freshness=freshness,
     )
     if provider == "brave":
-        if request.country is not None and request.country not in _BRAVE_COUNTRIES:
+        if request.country is not None and request.country not in _COUNTRIES:
             raise WebSearchInputError("country is not supported by Brave Search")
         if request.language is not None and request.language not in _BRAVE_LANGUAGES:
             raise WebSearchInputError("language is not supported by Brave Search")
@@ -391,7 +226,7 @@ def validate(arguments: Mapping[str, Any], *, provider: Provider | None = None) 
             raise WebSearchInputError(
                 f"query must contain at most {_PARALLEL_QUERY_CHARS} characters for Parallel Search"
             )
-        if request.country is not None and request.country not in _PARALLEL_LOCATIONS:
+        if request.country is not None and request.country not in _COUNTRIES:
             raise WebSearchInputError("country is not supported by Parallel Search")
         if request.language is not None:
             raise WebSearchInputError("language is not supported by Parallel Search")
@@ -434,29 +269,24 @@ def request_body(
             body["freshness"] = _BRAVE_FRESHNESS[request.freshness]
         return body
 
-    if provider == "parallel":
-        advanced_settings: dict[str, Any] = {
-            "max_results": request.num_results,
-            "excerpt_settings": {"max_chars_per_result": _PARALLEL_EXCERPT_CHARS},
-        }
-        if request.country:
-            advanced_settings["location"] = request.country
-        if request.freshness:
-            current_date = today or datetime.now(UTC).date()
-            advanced_settings["source_policy"] = {
-                "after_date": (
-                    current_date - timedelta(days=_FRESHNESS_DAYS[request.freshness])
-                ).isoformat()
-            }
-        return {
-            "objective": request.query,
-            "search_queries": [request.query],
-            "mode": _PARALLEL_MODE,
-            "max_chars_total": request.num_results * _PARALLEL_EXCERPT_CHARS,
-            "advanced_settings": advanced_settings,
-        }
-
-    raise ValueError(f"unsupported web search provider: {provider}")
+    advanced_settings: dict[str, Any] = {
+        "max_results": request.num_results,
+        "excerpt_settings": {"max_chars_per_result": _PARALLEL_EXCERPT_CHARS},
+    }
+    if request.country:
+        advanced_settings["location"] = request.country
+    if request.freshness:
+        oldest = (today or datetime.now(UTC).date()) - timedelta(
+            days=_FRESHNESS_DAYS[request.freshness]
+        )
+        advanced_settings["source_policy"] = {"after_date": oldest.isoformat()}
+    return {
+        "objective": request.query,
+        "search_queries": [request.query],
+        "mode": "fast",
+        "max_chars_total": request.num_results * _PARALLEL_EXCERPT_CHARS,
+        "advanced_settings": advanced_settings,
+    }
 
 
 def _safe_http_url(value: Any, limit: int) -> str | None:
@@ -484,185 +314,145 @@ def _safe_http_url(value: Any, limit: int) -> str | None:
     return value
 
 
-def _project(
-    record: Any,
-    fields: Mapping[str, int],
-    *,
-    url_fields: tuple[str, ...] = (),
-) -> dict[str, Any]:
-    """Copy a small, bounded set of provider fields into a tool result."""
+def _project(record: Any, fields: Mapping[str, tuple[str, int]]) -> dict[str, Any]:
+    """Copy a small, bounded set of provider fields, each as ``target: (source, limit)``."""
     if not isinstance(record, Mapping):
         return {}
     projected: dict[str, Any] = {}
-    for key, limit in fields.items():
-        value = record.get(key)
-        if key in url_fields:
-            if safe_url := _safe_http_url(value, limit):
-                projected[key] = safe_url
-        elif isinstance(value, str) and value:
-            projected[key] = value[:limit]
-    position = record.get("position")
-    if type(position) is int:
-        projected["position"] = position
+    for target, (source, limit) in fields.items():
+        value = record.get(source)
+        if target in {"link", "website"}:
+            value = _safe_http_url(value, limit)
+        if isinstance(value, str) and value:
+            projected[target] = value[:limit]
     return projected
 
 
-def _normalize_serper(
-    payload: Mapping[str, Any], *, query: str, max_results: int
+def _records(payload: Mapping[str, Any], *path: str) -> list[Any]:
+    value: Any = payload
+    for key in path:
+        value = value.get(key) if isinstance(value, Mapping) else None
+    return value if isinstance(value, list) else []
+
+
+def _with_extras(
+    normalized: dict[str, Any], questions: list[dict[str, Any]], related: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    normalized: dict[str, Any] = {"provider": "serper", "query": query, "organic": []}
-    organic = payload.get("organic")
-    if isinstance(organic, list):
-        items: list[dict[str, Any]] = []
-        for entry in organic[:max_results]:
-            item = _project(
-                entry,
-                {"title": 300, "link": 2048, "snippet": 1200, "date": 100},
-                url_fields=("link",),
-            )
-            if "link" in item:
-                items.append(item)
-        normalized["organic"] = items
-
-    for source, target, fields, url_fields in (
-        (
-            "answerBox",
-            "answer_box",
-            {"title": 300, "answer": 2000, "snippet": 2000, "link": 2048, "date": 100},
-            ("link",),
-        ),
-        (
-            "knowledgeGraph",
-            "knowledge_graph",
-            {"title": 300, "type": 200, "website": 2048, "description": 2000},
-            ("website",),
-        ),
-    ):
-        if projected := _project(payload.get(source), fields, url_fields=url_fields):
-            normalized[target] = projected
-
-    questions = payload.get("peopleAlsoAsk")
-    if isinstance(questions, list):
-        normalized["people_also_ask"] = [
-            item
-            for entry in questions[:3]
-            if (
-                item := _project(
-                    entry,
-                    {"question": 500, "title": 300, "snippet": 1200, "link": 2048},
-                    url_fields=("link",),
-                )
-            )
-        ]
-    related = payload.get("relatedSearches")
-    if isinstance(related, list):
-        normalized["related_searches"] = [
-            item for entry in related[:5] if (item := _project(entry, {"query": 500}))
-        ]
+    extras = {"people_also_ask": questions, "related_searches": related}
+    for key, items in extras.items():
+        if kept := [item for item in items if item]:
+            normalized[key] = kept
     return normalized
 
 
-def _normalize_brave(payload: Mapping[str, Any], *, query: str, max_results: int) -> dict[str, Any]:
-    normalized: dict[str, Any] = {"provider": "brave", "query": query, "organic": []}
-    web = payload.get("web")
-    results = web.get("results") if isinstance(web, Mapping) else None
-    if isinstance(results, list):
-        organic: list[dict[str, Any]] = []
-        for position, entry in enumerate(results[:max_results], start=1):
-            item = _project(
-                entry,
-                {
-                    "title": 300,
-                    "url": 2048,
-                    "description": 1200,
-                    "page_age": 100,
-                    "age": 100,
-                },
-                url_fields=("url",),
-            )
-            if "url" not in item:
-                continue
-            projected: dict[str, Any] = {
-                "link": item["url"],
-                "position": position,
-            }
-            for source, target in (
-                ("title", "title"),
-                ("description", "snippet"),
-            ):
-                if source in item:
-                    projected[target] = item[source]
-            if date := item.get("page_age") or item.get("age"):
-                projected["date"] = date
-            organic.append(projected)
-        normalized["organic"] = organic
-
-    faq = payload.get("faq")
-    faq_results = faq.get("results") if isinstance(faq, Mapping) else None
-    if isinstance(faq_results, list):
-        questions: list[dict[str, Any]] = []
-        for entry in faq_results[:3]:
-            item = _project(
-                entry,
-                {"question": 500, "title": 300, "answer": 1200, "url": 2048},
-                url_fields=("url",),
-            )
-            projected = {}
-            for source, target in (
-                ("question", "question"),
-                ("title", "title"),
-                ("answer", "snippet"),
-                ("url", "link"),
-            ):
-                if source in item:
-                    projected[target] = item[source]
-            if projected:
-                questions.append(projected)
-        normalized["people_also_ask"] = questions
-
-    query_data = payload.get("query")
-    related = query_data.get("related_queries") if isinstance(query_data, Mapping) else None
-    if isinstance(related, list):
-        normalized["related_searches"] = [
-            {"query": item[:500]} for item in related[:5] if isinstance(item, str) and item
-        ]
-    return normalized
-
-
-def _normalize_parallel(
-    payload: Mapping[str, Any], *, query: str, max_results: int
-) -> dict[str, Any]:
-    normalized: dict[str, Any] = {"provider": "parallel", "query": query, "organic": []}
-    results = payload.get("results")
-    if not isinstance(results, list):
-        return normalized
-
-    organic: list[dict[str, Any]] = []
-    for position, entry in enumerate(results[:max_results], start=1):
+def _normalize_serper(payload: Mapping[str, Any], max_results: int) -> dict[str, Any]:
+    normalized: dict[str, Any] = {"organic": []}
+    for entry in _records(payload, "organic")[:max_results]:
         item = _project(
             entry,
-            {"title": 300, "url": 2048, "publish_date": 100},
-            url_fields=("url",),
+            {
+                "title": ("title", 300),
+                "link": ("link", 2048),
+                "snippet": ("snippet", 1200),
+                "date": ("date", 100),
+            },
         )
-        if "url" not in item:
+        if "link" in item:
+            if type(entry.get("position")) is int:
+                item["position"] = entry["position"]
+            normalized["organic"].append(item)
+    answer = _project(
+        payload.get("answerBox"),
+        {
+            "title": ("title", 300),
+            "answer": ("answer", 2000),
+            "snippet": ("snippet", 2000),
+            "link": ("link", 2048),
+            "date": ("date", 100),
+        },
+    )
+    if answer:
+        normalized["answer_box"] = answer
+    knowledge = _project(
+        payload.get("knowledgeGraph"),
+        {
+            "title": ("title", 300),
+            "type": ("type", 200),
+            "website": ("website", 2048),
+            "description": ("description", 2000),
+        },
+    )
+    if knowledge:
+        normalized["knowledge_graph"] = knowledge
+    questions = [
+        _project(
+            entry,
+            {
+                "question": ("question", 500),
+                "title": ("title", 300),
+                "snippet": ("snippet", 1200),
+                "link": ("link", 2048),
+            },
+        )
+        for entry in _records(payload, "peopleAlsoAsk")[:3]
+    ]
+    related = [
+        _project(entry, {"query": ("query", 500)})
+        for entry in _records(payload, "relatedSearches")[:5]
+    ]
+    return _with_extras(normalized, questions, related)
+
+
+def _normalize_brave(payload: Mapping[str, Any], max_results: int) -> dict[str, Any]:
+    normalized: dict[str, Any] = {"organic": []}
+    for position, entry in enumerate(_records(payload, "web", "results")[:max_results], start=1):
+        item = _project(
+            entry,
+            {
+                "link": ("url", 2048),
+                "title": ("title", 300),
+                "snippet": ("description", 1200),
+                "date": ("age", 100),
+            },
+        )
+        if "link" in item:
+            item |= _project(entry, {"date": ("page_age", 100)})
+            normalized["organic"].append({**item, "position": position})
+    questions = [
+        _project(
+            entry,
+            {
+                "question": ("question", 500),
+                "title": ("title", 300),
+                "snippet": ("answer", 1200),
+                "link": ("url", 2048),
+            },
+        )
+        for entry in _records(payload, "faq", "results")[:3]
+    ]
+    related = [
+        {"query": item[:500]}
+        for item in _records(payload, "query", "related_queries")[:5]
+        if isinstance(item, str) and item
+    ]
+    return _with_extras(normalized, questions, related)
+
+
+def _normalize_parallel(payload: Mapping[str, Any], max_results: int) -> dict[str, Any]:
+    organic: list[dict[str, Any]] = []
+    for position, entry in enumerate(_records(payload, "results")[:max_results], start=1):
+        item = _project(
+            entry,
+            {"link": ("url", 2048), "title": ("title", 300), "date": ("publish_date", 100)},
+        )
+        if "link" not in item:
             continue
-        projected: dict[str, Any] = {"link": item["url"], "position": position}
-        if "title" in item:
-            projected["title"] = item["title"]
-        excerpts = entry.get("excerpts") if isinstance(entry, Mapping) else None
-        if isinstance(excerpts, list):
-            snippet = "\n\n".join(
-                excerpt.strip()
-                for excerpt in excerpts[:8]
-                if isinstance(excerpt, str) and excerpt.strip()
-            )[:_PARALLEL_EXCERPT_CHARS]
-            if snippet:
-                projected["snippet"] = snippet
-        if "publish_date" in item:
-            projected["date"] = item["publish_date"]
-        organic.append(projected)
-    normalized["organic"] = organic
-    return normalized
+        excerpts = (e for e in _records(entry, "excerpts")[:8] if isinstance(e, str))
+        snippet = "\n\n".join(filter(None, (excerpt.strip() for excerpt in excerpts)))
+        if snippet:
+            item["snippet"] = snippet[:_PARALLEL_EXCERPT_CHARS]
+        organic.append({**item, "position": position})
+    return {"organic": organic}
 
 
 def normalize_result(
@@ -673,13 +463,12 @@ def normalize_result(
     max_results: int,
 ) -> dict[str, Any]:
     """Return useful fields without handing an unbounded provider response to a model."""
-    if provider == "serper":
-        return _normalize_serper(payload, query=query, max_results=max_results)
-    if provider == "brave":
-        return _normalize_brave(payload, query=query, max_results=max_results)
-    if provider == "parallel":
-        return _normalize_parallel(payload, query=query, max_results=max_results)
-    raise ValueError(f"unsupported web search provider: {provider}")
+    normalize = {
+        "serper": _normalize_serper,
+        "brave": _normalize_brave,
+        "parallel": _normalize_parallel,
+    }[provider]
+    return {"provider": provider, "query": query, **normalize(payload, max_results)}
 
 
 def _contains_secret(value: Any, secret: str) -> bool:
@@ -693,67 +482,49 @@ def _contains_secret(value: Any, secret: str) -> bool:
     return False
 
 
+_STATUS_FAILURES = {
+    401: (
+        "credential_rejected",
+        "Web search credentials were rejected. Ask an administrator to "
+        "update the selected provider API key.",
+    ),
+    402: (
+        "quota_exhausted",
+        "Web search provider credits are exhausted. Ask an administrator "
+        "to review the selected provider account.",
+    ),
+    408: ("timeout", "Web search timed out. Try again."),
+    429: ("rate_limited", "Web search is rate limited. Try again later."),
+}
+_STATUS_FAILURES[403] = _STATUS_FAILURES[401]
+
+
 def _raise_for_status(status_code: int) -> None:
     """Refuse every provider status the tool cannot pass on as a result."""
-    if status_code in {401, 403}:
-        raise WebSearchError(
-            "Web search credentials were rejected. Ask an administrator to "
-            "update the selected provider API key.",
-            kind="credential_rejected",
-        )
-    if status_code == 402:
-        raise WebSearchError(
-            "Web search provider credits are exhausted. Ask an administrator "
-            "to review the selected provider account.",
-            kind="quota_exhausted",
-        )
-    if status_code == 408:
-        raise WebSearchError(
-            "Web search timed out. Try again.",
-            kind="timeout",
-        )
-    if status_code == 429:
-        raise WebSearchError(
-            "Web search is rate limited. Try again later.",
-            kind="rate_limited",
-        )
+    if status_code < 300:
+        return
     if status_code >= 500:
-        raise WebSearchError(
+        kind, message = (
+            "provider_unavailable",
             "Web search is temporarily unavailable. Try again.",
-            kind="provider_unavailable",
         )
-    if 300 <= status_code < 400:
-        raise WebSearchError(
-            "Web search returned an unexpected redirect.",
-            kind="unexpected_redirect",
+    elif status_code < 400:
+        kind, message = "unexpected_redirect", "Web search returned an unexpected redirect."
+    else:
+        kind, message = _STATUS_FAILURES.get(
+            status_code, ("request_rejected", "Web search request was rejected.")
         )
-    if status_code >= 400:
-        raise WebSearchError("Web search request was rejected.", kind="request_rejected")
+    raise WebSearchError(message, kind=kind)
 
 
 async def _read_bounded(response: httpx.Response) -> bytes:
     """Read the provider body, refusing one over the response size cap."""
-    length = response.headers.get("content-length")
-    if length is not None:
-        try:
-            if int(length) > _MAX_RESPONSE_BYTES:
-                raise WebSearchError(
-                    "Web search returned too much data.",
-                    kind="response_too_large",
-                )
-        except ValueError:
-            pass
-    chunks: list[bytes] = []
-    size = 0
+    body = bytearray()
     async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
-        size += len(chunk)
-        if size > _MAX_RESPONSE_BYTES:
-            raise WebSearchError(
-                "Web search returned too much data.",
-                kind="response_too_large",
-            )
-        chunks.append(chunk)
-    return b"".join(chunks)
+        body.extend(chunk)
+        if len(body) > _MAX_RESPONSE_BYTES:
+            raise WebSearchError("Web search returned too much data.", kind="response_too_large")
+    return bytes(body)
 
 
 def _bounded_result(
@@ -762,10 +533,8 @@ def _bounded_result(
     """Parse and project the provider body, refusing one that reflects the credential."""
     try:
         result = json.loads(content)
-    except ValueError as exc:
-        raise WebSearchError(
-            "Web search returned an invalid response.", kind="invalid_response"
-        ) from exc
+    except ValueError:
+        result = None
     if not isinstance(result, dict):
         raise WebSearchError("Web search returned an invalid response.", kind="invalid_response")
     normalized = normalize_result(
@@ -822,36 +591,7 @@ async def search(
                 "Web search is temporarily unavailable. Try again.", kind="network_error"
             ) from exc
 
-    if client is None:
-        async with httpx.AsyncClient(
-            timeout=_REQUEST_TIMEOUT_S,
-            follow_redirects=False,
-        ) as owned:
-            content = await send(owned)
-    else:
-        content = await send(client)
-
-    return _bounded_result(content, provider, request)
-
-
-__all__ = [
-    "BRAVE_API_KEY_SETTING",
-    "BRAVE_API_URL",
-    "PARALLEL_API_KEY_SETTING",
-    "PARALLEL_API_URL",
-    "PROVIDER_SETTING",
-    "RUNTIME_SERVER_ID",
-    "SERPER_API_KEY_SETTING",
-    "SERPER_API_URL",
-    "TOOL_DEFINITION",
-    "TOOL_NAME",
-    "SearchRequest",
-    "WebSearchError",
-    "WebSearchInputError",
-    "configured",
-    "normalize_result",
-    "request_body",
-    "search",
-    "selected_provider",
-    "validate",
-]
+    if client is not None:
+        return _bounded_result(await send(client), provider, request)
+    async with httpx.AsyncClient() as owned:
+        return _bounded_result(await send(owned), provider, request)

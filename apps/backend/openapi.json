@@ -2811,7 +2811,6 @@
               "database_finalization",
               "discard_container_removal",
               "discard_receipt_validation",
-              "cleanup_claim_renewal",
               "cleanup_abort"
             ],
             "title": "Stage",
@@ -6488,21 +6487,6 @@
               }
             ],
             "title": "Goal Round"
-          },
-          "goal_round_kind": {
-            "anyOf": [
-              {
-                "enum": [
-                  "work",
-                  "repair"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Goal Round Kind"
           },
           "id": {
             "title": "Id",
@@ -16732,7 +16716,7 @@
         "type": "object"
       },
       "GoalLimits": {
-        "description": "Advertise the server's goal bounds to clients before they submit.\n\nOnly the objective is bounded. There is no advertised round ceiling and no\nadvertised default, because there is neither: a client that wants a bound\nstates one, and a client that does not leaves the field out. Advertising a\nnumber here is what made \"unlimited\" look like \"fifty\" to every reader.",
+        "description": "The goal bounds advertised to clients. Rounds have none.",
         "properties": {
           "max_objective_chars": {
             "default": 4000,

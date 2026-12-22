@@ -1,9 +1,7 @@
 """Provider diagnostics the compute reconciler may keep on an operation.
 
-Split from :mod:`cloud_agent.application.compute_reconcile`. A provider error
-or receipt can carry diagnostics; only allowlisted field names with validated
-values are persisted, together with the local operation's correlation fields.
-Provider text, credentials and opaque tokens never are.
+Only allowlisted field names with validated values are persisted. Provider text,
+credentials and opaque tokens never are.
 """
 
 from __future__ import annotations
@@ -31,6 +29,10 @@ def _safe_uuid_fields(source: dict[str, Any]) -> dict[str, str]:
             except ValueError:
                 continue
     return details
+
+
+def _safe_status(status: Any) -> int | None:
+    return status if type(status) is int and 100 <= status <= 599 else None
 
 
 def _safe_observed_at(observed_at: Any) -> str | None:
@@ -131,16 +133,14 @@ def _safe_provider_fields(source: dict[str, Any]) -> dict[str, str | int | bool]
     operation = source.get("provider_operation")
     if isinstance(operation, str) and operation in _SAFE_PROVIDER_OPERATIONS:
         details["provider_operation"] = operation
-    status = source.get("http_status")
-    if isinstance(status, int) and not isinstance(status, bool) and 100 <= status <= 599:
-        details["http_status"] = status
+    for key in ("http_status", "submission_http_status"):
+        status = _safe_status(source.get(key))
+        if status is not None:
+            details[key] = status
     reason = source.get("provider_reason_code")
     if isinstance(reason, str) and reason in _SAFE_PROVIDER_REASONS:
         details["provider_reason_code"] = reason
     details.update(_safe_uuid_fields(source))
-    status = source.get("submission_http_status")
-    if isinstance(status, int) and not isinstance(status, bool) and 100 <= status <= 599:
-        details["submission_http_status"] = status
     for key in (
         "requested_project",
         "requested_profile",
@@ -231,8 +231,8 @@ def provider_diagnostic_result(
         if isinstance(request_id, str):
             with suppress(ValueError):
                 details["submission_request_id"] = str(UUID(request_id))
-        status = previous.get("http_status")
-        if isinstance(status, int) and not isinstance(status, bool) and 100 <= status <= 599:
+        status = _safe_status(previous.get("http_status"))
+        if status is not None:
             details["submission_http_status"] = status
     resource_ref = (operation.get("result") or {}).get("resource_ref") or {}
     external_id = details.get("external_id") or (

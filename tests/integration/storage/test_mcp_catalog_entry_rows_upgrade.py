@@ -1,10 +1,4 @@
-"""Upgrading over an MCP directory saved as one jsonb array.
-
-``0150_mcp_catalog_entry_rows`` moves each entry of
-``agent_mcp_catalog_snapshots.entries`` into a row of
-``agent_mcp_catalog_entries``. This test saves a directory at the previous
-revision, upgrades over it, and reads it back as a restart does.
-"""
+"""Upgrading over an MCP directory saved as one jsonb array."""
 
 from __future__ import annotations
 

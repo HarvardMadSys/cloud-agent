@@ -1,17 +1,7 @@
 """What an account has connected that holds a credential, as an administrator sees it.
 
-One list for the account's admin page: the model keys it saved, the vendor
-sign-ins kept for its chats, its GitHub and GitLab connections, its MCP
-connections and its SSH servers. Each says what it is, where it goes, what
-tells it apart without being it (an MCP key's two-and-two hint, an SSH key's
-fingerprint), when it was added and, where a turn records it, when it was last
-used. Never the credential: the read selects no secret column.
-
-Nothing here revokes or changes anything. Withdrawing the account's access,
-suspending or deleting it stops its work
-(:mod:`cloud_agent.application.owner_termination`), after which nothing on
-this list is used, since only a running turn or the owner's own request uses
-one; the credentials stay stored until the account is erased.
+Each entry says what tells the credential apart, never the credential: the read
+selects no secret column.
 """
 
 from __future__ import annotations
@@ -85,9 +75,8 @@ def _kept_sign_in(row: dict[str, Any], last: dict[str, datetime]) -> dict[str, A
         runtime,
         vendor.agent if vendor else runtime,
         provider=vendor.account if vendor else None,
-        # Only while the deployment keeps that agent's sign-ins does a chat start with it.
         enabled=keeps_sign_in(runtime),
-        # No row records when the sign-in was first kept: this is the current copy's.
+        # No row records when it was first kept: this is the current copy's.
         added_at=row["updated_at"],
         last_used_at=last.get(subscription_source_id(runtime)),
     )
@@ -96,9 +85,8 @@ def _kept_sign_in(row: dict[str, Any], last: dict[str, datetime]) -> dict[str, A
 async def connected_credentials(store: _Storage, *, account_id: str) -> list[dict[str, Any]]:
     """Everything ``account_id`` has connected that holds a credential, by kind, oldest first.
 
-    ``last_used_at`` is the newest turn the account started on a model key, or
-    on the agent's subscription for a kept sign-in. Nothing records when a
-    GitHub, GitLab, MCP or SSH credential was last used: it is ``None`` there.
+    ``last_used_at`` is the newest turn started on a model key or kept sign-in;
+    nothing records it for the other kinds.
     """
     rows = await store.admin_credentials.account_credentials(account_id)
     last = {row["source"]: row["at"] for row in rows["last_turns"]}
@@ -153,6 +141,3 @@ async def connected_credentials(store: _Storage, *, account_id: str) -> list[dic
         for row in rows["ssh_servers"]
     ]
     return listed
-
-
-__all__ = ["CredentialKind", "connected_credentials"]

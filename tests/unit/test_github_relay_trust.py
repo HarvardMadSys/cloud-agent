@@ -40,7 +40,6 @@ def _spec() -> ChatSandboxSpec:
 
 
 def _fake_manager(exec_results):
-    """The parts of a manager the trust install touches, recording each exec."""
     execs = []
 
     def exec_capture(spec, argv, **kwargs):
@@ -176,7 +175,6 @@ def _spawn_harness(monkeypatch):
 
 
 def _exec_env(command: list[str], client_env: dict[str, str]) -> dict[str, str]:
-    """The environment ``docker exec`` hands the process: by value or by name."""
     env = {}
     for at, part in enumerate(command):
         if part == "--env":

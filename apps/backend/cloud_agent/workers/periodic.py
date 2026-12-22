@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from cloud_agent.logging_utils import get_logger
@@ -10,36 +11,43 @@ from cloud_agent.logging_utils import get_logger
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-#: The workers using this have always logged as the application.
 logger = get_logger("cloud_agent.app")
 
 
-async def run_pass(
-    operation: Callable[[], Awaitable[object]],
-    *,
-    deadline_seconds: float,
-    description: str,
-    event: str,
-) -> None:
-    """Run one pass inside its deadline; log a timeout or a failure, never raise it.
+@dataclass(frozen=True)
+class Pass:
+    """One operation that logs its timeout or failure and never raises it.
 
-    ``description`` starts the message, as in "Environment maintenance sweep
-    timed out", and ``event`` names it: ``<event>_timeout`` or ``<event>_failed``.
+    ``description`` starts the message; ``event`` names it, ``<event>_timeout``
+    or ``<event>_failed``.
     """
-    try:
-        async with asyncio.timeout(deadline_seconds):
-            await operation()
-    except TimeoutError:
-        logger.warning(
-            "%s timed out",
-            description,
-            extra={"event": f"{event}_timeout", "deadline_seconds": deadline_seconds},
-        )
-    except Exception:
-        logger.warning("%s failed", description, exc_info=True, extra={"event": f"{event}_failed"})
+
+    operation: Callable[[], Awaitable[object]]
+    deadline_seconds: float
+    description: str
+    event: str
+
+    async def __call__(self) -> None:
+        """Run the operation once inside its deadline."""
+        try:
+            async with asyncio.timeout(self.deadline_seconds):
+                await self.operation()
+        except TimeoutError:
+            logger.warning(
+                "%s timed out",
+                self.description,
+                extra={"event": f"{self.event}_timeout", "deadline_seconds": self.deadline_seconds},
+            )
+        except Exception:
+            logger.warning(
+                "%s failed",
+                self.description,
+                exc_info=True,
+                extra={"event": f"{self.event}_failed"},
+            )
 
 
-async def run_every(interval_seconds: float, *passes: Callable[[], Awaitable[None]]) -> None:
+async def run_every(interval_seconds: float, *passes: Pass) -> None:
     """Wait ``interval_seconds``, run each pass in turn, and repeat until cancelled."""
     while True:
         await asyncio.sleep(interval_seconds)

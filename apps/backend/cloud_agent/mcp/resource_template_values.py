@@ -18,7 +18,11 @@ MAX_MATCH_STEPS = 16384
 
 
 class TemplateMatchLimit(ValueError):
-    """Matching is indeterminate; callers must not fall through to another rule."""
+    """Matching is indeterminate, which is not a mismatch.
+
+    A caller that fell through to another rule would let a less restrictive template bypass
+    an explicit deny.
+    """
 
 
 def canonical_percent(uri: str) -> str:
@@ -70,7 +74,6 @@ class _Binding:
 
 
 def _decoded(raw: str) -> Iterator[str]:
-    """Decode text while also permitting reserved expansions of literal escapes."""
     try:
         decoded = unquote(raw, errors="strict")
     except UnicodeDecodeError:
@@ -83,7 +86,6 @@ def _decoded(raw: str) -> Iterator[str]:
 def _partitions(
     raw: str, separator: str, ambiguous: bool, spend: Callable[[int], None]
 ) -> Iterator[list[str]]:
-    """Consider delimiters inside reserved values without unbounded branching."""
     positions = [index for index, char in enumerate(raw) if char == separator]
     sizes = range(len(positions), -1, -1) if ambiguous else (len(positions),)
     for size in sizes:
@@ -97,7 +99,6 @@ def _partitions(
 def _maps(
     parts: list[str], operator: str, spend: Callable[[int], None]
 ) -> Iterator[list[tuple[str, str]]]:
-    """Infer map pairs, including reserved equals signs inside keys or values."""
     candidates = []
     for part in parts:
         positions = [index for index, char in enumerate(part) if char == "="]
@@ -125,7 +126,6 @@ def _maps(
 
 
 def _scalar(variable: Variable, raw: str, *, named: bool, name: str) -> str | None:
-    """The scalar text a raw capture holds, without a named operator's ``name=``."""
     scalar: str | None = raw
     if named:
         if raw == name and variable.operator == ";":
@@ -138,7 +138,6 @@ def _scalar(variable: Variable, raw: str, *, named: bool, name: str) -> str | No
 
 
 def _values(variable: Variable, raw: str, spend: Callable[[int], None]) -> Iterator[Any]:
-    """Infer scalar, list and map candidates; expansion checks every candidate."""
     named = variable.operator in {";", "?", "&"}
     name = canonical_percent(variable.name)
     scalar = _scalar(variable, raw, named=named, name=name)
@@ -169,14 +168,12 @@ def _values(variable: Variable, raw: str, spend: Callable[[int], None]) -> Itera
 
 
 def _compatible(previous: _Binding | None, value: Any) -> bool:
-    """A later full value must preserve every character of an earlier prefix."""
     if previous is None:
         return True
     return isinstance(value, str) and value.startswith(previous.value)
 
 
 def _continues_expression(tokens: tuple[str | Variable, ...], index: int, token: Variable) -> bool:
-    """Whether ``token`` follows another variable of its own expression."""
     previous_token = tokens[index - 1] if index else None
     return isinstance(previous_token, Variable) and previous_token.expression == token.expression
 
@@ -184,7 +181,6 @@ def _continues_expression(tokens: tuple[str | Variable, ...], index: int, token:
 def _candidate_ends(
     uri: str, following: str | Variable | None, start: int, spend: Callable[[], None]
 ) -> Iterable[int]:
-    """Where a variable's capture may end, given the token that follows it."""
     ends: Iterable[int]
     if isinstance(following, str) and following:
         ends = []
@@ -209,7 +205,6 @@ def _fitting_bindings(
     emitted: bool,
     expected: str,
 ) -> Iterator[_Binding]:
-    """Yield, lazily, each candidate value whose expansion recreates ``expected``."""
     for value in _values(token, raw, spend):
         spend(1)
         if not _compatible(previous, value):
@@ -225,13 +220,7 @@ def _fitting_bindings(
 
 
 def matches_expansion(expander: URITemplate, tokens: tuple[str | Variable, ...], uri: str) -> bool:
-    """Match only with a consistent assignment that recreates the complete URI.
-
-    RE2 has already rejected lexical mismatches. The search below handles
-    ambiguous boundaries and repeated variables, with a fixed work budget.
-    Exhaustion is distinct from a mismatch so an explicit deny cannot be
-    bypassed by a competing, less restrictive template.
-    """
+    """Match only with a consistent assignment that recreates the complete URI."""
     steps = 0
     target = canonical_percent(uri)
 

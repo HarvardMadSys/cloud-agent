@@ -1,14 +1,4 @@
-"""The MCP owner API's route table, frozen from before its routes were split out.
-
-``cloud_agent.api.mcp_connections`` used to declare every connection, OAuth and
-invocation route itself; the OAuth and invocation routes now live in sibling
-modules whose routes it copies into its one router, as it already did for the
-thread bindings. The split was meant to change nothing a caller can see, so
-this pins what the router served: each route's methods and path, its handler's
-name, its response model and status code, its body model and query
-parameters, the dependencies that run before it, and the order of the
-patterns that can match one URL.
-"""
+"""The MCP owner API's route table, frozen from before its routes were split out."""
 
 from __future__ import annotations
 
@@ -220,7 +210,6 @@ def _routes() -> list[APIRoute]:
 
 
 def _name(annotation: Any) -> str:
-    """A type as its names spell it, whichever module now defines it."""
     if isinstance(annotation, type):
         return annotation.__name__
     return re.sub(r"(?:\b\w+\.)+(\w+)", r"\1", str(annotation))
@@ -246,11 +235,7 @@ def _served(route: APIRoute) -> tuple[Any, ...]:
 
 
 def test_the_router_serves_exactly_the_frozen_routes_in_order() -> None:
-    """Each route as frozen, tagged and in the schema.
-
-    The OAuth callback's session dependency reads the browser's session through
-    the store alone.
-    """
+    """Each route as frozen, tagged and in the schema."""
     routes = _routes()
     assert [_served(route) for route in routes] == list(ROUTES)
     for route in routes:

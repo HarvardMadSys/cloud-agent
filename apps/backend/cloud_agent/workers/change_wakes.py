@@ -1,21 +1,9 @@
 """Wake this process's streams the moment a change commits, and the other processes' soon after.
 
-A writer hands :class:`ProcessWakes` what its transaction changed once that
-transaction has committed (:mod:`cloud_agent.ports.change_wakes`). The streams
-this process serves are woken there and then, in process: no notification, no
-round trip. Another process may serve streams too, so the change also goes in
-the :class:`NotifyOutbox`, and the process's listening connection
-(:mod:`cloud_agent.workers.notifications`) sends it on the channel the trigger
-used, with the trigger's payload: at most one send per window, every change
-that arrived meanwhile in that one transaction. The listener ignores what its
-own connection sent, whose waiters were woken already.
-
-The window is what this saves. Every transaction that notifies takes
-Postgres's single notify lock at commit and holds it through its WAL flush, so
-transactions that notify cannot commit together. A streaming turn stores its
-events several times a second; now one notifying transaction per window
-announces all of them, whatever the number of turns, and the uploads commit
-without the lock.
+Every transaction that notifies holds Postgres's single notify lock from commit
+through its WAL flush, so the changes for other processes go in an outbox that
+the listening connection (:mod:`cloud_agent.workers.notifications`) sends in one
+transaction per window. It ignores what it sent itself.
 """
 
 from __future__ import annotations
@@ -46,12 +34,10 @@ logger = get_logger(__name__)
 class NotifyOutbox:
     """What this process will notify, by channel, sent at most once per window."""
 
-    #: The least time between two sends: the longest a stream in another
-    #: process waits for a change this process stored, beyond the send itself.
+    #: The least time between two sends.
     WINDOW_S = 0.025
-    #: The most notifications held while none can be sent (the listening
-    #: connection is down). Beyond it a change is dropped, and the streams of
-    #: other processes that wait on it read on their backstop clocks.
+    #: The most held while the listening connection is down. Beyond it a change is
+    #: dropped, and other processes' streams read on their backstop clocks.
     LIMIT = 10_000
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
@@ -60,7 +46,6 @@ class NotifyOutbox:
         self._pending: dict[tuple[str, str], None] = {}
         self._sent_at: float | None = None
         self._dropped = 0
-        #: Set while something waits to be sent.
         self.ready = asyncio.Event()
 
     def add(self, channel: str, payload: str) -> None:
@@ -80,7 +65,7 @@ class NotifyOutbox:
         self.ready.set()
 
     def delay(self) -> float:
-        """How long the next send must wait: none once a window has passed since the last."""
+        """How long the next send must wait."""
         if self._sent_at is None:
             return 0.0
         return max(0.0, self._sent_at + self.WINDOW_S - self._clock())
@@ -94,17 +79,13 @@ class NotifyOutbox:
         return [channel for channel, _ in taken], [payload for _, payload in taken]
 
     def restore(self, channels: list[str], payloads: list[str]) -> None:
-        """A send that may not have reached Postgres: hold its notifications again.
-
-        Sent twice they cost a stream one more read; lost they cost it its
-        backstop wait.
-        """
+        """Hold a failed send's notifications again: twice costs a read, lost a long wait."""
         for channel, payload in zip(channels, payloads, strict=True):
             self.add(channel, payload)
 
 
 class ProcessWakes:
-    """This process's :class:`~cloud_agent.ports.change_wakes.ChangeWakes`."""
+    """The :class:`~cloud_agent.ports.change_wakes.ChangeWakes` of this process."""
 
     def __init__(self, outbox: NotifyOutbox) -> None:
         """Send what other processes must hear through ``outbox``."""

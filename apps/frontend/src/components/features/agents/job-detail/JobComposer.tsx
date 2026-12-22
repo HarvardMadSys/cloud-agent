@@ -301,10 +301,7 @@ export function JobComposer({
                 threadId={threadId}
                 goal={job.goal}
                 limits={config?.goal_limits}
-                state={{
-                  live: hasLiveWork(job),
-                  repairing: job.goalTurn?.kind === 'repair' && isActive,
-                }}
+                state={{ live: hasLiveWork(job) }}
                 onChanged={() => {
                   onReload?.();
                 }}

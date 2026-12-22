@@ -1,11 +1,8 @@
 """Durable delivery of a waiting message into one exact running turn.
 
-The database row is the work queue.  A request may wait eagerly for a host,
-but no in-memory task owns the handoff: every running candidate is claimed by
-revision under a reclaimable lease, and the attempt reaper retries abandoned
-claims after a process restart.  The host deduplicates ``message_id``, so the
-unavoidable crash window after host acceptance and before the acknowledgement
-commit is safe to replay.
+The database row is the work queue: every candidate is claimed by revision under a
+reclaimable lease, and the attempt reaper retries abandoned claims. The host
+deduplicates ``message_id``, so replaying after an unacknowledged acceptance is safe.
 """
 
 from __future__ import annotations
@@ -36,17 +33,15 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-#: A sandbox manager request is bounded at 30 seconds.  Keep the durable lease longer
-#: than that so a second process never replays while the first request can
-#: still be accepted by the host.
+#: Longer than a sandbox manager request (30 s), so a second process never replays while
+#: the host can still accept the first.
 HAND_OVER_LEASE_S = 60.0
-#: A queued turn gets this long to acquire a host before the owner's message
-#: returns to its original queue position with an explicit status.
+#: How long a queued turn gets to acquire a host before the message returns to its queue.
 HAND_OVER_WAIT_S = 600.0
 HAND_OVER_POLL_S = 0.5
 HAND_OVER_IDLE_S = 5.0
-#: Recovery runs beside the attempt-reaper loop. Sandbox Manager calls are concurrent
-#: and each pass is bounded so shutdown and the next recovery pass stay prompt.
+_RECOVERY_BATCH = 50
+#: Each recovery pass is bounded, so shutdown and the next pass stay prompt.
 HAND_OVER_RECOVERY_CONCURRENCY = 8
 HAND_OVER_RECOVERY_DEADLINE_S = 35.0
 
@@ -72,31 +67,33 @@ class HandoffOutcome:
     reason: str | None = None
 
 
+_FAILURES = {
+    TARGET_ENDED: (
+        "Send now was not delivered because the target turn ended before taking the message."
+    ),
+    CLAIM_TIMEOUT: (
+        "Send now was not delivered because the target turn did not acquire "
+        "a host within ten minutes."
+    ),
+    INPUT_TURN_ENDED: (
+        "Send now was not delivered because the target turn ended before taking the message."
+    ),
+    INPUT_UNREACHABLE: (
+        "Send now was not delivered because the target turn's host was unreachable."
+    ),
+    INPUT_PROCESS_GONE: (
+        "Send now was not delivered because the target turn's agent process stopped."
+    ),
+    INPUT_UNSUPPORTED: (
+        "Send now was not delivered because the target turn cannot accept mid-turn input."
+    ),
+    INPUT_REFUSED: "Send now was refused by the target turn.",
+}
+
+
 def failure_status(reason: str) -> str:
     """Human-readable durable status for a handoff that returned to the queue."""
-    messages = {
-        TARGET_ENDED: (
-            "Send now was not delivered because the target turn ended before taking the message."
-        ),
-        CLAIM_TIMEOUT: (
-            "Send now was not delivered because the target turn did not acquire "
-            "a host within ten minutes."
-        ),
-        INPUT_TURN_ENDED: (
-            "Send now was not delivered because the target turn ended before taking the message."
-        ),
-        INPUT_UNREACHABLE: (
-            "Send now was not delivered because the target turn's host was unreachable."
-        ),
-        INPUT_PROCESS_GONE: (
-            "Send now was not delivered because the target turn's agent process stopped."
-        ),
-        INPUT_UNSUPPORTED: (
-            "Send now was not delivered because the target turn cannot accept mid-turn input."
-        ),
-        INPUT_REFUSED: "Send now was refused by the target turn.",
-    }
-    return messages.get(reason, messages[INPUT_REFUSED])
+    return _FAILURES.get(reason, _FAILURES[INPUT_REFUSED])
 
 
 async def hand_over(
@@ -119,16 +116,14 @@ async def hand_over(
             extra={"event": "agent_send_now_outcome_uncertain", "thread_id": thread_id},
             exc_info=True,
         )
-        # The host may have accepted before its response was lost. Requeueing
-        # would send the same message again as a later turn. Leave this claim
-        # leased; recovery replays the ID and the host returns its receipt.
+        # The host may have accepted before its response was lost, and requeueing would send
+        # the message again as a later turn. Recovery replays the ID instead.
         raise
     if answer.get("accepted") is True:
         return None
     refused = answer.get("reason")
     if answer.get("accepted") is False and refused in INPUT_REFUSALS:
         return str(refused)
-    # A malformed response says nothing about whether the side effect happened.
     raise SandboxManagerError(502, "The shared chat supervisor returned invalid input status.")
 
 
@@ -137,14 +132,9 @@ async def deliver_handoff(
 ) -> HandoffOutcome:
     """Claim and deliver one handoff under its revision lease.
 
-    The host call deliberately happens outside the database transaction.  A
-    later owner first increments ``revision``; therefore an expired owner can
-    no longer acknowledge or requeue the row after the replacement claim.
-    The target attempt's own lease may expire during sandbox manager I/O too. In that
-    case neither acceptance nor refusal is authoritative: both acknowledgements
-    leave this handoff leased, and recovery returns it as ``target_ended`` once
-    the handoff lease is reclaimable. Work from an expired attempt is never a
-    durable delivery receipt.
+    The host call happens outside the transaction: a later owner increments ``revision``,
+    so an expired one can no longer acknowledge or requeue. If the target attempt's own
+    lease expired meanwhile, neither answer counts, and recovery returns the handoff.
     """
     claimed = await store.pending_messages.claim_send_now_handoff(
         message_id=message_id,
@@ -176,9 +166,7 @@ async def deliver_handoff(
         attempt_id=attempt_id,
     )
     requeued = current is not None and current.get("state") == "queued"
-    # A still-sending row means this sandbox manager owner lost its fence (normally to
-    # a replacement attempt). Its answer says nothing about the new owner, so
-    # leave the lease for recovery rather than reporting a durable refusal.
+    # Still sending: this owner lost its fence, so its answer is no durable refusal.
     durable_reason = None if current is not None and current.get("state") == "sending" else reason
     return HandoffOutcome(
         claimed=True,
@@ -248,8 +236,7 @@ async def close_send_now_handovers() -> None:
         try:
             await asyncio.shield(joined)
         except asyncio.CancelledError:
-            # The owner still has to wait for task cleanup before closing the
-            # store and broker clients; propagate its cancellation afterwards.
+            # The store and broker clients may close only after task cleanup.
             await joined
             raise
 
@@ -261,12 +248,12 @@ def start_send_now_handover(handover: Coroutine[Any, Any, None]) -> None:
     task.add_done_callback(_hand_overs.discard)
 
 
-async def recover_handoffs(store: SendNowStorage, *, limit: int = 50) -> dict[str, int]:
+async def recover_handoffs(store: SendNowStorage) -> dict[str, int]:
     """Replay abandoned handoffs and return stale unclaimed work to its queue."""
     recovered = accepted = requeued = 0
     candidates = await store.pending_messages.recoverable_send_now_handoffs(
         lease_seconds=HAND_OVER_LEASE_S,
-        limit=limit,
+        limit=_RECOVERY_BATCH,
     )
     concurrency = asyncio.Semaphore(HAND_OVER_RECOVERY_CONCURRENCY)
 
@@ -304,9 +291,7 @@ async def recover_handoffs(store: SendNowStorage, *, limit: int = 50) -> dict[st
             await asyncio.gather(*tasks, return_exceptions=True)
             raise
     for task in pending:
-        # A task cancelled after its claim deliberately leaves the lease in
-        # place.  It is reclaimable after HAND_OVER_LEASE_S, and a late owner
-        # cannot commit because the replacement increments the revision.
+        # One cancelled after its claim leaves the lease, reclaimable later.
         task.cancel()
     if pending:
         await asyncio.gather(*pending, return_exceptions=True)
@@ -330,7 +315,7 @@ async def recover_handoffs(store: SendNowStorage, *, limit: int = 50) -> dict[st
     expired = await store.pending_messages.expired_send_now_handoffs(
         wait_seconds=HAND_OVER_WAIT_S,
         lease_seconds=HAND_OVER_LEASE_S,
-        limit=limit,
+        limit=_RECOVERY_BATCH,
     )
     for candidate in expired:
         try:
@@ -361,23 +346,3 @@ async def recover_handoffs(store: SendNowStorage, *, limit: int = 50) -> dict[st
             },
         )
     return {"claimed": recovered, "accepted": accepted, "requeued": requeued}
-
-
-__all__ = [
-    "CLAIM_TIMEOUT",
-    "HAND_OVER_IDLE_S",
-    "HAND_OVER_LEASE_S",
-    "HAND_OVER_POLL_S",
-    "HAND_OVER_RECOVERY_CONCURRENCY",
-    "HAND_OVER_RECOVERY_DEADLINE_S",
-    "HAND_OVER_WAIT_S",
-    "TARGET_ENDED",
-    "HandoffOutcome",
-    "close_send_now_handovers",
-    "deliver_handoff",
-    "failure_status",
-    "hand_over",
-    "recover_handoffs",
-    "start_send_now_handover",
-    "wait_for_handoff",
-]

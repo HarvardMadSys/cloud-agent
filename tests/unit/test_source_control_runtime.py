@@ -1,16 +1,4 @@
-"""A GitHub App that failed to load is loaded again, and never read as absent.
-
-Issue #47: on 2026-08-07 the control plane started before its App key belonged
-to the container user. The read failed with ``PermissionError``, the lifespan
-kept ``None``, and six minutes later — ownership fixed — nothing looked again.
-These tests hold the runtime that replaced that one-shot load to three things:
-the three states stay apart, a repaired key is picked up by the *same* process,
-and the log says what happened once rather than every thirty seconds.
-
-File permissions are simulated at the exact read boundary, not with ``chmod``:
-a test run as root reads a mode-000 file anyway, and would pass for the wrong
-reason.
-"""
+"""A GitHub App that failed to load is loaded again, and never read as absent."""
 
 from __future__ import annotations
 
@@ -71,11 +59,7 @@ class _Clock:
 
 
 class _KeyReads:
-    """``open`` as the App config sees it, with a switch for "not yet ours".
-
-    Counts every read of the key path, which is how a test tells a retry that
-    really re-opened the file from one that answered from memory.
-    """
+    """``open`` as the App config sees it, with a switch for "not yet ours"."""
 
     def __init__(self, key_path: Path) -> None:
         self.key_path = str(key_path)
@@ -109,11 +93,7 @@ def _app_env(key_path: Path, **extra: str) -> dict[str, str]:
 def test_a_deployment_without_an_app_id_is_unconfigured_even_with_the_compose_key_path(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The compose file always sets the key path, and mounts /dev/null there.
-
-    Read as intent, that default would turn every deployment without an App
-    into a permanently failing one — 503 on every job, an ERROR every retry.
-    """
+    """The compose file always sets the key path, and mounts /dev/null there."""
     dev_null = tmp_path / "github-app.pem"
     dev_null.write_text("")
     provider = GitHubAppProvider(
@@ -230,11 +210,7 @@ def test_an_inline_key_wins_over_the_file_and_is_never_swapped_for_it(
 def test_an_api_url_the_app_may_not_send_credentials_to_keeps_it_unloaded(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, private_pem: str, api_url: str
 ) -> None:
-    """Every App request carries a credential, so an unusable API URL loads nothing.
-
-    It is a failure to load, not an absent App: the page says GitHub is
-    unavailable, and the log names the reason, never the URL.
-    """
+    """Every App request carries a credential, so an unusable API URL loads nothing."""
     key = tmp_path / "github-app.pem"
     key.write_text(private_pem)
     clock = _Clock()
@@ -294,13 +270,7 @@ def test_attempts_are_spaced_and_never_run_twice_at_once(
 def test_a_reading_taken_during_a_reload_never_pairs_no_credentials_with_ready(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, private_pem: str
 ) -> None:
-    """Credentials and status read apart could describe two different moments.
-
-    A request that found another caller mid-reload got no credentials — and,
-    reading the status once that reload had finished, ``ready`` beside them.
-    The Integrations page renders that pair as "Admin setup required". The
-    lenient dependency now answers both from one reading, so they agree.
-    """
+    """Credentials and status read apart could describe two different moments."""
     from cloud_agent.api.deps import get_github_app_state
 
     key = tmp_path / "github-app.pem"
@@ -642,12 +612,7 @@ async def test_a_rotation_left_running_is_a_warning_and_an_idle_shutdown_says_no
 async def test_the_lifespan_hands_the_loops_the_provider_not_a_snapshot(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, private_pem: str
 ) -> None:
-    """The half of issue #47 a fix to ``app.state`` alone would have missed.
-
-    The pending-message maintenance and the reaper were given the credentials the lifespan had at
-    startup and kept them for as long as they ran. Asserted on the real
-    lifespan, because the bug was in the wiring and nowhere else.
-    """
+    """The half of issue #47 a fix to ``app.state`` alone would have missed."""
     from types import SimpleNamespace
     from unittest.mock import AsyncMock, Mock
 
@@ -773,12 +738,7 @@ async def test_the_lifespan_hands_the_loops_the_provider_not_a_snapshot(
 
 
 def test_only_the_routes_that_describe_the_state_tolerate_an_unloaded_app() -> None:
-    """Strict is the default, so a new route cannot quietly read "no App".
-
-    ``get_agent_app_credentials`` answers 503 while the App is unavailable; the
-    lenient variant answers ``None``. Only the routes that describe the state —
-    and must keep answering during an outage — may take the lenient one.
-    """
+    """Strict is the default, so a new route cannot quietly read "no App"."""
     from cloud_agent.api import routes
     from cloud_agent.api.deps import get_github_app_state
 

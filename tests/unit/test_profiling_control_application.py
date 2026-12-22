@@ -1,11 +1,4 @@
-"""What the Admin control service refuses, mints and reports.
-
-Against an explicit in-memory capability, because the refusal branches are the
-thing under test and a mock's configured returns would make the test assert what
-it was told to assert. The Postgres transactions behind the same port are
-covered against a real database by
-``tests/integration/servers/test_profiling_control_acceptance_db.py``.
-"""
+"""What the Admin control service refuses, mints and reports."""
 
 from __future__ import annotations
 
@@ -42,12 +35,7 @@ NOW = datetime(2026, 9, 21, 12, 0, tzinfo=UTC)
 
 
 class _FakeControl:
-    """An in-memory stand-in for the control capability.
-
-    Every port method is written out rather than mocked, so a method added to
-    the Protocol shows up here as a missing one rather than as a test that keeps
-    passing against something the real implementation no longer does.
-    """
+    """An in-memory stand-in for the control capability."""
 
     def __init__(self) -> None:
         self.control: dict[str, Any] | None = {
@@ -570,13 +558,7 @@ def _admin_collector(monkeypatch):
 
 
 async def test_a_control_plane_that_cannot_read_its_row_stops_selecting(_admin_collector):
-    """A failed read withdraws the run in force; the next good read restores it.
-
-    Regression: the loop published its fail-closed "no run" at revision 0, below
-    the revision it had already applied, and the store refused it as a
-    rollback. The log said collection was paused while a continuous run -- which
-    has no deadline -- went on selecting every file and terminal request.
-    """
+    """A failed read withdraws the run in force; the next good read restores it."""
     fake = _UnreadableControl()
     service = _service(fake)
     started = await service.start(_start_request(duration_seconds=None), now=NOW)
@@ -599,13 +581,7 @@ async def test_a_control_plane_that_cannot_read_its_row_stops_selecting(_admin_c
 
 
 async def test_the_sync_loop_never_counts_the_runs_samples(_admin_collector):
-    """Every replica refreshes every five seconds while a run is in force.
-
-    Regression: the loop read the Admin card's snapshot, which counts every
-    measurement the run has stored. For a continuous run, with no sample cap
-    and no retention, that scan grows for as long as the run is on, and it ran
-    on every replica's every pass -- only to be thrown away.
-    """
+    """Every replica refreshes every five seconds while a run is in force."""
     fake = _FakeControl()
     service = _service(fake)
     started = await service.start(_start_request(duration_seconds=None), now=NOW)

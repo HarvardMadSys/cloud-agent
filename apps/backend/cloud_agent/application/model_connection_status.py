@@ -1,20 +1,9 @@
 """What each model on an owner's connection can do, as its owner is shown it.
 
-Derived only from the per-model verification facts (``domain.model_connections``),
-or from one verification that has not been saved. A model is
-
-- ``ready``: verified, with at least one agent that can use it;
-- ``unverified``: no facts for the connection as it is now (a saved model
-  always has them; this is a backstop);
-- ``failed``: its verification could not determine any usable API (the
-  provider was unreachable, refused the key, rate limited, failed ...);
-- ``unsupported``: the provider answered, and no API completed a streaming
-  tool round trip.
-
-The agents a model is ``ready`` for are exactly what ``require_usable``
-accepts, so the settings page, the composer and every execution gate agree.
-Each agent that cannot use a verified model is listed with the native APIs
-whose checks it needed, so the owner can be shown why (#1684).
+A model is ``ready`` (some agent can use it), ``unverified`` (no facts for the
+connection as it is now), ``failed`` (its verification could not determine any usable
+API) or ``unsupported`` (the provider answered, and no API completed a streaming tool
+round trip). The agents it is ready for are exactly what ``require_usable`` accepts.
 """
 
 from __future__ import annotations
@@ -87,11 +76,7 @@ def _unusable_reason(results: dict[str, dict[str, Any]]) -> tuple[str, str]:
 
 
 def _unavailable(paths: dict[str, ProtocolPlan]) -> dict[str, list[str]]:
-    """Each agent with no path to the model, and the APIs it could have run on.
-
-    Its own API first, then the upstream the helper translates it onto, if
-    any: none of their checks found a streaming tool round trip.
-    """
+    """Each agent with no path to the model, and the APIs it could have run on."""
     return {
         runtime: [protocol, *([COMPAT_UPSTREAMS[protocol]] if protocol in COMPAT_UPSTREAMS else [])]
         for runtime, protocol in sorted(RUNTIME_PROTOCOLS.items())
@@ -104,16 +89,16 @@ def model_status(row: dict[str, Any], model: str) -> dict[str, Any]:
     paths = model_paths(row, model)
     entry = current_check(row, model)
     results = _protocol_results(entry)
-    status_category: tuple[str, str | None]
+    status: str
+    category: str | None
     if entry is None:
-        status_category = (UNVERIFIED, None)
+        status, category = UNVERIFIED, None
     elif paths:
-        status_category = (READY, None)
+        status, category = READY, None
     elif results:
-        status_category = _unusable_reason(results)
+        status, category = _unusable_reason(results)
     else:
-        status_category = (UNSUPPORTED_STATUS, "invalid_response")
-    status, category = status_category
+        status, category = UNSUPPORTED_STATUS, "invalid_response"
     return {
         "model": model,
         "status": status,
@@ -130,15 +115,12 @@ def model_status(row: dict[str, Any], model: str) -> dict[str, Any]:
             for runtime, plan in sorted(paths.items())
         ],
         "protocols": results,
-        # Only a verification says why an agent cannot use the model.
         "unavailable": _unavailable(paths) if entry is not None else {},
         "checked_at": entry.get("checked_at") if entry is not None else None,
-        # What the provider's listings declared about reasoning levels, per
-        # API; ``not_read`` for a model whose facts predate them.
+        # What the provider's listings declared about reasoning levels, per API.
         "efforts": facts_view(entry),
         "efforts_checked_at": entry.get("efforts_checked_at") if entry is not None else None,
-        # Per agent, the levels its composer offers besides Auto: the same
-        # offer as ``model_efforts`` in ``/config``, which the gates accept.
+        # Per agent, the levels its composer offers besides Auto.
         "agent_efforts": {
             runtime: effort_offer(entry, runtime=runtime, plan=plan).as_dict()
             for runtime, plan in sorted(paths.items())
@@ -164,11 +146,7 @@ def connection_statuses(row: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def model_efforts(row: dict[str, Any]) -> dict[str, dict[str, dict[str, Any]]]:
-    """Each usable model with, per agent that can run it, the reasoning levels it is offered.
-
-    Exactly what ``require_usable`` accepts for an effort: a level listed here,
-    or Auto.
-    """
+    """Each usable model with, per agent that can run it, the reasoning levels it is offered."""
     offers: dict[str, dict[str, dict[str, Any]]] = {}
     for model in row.get("models") or []:
         per_runtime = {
@@ -185,16 +163,3 @@ def usable_runtimes(row: dict[str, Any]) -> dict[str, list[str]]:
     """Each listed model with the agents that can run it now; a model with none is left out."""
     usable = {model: sorted(model_paths(row, model)) for model in row.get("models") or []}
     return {model: runtimes for model, runtimes in usable.items() if runtimes}
-
-
-__all__ = [
-    "FAILED_STATUS",
-    "READY",
-    "UNSUPPORTED_STATUS",
-    "UNVERIFIED",
-    "connection_statuses",
-    "model_efforts",
-    "model_status",
-    "usable_runtimes",
-    "verification_status",
-]

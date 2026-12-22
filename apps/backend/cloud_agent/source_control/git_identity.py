@@ -17,9 +17,7 @@ async def residency_github_fields(
     """What a residency's process gets for GitHub: its relay placeholder and git identity.
 
     The placeholder is not a GitHub credential: the GitHub relay exchanges it
-    for the owner's token while this residency serves a running turn. Like the
-    residency's MCP credential it names the residency, so the process keeps it
-    for every later turn it serves.
+    for the owner's token while this residency serves a running turn.
     """
     return {
         "github_credential": mint_residency_github_token(
@@ -32,10 +30,8 @@ async def residency_github_fields(
 async def git_identity(source_control: SourceControlRepository, user_id: str) -> dict[str, str]:
     """The owner as their commits' author, and the agent as its co-author.
 
-    The noreply address is the one GitHub assigns the account, so GitHub shows
-    the owner's name and avatar on every commit the agent makes for them.
-    Without a connected GitHub account there is no author to name, and the
-    agent's commits carry whatever the sandbox would otherwise use.
+    GitHub assigns the account this noreply address, so it shows the owner's
+    name on the agent's commits.
     """
     account = await source_control.get_github_account(user_id=user_id)
     identity = {"git_coauthor": (setting_env("AGENT_GITHUB_COAUTHOR") or "").strip()}

@@ -47,7 +47,8 @@ async def restart_after_crash(r, db):
             "WHERE state='running'"
         )
     r.worker = ComputeResourceWorker(
-        ComputeReconciler(commands=r.commands, host_pool=r.hosts, bootstrap=r.nodes)
+        ComputeReconciler(commands=r.commands, host_pool=r.hosts, bootstrap=r.nodes),
+        autoscaler=r.worker.autoscaler,
     )
     await run_all(r, db)
 

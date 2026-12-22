@@ -1,36 +1,14 @@
 """Loading the source-control providers, and loading GitHub again after a failure.
 
-Issue #47. The lifespan used to build the GitHub App and GitLab OAuth clients
-once and turn any failure into ``None``. On 2026-08-07 the App's key file was
-not yet readable by the container user when the control plane started; six
-minutes later its owner was fixed, but the process was holding ``None`` and
-never looked again. Every surface then described the fault as a deployment
-with no App at all.
+A provider is ``unconfigured`` (the deployment does not use it),
+``unavailable`` (configured, but this process could not load it) or ``ready``.
+Nothing may read unavailable as unconfigured: an installed repository would be
+called access denied, and a private one handed to an anonymous checkout.
 
-So a provider here is in one of three states, and they are kept apart:
-
-- ``unconfigured``: the deployment does not use it. A working answer, and the
-  one ``None`` has always meant.
-- ``unavailable``: the deployment configured it and this process could not
-  load it. Nothing may read that as ``unconfigured``: the entitlement check
-  would call an installed repository access denied, a claim would hand a
-  private repository to an anonymous checkout, and the goal consumer would
-  spend a wakeup's retries on a deployment fault.
-- ``ready``: loaded. Only that. A GitHub outage, an uninstalled App or a
-  revoked authorization is still the ordinary error handling's business.
-
-**A GitHub App that failed to load is loaded again.** A key file can be fixed
-in place — a ``chown``, a remount — and a restart should not be the only way
-to find out. There is no retry task: whatever needs the credentials asks for
-them, and an ask that finds the App unavailable, with the last attempt at
-least ``github_reload_interval_s`` ago, reads the key again first. The goal
-wakeup and pending-message sweeps ask every 30 seconds, so a repaired key is
-picked up within a minute whether or not anybody is using the site.
-
-Admin settings are checked when each provider is requested. Saving a changed
-configuration replaces the credentials on the next operation. Explicitly
-injected environment mappings remain fixed for callers that need an isolated
-configuration, such as tests.
+A key file can be fixed in place, so a GitHub App that failed to load is loaded
+again by whatever asks for it, at least ``github_reload_interval_s`` after the
+last attempt. Admin settings are checked on each request; an explicitly
+injected environment stays fixed.
 """
 
 from __future__ import annotations
@@ -64,17 +42,14 @@ from cloud_agent.source_control.source_control import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-#: Logged under the name the lifespan used when it built these clients itself:
-#: the deployment's log selection is on ``cloud_agent.app``, and the failure
-#: this module exists to report must not move to a logger nobody watches.
+#: The deployment's log selection is on this name, not this module's.
 logger = get_logger("cloud_agent.app")
 
 LoadStatus = Literal["unconfigured", "unavailable", "ready"]
 
 
-#: The one variable that says a deployment uses a GitHub App. Not the key path:
-#: the control-plane compose file always sets that one, and mounts
-#: ``/dev/null`` there when no App exists, so the path's presence says nothing.
+#: The one variable that says a deployment uses a GitHub App. The compose file always sets the key
+#: path, to ``/dev/null`` when no App exists.
 ENV_GITHUB_APP_ID = "AGENT_GITHUB_APP_ID"
 _GITHUB_ENV_KEYS = (
     ENV_GITHUB_APP_ID,
@@ -95,9 +70,8 @@ _GITLAB_ENV_KEYS = (
 class SourceControlUnavailable(Exception):
     """A configured provider this process could not load, and is retrying.
 
-    Deliberately not :class:`~cloud_agent.source_control.entitlement.RepoNotAllowed` and not a
-    :class:`~cloud_agent.source_control.source_control.SourceControlError`: every caller that
-    catches one of those would turn a deployment fault into the user's problem.
+    Not a ``RepoNotAllowed`` or ``SourceControlError``: every caller that catches
+    one of those would turn a deployment fault into the user's problem.
     """
 
     def __init__(self, provider: str) -> None:
@@ -106,14 +80,14 @@ class SourceControlUnavailable(Exception):
 
 
 class GitHubAppSource(Protocol):
-    """Where a long-lived loop asks for the App's credentials, once per pass.
-
-    A loop that took the credentials themselves at startup kept whatever the
-    startup produced — ``None``, after a failed load — for as long as it ran.
-    """
+    """Where a long-lived loop asks for the App's credentials, once per pass."""
 
     def get(self) -> GitHubAppCredentials | None:
-        """The credentials; ``None`` if unconfigured; raise if unavailable."""
+        """Return the credentials, or ``None`` when no App is configured.
+
+        Raises :class:`SourceControlUnavailable` when the App is configured and this
+        process could not load it, after a new attempt if one is due.
+        """
         ...
 
 
@@ -121,10 +95,7 @@ class GitHubAppSource(Protocol):
 class GitHubAppState:
     """One reading of the App: its credentials and the status they came with.
 
-    Taken together because read apart they can disagree. A request that finds
-    a reload in progress gets no credentials; if it then reads the status after
-    that reload finished, it holds ``None`` beside ``ready`` — which a page
-    renders as "not configured", the misreading issue #47 was about.
+    Read apart they can disagree, when a reload finishes in between.
     """
 
     credentials: Any
@@ -140,11 +111,7 @@ class _LoadFailed(Exception):
 
 
 class GitHubAppProvider:
-    """The GitHub App's credentials, loaded again after a failure.
-
-    One per control-plane process, built by the lifespan. Without an explicit
-    environment it refreshes saved configuration before supplying credentials.
-    """
+    """The GitHub App's credentials, loaded again after a failure."""
 
     def __init__(
         self,
@@ -154,16 +121,6 @@ class GitHubAppProvider:
         clock: Callable[[], float] = time.monotonic,
         credentials_factory: Callable[[AppConfig], GitHubAppCredentials] = GitHubAppCredentials,
     ) -> None:
-        """Read the environment once and make the first attempt.
-
-        Args:
-            env: The process environment, or a test's stand-in for it.
-            retry_interval_s: Minimum seconds between attempts after a failure.
-            clock: A monotonic clock; injected so a test need not wait.
-            credentials_factory: Builds the minter from a checked config. A test
-                that must not reach GitHub substitutes a fake here, after the
-                key has been read and signed with for real.
-        """
         self._dynamic = env is None
         self._env = dict(env) if env is not None else settings_environment()
         self._configured = bool((self._env.get(ENV_GITHUB_APP_ID) or "").strip())
@@ -175,12 +132,10 @@ class GitHubAppProvider:
         self._attempted_at: float | None = None
         self._unavailable_since: float | None = None
         self._closed = False
-        # In-flight calls and scheduled pool closure own their generation.
-        # Track surviving consumers for shutdown without retaining old caches.
+        # In-flight calls own their generation; shutdown closes the survivors.
         self._retired: WeakSet[GitHubAppCredentials] = WeakSet()
-        # Requests resolve their dependencies on a thread pool, while the
-        # maintenance loops ask from the event loop. One attempt at a
-        # time; a caller that finds one in progress does not wait for it.
+        # One attempt at a time, from request threads and the event loop alike; a caller that finds
+        # one in progress does not wait for it.
         self._lock = threading.Lock()
         if self._configured:
             self._load()
@@ -209,10 +164,8 @@ class GitHubAppProvider:
     def get(self) -> GitHubAppCredentials | None:
         """Return the credentials, or ``None`` when no App is configured.
 
-        Raises:
-            SourceControlUnavailable: The App is configured and this process
-                could not load it. Tried again first when the last attempt is
-                at least the retry interval old.
+        Raises :class:`SourceControlUnavailable` when the App is configured and this
+        process could not load it, after a new attempt if one is due.
         """
         self._refresh_settings()
         credentials = self._credentials
@@ -235,8 +188,7 @@ class GitHubAppProvider:
         env = settings_environment()
         if all(env.get(key) == self._env.get(key) for key in _GITHUB_ENV_KEYS):
             return
-        # A caller never gets the previous configuration while another thread
-        # replaces it. The existing nonblocking load retry keeps its behavior.
+        # A caller never gets the previous configuration while another thread replaces it.
         with self._lock:
             env = settings_environment()
             if all(env.get(key) == self._env.get(key) for key in _GITHUB_ENV_KEYS):
@@ -254,12 +206,7 @@ class GitHubAppProvider:
                 self._load()
 
     def state(self) -> GitHubAppState:
-        """Like :meth:`get`, answered as one consistent reading, never raised.
-
-        For the surfaces that must still answer while the App is unavailable,
-        and that report the status beside the credentials: both come from the
-        same call, so they cannot describe two different moments.
-        """
+        """Like :meth:`get`, answered as one consistent reading, never raised."""
         try:
             credentials = self.get()
         except SourceControlUnavailable:
@@ -270,7 +217,7 @@ class GitHubAppProvider:
         )
 
     async def aclose(self) -> None:
-        """Close the loaded client, and load nothing after this."""
+        """Close what the providers opened. GitLab opens a client per call."""
         self._closed = True
         credentials, self._credentials = self._credentials, None
         if credentials is not None:
@@ -293,8 +240,6 @@ class GitHubAppProvider:
             self._failed(failure.reason, failure.__cause__)
             return
         except Exception as exc:
-            # Unforeseen, and still a failure to load: the caller that happened
-            # to trigger this attempt must get "unavailable", not a crash.
             self._failed("unexpected", exc)
             return
         self._credentials = credentials
@@ -306,16 +251,13 @@ class GitHubAppProvider:
         except GitHubApiUrlUnusable as exc:
             raise _LoadFailed("api_url_unusable") from exc
         except GitHubAppError as exc:
-            # Otherwise `from_env` raises for one thing: a key file it could not read.
+            # `from_env` raises otherwise only for a key file it could not read.
             reason = "key_file_unreadable" if isinstance(exc.__cause__, OSError) else "unexpected"
             raise _LoadFailed(reason) from exc
         if config is None:
-            # The App ID is set — that is what configured means — so the key is
-            # what is missing: none inline, no path, or an empty file.
             raise _LoadFailed("key_missing")
         try:
-            # Local, and discarded: an unusable key fails here rather than at
-            # the first installation token, where it would look like GitHub.
+            # An unusable key fails here rather than at the first installation token.
             build_app_jwt(config)
         except GitHubAppError as exc:
             raise _LoadFailed("key_invalid") from exc
@@ -324,8 +266,7 @@ class GitHubAppProvider:
     def _failed(self, reason: str, exc: BaseException | None) -> None:
         if self._unavailable_since is None:
             self._unavailable_since = self._clock()
-        # Once per reason. The state stands until it changes, and an ERROR every
-        # thirty seconds would bury the one line that says what happened.
+        # Once per reason, not every thirty seconds.
         if reason == self._reason:
             return
         self._reason = reason
@@ -337,9 +278,7 @@ class GitHubAppProvider:
                 "reason": reason,
                 "retry_in_seconds": self._retry_interval_s,
             },
-            # The key file's path and the OS error are in here, which is what an
-            # operator needs. The key itself never is: neither `open` nor the
-            # signing library puts file contents in an exception.
+            # Holds the key file's path and the OS error, never the key itself.
             exc_info=exc,
         )
 
@@ -445,19 +384,9 @@ class SourceControlRuntime:
         """Wait, for at most a request timeout, for the token rotations in flight here.
 
         Shutdown calls this before it closes the App's client and the database
-        pool, which a rotation in flight still needs. Its provider may already
-        have spent the single-use refresh token, and only the rotation's fenced
-        write keeps the tokens that came back.
-
-        Each provider's rotations get that provider's request timeout, not its
-        refresh lease. The timeout bounds the provider call in which a rotation
-        spends the token, and the write after it is one statement. A rotation
-        still waiting for the account lock, or for another holder's lease, has
-        spent nothing yet. The lease's extra 30 s keeps other processes off a
-        row whose write is slow; it is not time worth holding shutdown for. A
-        rotation not done in time is left running, to be cancelled as before,
-        and the lease it holds lapses into the next attempt. The providers are
-        drained together, so shutdown waits at most the longer timeout.
+        pool: a provider may already have spent a single-use refresh token, and only
+        the rotation's fenced write keeps the tokens that came back. The timeout
+        bounds the provider call in which a rotation spends the token.
         """
         started = time.monotonic()
         (
@@ -485,15 +414,3 @@ class SourceControlRuntime:
     async def aclose(self) -> None:
         """Close what the providers opened. GitLab opens a client per call."""
         await self.github.aclose()
-
-
-__all__ = [
-    "ENV_GITHUB_APP_ID",
-    "GitHubAppProvider",
-    "GitHubAppSource",
-    "GitHubAppState",
-    "GitLabOAuthLoad",
-    "LoadStatus",
-    "SourceControlRuntime",
-    "SourceControlUnavailable",
-]

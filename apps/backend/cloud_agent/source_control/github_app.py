@@ -1,20 +1,8 @@
-"""GitHub App credentials for checkout, entitlement and the GitHub relay (issue #1041).
+"""GitHub App credentials for checkout, entitlement and the GitHub relay.
 
-The design calls for a GitHub App rather than a personal access token, and the
-difference is not bureaucratic. A PAT is a long-lived, account-wide credential
-that someone has to create by hand and paste into a secret store. An App holds
-a *private key*, and the platform derives short-lived tokens from it:
-
-- an **App JWT**, valid ten minutes, proves "I am this App";
-- exchanged for an **installation token**, valid one hour and scoped to the
-  repositories that installation actually covers.
-
-So a leak has a bounded life measured in minutes, the blast radius is the
-repositories a user deliberately installed on, and nobody has to mint or rotate
-a credential by hand. Revocation is uninstalling the App.
-
-Tokens are cached until shortly before they expire, because the exchange is a
-network round trip and every turn's claim asks for a clone token.
+The App's private key signs a ten-minute JWT, which is exchanged for an
+installation token: valid one hour, scoped to the repositories the user
+installed the App on, and revoked by uninstalling it.
 """
 
 from __future__ import annotations
@@ -50,39 +38,35 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 GITHUB_API = str(SETTINGS_BY_KEY["github_api_url"].default)
-GITHUB_OAUTH_AUTHORIZE = "https://github.com/login/oauth/authorize"
+_GITHUB_OAUTH = "https://github.com/login/oauth"
 
-# GitHub rejects an App JWT with more than ten minutes of life. Nine leaves
-# room for clock skew without being refused.
+# GitHub refuses an App JWT that lives over ten minutes; nine leaves room for clock skew.
 _JWT_TTL_S = 540
-# Installation tokens last an hour; refresh early so a job never starts with a
-# credential that expires mid-push.
+# Refresh early so a job never starts with a token that expires mid-push.
 _TOKEN_REFRESH_MARGIN_S = 300
-# How long a repository's installation id is reused. Installing the App again
-# gives the repository a new installation, and an id kept for the life of the
-# process minted against one that no longer exists until a restart.
+# Installing the App again gives a repository a new installation id.
 _INSTALLATION_TTL_S = 300.0
-# Holder-scoped tokens have one slot per resident conversation. Keep their
-# aggregate memory and secret lifetime bounded even while conversations churn.
+# Holder-scoped tokens have one slot per resident conversation.
 _INSTALLATION_TOKEN_CACHE_MAX = 4096
-# What the token endpoint answers for an installation it no longer knows: gone
-# (404), refused for this repository (422), or the JWT refused (401). Each is
-# worth exactly one fresh look at which installation covers the repository.
+# What the token endpoint answers for an installation that is gone (404), refused for this
+# repository (422), or with the JWT refused (401).
 _STALE_INSTALLATION_STATUSES = frozenset({401, 404, 422})
-# Targeted checks accept a repository name from each job request. Bound that
-# higher-cardinality cache so a stream of distinct, valid names cannot retain
-# process memory indefinitely.
+# Targeted checks accept a repository name from each job request.
 _USER_REPOSITORY_PERMISSIONS_MAX = 4096
 _COMMIT_SHA = re.compile(r"^[0-9a-fA-F]{7,64}$")
-# What the token endpoint answers when the refresh token itself is finished:
-# expired, already spent, or its authorization revoked. GitHub sends its own
-# code with HTTP 200; `invalid_grant` is the OAuth standard's, sent with 400.
-# A rate limit, abuse detection or the App's own client secret being refused
-# says nothing about the user's grant, and must not cost them their connection.
+# The refresh token itself is finished. GitHub sends its own code with HTTP 200; `invalid_grant` is
+# the OAuth standard's, sent with 400. Any other refusal says nothing about the user's grant.
 _REVOKED_REFRESH_ERRORS = frozenset({"bad_refresh_token", "invalid_grant"})
 
 
-def rate_limit_wait(response: httpx.Response) -> float | None:
+_API_HEADERS = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+
+
+def _headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}", **_API_HEADERS}
+
+
+def _rate_limit_wait(response: httpx.Response) -> float | None:
     """Seconds GitHub asks a rate-limited caller to wait; ``None`` if it did not refuse for that.
 
     GitHub answers both its primary and its secondary limit with 403 or 429.
@@ -115,31 +99,24 @@ def rate_limit_wait(response: httpx.Response) -> float | None:
 
 
 class GitHubAppError(Exception):
-    """Raised when App credentials cannot be obtained."""
+    """App credentials cannot be obtained, or GitHub refused a call."""
 
     def __init__(
         self, message: str, *, status: int | None = None, retry_after_s: float | None = None
     ) -> None:
-        """Record the HTTP status, and any rate-limit wait, when the failure came from GitHub."""
         super().__init__(message)
         self.status = status
         self.retry_after_s = retry_after_s
 
 
 class GitHubApiUrlUnusable(GitHubAppError):
-    """The configured GitHub API URL is not one the App's credentials may be sent to.
-
-    Settled until the setting is changed: every request there would carry a
-    credential, so the App is not loaded rather than sending one.
-    """
+    """The configured GitHub API URL is not one the App's credentials may be sent to."""
 
 
 class UserAuthorizationRevoked(GitHubAppError):
     """GitHub no longer honours this user's token: the user has to connect again.
 
-    Settled, like :class:`AppNotInstalled`: the user revoked the App's
-    authorization, or its refresh token expired or was spent. Retrying cannot
-    change it, and the stored token is forgotten rather than tried again.
+    Settled: retrying cannot change it, and the stored token is forgotten.
     """
 
 
@@ -147,18 +124,15 @@ class RepositoryCreationError(GitHubAppError):
     """A safe repository-creation failure, including an uncertain outcome."""
 
     def __init__(self, reason: str, *, status: int | None = None) -> None:
-        """Keep an actionable reason without retaining GitHub's response body."""
         super().__init__(f"GitHub repository creation failed: {reason}", status=status)
         self.reason = reason
 
 
 @dataclass(frozen=True)
 class UserTokens:
-    """What GitHub hands back for a user: a token, and how to renew it.
+    """A user's token, and how to renew it.
 
-    An App that expires user tokens returns an access token good for eight
-    hours and a single-use refresh token good for six months. One that does not
-    returns only the access token, which then has no expiry here either.
+    An App that does not expire user tokens returns only an access token.
     """
 
     access_token: str
@@ -168,7 +142,6 @@ class UserTokens:
 
 
 def _user_tokens(body: dict[str, Any]) -> UserTokens:
-    """Read GitHub's token response, with its relative expiries made absolute."""
     now = datetime.now(UTC)
 
     def at(seconds: Any) -> datetime | None:
@@ -185,21 +158,16 @@ def _user_tokens(body: dict[str, Any]) -> UserTokens:
 class AppNotInstalled(GitHubAppError):
     """The App does not cover this repository.
 
-    Distinct from every other failure because it is a *settled* answer, not a
-    transient one: retrying will not change it, and a caller may reasonably
-    carry on without a credential (a public repository clones anonymously).
-    Collapsing this together with "GitHub returned 503" is what turns a
-    momentary outage into a permanently failed job.
+    A settled answer, unlike an outage: a caller may carry on without a
+    credential, since a public repository clones anonymously.
     """
 
 
 class CommitNotOnBranch(GitHubAppError):
     """A commit exists in the repository's object store but not in a branch's history.
 
-    Settled, and the caller's to fix: GitHub serves any object reachable in a
-    repository's network by hash — a fork's pull request head among them — so
-    a commit that resolves is not therefore one the repository's own history
-    holds. The message names the commit and the branch and is safe to show.
+    GitHub serves any object of a repository's network by hash, a fork's pull
+    request head among them. The message is safe to show.
     """
 
 
@@ -211,28 +179,17 @@ class AppConfig:
     private_key: str
     api_base: str = GITHUB_API
 
-    # The OAuth half of a GitHub App. Only needed for the user-facing connect
-    # flow — minting installation tokens uses the private key alone.
     client_id: str = ""
     client_secret: str = ""
 
-    # Lazily parsed PEM (issue #772). ``object.__setattr__`` because the
-    # dataclass is frozen; the memo lives and dies with this instance, so a
-    # config rebuilt after a settings change parses its own key.
     _parsed_key: Any = field(default=None, compare=False, repr=False)
 
     def signing_key(self) -> Any:
         """Return the parsed private key, parsing the PEM at most once.
 
-        ``jwt.encode`` re-validates the RSA key on every call when handed the
-        PEM string (~43 ms measured against ~0.7 ms with a parsed key), and
-        that cost lands synchronously on the event loop on the claim path —
-        every conversation claim mints an installation token (issue #772).
-        The memo lives on this object, not in module state: a config is
-        replaced wholesale when settings change, so a rotated key can never
-        be served from a memo computed for an earlier one. A parse failure
-        raises :class:`GitHubAppError` here, where it is a configuration
-        problem, rather than inside the signature call.
+        PyJWT re-validates a PEM string on every call (~43 ms against ~0.7 ms with a
+        parsed key), on the event loop of the claim path. A settings change replaces
+        the whole config, so a rotated key is never served from this memo.
         """
         if self._parsed_key is None:
             try:
@@ -247,12 +204,10 @@ class AppConfig:
 
     @classmethod
     def from_env(cls, env: dict[str, str]) -> AppConfig | None:
-        """Build from environment, or None when the App is not configured.
+        """Build from the environment; None when the App is not configured.
 
-        Returning None rather than raising is deliberate: a deployment without
-        the App should simply go without GitHub, not fail to boot. A
-        configured App raises when it cannot be used: a key file that cannot
-        be read, or an API URL its credentials may not be sent to.
+        Raises when a configured App cannot be used: an unreadable key file, or an
+        API URL its credentials may not be sent to.
         """
         app_id = (env.get("AGENT_GITHUB_APP_ID") or "").strip()
         key = env.get("AGENT_GITHUB_APP_PRIVATE_KEY") or ""
@@ -269,8 +224,8 @@ class AppConfig:
             return None
         api_base = (env.get("AGENT_GITHUB_API", GITHUB_API) or "").strip()
         if not github_api_url_is_usable(api_base):
-            # The settings editor refuses such a value; this covers one saved
-            # before it did, and the environment read before settings load.
+            # The settings editor refuses such a value; the environment read before settings load
+            # does not pass it.
             raise GitHubApiUrlUnusable(
                 "AGENT_GITHUB_API must be an https:// URL without a user name, password, "
                 "query or fragment"
@@ -296,9 +251,6 @@ def build_app_jwt(config: AppConfig, *, now: int | None = None) -> str:
                 "exp": issued + _JWT_TTL_S,
                 "iss": config.app_id,
             },
-            # The parsed key, not the PEM string: PyJWT re-validates the RSA
-            # key on every call when handed PEM (~43 ms vs ~0.7 ms), and this
-            # runs on the event loop on the claim path (issue #772).
             config.signing_key(),
             algorithm="RS256",
         )
@@ -326,34 +278,18 @@ class GitHubAppCredentials:
         timeout_s: float | None = None,
         client: httpx.AsyncClient | None = None,
     ) -> None:
-        """Build a minter.
-
-        Args:
-            config: The App's identity and private key.
-            timeout_s: Deadline for one GitHub call.
-            client: An existing client to borrow. Supplying one makes this
-                object a user of someone else's pool rather than the owner of
-                its own, which is what tests want; :meth:`aclose` then leaves
-                it alone.
-        """
         self._config = config
         self._timeout_override = timeout_s
         self._tokens: OrderedDict[tuple[int, str], _CachedToken] = OrderedDict()
-        #: Per repository: when its installation was looked up, and the id.
         self._installations = RepositoryCache[str, int]("installations")
-        #: Per user, per set of connected installations: when the answer was
-        #: read, and the repositories it named.
+        #: Per user, per set of connected installations.
         self._user_repositories = RepositoryCache[tuple[str, tuple[int, ...]], list[str]](
             "user_repositories"
         )
-        #: Successful bounded listings for one installation survive a grant-set
-        #: change, so a picker refresh only asks GitHub about newly connected
-        #: ones. Entitlement treats these as positive witnesses, never denials.
+        #: Successful bounded listings of one installation: positive witnesses, never denials.
         self._user_installation_repositories = RepositoryCache[tuple[str, int], list[str]](
             "user_installation_repositories"
         )
-        #: A single-repository check is not a complete installation listing.
-        #: Cache that narrower answer separately for the same revocation bound.
         self._user_repository_permissions = RepositoryCache[tuple[str, int, str], bool](
             "user_repository_permissions", max_size=_USER_REPOSITORY_PERMISSIONS_MAX
         )
@@ -369,29 +305,18 @@ class GitHubAppCredentials:
     async def _http(self, *, timeout_s: float | None = None) -> AsyncIterator[httpx.AsyncClient]:
         """Yield a client for one GitHub call, reusing this object's own.
 
-        A client per call meant a fresh TCP connection and a fresh TLS
-        handshake to api.github.com every time — and these calls are not
-        occasional. Repository entitlement asks GitHub on workspace file reads
-        and terminal opens (through :meth:`writable_repositories_for_user`,
-        whenever its minute-long answer has lapsed), so a per-call handshake
-        was on the interactive path, not just the background loops'.
-
-        One client for this object's lifetime instead. It is created on first
-        use rather than in ``__init__`` because a client binds to the running
-        loop, and this object is built during application startup.
+        Repository checks run on interactive paths, so they must not pay a TLS
+        handshake each. The client is created on first use because it binds to the
+        running loop.
         """
-        effective_timeout_s = self._timeout_s if timeout_s is None else timeout_s
-        # Token state and the owned client belong to the first loop that uses
-        # these credentials. Bind borrowed-client instances too, so retirement
-        # from a dependency worker can marshal cache cleanup back here.
+        effective_timeout_s = self.request_timeout_s if timeout_s is None else timeout_s
+        # Retirement from another thread marshals cache cleanup back to this loop.
         self._loop = asyncio.get_running_loop()
         if self._client is not None:
             yield self._client
             return
-        # Requests that acquired the previous configuration may still finish
-        # after an admin saved a replacement. Their remaining calls use a
-        # temporary pool; the retired shared pool closes once its current
-        # callers finish, without interrupting an in-flight GitHub request.
+        # A call that began before an admin replaced this configuration finishes on a temporary
+        # pool; the shared one closes with its last caller.
         if self._retired:
             async with httpx.AsyncClient(timeout=effective_timeout_s) as client:
                 yield client
@@ -425,56 +350,43 @@ class GitHubAppCredentials:
             try:
                 loop.call_soon_threadsafe(self._retire_on_loop)
             except RuntimeError:
-                # A loop can close between the check and the thread-safe call.
-                # It is no longer able to touch the cache, so inline cleanup is safe.
+                # The loop closed, so nothing on it can touch the cache any more.
                 self._clear_tokens()
-
-    @property
-    def _timeout_s(self) -> float:
-        if self._timeout_override is not None:
-            return self._timeout_override
-        return number_setting("github_request_timeout_s")
 
     @property
     def request_timeout_s(self) -> float:
         """Effective deadline used for the next provider request."""
-        return self._timeout_s
+        if self._timeout_override is not None:
+            return self._timeout_override
+        return number_setting("github_request_timeout_s")
 
     def _retire_on_loop(self) -> None:
-        """Clear loop-owned secrets and close an idle owned client."""
         self._clear_tokens()
         if not self._active_http and self._owned is not None:
             self._retire_task = asyncio.create_task(self.aclose())
 
     async def aclose(self) -> None:
-        """Release the client this object created, if it created one.
-
-        A borrowed client belongs to whoever passed it in and is left open.
-        """
+        """Release the client this object created; a borrowed one is left open."""
         self._clear_tokens()
         owned, self._owned = self._owned, None
         if owned is not None:
             await owned.aclose()
 
     def _discard_token(self, key: tuple[int, str]) -> None:
-        """Drop one cached token and release this object's plaintext reference."""
         cached = self._tokens.pop(key, None)
         if cached is not None:
             cached.token = ""
 
     def _clear_tokens(self) -> None:
-        """Release every cached plaintext token reference."""
         for cached in self._tokens.values():
             cached.token = ""
         self._tokens.clear()
 
     def _prune_tokens(self, now: float) -> None:
-        """Drop expired tokens before any cache access or remote mint."""
         for key in [key for key, cached in self._tokens.items() if cached.expires_at <= now]:
             self._discard_token(key)
 
     def _remember_token(self, key: tuple[int, str], cached: _CachedToken) -> None:
-        """Keep a newly minted token in a bounded least-recently-used cache."""
         self._discard_token(key)
         self._tokens[key] = cached
         while len(self._tokens) > _INSTALLATION_TOKEN_CACHE_MAX:
@@ -483,11 +395,7 @@ class GitHubAppCredentials:
 
     @property
     def cipher(self) -> SourceControlCipher:
-        """The key users' GitHub tokens are stored under — GitLab's, domain and all.
-
-        Built on first use, because a deployment that never lets users connect
-        works with the private key alone and needs no encryption key.
-        """
+        """The key users' GitHub tokens are stored under, the same as GitLab's."""
         if self._cipher is None:
             self._cipher = SourceControlCipher()
         return self._cipher
@@ -500,66 +408,50 @@ class GitHubAppCredentials:
     def user_authorization_url(self, state: str) -> str:
         """Start GitHub's user OAuth flow, independently of App installation.
 
-        The App installation URL only starts OAuth for a new installation. If
-        the App is already installed, GitHub opens the installation settings
-        page instead and never calls us back. Reauthorization therefore has to
-        use the web application flow directly.
+        The installation URL never calls back when the App is already installed.
         """
         if not self.user_authorization_configured:
             raise GitHubAppError("the GitHub App's user authorization is not configured")
         query = urlencode({"client_id": self._config.client_id, "state": state})
-        return f"{GITHUB_OAUTH_AUTHORIZE}?{query}"
+        return f"{_GITHUB_OAUTH}/authorize?{query}"
 
     async def _request(
         self, method: str, path: str, *, token: str, json: dict[str, Any] | None = None
     ) -> dict[str, Any]:
-        """Call the GitHub API and return the decoded body."""
         async with self._http() as client:
             response = await client.request(
                 method,
                 f"{self._config.api_base}{path}",
-                headers={
-                    "Authorization": f"Bearer {token}",
-                    "Accept": "application/vnd.github+json",
-                    "X-GitHub-Api-Version": "2022-11-28",
-                },
+                headers=_headers(token),
                 json=json,
             )
         if response.status_code >= 400:
-            # The body can echo the repository name; the token never appears in
-            # it, and it is the only useful diagnostic for a misconfigured App.
+            # The body may name the repository but never the token.
             raise GitHubAppError(
                 f"GitHub {method} {path} failed ({response.status_code}): {response.text[:200]}",
                 status=response.status_code,
-                retry_after_s=rate_limit_wait(response),
+                retry_after_s=_rate_limit_wait(response),
             )
         return response.json()
 
     async def installation_id_for(self, repo: str, *, fresh: bool = False) -> int:
-        """Return the installation covering ``owner/name``.
+        """Return the installation covering ``owner/name``, or raise :class:`AppNotInstalled`.
 
-        A repository with no installation is not an error to retry — it means
-        the user has not installed the App there, and the caller must say so
-        rather than appear to be broken. ``fresh`` bypasses the short token-mint
-        cache when the id is serving as an authorization fence; the answer still
-        refreshes that cache for subsequent minting.
+        ``fresh`` bypasses the cache when the id serves as an authorization fence.
         """
         if not fresh:
             cached = self._installations.get(repo, ttl=_INSTALLATION_TTL_S)
             if cached is not None:
                 return cached
-        owner, _, name = repo.partition("/")
-        if not owner or not name:
-            raise GitHubAppError(f"repo must be 'owner/name', got {repo!r}")
+        endpoint = _repository_endpoint(repo)
         try:
             body = await self._request(
                 "GET",
-                f"/repos/{owner}/{name}/installation",
+                f"{endpoint}/installation",
                 token=build_app_jwt(self._config),
             )
         except GitHubAppError as exc:
-            # 404 is the settled answer "not installed here"; 5xx and the rest
-            # are GitHub having a bad minute, and must stay distinguishable.
+            # Only 404 is the settled "not installed here"; the rest are outages.
             if exc.status == 404:
                 raise AppNotInstalled(f"no App installation covers {repo}", status=404) from exc
             raise
@@ -580,53 +472,43 @@ class GitHubAppCredentials:
     ) -> str:
         """Return a live installation token for one repository.
 
-        ``permissions`` narrows the token below what the App holds — an
-        installation token inherits *every* App permission unless it asks for
-        less, so a consumer that only needs to read must say so. Combined with
-        ``repository_scoped``, which limits the token to this repository alone,
-        that is how one App serves checkout and repository reads without
-        sharing broader installation scope.
+        ``permissions`` and ``repository_scoped`` narrow the token: without them it
+        carries every App permission on every repository of the installation.
 
         ``holder`` names who outside this process the token is for, such as one
-        conversation's sandbox, which then gets a token of its own. Whoever
-        holds an installation token can revoke it, with no permission at all,
-        and a token shared with another holder or conversation would be
-        refused for all of them while this cache went on serving it.
+        conversation's sandbox. Whoever holds an installation token can revoke it,
+        so each holder gets one of its own.
 
-        An installation that refuses to mint is looked up afresh once: the App
-        may have been installed again under a new id. If the installation
-        GitHub then names is gone too, the App does not cover the repository —
-        :class:`AppNotInstalled`, a settled answer rather than an outage.
+        An installation that refuses to mint is looked up afresh once: the App may
+        have been installed again under a new id.
 
-        ``min_ttl_s`` is how long the token must still live, for a caller whose
-        work outlasts the usual refresh margin: a cached token closer to its
-        expiry is replaced rather than handed out to fail midway.
+        ``min_ttl_s`` is how long the token must still live, for work that outlasts
+        the usual refresh margin.
         """
-        installation_id = await self.installation_id_for(repo)
-        scope = repo if repository_scoped else None
-        try:
+
+        async def mint() -> tuple[int, str, bool]:
+            installation_id = await self.installation_id_for(repo)
             token, minted = await self._token_in_scope(
                 installation_id,
                 permissions=permissions,
-                repository=scope,
+                repository=repo if repository_scoped else None,
                 min_ttl_s=min_ttl_s,
                 holder=holder,
             )
+            return installation_id, token, minted
+
+        try:
+            installation_id, token, minted = await mint()
+        except AppNotInstalled:
+            raise
         except GitHubAppError as exc:
             if exc.status not in _STALE_INSTALLATION_STATUSES:
                 raise
             self.forget(repo)
-            installation_id = await self.installation_id_for(repo)
             try:
-                token, minted = await self._token_in_scope(
-                    installation_id,
-                    permissions=permissions,
-                    repository=scope,
-                    min_ttl_s=min_ttl_s,
-                    holder=holder,
-                )
+                installation_id, token, minted = await mint()
             except GitHubAppError as retry_exc:
-                if retry_exc.status == 404:
+                if retry_exc.status == 404 and not isinstance(retry_exc, AppNotInstalled):
                     raise AppNotInstalled(
                         f"no App installation covers {repo}", status=404
                     ) from retry_exc
@@ -647,24 +529,15 @@ class GitHubAppCredentials:
         self,
         installation_id: int,
         *,
-        permissions: dict[str, str] | None = None,
-        repository: str | None = None,
-        min_ttl_s: float = 0.0,
-        holder: str | None = None,
+        permissions: dict[str, str] | None,
+        repository: str | None,
+        min_ttl_s: float,
+        holder: str | None,
     ) -> tuple[str, bool]:
         """Return a token for one installation and scope, and whether it is new.
 
-        The one place a token is looked up, minted and cached, so that every
-        caller lands in the cache rather than only the ones that remembered to.
-
-        Narrowed tokens must not share a cache slot with full ones, in either
-        direction: serving a read-only token to a caller that asked for more
-        would break its writes, and serving a full one to the runner would
-        silently undo the narrowing that parameter exists for. The scope key is what keeps them
-        apart, and it is derived from the same two values that shape the
-        request — so a slot cannot describe a scope the token does not have.
-        It also names the token's holder, if it has one, which keeps that
-        holder's token apart from everyone else's in the same scope.
+        The cache key names the same permissions, repository and holder that shape
+        the request, so a narrowed token never shares a slot with a wider one.
         """
         scope_key = json_module.dumps(
             {"h": holder, "p": permissions, "r": repository}, sort_keys=True
@@ -692,40 +565,37 @@ class GitHubAppCredentials:
         token = body.get("token")
         if not token:
             raise GitHubAppError("GitHub returned no installation token")
-        # GitHub reports expiry; fall back to the documented hour if absent so
-        # a missing field cannot produce a token cached forever.
         now = time.time()
-        expires_at = now + 3600
-        if raw_expiry := body.get("expires_at"):
-            expires_at = _parse_expiry(raw_expiry, default=expires_at)
+        try:
+            expires_at = datetime.fromisoformat(body.get("expires_at") or "").timestamp()
+        except ValueError:
+            expires_at = now + 3600
         self._prune_tokens(now)
         if not self._retired and expires_at > now:
             self._remember_token(token_key, _CachedToken(token=token, expires_at=expires_at))
         return token, True
 
-    async def exchange_user_code(self, code: str) -> UserTokens:
-        """Trade the callback's code for a token that speaks *as the user*.
-
-        This is what makes the connection an entitlement rather than a claim:
-        the resulting token can only see installations the user themselves can
-        reach, so what we record afterwards is GitHub's answer, not the
-        browser's.
-        """
-        if not (self._config.client_id and self._config.client_secret):
-            raise GitHubAppError(
-                "the GitHub App's client id and secret are not configured, so the "
-                "connect flow cannot verify who is connecting"
-            )
-        async with self._http() as client:
-            response = await client.post(
-                "https://github.com/login/oauth/access_token",
+    async def _token_endpoint(self, grant: dict[str, str], *, timeout_s: float) -> httpx.Response:
+        async with self._http(timeout_s=timeout_s) as client:
+            return await client.post(
+                f"{_GITHUB_OAUTH}/access_token",
                 headers={"Accept": "application/json"},
                 data={
                     "client_id": self._config.client_id,
                     "client_secret": self._config.client_secret,
-                    "code": code,
+                    **grant,
                 },
+                timeout=timeout_s,
             )
+
+    async def exchange_user_code(self, code: str) -> UserTokens:
+        """Trade the callback's code for a token that speaks *as the user*."""
+        if not self.user_authorization_configured:
+            raise GitHubAppError(
+                "the GitHub App's client id and secret are not configured, so the "
+                "connect flow cannot verify who is connecting"
+            )
+        response = await self._token_endpoint({"code": code}, timeout_s=self.request_timeout_s)
         if response.status_code >= 400:
             raise GitHubAppError(f"GitHub refused the code exchange ({response.status_code})")
         body = response.json()
@@ -739,24 +609,14 @@ class GitHubAppCredentials:
     ) -> UserTokens:
         """Spend a refresh token for a new pair. Each refresh token works once.
 
-        Only an answer about the refresh token itself is
-        :class:`UserAuthorizationRevoked`, on which the caller forgets the
-        stored tokens. Every other failure is a plain :class:`GitHubAppError`,
-        so the stored tokens stay and the next caller tries again.
+        Only an answer about the refresh token itself raises
+        :class:`UserAuthorizationRevoked`; after any other failure the stored
+        tokens stay and the next caller tries again.
         """
-        effective_timeout_s = self.request_timeout_s if timeout_s is None else timeout_s
-        async with self._http(timeout_s=effective_timeout_s) as client:
-            response = await client.post(
-                "https://github.com/login/oauth/access_token",
-                headers={"Accept": "application/json"},
-                data={
-                    "client_id": self._config.client_id,
-                    "client_secret": self._config.client_secret,
-                    "grant_type": "refresh_token",
-                    "refresh_token": refresh_token,
-                },
-                timeout=effective_timeout_s,
-            )
+        response = await self._token_endpoint(
+            {"grant_type": "refresh_token", "refresh_token": refresh_token},
+            timeout_s=self.request_timeout_s if timeout_s is None else timeout_s,
+        )
         status = response.status_code
         try:
             body = response.json() if status < 500 else {}
@@ -773,20 +633,13 @@ class GitHubAppCredentials:
         raise GitHubAppError(f"GitHub could not refresh the user token ({detail})", status=status)
 
     async def revoke_user_authorization(self, access_token: str) -> None:
-        """Withdraw the user's authorization of the App, and every token it issued.
-
-        Best effort: a caller forgets its stored tokens whether or not GitHub
-        answers.
-        """
+        """Withdraw the user's authorization of the App, and every token it issued."""
         async with self._http() as client:
             response = await client.request(
                 "DELETE",
                 f"{self._config.api_base}/applications/{self._config.client_id}/grant",
                 auth=(self._config.client_id, self._config.client_secret),
-                headers={
-                    "Accept": "application/vnd.github+json",
-                    "X-GitHub-Api-Version": "2022-11-28",
-                },
+                headers=_API_HEADERS,
                 json={"access_token": access_token},
             )
         if response.status_code >= 400 and response.status_code != 404:
@@ -857,16 +710,14 @@ class GitHubAppCredentials:
 
     def forget_user(self, user_id: str) -> None:
         """Drop a user's remembered answer, when their connection changed."""
-        for combined_key in [key for key in self._user_repositories if key[0] == user_id]:
-            self._user_repositories.pop(combined_key)
-        for installation_key in [
-            key for key in self._user_installation_repositories if key[0] == user_id
-        ]:
-            self._user_installation_repositories.pop(installation_key)
-        for permission_key in [
-            key for key in self._user_repository_permissions if key[0] == user_id
-        ]:
-            self._user_repository_permissions.pop(permission_key)
+        caches: tuple[RepositoryCache[Any, Any], ...] = (
+            self._user_repositories,
+            self._user_installation_repositories,
+            self._user_repository_permissions,
+        )
+        for cache in caches:
+            for key in [key for key in cache if key[0] == user_id]:
+                cache.pop(key)
 
     async def create_personal_repository(
         self, user_token: str, *, name: str, description: str, private: bool
@@ -882,11 +733,7 @@ class GitHubAppCredentials:
             async with self._http() as client:
                 response = await client.post(
                     f"{self._config.api_base}/user/repos",
-                    headers={
-                        "Authorization": f"Bearer {user_token}",
-                        "Accept": "application/vnd.github+json",
-                        "X-GitHub-Api-Version": "2022-11-28",
-                    },
+                    headers=_headers(user_token),
                     json={
                         "name": name,
                         "description": description,
@@ -949,76 +796,70 @@ class GitHubAppCredentials:
     ) -> list[str]:
         """The repositories of one installation this user may push to.
 
-        Asked as the user, so GitHub answers with the repositories *they* can
-        access — the installation's own token lists every repository it covers,
-        which for an organization is repositories this user was never given.
-        Push, not read: the agent's work ends as a branch pushed and a pull
-        request opened, which a user who can only read could not do themselves.
-
-        An installation the user can no longer reach contributes nothing; a
-        token GitHub refuses is :class:`UserAuthorizationRevoked`. A rate limit,
-        on any page, is an error: it says nothing about access, and an empty
-        answer would be remembered as the settled one.
+        Asked as the user: the installation's own token lists repositories this
+        user was never given. An installation the user can no longer reach
+        contributes nothing; a rate limit is an error, because an empty answer
+        would be remembered as the settled one.
         """
-        repos: list[str] = []
-        page = 1
+        try:
+            entries = await self._user_entries(
+                user_token,
+                f"/user/installations/{installation_id}/repositories",
+                "repositories",
+                f"could not list the user's repositories in installation {installation_id}",
+            )
+        except GitHubAppError as exc:
+            if exc.status == 401:
+                raise UserAuthorizationRevoked("GitHub refused the user's token") from exc
+            if exc.status in (403, 404) and exc.retry_after_s is None:
+                return []
+            raise
+        return [
+            entry["full_name"]
+            for entry in entries
+            if entry.get("full_name") and (entry.get("permissions") or {}).get("push")
+        ]
+
+    async def _user_entries(
+        self, user_token: str, path: str, key: str, failure: str
+    ) -> list[dict[str, Any]]:
+        """Every entry of one list endpoint, asked as the user; bounded to 1000."""
+        entries: list[dict[str, Any]] = []
         async with self._http() as client:
-            while page <= 10:  # bounded: 1000 repositories is plenty
+            for page in range(1, 11):
                 response = await client.get(
-                    f"{self._config.api_base}/user/installations/{installation_id}/repositories",
+                    f"{self._config.api_base}{path}",
                     params={"per_page": 100, "page": page},
-                    headers={
-                        "Authorization": f"Bearer {user_token}",
-                        "Accept": "application/vnd.github+json",
-                        "X-GitHub-Api-Version": "2022-11-28",
-                    },
+                    headers=_headers(user_token),
                 )
-                if response.status_code == 401:
-                    raise UserAuthorizationRevoked("GitHub refused the user's token")
-                wait = rate_limit_wait(response)
-                if wait is None and response.status_code in (403, 404):
-                    return []
                 if response.status_code >= 400:
                     raise GitHubAppError(
-                        f"could not list the user's repositories in installation "
-                        f"{installation_id} ({response.status_code})",
+                        f"{failure} ({response.status_code})",
                         status=response.status_code,
-                        retry_after_s=wait,
+                        retry_after_s=_rate_limit_wait(response),
                     )
-                entries = response.json().get("repositories", [])
-                repos.extend(
-                    entry["full_name"]
-                    for entry in entries
-                    if entry.get("full_name") and (entry.get("permissions") or {}).get("push")
-                )
-                if len(entries) < 100:
+                found = response.json().get(key, [])
+                entries.extend(found)
+                if len(found) < 100:
                     break
-                page += 1
-        return repos
+        return entries
 
     async def user_can_push_repository(self, user_token: str, repo: str) -> bool:
         """Whether GitHub says this user can push to one exact repository.
 
-        This is the constant-work entitlement path. The App installation is
-        checked separately against the user's saved grant, so this user-token
-        request proves only the other half of the boundary: their own push
-        permission. A plain 403/404 is a settled refusal; rate limits and
-        malformed successful answers are unavailable checks, never denials.
+        A plain 403 or 404 is a settled refusal; rate limits and malformed answers
+        are unavailable checks, never denials.
         """
         endpoint = _repository_endpoint(repo)
         async with self._http() as client:
             response = await client.get(
                 f"{self._config.api_base}{endpoint}",
-                headers={
-                    "Authorization": f"Bearer {user_token}",
-                    "Accept": "application/vnd.github+json",
-                    "X-GitHub-Api-Version": "2022-11-28",
-                },
+                headers=_headers(user_token),
             )
         status = response.status_code
         if status == 401:
             raise UserAuthorizationRevoked("GitHub refused the user's token", status=status)
-        wait = rate_limit_wait(response)
+        wait = _rate_limit_wait(response)
         if wait is None and status in (403, 404):
             return False
         if status >= 400:
@@ -1037,19 +878,11 @@ class GitHubAppCredentials:
         return permissions["push"]
 
     async def user_profile(self, user_token: str) -> dict[str, Any]:
-        """Return ``{"id", "login"}`` for the GitHub user a token speaks as.
-
-        The account a connection belongs to is GitHub's answer for the token the
-        connect flow just exchanged, never a name the browser supplied.
-        """
+        """Return ``{"id", "login"}`` for the GitHub user a token speaks as."""
         async with self._http() as client:
             response = await client.get(
                 f"{self._config.api_base}/user",
-                headers={
-                    "Authorization": f"Bearer {user_token}",
-                    "Accept": "application/vnd.github+json",
-                    "X-GitHub-Api-Version": "2022-11-28",
-                },
+                headers=_headers(user_token),
             )
         if response.status_code >= 400:
             raise GitHubAppError(f"could not read the GitHub user ({response.status_code})")
@@ -1060,58 +893,33 @@ class GitHubAppCredentials:
         return {"id": user_id, "login": login}
 
     async def installations_for_user(self, user_token: str) -> list[dict[str, Any]]:
-        """List every installation this user can actually reach.
+        """List every installation this user can reach.
 
-        Every page: the connect flow makes a user's grants exactly this list, so
-        stopping at GitHub's default thirty would revoke the thirty-first.
+        The connect flow makes a user's grants exactly this list.
         """
-        out: list[dict[str, Any]] = []
-        page = 1
-        async with self._http() as client:
-            while page <= 10:  # bounded, like the repository listing
-                response = await client.get(
-                    f"{self._config.api_base}/user/installations",
-                    params={"per_page": 100, "page": page},
-                    headers={
-                        "Authorization": f"Bearer {user_token}",
-                        "Accept": "application/vnd.github+json",
-                        "X-GitHub-Api-Version": "2022-11-28",
-                    },
-                )
-                if response.status_code >= 400:
-                    raise GitHubAppError(
-                        f"could not read the user's installations ({response.status_code})"
-                    )
-                entries = response.json().get("installations", [])
-                for entry in entries:
-                    account = entry.get("account") or {}
-                    out.append(
-                        {
-                            "installation_id": entry.get("id"),
-                            "account_login": account.get("login"),
-                            # The account's id, not its login: a login can be
-                            # renamed, and this is compared with the user's own.
-                            "account_id": account.get("id"),
-                        }
-                    )
-                if len(entries) < 100:
-                    break
-                page += 1
-        return [item for item in out if isinstance(item["installation_id"], int)]
+        entries = await self._user_entries(
+            user_token,
+            "/user/installations",
+            "installations",
+            "could not read the user's installations",
+        )
+        return [
+            {
+                "installation_id": entry["id"],
+                "account_login": (entry.get("account") or {}).get("login"),
+                # The account's id, not its login: a login can be renamed, and
+                # this is compared with the user's own.
+                "account_id": (entry.get("account") or {}).get("id"),
+            }
+            for entry in entries
+            if isinstance(entry.get("id"), int)
+        ]
 
     async def branches_for_repo(self, repo: str) -> dict[str, Any]:
-        """Return ``{"default": name, "branches": [...]}`` for one repository.
-
-        Read with the repository's own installation token, so a caller cannot
-        learn anything about a repository the App does not cover.
-        """
+        """Return ``{"default": name, "branches": [...]}`` for one repository."""
         endpoint = f"{self._config.api_base}{_repository_endpoint(repo)}"
         token = await self.token_for(repo, permissions={"contents": "read"}, repository_scoped=True)
-        headers = {
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-        }
+        headers = _headers(token)
         async with self._http() as client:
             meta = await client.get(endpoint, headers=headers)
             listing = await client.get(
@@ -1123,19 +931,13 @@ class GitHubAppCredentials:
             raise GitHubAppError(f"could not read branches for {repo}")
         names = [item.get("name") for item in listing.json() if item.get("name")]
         default = meta.json().get("default_branch")
-        # Default first, so the picker's first option is the one a reader expects.
         ordered = ([default] if default in names else []) + sorted(n for n in names if n != default)
         return {"default": default, "branches": ordered}
 
     async def resolve_ref(self, repo: str, ref: str) -> str:
         """Resolve a branch (or any ref) to the commit sha it points at.
 
-        The job stores the *sha*, never the branch name. A branch moves; a job
-        that recorded "dev" would silently mean a different tree by the time it
-        ran, and every turn of the conversation starts from one pinned commit.
-
-        ``ref`` is the requester's text: only a name git accepts is sent, and
-        encoded, so it can never select another endpoint or add a query.
+        ``ref`` is the requester's text: only a name git accepts is sent, encoded.
         """
         endpoint = _repository_endpoint(repo)
         if not is_ref_name(ref):
@@ -1144,11 +946,7 @@ class GitHubAppCredentials:
         async with self._http() as client:
             response = await client.get(
                 f"{self._config.api_base}{endpoint}/commits/{quote(ref, safe='/')}",
-                headers={
-                    "Authorization": f"Bearer {token}",
-                    "Accept": "application/vnd.github+json",
-                    "X-GitHub-Api-Version": "2022-11-28",
-                },
+                headers=_headers(token),
             )
         if response.status_code >= 400:
             raise GitHubAppError(f"could not resolve {ref!r} in {repo}")
@@ -1162,31 +960,17 @@ class GitHubAppCredentials:
     ) -> str:
         """Confirm ``sha`` is in the history of a branch of ``repo``; return that branch.
 
-        A job's base commit is fetched by hash and the agent's branch is built
-        on it, so a hash alone would let a submission start from any object
-        GitHub serves for the repository, such as a fork's pull request head,
-        as if it were the repository's own history.
-
-        ``branch`` is the one the job names. When it is not a branch of this
-        repository (a tag, a commit, ``refs/pull/...``) or none is named, the
-        repository's default branch is the anchor instead: the branch is read
-        through ``/branches/``, so a caller cannot point the comparison at
-        another repository's branch. Comparing the tip with the commit answers
-        ``behind`` or ``identical`` exactly when the commit is an ancestor of
-        the tip. Raises :class:`CommitNotOnBranch` when it is not.
+        A hash alone would let a submission start from any object GitHub serves for
+        the repository, such as a fork's pull request head. When ``branch`` is none
+        or not a branch of this repository, the default branch is the anchor.
+        Comparing the tip with the commit answers ``behind`` or ``identical``
+        exactly when the commit is an ancestor of the tip.
         """
         if not _COMMIT_SHA.fullmatch(sha or ""):
             raise GitHubAppError(f"base commit must be a commit sha, got {sha!r}")
-        owner, _, name = repo.partition("/")
-        if not owner or not name:
-            raise GitHubAppError(f"repo must be 'owner/name', got {repo!r}")
+        base_url = f"{self._config.api_base}{_repository_endpoint(repo)}"
         token = await self.token_for(repo, permissions={"contents": "read"}, repository_scoped=True)
-        headers = {
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
-        }
-        base_url = f"{self._config.api_base}/repos/{owner}/{name}"
+        headers = _headers(token)
 
         async def branch_tip(client: httpx.AsyncClient, candidate: str) -> str | None:
             response = await client.get(
@@ -1224,7 +1008,6 @@ class GitHubAppCredentials:
             f"commit {sha[:12]} is not in the history of branch {anchor!r} in {repo}"
         )
         if comparison.status_code in (404, 422):
-            # No such commit, or none GitHub can relate to the tip.
             raise refused
         if comparison.status_code >= 400:
             raise GitHubAppError(
@@ -1244,17 +1027,10 @@ class GitHubAppCredentials:
         allow_symbolic_ref: bool = False,
         max_response_bytes: int | None = None,
     ) -> dict[str, Any] | list[dict[str, Any]]:
-        """Read one file or directory from a repository at a pinned commit.
+        """Read one file or directory of a repository at a pinned commit.
 
-        The token is narrowed twice: ``contents: read`` and the one repository
-        named by the job.  ``ref`` must be a commit hash rather than a moving
-        branch, otherwise the Files view could silently show a different tree
-        from the one the agent actually edited. Skill previews explicitly allow
-        symbolic refs and confirm their independently computed content digest.
-
-        ``path`` is expected to have passed the owner API's stricter workspace
-        validation.  It is still encoded one segment at a time here so a slash
-        or query marker can never change the GitHub endpoint being called.
+        ``allow_symbolic_ref`` is for skill previews, which confirm the content's
+        digest themselves.
         """
         if not allow_symbolic_ref and not _COMMIT_SHA.fullmatch(ref or ""):
             raise GitHubAppError("repository contents require a pinned commit sha")
@@ -1279,16 +1055,6 @@ class GitHubAppCredentials:
                 self._discard_token(key)
 
 
-def _parse_expiry(raw: str, *, default: float) -> float:
-    """Parse GitHub's ISO-8601 expiry, falling back on anything unexpected."""
-    from datetime import datetime
-
-    try:
-        return datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return default
-
-
 async def read_repository_contents(
     client: httpx.AsyncClient,
     *,
@@ -1301,14 +1067,11 @@ async def read_repository_contents(
 ) -> dict[str, Any] | list[dict[str, Any]]:
     """Read a fixed GitHub Contents endpoint with optional bounded streaming."""
     endpoint = _repository_content_endpoint(repo, path)
-    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
     async with client.stream(
         "GET",
         f"{api_base}{endpoint}",
         params={"ref": ref},
-        headers=headers,
+        headers=_headers(token) if token else _API_HEADERS,
         follow_redirects=False,
     ) as response:
         if response.status_code != 200:
@@ -1328,7 +1091,6 @@ async def read_repository_contents(
 
 
 def _repository_endpoint(repo: str) -> str:
-    """Validate ``owner/name`` and return its ``/repos/...`` path, each segment encoded."""
     owner, separator, name = repo.partition("/")
     if not owner or separator != "/" or not name or "/" in name:
         raise GitHubAppError(f"repo must be 'owner/name', got {repo!r}")
@@ -1336,7 +1098,6 @@ def _repository_endpoint(repo: str) -> str:
 
 
 def _repository_content_endpoint(repo: str, path: str) -> str:
-    """Validate and encode a repository-relative GitHub Contents path."""
     endpoint = f"{_repository_endpoint(repo)}/contents"
     parts = path.split("/") if path else []
     if (len(path) >= 3 and path[0].isalpha() and path[1:3] == ":/") or any(

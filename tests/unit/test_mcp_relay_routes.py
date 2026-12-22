@@ -1,13 +1,4 @@
-"""The MCP relay's route table, frozen from before ``api/mcp_relay.py`` was split.
-
-The relay's helpers moved into ``mcp/relay_surface.py`` and private
-``api/_mcp_relay_*`` modules; its two route functions stayed. The split was
-meant to change nothing a sandbox can see, and the relay listener publishes no
-OpenAPI document that ``apps/backend/openapi.json`` would pin, so this pins
-what the router served: each route's method and path, its handler's name and
-module, the response model and status code FastAPI derives, its body model,
-query and header parameters, and the dependencies that run before it.
-"""
+"""The MCP relay's route table, frozen from before ``api/mcp_relay.py`` was split."""
 
 from __future__ import annotations
 

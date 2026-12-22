@@ -1,13 +1,4 @@
-"""What the sign-in provider keeps for this deployment, and what an owner is offered to add.
-
-The provider is an ``httpx.MockTransport`` behind the real listing code, and
-the deployment's settings are stood in for as an administrator saved them. What
-is pinned: a kept model is one the key is listed with the secret and not
-without it; the read sends the secret to the provider's origin only, and its
-second listing leaves it out; each connection is read at most once a while,
-one read at a time; and an owner is offered only what none of their
-connections lists, on connections that could add it.
-"""
+"""What the sign-in provider keeps for this deployment, and what an owner is offered to add."""
 
 from __future__ import annotations
 
@@ -47,9 +38,9 @@ def configured(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _fresh_cache():
-    kept_models.kept_model_cache().clear()
+    kept_models._CACHE.clear()
     yield
-    kept_models.kept_model_cache().clear()
+    kept_models._CACHE.clear()
 
 
 async def _public(host: str, port: int) -> list[str]:

@@ -391,7 +391,7 @@ async def _host_document(
         if method == protocol.TOOLS_LIST:
             catalogue = await host_catalogue(identity, store)
             tools = [
-                tool_entry(name, authorized, capability)
+                tool_entry(name, authorized.alias, capability)
                 for name, (authorized, capability) in sorted(
                     catalogue.items(), key=lambda item: item[0]
                 )

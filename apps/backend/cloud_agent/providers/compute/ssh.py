@@ -20,9 +20,7 @@ if TYPE_CHECKING:
 
     from cloud_agent.ports.external.compute_provider import SecretResolver, SshConnection
 
-#: The most a remote step may print. Every script sent here answers with one
-#: JSON document or one line, far below this; a node that keeps writing is
-#: refused while the bytes arrive rather than after they are all in memory.
+#: The most a remote step may print; far above any script's one JSON document.
 MAX_SSH_OUTPUT_BYTES = 4 * 1024 * 1024
 _READ_CHUNK_BYTES = 64 * 1024
 
@@ -32,7 +30,6 @@ class _OutputTooLarge(Exception):
 
 
 def _private_key(data: bytes) -> PrivateKeyTypes:
-    """An OpenSSH or PEM private key; a key that is neither raises ``ValueError``."""
     try:
         return serialization.load_ssh_private_key(data, password=None)
     except ValueError:
@@ -40,11 +37,7 @@ def _private_key(data: bytes) -> PrivateKeyTypes:
 
 
 def server_public_key(private_key: str) -> str:
-    """The OpenSSH public half of a server's SSH key, to install on a new node.
-
-    CloudLab and Chameleon both put it in the SSH user's authorized keys, so a
-    node they create accepts the key without anyone copying it there.
-    """
+    """The OpenSSH public half of a server's SSH key, to install on a new node."""
     try:
         public = (
             _private_key(private_key.encode())
@@ -65,16 +58,9 @@ def known_hosts_line(address: str, port: int, host_key: str) -> str:
 async def _exchange(process: asyncio.subprocess.Process, stdin: bytes | None) -> bytes:
     """Feed ``stdin`` and read stdout to EOF, refusing more than the output cap.
 
-    ``communicate()`` reads to EOF before anything can look at the size, so a
-    remote that never stops writing fills this process first. The node is the
-    party being inspected here, not a trusted peer: a replaced
-    ``/etc/machine-id`` or a ``ForceCommand`` can print without end. Reading in
-    chunks lets the cap act as the bytes arrive; the caller's deadline still
-    covers a remote that writes slowly forever.
-
-    Stdin is written concurrently, as ``communicate()`` does, so a remote that
-    answers while it is still reading a large archive cannot deadlock on a
-    full pipe.
+    ``communicate()`` reads to EOF before anything can look at the size, and the
+    node is not a trusted peer. Stdin is written concurrently, so a remote that
+    answers while it still reads a large archive cannot deadlock on a full pipe.
     """
     assert process.stdin is not None and process.stdout is not None
     writer = process.stdin
@@ -109,10 +95,8 @@ async def _exchange(process: asyncio.subprocess.Process, stdin: bytes | None) ->
 async def _terminate(process: asyncio.subprocess.Process) -> None:
     """Kill the client and reap it without keeping what is left in the pipe.
 
-    Once the client is dead nothing writes to the pipe any more, so draining it
-    reads at most what the kernel and the stream had already buffered. It must
-    be drained: a paused pipe never reports EOF, and asyncio does not report
-    the exit of a process whose pipes are still open.
+    The pipe must be drained: a paused one never reports EOF, and asyncio does
+    not report the exit of a process whose pipes are still open.
     """
     with suppress(ProcessLookupError):
         process.kill()
@@ -136,8 +120,7 @@ class OpenSshTransport:
         stdin: bytes | None = None,
         timeout: float = 30,
     ) -> str:
-        # Do not inherit the daemon user's SSH config, agents, forwarding or
-        # trust-on-first-use policy. Each request has isolated temporary files.
+        # Never the daemon user's SSH config, agents, forwarding or trust on first use.
         """Run a trusted script without exposing credentials or error output."""
         key = await self._resolver.resolve(connection.credential_ref)
         if not key.strip():

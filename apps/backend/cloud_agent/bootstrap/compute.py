@@ -9,9 +9,9 @@ from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.application.compute_resources import ComputeCommands
 from cloud_agent.application.compute_setup import AutomaticComputeSetup
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration, ComputeSecretResolver
+from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import build_registry
-from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
+from cloud_agent.providers.compute.compute_secrets import ComputeSecretResolver, ComputeSecretStore
 from cloud_agent.providers.compute.host_bootstrap import SshHostBootstrap
 from cloud_agent.providers.compute.setup_tunnels import SshTunnelSetup
 from cloud_agent.providers.compute.ssh import OpenSshTransport
@@ -42,7 +42,6 @@ def build_compute_runtime(
         resolver=resolver,
         configuration=configuration,
         tunnels=SshTunnelSetup(transport=transport),
-        validate_bundle=ComputeCommands._validate_bundle,
     )
     bootstrap = SshHostBootstrap(transport=transport, resolver=resolver)
     commands = ComputeCommands(

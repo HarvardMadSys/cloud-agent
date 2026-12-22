@@ -40,7 +40,6 @@ from cloud_agent.api.deps import get_owner_directory
 from cloud_agent.application.model_connections import connection_residency_credential
 from cloud_agent.application.owner_termination import (
     enforce_ended_access,
-    terminal_freeze_token,
     terminate_owner_access,
 )
 from cloud_agent.domain.accounts import AccountTransitionRefused
@@ -165,7 +164,7 @@ async def test_revocation_stops_a_running_turn_and_holds_reapproval_until_it_end
     assert await _job(api, job["id"]) == {"state": "running", "cancel_requested": True}
     assert await _residency(api, job["thread_id"]) == "none"
     assert (await api.queue(job["thread_id"]))["queue_paused_reason"] == "stopped"
-    token = terminal_freeze_token(OWNER, generation)
+    token = f"account-access:{OWNER}:{generation}"
     assert ("suspend", job["thread_id"], token) in api.manager.calls
     assert ("delete", "term-1") in api.manager.calls and ("delete", "term-2") in api.manager.calls
     assert api.manager.calls[-1] == ("resume", job["thread_id"], token)
@@ -299,7 +298,7 @@ async def test_a_terminal_reopened_while_a_pass_finishes_keeps_the_record_open(a
     await asyncio.wait_for(reached.wait(), 10)
     # A has frozen, killed and released the group's terminals and found no turn.
     assert api.manager.terminals == []
-    assert ("resume", job["thread_id"], terminal_freeze_token(OWNER, generation)) in (
+    assert ("resume", job["thread_id"], f"account-access:{OWNER}:{generation}") in (
         api.manager.calls
     )
 

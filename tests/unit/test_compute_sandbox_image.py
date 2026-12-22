@@ -1,9 +1,4 @@
-"""Looking up, and pinning, the sandbox image the release pipeline published for a commit.
-
-The registry is GHCR's behaviour in miniature; the attestations are signed by
-the test's own Sigstore and checked by sigstore-python's real verifier (see
-``test_compute_sandbox_provenance.py``).
-"""
+"""Looking up, and pinning, the sandbox image the release pipeline published for a commit."""
 
 from __future__ import annotations
 
@@ -53,10 +48,6 @@ def _registry(
     realm: str = "https://ghcr.io/token",
     token: dict[str, Any] | None = None,
 ) -> tuple[Callable[[httpx.Request], httpx.Response], list[httpx.Request]]:
-    """A registry that challenges anonymous readers, like GHCR.
-
-    ``token`` is how it answers a request for an anonymous token.
-    """
     seen: list[httpx.Request] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -88,7 +79,6 @@ def _published(
     attested_for: str | None = _COMMIT,
     **registry: Any,
 ) -> tuple[httpx.MockTransport, SandboxProvenance, list[httpx.Request]]:
-    """The registry, and GitHub holding the publish workflow's attestation for its digest."""
     handle, seen = _registry(**registry)
     attestations = (
         {}
@@ -371,7 +361,6 @@ async def test_a_reference_outside_a_reachable_registry_is_refused_unasked(refer
 
 
 def _host_pull(tmp_path: Path, image: str) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    """Run the Host's pull of a published sandbox image, with only Docker stubbed."""
     source = _SANDBOX_HOST.read_text()
     start = source.index("pull_published_sandbox_image() {")
     function = source[start : source.index("\n}\n", start) + 3]

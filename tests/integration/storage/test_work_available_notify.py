@@ -24,7 +24,7 @@ from tests.support.db import db_config
 from tests.support.follow_ups import append_follow_up
 
 from cloud_agent.workers.notifications import listen
-from cloud_agent.workers.work_signal import CHANNEL, WorkSignal
+from cloud_agent.workers.work_signal import WorkSignal
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -45,14 +45,14 @@ class Heard:
 async def _listen() -> Heard:
     heard = Heard(await asyncpg.connect(**db_config()))
     await heard.connection.add_listener(
-        CHANNEL, lambda _c, _pid, _channel, payload: heard.payloads.put_nowait(payload)
+        WorkSignal.channel, lambda _c, _pid, _channel, payload: heard.payloads.put_nowait(payload)
     )
     return heard
 
 
 async def _nothing_heard_since(heard: Heard, pool) -> bool:
     async with pool.acquire() as conn:
-        await conn.execute("SELECT pg_notify($1, $2)", CHANNEL, _SENTINEL)
+        await conn.execute("SELECT pg_notify($1, $2)", WorkSignal.channel, _SENTINEL)
     return await heard.next() == _SENTINEL
 
 
@@ -161,13 +161,13 @@ async def test_a_new_chat_wakes_one_waiting_host_through_the_listener(job_store)
         f"{config['database']}"
     )
     signal = WorkSignal()
-    before_listening = signal.token
+    before_listening = signal.token_for("runner-a")
     listener = asyncio.create_task(listen(dsn, (signal,)))
     hosts = ["runner-a", "runner-b", "runner-c"]
     parked: dict[str, asyncio.Task[str]] = {}
     try:
         # The listener announces itself once it is listening.
-        await asyncio.wait_for(signal.wait(before_listening, 10), 10)
+        await asyncio.wait_for(signal.wait(before_listening, 10, host="runner-a"), 10)
         parked = {
             host: asyncio.create_task(signal.wait(signal.token_for(host), 20 + index, host=host))
             for index, host in enumerate(hosts)

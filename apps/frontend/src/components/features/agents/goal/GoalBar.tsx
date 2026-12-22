@@ -20,7 +20,6 @@ const PLAIN_BUTTON = `${BUTTON} text-gray-600 hover:bg-gray-200/60 dark:text-gra
 
 interface GoalBandState {
   live: boolean;
-  repairing: boolean;
 }
 
 export function GoalBar({
@@ -61,11 +60,7 @@ export function GoalBar({
   const needsInput = paused && goal.pauseReason === 'needs_input';
   const waiting = goal.state === 'active' && !state.live;
   const spent = goal.maxRounds !== null && goal.roundsUsed >= goal.maxRounds;
-  const activeStatus = state.repairing
-    ? 'goal.activeRepairing'
-    : waiting
-      ? 'goal.activeWaiting'
-      : 'goal.active';
+  const activeStatus = waiting ? 'goal.activeWaiting' : 'goal.active';
   const status = complete
     ? t('goal.complete')
     : paused

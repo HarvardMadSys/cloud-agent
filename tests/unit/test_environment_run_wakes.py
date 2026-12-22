@@ -1,23 +1,4 @@
-"""Environment runs announced to idle hosts on the work channel.
-
-The writer that queues an environment run, a test or a prebuild, announces it
-once its transaction has committed (``!`` and the run's id). Every idle host
-asked for one every five seconds before; now each asks when its wait's answer
-names a run announced after its own last claim that found none, and otherwise
-once a minute (``test_environment_claim_clock.py``). What the signal has to
-hold:
-
-* a wait's answer names the newest announced run no claim has taken, and a run
-  taken is named no more;
-* an announcement wakes one waiting host that claims environment runs and runs
-  none, the one whose wait ends soonest, and no host that runs one or has never
-  claimed one;
-* whatever was queued while nothing here listened, at the start or across a
-  lost listener, is named to every host once.
-
-The writers and the listener are in the ``dbtest`` tier
-(``tests/integration/storage/test_environment_run_announcements.py``).
-"""
+"""Environment runs announced to idle hosts on the work channel."""
 
 from __future__ import annotations
 
@@ -120,30 +101,19 @@ def test_what_was_queued_while_nothing_listened_is_named_to_every_host_once():
 def test_only_a_payload_that_names_an_environment_run_announces_one():
     signal = WorkSignal()
     start = signal.environment_token()
-    for payload in (":ajob_1", "runner-a", ""):
+    for payload in (":ajob_1", "runner-a"):
         signal.notified(payload)
     assert signal.environment_token() == start
-    # One that names no run still says something was queued.
-    signal.notified(environment_run_payload(""))
-    assert _number(signal.environment_token()) > _number(start)
 
 
-async def test_past_its_bounds_the_signal_forgets_the_oldest(monkeypatch: pytest.MonkeyPatch):
-    """A run forgotten is left to the hosts' minute; a host, to its next environment claim."""
+def test_past_its_bounds_the_signal_forgets_the_oldest(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(work_signal, "ENVIRONMENT_RUNS", 2)
-    monkeypatch.setattr(work_signal, "ENVIRONMENT_HOSTS", 2)
     signal = WorkSignal()
     for run_id in ("erun_1", "erun_2", "erun_3"):
         signal.notified(environment_run_payload(run_id))
     signal.environment_claim_answered("runner-z", claimed="erun_3")
     signal.environment_claim_answered("runner-z", claimed="erun_2")
     assert signal.environment_token() is None, "the start's entry and erun_1 were forgotten"
-
-    _free(signal, "runner-a", "runner-b", "runner-c")
-    parked = await _park(signal, ["runner-a", "runner-b", "runner-c"])
-    signal.notified(environment_run_payload("erun_4"))
-    assert await _woken(parked) == ["runner-b"], "runner-a was heard from longest ago"
-    _cancel(parked)
 
 
 async def test_a_committed_run_is_announced_here_at_once_and_held_for_the_others():

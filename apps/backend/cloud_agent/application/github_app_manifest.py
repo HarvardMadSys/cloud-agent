@@ -1,33 +1,13 @@
-"""An administrator creates the deployment's GitHub App from the dashboard.
+"""An administrator creates the deployment's GitHub App through GitHub's manifest flow.
 
-GitHub's App-manifest flow replaces registering the App by hand and copying
-its ID, OAuth half, private key and installation link into Admin Settings one
-field at a time:
+``start_manifest`` issues a single-use state and the manifest to post to GitHub, which
+sends the administrator back with a one-time code. ``finish_manifest`` exchanges it and
+saves every setting in one write: an App ID saved before a usable key turns every job
+creation into ``503 source_control_unavailable``.
 
-1. ``start_manifest`` issues a single-use state bound to the administrator
-   (``agent_oauth_states``, ten minutes) and answers the manifest and the
-   GitHub page to post it to: the administrator's own account, or an
-   organization they manage. The manifest is built here, from this
-   deployment's web address, so the App's callback, permissions and webhook
-   (none) are the ones the platform needs, whatever the browser sent.
-2. GitHub shows the administrator the App it is about to create and, when they
-   confirm, sends the browser to the web app's setup page with a one-time code
-   beside the state.
-3. ``finish_manifest`` consumes that state for the same administrator,
-   exchanges the code at ``POST /app-manifests/{code}/conversions`` and saves
-   the App ID, client ID, client secret, private key and installation link in
-   one settings write, with the App's bot as the commits' co-author when GitHub
-   names it.
-
-Saving everything at once matters: an App ID saved before a usable key turns
-every job creation into ``503 source_control_unavailable``. Nothing is saved
-before the conversion answers, and the key is parsed before the write.
-
-The conversion is GitHub's only answer that carries the secrets, and it works
-once. A save that fails afterwards cannot get them back, so the refusal names
-the App GitHub created, for the administrator to delete or finish by hand.
-Only github.com is supported: the manifest pages and the conversion live
-there.
+The conversion is GitHub's only answer that carries the secrets, and it works once. A
+refusal after it names the App GitHub created, for the administrator to delete or finish
+by hand. Only github.com is supported.
 """
 
 from __future__ import annotations
@@ -65,24 +45,17 @@ CONNECT_CALLBACK_PATH = "/connected?provider=github"
 GITHUB_WEB = "https://github.com"
 #: GitHub refuses a longer App name.
 MAX_NAME_CHARS = 34
-#: How many manifests one administrator may start in an hour. Each one that
-#: comes back is a code exchanged at GitHub from this service's address.
+#: How many manifests one administrator may start in an hour.
 STARTS_PER_HOUR = 10
 _HOUR_SECONDS = 3600
-#: A conversion answers one JSON object with a PEM in it.
 _MAX_CONVERSION_BYTES = 64 * 1024
 
-#: What the platform asks of the App (``operations.md``, *App permissions*):
-#: checkout, pushes and pull requests; the issues, reviews, checks, reruns and
-#: cancels the GitHub relay lets an agent touch; and **Create repository** in
-#: the pickers. No webhook and no events: nothing here listens to GitHub.
+#: What the platform asks of the App (``operations.md``, *App permissions*).
 #:
-#: Not ``workflows``. An owner's user token holds only what both the App and
-#: the owner may do, so without it GitHub refuses any push that creates or
-#: changes a file under ``.github/workflows/``. With it, code in a sandbox
-#: could push a workflow of its own, which GitHub would run with the
-#: repository's secrets and a ``GITHUB_TOKEN`` that may do what the relay
-#: refuses: push tags, delete branches, publish releases.
+#: Not ``workflows``: an owner's user token holds only what both the App and the owner may
+#: do, so without it GitHub refuses any push that changes ``.github/workflows/``. With it,
+#: code in a sandbox could push a workflow that runs with the repository's secrets and a
+#: ``GITHUB_TOKEN`` that may do what the relay refuses.
 PERMISSIONS: dict[str, str] = {
     "actions": "write",
     "checks": "read",
@@ -173,10 +146,8 @@ def build_manifest(*, web: str, name: str, public: bool) -> dict[str, Any]:
         "url": web,
         "redirect_url": f"{web}{SETUP_PATH}",
         "callback_urls": [f"{web}{CONNECT_CALLBACK_PATH}"],
-        # GitHub sends a browser back to the callback only when it authorizes
-        # the user during installation. Without it a new installation stayed
-        # on GitHub's own page and was not recorded until the user connected
-        # again (#1575). GitHub then sends no browser to a Setup URL.
+        # Without it GitHub sends no browser back after an installation, which then goes
+        # unrecorded until the user connects again.
         "request_oauth_on_install": True,
         "setup_on_update": False,
         "public": public,
@@ -200,9 +171,7 @@ def _checked_name(name: str) -> str:
 def _checked_owner(organization: str | None) -> str | None:
     """The organization's login, or ``None`` for the administrator's own account.
 
-    Only an empty value names that account. One of nothing but white space is
-    a login typed wrong: the page trims it first, but JavaScript's ``trim``
-    keeps U+0085 and U+001C-U+001F, which ``str.strip`` removes.
+    Only an empty value names that account: white space alone is a login typed wrong.
     """
     if not organization:
         return None
@@ -469,19 +438,3 @@ async def finish_manifest(
         coauthor=coauthor,
         revision=revision,
     )
-
-
-__all__ = [
-    "PERMISSIONS",
-    "SETUP_PATH",
-    "STATE_PROVIDER",
-    "CreatedApp",
-    "ManifestLimitReached",
-    "ManifestStart",
-    "ManifestStorage",
-    "build_manifest",
-    "finish_manifest",
-    "github_app_configured",
-    "parse_conversion",
-    "start_manifest",
-]

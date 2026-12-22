@@ -102,7 +102,7 @@ def adapter(portal: Portal) -> CloudLabProvider:
 
     resolver = type("Resolver", (), {"resolve": staticmethod(resolve)})()
     return CloudLabProvider(
-        api_url="https://cloudlab-api.example.org/v1",
+        api_url=lambda: "https://cloudlab-api.example.org/v1",
         resolver=resolver,
         client=httpx.AsyncClient(transport=httpx.MockTransport(portal)),
     )

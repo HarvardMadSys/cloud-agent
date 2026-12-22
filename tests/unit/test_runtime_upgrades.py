@@ -1,9 +1,4 @@
-"""Agent CLI updates from the admin page: the shared wire shapes and the reduction.
-
-The host side (download, check, copy into a chat) has its own tests; these pin
-what both sides agree on and how the control plane turns every host's report
-into the one state and one number the page shows.
-"""
+"""Agent CLI updates from the admin page: the shared wire shapes and the reduction."""
 
 from __future__ import annotations
 

@@ -13,7 +13,7 @@ import pytest
 from tests.support.owners import launch_connection
 
 from cloud_agent.mcp import sandbox_servers
-from cloud_agent.mcp.launch import LaunchPlanError, build_launch_plan
+from cloud_agent.mcp.launch import LaunchPlanError, check_launch
 from cloud_agent.mcp.models import (
     AuthKind,
     ConnectionConfig,
@@ -55,14 +55,13 @@ PLAYWRIGHT = SandboxMcpServer(
 # -- the launch policy --------------------------------------------------------------
 
 
-def _plan(command, *args, env=None, cwd=None):
-    spec = LaunchSpec(command=command, args=tuple(args), env=env or {}, cwd=cwd)
-    return build_launch_plan(spec, connection_id="c", location=ExecutionLocation.SANDBOX)
+def _check(command, *args, env=None, cwd=None):
+    check_launch(LaunchSpec(command=command, args=tuple(args), env=env or {}, cwd=cwd))
 
 
 def test_a_sandbox_server_is_one_exactly_pinned_package():
-    assert _plan("npx", "-y", "@playwright/mcp@0.0.83").install.version == "0.0.83"
-    assert _plan("uvx", "mcp-server-fetch==2025.4.7").install.package == "mcp-server-fetch"
+    _check("npx", "-y", "@playwright/mcp@0.0.83")
+    _check("uvx", "mcp-server-fetch==2025.4.7")
 
 
 @pytest.mark.parametrize(
@@ -78,24 +77,21 @@ def test_a_sandbox_server_is_one_exactly_pinned_package():
 )
 def test_anything_else_is_refused(command, args, kind):
     with pytest.raises(LaunchPlanError) as refused:
-        _plan(command, *args)
+        _check(command, *args)
     assert refused.value.kind == kind
 
 
 def test_a_sandbox_server_takes_keys_but_no_working_directory():
-    keyed = _plan("npx", "pkg@1.0.0", env={"TOKEN": "secret://TOKEN", "HOME_URL": "${SITE}"})
-    assert keyed.env == {"TOKEN": "secret://TOKEN", "HOME_URL": "${SITE}"}
+    _check("npx", "pkg@1.0.0", env={"TOKEN": "secret://TOKEN", "HOME_URL": "${SITE}"})
     with pytest.raises(LaunchPlanError):
-        _plan("npx", "pkg@1.0.0", cwd="/workspace")
-    assert _plan("npx", "pkg@1.0.0", env={"MODE": "plain"}).env == {"MODE": "plain"}
+        _check("npx", "pkg@1.0.0", cwd="/workspace")
 
 
 @pytest.mark.parametrize("template", sandbox_servers.TEMPLATES, ids=lambda t: t["name"])
 def test_each_sandbox_template_passes_the_policy_it_is_held_to(template):
     assert template["location"] == ExecutionLocation.SANDBOX.value
     assert template["auth_kind"] == AuthKind.NONE.value
-    plan = _plan(template["launch"]["command"], *template["launch"]["args"])
-    assert plan.install is not None
+    _check(template["launch"]["command"], *template["launch"]["args"])
     assert "${CLOUD_AGENT_BROWSER_CDP}" in template["launch"]["args"]
 
 
@@ -217,7 +213,6 @@ class _Manager:
 
 @pytest.fixture(autouse=True)
 def _fresh_host(monkeypatch):
-    """A host that has just started: it knows no slot to be clean."""
     monkeypatch.setattr(sandbox_mcp, "_known_clean", set())
 
 
@@ -438,16 +433,14 @@ def test_every_dialect_reaches_the_gateway_with_the_relays_one_header():
 
 
 @pytest.mark.parametrize(
-    ("args", "package"),
+    "args",
     [
-        (("mcp-server-git[cli]==1.2.3",), "mcp-server-git[cli]"),
-        (("--from", "mcp-server-git[cli,http]==1.2.3", "mcp-git"), "mcp-server-git[cli,http]"),
+        ("mcp-server-git[cli]==1.2.3",),
+        ("--from", "mcp-server-git[cli,http]==1.2.3", "mcp-git"),
     ],
 )
-def test_a_pinned_package_may_name_its_extras(args, package):
-    """``pkg[extra]==1.2.3`` is exactly pinned; it was refused as unpinned."""
-    plan = _plan("uvx", *args)
-    assert (plan.install.package, plan.install.version) == (package, "1.2.3")
+def test_a_pinned_package_may_name_its_extras(args):
+    _check("uvx", *args)
 
 
 def test_a_claim_carries_a_programs_keys_opened_and_only_its_own(monkeypatch):

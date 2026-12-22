@@ -1,29 +1,4 @@
-"""The generic MCP connection store, against a real database.
-
-The route tests drive an in-memory fake, so they pin what the *code* does with
-rows it is handed. What they cannot pin is everything that only exists in
-Postgres, and each item below is a race or a scope that a fake cannot fail:
-
-- **Every query is scoped by owner.** A missing ``WHERE user_id`` reads exactly
-  like a correct one until two people have connected the same service, at which
-  point one of them is reading or editing the other's connection. The fake
-  cannot fail that way because it is keyed by id and checked in Python.
-- **A disconnect clears the secret and moves the versions** in one statement.
-  A tombstone that still holds a token, or one whose epoch did not move, leaves
-  every approval made against the old credential valid.
-- **A credential write is conditional on the authorization epoch.** A refresh
-  that started before a disconnect must match no row, or it restores what the
-  owner removed.
-- **A refresh claim is a lease, not a version bump.** The version is unchanged
-  by the claim, so a second worker that reads the row afterwards claims the same
-  version and is refused by the lease alone; a write that lost its lease matches
-  no row. Both are single ``UPDATE ... WHERE`` statements.
-- **A flow is consumed exactly once, and an approved call is claimed exactly
-  once.** Both are single ``UPDATE ... WHERE`` statements, which is the whole
-  mutual-exclusion mechanism; a check-then-write passes every sequential test
-  and loses these races.
-- **A decision after the deadline does not revive a call.**
-"""
+"""The generic MCP connection store, against a real database."""
 
 from __future__ import annotations
 
@@ -220,12 +195,7 @@ async def test_setup_reuse_does_not_replace_an_account_or_revive_a_disconnect(mc
 async def test_a_connection_is_only_ever_read_or_written_by_its_owner(
     mcp_store: Storage,
 ) -> None:
-    """Two users, the same service: no query may blur them together.
-
-    The relay is the one reader that looks a connection up by id alone, and it
-    does so only after the fence named the owner; every owner-facing call has to
-    carry the scope in its own SQL, which is what this checks.
-    """
+    """Two users, the same service: no query may blur them together."""
     mine = await _connect(mcp_store, _OWNER, label="Mine")
     theirs = await _connect(mcp_store, _OTHER, label="Theirs", access_token="ciphertext-theirs")
 
@@ -266,13 +236,7 @@ async def test_a_connection_is_only_ever_read_or_written_by_its_owner(
 async def test_disconnecting_clears_the_secret_and_bumps_the_epoch(
     mcp_store: Storage,
 ) -> None:
-    """A tombstone that still holds a token is not a disconnect.
-
-    The row is kept so a binding can say *this was disconnected* rather than
-    *this never existed*, and every version a decision was fenced against moves
-    so approvals made against the old credential stop resolving. Nothing that
-    was in flight when the owner disconnected can write back.
-    """
+    """A tombstone that still holds a token is not a disconnect."""
     row = await _connect(
         mcp_store,
         _OWNER,
@@ -341,12 +305,7 @@ async def test_disconnecting_clears_the_secret_and_bumps_the_epoch(
 async def test_a_manual_replacement_moves_the_epoch_and_fences_the_old_one(
     mcp_store: Storage,
 ) -> None:
-    """Replacing a credential may change the account behind it.
-
-    Every approval made against the old identity has to be re-made, which is
-    what ``bump_epoch`` is for: a refresh keeps the epoch and moves only the
-    credential version, while a manual replacement moves both.
-    """
+    """Replacing a credential may change the account behind it."""
     row = await _connect(mcp_store, _OWNER, access_token="ciphertext-old")
     old_epoch = row["authorization_epoch"]
 
@@ -381,12 +340,7 @@ async def test_a_manual_replacement_moves_the_epoch_and_fences_the_old_one(
 
 
 async def test_consuming_an_oauth_flow_has_exactly_one_winner(mcp_store: Storage) -> None:
-    """Two callbacks racing on one state value: one proceeds, one gets nothing.
-
-    The ``consumed_at IS NULL`` predicate is inside the ``UPDATE``, which is the
-    whole mechanism. A read-then-write would let both exchanges run, and the
-    second would overwrite the credential the first just stored.
-    """
+    """Two callbacks racing on one state value: one proceeds, one gets nothing."""
     row = await _connect(mcp_store, _OWNER, auth_kind="oauth", access_token=None)
     created_generation = await mcp_store.mcp.create_mcp_oauth_flow(
         state_hash="state-hash",
@@ -437,7 +391,6 @@ async def test_consuming_an_oauth_flow_has_exactly_one_winner(mcp_store: Storage
 
 
 def _oauth_start(row: dict[str, Any], *, state_hash: str) -> dict[str, Any]:
-    """Arguments for one start, fenced to the generation the caller observed."""
     return {
         "state_hash": state_hash,
         "user_id": _OWNER,
@@ -462,7 +415,6 @@ def _oauth_start(row: dict[str, Any], *, state_hash: str) -> dict[str, Any]:
 
 
 async def _pending_flows(pool: asyncpg.Pool, connection_id: int) -> list[dict[str, Any]]:
-    """Unconsumed authorization flows for one connection."""
     async with pool.acquire() as conn:
         rows = await conn.fetch(
             """
@@ -492,13 +444,7 @@ async def test_a_stale_oauth_start_cannot_delete_a_newer_flow(mcp_store: Storage
 
 
 async def test_claiming_an_approved_call_has_exactly_one_winner(mcp_store: Storage) -> None:
-    """Two dispatchers arriving together: one sends, one must not.
-
-    The call may already have produced an external side effect, so the loser
-    reporting "somebody else has it" is the only safe answer -- a second send is
-    how the same issue gets filed twice. Finishing is fenced the same way: a
-    superseded worker cannot rewrite the outcome of a call it no longer owns.
-    """
+    """Two dispatchers arriving together: one sends, one must not."""
     job = await _create_job(mcp_store)
     connection = await _connect(mcp_store, _OWNER)
     invocation = await _invocation(mcp_store, job, connection)
@@ -712,11 +658,7 @@ async def test_dispatch_rechecks_attempt_expiry_after_waiting_on_connection_auth
 
 
 async def test_replacing_a_threads_bindings_is_wholesale(mcp_store: Storage) -> None:
-    """A selection is a decision about the *set*, not about one row.
-
-    Leaving an unmentioned binding in place would mean removing a connection
-    from the dialog did not remove its tools from the session.
-    """
+    """A selection is a decision about the *set*, not about one row."""
     job = await _create_job(mcp_store)
     github = await _connect(mcp_store, _OWNER, label="GitHub")
     wiki = await _connect(mcp_store, _OWNER, label="DeepWiki", template="deepwiki")
@@ -880,12 +822,7 @@ async def test_concurrent_replacements_cannot_merge_two_distinct_selections(mcp_
 async def test_saving_capabilities_moves_the_revision_it_is_fenced_against(
     mcp_store: Storage,
 ) -> None:
-    """Discovery and its revision are written in one transaction.
-
-    A binding's fence compares the connection's capability revision, so a
-    snapshot stored without moving it would be a catalogue that appears without
-    the approvals against the old one being invalidated.
-    """
+    """Discovery and its revision are written in one transaction."""
     row = await _connect(mcp_store, _OWNER)
     assert await mcp_store.mcp.get_mcp_capabilities(connection_id=row["id"]) is None
 
@@ -1072,7 +1009,6 @@ async def test_target_edit_invalidates_only_its_previous_discovery_and_flow(mcp_
 
 
 async def _authorized(store: Storage, auth_kind: str) -> dict[str, Any]:
-    """A connection holding everything a completed sign-in or saved secret leaves."""
     row = await _connect(store, _OWNER, auth_kind=auth_kind, access_token=None)
     oauth = auth_kind == "oauth"
     assert await store.mcp.set_mcp_credential(
@@ -1109,13 +1045,7 @@ async def _authorized(store: Storage, auth_kind: str) -> dict[str, Any]:
     ],
 )
 async def test_a_new_target_does_not_inherit_the_old_targets_credential(mcp_store, auth_kind, edit):
-    """An edit that changes what a credential was issued for drops it.
-
-    The edit used to move the versions and drop the catalogue but keep the
-    tokens, so the next test or relay call sent a token minted for the old
-    server to whatever the address now named, and refreshes kept renewing it
-    against the old issuer for the old resource.
-    """
+    """An edit that changes what a credential was issued for drops it."""
     before = await _authorized(mcp_store, auth_kind)
     edited = await mcp_store.mcp.update_mcp_connection(
         connection_id=before["id"],
@@ -1228,12 +1158,7 @@ async def test_concurrent_diagnostics_publish_one_consistent_catalogue(mcp_store
 async def test_an_edit_is_conditional_on_the_revision_that_was_read(
     mcp_store: Storage,
 ) -> None:
-    """A stale edit matches no row rather than merging into somebody else's.
-
-    The predicate is inside the ``UPDATE``, which is what makes two tabs -- or
-    two instances -- produce one winner and one refusal instead of a row that
-    reflects neither of them.
-    """
+    """A stale edit matches no row rather than merging into somebody else's."""
     connection = await _connect(mcp_store, _OWNER)
     revision = int(connection["config_revision"])
 
@@ -1279,24 +1204,7 @@ async def test_a_live_refresh_lease_is_exclusive_and_an_expired_one_is_not(
     mcp_store: Storage,
     mcp_pool,
 ) -> None:
-    """The race a version fence cannot see, because it is sequential.
-
-    A claims the row and goes to the token endpoint. B arrives while A is on the
-    network, reads the row *after* A's claim committed, and claims the version
-    it just read. Under a version-only fence that is a winning claim -- the
-    version B carries is the one A left behind -- and both workers then spend
-    the same refresh token, which a rotating issuer invalidates the moment it is
-    used twice. Only the lease refuses B.
-
-    (Two claims issued at the same instant are not the interesting case: they
-    take the row lock in turn and the second re-evaluates its predicate against
-    the committed row, so the version fence alone settles that one.)
-
-    A crashed winner is the other half: the lease expires, and the row is
-    claimable again at the next generation rather than frozen until somebody
-    notices -- and the slow winner's answer, which came from a token that is
-    already replaced, cannot write over its successor's.
-    """
+    """The race a version fence cannot see, because it is sequential."""
     connection = await _connect(mcp_store, _OWNER, auth_kind="oauth", refresh_token="rt")
     version = int(connection["credential_version"])
     winner = await mcp_store.mcp.claim_mcp_refresh(
@@ -1357,15 +1265,7 @@ async def test_a_live_refresh_lease_is_exclusive_and_an_expired_one_is_not(
 async def test_a_refresh_does_not_overwrite_a_newer_authorization(
     mcp_store: Storage,
 ) -> None:
-    """The callback fence, from the other side.
-
-    A refresh spends the same time on the network as an authorization-code
-    exchange, and the owner can start a new authorization inside that window.
-    Both writes carry the same epoch -- re-authorizing is not a change of target
-    -- so the OAuth generation the refresh claimed is what says its answer
-    describes the account the owner has just replaced. Without it the slower
-    write wins.
-    """
+    """The callback fence, from the other side."""
     connection = await _connect(mcp_store, _OWNER, auth_kind="oauth", refresh_token="rt")
     claim = await mcp_store.mcp.claim_mcp_refresh(
         connection_id=connection["id"],
@@ -1397,12 +1297,7 @@ async def test_a_refresh_does_not_overwrite_a_newer_authorization(
 async def test_a_refresh_does_not_overwrite_a_callback_that_landed_first(
     mcp_store: Storage,
 ) -> None:
-    """A flow that had started before the claim shares the refresh's generation.
-
-    Its callback writes the new account's tokens while the refresh is still on
-    the network, and moves none of the fences the generation check reads -- only
-    the credential version the refresh claimed.
-    """
+    """A flow that had started before the claim shares the refresh's generation."""
     connection = await _connect(mcp_store, _OWNER, auth_kind="oauth", refresh_token="rt")
     claim = await mcp_store.mcp.claim_mcp_refresh(
         connection_id=connection["id"],
@@ -1498,14 +1393,7 @@ async def test_a_client_secret_stays_with_the_client_it_was_issued_to(
 async def test_a_client_identity_written_with_a_credential_reaches_the_refresh(
     mcp_store: Storage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """One field, written by the authorization and read by the renewal.
-
-    The API test asserts the callback passes the identity it authorized with;
-    what only Postgres can show is that the fenced write keeps it *and* that the
-    refresh path reads it back -- two statements the route tests model rather
-    than execute, which is how a dynamically registered client ended up with a
-    token and no client id.
-    """
+    """One field, written by the authorization and read by the renewal."""
     key = "mcp-store-client-identity-key"
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", key)
     connection = await _connect(mcp_store, _OWNER, auth_kind="oauth", access_token=None)
@@ -1533,13 +1421,7 @@ async def test_a_client_identity_written_with_a_credential_reaches_the_refresh(
 
 
 async def test_an_expired_call_no_longer_keeps_its_arguments(mcp_store: Storage) -> None:
-    """Arguments are held for a decision; once none can be made, they are dropped.
-
-    Every expiry path shares one assignment, so this walks four of them: the
-    waiting client leaving, a late decision, the deadline sweep, and the owner
-    turning the connection off. A call that was decided keeps its arguments as
-    the record of what was refused.
-    """
+    """Arguments are held for a decision; once none can be made, they are dropped."""
     job = await _create_job(mcp_store)
     connection = await _connect(mcp_store, _OWNER)
     paused = await _connect(mcp_store, _OWNER, label="Second GitHub")
@@ -1676,107 +1558,6 @@ async def test_deleted_conversation_invocations_are_hidden_from_owners_but_retai
     assert retained is not None and retained["status"] == "pending"
 
 
-async def _transport_sessions(pool, connection_id: int) -> list[dict[str, Any]]:
-    """Every recorded session for one connection, newest first."""
-    async with pool.acquire() as conn:
-        rows = await conn.fetch(
-            "SELECT * FROM agent_mcp_transport_sessions WHERE connection_id = $1 "
-            "ORDER BY last_used_at DESC, handle",
-            connection_id,
-        )
-    return [dict(row) for row in rows]
-
-
-async def test_a_transport_session_records_who_owns_it(mcp_store: Storage, mcp_pool) -> None:
-    """The row names the versions a session was opened under.
-
-    That is what lets a superseded owner's session be found from another
-    instance -- the socket cannot be handed back by a table, but the fact that
-    somebody still holds one can be.
-    """
-    connection = await _connect(mcp_store, _OWNER)
-    await mcp_store.mcp.open_mcp_transport_session(
-        handle="mcp1.abc",
-        connection_id=int(connection["id"]),
-        member="ajob_1:5",
-        job_id="ajob_1",
-        attempt_id=5,
-        owner_lease_generation=2,
-        protocol_version="2025-11-25",
-        upstream_session_id="upstream-1",
-        config_revision=int(connection["config_revision"]),
-        authorization_epoch=int(connection["authorization_epoch"]),
-    )
-    rows = await _transport_sessions(mcp_pool, int(connection["id"]))
-    assert len(rows) == 1
-    assert rows[0]["handle"] == "mcp1.abc"
-    assert rows[0]["member"] == "ajob_1:5"
-    assert rows[0]["owner_lease_generation"] == 2
-    assert rows[0]["protocol_version"] == "2025-11-25"
-    # Re-opening the same handle updates rather than duplicating: one session,
-    # one record.
-    await mcp_store.mcp.open_mcp_transport_session(
-        handle="mcp1.abc",
-        connection_id=int(connection["id"]),
-        member="ajob_1:5",
-        job_id="ajob_1",
-        attempt_id=5,
-        owner_lease_generation=3,
-        protocol_version="2025-11-25",
-        upstream_session_id="upstream-2",
-        config_revision=int(connection["config_revision"]),
-        authorization_epoch=int(connection["authorization_epoch"]),
-    )
-    rows = await _transport_sessions(mcp_pool, int(connection["id"]))
-    assert len(rows) == 1
-    assert rows[0]["owner_lease_generation"] == 3
-    assert await mcp_store.mcp.close_mcp_transport_session(handle="mcp1.abc")
-    assert not await mcp_store.mcp.close_mcp_transport_session(handle="mcp1.abc")
-
-
-async def test_reaping_a_member_keeps_exactly_the_new_session(mcp_store: Storage, mcp_pool) -> None:
-    """A takeover removes the old session and leaves the new one alone.
-
-    Scoped by connection *and* member, so reaping one job's session cannot reach
-    another job's session on the same server -- which would be the platform
-    closing a connection somebody else is still using.
-    """
-    connection = await _connect(mcp_store, _OWNER)
-    other = await _connect(mcp_store, _OWNER, label="DeepWiki", template="deepwiki")
-
-    async def open_on(target: int, handle: str, member: str) -> None:
-        await mcp_store.mcp.open_mcp_transport_session(
-            handle=handle,
-            connection_id=target,
-            member=member,
-            job_id=member.split(":")[0],
-            attempt_id=int(member.split(":")[1]),
-            owner_lease_generation=1,
-            protocol_version="2025-11-25",
-            upstream_session_id=None,
-            config_revision=1,
-            authorization_epoch=1,
-        )
-
-    await open_on(int(connection["id"]), "mcp1.old", "ajob_1:5")
-    await open_on(int(connection["id"]), "mcp1.new", "ajob_1:5")
-    await open_on(int(connection["id"]), "mcp1.other-job", "ajob_2:9")
-    await open_on(int(other["id"]), "mcp1.other-conn", "ajob_1:5")
-
-    reaped = await mcp_store.mcp.reap_mcp_transport_sessions(
-        connection_id=int(connection["id"]), member="ajob_1:5", keep_handle="mcp1.new"
-    )
-    assert [row["handle"] for row in reaped] == ["mcp1.old"]
-    remaining = {
-        row["handle"] for row in await _transport_sessions(mcp_pool, int(connection["id"]))
-    }
-    assert remaining == {"mcp1.new", "mcp1.other-job"}
-    # The other connection's row for the same member is untouched.
-    assert [row["handle"] for row in await _transport_sessions(mcp_pool, int(other["id"]))] == [
-        "mcp1.other-conn"
-    ]
-
-
 async def test_public_catalog_snapshot_uses_settings_and_database_generation_fences(mcp_pool):
     """A stale process cannot replace the current Registry's complete snapshot."""
     from cloud_agent.storage.repositories.mcp_catalog import PostgresMcpCatalogRepository
@@ -1846,7 +1627,7 @@ async def test_servers_automatically_become_available_only_in_the_owners_convers
         name="search",
         kind=CapabilityKind.TOOL,
     )
-    assert decision.outcome == "allow"  # dangerous mode: default access never asks
+    assert decision.allowed  # dangerous mode: default access never asks
     assert await mcp_store.mcp.list_mcp_bindings(thread_id=job["thread_id"]) == rows
 
 
@@ -1908,7 +1689,6 @@ async def test_pausing_server_keeps_credentials_and_diagnostics_cannot_reenable_
 
 
 async def _remembered_setup(store):
-    """A live binding and catalogue with unrelated rules worth preserving."""
     from cloud_agent.mcp.models import Capability, CapabilityKind
 
     job = await _create_job(store)

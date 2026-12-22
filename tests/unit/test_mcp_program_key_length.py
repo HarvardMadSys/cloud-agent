@@ -1,11 +1,4 @@
-"""A program's sealed key is refused when it is too short to be masked.
-
-The runner masks a sandbox program's keys only from ``MIN_SECRET_CHARS`` up, as
-it masks an environment Secret, so a new shorter key is refused where it is
-saved: a hand-added program, a key an edit sets, a pasted configuration's
-preview and its save. A short key stored before the rule still opens at the
-claim, and an edit that keeps it does not judge it.
-"""
+"""A program's sealed key is refused when it is too short to be masked."""
 
 from __future__ import annotations
 
@@ -48,7 +41,6 @@ _PROGRAM = {
 
 @pytest.fixture(autouse=True)
 def _key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give the deployment a key, so a program's key can be sealed at all."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _ENCRYPTION_KEY)
 
 

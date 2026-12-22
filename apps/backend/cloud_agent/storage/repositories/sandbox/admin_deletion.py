@@ -579,7 +579,6 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             "database_finalization",
             "discard_container_removal",
             "discard_receipt_validation",
-            "cleanup_claim_renewal",
             "cleanup_abort",
         }
         allowed_cleanup = {None, "not_required", "pending", "acknowledged", "unconfirmed"}

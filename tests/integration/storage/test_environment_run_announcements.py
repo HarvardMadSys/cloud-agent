@@ -148,12 +148,12 @@ async def test_a_queued_test_wakes_a_waiting_environment_host_through_the_listen
     store = Storage(job_pool)
     queue = _test_queuer(store, (await _save(store))["id"])
     signal = WorkSignal()
-    before_listening = signal.token
+    before_listening = signal.token_for("runner-a")
     listener = asyncio.create_task(listen(dsn, (signal,)))
     parked: asyncio.Task[str] | None = None
     try:
         # The listener announces itself once it is listening.
-        await asyncio.wait_for(signal.wait(before_listening, 10), 10)
+        await asyncio.wait_for(signal.wait(before_listening, 10, host="runner-a"), 10)
         signal.environment_claim_answered("runner-a", claimed=None)
         held, announced = signal.token_for("runner-a"), signal.environment_token()
         parked = asyncio.create_task(signal.wait(held, 30, host="runner-a"))

@@ -329,7 +329,7 @@ async def test_compressed_responses_are_refused_before_any_body_is_pulled(reader
             if reader == "body":
                 await transports.read_bounded(response)
             else:
-                await transport._drain_sse(response, expect_key=None)
+                await transport._drain_sse(response, expect_key="c1", poster=AsyncMock())
     assert not body.pulled
     if reader == "body":
         # read_bounded releases the reply it refuses; a stream's caller owns that close.
@@ -347,8 +347,10 @@ async def test_metadata_negotiates_identity_and_rejects_a_compressed_reply():
         )
     ) as http:
         with pytest.raises(TransportError, match="compressed response"):
-            await transports.HttpMetadataFetcher(client=http).fetch_json(
-                "https://127.0.0.1:9/metadata", policy=EgressPolicy(allow_private=True)
+            await transports.fetch_metadata(
+                "https://127.0.0.1:9/metadata",
+                policy=EgressPolicy(allow_private=True),
+                client=http,
             )
     assert seen[0].headers["accept-encoding"] == "identity"
     assert not body.pulled
@@ -364,7 +366,7 @@ async def test_metadata_on_a_name_that_does_not_resolve_is_a_transport_error(mon
 
     monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", unresolvable)
     with pytest.raises(TransportError, match="could not be resolved"):
-        await transports.HttpMetadataFetcher().fetch_json(
+        await transports.fetch_metadata(
             "https://mcp.example.invalid/.well-known/oauth-protected-resource",
             policy=EgressPolicy(),
         )
@@ -398,11 +400,11 @@ async def test_oauth_posts_negotiate_identity_and_refuse_compression(monkeypatch
         match="compressed response",
     ):
         if operation == "registration":
-            await oauth_authorization.post_json(None, token_request.url, {}, policy=policy)
+            await oauth_authorization.post_json(token_request.url, {}, policy=policy)
         elif operation == "token":
             await mcp_authorization._post_form(token_request, policy=policy)
         else:
-            await refresh._post(token_request, policy=policy, fetcher=None)
+            await refresh._post(token_request, policy=policy)
     assert seen[0].headers["accept-encoding"] == "identity"
     assert not body.pulled and body.closed
 

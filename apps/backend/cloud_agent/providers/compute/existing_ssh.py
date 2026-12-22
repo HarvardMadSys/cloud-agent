@@ -81,8 +81,7 @@ class ExistingSSHProvider(ComputeProvider):
         except ProviderError as exc:
             if exc.code != "result_unknown":
                 raise
-            # Reading the identity changes nothing on the machine, so a timeout
-            # leaves no outcome to verify: the observation is simply tried again.
+            # Reading the identity changes nothing, so a timeout is simply tried again.
             raise ProviderError(
                 "temporarily_unavailable",
                 "The machine did not answer over SSH in time",

@@ -15,6 +15,8 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+CONCURRENCY = 4
+
 
 class ComputeResourceWorker:
     """Bounded workers with durable per-allocation exclusion in Postgres."""
@@ -23,20 +25,18 @@ class ComputeResourceWorker:
         self,
         reconciler: ComputeReconciler,
         *,
-        autoscaler: CloudLabAutoscaler | None = None,
-        concurrency: int = 4,
+        autoscaler: CloudLabAutoscaler,
     ) -> None:
         self.reconciler = reconciler
         self.repository = reconciler.repository
         self.autoscaler = autoscaler
-        self.concurrency = concurrency
         self.identity = str(uuid4())
 
     async def run(self) -> None:
         """Run scheduling independently of long SSH deployment operations."""
         async with asyncio.TaskGroup() as group:
             group.create_task(self._schedule())
-            for slot in range(self.concurrency):
+            for slot in range(CONCURRENCY):
                 group.create_task(self._consume(f"{self.identity}:{slot}"))
 
     async def _schedule(self) -> None:
@@ -45,14 +45,10 @@ class ComputeResourceWorker:
                 await self.reconciler.schedule()
             except Exception as exc:
                 logger.error("compute_scheduler_failed", extra={"error_type": type(exc).__name__})
-            if self.autoscaler is not None:
-                try:
-                    await self.autoscaler.reconcile()
-                except Exception as exc:
-                    logger.error(
-                        "compute_autoscaler_failed",
-                        extra={"error_type": type(exc).__name__},
-                    )
+            try:
+                await self.autoscaler.reconcile()
+            except Exception as exc:
+                logger.error("compute_autoscaler_failed", extra={"error_type": type(exc).__name__})
             await asyncio.sleep(current_poll_seconds(self.reconciler.commands.configuration))
 
     async def _consume(self, worker_id: str) -> None:
@@ -73,8 +69,7 @@ class ComputeResourceWorker:
         try:
             await execution
         except asyncio.CancelledError:
-            # Cancellation from shutdown must propagate. A lost database lease
-            # only ends this operation; the consumer may take unrelated work.
+            # Shutdown must propagate; a lost lease only ends this operation.
             current = asyncio.current_task()
             if current is not None and current.cancelling():
                 raise

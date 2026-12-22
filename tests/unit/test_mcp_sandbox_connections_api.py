@@ -31,7 +31,6 @@ _PLAYWRIGHT = {
 
 @pytest.fixture(autouse=True)
 def _key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give the deployment a key, so a program's key can be sealed at all."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _ENCRYPTION_KEY)
 
 
@@ -235,12 +234,7 @@ def test_an_edit_to_a_launch_of_a_shape_no_launch_spec_takes_is_refused(
 
 
 def test_testing_a_program_makes_it_ready_to_turn_on_in_a_chat() -> None:
-    """A saved program was left ``draft`` for good, and a chat refused a draft.
-
-    The control plane cannot reach it, so the test is what a claim checks: its
-    launch against the sandbox policy. Passing makes it ``active``; it never
-    reports the server unreachable.
-    """
+    """A saved program was left ``draft`` for good, and a chat refused a draft."""
     store = FakeStore()
     connection_id = _program(store)
     with _client(store) as client:

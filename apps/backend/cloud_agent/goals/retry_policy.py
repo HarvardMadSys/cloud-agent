@@ -1,10 +1,4 @@
-"""Scheduling retry limits and delay for a conversation's goal.
-
-These rules decide when the controller retries or pauses a goal. They read the
-current settings each time, so an administrator can change the policy without
-restarting workers. Persistence records the resulting delay rather than owning
-the decision.
-"""
+"""Scheduling retry limits and delay for a conversation's goal, from the live settings."""
 
 from __future__ import annotations
 
@@ -13,12 +7,7 @@ from cloud_agent.settings import integer_setting, number_setting
 
 
 def wakeup_backoff(attempts: int) -> float:
-    """How long to wait before trying a failed wakeup again.
-
-    Doubling from a few seconds to the cap. The point is to stop a hot loop over
-    a database that is refusing writes, not to schedule anything precisely:
-    every wakeup that matters is also re-armed by the finish that unblocks it.
-    """
+    """How long to wait before trying a failed wakeup again."""
     return doubling_backoff(
         number_setting("goals.wakeup_backoff_seconds"),
         number_setting("goals.wakeup_backoff_max_seconds"),
@@ -34,6 +23,3 @@ def capped_backoff(seconds: float) -> float:
 def is_exhausted(attempts: int) -> bool:
     """Whether a wakeup has failed often enough to stop retrying it."""
     return attempts >= integer_setting("goals.max_wakeup_attempts")
-
-
-__all__ = ["capped_backoff", "is_exhausted", "wakeup_backoff"]

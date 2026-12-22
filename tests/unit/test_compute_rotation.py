@@ -364,21 +364,20 @@ async def test_an_unfinished_move_alerts_once_in_the_final_hour(monkeypatch):
 
 @pytest.mark.parametrize(("running", "noun"), [(1, "turn"), (2, "turns")])
 async def test_a_draining_move_counts_its_running_turns(running, noun):
-    finish = AsyncMock()
+    wait = AsyncMock()
     reconciler = SimpleNamespace(
         repository=SimpleNamespace(running_attempts=AsyncMock(return_value=running)),
         host_pool=SimpleNamespace(),
         bootstrap=None,
         commands=None,
-        _finish=finish,
+        _wait=wait,
     )
     mover = ComputeRotation(reconciler)  # type: ignore[arg-type]
     operation = {"id": "rotate-1", "result": {"hold_set": True}}
     drained = await mover._drained(operation, {"expires_at": None}, {"host": "compute-a"})
     assert drained is False
-    finish.assert_awaited_once_with(
+    wait.assert_awaited_once_with(
         operation,
-        "waiting",
         "draining",
         f"New work is paused; waiting for {running} running {noun} to finish.",
         retry=15,

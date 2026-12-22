@@ -1,14 +1,8 @@
 """Turns on an owner's own vendor subscription: what is offered, and the one predicate.
 
-A subscription is a source a turn names in ``model_connection_id``
-(``sub_<runtime>``) and is no connection: no row, no key, nothing verified.
-Whether it may run is the administrator's switch for its agent
-(``domain.subscriptions``), asked by the same paths that ask of a connection
--- admission, follow-ups, waiting messages, goal rounds, claims, residencies
-and Fork -- through :func:`require_subscription`. Whether the owner is signed
-in, and which models their plan offers, is known only to their member's CLI:
-the host asks the first before the CLI starts, and reports the second once it
-has (``cloud_agent_shared.subscription_models``).
+A turn names a subscription in ``model_connection_id`` (``sub_<runtime>``), but it
+has no row, no key and nothing verified. Whether the owner is signed in, and which
+models their plan offers, is known only to their member's CLI.
 """
 
 from __future__ import annotations
@@ -56,14 +50,8 @@ def require_subscription(
 ) -> ProtocolPlan:
     """The plan a turn on a subscription runs with, or the owner-facing refusal.
 
-    A subscription runs only its own agent, only while the deployment offers
-    it, and any model id: which models the owner's plan offers is the
-    vendor's answer, in the turn, as the CLI that listed them for the
-    composer would give it. It runs at Auto, where the CLI on its
-    vendor's sign-in chooses its own level, unless the vendor documents levels
-    for the model that the agent sets apart from it (``subscription_efforts``):
-    then also at one of those. Nothing here knows any other level the owner's
-    plan allows. The plan is always direct, in the agent's own protocol.
+    Any model id is accepted: which ones the plan offers is the vendor's answer. The
+    turn runs at Auto, or at a level the vendor documents for that model.
     """
     subscribed = subscription_runtime(source_id)
     if subscribed is None:
@@ -81,9 +69,7 @@ def require_subscription(
             raise ModelConnectionUnusable("subscription_effort_auto")
         if reasoning_effort not in levels:
             raise ModelConnectionUnusable("effort_level_unsupported", offered=list(levels))
-    # The vendor's own API, which the CLI calls with its own sign-in. An agent
-    # on a subscription may have no model connection protocol at all (Grok
-    # Build runs on nothing else), so the plan never asks for one.
+    # An agent on a subscription may have no model connection protocol (Grok Build).
     protocol = SUBSCRIPTION_VENDORS[runtime].protocol
     return ProtocolPlan(protocol, protocol)
 
@@ -106,14 +92,10 @@ def subscription_access(source_id: str, plan: ProtocolPlan) -> ModelConnectionAc
 
 
 def subscription_sources(listed: Mapping[str, tuple[str, ...]]) -> list[dict[str, object]]:
-    """The offers as the composer and the default-model rule read sources, for one owner.
+    """The offers in the shape of a provided source, for one owner.
 
-    The shape of a provided source: ``id``, ``name``, ``models`` and, for each
-    model, the one agent that runs it. The models are those the owner's CLI
-    ``listed`` for each agent, by runtime, else its vendor's defaults.
-    Reasoning levels only for a model whose vendor documents them
-    (``subscription_efforts``); any other runs at Auto only, and is left out
-    of ``model_efforts``.
+    The models are those the owner's CLI ``listed`` by runtime, else its vendor's
+    defaults.
     """
     sources: list[dict[str, object]] = []
     for offer in subscription_offers():
@@ -135,25 +117,14 @@ def subscription_sources(listed: Mapping[str, tuple[str, ...]]) -> list[dict[str
 def _model_efforts(
     offer: SubscriptionOffer, models: tuple[str, ...]
 ) -> dict[str, dict[str, dict[str, object]]]:
-    """Per model, the levels its agent may run it at on the owner's sign-in."""
-    efforts: dict[str, dict[str, dict[str, object]]] = {}
-    for model in models:
-        levels = subscription_efforts(offer.runtime, model)
-        if levels:
-            efforts[model] = {
-                offer.runtime: {
-                    "status": EFFORT_SUPPORTED,
-                    "levels": list(levels),
-                    "source": SOURCE_SUBSCRIPTION_VENDOR,
-                }
+    return {
+        model: {
+            offer.runtime: {
+                "status": EFFORT_SUPPORTED,
+                "levels": list(levels),
+                "source": SOURCE_SUBSCRIPTION_VENDOR,
             }
-    return efforts
-
-
-__all__ = [
-    "require_subscription",
-    "subscription_access",
-    "subscription_offer",
-    "subscription_offers",
-    "subscription_sources",
-]
+        }
+        for model in models
+        if (levels := subscription_efforts(offer.runtime, model))
+    }

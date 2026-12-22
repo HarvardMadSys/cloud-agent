@@ -35,17 +35,16 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from cloud_agent.ports.compute_resources import ComputeResourceRepository
-    from cloud_agent.providers.compute.compute_config import (
-        ComputeConfiguration,
+    from cloud_agent.providers.compute.compute_config import ComputeConfiguration
+    from cloud_agent.providers.compute.compute_secrets import (
         ComputeSecretResolver,
+        ComputeSecretStore,
     )
-    from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
     from cloud_agent.providers.compute.setup_tunnels import SshTunnelSetup
     from cloud_agent.schemas.compute import AutomaticDeploymentSetup, SetupMachine
 
 
-#: Where a Host's sandboxes reach the model relay: its model-tunnel's alias
-#: and listen port on the group bridges, the host Compose file's defaults.
+#: The model-tunnel's alias and port on the group bridges, from the host Compose file.
 _SANDBOX_MODEL_RELAY_URL = "http://agent-models:8000"
 
 
@@ -82,29 +81,18 @@ _HOST_BUNDLE_FILES = {
     "pyproject.toml",
 }
 
-# One memo slot per release directory (issue #770). The bundle files change
-# only with a deployment, so the value is a (key, release) pair keyed by the
-# stats of both files plus the expected SHA; a mismatch reloads.
+# Per release directory: reloaded when either file's stats or the expected SHA change.
 _HostReleaseKey = tuple[str, int, int, int, int, str]
 _HOST_RELEASE_MEMO: dict[str, tuple[_HostReleaseKey, HostRelease]] = {}
 
 
-def _request_document(request: AutomaticDeploymentSetup) -> dict[str, Any]:
-    return request.model_dump(mode="json")
-
-
-class IncompleteHostBundle(ValueError):
-    """A safe host archive that lacks part of the Host recipe."""
-
-    def __init__(self) -> None:
-        super().__init__("incomplete")
+def _invalid_bundle(message: str) -> ComputeRefusal:
+    return ComputeRefusal("invalid_configuration", message, status=422)
 
 
 def validate_host_bundle(bundle: bytes) -> None:
-    """Reject an unsafe or incomplete host archive.
-
-    Raises ``ValueError('invalid')`` or :class:`IncompleteHostBundle`.
-    """
+    """Refuse an unsafe or incomplete host archive."""
+    unsafe = _invalid_bundle("The release bundle is invalid or unsafe.")
     try:
         with tarfile.open(fileobj=io.BytesIO(bundle), mode="r:*") as archive:
             names: set[str] = set()
@@ -118,15 +106,15 @@ def validate_host_bundle(bundle: bytes) -> None:
                     or name in {".env", ".compute-identity.json"}
                     or name.startswith((".compute-secrets/", ".git/"))
                 ):
-                    raise ValueError("invalid")
+                    raise unsafe
                 names.add(name)
-    except (tarfile.TarError, OSError, ValueError) as exc:
-        raise ValueError("invalid") from exc
+    except (tarfile.TarError, OSError, ValueError):
+        raise unsafe from None
     if not names >= _HOST_BUNDLE_FILES:
-        raise IncompleteHostBundle
+        raise _invalid_bundle("The release bundle is missing the Host recipe.")
 
 
-def load_host_release(directory: Path, *, expected_sha: str) -> HostRelease:
+def load_host_release(directory: Path) -> HostRelease:
     """Read the host archive shipped beside this control plane."""
     try:
         manifest_path = directory / "release.json"
@@ -152,7 +140,7 @@ def load_host_release(directory: Path, *, expected_sha: str) -> HostRelease:
             raise ValueError
     except (OSError, ValueError, KeyError, TypeError):
         raise HostReleaseError(*_RELEASE_UNAVAILABLE) from None
-    if sha != expected_sha:
+    if sha != os.environ.get("AGENT_DEPLOYMENT_SHA", ""):
         raise HostReleaseError(*_RELEASE_MISMATCH)
     return HostRelease(sha, digest, bundle, bundle_path)
 
@@ -160,18 +148,8 @@ def load_host_release(directory: Path, *, expected_sha: str) -> HostRelease:
 def load_control_plane_host_release(directory: Path | None = None) -> HostRelease | None:
     """Return this process's host bundle, or None when it cannot be deployed.
 
-    Memoized per process, keyed by the ``(st_mtime_ns, st_size)`` of
-    ``release.json`` and ``source.tar.gz`` plus the expected deployment SHA
-    (issue #770). The reconciler's schedule pass calls this every
-    ``compute.poll_seconds``, and the memo spares that synchronous pass
-    re-reading, re-hashing and re-validating the whole archive. Both files
-    are still stat'ed on every call, so a bundle that changes on disk (a new
-    deployment) reloads and re-validates from scratch. Only a successful
-    load is memoized. Any failure returns None and is retried on the next
-    call: an OSError while stat'ing, invalid content, a SHA mismatch, and
-    an OSError mid-read, which ``load_host_release`` raises as
-    ``HostReleaseError``. A bundle that stays invalid is therefore re-read
-    on every pass.
+    Called on every schedule pass, so a successful load is memoized rather than
+    re-reading and re-hashing the archive.
     """
     directory = directory or Path("/app/compute-host-release")
     if not directory.is_dir():
@@ -193,11 +171,9 @@ def load_control_plane_host_release(directory: Path | None = None) -> HostReleas
     if memo is not None and memo[0] == key:
         return memo[1]
     try:
-        release = load_host_release(
-            directory, expected_sha=os.environ.get("AGENT_DEPLOYMENT_SHA", "")
-        )
+        release = load_host_release(directory)
         validate_host_bundle(release.bundle)
-    except (HostReleaseError, ValueError):
+    except (HostReleaseError, ComputeRefusal):
         return None
     _HOST_RELEASE_MEMO[str(directory)] = (key, release)
     return release
@@ -214,7 +190,6 @@ class AutomaticComputeSetup:
         resolver: ComputeSecretResolver,
         configuration: ComputeConfiguration,
         tunnels: SshTunnelSetup,
-        validate_bundle: Callable[[bytes], None],
         release_directory: Path = Path("/app/compute-host-release"),
         published_sandbox_image: Callable[[str], Awaitable[str | None]] = (
             find_published_sandbox_image
@@ -226,18 +201,14 @@ class AutomaticComputeSetup:
         self.resolver = resolver
         self.configuration = configuration
         self.tunnels = tunnels
-        self.validate_bundle = validate_bundle
         self.release_directory = release_directory
 
     def _release(self) -> HostRelease:
         try:
-            release = load_host_release(
-                self.release_directory,
-                expected_sha=os.environ.get("AGENT_DEPLOYMENT_SHA", ""),
-            )
+            release = load_host_release(self.release_directory)
         except HostReleaseError as exc:
             raise ComputeRefusal(exc.code, str(exc), status=503) from None
-        self.validate_bundle(release.bundle)
+        validate_host_bundle(release.bundle)
         return release
 
     def status(self) -> dict[str, Any]:
@@ -308,8 +279,7 @@ class AutomaticComputeSetup:
                 "Validate the selected SSH connections before preparing servers.",
                 status=422,
             )
-        # Check verifies a key without host keys, as nodes that register their
-        # own need none; setup reaches its machine only with verified ones.
+        # Check verifies a key without host keys, but setup needs verified ones.
         if not str((row.get("configuration") or {}).get("known_hosts") or "").strip():
             raise ComputeRefusal(
                 "ssh_configuration",
@@ -324,8 +294,6 @@ class AutomaticComputeSetup:
             credential_ref=machine.connection_id,
             known_hosts_ref=machine.connection_id + ":known_hosts",
         )
-        # Resolve only the explicitly selected connection's verified trust file.
-        # OpenSshTransport authenticates it before running any infrastructure step.
         if not (await self.resolver.resolve(connection.known_hosts_ref or "")).strip():
             raise ComputeRefusal(
                 "ssh_configuration", "Verified SSH host keys are required.", status=422
@@ -342,13 +310,7 @@ class AutomaticComputeSetup:
                 ports.add(int(automatic["reverse_port"]))
             elif not automatic:
                 template = await self.resolver.resolve(f"stored-profile:{row['id']}:environment")
-                values = {
-                    key: value
-                    for key, value in dotenv_values(
-                        stream=io.StringIO(template), interpolate=False
-                    ).items()
-                    if value is not None
-                }
+                values = dotenv_values(stream=io.StringIO(template), interpolate=False)
                 if values.get("AGENT_SANDBOX_MANAGER_REVERSE_BIND") == bind:
                     ports.add(int(values.get("AGENT_SANDBOX_MANAGER_REVERSE_PORT") or 0))
         return ports
@@ -360,13 +322,11 @@ class AutomaticComputeSetup:
         profile_id: str,
         reverse_port: int,
         control_hosts: str,
-        sandbox_image: str | None = None,
+        sandbox_image: str | None,
     ) -> dict[str, Any]:
         environment = {
-            # The published image when the release has one: its registry
-            # digest is what lets another Host restore these chats from their
-            # checkpoints. Otherwise the Host builds its own, as before, and
-            # its chats stay on it.
+            # Only a published image lets another Host restore these chats from their
+            # checkpoints. Without one the Host builds its own and its chats stay on it.
             "AGENT_SANDBOX_IMAGE": sandbox_image or "cloud-agent-sandbox:" + profile_id,
             **({"AGENT_SANDBOX_IMAGE_PULL": "true"} if sandbox_image else {}),
             "AGENT_SANDBOX_MANAGER_TOKEN": text_setting("sandbox_manager_token"),
@@ -380,33 +340,24 @@ class AutomaticComputeSetup:
             "AGENT_SHARED_RESIDENT_CAPACITY": "8",
             "AGENT_RETAINED_DOCKER_DATA_ROOT": "/var/lib/docker",
             "AGENT_HOST_STORAGE_PROBE": "overlay_root",
+            "AGENT_SANDBOX_MODEL_RELAY_URL": _SANDBOX_MODEL_RELAY_URL,
         }
         files = {}
         public_keys = {}
-        tunnels = [
-            ("mcp", "AGENT_MCP_TUNNEL", request.control, endpoint.mcp_port, control_hosts),
-            (
-                "control",
-                "AGENT_CONTROL_PLANE_TUNNEL",
-                request.control,
-                endpoint.main_port,
-                control_hosts,
-            ),
-            # The model relay's tunnel: with it the Host advertises the model
-            # relay and runs turns on the models this deployment provides.
-            ("model", "AGENT_MODEL_TUNNEL", request.control, endpoint.model_port, control_hosts),
-        ]
-        environment.update({"AGENT_SANDBOX_MODEL_RELAY_URL": _SANDBOX_MODEL_RELAY_URL})
-        for role, prefix, machine, port, hosts in tunnels:
+        for role, prefix, port in (
+            ("mcp", "AGENT_MCP_TUNNEL", endpoint.mcp_port),
+            ("control", "AGENT_CONTROL_PLANE_TUNNEL", endpoint.main_port),
+            ("model", "AGENT_MODEL_TUNNEL", endpoint.model_port),
+        ):
             key = generate_tunnel_key()
             files[f".compute-secrets/{role}.key"] = key.private_key.get_secret_value()
-            files[f".compute-secrets/{role}.known_hosts"] = hosts
+            files[f".compute-secrets/{role}.known_hosts"] = control_hosts
             public_keys[role] = key.public_key
             environment.update(
                 {
                     prefix
-                    + "_SSH_DESTINATION": f"{tunnel_username(profile_id, role)}@{machine.address}",
-                    prefix + "_SSH_PORT": str(machine.port),
+                    + "_SSH_DESTINATION": f"{tunnel_username(profile_id, role)}@{request.control.address}",
+                    prefix + "_SSH_PORT": str(request.control.port),
                     prefix + "_SSH_KEY": f"{{deploy_root}}/.compute-secrets/{role}.key",
                     prefix
                     + "_SSH_KNOWN_HOSTS": f"{{deploy_root}}/.compute-secrets/{role}.known_hosts",
@@ -448,10 +399,9 @@ class AutomaticComputeSetup:
         slot: int,
         reserved: set[int],
         control_hosts: str,
-        sandbox_image: str | None = None,
+        sandbox_image: str | None,
     ) -> dict[str, Any]:
-        # Only from the range the control-plane machine's firewall keeps on
-        # its Docker bridge.
+        # Only the range the control-plane machine's firewall keeps on its Docker bridge.
         count = len(REVERSE_PORTS)
         first = int(hashlib.sha256(request.request_id.encode()).hexdigest()[:8], 16) % count
         for offset in range(count):
@@ -469,11 +419,7 @@ class AutomaticComputeSetup:
                     self._validate_endpoint(metadata, endpoint)
                     return existing
                 continue
-            if reverse_port in reserved or reverse_port in {
-                endpoint.main_port,
-                endpoint.mcp_port,
-                endpoint.model_port,
-            }:
+            if reverse_port in reserved:
                 continue
             assets = self._assets(
                 request,
@@ -497,8 +443,6 @@ class AutomaticComputeSetup:
                     "ready": False,
                     "endpoint": endpoint.model_dump(mode="json"),
                     "reverse_port": reverse_port,
-                    # Whether chats on this Host can move: only a pulled,
-                    # published image can be fetched by another Host.
                     "sandbox_image": "published" if sandbox_image else "built",
                 },
             }
@@ -516,8 +460,7 @@ class AutomaticComputeSetup:
             except StorageConflict as exc:
                 if exc.code is not ConflictCode.DEPLOYMENT_PROFILE_EXISTS:
                     raise
-                # Another API replica reserved this route. Reuse its inputs
-                # only for the same request; another request keeps its route.
+                # Another API replica reserved this route: reuse it only for the same request.
                 matching = [
                     item
                     for item in await self.repository.list_deployment_profiles()
@@ -560,7 +503,7 @@ class AutomaticComputeSetup:
         try:
             await self.repository.set_provider_defaults(
                 "automatic_setup",
-                {"request": _request_document(request), "source_commit": commit},
+                {"request": request.model_dump(mode="json"), "source_commit": commit},
             )
         except StorageConflict as exc:
             if exc.code is not ConflictCode.RECORD_NOT_FOUND:
@@ -593,7 +536,7 @@ class AutomaticComputeSetup:
         request = await self._with_one_key(request)
         request_fingerprint = fingerprint(
             "automatic_setup",
-            {**_request_document(request), "release": release.sha, "bundle": release.digest},
+            {**request.model_dump(mode="json"), "release": release.sha, "bundle": release.digest},
         )
         all_profiles = await self.repository.list_deployment_profiles()
         checkpoints = {}
@@ -630,14 +573,8 @@ class AutomaticComputeSetup:
         control_hosts = await self.resolver.resolve(control.known_hosts_ref or "")
         reserved = await self._reserved_ports(endpoint.gateway_ip)
         reserved.update({endpoint.main_port, endpoint.mcp_port, endpoint.model_port})
-        # A release that was published has its sandbox image in the registry,
-        # attested by the publish workflow; one nothing proves is not used, and
-        # the Host builds its own. Name it by the commit placeholder the
-        # bootstrap fills in, not by this commit's digest: stored profiles
-        # advance with each release and must pull that release's image, never
-        # this one's. Each deploy pins the tag to the digest proven for its own
-        # commit (`SshHostBootstrap._pinned_sandbox_image`), so no Host is
-        # handed the tag itself.
+        # Named by the commit placeholder, since stored profiles advance with each release.
+        # Each deploy pins the tag to the digest proven for its own commit.
         published = (
             None
             if len(checkpoints) == request.slots
@@ -663,8 +600,8 @@ class AutomaticComputeSetup:
             else:
                 self._validate_endpoint(saved["configuration"]["automatic_setup"], endpoint)
             rows.append(saved)
-        # All private keys exist encrypted in durable storage before any SSH
-        # authorization changes. A lost response can be retried with the same ID.
+        # Every private key is stored encrypted before any SSH authorization changes, so a
+        # lost response can be retried with the same ID.
         for row in rows:
             full = await self.repository.get_deployment_profile(row["id"])
             if full is None:

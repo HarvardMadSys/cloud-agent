@@ -39,11 +39,7 @@ async def test_the_listener_loads_source_control_without_owning_background_work(
 
 @pytest.mark.asyncio
 async def test_the_listener_forwards_with_its_own_client_and_closes_it(monkeypatch):
-    """Not the process's shared pool, which is lent to calls made at a bounded rate.
-
-    A clone or a push holds its connection for as long as it runs, and this
-    listener carries every running turn's git and gh.
-    """
+    """Not the process's shared pool, which is lent to calls made at a bounded rate."""
     reached: list[str] = []
 
     async def github(request: httpx.Request) -> httpx.Response:
@@ -78,12 +74,7 @@ async def test_the_listener_forwards_with_its_own_client_and_closes_it(monkeypat
 
 @pytest.mark.asyncio
 async def test_the_relay_holds_every_running_turn_s_clone_open_at_once(monkeypatch):
-    """httpx's default pool opened 100 connections.
-
-    The 101st clone, fetch or push at once waited out the pool timeout and was
-    answered 502. The client reads proxies from the environment, as the shared
-    pool did; this upstream is on loopback.
-    """
+    """httpx's default pool opened 100 connections."""
     for name in ("http_proxy", "https_proxy", "all_proxy"):
         monkeypatch.delenv(name, raising=False)
         monkeypatch.delenv(name.upper(), raising=False)

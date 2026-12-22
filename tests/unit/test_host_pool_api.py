@@ -1462,10 +1462,13 @@ async def test_a_wait_with_a_stale_token_is_answered_at_once(wait_client):
         async_client.post("/v1/agent/worker/wait", json={"timeout_seconds": 30}, headers=headers),
         5,
     )
-    assert first.json() == {"token": signal.token, "environment": signal.environment_token()}
+    assert first.json() == {
+        "token": signal.token_for("runner-a"),
+        "environment": signal.environment_token(),
+    }
 
     # Work queued while the host was claiming with that token.
-    signal.notify()
+    signal.notified(":ajob_new")
     second = await asyncio.wait_for(
         async_client.post(
             "/v1/agent/worker/wait",
@@ -1474,7 +1477,7 @@ async def test_a_wait_with_a_stale_token_is_answered_at_once(wait_client):
         ),
         5,
     )
-    assert second.json() == {**first.json(), "token": signal.token} != first.json()
+    assert second.json() == {**first.json(), "token": signal.token_for("runner-a")} != first.json()
 
 
 async def test_a_turn_only_another_host_can_take_leaves_the_wait_parked(wait_client):
@@ -1504,7 +1507,7 @@ async def test_a_turn_only_another_host_can_take_leaves_the_wait_parked(wait_cli
 async def test_with_nothing_queued_a_wait_ends_at_its_timeout(wait_client):
     async_client, store, app = wait_client
     signal = app.state.work_signal
-    held = {"token": signal.token, "environment": signal.environment_token()}
+    held = {"token": signal.token_for("runner-a"), "environment": signal.environment_token()}
     response = await async_client.post(
         "/v1/agent/worker/wait",
         json={"since": held["token"], "timeout_seconds": 0.05},
@@ -2102,12 +2105,6 @@ async def test_host_heartbeat_accepts_a_fenced_generation_zero_group_stop(reside
 
 
 # ── Host capacity: the optional block and the history endpoint ─────────
-#
-# The wire rules themselves live in ``test_capacity_protocol.py``; what these
-# cover is the part only an HTTP round trip can show — that a monitoring field
-# never becomes a reason to refuse a heartbeat, that what the store accepted is
-# what the admin page reads back, and that the history endpoint answers gaps
-# rather than inventing values for them.
 
 
 def _capacity_block(**overrides: Any) -> dict[str, Any]:

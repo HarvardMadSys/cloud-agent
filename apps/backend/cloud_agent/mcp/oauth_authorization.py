@@ -1,28 +1,4 @@
-"""Starting a browser authorization for an OAuth MCP connection.
-
-The owner asks to sign in; this flow decides where the browser goes. It runs
-in named steps, each the one place its rule lives:
-
-1. **The connection**: the owner's row, after storing a client id the owner
-   supplied (before discovery, so the registration choice sees it and the flow
-   it starts is the one this client will complete).
-2. **The target**: an OAuth connection with an address, and a deployment with
-   a public callback address.
-3. **Discovery** of the authorization server, under the deployment's egress
-   policy.
-4. **The client**: GitHub's managed app (only at GitHub's own endpoints), the
-   owner's own client, or a registration the server must be asked for.
-5. **Registration**, dynamically, when the server supports nothing better.
-6. **The flow**: scopes, the resource, PKCE and state, and the authorization
-   URL built from them.
-7. **Persisting** the flow, its secrets encrypted, under the connection's
-   version fence.
-
-Discovery, registration and the challenge all happen here, so the browser is
-sent to a URL this service built rather than one a caller supplied. Refusals
-are ``Refused`` and ``Unavailable`` in the words the route always answered
-with; the API maps them, and `SignInUnavailable`, onto HTTP.
-"""
+"""Starting a browser authorization for an OAuth MCP connection."""
 
 from __future__ import annotations
 
@@ -33,13 +9,22 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+import httpx
+
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.mcp import github_oauth, oauth
-from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS
 from cloud_agent.mcp.models import AuthKind
 from cloud_agent.mcp.net_policy import EndpointRejected
+from cloud_agent.mcp.network_failure import network_failure
 from cloud_agent.mcp.registry import connection_from_row, oauth_cipher
+from cloud_agent.mcp.transports import (
+    TransportError,
+    fetch_metadata,
+    guard_target,
+    pinned_client,
+    read_bounded,
+)
 from cloud_agent.settings import application_name
 
 if TYPE_CHECKING:
@@ -88,14 +73,7 @@ def _no_encryption_key() -> Unavailable:
 
 
 def callback_url(base_url: str, connection_id: int) -> str:
-    """The one redirect URI for a connection, used for register, authorize and redeem.
-
-    Defined once because the three have to agree. A server compares the
-    ``redirect_uri`` in the authorization request against the one registered
-    for the client -- the specification requires it to -- so a registration that
-    used a different string, even a prefix of the right one, fails the flow at
-    the browser with nothing in this service's logs.
-    """
+    """The one redirect URI for a connection, used to register, authorize and redeem."""
     return oauth.redirect_uri(base_url, str(connection_id))
 
 
@@ -107,7 +85,7 @@ async def _connection_row(
     client_id: str | None,
     client_secret: str | None,
 ) -> Mapping[str, Any]:
-    """Step 1: the owner's row, with a client id they supplied stored first."""
+    """The owner's row, with a client id they supplied stored first."""
     row = await store.get_mcp_connection(connection_id=connection_id, user_id=user_id)
     if row is None:
         raise Refused("not_found", "not_found", "no such MCP connection")
@@ -132,7 +110,7 @@ async def _connection_row(
 
 
 def _oauth_target(row: Mapping[str, Any], *, base_url: str) -> McpConnection:
-    """Step 2: an OAuth connection with an address, on a deployment with a callback."""
+    """An OAuth connection with an address, on a deployment with a callback."""
     connection = connection_from_row(row)
     if connection.auth.kind is not AuthKind.OAUTH:
         raise _invalid("this connection does not use OAuth")
@@ -148,17 +126,15 @@ def _oauth_target(row: Mapping[str, Any], *, base_url: str) -> McpConnection:
 
 
 async def _discover(
-    fetcher: Any, connection: McpConnection, *, policy: EgressPolicy
+    connection: McpConnection, *, policy: EgressPolicy
 ) -> tuple[oauth.ProtectedResourceMetadata | None, oauth.AuthorizationServerMetadata]:
-    """Step 3: the authorization server, found from the connection's address."""
-    from cloud_agent.mcp.transports import TransportError
-
+    """The authorization server, found from the connection's address."""
     try:
         return await oauth.discover_authorization_server(
-            fetcher,
+            fetch_metadata,
             resource_url=str(connection.config.url),
             policy=policy,
-            preregistered_issuer=connection.auth.oauth.issuer if connection.auth.oauth else None,
+            issuer=connection.auth.oauth.issuer if connection.auth.oauth else None,
         )
     except (oauth.OAuthError, TransportError, EndpointRejected) as exc:
         raise _invalid(str(exc)) from exc
@@ -169,10 +145,7 @@ def _managed_client(
     metadata: oauth.AuthorizationServerMetadata,
     managed: tuple[str, str],
 ) -> tuple[str, str]:
-    """GitHub's shared app, only while discovery returned GitHub's own endpoints.
-
-    Never send the shared secret to an endpoint supplied by discovery.
-    """
+    """GitHub's shared app, only while discovery returned GitHub's own endpoints."""
     if (
         not github_oauth.is_managed(
             issuer=metadata.issuer,
@@ -193,10 +166,9 @@ def _choose_client(
     requested_client_id: str | None,
     github_client: tuple[str, str] | None,
 ) -> _ChosenClient:
-    """Step 4: which client this flow signs in as, and the metadata it uses.
+    """Which client this flow signs in as, and the metadata it uses.
 
-    Raises ``oauth.OAuthError`` for the caller to read: a server that needs a
-    registered client is answered with the form for one, not a refusal.
+    Raises ``oauth.OAuthError`` when the owner must register one.
     """
     settings = row.get("auth_config")
     configured = settings if isinstance(settings, Mapping) else {}
@@ -224,8 +196,7 @@ def _choose_client(
             "Use a personal access token or ask the service administrator to enable it."
         )
     if github_endpoint and metadata.token_endpoint == github_oauth.TOKEN_ENDPOINT:
-        # GitHub omits this field from metadata (RFC default: Basic), but
-        # documents client_secret in the form body for both app types.
+        # GitHub's metadata omits this field, but its docs take client_secret in the form body.
         metadata = replace(metadata, token_endpoint_auth_methods_supported=("client_secret_post",))
     identity = oauth.choose_registration(
         metadata, preregistered_client_id=client_id, preregistered_client_secret=secret
@@ -234,34 +205,21 @@ def _choose_client(
 
 
 async def _register_client(
-    fetcher: Any,
     metadata: oauth.AuthorizationServerMetadata,
     *,
     policy: EgressPolicy,
     base_url: str,
     connection_id: int,
 ) -> oauth.ClientIdentity:
-    """Step 5: register dynamically, when the server supports nothing better."""
-    from cloud_agent.mcp.transports import TransportError
-
+    """Register dynamically."""
     if not metadata.registration_endpoint:
         raise _invalid("this authorization server has no registration endpoint")
     body = oauth.registration_request_body(
-        # The name the authorization server shows the owner on its consent
-        # screen: the product they are using, as the web app names it.
         client_name=application_name(),
-        # The URI the redirect will actually use, computed the same way, not
-        # the bare path. A server that checks the registered value against the
-        # one in the authorization request -- which the specification requires
-        # it to -- refuses the two that differ, and the mismatch is invisible
-        # until somebody tries to connect.
         redirect_uris=[callback_url(base_url, connection_id)],
         scopes=metadata.scopes_supported,
     )
-    try:
-        payload = await post_json(fetcher, metadata.registration_endpoint, body, policy=policy)
-    except TransportError as exc:
-        raise _invalid(f"client registration failed: {exc}") from exc
+    payload = await post_json(metadata.registration_endpoint, body, policy=policy)
     return oauth.parse_registration_response(payload)
 
 
@@ -270,16 +228,13 @@ def _resource(
 ) -> str:
     """The OAuth resource identifier, which can differ from the MCP transport URL.
 
-    Reauthorization may reuse the issuer without fetching resource metadata;
-    retain a saved resource only while it still describes the current URL.
+    A saved one is kept only while it still describes the current URL, which an edit may have moved.
     """
     url = str(connection.config.url)
     resource = url
     if resource_metadata:
         resource = resource_metadata.resource
     elif connection.auth.oauth and connection.auth.oauth.resource:
-        # Editing the URL can leave the previous credential's resource on
-        # the row. Keep the current URL when that saved resource no longer fits.
         with suppress(oauth.OAuthError):
             resource = oauth.parse_protected_resource_metadata(
                 {"resource": connection.auth.oauth.resource}, expect=url
@@ -295,22 +250,16 @@ def _flow(
     *,
     base_url: str,
 ) -> oauth.OAuthFlow:
-    """Step 6: the flow this start offers the browser."""
+    """The flow this start offers the browser."""
     scopes = oauth.default_scopes(
         resource_metadata,
         chosen.metadata,
         connection.auth.oauth.scopes if connection.auth.oauth else (),
     )
     if chosen.managed:
-        # Avoid requesting every optional toolset scope in GitHub's metadata.
+        # Not every optional toolset scope in GitHub's metadata.
         scopes = ("repo", "read:org")
     return oauth.OAuthFlow(
-        versions=oauth.FlowVersions(
-            connection_id=str(connection_id),
-            config_revision=connection.config_revision,
-            authorization_epoch=connection.authorization_epoch,
-            oauth_generation=connection.oauth_generation,
-        ),
         state=oauth.new_state(),
         pkce=oauth.PkcePair.generate(),
         client=chosen.identity,
@@ -333,13 +282,12 @@ async def _persist_flow(
     connection_id: int,
     user_id: str,
 ) -> None:
-    """Step 7: store the flow, its verifier and client secret encrypted."""
+    """Store the flow, its verifier and client secret encrypted."""
     cipher = oauth_cipher()
     identity = flow.client
     metadata = flow.metadata
-    # The generation is allocated in the store from the value just read. Passing
-    # ``snapshot + 1`` lets two starts both insert a flow for a generation the
-    # row has already left, and lets the later transaction delete the newer one.
+    # The store allocates the generation from the value just read, so two starts cannot both claim
+    # the next one.
     allocated = await store.create_mcp_oauth_flow(
         state_hash=oauth.state_hash(flow.state),
         user_id=user_id,
@@ -380,17 +328,9 @@ async def start_authorization(
 ) -> AuthorizationStarted | ClientIdNeeded:
     """Start the owner's browser authorization of one OAuth connection.
 
-    ``client_id`` and ``client_secret`` are what the owner supplied with this
-    request, if anything; ``github_client`` is the service's GitHub app.
-
-    Raises:
-        Refused: no such connection, not an OAuth target, a discovery or
-            registration failure, or a connection that changed meanwhile.
-        Unavailable: no callback address, or no encryption key.
-        SignInUnavailable: GitHub's browser sign-in has no client.
+    ``client_id`` and ``client_secret`` are what the owner supplied with this request,
+    if anything; ``github_client`` is the service's GitHub app.
     """
-    from cloud_agent.mcp.transports import HttpMetadataFetcher
-
     row = await _connection_row(
         store,
         connection_id=connection_id,
@@ -399,8 +339,7 @@ async def start_authorization(
         client_secret=client_secret,
     )
     connection = _oauth_target(row, base_url=base_url)
-    fetcher = HttpMetadataFetcher()
-    resource_metadata, metadata = await _discover(fetcher, connection, policy=policy)
+    resource_metadata, metadata = await _discover(connection, policy=policy)
     try:
         chosen = _choose_client(
             row,
@@ -417,7 +356,7 @@ async def start_authorization(
         raise _invalid(str(exc)) from exc
     if chosen.identity.registration == "dcr":
         identity = await _register_client(
-            fetcher, chosen.metadata, policy=policy, base_url=base_url, connection_id=connection_id
+            chosen.metadata, policy=policy, base_url=base_url, connection_id=connection_id
         )
         chosen = replace(chosen, identity=identity)
     flow = _flow(connection, connection_id, chosen, resource_metadata, base_url=base_url)
@@ -430,73 +369,29 @@ async def start_authorization(
 
 
 async def post_json(
-    fetcher: Any, url: str, body: Mapping[str, Any], *, policy: EgressPolicy
+    url: str, body: Mapping[str, Any], *, policy: EgressPolicy
 ) -> Mapping[str, Any]:
-    """POST a JSON body under the same egress policy as everything else.
-
-    Every failure leaves here as a refusal the caller can report. A raw
-    ``httpx`` exception or a policy refusal escaping this helper becomes a 500
-    with no diagnosis -- from a URL the *authorization server's* metadata chose,
-    which is the one input in this path the user did not supply.
-    """
-    import httpx
-
-    from cloud_agent.mcp.net_policy import resolve_checked, validate_endpoint
-    from cloud_agent.mcp.network_failure import network_failure
-    from cloud_agent.mcp.transports import TransportError, pinned_transport, read_bounded
-
+    """POST a JSON body to a URL the authorization server chose, refusing on any failure."""
     try:
-        endpoint = validate_endpoint(url, policy)
-        await resolve_checked(endpoint, policy)
-    except EndpointRejected as exc:
+        endpoint = await guard_target(url, policy)
+    except TransportError as exc:
         raise _invalid(str(exc)) from exc
-    except OSError as exc:
-        raise _invalid(f"that address could not be resolved: {network_failure(exc)}") from exc
     try:
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(15.0),
-            follow_redirects=False,
-            headers=IDENTITY_ENCODING_HEADERS,
-            transport=pinned_transport(),
-        ) as client:
-            # Streamed, so the size limit is applied while the body arrives
-            # rather than to a body the registration server already chose the
-            # size of. Registration is the one request here whose *response*
-            # contains a client secret.
-            response = await client.send(
-                client.build_request(
-                    "POST",
-                    endpoint.url,
-                    json=dict(body),
-                    headers={"accept": "application/json", **IDENTITY_ENCODING_HEADERS},
-                ),
-                stream=True,
+        async with pinned_client(httpx.Timeout(15.0)) as client:
+            request = client.build_request(
+                "POST", endpoint.url, json=dict(body), headers={"accept": "application/json"}
             )
-            try:
-                status = response.status_code
-                payload = await read_bounded(response)
-            finally:
-                await response.aclose()
+            response = await client.send(request, stream=True)
+            payload = await read_bounded(response)
     except (httpx.HTTPError, TransportError) as exc:
         reason = str(exc) if isinstance(exc, TransportError) else network_failure(exc)
         raise _invalid(f"the authorization server could not be reached: {reason}") from exc
-    if status >= 400:
-        raise _invalid(f"the authorization server answered {status} to registration")
+    if response.status_code >= 400:
+        raise _invalid(f"the authorization server answered {response.status_code} to registration")
     try:
         document = json.loads(payload or b"{}")
     except ValueError as exc:
         raise _invalid("the registration response is not JSON") from exc
     if not isinstance(document, Mapping):
         raise _invalid("the registration response is not an object")
-    del fetcher
     return document
-
-
-__all__ = [
-    "AuthorizationStarted",
-    "ClientIdNeeded",
-    "SignInUnavailable",
-    "callback_url",
-    "post_json",
-    "start_authorization",
-]

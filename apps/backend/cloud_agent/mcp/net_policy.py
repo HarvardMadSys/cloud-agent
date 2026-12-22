@@ -1,27 +1,8 @@
 """What a connection may dial, and where its credential may travel.
 
-A user-supplied URL turns this service into a request forwarder, so every
-address it might reach is checked before anything is sent. The checks are
-deliberately in one module because the failure mode of scattering them is the
-one that matters: a connection's address, a redirect, an OAuth metadata
-document and a token endpoint are four different places a URL can come from,
-and a policy applied at three of them is a policy with a hole.
-
-Three rules shape the code:
-
-**Resolve, then check every address.** A hostname is not an address. The check
-runs over the addresses the resolver returned, so a name that resolves to both
-a public address and ``127.0.0.1`` is refused rather than raced.
-
-**A credential is bound to an origin.** It is attached when the request goes to
-the origin it belongs to and never when it does not, which is what stops a
-redirect -- or a compromised metadata document -- from collecting it.
-
-**Private space is closed unless the operator opens it.** A deployment may
-allow private ranges, or specific hosts, by configuration, and nothing else.
-The default is public-only. The blocks the deployment protects for its
-sandboxes (``AGENT_EGRESS_PROTECTED_CIDRS``), such as an institution's services
-on public addresses, are refused like the metadata service: nothing opens them.
+Every address a name resolves to is checked, and the dial is pinned to the
+checked ones. Private space is closed unless the deployment opens it; the
+metadata services and ``AGENT_EGRESS_PROTECTED_CIDRS`` are never opened.
 """
 
 from __future__ import annotations
@@ -29,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit, urlunsplit
 
@@ -38,24 +19,22 @@ from cloud_agent_shared.egress import PROTECTED_CIDRS_ENV, SandboxNetworkError, 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-#: The addresses each name was validated at in the current task, for the dial
-#: that follows the check. A context variable rather than a module-level map:
-#: two jobs may reach the same hostname through different connections, and a
-#: pin recorded by one request must not become another request's destination.
-#:
-#: Keyed by every spelling the dialler might use. A name is validated as the
-#: text the user typed and dialled after ``httpcore`` has encoded it, so a host
-#: with a non-ASCII label arrives at the connection as its IDNA form -- and a
-#: pin stored under the other spelling is a pin that is never found, which
-#: silently restores the lookup this exists to remove.
+#: The addresses each name was validated at in the current task, for the dial that follows. Task-local,
+#: so one request's pin never becomes another's destination, and keyed by every spelling the dialler
+#: might use.
 _ACTIVE_PINS: ContextVar[Mapping[str, tuple[str, ...]] | None] = ContextVar(
     "mcp_dial_pins", default=None
 )
 
-#: Headers a user may not set on their own connection. The list is about
-#: control, not secrecy: each of these either re-targets the request, strips
-#: our credential, or asks an intermediary to do something on the caller's
-#: behalf.
+_Address = ipaddress.IPv4Address | ipaddress.IPv6Address
+
+
+def _networks(*blocks: str) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    return tuple(ipaddress.ip_network(block) for block in blocks)
+
+
+#: Headers a user may not set: each re-targets the request, strips our credential, or directs an
+#: intermediary.
 FORBIDDEN_HEADER_NAMES: frozenset[str] = frozenset(
     {
         "host",
@@ -74,80 +53,58 @@ FORBIDDEN_HEADER_NAMES: frozenset[str] = frozenset(
     }
 )
 
-#: Prefixes a user may not set: forwarding headers let a caller claim an
-#: identity it does not have, and ``x-`` platform headers are ours.
+#: Forwarding headers let a caller claim an identity it does not have.
 FORBIDDEN_HEADER_PREFIXES: tuple[str, ...] = ("x-forwarded-", "x-real-ip", "forwarded")
 
-#: Addresses that are always refused, whatever the deployment policy says.
-#: Link-local covers IPv4 cloud metadata services. The IPv6 ones sit in
-#: unique-local space, which a deployment may open, so each is named: AWS's (``fd00:ec2::254``) and Google Cloud's (``fd20:ce::254``).
-#: Azure's WireServer (``168.63.129.16``) serves a VM its provisioning and
-#: extension data from a public address, so nothing else covers it; the
-#: sandbox rules protect it on every host for the same reason.
-#: The rest is the platform's own plumbing.
-ALWAYS_BLOCKED_NETWORKS: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = (
-    ipaddress.ip_network("169.254.0.0/16"),
-    ipaddress.ip_network("168.63.129.16/32"),
-    ipaddress.ip_network("fd00:ec2::254/128"),
-    ipaddress.ip_network("fd20:ce::254/128"),
-    ipaddress.ip_network("fe80::/10"),
-    ipaddress.ip_network("::/128"),
-    ipaddress.ip_network("ff00::/8"),
-    ipaddress.ip_network("224.0.0.0/4"),
-    ipaddress.ip_network("240.0.0.0/4"),
-    ipaddress.ip_network("0.0.0.0/8"),
-    ipaddress.ip_network("100.64.0.0/10"),
+#: Always refused, whatever the policy says. Link-local covers the IPv4 metadata services; AWS's
+#: (``fd00:ec2::254``) and Google Cloud's (``fd20:ce::254``) IPv6 ones sit in unique-local space,
+#: and Azure's WireServer (``168.63.129.16``) on a public address, so each is named.
+ALWAYS_BLOCKED_NETWORKS = _networks(
+    "169.254.0.0/16",
+    "168.63.129.16/32",
+    "fd00:ec2::254/128",
+    "fd20:ce::254/128",
+    "fe80::/10",
+    "::/128",
+    "ff00::/8",
+    "224.0.0.0/4",
+    "240.0.0.0/4",
+    "0.0.0.0/8",
+    "100.64.0.0/10",
 )
 
-#: Refused unless the deployment explicitly widens the policy. Loopback is in neither list's default allowance: a remote
-#: connection that reaches loopback reaches *this* service.
-PRIVATE_NETWORKS: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = (
-    ipaddress.ip_network("10.0.0.0/8"),
-    ipaddress.ip_network("172.16.0.0/12"),
-    ipaddress.ip_network("192.168.0.0/16"),
-    ipaddress.ip_network("127.0.0.0/8"),
-    ipaddress.ip_network("::1/128"),
-    ipaddress.ip_network("fc00::/7"),
-    # Special-purpose IPv4 space with no public server in it: IETF protocol
-    # assignments, the three documentation ranges, and benchmarking -- which
-    # some networks and fake-IP resolvers use as private space.
-    ipaddress.ip_network("192.0.0.0/24"),
-    ipaddress.ip_network("192.0.2.0/24"),
-    ipaddress.ip_network("198.18.0.0/15"),
-    ipaddress.ip_network("198.51.100.0/24"),
-    ipaddress.ip_network("203.0.113.0/24"),
-    # Deprecated IPv6 site-local space, and the local-use NAT64 prefix. Where
-    # an operator's translator puts the IPv4 address inside the latter is the
-    # operator's choice, so it cannot be decoded and checked; it is private.
-    ipaddress.ip_network("fec0::/10"),
-    ipaddress.ip_network("64:ff9b:1::/48"),
+#: Refused unless the deployment widens the policy.
+PRIVATE_NETWORKS = _networks(
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "127.0.0.0/8",
+    "::1/128",
+    "fc00::/7",
+    # IETF protocol assignments, documentation and benchmarking, which some networks and fake-IP
+    # resolvers use as private space.
+    "192.0.0.0/24",
+    "192.0.2.0/24",
+    "198.18.0.0/15",
+    "198.51.100.0/24",
+    "203.0.113.0/24",
+    # Site-local, and local-use NAT64, whose embedded IPv4 address only its operator can locate.
+    "fec0::/10",
+    "64:ff9b:1::/48",
 )
 
-#: The well-known NAT64 prefix. A translator delivers an address in it to the
-#: IPv4 address in its last 32 bits, which is the address that is checked.
+#: The well-known NAT64 prefix, delivered to the IPv4 address in the last 32 bits.
 _NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
 
-#: The deprecated IPv4-compatible form, ``::a.b.c.d``, which a tunnelling stack
-#: delivers to the IPv4 address in its last 32 bits. ``::`` and ``::1`` share
-#: the prefix but are the unspecified and loopback addresses, checked as such.
+#: The IPv4-compatible form, delivered the same way. ``::`` and ``::1`` share the prefix but are
+#: checked as themselves.
 _IPV4_COMPATIBLE = ipaddress.ip_network("::/96")
-
-#: The schemes a connection may dial.
-ALLOWED_SCHEMES = frozenset({"https"})
-#: Plain HTTP is refused for a remote server: the credential would travel in
-#: the clear. A deployment may allow it for servers on a private network,
-#: which is a deliberate, reviewable choice.
-ALLOWED_SCHEMES_INSECURE = frozenset({"https", "http"})
 
 
 class UncheckedTarget(OSError):
     """A name nothing in this task validated was about to be dialled.
 
-    Raised instead of dialling by name. A miss is what a rebinding name is
-    trying to cause, and a fallback to the resolver turns "the check did not
-    cover this" into "the check did not happen" -- silently, at the socket,
-    which is exactly the failure the pin exists to prevent. Loud here means a
-    missing guard is a bug that shows up in the first test that dials.
+    Falling back to the resolver is exactly the lookup a rebinding name waits for.
     """
 
 
@@ -155,37 +112,27 @@ class EndpointRejected(ValueError):
     """Raised when an address may not be dialled, with an actionable reason."""
 
     def __init__(self, message: str, *, kind: str = "blocked_target") -> None:
-        """Record the diagnosis kind alongside the message."""
         super().__init__(message)
         self.kind = kind
 
 
 @dataclass(frozen=True)
 class EgressPolicy:
-    """One deployment's answer to "what may a connection reach".
-
-    ``allow_private`` is for a deployment whose MCP servers genuinely live on a
-    private network; it is still bounded by :data:`ALWAYS_BLOCKED_NETWORKS`, so
-    widening it cannot reach the metadata service.
-    """
+    """One deployment's answer to "what may a connection reach"."""
 
     allow_private: bool = False
     allow_plain_http: bool = False
-    #: Extra hosts, exact matches only, that may resolve to private addresses.
-    #: For a private server the operator has decided to trust. These remain
-    #: bounded by ALWAYS_BLOCKED_NETWORKS and ``protected``.
+    #: Hosts, matched exactly, that may resolve to private addresses.
     allowed_hosts: frozenset[str] = frozenset()
-    #: The deployment's protected IPv4 blocks, refused as ALWAYS_BLOCKED_NETWORKS
-    #: are: neither ``allow_private`` nor ``allowed_hosts`` opens them.
+    #: Refused as ALWAYS_BLOCKED_NETWORKS are: nothing opens them.
     protected: tuple[ipaddress.IPv4Network, ...] = ()
-    #: The protected blocks could not be read, so every address is refused:
-    #: a list nobody could read says nothing about which addresses are safe.
+    #: The protected blocks could not be read, so every address is refused.
     protection_unreadable: bool = False
 
     @property
-    def schemes(self) -> frozenset[str]:
+    def schemes(self) -> tuple[str, ...]:
         """The URL schemes this policy accepts."""
-        return ALLOWED_SCHEMES_INSECURE if self.allow_plain_http else ALLOWED_SCHEMES
+        return ("http", "https") if self.allow_plain_http else ("https",)
 
 
 @dataclass(frozen=True)
@@ -197,23 +144,11 @@ class NormalizedEndpoint:
     host: str
     port: int
     origin: str
-    path: str = ""
-    #: The addresses the name resolved to at validation time. Recorded so a
-    #: caller can pin the connection to them and defeat a rebinding answer.
-    addresses: tuple[str, ...] = field(default_factory=tuple)
-
-
-def _default_port(scheme: str) -> int:
-    """The port a scheme implies when the URL does not name one."""
-    return 443 if scheme == "https" else 80
+    path: str
 
 
 def normalize_url(raw: str) -> NormalizedEndpoint:
-    """Parse a URL into the shape the policy checks, rejecting malformed input.
-
-    Deliberately does no network work: this is the syntax half, so a caller can
-    validate a wall of user input without resolving anything.
-    """
+    """Parse a URL into the shape the policy checks, with no network work."""
     candidate = (raw or "").strip()
     if not candidate:
         raise EndpointRejected("a connection needs a URL", kind="unreachable")
@@ -224,18 +159,15 @@ def normalize_url(raw: str) -> NormalizedEndpoint:
     if not parts.scheme or not parts.hostname:
         raise EndpointRejected("that URL needs a scheme and a host")
     if parts.username or parts.password:
-        # Credentials in a URL would be replayed into logs, the database and
-        # every error message. There is a field for the secret.
+        # They would be replayed into logs, the database and error messages.
         raise EndpointRejected("put the credential in the connection's auth settings, not the URL")
     try:
         port = parts.port
     except ValueError as exc:
         raise EndpointRejected(f"that URL has an invalid port: {exc}") from exc
     scheme = parts.scheme.lower()
-    host = (parts.hostname or "").lower()
-    resolved_port = port or _default_port(scheme)
-    # ``hostname`` omits an IPv6 literal's brackets. Keep the bare address for
-    # policy and dial checks, but restore its brackets in URL authorities.
+    host = parts.hostname.lower()
+    # ``hostname`` omits an IPv6 literal's brackets.
     authority_host = f"[{host}]" if ":" in host else host
     netloc = authority_host if port is None else f"{authority_host}:{port}"
     path = parts.path or "/"
@@ -243,23 +175,17 @@ def normalize_url(raw: str) -> NormalizedEndpoint:
         url=urlunsplit((scheme, netloc, path, parts.query, "")),
         scheme=scheme,
         host=host,
-        port=resolved_port,
+        port=port or (443 if scheme == "https" else 80),
         origin=f"{scheme}://{netloc}",
         path=path,
     )
 
 
-def _delivered_to(
-    address: ipaddress.IPv4Address | ipaddress.IPv6Address,
-) -> tuple[ipaddress.IPv4Address | ipaddress.IPv6Address, ...]:
+def _delivered_to(address: _Address) -> tuple[_Address, ...]:
     """Every address a packet to ``address`` can end up at, itself included.
 
-    IPv6 has several forms that carry an IPv4 address for a translator or a
-    tunnel to deliver to: IPv4-mapped, IPv4-compatible, NAT64, 6to4 and Teredo.
-    Checking only the IPv6 form would let ``64:ff9b::7f00:1`` reach loopback
-    through a translator, so the IPv4 addresses inside are checked as well.
-    Teredo carries two -- the relay server and the client -- and both are
-    checked.
+    IPv4-mapped, IPv4-compatible, NAT64, 6to4 and Teredo forms carry an IPv4 address
+    for a translator or tunnel: ``64:ff9b::7f00:1`` can reach loopback.
     """
     if not isinstance(address, ipaddress.IPv6Address):
         return (address,)
@@ -278,22 +204,22 @@ def _delivered_to(
 
 
 def _blocked_reason(
-    address: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    address: _Address,
     *,
     allow_private: bool,
-    protected: tuple[ipaddress.IPv4Network, ...] = (),
+    protected: tuple[ipaddress.IPv4Network, ...],
 ) -> str | None:
-    """Why one address is refused, or ``None`` when it may be dialled."""
+    # ``in`` is false across IP versions.
     for network in ALWAYS_BLOCKED_NETWORKS:
-        if address.version == network.version and address in network:
+        if address in network:
             return f"{address} is in a range this platform never dials ({network})"
     for block in protected:
-        if address.version == block.version and address in block:
+        if address in block:
             return f"{address} is in a range this deployment protects ({block})"
     if allow_private:
         return None
     for network in PRIVATE_NETWORKS:
-        if address.version == network.version and address in network:
+        if address in network:
             return (
                 f"{address} is a private or loopback address, which this deployment does not "
                 "dial. Use the server's public URL."
@@ -306,20 +232,7 @@ def check_addresses(
     addresses: Iterable[str],
     policy: EgressPolicy,
 ) -> tuple[str, ...]:
-    """Validate every address a host resolved to, returning them unchanged.
-
-    Every address is checked rather than the first: a name answering with one
-    public and one private address is a rebinding attempt whether or not that
-    was the intent, and accepting it because the resolver happened to return
-    the public one first is a race the attacker wins by answering twice.
-
-    The checked answer is also *recorded* for the dial that follows, because a
-    check the connection does not have to honour is decoration: the second
-    lookup is the one a rebinding name answers differently. What is recorded is
-    the first validated address, and it is recorded for this task only -- two
-    requests may reach one hostname through different connections, and one
-    request's answer must not become another's destination.
-    """
+    """Refuse a host unless every address it resolved to is allowed, and pin them for this task's dial."""
     resolved = tuple(addresses)
     if not resolved:
         raise EndpointRejected(f"{host} did not resolve to any address", kind="unreachable")
@@ -333,10 +246,6 @@ def check_addresses(
             address = ipaddress.ip_address(raw)
         except ValueError as exc:
             raise EndpointRejected(f"{host} resolved to something that is not an address") from exc
-        # An IPv4-mapped IPv6 address (``::ffff:127.0.0.1``) is the classic way
-        # to slip a loopback past an IPv4-only check, and NAT64, 6to4 and
-        # Teredo carry an IPv4 address the same way, so each embedded address
-        # is checked alongside the IPv6 one.
         allow_private = policy.allow_private or host.lower() in policy.allowed_hosts
         for candidate in _delivered_to(address):
             reason = _blocked_reason(
@@ -349,35 +258,19 @@ def check_addresses(
 
 
 def dial_spellings(host: str) -> tuple[str, ...]:
-    """Every spelling of ``host`` a dialler might ask for.
-
-    The checked spelling is the one in the URL; the dialled one is what the
-    connection layer builds from it, which is the UTS-46 form for a host with a
-    non-ASCII label. Both are recorded so the lookup cannot miss on the
-    difference -- and a lookup that misses is indistinguishable, at the socket,
-    from a name nothing checked.
-    """
+    """Every spelling of ``host`` a dialler might ask for: as typed, and UTS-46 encoded."""
     candidate = host.strip().strip(".").lower()
     if not candidate:
         return ()
-    if _as_address(candidate) is not None:
-        return (candidate,)
     encoded = _encoded_host(candidate)
-    if encoded is None or encoded == candidate:
-        return (candidate,)
-    return (candidate, encoded)
+    return (candidate,) if encoded in (None, candidate) else (candidate, encoded)
 
 
 def _encoded_host(host: str) -> str | None:
-    """The form the connection layer dials, which is what the pin is found under.
+    """The form the connection layer dials, asked of httpx itself.
 
-    **Not** ``str.encode("idna")``. That is the 2003 encoding, and it is not
-    what this stack uses: it maps ``faß.example`` to ``fass.example`` while
-    httpx and anyio both apply the 2008/UTS-46 rule and dial
-    ``xn--fa-hia.example``. A pin recorded under the wrong spelling is never
-    found, and a pin that is never found is the lookup this exists to remove --
-    so the spelling is asked of httpx, the component that builds the
-    connection, rather than derived here a second way.
+    ``str.encode("idna")`` is the 2003 encoding: it maps ``faß.example`` to
+    ``fass.example``, while httpx and anyio dial ``xn--fa-hia.example``.
     """
     import httpx
 
@@ -388,50 +281,19 @@ def _encoded_host(host: str) -> str | None:
 
 
 def dial_host(host: str) -> str:
-    """The host to hand the resolver, which is the one that will be dialled.
-
-    ``socket.getaddrinfo`` applies the **2003** IDNA codec to a non-ASCII name,
-    and the connection layer applies UTS-46: asking for ``faß.example`` resolves
-    ``fass.example`` and then dials ``xn--fa-hia.example``, so the addresses
-    that pass the check belong to a domain nobody connects to. The whole chain
-    -- resolve, check, dial -- has to name one host, and the one it has to name
-    is the dialler's.
-    """
+    """The host to hand the resolver: ``getaddrinfo`` would encode a unicode name differently."""
     spellings = dial_spellings(host)
     return spellings[-1] if spellings else host
 
 
-def _as_address(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
-    """``host`` as an IP address, or ``None`` when it is a name."""
-    try:
-        return ipaddress.ip_address(host)
-    except ValueError:
-        return None
-
-
 def _pin(host: str, addresses: tuple[str, ...]) -> None:
-    """Record every address the next dial for ``host`` in this task may use.
-
-    All of them, not the first: a dual-stack name whose IPv6 route is missing
-    has to be able to fall back to the IPv4 address that was checked in the
-    same answer. Both are already validated, so trying the next one is not a
-    widening -- it is what the check covered.
-    """
-    if not addresses:
-        return
-    current = dict(_ACTIVE_PINS.get() or {})
-    for spelling in dial_spellings(host):
-        current[spelling] = tuple(addresses)
-    _ACTIVE_PINS.set(current)
+    """Record every checked address, so a dual-stack dial can fall back to the next one."""
+    pins = dict.fromkeys(dial_spellings(host), addresses)
+    _ACTIVE_PINS.set({**(_ACTIVE_PINS.get() or {}), **pins})
 
 
 def pinned_addresses(host: str) -> tuple[str, ...]:
-    """The addresses ``host`` was validated at in this task, if it was.
-
-    Empty means nothing here has checked that name, so a caller that dials by
-    name is doing what it did before this pin existed rather than something
-    new: the pin only ever narrows where a checked name may land.
-    """
+    """The addresses ``host`` was validated at in this task, if it was."""
     pins = _ACTIVE_PINS.get() or {}
     for spelling in dial_spellings(host):
         if spelling in pins:
@@ -440,15 +302,10 @@ def pinned_addresses(host: str) -> tuple[str, ...]:
 
 
 def validate_endpoint(raw: str, policy: EgressPolicy) -> NormalizedEndpoint:
-    """Validate a URL's scheme against ``policy``, without resolving it.
-
-    Kept separate from :func:`check_addresses` so that the syntax decision can
-    be made while a user is still typing, and the address decision -- which
-    costs a DNS lookup -- only when a connection is actually tested or used.
-    """
+    """Validate a URL and its scheme against ``policy``, without resolving it."""
     endpoint = normalize_url(raw)
     if endpoint.scheme not in policy.schemes:
-        allowed = ", ".join(sorted(policy.schemes))
+        allowed = ", ".join(policy.schemes)
         raise EndpointRejected(f"{endpoint.scheme} is not allowed here; use one of: {allowed}")
     return endpoint
 
@@ -456,27 +313,18 @@ def validate_endpoint(raw: str, policy: EgressPolicy) -> NormalizedEndpoint:
 async def resolve_checked(endpoint: NormalizedEndpoint, policy: EgressPolicy) -> tuple[str, ...]:
     """Resolve ``endpoint`` as it will be dialled, check every address and pin them.
 
-    The one egress check before a request leaves: the name is looked up under
-    the spelling the connection layer dials (``getaddrinfo`` applies the 2003
-    IDNA codec, so a unicode label typed as is would resolve as a different
-    domain), and every answer goes through :func:`check_addresses`, which pins
-    them for this task's dial. Raises :class:`EndpointRejected` when the policy
-    refuses an address or the name resolves to none, and :class:`OSError` when
-    the lookup itself fails; either way nothing has been sent.
+    Raises :class:`EndpointRejected` when the policy refuses an address, and
+    :class:`OSError` when the lookup fails; either way nothing has been sent.
     """
     loop = asyncio.get_running_loop()
     infos = await loop.getaddrinfo(dial_host(endpoint.host), endpoint.port, type=0)
-    # In the resolver's order, once each: the pin keeps that order for the dial.
+    # In the resolver's order, once each.
     addresses = dict.fromkeys(str(info[4][0]) for info in infos)
     return check_addresses(endpoint.host, addresses, policy)
 
 
 def sanitize_headers(headers: Mapping[str, str], *, max_bytes: int = 8192) -> dict[str, str]:
-    """Strip headers a connection may not set, and bound what is left.
-
-    Case-insensitive, because ``Host`` and ``host`` are the same header, and a
-    deny-list that only knows one spelling is not a deny-list.
-    """
+    """Strip headers a connection may not set, and bound what is left."""
     cleaned: dict[str, str] = {}
     total = 0
     for raw_name, value in headers.items():
@@ -489,8 +337,7 @@ def sanitize_headers(headers: Mapping[str, str], *, max_bytes: int = 8192) -> di
         if not isinstance(value, str):
             raise EndpointRejected(f"header {name!r} must have a string value")
         if "\n" in value or "\r" in value:
-            # Header injection: the value would split into a second header, or
-            # end the request entirely.
+            # Header injection.
             raise EndpointRejected(f"header {name!r} contains a line break")
         total += len(name) + len(value)
         if total > max_bytes:
@@ -500,7 +347,7 @@ def sanitize_headers(headers: Mapping[str, str], *, max_bytes: int = 8192) -> di
 
 
 def credential_headers(headers: Mapping[str, str]) -> dict[str, str]:
-    """Validate credential headers without silently dropping forbidden names."""
+    """Validate credential headers, refusing forbidden names."""
     cleaned = sanitize_headers(headers)
     if len(cleaned) != len(headers):
         raise EndpointRejected("a credential cannot use a reserved or forwarding header")
@@ -508,12 +355,7 @@ def credential_headers(headers: Mapping[str, str]) -> dict[str, str]:
 
 
 def resource_covers(resource: str | None, target: str) -> bool:
-    """Whether an OAuth ``resource`` value covers the URL being dialled.
-
-    Compared by origin first and path prefix second, which is what RFC 8707
-    asks for and what stops a token minted for one server from being replayed
-    against another on the same host.
-    """
+    """Whether an OAuth ``resource`` covers the URL being dialled: same origin, path prefix (RFC 8707)."""
     if not resource:
         return True
     try:
@@ -531,67 +373,22 @@ def resource_covers(resource: str | None, target: str) -> bool:
 def protected_policy(
     *, allow_private: bool = False, allow_plain_http: bool = False
 ) -> EgressPolicy:
-    """A policy that also refuses the deployment's protected blocks.
-
-    They are read with the hosts' own parser (``protected_cidrs``), so a
-    check here refuses what a sandbox could not reach. A value that does not
-    parse refuses every address rather than some.
-    """
+    """A policy that also refuses the deployment's protected blocks, or everything if unreadable."""
+    policy = EgressPolicy(allow_private=allow_private, allow_plain_http=allow_plain_http)
     try:
-        protected = protected_cidrs()
+        return replace(policy, protected=protected_cidrs())
     except SandboxNetworkError:
-        return EgressPolicy(
-            allow_private=allow_private,
-            allow_plain_http=allow_plain_http,
-            protection_unreadable=True,
-        )
-    return EgressPolicy(
-        allow_private=allow_private, allow_plain_http=allow_plain_http, protected=protected
-    )
+        return replace(policy, protection_unreadable=True)
 
 
 def policy_from_environment() -> EgressPolicy:
-    """Build the deployment's MCP egress policy from its two switches and protected blocks.
-
-    Read here rather than at each call site because there are now two of them --
-    the connection API that tests a server and the relay host that dials one --
-    and a policy applied at one of two doors is not a policy. Both switches
-    default off: a private address may be this service itself, and plain HTTP
-    would put the credential on the wire in the clear. Every request built from
-    this policy is checked against it: the server's own traffic, and the OAuth
-    metadata, registration and token endpoints it names.
-    """
+    """The deployment's MCP egress policy, from its two switches (default off) and protected blocks."""
     from cloud_agent.settings import setting_env
 
+    def on(name: str) -> bool:
+        return (setting_env(name) or "").lower() in ("1", "true", "yes")
+
     return protected_policy(
-        allow_private=(setting_env("AGENT_MCP_ALLOW_PRIVATE_TARGETS", "") or "").lower()
-        in ("1", "true", "yes"),
-        allow_plain_http=(setting_env("AGENT_MCP_ALLOW_PLAIN_HTTP", "") or "").lower()
-        in ("1", "true", "yes"),
+        allow_private=on("AGENT_MCP_ALLOW_PRIVATE_TARGETS"),
+        allow_plain_http=on("AGENT_MCP_ALLOW_PLAIN_HTTP"),
     )
-
-
-__all__ = [
-    "ALLOWED_SCHEMES",
-    "ALLOWED_SCHEMES_INSECURE",
-    "ALWAYS_BLOCKED_NETWORKS",
-    "FORBIDDEN_HEADER_NAMES",
-    "FORBIDDEN_HEADER_PREFIXES",
-    "PRIVATE_NETWORKS",
-    "EgressPolicy",
-    "EndpointRejected",
-    "NormalizedEndpoint",
-    "UncheckedTarget",
-    "check_addresses",
-    "credential_headers",
-    "dial_host",
-    "dial_spellings",
-    "normalize_url",
-    "pinned_addresses",
-    "policy_from_environment",
-    "protected_policy",
-    "resolve_checked",
-    "resource_covers",
-    "sanitize_headers",
-    "validate_endpoint",
-]

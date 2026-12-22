@@ -21,6 +21,5 @@ async def maintain_agent_memories(
         try:
             await repository.purge_memories()
         except Exception:
-            # Memory is optional context. A failed pass must not stop later ones.
             logger.warning("agent_memory_maintenance_failed")
         await asyncio.sleep(interval_seconds)

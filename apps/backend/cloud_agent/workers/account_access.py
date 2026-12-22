@@ -1,38 +1,28 @@
-"""The pass that keeps ended Agent access ended.
-
-Runs only in the process that owns background work.
-See :mod:`cloud_agent.application.owner_termination` for what one pass does
-and the stopping bound it gives.
-"""
+"""The loop that keeps ended Agent access ended."""
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING
 
 from cloud_agent.application.owner_termination import (
     ENFORCEMENT_INTERVAL_S,
     enforce_ended_access,
 )
-from cloud_agent.workers.periodic import run_every, run_pass
+from cloud_agent.workers.periodic import Pass, run_every
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
 
-async def run_account_access_enforcement(
-    storage: Storage, *, interval_seconds: float = ENFORCEMENT_INTERVAL_S
-) -> None:
+async def run_account_access_enforcement(storage: Storage) -> None:
     """Repeat the enforcement pass until cancelled."""
-
-    async def one_pass() -> None:
-        await run_pass(
-            lambda: enforce_ended_access(storage),
-            deadline_seconds=max(interval_seconds, 10.0),
+    await run_every(
+        ENFORCEMENT_INTERVAL_S,
+        Pass(
+            partial(enforce_ended_access, storage),
+            deadline_seconds=max(ENFORCEMENT_INTERVAL_S, 10.0),
             description="Account access enforcement",
             event="agent_account_access_enforcement",
-        )
-
-    await run_every(interval_seconds, one_pass)
-
-
-__all__ = ["run_account_access_enforcement"]
+        ),
+    )

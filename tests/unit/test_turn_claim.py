@@ -1,9 +1,4 @@
-"""The claim hand-over's steps, each against a store that records what it was asked.
-
-The route-level cases (``tests/servers/test_worker_claim.py``) pin the answers
-on the wire. These pin the steps: which way each refusal leaves the claim, and
-that a refusal stops the steps after it.
-"""
+"""The claim hand-over's steps, each against a store that records what it was asked."""
 
 from __future__ import annotations
 
@@ -16,7 +11,6 @@ import pytest
 from cloud_agent.application import turn_claim
 from cloud_agent.application.owner_access import AGENT_ACCESS_WITHDRAWN, AgentAccessUnavailable
 from cloud_agent.application.turn_claim import (
-    ClaimRefusal,
     claim_environment,
     claim_fence,
     claim_ssh_access,
@@ -248,15 +242,13 @@ async def test_the_memory_tools_follow_the_threads_own_bindings(monkeypatch) -> 
 
 
 @pytest.mark.parametrize(
-    ("answer", "action"),
+    ("answer", "error"),
     [
-        (AgentAccessUnavailable("down"), "release"),
-        (False, "fail"),
+        (AgentAccessUnavailable("down"), Unavailable),
+        (False, Refused),
     ],
 )
-async def test_a_refusal_comes_back_with_what_was_done_and_stops_the_steps(
-    monkeypatch, answer, action
-) -> None:
+async def test_a_refusal_stops_the_steps(monkeypatch, answer, error) -> None:
     access = (
         AsyncMock(side_effect=answer)
         if isinstance(answer, Exception)
@@ -267,13 +259,16 @@ async def test_a_refusal_comes_back_with_what_was_done_and_stops_the_steps(
     monkeypatch.setattr(turn_claim, "require_entitled_repo", lookup)
     store = _store()
 
-    outcome = await hand_over_claim(
-        store, _claim(), app_credentials=None, owners=object(), attestation=None, host="runner-a"
-    )
+    with pytest.raises(error):
+        await hand_over_claim(
+            store,
+            _claim(),
+            app_credentials=None,
+            owners=object(),
+            attestation=None,
+            host="runner-a",
+        )
 
-    assert isinstance(outcome, ClaimRefusal)
-    assert outcome.action == action
-    assert isinstance(outcome.error, Unavailable if action == "release" else Refused)
     lookup.assert_not_awaited()
     store.ssh_servers.ssh_group_state.assert_not_awaited()
 
@@ -295,7 +290,7 @@ async def test_only_a_subscription_turn_is_handed_its_owners_kept_sign_in(
     store = _store()
 
     credentials = await turn_claim._mint_credentials(
-        store, _claim(runtime="codex"), _FENCE, [], app_credentials=None
+        store, _claim(runtime="codex"), [], app_credentials=None
     )
 
     assert credentials.kept_login == (kept if subscription else None)

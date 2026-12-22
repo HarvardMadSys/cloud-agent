@@ -11,6 +11,7 @@ from cloud_agent.application import pending_messages
 from cloud_agent.domain.pending_messages import SettleOutcome
 from cloud_agent.settings import integer_setting
 from cloud_agent.workers import attempts, recovery_maintenance
+from cloud_agent.workers.periodic import run_every
 
 
 def _reaper_store(attempt_reaped: asyncio.Event) -> SimpleNamespace:
@@ -49,6 +50,7 @@ async def test_blocked_recovery_does_not_delay_attempt_reaping(
     monkeypatch.setattr(attempts, "_reap_offline_hosts", _noop)
     monkeypatch.setattr(attempts, "_reap_lapsed_residencies", _noop)
     monkeypatch.setattr(attempts, "_cleanup_reaped_shared_residencies", _noop)
+    monkeypatch.setattr(recovery_maintenance, "REAP_INTERVAL_S", 0.001)
 
     async def block(*_args: object, **_kwargs: object) -> None:
         operation_started.set()
@@ -58,20 +60,18 @@ async def test_blocked_recovery_does_not_delay_attempt_reaping(
             operation_cancelled.set()
 
     store = _reaper_store(attempt_reaped)
-    if blocked_operation == "queued_follow_ups":
-        store.attempt_commands.sweep_queued_follow_ups = block
-        worker = recovery_maintenance.run_queued_follow_up_maintenance
-    elif blocked_operation == "goal_wakeups":
+    if blocked_operation == "goal_wakeups":
         monkeypatch.setattr(recovery_maintenance, "run_goal_wakeups", block)
-        worker = recovery_maintenance.run_goal_wakeup_maintenance
-    elif blocked_operation == "pending_messages":
-        store.pending_messages = SimpleNamespace(threads_to_settle=block)
-        worker = recovery_maintenance.run_pending_message_maintenance
+        maintenance = recovery_maintenance.run_goal_wakeup_maintenance(
+            store, github_app=None, owners=None
+        )
     else:
-        store.goals = SimpleNamespace(sweep_goal_scheduling=block)
-        worker = recovery_maintenance.run_goal_scheduling_maintenance
+        store.pending_messages = SimpleNamespace(threads_to_settle=block)
+        maintenance = recovery_maintenance.run_pending_message_maintenance(
+            store, interval_seconds=0.001
+        )
 
-    maintenance_task = asyncio.create_task(worker(store, interval_seconds=0.001))
+    maintenance_task = asyncio.create_task(maintenance)
     reaper_task = asyncio.create_task(attempts._run_attempt_reaper(store, interval_seconds=0.001))
     try:
         await asyncio.wait_for(operation_started.wait(), timeout=1)
@@ -181,12 +181,7 @@ async def test_timed_out_maintenance_retries_on_the_next_pass(
 
     caplog.set_level("WARNING", logger="cloud_agent.app")
     task = asyncio.create_task(
-        recovery_maintenance._run_periodic_loop(
-            "maintenance_probe",
-            operation,
-            interval_seconds=0.001,
-            deadline_seconds=0.01,
-        )
+        run_every(0.001, recovery_maintenance._recovery("maintenance_probe", operation, 0.01))
     )
     try:
         await asyncio.wait_for(retried.wait(), timeout=1)

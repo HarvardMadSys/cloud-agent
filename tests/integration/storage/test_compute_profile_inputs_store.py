@@ -16,8 +16,8 @@ from cloud_agent.application.compute_resources import ComputeCommands
 from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import ComputeProviderRegistry
 from cloud_agent.providers.compute.compute_secrets import (
+    ComputeSecretResolver,
     ComputeSecretStore,
-    StoredDeploymentResolver,
 )
 from cloud_agent.schemas.compute import AddDeploymentProfile
 
@@ -93,7 +93,7 @@ async def test_created_profile_reads_back_byte_identical_inputs(host_pool_store)
     row = await repo.get_deployment_profile("byte-exact")
     assert row is not None
     assert row["configuration"]["files"] == list(files)
-    resolver = StoredDeploymentResolver(repo, secrets)
+    resolver = ComputeSecretResolver(secrets)
     stored = await resolver.resolve("stored-profile:byte-exact:environment")
     assert _fingerprint(stored) == _fingerprint(environment)
     for name, content in files.items():

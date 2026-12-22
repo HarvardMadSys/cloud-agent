@@ -110,16 +110,6 @@ def test_an_account_url_the_secret_would_not_be_sent_to_offers_nothing(key, valu
     assert configured_provider({**_ONE_CLICK, key: value}) is None
 
 
-def test_handles_are_random_url_safe_and_long_enough_to_be_unguessable():
-    handles = {flow.new_account_handle() for _ in range(64)}
-    assert len(handles) == 64
-    for handle in handles:
-        assert len(handle) == 43
-        assert set(handle) <= set(
-            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-        )
-
-
 async def test_the_key_exchange_never_dials_an_address_a_sandbox_could_not_reach():
     requests: list[httpx.Request] = []
     provider = configured_provider(_VALUES)

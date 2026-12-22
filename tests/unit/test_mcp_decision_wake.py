@@ -1,9 +1,4 @@
-"""A tool call held for its owner's approval is dispatched when they decide.
-
-It used to read its row again every second until then. A decision now notifies
-the relay process, whose listener wakes the request holding that call; the
-clock is only a backstop for what announces nothing.
-"""
+"""A tool call held for its owner's approval is dispatched when they decide."""
 
 from __future__ import annotations
 
@@ -74,7 +69,6 @@ def _authorized() -> SimpleNamespace:
 
 @pytest.fixture(autouse=True)
 def _live_binding(monkeypatch):
-    """The connection the call was held for is still the one selected."""
     current = SimpleNamespace(
         binding=SimpleNamespace(enabled=True, policy_revision=1),
         connection_id=5,

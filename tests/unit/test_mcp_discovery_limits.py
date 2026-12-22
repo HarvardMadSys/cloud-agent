@@ -1,10 +1,4 @@
-"""A server's catalogue is bounded in what discovery reads, keeps and waits for.
-
-Discovery runs on an owner's request, its result is stored, and the relay
-reloads that result with every message it routes to the server. So a catalogue
-past a bound is refused rather than kept, an entry nothing could call is
-dropped before it counts, and the whole discovery has one deadline.
-"""
+"""A server's catalogue is bounded in what discovery reads, keeps and waits for."""
 
 from __future__ import annotations
 
@@ -31,7 +25,9 @@ class Pages:
         self._pages = pages
         self.calls: list[tuple[str, dict[str, object] | None]] = []
 
-    async def request(self, method: str, params: dict | None = None) -> object:
+    async def request(
+        self, method: str, params: dict | None = None, *, input_schema=None
+    ) -> object:
         self.calls.append((method, params))
         pages = self._pages.get(method)
         if pages is None:

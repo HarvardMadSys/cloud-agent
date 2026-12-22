@@ -1,9 +1,4 @@
-"""A provider credential the provider refuses is shown, kept and not retried blindly.
-
-CloudLab answers a token whose user was removed with 401 "No such user". The
-token still decodes and has not expired, so the account looked healthy while
-every acquisition and lease read failed with an unexplained "denied access".
-"""
+"""A provider credential the provider refuses is shown, kept and not retried blindly."""
 
 from __future__ import annotations
 
@@ -24,7 +19,7 @@ from cloud_agent.ports.external.compute_provider import (
     ProviderError,
     ResourceRef,
 )
-from cloud_agent.providers.compute.cloudlab_errors import TOKEN_REJECTED, TOKEN_USER_GONE
+from cloud_agent.providers.compute.cloudlab import TOKEN_REJECTED, TOKEN_USER_GONE
 from cloud_agent.schemas.compute import RenewalPolicy
 
 
@@ -265,7 +260,7 @@ def _view(**row: object) -> dict:
         repository=SimpleNamespace(),
         registry=registry,
         secrets=SimpleNamespace(configured=True),
-        observation_seconds=120,
+        observation_seconds=lambda: 120,
     )
     return queries.allocation_view(
         {

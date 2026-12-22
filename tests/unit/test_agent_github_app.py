@@ -1,10 +1,4 @@
-"""Tests for GitHub App credentials.
-
-An App exists to make the publisher's credential short-lived and scoped, so
-the cases below are the ones where getting it wrong quietly restores the
-properties a PAT had: a token cached past its life, a repo resolved to the
-wrong installation, or a private key leaking into a log line.
-"""
+"""Tests for GitHub App credentials."""
 
 from __future__ import annotations
 
@@ -56,7 +50,6 @@ def config(keypair) -> AppConfig:
 
 
 def _client_returning(handler):
-    """Patch httpx.AsyncClient onto a mock transport."""
     transport = httpx.MockTransport(handler)
     original = httpx.AsyncClient
 
@@ -115,9 +108,6 @@ def test_config_refuses_an_api_url_its_credentials_could_leak_through(api_url):
 
 
 def _real_pem_load(*args, **kwargs):
-    """The unpatched cryptography parse, immune to the module shadowing the
-    editable install does (the .pth pins ``cloud_agent`` to whichever tree is
-    on sys.path first, so the tests patch PyJWT's own binding instead)."""
     from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
     return load_pem_private_key(*args, **kwargs)
@@ -152,18 +142,7 @@ def test_jwt_is_signed_verifiably_and_short_lived(config, keypair):
 
 
 def test_jwt_signing_parses_the_key_once(keypair, monkeypatch):
-    """Issue #772: the PEM must be parsed once per config, not per signature.
-
-    ``jwt.encode`` with a PEM string re-validates the RSA key on every call
-    (~43 ms measured, on the event loop, on the claim path); with a parsed
-    key object the same signature costs ~0.7 ms. The observable is PyJWT's
-    own parse entry point (``jwt.algorithms.load_pem_private_key``): at the
-    baseline every signature parses, so three signatures count three parses;
-    with the fix's memo the count stays at one. The memo lives on the config
-    object itself, not in module state: a second holder of the same PEM
-    parses again, and a config rebuilt after a settings change cannot see a
-    memo computed for an earlier key.
-    """
+    """Issue #772: the PEM must be parsed once per config, not per signature."""
     import jwt.algorithms
 
     import cloud_agent.source_control.github_app as github_app_module
@@ -211,11 +190,7 @@ def test_user_authorization_uses_oauth_even_when_app_is_already_installed(config
 
 
 async def test_token_is_cached_but_not_past_its_life(config):
-    """A live token is reused; an expiring one is re-minted.
-
-    Caching forever would quietly restore the property the App exists to
-    remove — a credential that outlives its window.
-    """
+    """A live token is reused; an expiring one is re-minted."""
     calls = {"n": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -299,11 +274,7 @@ async def test_forget_drops_cached_state(config):
 
 
 async def test_a_reinstalled_app_is_looked_up_again_rather_than_minted_against_forever(config):
-    """Installing the App again gives the repository a new installation id.
-
-    The remembered installation then refuses to mint. One fresh lookup finds
-    the new one; before, every claim released with a 503 until a restart.
-    """
+    """Installing the App again gives the repository a new installation id."""
     installation = {"id": 1}
     seen: list[str] = []
 
@@ -444,8 +415,6 @@ _WRITE = {"contents": "write", "pull_requests": "write"}
 
 
 def _minting(minted: list[str]):
-    """Answer every mint with a new token that lives until 2099."""
-
     def respond(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/installation"):
             return httpx.Response(200, json={"id": 1})
@@ -456,12 +425,7 @@ def _minting(minted: list[str]):
 
 
 async def test_a_token_handed_to_a_holder_is_its_own(config):
-    """A sandbox's token is neither the publisher's nor another conversation's.
-
-    Whoever holds an installation token can revoke it, with no permission at
-    all. Served from one slot, a token one sandbox revoked was refused for the
-    publisher and every other sandbox while the slot went on serving it.
-    """
+    """A sandbox's token is neither the publisher's nor another conversation's."""
     minted: list[str] = []
     async with httpx.AsyncClient(transport=_minting(minted)) as client:
         credentials = GitHubAppCredentials(config, client=client)
@@ -598,11 +562,7 @@ async def test_cross_thread_retirement_clears_tokens_on_the_owning_loop(config, 
 
 
 async def test_an_uninstalled_repository_is_distinguishable_from_an_outage(config):
-    """404 is a settled answer; 503 is GitHub having a bad minute.
-
-    Collapsing the two is what lets a momentary outage be handled as "no
-    credential needed" and terminally fail a private repository's job.
-    """
+    """404 is a settled answer; 503 is GitHub having a bad minute."""
     from cloud_agent.source_control.github_app import AppNotInstalled
 
     def not_found(request: httpx.Request) -> httpx.Response:
@@ -684,12 +644,7 @@ async def test_repository_contents_rejects_a_moving_ref(config):
 
 
 async def test_a_ref_to_resolve_can_only_ever_name_a_ref(config):
-    """The requester's ref reaches the commits endpoint encoded, or not at all.
-
-    Interpolated raw, `../../../../installation/repositories` was collapsed by
-    the HTTP client into another endpoint and `main?x=1` added a query, both
-    sent with an installation token.
-    """
+    """The requester's ref reaches the commits endpoint encoded, or not at all."""
     requested: list[bytes] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -1435,8 +1390,6 @@ def _branch_history(
     compare: dict[tuple[str, str], tuple[int, dict]] | None = None,
     requests: list[httpx.Request],
 ):
-    """Answer the three reads the base check makes, recording each request."""
-
     def respond(request: httpx.Request) -> httpx.Response:
         requests.append(request)
         path = request.url.path

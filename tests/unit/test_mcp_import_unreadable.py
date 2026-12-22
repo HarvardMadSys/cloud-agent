@@ -1,11 +1,4 @@
-"""A paste that neither JSON nor TOML reads is refused in a sentence for people.
-
-The import used to join Python's ``json`` and ``tomllib`` exception strings,
-so the person who pasted a broken configuration read "that is neither a JSON
-nor a TOML MCP configuration (json: Expecting value: line 1 column 29 (char 28);
-toml: Invalid statement (at line 1, column 1))" (#1682). It now names the
-format the paste is evidently meant in and where reading it stopped.
-"""
+"""A paste that neither JSON nor TOML reads is refused in a sentence for people."""
 
 from __future__ import annotations
 

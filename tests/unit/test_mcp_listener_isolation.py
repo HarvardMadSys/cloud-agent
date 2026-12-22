@@ -1,27 +1,4 @@
-"""The sandbox-facing listener exposes the relay and nothing else.
-
-The remote-runner stack tunnels a sandbox's MCP address to the control plane's
-port, which serves every route the service has: jobs, sessions, host
-registration, admin. Each of those refuses an `mcp`-scoped token, so nothing
-was exploitable — but the whole trusted control plane sat one authorization
-bug away from code nobody here wrote. Reachability and authorization are
-different defences, and only one of them was doing any work.
-
-`create_mcp_app` is the structural version: an application that does not
-*contain* the other routes. That is stronger than each of them refusing,
-because it cannot be undone by a router added tomorrow.
-
-The separation runs the other way too. `create_app` is what the public edge
-forwards `/api/*` to, so it serves no tool route: an MCP credential carried out
-of a sandbox must not be replayable from the internet. Connection management,
-OAuth callbacks and approvals share the relay's prefix but stay there, because
-they are the browser's.
-
-Which are the properties this file checks. **The comparison is against the
-applications' actual route tables, not a list written here** — a hardcoded
-list of forbidden paths would pass forever while a new router quietly appeared
-on both.
-"""
+"""The sandbox-facing listener exposes the relay and nothing else."""
 
 from __future__ import annotations
 
@@ -40,16 +17,6 @@ _ALWAYS = {"/healthz"}
 
 
 def _paths(app) -> set[str]:
-    """Every path the application actually serves.
-
-    Read from the OpenAPI schema rather than by walking ``app.routes``. This
-    FastAPI version wraps each ``include_router`` in an opaque
-    ``_IncludedRouter`` instead of flattening its routes, so the obvious
-    traversal returns four docs endpoints and ``/healthz`` — for *both*
-    applications, which makes an isolation check pass by seeing nothing at
-    all. It did, until a deliberately naive "is the relay even here" assertion
-    caught it.
-    """
     return set(app.openapi().get("paths", {}))
 
 
@@ -85,12 +52,7 @@ def test_every_route_is_the_relay_or_liveness(mcp_paths: set[str]) -> None:
 def test_the_control_planes_own_routes_are_absent(
     mcp_paths: set[str], control_plane_paths: set[str]
 ) -> None:
-    """Derived from the real route table, so a new router cannot slip past.
-
-    This is the assertion a list of forbidden paths could not make: it asks
-    what `create_app` actually serves today and requires that none of it —
-    beyond the relay itself — is reachable here.
-    """
+    """Derived from the real route table, so a new router cannot slip past."""
     trusted = {
         path
         for path in control_plane_paths
@@ -103,12 +65,7 @@ def test_the_control_planes_own_routes_are_absent(
 
 
 def test_the_control_plane_serves_no_tool_route(control_plane_paths: set[str]) -> None:
-    """The relay lives on the MCP listener alone, never behind the public edge.
-
-    A tool route here would answer an MCP credential replayed from anywhere on
-    the internet; on the MCP listener, only hosts that already reach a relay
-    tunnel can present it. The relay's one endpoint is the bare prefix.
-    """
+    """The relay lives on the MCP listener alone, never behind the public edge."""
     assert _MCP_PREFIX not in control_plane_paths
 
 
@@ -117,12 +74,7 @@ def test_the_control_plane_serves_no_tool_route(control_plane_paths: set[str]) -
 def test_a_tool_call_on_the_control_plane_finds_no_route(
     control_plane: Any, method: str, path: str
 ) -> None:
-    """Asked over HTTP, not read from the schema.
-
-    The route-table checks see only what OpenAPI lists, and a route mounted
-    with ``include_in_schema=False`` would slip past them. A request cannot be
-    fooled that way.
-    """
+    """Asked over HTTP, not read from the schema."""
     from fastapi.testclient import TestClient
 
     response = TestClient(control_plane).request(
@@ -134,11 +86,7 @@ def test_a_tool_call_on_the_control_plane_finds_no_route(
 def test_the_owner_facing_mcp_surface_stays_on_the_control_plane(
     control_plane_paths: set[str],
 ) -> None:
-    """Moving the relay must not take connections, OAuth or approvals with it.
-
-    They share the relay's prefix, so blocking the prefix at the edge would
-    have broken them. Derived from the router itself rather than listed here.
-    """
+    """Moving the relay must not take connections, OAuth or approvals with it."""
     from fastapi import FastAPI
 
     from cloud_agent.api import mcp_connections
@@ -152,28 +100,14 @@ def test_the_owner_facing_mcp_surface_stays_on_the_control_plane(
 
 
 def test_connection_management_is_not_reachable_from_a_sandbox(mcp_paths: set[str]) -> None:
-    """Adding a connection or approving a call is owner work, not sandbox work.
-
-    The relay listener exists so that a sandbox reaches one surface and nothing
-    else. An approval endpoint there would let the least trusted component in
-    the system decide what it is allowed to do. The relay is the bare prefix
-    alone, so nothing beneath it belongs on this listener: connection
-    management, OAuth callbacks and invocation decisions stay on the control
-    plane.
-    """
+    """Adding a connection or approving a call is owner work, not sandbox work."""
     prefix = _MCP_PREFIX + "/"
     management = sorted(path for path in mcp_paths if path.startswith(prefix))
     assert not management, f"the sandbox listener serves management routes: {management}"
 
 
 def test_the_sandbox_tunnel_lands_on_the_relay_listener() -> None:
-    """The separation only holds if the tunnel actually points at it.
-
-    A listener the deployment does not use is a comment. The remote-runner
-    stack forwards the sandbox's MCP address to the control-plane host, and
-    the port it names decides what a sandbox can reach — 8000 serves the whole
-    control plane and no tool route, 8001 serves the relay and nothing else.
-    """
+    """The separation only holds if the tunnel actually points at it."""
     import re
     from pathlib import Path
 
@@ -198,19 +132,7 @@ def test_the_sandbox_tunnel_lands_on_the_relay_listener() -> None:
 
 
 def test_the_relay_listener_runs_no_background_work(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The reaper and the publisher belong to exactly one process.
-
-    Only visible once this is deployed as a second container against the same
-    database — which is precisely how it is deployed. Two copies of the reaper
-    renew every live grant twice per interval, doubling the load this service
-    puts on the gateway, and two publishers race for the same job.
-
-    Checked at the lifespan the application was *built with*, because that is
-    the decision: `create_mcp_app` passing `background=True` would be invisible
-    in the route table, which is all the other tests here look at. That the
-    flag keeps the loops from starting is asserted on the real lifespan, in
-    `test_source_control_runtime.py`.
-    """
+    """The reaper and the publisher belong to exactly one process."""
     from contextlib import asynccontextmanager
 
     from fastapi.testclient import TestClient

@@ -5,14 +5,12 @@ containerd state. A replacement node is allocated, registers its host key,
 installs the recipe and copies the Host's state while the old node still
 serves. Claims then pause, the old node stops, the last changes are copied,
 the Host name is handed over and the Host starts on the new node with a fresh
-enrollment. Until the new node is verified, every failure rolls back to the
-old node, whose state is never touched before that point.
+enrollment. Until the new node is verified, every failure rolls back to the old
+node, whose state is never touched before that point.
 
-The replacement's own acquisition and copy run as that allocation's ``acquire``
-operation, so the old node's observations keep flowing while it prepares. The
-``rotate`` operation of the old allocation orchestrates everything else; a
-replacement that failed is released by a ``discard`` operation, which needs no
-retained-state inventory because the node never ran its Host.
+The replacement's acquisition and copy run as its own ``acquire`` operation. The
+old allocation's ``rotate`` operation orchestrates the rest, and a ``discard``
+operation releases a replacement that failed.
 """
 
 from __future__ import annotations
@@ -58,14 +56,12 @@ logger = get_logger(__name__)
 
 # A replacement that is not ready to take over within this time is abandoned.
 _CANDIDATE_TIMEOUT = timedelta(hours=2)
-# A pre-copy older than this is refreshed once claims pause, keeping the final
-# copy (and so the pause) short after a long wait for an idle moment.
+# A pre-copy older than this is refreshed once claims pause, to keep the pause short.
 _PRECOPY_FRESHNESS = timedelta(minutes=15)
 # Expected duration of stop, final copy, handover and start, plus a margin.
 _SWITCH_ALLOWANCE = timedelta(minutes=10)
 _DRAIN_MARGIN = timedelta(minutes=30)
-# Alert urgently if turns still run this close to expiry. Never kill an
-# active native turn as a migration shortcut: that can lose its session.
+# Alert urgently if turns still run this close to expiry; an active turn is never killed.
 _LATE_DRAIN = timedelta(minutes=20)
 _VERIFY_TIMEOUT = timedelta(minutes=10)
 # SSH failures that say nothing about the node's state: a restart is retried.
@@ -73,7 +69,6 @@ _TRANSIENT_SSH = {"result_unknown", "ssh_connection_failed"}
 _CLOCK_TOLERANCE = timedelta(seconds=2)
 _FINAL_REMINDER = timedelta(hours=1)
 _SYSTEMIC_REPEATS = 3
-# A host that has not reported a turn time limit runs the built-in one.
 _DEFAULT_TURN_LIMIT = timedelta(seconds=HOST_SETTINGS_BY_KEY["agent_timeout_s"].default)
 _ACTIVE = {"pending", "running", "waiting", "blocked", "unknown"}
 
@@ -98,12 +93,7 @@ _STOPPING_CLASSES = {"configuration", "credentials"}
 def classify_candidate_failure(
     operation: dict[str, Any], candidate: dict[str, Any]
 ) -> tuple[str, str]:
-    """Sort a failed replacement by what can be seen: (failure class, code).
-
-    The provider gives no reason for a failed experiment. One that never got
-    nodes most likely found no free capacity; one that failed after it got
-    nodes, or never became usable, failed during setup.
-    """
+    """Sort a failed replacement by what can be seen: (failure class, code)."""
     reasons = (operation.get("result") or {}).get("blocked_reasons") or []
     code = str(reasons[0].get("code")) if reasons else str(operation.get("state") or "missing")
     if code in _CREDENTIAL_CODES:
@@ -118,11 +108,7 @@ def classify_candidate_failure(
 def next_node_type(
     policy: RenewalPolicy, attempts: list[dict[str, Any]]
 ) -> tuple[str | None, str | None]:
-    """Return the next node type to try, or the reason no further type is tried.
-
-    Configuration and credential problems stop at once. The same failure on
-    the last three types is treated as systemic rather than tried further.
-    """
+    """Return the next node type to try, or the reason no further type is tried."""
     for attempt in attempts:
         if attempt["class"] in _STOPPING_CLASSES:
             return None, attempt["class"]
@@ -136,9 +122,7 @@ def next_node_type(
     return None, "candidates_exhausted"
 
 
-#: What a server's configuration records about its own resources, which a
-#: replacement must never reuse: the identity, and for Chameleon the lease's
-#: reservations and the IDs resolved when it was created.
+#: What identifies a server's own resources, which a replacement must never reuse.
 _OWN_RESOURCE_KEYS = frozenset(
     {
         "external_id",
@@ -160,11 +144,7 @@ _OWN_RESOURCE_KEYS = frozenset(
 def candidate_configuration(
     source: dict[str, Any], policy: RenewalPolicy, node_type: str, provider_id: str = "cloudlab"
 ) -> dict[str, Any]:
-    """Derive a replacement's provider request from the node it replaces.
-
-    CloudLab selects hardware through a profile parameter; Chameleon reserves
-    the named node type directly.
-    """
+    """Derive a replacement's provider request from the node it replaces."""
     configuration = {key: value for key, value in source.items() if key not in _OWN_RESOURCE_KEYS}
     if provider_id == "chameleon":
         configuration["node_type"] = node_type
@@ -180,11 +160,7 @@ async def load_host_release_for_allocations(
     allocations: list[dict[str, Any]],
     loader: Callable[[], HostRelease | None] = load_control_plane_host_release,
 ) -> HostRelease | None:
-    """Load the bundle off-loop when a live allocation may need its protection.
-
-    Retiring allocations can still have an unfinished upgrade whose release
-    must block rotation, even though they should not receive a new upgrade.
-    """
+    """Load the bundle off-loop when a live allocation may need its protection."""
     if not any(
         not allocation.get("release_committed_at")
         and allocation.get("observed_state") not in {"terminated", "absent"}
@@ -240,11 +216,7 @@ class ComputeRotation:
         now: datetime,
         expires: datetime,
     ) -> str | None:
-        """Return why this allocation's Host must move now, if it must.
-
-        Called only inside the renewal window. A node at its maximum age moves
-        instead of being extended; otherwise a refused extension starts a move.
-        """
+        """Return why this allocation's Host must move now, if it must."""
         if (
             not policy.rotation_enabled
             or row.get("autoscaling_owned")
@@ -267,11 +239,7 @@ class ComputeRotation:
         return None
 
     async def start(self, row: dict[str, Any], trigger: str, expires: datetime) -> bool:
-        """Queue one automatic move for this lease; duplicates are refused by the store.
-
-        Returns whether a move of this allocation is underway. A move of this
-        lease that an administrator cancelled is not started again.
-        """
+        """Queue one automatic move for this lease; duplicates are refused by the store."""
         parameters = {"allocation_id": row["id"], "trigger": trigger}
         try:
             operation = await self.repository.create_operation(
@@ -303,10 +271,7 @@ class ComputeRotation:
     ) -> bool:
         """Whether a move underway replaces this node without the lease being extended.
 
-        A node at its maximum age moves instead of being extended only until
-        that move reaches its drain deadline. A move still unfinished then, or
-        one that stopped, needs the old node to outlive it; a move that has
-        put the Host on its new node needs no more of the old node's lease.
+        Only until the drain deadline: a late or stopped move needs the old node.
         """
         for operation in operations:
             if operation["kind"] != "rotate" or operation["state"] == "cancelled":
@@ -317,7 +282,6 @@ class ComputeRotation:
             if operation["state"] not in {"pending", "running", "waiting"}:
                 return False
             slot = result.get("slot")
-            # A move that has not begun computes its own deadline when it does.
             return not slot or now < await self._drain_deadline(slot["host"], expires)
         return False
 
@@ -338,11 +302,10 @@ class ComputeRotation:
                 and operation["id"] not in self._reminded
             ):
                 self._reminded.add(operation["id"])
-                hosts = row.get("hosts") or []
-                await self._notify(
+                await self.notify_server(
                     "compute_rotation_unfinished",
-                    host=hosts[0]["host"] if hosts else row["name"],
-                    reason=str(operation.get("step") or operation["state"]),
+                    row,
+                    str(operation.get("step") or operation["state"]),
                 )
 
     # ---- the rotate operation -------------------------------------------
@@ -350,9 +313,8 @@ class ComputeRotation:
     async def rotate(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
         """Resume the move of this allocation's Host from its last checkpoint.
 
-        A failure no step handles stops the move for an administrator here,
-        never in the generic operation handler: that one neither resumes
-        claims on an untouched Host nor alerts when the Host is already down.
+        Unexpected failures are handled here: the generic operation handler neither
+        resumes claims on an untouched Host nor alerts when the Host is already down.
         """
         if allocation.get("autoscaling_owned"):
             await self._block(
@@ -381,7 +343,6 @@ class ComputeRotation:
         else:
             code = "resource_state_conflict"
         if result.get("verified") and slot:
-            # The Host already serves on its new node; only cleanup remains.
             await self._defer_cleanup(operation, slot["host"], code)
             return
         if result.get("source_stopping") or result.get("source_stopped") or result.get("rebound"):
@@ -413,8 +374,7 @@ class ComputeRotation:
         if slot is None:
             return
         if not result.get("source_stopped"):
-            # Node setup can be slow. Start draining by the source deadline
-            # even while the replacement's acquisition is still in progress.
+            # Drain by the deadline even while the replacement is still being acquired.
             expires = _moment(allocation.get("expires_at"))
             if (
                 not operation["result"].get("hold_set")
@@ -427,9 +387,7 @@ class ComputeRotation:
                 return
             try:
                 await self._refresh_copy(operation, allocation, slot, candidate)
-                # A failed SSH acknowledgement does not mean the node stayed
-                # running. Recovery and cancellation must treat it as stopped
-                # from the moment we send the stop, until it is restarted.
+                # The stop may take effect even when SSH reports a failure.
                 await self.reconciler._checkpoint(
                     operation, "stopping_source", {"source_stopping": True}
                 )
@@ -511,12 +469,10 @@ class ComputeRotation:
                 )
                 return None
             if discard["state"] != "succeeded":
-                await self.reconciler._finish(
+                await self.reconciler._wait(
                     operation,
-                    "waiting",
                     "releasing_candidate",
                     "Releasing a replacement node that could not be used.",
-                    retry=30,
                 )
                 return None
             await self.reconciler._checkpoint(operation, "selecting_candidate", {"candidate": None})
@@ -548,12 +504,10 @@ class ComputeRotation:
         else:
             unfinished = await self._unfinished_failure(operation, current, acquire, candidate)
             if unfinished is None:
-                await self.reconciler._finish(
+                await self.reconciler._wait(
                     operation,
-                    "waiting",
                     "preparing_candidate",
                     f"Preparing a replacement node ({current['node_type']}).",
-                    retry=30,
                 )
                 return None
             failure = unfinished
@@ -567,14 +521,7 @@ class ComputeRotation:
         acquire: dict[str, Any] | None,
         candidate: dict[str, Any],
     ) -> tuple[str, str] | None:
-        """Give up a replacement still being acquired, or return None to keep waiting.
-
-        A create refused for capacity is given up at once, the last type to
-        try included: the move then tries the next type or stops with the
-        reason none is left. The store stops the acquisition only while,
-        locked, it still shows that refusal; a retry that ran since the read
-        keeps what it got, and the move looks again.
-        """
+        """Give up a replacement still being acquired, or return None to keep waiting."""
         if (
             acquire is not None
             and refused_for_capacity(acquire, candidate)
@@ -594,8 +541,7 @@ class ComputeRotation:
         policy = RenewalPolicy.model_validate(allocation.get("policy") or {})
         attempts = list(result.get("attempts") or [])
         request_id = f"rotate:{operation['id']}:{len(attempts) + 1}"
-        # The allocation and its profile reservation commit before the parent
-        # checkpoint. Recover that reservation before looking for a free one.
+        # The allocation commits before this operation's checkpoint: recover it first.
         existing = await self.repository.list_operations(request_id=request_id)
         if existing:
             acquire = existing[0]
@@ -611,7 +557,6 @@ class ComputeRotation:
                 operation, "preparing_candidate", {"candidate": current}
             )
             return current
-        # An administrator's retry of a blocked move starts the list afresh.
         node_type, stop = next_node_type(policy, attempts[result.get("attempt_floor", 0) :])
         if node_type is None:
             await self._block(
@@ -666,12 +611,8 @@ class ComputeRotation:
         except StorageConflict as exc:
             if exc.code is not ConflictCode.DEPLOYMENT_PROFILE_IN_USE:
                 raise
-            await self.reconciler._finish(
-                operation,
-                "waiting",
-                "selecting_candidate",
-                "Waiting for a free deployment profile.",
-                retry=30,
+            await self.reconciler._wait(
+                operation, "selecting_candidate", "Waiting for a free deployment profile."
             )
             return None
         current = {
@@ -699,8 +640,7 @@ class ComputeRotation:
                 and profile.source_sha256 == exclude.get("source_sha256")
             ):
                 if exclude.get("sandbox_storage_path") is not None:
-                    # Storage belongs to the Host and survives a change of the
-                    # tunnel/sandbox manager profile used by its replacement node.
+                    # Storage belongs to the Host and survives a change of profile.
                     return profile.model_copy(
                         update={"sandbox_storage_path": exclude["sandbox_storage_path"]}
                     )
@@ -741,22 +681,14 @@ class ComputeRotation:
                 "releasing_candidate",
                 {"candidate": {**current, "discard_id": discard["id"]}},
             )
-        await self.reconciler._finish(
-            operation,
-            "waiting",
-            "releasing_candidate",
-            "Releasing a replacement node that could not be used.",
-            retry=30,
+        await self.reconciler._wait(
+            operation, "releasing_candidate", "Releasing a replacement node that could not be used."
         )
 
     async def _abandon(
         self, operation: dict[str, Any], current: dict[str, Any], *, refused: bool = False
     ) -> dict[str, Any] | None:
-        """Stop a candidate's work and queue its one release; None while it cannot stop.
-
-        ``refused`` stops it only while its acquisition still shows a capacity
-        refusal that created nothing, checked under the store's lock.
-        """
+        """Stop a candidate's work and queue its one release; None while it cannot stop."""
         parameters = {"allocation_id": current["id"]}
         return await self.repository.abandon_candidate(
             allocation_id=current["id"],
@@ -774,11 +706,7 @@ class ComputeRotation:
         profile: DeploymentProfile,
         intent: BootstrapIntent,
     ) -> None:
-        """Install the recipe on a replacement node and copy its predecessor's state.
-
-        Runs as the replacement's own acquisition. Nothing starts or enrolls
-        here: the Host keeps running on its current node during the copy.
-        """
+        """Install the recipe on a replacement node and copy its predecessor's state."""
         result = operation.setdefault("result", {})
         if not result.get("staged"):
             await self.reconciler._checkpoint(operation, "staging")
@@ -829,11 +757,7 @@ class ComputeRotation:
         allocation: dict[str, Any],
         slot: dict[str, Any],
     ) -> bool:
-        """Pause claims at a quiet moment, or at the deadline, and wait for running turns.
-
-        The deadline leaves a whole turn's time limit, the switch itself and a
-        margin before the old node's lease ends.
-        """
+        """Pause claims at a quiet moment, or at the deadline, and wait for running turns."""
         result = operation["result"]
         host = slot["host"]
         now = _now()
@@ -842,9 +766,8 @@ class ComputeRotation:
         running = await self.repository.running_attempts(host=host)
         if not result.get("hold_set"):
             if running and now < deadline:
-                await self.reconciler._finish(
+                await self.reconciler._wait(
                     operation,
-                    "waiting",
                     "waiting_for_idle",
                     f"Waiting for a moment with no running turn (until {deadline:%H:%M} UTC).",
                     retry=15,
@@ -860,9 +783,8 @@ class ComputeRotation:
                     host=host,
                     reason=f"{running}_running",
                 )
-            await self.reconciler._finish(
+            await self.reconciler._wait(
                 operation,
-                "waiting",
                 "draining",
                 f"New work is paused; waiting for {running} running "
                 f"{'turn' if running == 1 else 'turns'} to finish.",
@@ -985,17 +907,14 @@ class ComputeRotation:
             if _now() - issued > _VERIFY_TIMEOUT:
                 await self._start_rollback(operation, allocation, "takeover_failed", "not_verified")
                 return
-            await self.reconciler._finish(
+            await self.reconciler._wait(
                 operation,
-                "waiting",
                 "verifying_target",
                 "Waiting for the moved Host to come online.",
                 retry=15,
             )
             return
-        # Persist the point of no return before claims resume: the new node
-        # may write state as soon as the hold is lifted. A restarted worker
-        # must only finish cleanup from then on, never roll back to the old copy.
+        # Point of no return, saved before claims resume: the new node may then write state.
         await self.reconciler._checkpoint(
             operation, "cleaning_up", {"verified": True, "verified_at": _now().isoformat()}
         )
@@ -1057,7 +976,6 @@ class ComputeRotation:
                 await self._defer_cleanup(operation, slot["host"], exc.code)
                 return
             await self.reconciler._checkpoint(operation, "cleaning_up", {"transfer_revoked": True})
-        released = "The old server is being released."
         if not result.get("retire_requested"):
             try:
                 if not result.get("source_wiped"):
@@ -1068,9 +986,7 @@ class ComputeRotation:
                 current = await self.reconciler._allocation(allocation["id"])
                 request_id = f"retire:{operation['id']}"
                 existing = await self.repository.list_operations(request_id=request_id)
-                # A crash may lose the acknowledgement after retirement was
-                # persisted. Replay its original revision, not an allocation
-                # revision that changed while this worker was down.
+                # Retirement may be stored without our checkpoint: replay its revision.
                 revision = (
                     existing[0]["parameters"]["expected_revision"]
                     if existing
@@ -1093,8 +1009,6 @@ class ComputeRotation:
                     and exc.code is ConflictCode.OPERATION_LEASE_LOST
                 ):
                     raise
-                # The new Host is serving already; keep retrying the old copy's
-                # cleanup without repeating a handover or claiming it succeeded.
                 code = getattr(exc, "code", None) or str(exc)
                 await self._defer_cleanup(operation, slot["host"], code)
                 return
@@ -1102,7 +1016,7 @@ class ComputeRotation:
             operation,
             "succeeded",
             "rotated",
-            f"The Host moved to {candidate['name']}. {released}",
+            f"The Host moved to {candidate['name']}. The old server is being released.",
             result={"blocked_reasons": [], "external_pending": False},
         )
         logger.warning(
@@ -1113,13 +1027,11 @@ class ComputeRotation:
     async def _defer_cleanup(self, operation: dict[str, Any], host: str, code: str) -> None:
         """Keep serving on the new node while cleanup retries from its checkpoint."""
         await self._alert(operation, "compute_rotation_cleanup_failed", host=host, reason=code)
-        await self.reconciler._finish(
+        await self.reconciler._wait(
             operation,
-            "waiting",
             "cleaning_up",
             "The Host is serving on its new node; retrying cleanup of the old node.",
             result={"blocked_reasons": [{"code": code, "message": "Cleanup needs a retry."}]},
-            retry=30,
         )
 
     # ---- rolling back ----------------------------------------------------
@@ -1141,18 +1053,14 @@ class ComputeRotation:
         await self._roll_back(operation, allocation)
 
     async def _roll_back(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
-        """Return the Host to its original node, whose state was never changed.
-
-        Before the name moved, the original credential is still valid and the
-        Host restarts with it. After it moved, the replacement may have
-        enrolled, so the original node enrolls again with a fresh token.
-        """
+        """Return the Host to its original node, whose state was never changed."""
         result = operation["result"]
         rollback = dict(result["rollback"])
         slot = result["slot"]
         candidate = await self.reconciler._allocation(result["candidate"]["id"])
         source, source_profile, source_intent = self._source(operation, allocation, slot)
         if result.get("rebound"):
+            # The replacement may have enrolled: the original node needs a new credential.
             target, profile, intent = self._target(operation, candidate)
             try:
                 await self.bootstrap.stop(target, profile, intent)
@@ -1202,23 +1110,19 @@ class ComputeRotation:
                         reenroll=token is not None,
                     )
                 except ProviderError as exc:
-                    # The Host is down on both nodes. A lost connection or an
-                    # SSH timeout is retried for a while (the restart is
-                    # idempotent); anything else, or too long, needs a person.
+                    # The Host is down on both nodes. A lost connection is retried for
+                    # a while (the restart is idempotent); anything else needs a person.
                     since = _moment(rollback["restart_since"]) or _now()
                     if (exc.retryable or exc.code in _TRANSIENT_SSH) and (
                         _now() - since <= _VERIFY_TIMEOUT
                     ):
-                        await self.reconciler._finish(
+                        await self.reconciler._wait(
                             operation,
-                            "waiting",
                             "rolling_back",
                             "Retrying the restart of the Host on its original node.",
-                            retry=30,
                         )
                         return
                 if deployed is None or not deployed.ready:
-                    # A retry by an administrator gets a fresh window.
                     rollback["restart_since"] = None
                     await self.reconciler._checkpoint(
                         operation, "rolling_back", {"rollback": rollback}
@@ -1246,9 +1150,8 @@ class ComputeRotation:
                         critical=True,
                     )
                     return
-                await self.reconciler._finish(
+                await self.reconciler._wait(
                     operation,
-                    "waiting",
                     "rolling_back",
                     "Waiting for the Host to come back on its original node.",
                     retry=15,
@@ -1284,12 +1187,8 @@ class ComputeRotation:
     ) -> None:
         """Withdraw the transfer key from a replacement that will not take over.
 
-        Cleanup revokes it after a move succeeds; a move that rolls back used to
-        leave it authorized, letting the source keep writing to the replacement
-        until that node was released — and release can wait or fail. This runs
-        once the original node serves again, so it never delays the restart.
-        A failure is logged rather than retried: the node is being released,
-        and releasing it removes the key with it.
+        Its release may wait or fail, and until then the source could keep writing to
+        it. A failure is only logged: releasing the node removes the key too.
         """
         if not candidate.get("nodes"):
             return
@@ -1311,20 +1210,16 @@ class ComputeRotation:
                 allocation_id=allocation["id"], **self.reconciler._fence(operation)
             )
             if not committed["release_committed"]:
-                await self.reconciler._finish(
+                await self.reconciler._wait(
                     operation,
-                    "waiting",
                     "waiting_for_candidate",
                     "Waiting for the replacement node's own work to stop.",
-                    retry=30,
                 )
                 return
             allocation = await self.reconciler._allocation(allocation["id"])
-        # Abandoning the node cancelled its acquisition, which may hold the
-        # only record of the experiment the provider created for it.
+        # The cancelled acquisition may hold the only record of the experiment.
         ref = await self.reconciler.release.provider_resource(allocation)
         if ref is None:
-            # The provider never created it, or definitely refused to.
             await self.repository.observe_allocation(
                 allocation_id=allocation["id"],
                 observation={
@@ -1338,17 +1233,14 @@ class ComputeRotation:
                 operation, NEVER_CREATED, "The replacement node was never created."
             )
             return
-        # It never ran its Host, so its node scope needs no review: a failed
-        # experiment has no nodes at all. Delete by its exact identity.
+        # It never ran its Host, so its node scope needs no review.
         observation = await self.reconciler.release.delete_by_identity(operation, allocation, ref)
         if observation.state != "terminated":
-            await self.reconciler._finish(
+            await self.reconciler._wait(
                 operation,
-                "waiting",
                 "confirming_release",
                 "Waiting for the provider to confirm the replacement node ended.",
                 result={"external_pending": True},
-                retry=30,
             )
             return
         await self.reconciler._save_observation(operation, allocation, observation)
@@ -1437,6 +1329,11 @@ class ComputeRotation:
             return
         await self._notify(event, host=host, reason=reason)
         await self.reconciler._checkpoint(operation, operation["step"], {"alerts": [*sent, event]})
+
+    async def notify_server(self, event: str, row: dict[str, Any], reason: str) -> None:
+        """Alert about a server, named by its Host when it has one."""
+        hosts = row.get("hosts") or []
+        await self._notify(event, host=hosts[0]["host"] if hosts else row["name"], reason=reason)
 
     @staticmethod
     async def _notify(event: str, *, host: str, reason: str) -> None:

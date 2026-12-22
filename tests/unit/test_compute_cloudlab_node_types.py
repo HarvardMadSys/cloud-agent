@@ -168,8 +168,6 @@ async def test_cloudlab_empty_preferences_preserve_the_profiles_hardware_choice(
 
 
 def _portal(requests, *, experiment=None):
-    """The profile list, an experiment create, and DELETEs. Nothing searches reservations."""
-
     def respond(request):
         requests.append(request)
         if request.method == "GET":

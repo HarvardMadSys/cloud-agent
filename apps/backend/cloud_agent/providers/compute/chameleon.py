@@ -1,25 +1,20 @@
 """Chameleon Cloud bare-metal adapter: one reserved node per server.
 
-A server is a Blazar lease that reserves one physical host and one floating
-IP, the bare-metal instance Nova boots on that host, and the floating IP
-associated with it. Each step needs the previous one ready, so ``acquire``
-creates the lease and :meth:`ChameleonProvider.advance` takes the later steps
-on the orchestrator's polls. The lease is the server's identity: releasing it
-ends the reservation, and Blazar deletes the instance and the floating IP
-with it.
+A server is a Blazar lease that reserves one host and one floating IP, the
+bare-metal instance Nova boots on that host, and the IP associated with it. Each
+step needs the previous one ready, so ``acquire`` creates the lease and
+:meth:`ChameleonProvider.advance` takes the later steps on the orchestrator's
+polls. The lease is the server's identity: Blazar deletes the instance and the
+IP with it.
 
-A site keeps its reservable floating IPs apart from the ones a project
-allocates on demand, and one pool often runs out while the other has some
-left. When Blazar has no reservable IP free, the lease reserves the host
-alone and the server allocates its IP from Neutron's pool instead. That IP
-outlives the lease, so it carries a description naming the allocation: the
-server finds it again by that, frees it once the lease is gone, and never
-touches a floating IP it did not allocate.
+When Blazar has no reservable IP free, the lease reserves the host alone and the
+server allocates its IP from Neutron's on-demand pool. That IP outlives the
+lease, so it carries a description naming the allocation: its own server finds
+it again by that and frees it once the lease is gone.
 
-Blazar keeps no idempotency key and allows duplicate lease names. The name
-is derived from the allocation, so a create whose answer was lost is found by
-it; finding none proves nothing while that create may still be in flight, so
-recovery then leaves the decision to an administrator.
+Blazar keeps no idempotency key and allows duplicate lease names. The name is
+derived from the allocation, so a create whose answer was lost is found by it;
+finding none proves nothing while that create may still be in flight.
 """
 
 from __future__ import annotations
@@ -28,12 +23,13 @@ import base64
 import json
 import logging
 import re
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Literal
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 from uuid import UUID
 
-from pydantic import Field, TypeAdapter, ValidationError, field_validator, model_validator
+from pydantic import Field, ValidationError, field_validator, model_validator
 
 from cloud_agent.domain.chameleon import (
     CHAMELEON_NODE_TYPE,
@@ -51,7 +47,6 @@ from cloud_agent.ports.external.compute_provider import (
     AcquireRequest,
     AcquisitionResolution,
     ComputeProvider,
-    ComputeValue,
     ExtendRequest,
     NodeObservation,
     OperationIntent,
@@ -60,14 +55,17 @@ from cloud_agent.ports.external.compute_provider import (
     ProviderReceipt,
     ResourceObservation,
     ResourceRef,
-    SshConnection,
     UnsupportedCapability,
 )
 from cloud_agent.providers.compute.chameleon_api import (
     FLOATING_IP_UNAVAILABLE,
     ChameleonApi,
     Session,
-    json_object,
+)
+from cloud_agent.providers.compute.cloud_common import (
+    CloudNodeConfig,
+    observed,
+    observed_extension,
 )
 from cloud_agent.providers.compute.node_registration import (
     REGISTER_SCRIPT,
@@ -85,23 +83,23 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-NodeType = Annotated[str, Field(min_length=1, max_length=64, pattern=CHAMELEON_NODE_TYPE)]
+NodeType = Annotated[str, Field(pattern=CHAMELEON_NODE_TYPE)]
 _RESOURCE_NAME = CHAMELEON_RESOURCE_NAME
 #: A Nova flavor ID, which Nova's own schema allows to be any such string, not
 #: only a UUID: CHI@TACC's bare-metal flavor ID is ``baremetal``. It is sent
 #: only in a request body, never in a path.
 _FLAVOR_ID = r"^[A-Za-z0-9._-](?:[A-Za-z0-9. _-]{0,253}[A-Za-z0-9._-])?$"
-#: The floating IP checked against the rules an SSH address keeps, on its own,
-#: so only a bad address is reported as Chameleon's.
-_SSH_ADDRESS: TypeAdapter[str] = TypeAdapter(Annotated[str, SshConnection.model_fields["address"]])
 #: Blazar's lease date format; it keeps whole minutes, in UTC.
 _BLAZAR_DATE = "%Y-%m-%d %H:%M"
+_ENDED_LEASE = frozenset({"TERMINATED", "DELETED"})
+_PENDING_LEASE = frozenset(
+    {"CREATING", "PENDING", "STARTING", "UPDATING", "TERMINATING", "DELETING"}
+)
 #: Where the node's metadata records the lease it was booted for.
 _LEASE_METADATA = "cloud_agent_lease"
 #: How long an unanswered instance create is given to appear before another is sent.
 _BOOT_SETTLE = timedelta(minutes=10)
 #: The description of a floating IP a server allocated on demand.
-_MARKER_PREFIX = "cloud-agent allocation "
 _MARKER = r"^cloud-agent allocation [0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
 _NO_PUBLIC_IP = (
     "Chameleon has no public (floating) IP for this server: none of the site's "
@@ -111,12 +109,9 @@ _NO_PUBLIC_IP = (
 )
 
 
-class ChameleonConfig(ComputeValue):
-    """A Chameleon server's scope and credential references, never their values."""
+class ChameleonConfig(CloudNodeConfig):
+    """A Chameleon server's scope; its ``external_id`` is the lease's UUID."""
 
-    credential_ref: str = Field(min_length=1)
-    #: The lease UUID: given to attach, recorded once a provision creates it.
-    external_id: str | None = None
     #: The instance UUID of an attached lease. A provision finds its own
     #: instance by the lease's name and metadata.
     server_id: str | None = None
@@ -136,7 +131,7 @@ class ChameleonConfig(ComputeValue):
     #: Where the public IP comes from: the lease's reservation, or, when the
     #: site had no reservable one free, Neutron's pool on demand.
     floating_ip: Literal["reserved", "on_demand"] = "reserved"
-    #: The description an on-demand IP carries (see :func:`floating_ip_marker`).
+    #: The description an on-demand IP carries (see :func:`_floating_ip_marker`).
     floating_ip_marker: str | None = Field(default=None, pattern=_MARKER)
     image_id: str | None = None
     flavor_id: str | None = Field(default=None, pattern=_FLAVOR_ID)
@@ -144,12 +139,6 @@ class ChameleonConfig(ComputeValue):
     #: The project the lease belongs to. A 404 answered with a token of that
     #: project proves the lease is gone; any other project's answer does not.
     project_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
-    ssh_username: str | None = Field(
-        default=None, max_length=64, pattern=r"^[a-zA-Z_][a-zA-Z0-9_.-]*$"
-    )
-    ssh_credential_ref: str | None = None
-    ssh_known_hosts_ref: str | None = None
-    host_key_source: Literal["known_hosts", "registration"] = "known_hosts"
 
     @model_validator(mode="after")
     def validate_node_types(self) -> ChameleonConfig:
@@ -177,31 +166,27 @@ class ChameleonConfig(ComputeValue):
         return str(UUID(value)) if value else None
 
 
-def lease_name(config: ChameleonConfig, allocation_id: str) -> str:
+def _lease_name(config: ChameleonConfig, allocation_id: str) -> str:
     """The lease name: the administrator's, or one derived from the allocation."""
     return config.name or "cloud-agent-" + allocation_id.replace("-", "")[:16]
 
 
-def floating_ip_marker(allocation_id: str) -> str:
+def _floating_ip_marker(allocation_id: str) -> str:
     """The description of the floating IP this allocation allocates on demand.
 
-    It names the allocation, which no other server shares, so the IP is found
-    again after a lost answer or a restart and only its own server frees it.
+    It names the allocation, so the IP is found again after a lost answer or a
+    restart and only its own server frees it.
     """
-    return _MARKER_PREFIX + str(UUID(allocation_id))
+    return f"cloud-agent allocation {UUID(allocation_id)}"
 
 
 def blazar_moment(value: object) -> datetime | None:
     """Read a Blazar date, which carries no zone and is UTC."""
-    if not isinstance(value, str) or not value:
+    try:
+        moment = datetime.fromisoformat(value.strip()) if isinstance(value, str) else None
+    except ValueError:
         return None
-    text = value.strip().replace("Z", "").replace("T", " ")
-    for pattern in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S", _BLAZAR_DATE):
-        try:
-            return datetime.strptime(text.split("+")[0], pattern).replace(tzinfo=UTC)
-        except ValueError:
-            continue
-    return None
+    return moment and (moment if moment.tzinfo else moment.replace(tzinfo=UTC))
 
 
 #: Idempotent, so every boot may run it: a rebooted node mounts the folder
@@ -221,21 +206,16 @@ _STORAGE_MOUNT = (
 def user_data(registration: NodeRegistration | None, keys: tuple[str, ...] = ()) -> str:
     """The cloud-init document a new node boots with, base64-encoded for Nova.
 
-    It prepares the sandbox storage path: the node's only disk is its root
-    disk, so a folder there is bound onto itself and listed in /etc/fstab, at
-    every early boot and before the node registers or accepts a deployment.
-    It installs the server SSH key's public half for the image's login user,
-    and, for a node that registers its host keys, a root-only unit that runs
-    the registration script at every boot, as the CloudLab profile's boot
-    service does. JSON is valid YAML, so the document is built without a YAML
-    writer. The token appears only here, readable by root on the node and by
-    the project's members through Nova, who administer its nodes already; the
-    control plane keeps only its hash.
+    It binds the sandbox storage folder onto itself at every early boot, before
+    the node accepts a deployment, installs the server SSH key's public half
+    for the image's login user and, for a node that registers its host keys, a
+    root-only unit that runs the registration script at every boot. JSON is
+    valid YAML. The token appears only here, readable by root on the node and
+    by the project's members through Nova, who administer its nodes already.
     """
     document: dict[str, Any] = {"bootcmd": [["sh", "-c", _STORAGE_MOUNT]]}
-    authorized = list(dict.fromkeys(keys))
-    if authorized:
-        document["ssh_authorized_keys"] = authorized
+    if keys:
+        document["ssh_authorized_keys"] = list(keys)
     if registration is not None:
         token = registration.token.get_secret_value()
         if not REGISTRATION_URL_PATTERN.match(registration.url) or not (
@@ -319,20 +299,7 @@ class ChameleonProvider(ComputeProvider):
             raise ProviderError(
                 "invalid_configuration", "A new server cannot name an existing instance"
             )
-        ssh_fields = (parsed.ssh_username, parsed.ssh_credential_ref)
-        trusts_list = parsed.host_key_source == "known_hosts"
-        if (any(ssh_fields) or parsed.ssh_known_hosts_ref) and not (
-            all(ssh_fields) and (parsed.ssh_known_hosts_ref or not trusts_list)
-        ):
-            raise ProviderError(
-                "invalid_configuration",
-                "SSH username, credential and host-key policy must be supplied together",
-            )
-        if not trusts_list and mode != "provision":
-            raise ProviderError(
-                "invalid_configuration",
-                "Only a node this control plane creates can register its host keys",
-            )
+        parsed.check_ssh_access(mode)
         return parsed.model_dump(mode="json", exclude_none=True)
 
     async def validate_connection(self, credential_ref: str) -> None:
@@ -341,41 +308,37 @@ class ChameleonProvider(ComputeProvider):
         _list(await self._get(session, "reservation", "/leases"), "leases")
 
     async def _get(self, session: Session, service: str, path: str) -> dict[str, Any]:
-        response = await self._api.call(session, service, "GET", path)
-        return json_object(response, service, "GET", path)
+        return (await self._api.call(session, service, "GET", path)).json()
 
     async def _named_id(
         self,
         session: Session,
         service: str,
         path: str,
-        key: str,
         name: str,
         *,
         published: tuple[str, object] | None = None,
-        canonical_uuid: bool = True,
     ) -> str:
         """The ID of the one active resource with this name, the site's own first.
 
         Anyone in the project can create an image or network with any name, so
         where the site publishes one (``published``: a field and the value the
         site's own resource carries) only those are considered. More than one
-        match is refused rather than picked by date: an administrator renames
-        one or chooses another name.
+        match is refused rather than picked by date.
 
-        Where the site publishes none, the project's own is used, and a
-        warning names its kind and name.
-
-        Glance and Neutron IDs are UUIDs, returned canonical. A Nova flavor ID
-        is a string of Nova's own and is returned as Nova gave it.
+        Glance and Neutron IDs are UUIDs, returned canonical. A flavor, which
+        has no ``published``, keeps its ID as Nova gave it.
         """
+        key = path.removesuffix("/detail").rpartition("/")[2]
+        kind = key.rstrip("s")
+        if published is not None:
+            path += "?" + urlencode({"name": name})
         items = [
             item
             for item in _list(await self._get(session, service, path), key)
             if item.get("name") == name
             and str(item.get("status", "active")).lower() in {"active", "available"}
         ]
-        kind = key.rstrip("s")
         if published is not None:
             field, value = published
             provider_items = [item for item in items if item.get(field) == value]
@@ -401,46 +364,23 @@ class ChameleonProvider(ComputeProvider):
                 "invalid_configuration", f"This Chameleon site has no {kind} named {name}."
             )
         found: str = items[0]["id"]
-        try:
-            if canonical_uuid:
-                return str(UUID(found))
+        if published is None:
             if re.fullmatch(_FLAVOR_ID, found):
                 return found
-        except ValueError:
-            pass
+        else:
+            with suppress(ValueError):
+                return str(UUID(found))
         raise ProviderError("invalid_response", f"Chameleon returned an invalid {kind} ID")
 
     async def _resolve_names(self, session: Session, config: ChameleonConfig) -> dict[str, str]:
-        """Find the image, flavor and networks once, before anything is reserved.
-
-        The site's own image is public, its tenant network shared and its
-        floating-IP network external; a project's resource of the same name
-        is used only where the site has none.
-        """
+        """Find the image, flavor and networks once, before anything is reserved."""
         return {
             "image_id": await self._named_id(
-                session,
-                "image",
-                "/v2/images?" + urlencode({"name": config.image}),
-                "images",
-                config.image,
-                published=("visibility", "public"),
+                session, "image", "/v2/images", config.image, published=("visibility", "public")
             ),
-            "flavor_id": await self._named_id(
-                session,
-                "compute",
-                "/flavors/detail",
-                "flavors",
-                config.flavor,
-                canonical_uuid=False,
-            ),
+            "flavor_id": await self._named_id(session, "compute", "/flavors/detail", config.flavor),
             "network_id": await self._named_id(
-                session,
-                "network",
-                "/v2.0/networks?" + urlencode({"name": config.network}),
-                "networks",
-                config.network,
-                published=("shared", True),
+                session, "network", "/v2.0/networks", config.network, published=("shared", True)
             ),
             "public_network_id": await self._public_network_id(session, config),
         }
@@ -449,8 +389,7 @@ class ChameleonProvider(ComputeProvider):
         return await self._named_id(
             session,
             "network",
-            "/v2.0/networks?" + urlencode({"name": config.public_network}),
-            "networks",
+            "/v2.0/networks",
             config.public_network,
             published=("router:external", True),
         )
@@ -490,7 +429,8 @@ class ChameleonProvider(ComputeProvider):
             "events": [],
         }
 
-    def _candidates(self, config: ChameleonConfig, skip: tuple[str, ...]) -> list[str | None]:
+    @staticmethod
+    def _candidates(config: ChameleonConfig, skip: tuple[str, ...]) -> list[str | None]:
         """Node types to request, most preferred first; None lets Blazar pick any host."""
         if config.node_type:
             return [config.node_type]
@@ -511,26 +451,22 @@ class ChameleonProvider(ComputeProvider):
         config = ChameleonConfig.model_validate(validated)
         session = await self._api.session(config.credential_ref)
         if request.mode == "attach":
-            lease = await self._lease(session, config, str(config.external_id))
+            external_id = str(config.external_id)
+            lease = await self._lease(session, config, external_id)
             if lease is not None and not self._single_host(lease):
                 # Release deletes the whole lease, so it may hold nothing else.
                 raise ProviderError(
                     "invalid_configuration",
                     "Only a Chameleon lease that reserves exactly one host can be attached",
                 )
-            observation = await self.inspect(
-                ResourceRef(
-                    external_id=str(config.external_id),
-                    config={**validated, "project_id": session.project_id}
-                    if session.project_id
-                    else validated,
-                )
-            )
+            if session.project_id:
+                validated["project_id"] = session.project_id
+            observation = await self.inspect(ResourceRef(external_id=external_id, config=validated))
             if observation.state == "terminated":
                 raise ProviderError("not_found", "The lease no longer exists")
-            return self._receipt(observation)
+            return observed(observation)
         resolved = await self._resolve_names(session, config)
-        name = lease_name(config, intent.allocation_id)
+        name = _lease_name(config, intent.allocation_id)
         if config.name and await self._leases_named(session, name):
             # Recovery adopts a lease by its name, so the name must be this create's alone.
             raise ProviderError(
@@ -539,7 +475,7 @@ class ChameleonProvider(ComputeProvider):
             )
         candidates = self._candidates(config, request.skip_node_types)
         public_network_id = resolved["public_network_id"]
-        marker = floating_ip_marker(intent.allocation_id)
+        marker = _floating_ip_marker(intent.allocation_id)
         # An IP an earlier attempt allocated is used, never left behind for a
         # reserved one: only this server's records would ever free it.
         if not await self._marked_ips(session, public_network_id, marker):
@@ -591,8 +527,8 @@ class ChameleonProvider(ComputeProvider):
         for index, node_type in enumerate(candidates):
             body = self._lease_body(name, config, node_type, public_network_id)
             try:
-                response = await self._api.call(session, "reservation", "POST", "/leases", body)
-                lease = self._lease_object(json_object(response, "reservation", "POST", "/leases"))
+                reply = await self._api.call(session, "reservation", "POST", "/leases", body)
+                lease = self._lease_object(reply.json())
             except ProviderError as exc:
                 if (
                     exc.code == "capacity_unavailable"
@@ -638,7 +574,7 @@ class ChameleonProvider(ComputeProvider):
             return held[0]
         body = {"floatingip": {"floating_network_id": public_network_id, "description": marker}}
         try:
-            response = await self._api.call(session, "network", "POST", "/v2.0/floatingips", body)
+            reply = await self._api.call(session, "network", "POST", "/v2.0/floatingips", body)
         except ProviderError as exc:
             if exc.diagnostics.get("provider_reason_code") == FLOATING_IP_UNAVAILABLE:
                 raise ProviderError(
@@ -656,7 +592,7 @@ class ChameleonProvider(ComputeProvider):
                 retryable=True,
                 diagnostics=exc.diagnostics,
             ) from None
-        created = json_object(response, "network", "POST", "/v2.0/floatingips").get("floatingip")
+        created = reply.json().get("floatingip")
         if not isinstance(created, dict) or not isinstance(created.get("id"), str):
             raise ProviderError("invalid_response", "Chameleon returned no floating IP")
         return created
@@ -697,32 +633,35 @@ class ChameleonProvider(ComputeProvider):
         return lease
 
     @staticmethod
-    def _single_host(lease: dict[str, Any]) -> bool:
-        """Whether the lease reserves one bare-metal host, so it holds one instance."""
-        hosts = [
+    def _reservations(lease: dict[str, Any], kind: str) -> list[dict[str, Any]]:
+        return [
             reservation
             for reservation in lease.get("reservations") or []
-            if isinstance(reservation, dict) and reservation.get("resource_type") == "physical:host"
+            if isinstance(reservation, dict) and reservation.get("resource_type") == kind
         ]
-        if len(hosts) != 1:
-            return False
+
+    def _single_host(self, lease: dict[str, Any]) -> bool:
+        """Whether the lease reserves one bare-metal host, so it holds one instance."""
+        hosts = self._reservations(lease, "physical:host")
         try:
-            return int(hosts[0].get("min", 0)) <= 1 and int(hosts[0].get("max", 0)) == 1
+            return (
+                len(hosts) == 1
+                and int(hosts[0].get("min", 0)) <= 1
+                and int(hosts[0].get("max", 0)) == 1
+            )
         except (TypeError, ValueError):
             return False
 
-    @staticmethod
-    def _reservation_ids(lease: dict[str, Any]) -> dict[str, str]:
-        found: dict[str, str] = {}
-        for reservation in lease.get("reservations") or []:
-            if not isinstance(reservation, dict) or not isinstance(reservation.get("id"), str):
-                continue
-            kind = reservation.get("resource_type")
-            if kind == "physical:host":
-                found["host_reservation_id"] = reservation["id"]
-            elif kind == "virtual:floatingip":
-                found["floatingip_reservation_id"] = reservation["id"]
-        return found
+    def _reservation_ids(self, lease: dict[str, Any]) -> dict[str, str]:
+        return {
+            field: reservation["id"]
+            for field, kind in (
+                ("host_reservation_id", "physical:host"),
+                ("floatingip_reservation_id", "virtual:floatingip"),
+            )
+            for reservation in self._reservations(lease, kind)
+            if isinstance(reservation.get("id"), str)
+        }
 
     def _lease_ref(
         self,
@@ -732,7 +671,7 @@ class ChameleonProvider(ComputeProvider):
         node_type: str | None,
         resolved: dict[str, str],
         session: Session,
-        marker: str | None = None,
+        marker: str | None,
     ) -> ResourceRef:
         external_id = str(UUID(lease["id"]))
         config = {
@@ -740,10 +679,7 @@ class ChameleonProvider(ComputeProvider):
             "external_id": external_id,
             "name": name,
             **self._reservation_ids(lease),
-            "image_id": resolved["image_id"],
-            "flavor_id": resolved["flavor_id"],
-            "network_id": resolved["network_id"],
-            "public_network_id": resolved["public_network_id"],
+            **resolved,
         }
         if marker is not None:
             config["floating_ip"] = "on_demand"
@@ -760,11 +696,7 @@ class ChameleonProvider(ComputeProvider):
         )
 
     async def _leases_named(self, session: Session, name: str) -> list[dict[str, Any]]:
-        """The project's leases with exactly this name.
-
-        Chameleon's Blazar filters by ``lease_name``; the name is compared here
-        as well, for a service that ignores the filter.
-        """
+        """The project's leases with exactly this name, for a service that ignores the filter too."""
         path = "/leases?" + urlencode({"lease_name": name})
         return [
             lease
@@ -772,44 +704,15 @@ class ChameleonProvider(ComputeProvider):
             if lease.get("name") == name
         ]
 
-    async def _adopt(
-        self,
-        session: Session,
-        config: ChameleonConfig,
-        validated: dict[str, Any],
-        name: str,
-        lease: dict[str, Any],
-        marker: str,
-    ) -> ProviderReceipt:
-        lease = self._lease_object(lease)
-        resolved = await self._resolve_names(session, config)
-        node_type = config.node_type or self._reserved_type(lease)
-        # A lease without a floating IP reservation was the on-demand fallback's.
-        on_demand = "floatingip_reservation_id" not in self._reservation_ids(lease)
-        ref = self._lease_ref(
-            validated, lease, name, node_type, resolved, session, marker if on_demand else None
-        )
-        return self._receipt(await self.inspect(ref))
-
-    @staticmethod
-    def _reserved_type(lease: dict[str, Any]) -> str | None:
-        for reservation in lease.get("reservations") or []:
-            if (
-                isinstance(reservation, dict)
-                and reservation.get("resource_type") == "physical:host"
-            ):
-                try:
-                    properties = json.loads(reservation.get("resource_properties") or "null")
-                except (TypeError, ValueError):
-                    return None
-                if (
-                    isinstance(properties, list)
-                    and len(properties) == 3
-                    and properties[0] in {"=", "=="}
-                    and properties[1] == "$node_type"
-                    and isinstance(properties[2], str)
-                ):
-                    return properties[2]
+    def _reserved_type(self, lease: dict[str, Any]) -> str | None:
+        for reservation in self._reservations(lease, "physical:host"):
+            try:
+                properties = json.loads(reservation.get("resource_properties") or "null")
+            except (TypeError, ValueError):
+                return None
+            match properties:
+                case ["=" | "==", "$node_type", str(node_type)]:
+                    return node_type
         return None
 
     async def recover_acquire(self, intent: OperationIntent) -> AcquisitionResolution:
@@ -825,28 +728,26 @@ class ChameleonProvider(ComputeProvider):
         validated = self.validate_config(intent.acquisition.mode, intent.acquisition.config)
         external_id = intent.known_external_id or validated.get("external_id")
         if external_id:
-            receipt = self._receipt(
-                await self.inspect(ResourceRef(external_id=external_id, config=validated))
-            )
-            return AcquisitionResolution(outcome=receipt.outcome, receipt=receipt)
-        config = ChameleonConfig.model_validate(validated)
-        session = await self._api.session(config.credential_ref)
-        name = lease_name(config, intent.allocation_id)
-        leases = await self._leases_named(session, name)
-        if len(leases) != 1:
-            return AcquisitionResolution(outcome="unknown")
-        receipt = await self._adopt(
-            session, config, validated, name, leases[0], floating_ip_marker(intent.allocation_id)
-        )
+            ref = ResourceRef(external_id=external_id, config=validated)
+        else:
+            config = ChameleonConfig.model_validate(validated)
+            session = await self._api.session(config.credential_ref)
+            name = _lease_name(config, intent.allocation_id)
+            leases = await self._leases_named(session, name)
+            if len(leases) != 1:
+                return AcquisitionResolution(outcome="unknown")
+            lease = self._lease_object(leases[0])
+            resolved = await self._resolve_names(session, config)
+            node_type = config.node_type or self._reserved_type(lease)
+            # A lease without a floating IP reservation was the on-demand fallback's.
+            reserved = self._reservations(lease, "virtual:floatingip")
+            marker = None if reserved else _floating_ip_marker(intent.allocation_id)
+            ref = self._lease_ref(validated, lease, name, node_type, resolved, session, marker)
+        receipt = observed(await self.inspect(ref))
         return AcquisitionResolution(outcome=receipt.outcome, receipt=receipt)
 
     async def release_unacquired(self, intent: OperationIntent) -> None:
-        """Free the public IP a provision allocated before its lease existed.
-
-        Acquire keeps it when the lease is refused and freeing fails, or when
-        the allocation went unanswered; a server retired then has no lease to
-        name it, so it is found by the allocation's description.
-        """
+        """Free the public IP a provision allocated before its lease existed."""
         if intent.acquisition is None or intent.acquisition.mode != "provision":
             return
         config = ChameleonConfig.model_validate(
@@ -855,17 +756,7 @@ class ChameleonProvider(ComputeProvider):
         session = await self._api.session(config.credential_ref)
         public_network_id = await self._public_network_id(session, config)
         await self._free_on_demand_ips(
-            session, public_network_id, floating_ip_marker(intent.allocation_id)
-        )
-
-    @staticmethod
-    def _receipt(observation: ResourceObservation) -> ProviderReceipt:
-        return ProviderReceipt(
-            outcome="confirmed"
-            if observation.state in {"ready", "terminated", "failed"}
-            else "pending",
-            resource=observation.ref,
-            observation=observation,
+            session, public_network_id, _floating_ip_marker(intent.allocation_id)
         )
 
     @staticmethod
@@ -938,10 +829,9 @@ class ChameleonProvider(ComputeProvider):
     async def _floating_ip(
         self, session: Session, config: ChameleonConfig, port_id: str | None
     ) -> dict[str, Any] | None:
-        """The lease's reserved floating IP, the server's on-demand one, or the one on its port.
+        """The server's floating IP: the reserved one, its on-demand one, or the one on its port.
 
-        Of a server's on-demand IPs, the one on its port is preferred; a second
-        exists only when an allocation's answer was lost and is freed with it.
+        A second on-demand IP exists only when an allocation's answer was lost.
         """
         if config.floating_ip == "on_demand" and config.public_network_id:
             held = await self._marked_ips(
@@ -951,7 +841,7 @@ class ChameleonProvider(ComputeProvider):
             chosen = on_port or held
             return chosen[0] if chosen else None
         if config.floatingip_reservation_id:
-            query = "tags=" + quote(f"reservation:{config.floatingip_reservation_id}", safe="")
+            query = urlencode({"tags": f"reservation:{config.floatingip_reservation_id}"})
         elif port_id:
             query = urlencode({"port_id": port_id})
         else:
@@ -968,7 +858,7 @@ class ChameleonProvider(ComputeProvider):
         session = await self._api.session(config.credential_ref)
         lease = await self._lease(session, config, external_id)
         lease_status = str((lease or {}).get("status") or "unknown").upper()
-        if lease is None or lease_status in {"TERMINATED", "DELETED"}:
+        if lease is None or lease_status in _ENDED_LEASE:
             # A lease that ends on its own is never released, so its on-demand
             # IP is freed by the first read that finds it gone; until then the
             # read fails and is tried again.
@@ -1011,18 +901,11 @@ class ChameleonProvider(ComputeProvider):
     def _state(
         lease_status: str, server: dict[str, Any] | None, address: str | None
     ) -> Literal["pending", "ready", "failed", "terminated", "unknown"]:
-        if lease_status in {"TERMINATED", "DELETED"}:
+        if lease_status in _ENDED_LEASE:
             return "terminated"
         if lease_status == "ERROR":
             return "failed"
-        if lease_status in {
-            "CREATING",
-            "PENDING",
-            "STARTING",
-            "UPDATING",
-            "TERMINATING",
-            "DELETING",
-        }:
+        if lease_status in _PENDING_LEASE:
             return "pending"
         if lease_status != "ACTIVE":
             return "unknown"
@@ -1042,32 +925,11 @@ class ChameleonProvider(ComputeProvider):
         config: ChameleonConfig, external_id: str, server: dict[str, Any], address: str | None
     ) -> NodeObservation:
         server_id = str(UUID(str(server["id"])))
-        connection = None
-        if (
-            address
-            and config.ssh_username
-            and config.ssh_credential_ref
-            and (config.ssh_known_hosts_ref or config.host_key_source == "registration")
-        ):
-            try:
-                address = _SSH_ADDRESS.validate_python(address)
-            except ValidationError:
-                raise ProviderError(
-                    "invalid_response", "Chameleon returned an invalid floating IP"
-                ) from None
-            connection = SshConnection(
-                address=address,
-                username=config.ssh_username,
-                credential_ref=config.ssh_credential_ref,
-                known_hosts_ref=config.ssh_known_hosts_ref
-                if config.host_key_source == "known_hosts"
-                else None,
-            )
         return NodeObservation(
             provider_node_id=server_id,
             instance_identity=f"{external_id}:{server_id}",
             display_name=str(server.get("name") or server_id)[:128],
-            connection=connection,
+            connection=config.connection(address) if address else None,
         )
 
     async def advance(
@@ -1169,16 +1031,7 @@ class ChameleonProvider(ComputeProvider):
             if exc.code == "result_unknown":
                 return ProviderReceipt(outcome="unknown", resource=ref, diagnostics=exc.diagnostics)
             raise
-        try:
-            observation = await self.inspect(ref)
-        except ProviderError as exc:
-            return ProviderReceipt(outcome="unknown", resource=ref, diagnostics=exc.diagnostics)
-        outcome: Literal["confirmed", "pending"] = (
-            "confirmed"
-            if observation.expires_at and request.granted_by(observation.expires_at)
-            else "pending"
-        )
-        return ProviderReceipt(outcome=outcome, resource=ref, observation=observation)
+        return await observed_extension(self, ref, request)
 
     async def release(self, ref: ResourceRef, intent: OperationIntent) -> ProviderReceipt:
         """Delete the lease by its UUID; Blazar removes its instance and floating IP.
@@ -1193,9 +1046,7 @@ class ChameleonProvider(ComputeProvider):
         external_id = str(UUID(ref.external_id))
         session = await self._api.session(config.credential_ref)
         try:
-            response = await self._api.call(
-                session, "reservation", "DELETE", f"/leases/{external_id}"
-            )
+            reply = await self._api.call(session, "reservation", "DELETE", f"/leases/{external_id}")
         except ProviderError as exc:
             if exc.code == "not_found" and self._absence_proven(session, config):
                 return await self._released(session, config, self._gone(ref, "lease_absent"))
@@ -1203,10 +1054,10 @@ class ChameleonProvider(ComputeProvider):
                 return ProviderReceipt(outcome="unknown", resource=ref, diagnostics=exc.diagnostics)
             raise
         # Chameleon's Blazar answers 200 with an empty object; upstream, 204.
-        if response.status_code not in {200, 204}:
+        if reply.status not in {200, 204}:
             return ProviderReceipt(outcome="unknown", resource=ref)
         return await self._released(
-            session, config, self._gone(ref, "delete_acknowledged", response.status_code)
+            session, config, self._gone(ref, "delete_acknowledged", reply.status)
         )
 
     async def _released(

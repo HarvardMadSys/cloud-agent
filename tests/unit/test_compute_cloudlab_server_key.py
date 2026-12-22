@@ -1,11 +1,4 @@
-"""A new CloudLab experiment accepts its server's SSH key, as a Chameleon node does.
-
-Chameleon always installed the public half of the SSH key a server signs in
-with. CloudLab installed only the key pasted in CloudLab defaults, so a server
-whose SSH key was not pasted there, or added to the CloudLab account by hand,
-came up refusing the key it was set up with. CloudLab takes one extra key per
-experiment: the server's own goes there unless CloudLab defaults name another.
-"""
+"""A new CloudLab experiment accepts its server's SSH key, as a Chameleon node does."""
 
 from __future__ import annotations
 
@@ -53,7 +46,6 @@ PUBLIC_HALF = (
 
 
 def _cloudlab():
-    """A CloudLab adapter, and the experiment requests it sends."""
     sent: list[httpx.Request] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
