@@ -26,6 +26,7 @@ on public addresses, are refused like the metadata service: nothing opens them.
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -452,6 +453,24 @@ def validate_endpoint(raw: str, policy: EgressPolicy) -> NormalizedEndpoint:
     return endpoint
 
 
+async def resolve_checked(endpoint: NormalizedEndpoint, policy: EgressPolicy) -> tuple[str, ...]:
+    """Resolve ``endpoint`` as it will be dialled, check every address and pin them.
+
+    The one egress check before a request leaves: the name is looked up under
+    the spelling the connection layer dials (``getaddrinfo`` applies the 2003
+    IDNA codec, so a unicode label typed as is would resolve as a different
+    domain), and every answer goes through :func:`check_addresses`, which pins
+    them for this task's dial. Raises :class:`EndpointRejected` when the policy
+    refuses an address or the name resolves to none, and :class:`OSError` when
+    the lookup itself fails; either way nothing has been sent.
+    """
+    loop = asyncio.get_running_loop()
+    infos = await loop.getaddrinfo(dial_host(endpoint.host), endpoint.port, type=0)
+    # In the resolver's order, once each: the pin keeps that order for the dial.
+    addresses = dict.fromkeys(str(info[4][0]) for info in infos)
+    return check_addresses(endpoint.host, addresses, policy)
+
+
 def sanitize_headers(headers: Mapping[str, str], *, max_bytes: int = 8192) -> dict[str, str]:
     """Strip headers a connection may not set, and bound what is left.
 
@@ -571,6 +590,7 @@ __all__ = [
     "pinned_addresses",
     "policy_from_environment",
     "protected_policy",
+    "resolve_checked",
     "resource_covers",
     "sanitize_headers",
     "validate_endpoint",

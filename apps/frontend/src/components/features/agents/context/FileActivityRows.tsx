@@ -29,6 +29,7 @@ import {
 } from './fileActivityPresent';
 import { OPERATIONS_PAGE } from './fileActivityLimits';
 import { CHANGE_INK } from '@/components/features/agents/changeInks';
+import { CHIP } from '@/components/features/agents/chipInks';
 
 export function FileRow({
   row,
@@ -137,7 +138,7 @@ function RowSummary({
     <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
       {rowHasUnsettled(row) ? (
         <span
-          className="text-amber-600 dark:text-amber-400"
+          className="text-status-warning"
           title={
             row.failed > 0
               ? t('files.row.failed', { count: row.failed })
@@ -192,10 +193,10 @@ function Count({
 }) {
   if (value <= 0) return null;
   const colour = {
-    read: 'bg-slate-500/15 text-slate-600 dark:bg-slate-400/20 dark:text-slate-300',
-    write: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300',
-    search: 'bg-amber-500/15 text-amber-600 dark:text-amber-300',
-    image: 'bg-pink-500/15 text-pink-600 dark:text-pink-300',
+    read: CHIP.slate,
+    write: CHIP.emerald,
+    search: CHIP.amber,
+    image: CHIP.pink,
   }[tone];
   return (
     <span

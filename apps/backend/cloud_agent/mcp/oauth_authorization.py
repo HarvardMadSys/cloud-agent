@@ -26,7 +26,6 @@ with; the API maps them, and `SignInUnavailable`, onto HTTP.
 
 from __future__ import annotations
 
-import asyncio
 import json
 from collections.abc import Mapping
 from contextlib import suppress
@@ -442,14 +441,13 @@ async def post_json(
     """
     import httpx
 
-    from cloud_agent.mcp.net_policy import check_addresses, validate_endpoint
+    from cloud_agent.mcp.net_policy import resolve_checked, validate_endpoint
     from cloud_agent.mcp.network_failure import network_failure
     from cloud_agent.mcp.transports import TransportError, pinned_transport, read_bounded
 
     try:
         endpoint = validate_endpoint(url, policy)
-        loop_addresses = await resolve_addresses(endpoint.host, endpoint.port)
-        check_addresses(endpoint.host, loop_addresses, policy)
+        await resolve_checked(endpoint, policy)
     except EndpointRejected as exc:
         raise _invalid(str(exc)) from exc
     except OSError as exc:
@@ -494,26 +492,11 @@ async def post_json(
     return document
 
 
-async def resolve_addresses(host: str, port: int) -> list[str]:
-    """Resolve a host to its addresses, for the egress check.
-
-    Under the spelling the connection layer dials rather than the one that was
-    typed: ``getaddrinfo`` applies the 2003 IDNA codec, so a unicode label
-    resolves as a different domain from the one httpx connects to.
-    """
-    from cloud_agent.mcp.net_policy import dial_host
-
-    loop = asyncio.get_running_loop()
-    infos = await loop.getaddrinfo(dial_host(host), port, type=0)
-    return [str(info[4][0]) for info in infos]
-
-
 __all__ = [
     "AuthorizationStarted",
     "ClientIdNeeded",
     "SignInUnavailable",
     "callback_url",
     "post_json",
-    "resolve_addresses",
     "start_authorization",
 ]

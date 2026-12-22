@@ -384,7 +384,7 @@ describe('FileActivity', () => {
     expect(detail.closest('li')).not.toHaveClass('opacity-70');
   });
 
-  it('shows a skipped or cancelled edit in grey and a failed one in amber', async () => {
+  it('shows a skipped or cancelled edit in grey and a failed one in the warning amber', async () => {
     const edit = { ...page().operations[0], tool: 'Edit', action: 'edit', kind: 'edit' as const };
     mockedOperations.mockResolvedValue({
       ...page(),
@@ -399,9 +399,9 @@ describe('FileActivity', () => {
     await screen.findByText('app.ts');
     fireEvent.click(screen.getByLabelText('Show operations on app.ts'));
     const skipped = await screen.findByText(/· skipped/);
-    expect(skipped.className).not.toMatch(/amber/);
-    expect(screen.getByText(/· cancelled/).className).not.toMatch(/amber/);
-    expect(screen.getByText(/· failed/)).toHaveClass('text-amber-600');
+    expect(skipped.className).not.toMatch(/amber|warning/);
+    expect(screen.getByText(/· cancelled/).className).not.toMatch(/amber|warning/);
+    expect(screen.getByText(/· failed/)).toHaveClass('text-status-warning');
   });
 
   it('groups one multi-file patch by its section inside the file', async () => {
