@@ -9,7 +9,9 @@ import { getErrorMessage } from '@/lib/utils/errors';
 
 import { NodeTypesField, NumericField, RegisteredHostKeys, Section } from './autoscaling-ui';
 import { Time } from '../shared';
-import { buttonClass, Field, inputClass } from './compute-ui';
+import { FINE_PRINT } from '../console';
+import { SUBGROUP_HEADING } from '../settings/settingRows';
+import { buttonClass, Field, FORM_ROW, inputClass, TEXT_LINK } from './compute-ui';
 
 export function parseBindings(value: string): Record<string, unknown> {
   const parsed = JSON.parse(value) as unknown;
@@ -92,14 +94,11 @@ function PreferredNodeInventory({
 }) {
   const { availability, availabilityLoading, availabilityError } = usePreferredNodes();
   return (
-    <section
-      className="space-y-3 rounded-xl border border-border bg-surface p-3"
-      aria-label="Preferred CloudLab node types"
-    >
+    <section className={`${FORM_ROW} space-y-2`} aria-label="Preferred CloudLab node types">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h4 className="text-sm font-medium">Preferred node inventory</h4>
-          <p className="mt-1 text-xs text-secondary">
+          <h4 className={`pt-0 ${SUBGROUP_HEADING}`}>Preferred node inventory</h4>
+          <p className={`mt-1 ${FINE_PRINT}`}>
             Newer general-purpose types with more than 20 total nodes, at least 16 physical cores,
             and 128 GiB RAM. Types remain listed when none are free. Use pins one type for this
             pool.
@@ -127,14 +126,14 @@ function PreferredNodeInventory({
         </p>
       )}
       {availability && availability.nodes.length > 0 && (
-        <ul className="divide-y divide-border" aria-label="Preferred node availability">
+        <ul className="divide-y divide-border/60" aria-label="Preferred node availability">
           {availability.nodes.map((node) => (
             <li
               key={`${node.site}:${node.node_type}`}
               className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
             >
               <div>
-                <p className="text-sm font-medium">
+                <p className="text-sm font-medium text-foreground">
                   {node.node_type} · {node.available} free of {node.total}
                 </p>
                 <p className="text-xs text-secondary">
@@ -158,7 +157,7 @@ function PreferredNodeInventory({
       <p className="text-xs text-secondary">
         Live counts from{' '}
         <a
-          className="underline"
+          className={TEXT_LINK}
           href="https://www.cloudlab.us/portal-hardware.php"
           target="_blank"
           rel="noreferrer"
@@ -218,7 +217,7 @@ export default function CloudLabExperimentSettings({
 
   return (
     <Section title="CloudLab experiment">
-      <div className="grid gap-4 sm:grid-cols-2">
+      <>
         <Field label="CloudLab project">
           <input
             className={inputClass}
@@ -290,9 +289,9 @@ export default function CloudLabExperimentSettings({
             }
           />
         </Field>
-      </div>
+      </>
       <NodeTypesField value={nodeTypes} onChange={onNodeTypes} />
-      <p className="text-xs text-secondary">
+      <p className={`${FORM_ROW} text-xs leading-5 text-secondary`}>
         Allocations try each type from top to bottom. Enter one type per line, or separate with
         commas. Free counts below do not change this order. Leave blank to use the profile&apos;s
         hardware.
@@ -313,7 +312,7 @@ export default function CloudLabExperimentSettings({
         />
       </Field>
       {selectedType && (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface p-3 text-sm">
+        <div className={`${FORM_ROW} flex flex-wrap items-center gap-3 text-sm text-foreground`}>
           <span>
             Hardware pinned to {selectedType} by profile parameter {nodeTypeBinding}.
           </span>

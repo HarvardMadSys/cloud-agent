@@ -1,6 +1,7 @@
 import type { CloudLabAutoscalingPolicy } from '@/lib/api/compute';
 
 import { NumericField, Section } from './autoscaling-ui';
+import { CHECK_ROW, FORM_ROW } from './compute-ui';
 
 /** Whether the pool scales, why it cannot be enabled yet, and its host range. */
 export default function AutoscalingPoolSize({
@@ -16,7 +17,7 @@ export default function AutoscalingPoolSize({
 }) {
   return (
     <Section title="Pool size">
-      <label className="flex items-start gap-3 text-sm">
+      <label className={CHECK_ROW}>
         <input
           className="mt-1 h-4 w-4"
           type="checkbox"
@@ -28,19 +29,19 @@ export default function AutoscalingPoolSize({
         />
         <span>
           <span className="block font-medium">Enable {providerLabel} auto-scaling</span>
-          <span className="mt-1 block text-xs text-secondary">
+          <span className="block text-xs leading-5 text-secondary">
             The control plane adds pool Hosts only after sustained queue pressure.
           </span>
         </span>
       </label>
       {enableBlockers.length > 0 && (
-        <ul className="space-y-1 rounded-xl border border-status-warning/20 bg-status-warning/5 p-4 text-sm text-status-warning">
+        <ul className={`${FORM_ROW} space-y-1 text-sm leading-6 text-status-warning`}>
           {enableBlockers.map((blocker) => (
             <li key={blocker}>{blocker}</li>
           ))}
         </ul>
       )}
-      <div className="grid grid-cols-2 gap-4">
+      <>
         <NumericField
           label="Minimum hosts"
           value={policy.min_hosts}
@@ -55,7 +56,7 @@ export default function AutoscalingPoolSize({
           max={8}
           onChange={(value) => changePolicy((current) => ({ ...current, max_hosts: value }))}
         />
-      </div>
+      </>
     </Section>
   );
 }

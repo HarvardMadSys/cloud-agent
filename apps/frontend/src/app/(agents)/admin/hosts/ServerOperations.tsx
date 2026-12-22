@@ -9,8 +9,9 @@ import {
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { Status } from '../console';
 import { Time } from '../shared';
-import { buttonClass, ErrorNotice } from './compute-ui';
+import { buttonClass, ErrorNotice, operationTone, PanelSection, WARNING_TEXT } from './compute-ui';
 import { ServerFixes } from './ServerCheckNotice';
 
 // The server's newest setup, when it stopped on reasons a retry can get past.
@@ -67,31 +68,41 @@ function StoppedSetup({
   }
 
   return (
-    <section
-      aria-label="Setup needs attention"
-      className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-200"
-    >
-      <p className="font-medium">Setup stopped. Fix the server, then retry setup.</p>
-      {setup.blocked_reasons.length ? (
-        <ServerFixes
-          reasons={setup.blocked_reasons}
-          user={allocation.nodes.find((node) => node.username)?.username ?? '<user>'}
-          path={allocation.sandbox_storage_path ?? '<path>'}
-          address={allocation.nodes.find((node) => node.address)?.address}
-        />
-      ) : (
-        <p>{setup.message}</p>
-      )}
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className={buttonClass} disabled={busy} onClick={() => void retry()}>
-          {busy ? 'Retrying setup…' : 'Retry setup'}
-        </button>
-        <button type="button" className="underline" onClick={() => onShowOperation(id)}>
-          Show the operation
-        </button>
+    <PanelSection title="Setup" label="Setup needs attention">
+      <div className="space-y-3 pt-2 text-sm leading-6 text-foreground">
+        <p className={`${WARNING_TEXT} font-medium`}>
+          Setup stopped. Fix the server, then retry setup.
+        </p>
+        {setup.blocked_reasons.length ? (
+          <ServerFixes
+            reasons={setup.blocked_reasons}
+            user={allocation.nodes.find((node) => node.username)?.username ?? '<user>'}
+            path={allocation.sandbox_storage_path ?? '<path>'}
+            address={allocation.nodes.find((node) => node.address)?.address}
+          />
+        ) : (
+          <p>{setup.message}</p>
+        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={busy}
+            onClick={() => void retry()}
+          >
+            {busy ? 'Retrying setup…' : 'Retry setup'}
+          </button>
+          <button
+            type="button"
+            className="ui-focus-ring rounded underline underline-offset-2"
+            onClick={() => onShowOperation(id)}
+          >
+            Show the operation
+          </button>
+        </div>
+        <ErrorNotice error={error} />
       </div>
-      <ErrorNotice error={error} />
-    </section>
+    </PanelSection>
   );
 }
 
@@ -99,12 +110,80 @@ function StoppedSetup({
 /** When an operation last changed, so an entry says whether it is today's. */
 export function OperationTime({ operation }: { operation: ComputeOperation }) {
   const at = operation.updated_at || operation.created_at;
+  return <Time value={at} fallback="Not observed" className="mt-0.5 block text-xs text-muted" />;
+}
+
+const ENTRY =
+  'ui-focus-ring block w-full rounded border-b border-border/60 px-1 py-3 text-left text-sm leading-5 text-foreground transition-colors hover:bg-surface-muted/50';
+
+/** One operation in a list: what it is, its state with a dot, what it last said and when. */
+function OperationEntry({
+  operation,
+  name,
+  onOpen,
+}: {
+  operation: ComputeOperation;
+  /** The server it is for, where the list holds several servers'. */
+  name?: string;
+  onOpen: (id: string) => void;
+}) {
   return (
-    <Time
-      value={at}
-      fallback="Not observed"
-      className="mt-1 block text-xs text-gray-500 dark:text-gray-400"
-    />
+    <button type="button" className={ENTRY} onClick={() => onOpen(operation.id)}>
+      <Status tone={operationTone(operation.state)}>
+        <span>
+          {operation.kind} · {name === undefined ? '' : `${name} · `}
+          {operation.state}
+        </span>
+      </Status>
+      <span className="mt-0.5 block text-xs text-secondary">
+        {name === undefined ? operation.message : operation.message || operation.step}
+      </span>
+      <OperationTime operation={operation} />
+    </button>
+  );
+}
+
+/** The Activity panel: the operations still going, or the recent ones. */
+export function OperationList({
+  operations,
+  active,
+  showAll,
+  onShowAll,
+  nameOf,
+  onOpen,
+}: {
+  operations: ComputeOperation[];
+  active: number;
+  showAll: boolean;
+  onShowAll: (showAll: boolean) => void;
+  nameOf: (operation: ComputeOperation) => string;
+  onOpen: (id: string) => void;
+}) {
+  return (
+    <>
+      <div className="flex items-center justify-between gap-3 border-b border-border pb-2 text-sm">
+        <span className="text-muted">{active} active</span>
+        <button
+          type="button"
+          className="ui-focus-ring rounded text-secondary underline underline-offset-4 hover:text-foreground"
+          onClick={() => onShowAll(!showAll)}
+        >
+          {showAll ? 'Show active operations' : 'Show recent operations'}
+        </button>
+      </div>
+      {operations.length === 0 && (
+        <p className="py-6 text-center text-sm text-secondary">
+          No {showAll ? 'recent' : 'active'} operations.
+        </p>
+      )}
+      <ul>
+        {operations.map((operation) => (
+          <li key={operation.id}>
+            <OperationEntry operation={operation} name={nameOf(operation)} onOpen={onOpen} />
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -122,15 +201,6 @@ export function ServerActivity({
     return <p className="py-6 text-sm text-secondary">No operations for this server.</p>;
   }
   return own.map((operation) => (
-    <button
-      key={operation.id}
-      type="button"
-      className="block w-full border-b border-gray-100 py-4 text-left text-sm dark:border-white/5"
-      onClick={() => onOpen(operation.id)}
-    >
-      {operation.kind} · {operation.state}
-      <span className="mt-1 block text-xs text-secondary">{operation.message}</span>
-      <OperationTime operation={operation} />
-    </button>
+    <OperationEntry key={operation.id} operation={operation} onOpen={onOpen} />
   ));
 }

@@ -8,7 +8,8 @@ import type {
 } from '@/lib/api/compute';
 
 import { CREDENTIALS_SETUP, SSH_KEY_SECTION, providerSettingsSection } from './ComputeCredentials';
-import { buttonClass } from './compute-ui';
+import { EMPTY_VALUE, Fact, Facts } from '../console';
+import { buttonClass, PanelSection, TEXT_LINK, WARNING_TEXT } from './compute-ui';
 import SshKeyFacts from './SshKeyFacts';
 import SshKeyName from './SshKeyName';
 
@@ -59,40 +60,35 @@ export function SshKeySummary({
   if (!needed) return null;
   const href = `${CREDENTIALS_SETUP}#${SSH_KEY_SECTION}`;
   return (
-    <section
-      className="space-y-3 border-t border-gray-200 pt-5 dark:border-white/10"
-      aria-label="SSH key"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">SSH key</h3>
-        <Link className="text-sm underline underline-offset-2" href={href}>
+    <PanelSection
+      title="SSH key"
+      actions={
+        <Link className={`text-sm ${TEXT_LINK}`} href={href}>
           Change the SSH key
         </Link>
-      </div>
+      }
+    >
       {sshKey ? (
-        <>
+        <div className="space-y-3 pt-2.5">
           <SshKeyName sshKey={sshKey} />
-          <p className="text-sm">
+          <p className="text-sm leading-6 text-secondary">
             Every server signs in with this key.
             {install && " Add its public key to the SSH user's ~/.ssh/authorized_keys here."}
           </p>
           {install && <SshKeyFacts connection={sshKey} />}
-        </>
+        </div>
       ) : (
-        <div
-          role="alert"
-          className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-200"
-        >
-          <p>
+        <div role="alert" className="pt-2.5">
+          <p className={WARNING_TEXT}>
             Choose the SSH key every server signs in with, under SSH key in Settings → Compute,
             before adding this server.
           </p>
-          <Link className={`${buttonClass} mt-3 bg-white dark:bg-gray-900`} href={href}>
+          <Link className={`${buttonClass} mt-3`} href={href}>
             Open SSH key settings
           </Link>
         </div>
       )}
-    </section>
+    </PanelSection>
   );
 }
 
@@ -118,46 +114,37 @@ export default function SettingsSummary({
   const href = `${CREDENTIALS_SETUP}#${providerSettingsSection(provider.id)}`;
   const title = `${provider.label} settings`;
   return (
-    <section
-      className="space-y-3 border-t border-gray-200 pt-5 dark:border-white/10"
-      aria-label={title}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">{title}</h3>
-        <Link className="text-sm underline underline-offset-2" href={href}>
+    <PanelSection
+      title={title}
+      actions={
+        <Link className={`text-sm ${TEXT_LINK}`} href={href}>
           Change in Settings → Compute
         </Link>
-      </div>
-      <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
+      }
+    >
+      <Facts>
         {fields.map((field) => {
           const value = shown(field);
           return (
-            <div key={field.key} className="contents">
-              <dt className="text-secondary">{field.label}</dt>
-              <dd
-                className={`min-w-0 truncate ${value ? '' : 'text-secondary'}`}
-                title={value || undefined}
-              >
+            <Fact key={field.key} label={field.label}>
+              <span className={value ? undefined : EMPTY_VALUE} title={value || undefined}>
                 {value || 'Not set'}
-              </dd>
-            </div>
+              </span>
+            </Fact>
           );
         })}
-      </dl>
+      </Facts>
       {missing.length > 0 && (
-        <div
-          role="alert"
-          className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-200"
-        >
-          <p>
+        <div role="alert" className="pt-2.5">
+          <p className={WARNING_TEXT}>
             Set {missing.map((field) => field.label).join(', ')} under {provider.label} defaults in
             Settings → Compute before adding this server.
           </p>
-          <Link className={`${buttonClass} mt-3 bg-white dark:bg-gray-900`} href={href}>
+          <Link className={`${buttonClass} mt-3`} href={href}>
             Open {provider.label} settings
           </Link>
         </div>
       )}
-    </section>
+    </PanelSection>
   );
 }

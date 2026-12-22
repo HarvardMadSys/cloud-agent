@@ -17,6 +17,7 @@
 import type { AgentHostCapacityHistory, CapacityRange } from '@/lib/api/admin';
 import { Select } from '@/components/ui/Select';
 
+import { FINE_PRINT, QUICK_VIEW, SECTION_HEADING, Status } from '../console';
 import CapacityChart from './CapacityChart';
 import { CAPACITY_RANGES, formatUtcTimestamp, rangeLabel } from './capacity';
 import { type SandboxSummary, reasonLabel } from './sandboxCapacity';
@@ -94,11 +95,9 @@ export default function CapacityPanel({
 
   return (
     <div id={id}>
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-border pb-2">
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-50">
-            Capacity · {name}
-          </h3>
+          <h3 className={SECTION_HEADING}>Capacity · {name}</h3>
           {/* Which enrollment the curve belongs to — **only when there is a
               choice.** A physical row can be several enrollments, and a curve
               silently mixing them would be a different machine's load under
@@ -111,7 +110,7 @@ export default function CapacityPanel({
               from it by a suffix. What is left is the case where no enrollment
               reports anything at all, which is the one fact the empty charts
               below cannot state for themselves. */}
-          <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px]">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs leading-5">
             {sources.length > 1 ? (
               <span className="inline-flex items-center gap-1.5">
                 <label htmlFor={switcherId} className="text-secondary">
@@ -121,7 +120,7 @@ export default function CapacityPanel({
                   id={switcherId}
                   value={source ?? ''}
                   onValueChange={onSourceChange}
-                  className="rounded-md border border-border-strong bg-surface px-1.5 py-0.5 text-[12px] font-medium text-foreground"
+                  className="ui-input min-h-9 px-2 py-1 text-xs font-medium text-foreground [@media(pointer:coarse)]:min-h-11"
                   options={sources.map((option) => ({ value: option, label: option }))}
                 />
               </span>
@@ -136,22 +135,14 @@ export default function CapacityPanel({
         {/* One control, one selected item. Crimson is the colour of the data on
             this page; the loudest fill on the screen was a time-range button,
             which is a control, not a reading. */}
-        <div
-          role="group"
-          aria-label="Time range"
-          className="flex shrink-0 items-center gap-0.5 rounded-lg bg-gray-200/60 p-0.5 dark:bg-white/10"
-        >
+        <div role="group" aria-label="Time range" className="flex shrink-0 items-center gap-1">
           {CAPACITY_RANGES.map((option) => (
             <button
               key={option}
               type="button"
               aria-pressed={range === option}
               onClick={() => onRangeChange(option)}
-              className={`rounded-md px-2.5 py-1 text-xs transition-colors ${
-                range === option
-                  ? 'bg-white font-semibold text-gray-900 shadow-sm dark:bg-gray-900 dark:text-gray-50'
-                  : 'font-medium text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100'
-              }`}
+              className={`ui-focus-ring ${QUICK_VIEW} [@media(pointer:coarse)]:min-h-11`}
             >
               {rangeLabel(option)}
             </button>
@@ -160,21 +151,25 @@ export default function CapacityPanel({
       </div>
 
       {stale && (
-        <p className="mt-3 text-xs text-amber-700 dark:text-amber-300">
+        <p className="mt-3 text-xs leading-5 text-status-warning">
           The last observation is stale. Its last values remain visible, and the curve is not
           extended to now.
         </p>
       )}
       {restarted && (
-        <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+        <p className="mt-2 text-xs leading-5 text-status-warning">
           This host re-enrolled, so its history restarts from the new enrollment.
         </p>
       )}
 
       {error !== null && (
-        <p role="alert" className="mt-3 text-xs text-red-700 dark:text-red-400">
+        <p role="alert" className="mt-3 text-xs leading-5 text-status-error">
           History could not be read: {error}
-          <button type="button" onClick={onRetry} className="ml-2 underline">
+          <button
+            type="button"
+            onClick={onRetry}
+            className="ui-focus-ring ml-2 rounded underline underline-offset-2"
+          >
             Retry
           </button>
         </p>
@@ -184,11 +179,8 @@ export default function CapacityPanel({
         // One or two lines, in the shape of the charts that are coming: the
         // table above it keeps its numbers while this loads.
         <>
-          <div
-            className="mt-4 h-32 animate-pulse rounded-lg bg-gray-200/60 dark:bg-white/5"
-            aria-hidden
-          />
-          <p className="mt-2 text-[12px] text-gray-500 dark:text-gray-400" aria-live="polite">
+          <div className="mt-4 h-32 animate-pulse rounded-lg bg-surface-muted" aria-hidden />
+          <p className="mt-2 text-xs text-muted" aria-live="polite">
             Loading history…
           </p>
         </>
@@ -196,9 +188,7 @@ export default function CapacityPanel({
         // Nothing to draw. When the read failed, the error above already says
         // so and this would only be a second, vaguer telling of it.
         error === null ? (
-          <p className="mt-4 text-xs text-secondary">
-            No history is available for this server yet.
-          </p>
+          <p className={`mt-4 ${FINE_PRINT}`}>No history is available for this server yet.</p>
         ) : null
       ) : (
         <>
@@ -224,32 +214,27 @@ export default function CapacityPanel({
               stale={stale}
             />
           </div>
-          {loading && <p className="mt-2 text-[12px] text-secondary">Refreshing history…</p>}
+          {loading && <p className="mt-2 text-xs text-muted">Refreshing history…</p>}
         </>
       )}
 
-      <div
-        hidden={!showSandboxDiagnostics}
-        className="mt-5 border-t border-gray-200 pt-4 dark:border-white/10"
-      >
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <h4 className="text-xs font-semibold text-gray-900 dark:text-gray-100">
-            Retained sandboxes
-          </h4>
+      <div hidden={!showSandboxDiagnostics} className="mt-6">
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 border-b border-border pb-2">
+          <h4 className={SECTION_HEADING}>Retained sandboxes</h4>
           {/* Next to the heading, not at the far end of the row: the total is
               what the heading is about, and a figure 900 pixels away reads as
               the next column's. Its own element, so the sentence it holds
               stays one node — the detail separator lives in the layout gap. */}
-          <p className="text-xs text-gray-700 dark:text-gray-300">
+          <p className="text-xs text-foreground">
             {sandboxes.text}
             {sandboxes.partial && !sandboxes.text.includes('Partial') ? ' · Partial' : ''}
           </p>
         </div>
         {sandboxes.explanation !== null && (
-          <p className="mt-1 text-[12px] text-secondary">{sandboxes.explanation}</p>
+          <p className={`mt-2 ${FINE_PRINT}`}>{sandboxes.explanation}</p>
         )}
         {panelReasons.length > 0 && (
-          <ul className="mt-1.5 space-y-0.5 text-[12px] text-amber-700 dark:text-amber-300">
+          <ul className="mt-2 space-y-0.5 text-xs leading-5 text-status-warning">
             {panelReasons.map((reason) => (
               <li key={reason}>{reasonLabel(reason)}</li>
             ))}
@@ -260,31 +245,20 @@ export default function CapacityPanel({
           // space-separated words on one line, a namespace, a count and a
           // timestamp could not be told apart, and two enrollments read as one
           // sentence.
-          <ul className="mt-2 divide-y divide-gray-200/70 rounded-lg border border-gray-200 bg-white/70 text-[12px] dark:divide-white/5 dark:border-white/10 dark:bg-white/[0.03]">
+          <ul className="divide-y divide-border/60 text-xs leading-5">
             {sandboxes.perSource.map((line) => (
-              <li
-                key={line.host}
-                className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3 py-2"
-              >
-                <span className="font-medium text-gray-800 dark:text-gray-200">{line.host}</span>
-                <span className="truncate font-mono text-secondary">
+              <li key={line.host} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2.5">
+                <span className="font-medium text-foreground">{line.host}</span>
+                <span className="truncate font-mono text-muted">
                   {line.namespace ?? 'no namespace'}
                 </span>
-                <span className="ml-auto tabular-nums text-gray-700 dark:text-gray-300">
-                  {line.counts}
-                </span>
-                <span className="w-40 text-right tabular-nums text-gray-500 dark:text-gray-400">
+                <span className="ml-auto tabular-nums text-foreground">{line.counts}</span>
+                <span className="w-40 text-right tabular-nums text-muted">
                   {line.sampledAt === null ? '' : formatUtcTimestamp(line.sampledAt)}
                 </span>
-                {line.status !== 'available' && (
-                  <span className="rounded bg-amber-50 px-1.5 py-0.5 font-medium text-amber-700 ring-1 ring-inset ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/25">
-                    {line.status}
-                  </span>
-                )}
+                {line.status !== 'available' && <Status tone="warning">{line.status}</Status>}
                 {line.reason !== null && (
-                  <span className="w-full text-amber-700 dark:text-amber-300">
-                    {reasonLabel(line.reason)}
-                  </span>
+                  <span className="w-full text-status-warning">{reasonLabel(line.reason)}</span>
                 )}
               </li>
             ))}

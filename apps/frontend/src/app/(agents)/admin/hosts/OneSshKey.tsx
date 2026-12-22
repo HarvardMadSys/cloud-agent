@@ -1,6 +1,7 @@
 import type { ComputeCatalog, ComputeConnection } from '@/lib/api/compute';
 
 import { SSH_KEY_SECTION } from './ComputeCredentials';
+import { FORM_ROW, TEXT_LINK } from './compute-ui';
 import SshKeyName from './SshKeyName';
 
 /** The one saved SSH key every machine signs in with, as the catalog names it. */
@@ -30,14 +31,14 @@ export function OneSshKeyNote({
   who: string;
 }) {
   return (
-    <div className="space-y-1 text-sm">
-      <p className="font-medium">SSH key</p>
+    <div className={`${FORM_ROW} space-y-1 text-sm`}>
+      <p className="font-medium text-foreground">SSH key</p>
       {sshKey && <SshKeyName sshKey={sshKey} />}
-      <p className="text-gray-600 dark:text-gray-300">
+      <p className="text-xs leading-5 text-secondary">
         {sshKey
           ? `${who} sign in with this key, as every server does.`
           : 'No SSH key is chosen yet.'}{' '}
-        <a className="underline underline-offset-2" href={`#${SSH_KEY_SECTION}`}>
+        <a className={TEXT_LINK} href={`#${SSH_KEY_SECTION}`}>
           Change it under SSH key
         </a>
       </p>

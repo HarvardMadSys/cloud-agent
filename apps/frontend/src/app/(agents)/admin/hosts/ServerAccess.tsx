@@ -13,7 +13,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 
 import ComputeConnectionForm from './ComputeConnectionForm';
 import { credentialLabel } from './ComputeCredentials';
-import { buttonClass, ErrorNotice, Reasons } from './compute-ui';
+import { buttonClass, ErrorNotice, PanelSection, Reasons } from './compute-ui';
 import SshKeyName from './SshKeyName';
 
 /** Providers whose provisioned nodes register their SSH host key at first boot. */
@@ -60,11 +60,10 @@ export default function ServerAccess({
   ).length;
 
   return (
-    <section className="space-y-4" aria-label="Server access">
-      <h3 className="text-sm font-semibold">Accounts & SSH keys</h3>
+    <PanelSection title="Accounts & SSH keys" label="Server access">
       {editor ? (
         <>
-          <p className="text-sm text-secondary">
+          <p className="py-2 text-sm leading-6 text-secondary">
             Editing {editor.name}
             {sharing > 1 ? `. Used by ${sharing} servers; changes apply to all of them.` : '.'}
           </p>
@@ -82,9 +81,9 @@ export default function ServerAccess({
           />
         </>
       ) : (
-        <div className="divide-y divide-gray-100 rounded-xl border border-gray-200 dark:divide-white/10 dark:border-white/10">
+        <div className="divide-y divide-border/60">
           {saved.map((connection) => (
-            <div key={connection.id} className="space-y-2 p-4">
+            <div key={connection.id} className="space-y-2 py-3.5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-xs text-secondary">
@@ -97,10 +96,12 @@ export default function ServerAccess({
                   {connection.provider_id === 'existing_ssh' ? (
                     <SshKeyName sshKey={connection} className="mt-1" />
                   ) : (
-                    <p className="mt-1 break-words text-sm font-medium">{connection.name}</p>
+                    <p className="mt-1 break-words text-sm font-medium text-foreground">
+                      {connection.name}
+                    </p>
                   )}
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button
                     className={buttonClass}
                     type="button"
@@ -165,19 +166,23 @@ export default function ServerAccess({
             </div>
           ))}
           {saved.length < ids.length && (
-            <p className="p-4 text-sm text-secondary">Some access settings could not be loaded.</p>
+            <p className="py-3.5 text-sm text-secondary">
+              Some access settings could not be loaded.
+            </p>
           )}
           {ids.length === 0 && (
-            <p className="p-4 text-sm text-secondary">No saved access settings for this server.</p>
+            <p className="py-3.5 text-sm text-secondary">
+              No saved access settings for this server.
+            </p>
           )}
         </div>
       )}
       {notice && (
-        <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
+        <p role="status" className="mt-3 text-sm leading-6 text-secondary">
           {notice}
         </p>
       )}
       <ErrorNotice error={error} />
-    </section>
+    </PanelSection>
   );
 }

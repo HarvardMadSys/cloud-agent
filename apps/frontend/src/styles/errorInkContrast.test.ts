@@ -28,11 +28,11 @@ const underAA = (classes: string[], inks: RegExp = ERROR_INK) => inksUnderAA(cla
 
 /**
  * Admin class expressions under AA that predate the error scale, named by file
- * and line: their pages' own changes were in flight when it changed. The admin
- * danger button's hover fill, the error at 20% over the muted or raised
- * ground, leaves its ink at 4.3:1, as the old red did. The list only shrinks.
+ * and line: their pages' own changes were in flight when it changed. None is
+ * left: the admin danger button's hover now firms its border and leaves its
+ * fill. The list only shrinks.
  */
-const ADMIN_PENDING = ['app/(agents)/admin/hosts/compute-ui.tsx:20'];
+const ADMIN_PENDING: string[] = [];
 
 /** Every class expression in the app that sets a red ink, with where it is. */
 const redExpressions = () => inkExpressions(ERROR_INK);

@@ -17,17 +17,22 @@ import {
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { EMPTY_VALUE, Fact, Facts, FINE_PRINT, Stat, StatStrip } from '../console';
+import { SUBGROUP_HEADING } from '../settings/settingRows';
 import { Time } from '../shared';
 import {
   buttonClass,
+  CHECK_ROW,
   dangerClass,
   ErrorNotice,
   Field,
   inputClass,
   neverCreated,
+  PanelSection,
   primaryClass,
   Reasons,
   remainingTime,
+  WARNING_TEXT,
 } from './compute-ui';
 import { countOf, everyInterval } from './format';
 
@@ -104,96 +109,68 @@ export default function ComputeResourcePanel({
   return (
     <div className="space-y-6">
       {(section === 'all' || section === 'lease') && (
-        <div className="rounded-xl bg-gray-50 p-4 dark:bg-white/5">
-          <p className="text-xs text-secondary">
-            {allocation.provider_id === 'existing_ssh' ? 'Lease' : 'Confirmed expiry'}
-          </p>
-          <p className="mt-1 text-xl font-semibold tracking-tight">
-            {allocation.expires_at
-              ? remainingTime(allocation.expires_at)
-              : allocation.provider_id === 'existing_ssh'
-                ? 'Not managed'
-                : 'Not reported'}
-          </p>
-          {allocation.expires_at && (
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              <Time value={allocation.expires_at} />
-            </p>
-          )}
+        <div>
+          <StatStrip label="Lease">
+            <Stat
+              label={allocation.provider_id === 'existing_ssh' ? 'Lease' : 'Confirmed expiry'}
+              value={leaseValue(allocation)}
+              note={allocation.expires_at ? <Time value={allocation.expires_at} /> : undefined}
+            />
+          </StatStrip>
           {allocation.rotation && <RotationSummary rotation={allocation.rotation} />}
         </div>
       )}
       {(section === 'all' || section === 'details') && (
-        <>
+        <PanelSection
+          title="Resource"
+          note={
+            allocation.check_interval_seconds != null && (
+              <>
+                Periodic provider checks: about {everyInterval(allocation.check_interval_seconds)}.
+                Pending operations can delay a check.
+              </>
+            )
+          }
+        >
           <Reasons reasons={allocation.blocked_reasons} />
           {needsDeployment && (
-            <p className="text-sm text-amber-800 dark:text-amber-300">
+            <p className={`mt-3 ${WARNING_TEXT}`}>
               Agent not installed. Use Add server → Connect existing with this resource ID to
               deploy.
             </p>
           )}
-          <dl className="divide-y divide-gray-100 rounded-xl border border-gray-200 text-sm dark:divide-white/10 dark:border-white/10">
-            <div className="flex justify-between gap-4 px-4 py-3">
-              <dt className="shrink-0 text-secondary">Resource ID</dt>
-              <dd className="break-all text-right">
-                {allocation.external_id ?? 'Pending acquisition'}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-4 px-4 py-3">
-              <dt className="shrink-0 text-secondary">Status</dt>
-              <dd className="text-right">
-                {allocation.state === 'absent'
-                  ? neverCreated(allocation)
-                    ? 'Not created'
-                    : 'Deregistered (machine still exists)'
-                  : allocation.state}
-              </dd>
-            </div>
+          <Facts>
+            <Fact label="Resource ID">
+              {allocation.external_id ?? <span className={EMPTY_VALUE}>Pending acquisition</span>}
+            </Fact>
+            <Fact label="Status">{stateWords(allocation)}</Fact>
             {allocation.sandbox_storage_path && (
-              <div className="flex justify-between gap-4 px-4 py-3">
-                <dt className="shrink-0 text-secondary">Sandbox storage path</dt>
-                <dd className="break-all text-right">{allocation.sandbox_storage_path}</dd>
-              </div>
+              <Fact label="Sandbox storage path">{allocation.sandbox_storage_path}</Fact>
             )}
             {allocation.nodes.map((node) => (
-              <div key={node.id} className="flex flex-wrap justify-between gap-2 px-4 py-3">
-                <dt className="text-secondary">
-                  {allocation.nodes.length > 1 ? node.name : 'Host'}
-                </dt>
-                <dd className="min-w-0 break-all text-right">
-                  {node.address ? (
-                    <>
-                      {node.username && `${node.username}@`}
-                      {node.address}
-                      {node.port && node.port !== 22 ? `:${node.port}` : ''}
-                    </>
-                  ) : (
-                    node.name
-                  )}
-                  <span className="mt-1 block text-xs text-secondary">
-                    {node.hosts.join(', ') || 'Awaiting agent'}
-                  </span>
-                </dd>
-              </div>
+              <Fact key={node.id} label={allocation.nodes.length > 1 ? node.name : 'Host'}>
+                {node.address ? (
+                  <>
+                    {node.username && `${node.username}@`}
+                    {node.address}
+                    {node.port && node.port !== 22 ? `:${node.port}` : ''}
+                  </>
+                ) : (
+                  node.name
+                )}
+                <span className="mt-0.5 block text-xs text-secondary">
+                  {node.hosts.join(', ') || 'Awaiting agent'}
+                </span>
+              </Fact>
             ))}
-            <div className="flex justify-between gap-4 px-4 py-3">
-              <dt className="shrink-0 text-secondary">Last observed</dt>
-              <dd className="text-right">
-                <Time value={allocation.observed_at} fallback="Not observed" />
-              </dd>
-            </div>
-          </dl>
-          {allocation.check_interval_seconds != null && (
-            <p className="text-xs text-secondary">
-              Periodic provider checks: about {everyInterval(allocation.check_interval_seconds)}.
-              Pending operations can delay a check.
-            </p>
-          )}
-        </>
+            <Fact label="Last observed">
+              <Time value={allocation.observed_at} fallback="Not observed" />
+            </Fact>
+          </Facts>
+        </PanelSection>
       )}
       {(section === 'all' || section === 'lease') && allows('policy') && (
         <form
-          className="space-y-3 border-t border-gray-200 pt-4 dark:border-white/10"
           onSubmit={async (event) => {
             event.preventDefault();
             if (busy) return;
@@ -221,33 +198,34 @@ export default function ComputeResourcePanel({
             }
           }}
         >
-          <h3 className="font-semibold">Automatic renewal</h3>
-          {allocation.management_mode === 'observe' && (
-            <label className="flex items-start gap-2 text-sm">
+          <PanelSection title="Automatic renewal">
+            {allocation.management_mode === 'observe' && (
+              <label className={CHECK_ROW}>
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={adoptManagement}
+                  onChange={(event) => setAdoptManagement(event.target.checked)}
+                />
+                I authorize lifecycle management of this entire allocation and all its nodes,
+                including renewal and release after dependency checks.
+              </label>
+            )}
+            <label className={CHECK_ROW}>
               <input
                 type="checkbox"
-                checked={adoptManagement}
-                onChange={(event) => setAdoptManagement(event.target.checked)}
+                className="mt-1"
+                checked={policy.enabled}
+                onChange={(event) =>
+                  setPolicy({
+                    ...policy,
+                    enabled: event.target.checked,
+                    rotation_enabled: event.target.checked && policy.rotation_enabled,
+                  })
+                }
               />
-              I authorize lifecycle management of this entire allocation and all its nodes,
-              including renewal and release after dependency checks.
+              Request renewal automatically
             </label>
-          )}
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={policy.enabled}
-              onChange={(event) =>
-                setPolicy({
-                  ...policy,
-                  enabled: event.target.checked,
-                  rotation_enabled: event.target.checked && policy.rotation_enabled,
-                })
-              }
-            />
-            Request renewal automatically
-          </label>
-          <div className="grid gap-3 sm:grid-cols-2">
             {(
               [
                 ['renew_before_seconds', 'Request before expiry (minutes)'],
@@ -262,160 +240,165 @@ export default function ComputeResourcePanel({
                 onChange={setPolicy}
               />
             ))}
-          </div>
-          <Field label="Renewal reason">
-            <textarea
-              className={inputClass}
-              required={policy.enabled}
-              maxLength={2000}
-              value={policy.reason}
-              onChange={(event) => setPolicy({ ...policy, reason: event.target.value })}
-            />
-          </Field>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={policy.rotation_enabled}
-              disabled={!policy.enabled}
-              onChange={(event) =>
-                setPolicy({
-                  ...policy,
-                  rotation_enabled: event.target.checked,
-                  renew_before_seconds: event.target.checked
-                    ? Math.max(policy.renew_before_seconds, 3 * 3600)
-                    : policy.renew_before_seconds,
-                  extend_to_horizon_seconds: event.target.checked
-                    ? Math.max(policy.extend_to_horizon_seconds, 4 * 3600)
-                    : policy.extend_to_horizon_seconds,
-                })
-              }
-            />
-            Move to a new node when renewal is refused or the node gets old
-          </label>
-          {policy.rotation_enabled && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Replace a node after (days)">
-                <input
-                  className={inputClass}
-                  type="number"
-                  min={1}
-                  max={30}
-                  step={1}
-                  required
-                  value={policy.max_node_age_seconds / 86400}
-                  onChange={(event) =>
-                    setPolicy({
-                      ...policy,
-                      max_node_age_seconds: Number(event.target.value) * 86400,
-                    })
-                  }
-                />
-              </Field>
-              <Field label="Node types to use, newest first">
-                <input
-                  className={inputClass}
-                  required
-                  placeholder="r6615, c6620, d6515"
-                  value={nodeTypes}
-                  onChange={(event) => {
-                    setNodeTypes(event.target.value);
-                    setPolicy({
-                      ...policy,
-                      node_types: event.target.value.split(/[\s,]+/).filter(Boolean),
-                    });
-                  }}
-                />
-              </Field>
-            </div>
-          )}
-          {policy.rotation_enabled && (
-            <p className="text-xs text-secondary">
-              Renewal is tried first. Sessions and sandboxes move together if a replacement is
-              needed. New work queues while running turns finish and the server moves.
-            </p>
-          )}
-          <fieldset className="space-y-3">
-            <legend className="text-sm font-medium">Expiry timing and provider parameter</legend>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <PolicyNumber
-                field="stop_new_groups_before_seconds"
-                label="Stop new sandboxes before expiry (minutes)"
-                policy={policy}
-                onChange={setPolicy}
+            <Field label="Renewal reason">
+              <textarea
+                className={inputClass}
+                required={policy.enabled}
+                maxLength={2000}
+                value={policy.reason}
+                onChange={(event) => setPolicy({ ...policy, reason: event.target.value })}
               />
-              <PolicyNumber
-                field="stop_claims_before_seconds"
-                label="Stop all new turns before expiry (minutes)"
-                policy={policy}
-                onChange={setPolicy}
+            </Field>
+            <label className={CHECK_ROW}>
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={policy.rotation_enabled}
+                disabled={!policy.enabled}
+                onChange={(event) =>
+                  setPolicy({
+                    ...policy,
+                    rotation_enabled: event.target.checked,
+                    renew_before_seconds: event.target.checked
+                      ? Math.max(policy.renew_before_seconds, 3 * 3600)
+                      : policy.renew_before_seconds,
+                    extend_to_horizon_seconds: event.target.checked
+                      ? Math.max(policy.extend_to_horizon_seconds, 4 * 3600)
+                      : policy.extend_to_horizon_seconds,
+                  })
+                }
               />
-              {!policy.rotation_enabled && (
-                <Field label="Move sandboxes to other servers before expiry (minutes, 0 = never)">
+              Move to a new node when renewal is refused or the node gets old
+            </label>
+            {policy.rotation_enabled && (
+              <>
+                <Field label="Replace a node after (days)">
                   <input
                     className={inputClass}
                     type="number"
-                    min={0}
+                    min={1}
+                    max={30}
                     step={1}
                     required
-                    value={policy.move_out_before_seconds / 60}
+                    value={policy.max_node_age_seconds / 86400}
                     onChange={(event) =>
                       setPolicy({
                         ...policy,
-                        move_out_before_seconds: Number(event.target.value) * 60,
+                        max_node_age_seconds: Number(event.target.value) * 86400,
                       })
                     }
                   />
                 </Field>
-              )}
-              <Field label="Node type parameter of the provider profile">
-                <input
-                  className={inputClass}
-                  required
-                  value={policy.node_type_binding}
-                  onChange={(event) =>
-                    setPolicy({ ...policy, node_type_binding: event.target.value })
-                  }
+                <Field label="Node types to use, newest first">
+                  <input
+                    className={inputClass}
+                    required
+                    placeholder="r6615, c6620, d6515"
+                    value={nodeTypes}
+                    onChange={(event) => {
+                      setNodeTypes(event.target.value);
+                      setPolicy({
+                        ...policy,
+                        node_types: event.target.value.split(/[\s,]+/).filter(Boolean),
+                      });
+                    }}
+                  />
+                </Field>
+              </>
+            )}
+            {policy.rotation_enabled && (
+              <p className={`pb-3 ${FINE_PRINT}`}>
+                Renewal is tried first. Sessions and sandboxes move together if a replacement is
+                needed. New work queues while running turns finish and the server moves.
+              </p>
+            )}
+            <fieldset className="min-w-0 border-t border-border/60">
+              <legend className={`float-left w-full pb-2 ${SUBGROUP_HEADING}`}>
+                Expiry timing and provider parameter
+              </legend>
+              <div className="clear-both">
+                <PolicyNumber
+                  field="stop_new_groups_before_seconds"
+                  label="Stop new sandboxes before expiry (minutes)"
+                  policy={policy}
+                  onChange={setPolicy}
                 />
-              </Field>
-            </div>
-            <p className="text-xs text-secondary">
-              Renewal starts before sandbox admission closes. The extension horizon must exceed the
-              renewal lead time.
-            </p>
-          </fieldset>
-          {allocation.policy.enabled && !policy.enabled && (
-            <p className="text-xs text-amber-800 dark:text-amber-300">
-              Requests already submitted will still complete.
-            </p>
-          )}
-          {revision !== allocation.revision && (
-            <div className="space-y-2 text-sm text-amber-800 dark:text-amber-300">
-              <p>The resource changed since this form was opened. Your edits are preserved.</p>
-              <button
-                type="button"
-                className={buttonClass}
-                onClick={() => {
-                  setRevision(allocation.revision);
-                  setPolicy(allocation.policy);
-                  setNodeTypes(allocation.policy.node_types.join(', '));
-                  setError(null);
-                }}
-              >
-                Discard edits and load current policy
+                <PolicyNumber
+                  field="stop_claims_before_seconds"
+                  label="Stop all new turns before expiry (minutes)"
+                  policy={policy}
+                  onChange={setPolicy}
+                />
+                {!policy.rotation_enabled && (
+                  <Field label="Move sandboxes to other servers before expiry (minutes, 0 = never)">
+                    <input
+                      className={inputClass}
+                      type="number"
+                      min={0}
+                      step={1}
+                      required
+                      value={policy.move_out_before_seconds / 60}
+                      onChange={(event) =>
+                        setPolicy({
+                          ...policy,
+                          move_out_before_seconds: Number(event.target.value) * 60,
+                        })
+                      }
+                    />
+                  </Field>
+                )}
+                <Field label="Node type parameter of the provider profile">
+                  <input
+                    className={inputClass}
+                    required
+                    value={policy.node_type_binding}
+                    onChange={(event) =>
+                      setPolicy({ ...policy, node_type_binding: event.target.value })
+                    }
+                  />
+                </Field>
+              </div>
+              <p className={FINE_PRINT}>
+                Renewal starts before sandbox admission closes. The extension horizon must exceed
+                the renewal lead time.
+              </p>
+            </fieldset>
+            {allocation.policy.enabled && !policy.enabled && (
+              <p className="mt-3 text-xs leading-5 text-status-warning">
+                Requests already submitted will still complete.
+              </p>
+            )}
+            {revision !== allocation.revision && (
+              <div className={`mt-3 space-y-2 ${WARNING_TEXT}`}>
+                <p>The resource changed since this form was opened. Your edits are preserved.</p>
+                <button
+                  type="button"
+                  className={buttonClass}
+                  onClick={() => {
+                    setRevision(allocation.revision);
+                    setPolicy(allocation.policy);
+                    setNodeTypes(allocation.policy.node_types.join(', '));
+                    setError(null);
+                  }}
+                >
+                  Discard edits and load current policy
+                </button>
+              </div>
+            )}
+            <div className="mt-4 flex justify-end">
+              <button className={primaryClass} disabled={busy !== null} type="submit">
+                Save renewal policy
               </button>
             </div>
-          )}
-          <button className={primaryClass} disabled={busy !== null} type="submit">
-            Save renewal policy
-          </button>
+          </PanelSection>
         </form>
       )}
 
       {(section === 'all' || section === 'lease') && allows('extend') && (
-        <details className="border-t border-gray-200 pt-4 dark:border-white/10">
-          <summary className="cursor-pointer text-sm font-medium">Extend now</summary>
+        <details className="border-t border-border pt-3">
+          <summary className={SUMMARY}>Extend now</summary>
           <form
-            className="space-y-3 border-t border-gray-200 pt-4 dark:border-white/10"
+            className="mt-2"
             onSubmit={(event) => {
               event.preventDefault();
               void intent('extend');
@@ -445,18 +428,20 @@ export default function ComputeResourcePanel({
                 }}
               />
             </Field>
-            <button className={buttonClass} type="submit" disabled={busy !== null}>
-              Request extension
-            </button>
+            <div className="mt-3 flex justify-end">
+              <button className={buttonClass} type="submit" disabled={busy !== null}>
+                Request extension
+              </button>
+            </div>
           </form>
         </details>
       )}
 
       {(section === 'all' || section === 'lease') && allows('rotate') && (
-        <details className="border-t border-gray-200 pt-4 dark:border-white/10">
-          <summary className="cursor-pointer text-sm font-medium">Replace node now</summary>
-          <div className="mt-4 space-y-3">
-            <p className="text-sm">
+        <details className="border-t border-border pt-3">
+          <summary className={SUMMARY}>Replace node now</summary>
+          <div className="mt-3 space-y-3">
+            <p className="text-sm leading-6 text-secondary">
               Moves this server&apos;s Host, with every session and sandbox, to a newly allocated
               node of the first available type, then releases this node. New work queues while
               running turns finish and the server moves.
@@ -474,17 +459,14 @@ export default function ComputeResourcePanel({
       )}
 
       {(section === 'all' || section === 'retire') && allows('retire') && (
-        <details
-          open={section === 'retire'}
-          className="border-t border-gray-200 pt-4 dark:border-white/10"
-        >
-          <summary className="cursor-pointer text-sm font-medium text-red-600 dark:text-red-400">
+        <details open={section === 'retire'} className="border-t border-border pt-3">
+          <summary className={`${SUMMARY} text-status-error`}>
             {allocation.provider_id === 'existing_ssh'
               ? 'Disconnect server'
               : 'Release cloud resource'}
           </summary>
-          <div className="mt-4 space-y-3">
-            <p className="text-sm">
+          <div className="mt-3 space-y-3">
+            <p className="text-sm leading-6 text-secondary">
               {allocation.provider_id === 'existing_ssh'
                 ? 'Disconnects this server. The machine is not deleted.'
                 : 'Releases the entire cloud resource and every node in it.'}{' '}
@@ -510,7 +492,7 @@ export default function ComputeResourcePanel({
               Preview retirement impact
             </button>
             {impact && (
-              <div className="space-y-2 rounded-lg border border-amber-300 p-3 text-sm dark:border-amber-700">
+              <div className="space-y-2 border-t border-border/60 pt-3 text-sm leading-6 text-foreground">
                 <p>
                   {countOf(impact.nodes.length, 'node', 'nodes')} ·{' '}
                   {countOf(impact.hosts.length, 'Host environment', 'Host environments')}
@@ -546,13 +528,27 @@ export default function ComputeResourcePanel({
         </details>
       )}
       {notice && (
-        <p role="status" className="text-sm">
+        <p role="status" className="text-sm leading-6 text-secondary">
           {notice}
         </p>
       )}
       <ErrorNotice error={error} />
     </div>
   );
+}
+
+const SUMMARY = 'ui-focus-ring cursor-pointer rounded text-sm font-medium';
+
+/** How long the lease still runs, or that there is none to speak of. */
+function leaseValue(allocation: ComputeAllocation): string {
+  if (allocation.expires_at) return remainingTime(allocation.expires_at);
+  return allocation.provider_id === 'existing_ssh' ? 'Not managed' : 'Not reported';
+}
+
+/** The resource's state as its provider reports it. */
+function stateWords(allocation: ComputeAllocation): string {
+  if (allocation.state !== 'absent') return allocation.state;
+  return neverCreated(allocation) ? 'Not created' : 'Deregistered (machine still exists)';
 }
 
 const ROTATION_STATES: Record<string, string> = {
@@ -570,7 +566,7 @@ function RotationSummary({ rotation }: { rotation: ComputeRotation }) {
   const { last } = rotation;
   if (!rotation.enabled && !last) return null;
   return (
-    <div className="mt-3 space-y-1 text-sm text-secondary">
+    <div className="mt-3 space-y-0.5 text-sm leading-6 text-secondary">
       {rotation.enabled && rotation.decide_at && (
         <p>
           Renewed or moved to a new node from <Time value={rotation.decide_at} />

@@ -257,7 +257,7 @@
     {
       "files": ["src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx"],
       "rules": {
-        "complexity": ["error", 43]
+        "complexity": ["error", 39]
       }
     },
     {
@@ -269,13 +269,13 @@
     {
       "files": ["src/app/(agents)/admin/hosts/AddComputeServer.tsx"],
       "rules": {
-        "complexity": ["error", 38]
+        "complexity": ["error", 35]
       }
     },
     {
       "files": ["src/app/(agents)/admin/hosts/ComputeResources.tsx"],
       "rules": {
-        "complexity": ["error", 39]
+        "complexity": ["error", 26]
       }
     },
     {

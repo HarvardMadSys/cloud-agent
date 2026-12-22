@@ -1,7 +1,7 @@
 import type { CloudLabAutoscalingPolicy, RenewalPolicy } from '@/lib/api/compute';
 
 import { NumericField, Section, type AutoscalingProviderId } from './autoscaling-ui';
-import { Field, inputClass } from './compute-ui';
+import { CHECK_ROW, Field, FORM_ROW, inputClass } from './compute-ui';
 
 /** The renewal policy's leads, which the form shows and edits in minutes. */
 export type RenewalLeadField =
@@ -29,7 +29,7 @@ export default function AutoscalingLeaseRenewal({
 }) {
   return (
     <Section title="Lease renewal">
-      <label className="flex items-start gap-3 text-sm">
+      <label className={CHECK_ROW}>
         <input
           className="mt-1 h-4 w-4"
           type="checkbox"
@@ -43,7 +43,7 @@ export default function AutoscalingLeaseRenewal({
         />
         <span>
           <span className="block font-medium">Request renewal automatically</span>
-          <span className="mt-1 block text-xs text-secondary">
+          <span className="block text-xs leading-5 text-secondary">
             Extend controller-owned {providerLabel}{' '}
             {providerId === 'chameleon' ? 'leases' : 'experiments'} before they expire.
           </span>
@@ -64,7 +64,7 @@ export default function AutoscalingLeaseRenewal({
           }
         />
       </Field>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <>
         <NumericField
           label="Request before expiry (minutes)"
           value={policy.renewal_policy.renew_before_seconds / 60}
@@ -105,14 +105,14 @@ export default function AutoscalingLeaseRenewal({
           step={1}
           onChange={(value) => changeRenewalMinutes('move_out_before_seconds', value)}
         />
-      </div>
-      <p className="text-xs text-secondary">
+      </>
+      <p className={`${FORM_ROW} text-xs leading-5 text-secondary`}>
         The extension horizon must be greater than the renewal lead, which must be greater than the
         stop-new-sandboxes lead. The stop-new-turns lead may be equal to or smaller than the
         stop-new-sandboxes lead.
       </p>
       {renewalError && (
-        <p role="alert" className="text-sm text-status-warning">
+        <p role="alert" className="text-sm leading-6 text-status-warning">
           {renewalError}
         </p>
       )}

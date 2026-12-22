@@ -20,7 +20,8 @@ const MARKERS: Record<string, string> = {
   '@revoked': 'revoked',
 };
 
-const muted = 'text-gray-500 dark:text-gray-400';
+const muted = 'text-muted';
+const sentence = 'text-secondary';
 const fingerprintClass = 'break-all font-mono text-xs';
 
 /** The host names a known_hosts line lists, readable: a hashed one names nothing. */
@@ -73,7 +74,7 @@ function PublicKey({ name, value }: { name: string; value: string }) {
       <div className="flex min-w-0 items-start gap-2">
         <code
           aria-label={`Public key of ${name}`}
-          className="min-w-0 flex-1 select-all break-all rounded-lg bg-gray-50 px-3 py-2 font-mono text-xs dark:bg-white/5"
+          className="min-w-0 flex-1 select-all break-all rounded-lg bg-surface-muted px-3 py-2 font-mono text-xs text-foreground"
         >
           {value}
         </code>
@@ -87,7 +88,7 @@ function PublicKey({ name, value }: { name: string; value: string }) {
         </button>
       </div>
       {copied === 'failed' && (
-        <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
+        <p role="alert" className="mt-1 text-xs text-status-error">
           Could not copy. Select the key and copy it.
         </p>
       )}
@@ -100,7 +101,7 @@ function PublicKey({ name, value }: { name: string; value: string }) {
 function Unreadable({ count, none }: { count: number; none: boolean }) {
   const them = count === 1 ? 'it' : 'them';
   return (
-    <p className="text-amber-700 dark:text-amber-300">
+    <p className="text-status-warning">
       {count === 1 ? 'One saved line' : `${count} saved lines`} can&apos;t be read, so OpenSSH skips{' '}
       {them}
       {none ? ' and this key covers no machine yet' : ''}. Replace {them} with Edit.
@@ -112,7 +113,7 @@ function HostKeys({ keys, unreadable }: { keys: ComputeHostKey[]; unreadable: nu
   if (!keys.length) {
     if (unreadable) return <Unreadable count={unreadable} none />;
     return (
-      <p className={muted}>
+      <p className={sentence}>
         None. Only a new CloudLab or Chameleon server, which registers its own host key at first
         boot, can use this key. To use it for Server setup or a machine you already have, add that
         machine&apos;s host keys with Edit.
@@ -124,7 +125,7 @@ function HostKeys({ keys, unreadable }: { keys: ComputeHostKey[]; unreadable: nu
     <div className="space-y-1">
       {keys.map((key, index) => (
         <p key={`${index}:${key.fingerprint}`} className="min-w-0">
-          <span className="break-all">{hostsLabel(key.hosts)}</span>
+          <span className="break-all text-foreground">{hostsLabel(key.hosts)}</span>
           <span className={muted}>
             {' '}
             · {KEY_TYPES[key.type] ?? key.type}
@@ -149,9 +150,9 @@ function HostKeys({ keys, unreadable }: { keys: ComputeHostKey[]; unreadable: nu
 export default function SshKeyFacts({ connection }: { connection: ComputeConnection }) {
   const publicKey = connection.configuration.public_key;
   return (
-    <dl className="space-y-3 text-sm">
+    <dl className="space-y-3 text-sm leading-6">
       <div className="space-y-1">
-        <dt className="font-medium">Public key</dt>
+        <dt className="text-secondary">Public key</dt>
         <dd className="space-y-1">
           {typeof publicKey === 'string' ? (
             <PublicKey name={connection.name} value={publicKey} />
@@ -161,7 +162,7 @@ export default function SshKeyFacts({ connection }: { connection: ComputeConnect
         </dd>
       </div>
       <div className="space-y-1">
-        <dt className="font-medium">Verified host keys</dt>
+        <dt className="text-secondary">Verified host keys</dt>
         <dd>
           <HostKeys
             keys={connection.host_keys ?? []}

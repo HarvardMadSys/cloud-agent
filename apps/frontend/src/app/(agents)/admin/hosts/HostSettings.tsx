@@ -17,6 +17,16 @@ import { Select } from '@/components/ui/Select';
 
 import type { AgentRunnerHost, HostSettingDefinition, HostSettingValues } from '@/lib/api/admin';
 
+import {
+  DATA_ROW,
+  DATA_TABLE,
+  DATA_TD,
+  DATA_TH,
+  FINE_PRINT,
+  SECTION_HEADING,
+  TABLE_SCROLL,
+} from '../console';
+import { SUBGROUP_HEADING } from '../settings/settingRows';
 import { SettingsSection } from '../SettingsSection';
 
 import {
@@ -293,13 +303,13 @@ export function ServerSettingsPanel({
   onChange: OnChange;
 }) {
   return (
-    <section aria-label={`Sandbox settings for ${name}`} className="mt-6 min-w-0">
-      <h3 className="text-base font-semibold text-foreground">Sandbox</h3>
-      <p className="mt-2 text-sm leading-6 text-secondary">
+    <section aria-label={`Sandbox settings for ${name}`} className="mt-8 min-w-0">
+      <h3 className={`border-b border-border pb-2 ${SECTION_HEADING}`}>Sandbox</h3>
+      <p className={`mt-2 ${FINE_PRINT}`}>
         Values set here override the defaults for every server in{' '}
         <Link
           href="/admin/settings?tab=sandbox"
-          className="ui-focus-ring rounded text-accent underline underline-offset-4 hover:text-accent-hover"
+          className="ui-focus-ring rounded text-accent underline underline-offset-2 hover:text-accent-hover"
         >
           Settings › Sandbox
         </Link>
@@ -314,43 +324,43 @@ export function ServerSettingsPanel({
           >
             {section.groups.map((group) => (
               <div key={group.title} className="mt-5 first:mt-0">
-                <h4 className="text-sm font-semibold text-foreground">{group.title}</h4>
+                <h4 className={SUBGROUP_HEADING}>{group.title}</h4>
                 <div
-                  className="ui-focus-ring mt-3 overflow-x-auto rounded-xl border border-border"
+                  className={`ui-focus-ring mt-1 rounded ${TABLE_SCROLL}`}
                   tabIndex={0}
                   role="region"
                   aria-label={`${group.title} table for ${name}`}
                 >
-                  <table className="w-full min-w-[36rem] text-left text-sm">
+                  <table className={`min-w-[36rem] ${DATA_TABLE}`}>
                     <caption className="sr-only">
                       {group.title} for {name}
                     </caption>
-                    <thead className="border-b border-border bg-surface-muted text-xs text-secondary">
+                    <thead>
                       <tr>
-                        <th scope="col" className="px-4 py-3 font-medium">
+                        <th scope="col" className={`${DATA_TH} pl-0`}>
                           Setting
                         </th>
-                        <th scope="col" className="px-4 py-3 font-medium">
+                        <th scope="col" className={DATA_TH}>
                           In use
                         </th>
-                        <th scope="col" className="px-4 py-3 text-right font-medium">
+                        <th scope="col" className={`${DATA_TH} pr-0 text-right`}>
                           This server only
                         </th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-border">
+                    <tbody>
                       {group.definitions.map((definition) => {
                         const fact = settingFact(definition, globalValues, host);
                         const override = host.settings_desired[definition.key] ?? null;
                         return (
-                          <tr key={definition.key}>
+                          <tr key={definition.key} className={DATA_ROW}>
                             <th
                               scope="row"
-                              className="px-4 py-4 align-top font-medium text-foreground"
+                              className={`${DATA_TD} pl-0 align-top font-medium text-foreground`}
                             >
                               {definition.label}
                             </th>
-                            <td className="px-4 py-4 align-top">
+                            <td className={`${DATA_TD} align-top`}>
                               <span className="block whitespace-nowrap tabular-nums text-foreground">
                                 {fact.inUse === null
                                   ? '—'
@@ -366,7 +376,7 @@ export function ServerSettingsPanel({
                                 {factNote(fact)}
                               </span>
                             </td>
-                            <td className="px-4 py-4 align-top">
+                            <td className={`${DATA_TD} pr-0 align-top`}>
                               <SettingForm
                                 key={`${definition.key}:${override ?? 'unset'}`}
                                 definition={definition}

@@ -1,19 +1,17 @@
-import type { ReactNode } from 'react';
-
 import type { BlockedReason, CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
 
 import { Time } from '../shared';
 import { formatDecision, memberSlots } from './autoscalingPolicy';
+import { Fact, Facts, FINE_PRINT, SECTION_HEADING, Stat, StatStrip, Status } from '../console';
 import { Reasons } from './compute-ui';
 
-function Count({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="rounded-xl border border-border bg-surface px-3 py-3">
-      <dt className="text-xs text-secondary">{label}</dt>
-      <dd className="mt-1 text-lg font-semibold">{value}</dd>
-    </div>
-  );
-}
+const MEMBER_TONES = {
+  active: 'good',
+  provisioning: 'active',
+  retiring: 'warning',
+  blocked: 'bad',
+  released: 'off',
+} as const;
 
 /** The pool as the control plane last observed it: counts, queue, last decision and members. */
 export default function AutoscalingStatus({
@@ -29,22 +27,21 @@ export default function AutoscalingStatus({
 }) {
   return (
     <section aria-label="Auto-scaling status" className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold">Current status</h3>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-2">
+        <h3 className={SECTION_HEADING}>Current status</h3>
         <span className="text-xs text-muted">
           Observed <Time value={snapshot.runtime.observed_at} fallback="Not observed" />
         </span>
       </div>
-      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Count label="Ready" value={counts.ready} />
-        <Count label="Provisioning" value={counts.provisioning} />
-        <Count label="Retiring" value={counts.retiring} />
-        <Count label="Applied slots" value={slots} />
-      </dl>
-      <dl className="space-y-2 text-sm">
-        <div className="flex justify-between gap-4">
-          <dt className="text-secondary">Queue pressure</dt>
-          <dd className="text-right">
+      <StatStrip label="Pool counts">
+        <Stat label="Ready" value={counts.ready} />
+        <Stat label="Provisioning" value={counts.provisioning} />
+        <Stat label="Retiring" value={counts.retiring} />
+        <Stat label="Applied slots" value={slots} />
+      </StatStrip>
+      <Facts>
+        <Fact label="Queue pressure">
+          <>
             {snapshot.runtime.queue_pressure} waiting
             {snapshot.runtime.pressure_since && (
               <>
@@ -52,11 +49,10 @@ export default function AutoscalingStatus({
                 <Time value={snapshot.runtime.pressure_since} />
               </>
             )}
-          </dd>
-        </div>
-        <div className="flex justify-between gap-4">
-          <dt className="text-secondary">Last decision</dt>
-          <dd className="text-right">
+          </>
+        </Fact>
+        <Fact label="Last decision">
+          <>
             {formatDecision(snapshot.runtime.last_decision)}
             {snapshot.runtime.last_decision_at && (
               <>
@@ -64,11 +60,10 @@ export default function AutoscalingStatus({
                 <Time value={snapshot.runtime.last_decision_at} />
               </>
             )}
-          </dd>
-        </div>
-        <div className="flex justify-between gap-4">
-          <dt className="text-secondary">Cooldown</dt>
-          <dd className="text-right">
+          </>
+        </Fact>
+        <Fact label="Cooldown">
+          <>
             {snapshot.runtime.cooldown_until ? (
               <>
                 Until <Time value={snapshot.runtime.cooldown_until} />
@@ -76,26 +71,27 @@ export default function AutoscalingStatus({
             ) : (
               'Inactive'
             )}
-          </dd>
-        </div>
-      </dl>
+          </>
+        </Fact>
+      </Facts>
       <Reasons reasons={blockedReasons} />
       {snapshot.members.length > 0 && (
-        <ul
-          className="divide-y divide-border rounded-xl border border-border"
-          aria-label="Pool members"
-        >
+        <ul className="divide-y divide-border/60" aria-label="Pool members">
           {snapshot.members.map((member) => (
-            <li key={member.allocation_id} className="px-3 py-3 text-sm">
+            <li key={member.allocation_id} className="py-2.5 text-sm leading-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-medium">{member.host ?? member.allocation_id}</span>
-                <span>{member.moving_out ? `${member.state}, moving out` : member.state}</span>
+                <span className="font-medium text-foreground">
+                  {member.host ?? member.allocation_id}
+                </span>
+                <Status tone={MEMBER_TONES[member.state] ?? 'off'}>
+                  {member.moving_out ? `${member.state}, moving out` : member.state}
+                </Status>
               </div>
-              <p className="mt-1 text-xs text-secondary">
+              <p className={`mt-0.5 ${FINE_PRINT}`}>
                 {member.deployment_profile} · {memberSlots(member, snapshot)}
               </p>
               {member.latest_operation_message && (
-                <p className="mt-1 text-xs text-secondary">{member.latest_operation_message}</p>
+                <p className={FINE_PRINT}>{member.latest_operation_message}</p>
               )}
             </li>
           ))}

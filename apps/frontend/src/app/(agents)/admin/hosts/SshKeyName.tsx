@@ -3,7 +3,7 @@ import type { ComputeConnection } from '@/lib/api/compute';
 import { AuditActor } from '../audit/AuditActor';
 import { ago, Time } from '../shared';
 
-const muted = 'text-gray-500 dark:text-gray-400';
+const muted = 'text-muted';
 
 /** When the key was saved and who saved it, as far as the control plane recorded either. */
 function Added({ sshKey }: { sshKey: ComputeConnection }) {
@@ -46,13 +46,11 @@ export default function SshKeyName({
   const fingerprint = sshKey.public_key_fingerprint;
   return (
     <div className={`min-w-0 space-y-0.5 ${className}`}>
-      <p className="break-words text-sm font-medium text-gray-900 dark:text-gray-50">
-        {sshKey.name}
-      </p>
+      <p className="break-words text-sm font-medium text-foreground">{sshKey.name}</p>
       {fingerprint ? (
         <p className={`break-all font-mono text-xs ${muted}`}>{fingerprint}</p>
       ) : (
-        <p className={`text-xs ${muted}`}>
+        <p className="text-xs text-secondary">
           No fingerprint yet: Check reads it from the private key.
         </p>
       )}

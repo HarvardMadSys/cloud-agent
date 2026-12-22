@@ -90,7 +90,7 @@ export function ServerFixes({
             {fix && (
               <>
                 <span className="mt-1 block">{fix.label}</span>
-                <pre className="mt-1 overflow-x-auto rounded-lg bg-white p-3 font-mono text-[12px] leading-relaxed text-gray-700 ring-1 ring-inset ring-gray-200 dark:bg-gray-950 dark:text-gray-300 dark:ring-white/10">
+                <pre className="mt-1 overflow-x-auto rounded-lg bg-surface-muted p-3 font-mono text-xs leading-relaxed text-foreground">
                   <code>{fix.commands}</code>
                 </pre>
               </>
@@ -117,9 +117,9 @@ export default function ServerCheckNotice({ failed }: { failed: FailedServerChec
   return (
     <div
       role="alert"
-      className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-200"
+      className="space-y-3 border-t border-border/60 py-3.5 text-sm leading-6 text-foreground"
     >
-      <p className="font-medium">
+      <p className="font-medium text-status-warning">
         {check.reachable
           ? `${address} is not ready for server setup. Nothing was added.`
           : `Cloud Agent could not check ${address}. Nothing was added.`}

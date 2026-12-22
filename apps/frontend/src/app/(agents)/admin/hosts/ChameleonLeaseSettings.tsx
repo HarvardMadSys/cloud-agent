@@ -7,7 +7,7 @@ import {
   RegisteredHostKeys,
   Section,
 } from './autoscaling-ui';
-import { Field, inputClass } from './compute-ui';
+import { Field, FORM_ROW, inputClass } from './compute-ui';
 
 type TextKey = 'image' | 'flavor' | 'network' | 'public_network' | 'ssh_username';
 
@@ -48,11 +48,11 @@ export default function ChameleonLeaseSettings({
   const durationDefault = fieldDefault(catalog, 'chameleon', 'duration');
   return (
     <Section title="Chameleon lease">
-      <p className="text-xs text-secondary">
+      <p className={`${FORM_ROW} text-xs leading-5 text-secondary`}>
         Each Host is a one-node bare-metal lease with a reserved floating IP. Leave a field blank to
         use the default shown.
       </p>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <>
         <NumericField
           label="Initial duration (hours)"
           value={
@@ -80,9 +80,9 @@ export default function ChameleonLeaseSettings({
             </Field>
           );
         })}
-      </div>
+      </>
       <NodeTypesField value={nodeTypes} onChange={onNodeTypes} />
-      <p className="text-xs text-secondary">
+      <p className={`${FORM_ROW} text-xs leading-5 text-secondary`}>
         Leases try each node type from top to bottom until one has a free node. Enter one type per
         line, or separate with commas.
       </p>

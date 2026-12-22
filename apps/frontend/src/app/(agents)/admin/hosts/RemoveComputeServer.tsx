@@ -8,7 +8,8 @@ import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
 import { TypedConfirmation } from '../TypedConfirmation';
 
-import { buttonClass, ErrorNotice } from './compute-ui';
+import { SECTION_HEADING } from '../console';
+import { buttonClass, CHECK_ROW, ErrorNotice } from './compute-ui';
 import { countOf } from './format';
 
 // Refusals whose way out is elsewhere on this server: an operation to settle
@@ -115,7 +116,7 @@ export default function RemoveComputeServer({
 
   return (
     <div className="space-y-4">
-      <h3 className="text-base font-semibold">Remove server</h3>
+      <h3 className={`border-b border-border pb-2 ${SECTION_HEADING}`}>Remove server</h3>
       {/* The records are gone for good: the box and the server's name, typed
           out, both stand before the red button. */}
       <TypedConfirmation
@@ -137,7 +138,7 @@ export default function RemoveComputeServer({
         onConfirm={() => void remove()}
         onCancel={onCancel}
       >
-        <p className="text-sm leading-6">
+        <p className="text-sm leading-6 text-foreground">
           {allocation
             ? allocation.provider_id === 'existing_ssh'
               ? 'Disable or disconnect this server first. Its machine and files remain intact.'
@@ -149,7 +150,7 @@ export default function RemoveComputeServer({
         <p className="text-sm text-secondary">
           Shared credentials, server setup, user conversations and run history remain available.
         </p>
-        <label className="flex items-start gap-3 rounded-xl border border-status-error/20 bg-status-error/5 p-4 text-sm leading-6">
+        <label className={CHECK_ROW}>
           <input
             type="checkbox"
             className="mt-1"
@@ -190,7 +191,7 @@ function ForceRemoval({
   const [goneConfirmed, setGoneConfirmed] = useState(false);
   return (
     <section aria-label="Force removal" className="space-y-3">
-      <h4 className="text-sm font-semibold">Force removal</h4>
+      <h4 className={`border-b border-border pb-2 ${SECTION_HEADING}`}>Force removal</h4>
       {/* Sandboxes only this machine held are lost: the statement that it is
           gone and the server's name, typed out, both stand before the red button. */}
       <TypedConfirmation
@@ -204,12 +205,12 @@ function ForceRemoval({
         blocked={!goneConfirmed}
         onConfirm={onForce}
       >
-        <p className="text-sm leading-6">
+        <p className="text-sm leading-6 text-foreground">
           Their chats&apos; queued messages fail. A sandbox with a saved checkpoint continues on
           another server. Refused while one of this server&apos;s Hosts reported in the last 10
           minutes.
         </p>
-        <label className="flex items-start gap-3 text-sm leading-6">
+        <label className={CHECK_ROW}>
           <input
             type="checkbox"
             className="mt-1"
