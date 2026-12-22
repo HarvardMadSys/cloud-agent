@@ -23,7 +23,6 @@ from tests.integration.servers.test_pending_message_queue import (
     _OWNER,
     Api,
     api as api,
-    pool as pool,
 )
 
 from cloud_agent.application import send_now as send_now_delivery

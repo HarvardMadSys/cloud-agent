@@ -1,8 +1,8 @@
 """This worker's test database, and resetting the agent schema between tests.
 
 :func:`db_config` names the database and refuses one not named ``*_test_*``.
-The ``db`` fixture hands a test a pool over it at head, emptied before and
-after; :func:`emptied_database` is the same for a fixture of another name.
+:func:`emptied_database` hands a fixture a pool over it at head, emptied
+before and after; the integration tests' ``db`` fixture is that pool.
 
 :func:`waiting_on` and :func:`wait_for_lock_wait` return once another backend
 waits on a lock, :func:`close_a_cycle` makes a waiting writer a deadlock's
@@ -20,7 +20,6 @@ from typing import TYPE_CHECKING, Any
 
 import asyncpg
 import pytest
-import pytest_asyncio
 from tests.support.migrations import apply_migrations
 
 if TYPE_CHECKING:
@@ -73,13 +72,6 @@ async def emptied_database() -> AsyncIterator[asyncpg.Pool]:
                 await reset_agent_tables(conn)
     finally:
         await pool.close()
-
-
-@pytest_asyncio.fixture
-async def db() -> AsyncIterator[asyncpg.Pool]:
-    """A pool over this worker's emptied test database (:func:`emptied_database`)."""
-    async with emptied_database() as pool:
-        yield pool
 
 
 async def backdate_measurement_arrival(pool: Any, *, moment: Any) -> None:

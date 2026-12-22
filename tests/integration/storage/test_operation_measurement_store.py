@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
-from tests.support.db import backdate_measurement_arrival, db as db, db_config
+from tests.support.db import backdate_measurement_arrival, db_config
 from tests.support.migrations import apply_migrations
 
 from cloud_agent.storage.repositories.operation_measurements import (

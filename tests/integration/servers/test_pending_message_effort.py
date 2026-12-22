@@ -12,8 +12,7 @@ from tests.integration.servers import test_pending_message_queue as queue
 from cloud_agent_shared.model_connections import PROTOCOLS
 
 pytestmark = queue.pytestmark
-#: The queue tests' fixtures, shared rather than copied.
-pool = queue.pool
+#: The queue tests' fixture, shared rather than copied.
 api = queue.api
 Api = queue.Api
 _OWNER = queue._OWNER

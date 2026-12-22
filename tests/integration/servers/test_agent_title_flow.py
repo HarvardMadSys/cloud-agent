@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from tests.integration.servers.test_pending_message_queue import api as api, pool as pool
+from tests.integration.servers.test_pending_message_queue import api as api
 
 from cloud_agent.application.sandbox_incidents import BROWSER_NOTE
 from cloud_agent_host import control_plane_client

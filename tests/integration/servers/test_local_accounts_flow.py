@@ -10,7 +10,7 @@ import pytest_asyncio
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 from starlette.requests import Request
-from tests.support.local_accounts import LOCAL_SECRET, pool as pool
+from tests.support.local_accounts import LOCAL_SECRET
 
 from cloud_agent.accounts import config
 from cloud_agent.accounts.directory import (

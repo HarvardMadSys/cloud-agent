@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from tests.support.local_accounts import LOCAL_SECRET, PASSWORD, make_account, pool as pool
+from tests.support.local_accounts import LOCAL_SECRET, PASSWORD, make_account
 
 from cloud_agent.accounts import config, tokens
 from cloud_agent.accounts.directory import LocalOwnerDirectory

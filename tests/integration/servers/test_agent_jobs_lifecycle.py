@@ -14,7 +14,7 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.support.db import assert_pool_idle, db as db
+from tests.support.db import assert_pool_idle
 from tests.support.model_connections import (
     OWNER_ID,
     use_test_cipher,

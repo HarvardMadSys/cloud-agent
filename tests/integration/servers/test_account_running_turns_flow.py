@@ -12,7 +12,6 @@ from tests.support.local_accounts import (
     LOCAL_SECRET,
     PASSWORD,
     make_account,
-    pool as pool,
 )
 
 from cloud_agent.accounts import config

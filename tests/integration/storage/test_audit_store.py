@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import pytest
 import pytest_asyncio
-from tests.support.db import db_config
-from tests.support.migrations import apply_migrations
 
 from cloud_agent.storage._sql.admin_audit import insert_audit_row
 from cloud_agent.storage.repositories.audit import PostgresAuditRepository
@@ -15,37 +13,6 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _ACTOR = "admin-1"
 _TARGET = "user-7"
-
-
-@pytest_asyncio.fixture
-async def pool():
-    """A pool over a clean shared test database."""
-    import asyncpg
-
-    config = db_config()
-    try:
-        pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
-    except Exception as exc:
-        pytest.skip(f"PostgreSQL not available: {exc}")
-        return  # unreachable
-
-    apply_migrations(config)
-
-    async def _clear() -> None:
-        async with pool.acquire() as conn:
-            await conn.execute("DELETE FROM agent_admin_audit_outcomes")
-            await conn.execute("DELETE FROM agent_admin_audit_write_failures")
-            await conn.execute("DELETE FROM agent_admin_audit_log")
-            await conn.execute(
-                "DELETE FROM agent_compute_operations WHERE starts_with(id, 'op-audit-')"
-            )
-
-    await _clear()
-    try:
-        yield pool
-    finally:
-        await _clear()
-        await pool.close()
 
 
 @pytest_asyncio.fixture

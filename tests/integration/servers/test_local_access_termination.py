@@ -22,7 +22,6 @@ from fastapi import HTTPException
 from tests.integration.servers.test_pending_message_queue import (
     _claim_body,
     api as api,
-    pool as pool,
 )
 from tests.support.local_accounts import LOCAL_SECRET, act, make_account
 from tests.support.model_connections import (

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncpg
 import pytest
-from tests.support.local_accounts import LOCAL_SECRET, make_account, pool as pool
+from tests.support.local_accounts import LOCAL_SECRET, make_account
 
 from cloud_agent.accounts import config, tokens
 from cloud_agent.storage.assembly import Storage

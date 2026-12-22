@@ -32,7 +32,7 @@ from tests.integration.servers.test_measurement_acceptance_db import (
     _serve,
     _signed_in_owner,
 )
-from tests.support.db import db as db, db_config
+from tests.support.db import db_config
 from tests.support.local_accounts import LOCAL_SECRET
 from tests.support.process_state import (
     forget_applied_profiling_policy,

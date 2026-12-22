@@ -19,7 +19,6 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.db import db_config
-from tests.support.local_accounts import pool as pool
 from tests.support.model_connections import (
     OWNER_ID as _OWNER,
     use_test_cipher,

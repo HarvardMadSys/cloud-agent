@@ -17,7 +17,6 @@ from tests.integration.servers.test_pending_message_queue import (
     _REPO,
     Api,
     api as api,
-    pool as pool,
 )
 
 from cloud_agent.api import turns as turns_api

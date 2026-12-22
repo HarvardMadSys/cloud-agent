@@ -17,7 +17,6 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from tests.integration.servers.test_pending_message_queue import _claim_body as _shared_claim
-from tests.support.db import db as db
 from tests.support.owners import on_connection
 
 from cloud_agent.api import worker
