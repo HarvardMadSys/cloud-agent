@@ -49,6 +49,9 @@ export const settingsEn = {
     'This combination is reserved for editing or browser controls. Choose another.',
   'settings.shortcuts.conflict': 'Already used by “{action}”. Choose another shortcut.',
   'settings.shortcuts.builtIn': 'Built-in shortcuts',
+  'settings.shortcuts.singleKeys': 'Single-key shortcuts',
+  'settings.shortcuts.singleKeysHelp':
+    'Keys pressed alone on a task’s page, as listed here. Turn them off if speech input or a slip presses them. Esc, the arrow keys and shortcuts with {modifier} keep working.',
   'settings.shortcuts.trajectory': 'In the Trajectory tab, outside text fields',
   'settings.shortcuts.send': 'Send or queue a message',
   'settings.shortcuts.newline': 'New line',

@@ -1,7 +1,7 @@
 'use client';
 
-// One step of the trajectory list: its turn's header when it is the first of
-// its turn on screen, and one line that selects the step.
+// One step of the trajectory list, as one line that selects the step, and the
+// header the list draws above the first step of each turn.
 
 import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
@@ -83,8 +83,9 @@ function rowTone(step: TrajectoryStep, open: boolean): string {
  * A row's words when no call reading draws them: a task call in words, an
  * assistant step that only made calls as a muted note, or the recorded line.
  */
-function RowText({ step }: { step: TrajectoryStep }) {
+function RowText({ step, wrap }: { step: TrajectoryStep; wrap: boolean }) {
   const t = useT();
+  if (wrap && step.inputText?.trim()) return <>{step.inputText}</>;
   const task = taskStepText(t, step);
   if (task) return <span className="font-sans text-gray-700 dark:text-gray-300">{task}</span>;
   const detail = stepDetail(t, step);
@@ -105,7 +106,7 @@ function RowText({ step }: { step: TrajectoryStep }) {
 }
 
 /** The header above the first row of a turn, which opens the turn's Run details. */
-function TurnHeader({
+export function TurnHeader({
   row,
   onOpenRun,
 }: {
@@ -181,8 +182,8 @@ export function TrajectoryStepRow({
   inspectorOpen,
   range,
   running,
+  wrap = false,
   onSelect,
-  onOpenRun,
 }: {
   row: TrajectoryRow;
   /** The step is the one in the inspector. */
@@ -193,8 +194,9 @@ export function TrajectoryStepRow({
   range?: 'inside' | 'outside';
   /** The step is the one in progress: from when its time counts. */
   running?: { startedAt?: string };
+  /** A run's prompt above its to-dos: up to three lines of it, not one. */
+  wrap?: boolean;
   onSelect: (key: string) => void;
-  onOpenRun: (jobId: string, turnNo: number) => void;
 }) {
   const t = useT();
   const { step } = row;
@@ -206,7 +208,6 @@ export function TrajectoryStepRow({
         range === 'outside' ? 'opacity-25' : ''
       }`}
     >
-      {row.startsTurn ? <TurnHeader row={row} onOpenRun={onOpenRun} /> : null}
       <button
         type="button"
         data-step-key={step.key}
@@ -220,10 +221,10 @@ export function TrajectoryStepRow({
         {row.context ? <span className="sr-only">{t('trajectory.contextRow')}</span> : null}
         <StepName step={step} />
         <span
-          className={`min-w-0 flex-1 truncate ${step.kind === 'tool' || step.kind === 'event' ? 'font-mono text-gray-500 dark:text-gray-400' : 'text-gray-700 dark:text-gray-300'}`}
+          className={`min-w-0 flex-1 ${wrap ? 'line-clamp-3 break-words' : 'truncate'} ${step.kind === 'tool' || step.kind === 'event' ? 'font-mono text-gray-500 dark:text-gray-400' : 'text-gray-700 dark:text-gray-300'}`}
         >
           {reading ? <ToolCallRowText reading={reading} /> : null}
-          {reading ? null : <RowText step={step} />}
+          {reading ? null : <RowText step={step} wrap={wrap} />}
         </span>
         {rowShowsResult(step, reading) ? (
           <>

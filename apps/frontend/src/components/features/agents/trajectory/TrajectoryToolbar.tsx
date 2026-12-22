@@ -4,6 +4,8 @@
 // search, which agent's steps are listed, how many match, the log and the keys.
 // It wraps where the column is narrow, beside the inspector or on a phone.
 
+import type { RefObject } from 'react';
+
 import { useT } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import { DownloadIcon } from './taskLog';
@@ -14,6 +16,8 @@ const BUTTON =
   'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 text-[12px] text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100';
 
 export function TrajectoryToolbar({
+  searchRef,
+  singleKeys,
   query,
   onQueryChange,
   filter,
@@ -29,6 +33,10 @@ export function TrajectoryToolbar({
   onDownload,
   onShowKeys,
 }: {
+  /** The search field, which `/` focuses. */
+  searchRef: RefObject<HTMLInputElement>;
+  /** The account has keys pressed alone on, so `/` and `?` work. */
+  singleKeys: boolean;
   query: string;
   onQueryChange: (value: string) => void;
   filter: StepFilter | null;
@@ -52,7 +60,9 @@ export function TrajectoryToolbar({
       <div className="flex flex-wrap items-center gap-2">
         <StepFilterChips filter={filter} counts={counts} onChange={onFilterChange} />
         <input
+          ref={searchRef}
           type="search"
+          aria-keyshortcuts={singleKeys ? '/' : undefined}
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
           placeholder={t('trajectory.search')}
@@ -89,7 +99,7 @@ export function TrajectoryToolbar({
           <DownloadIcon />
           <span className="trajectory-toolbar-word">{t('taskActions.downloadLog')}</span>
         </button>
-        <ShowKeysButton onShowKeys={onShowKeys} />
+        <ShowKeysButton singleKeys={singleKeys} onShowKeys={onShowKeys} />
       </div>
     </div>
   );

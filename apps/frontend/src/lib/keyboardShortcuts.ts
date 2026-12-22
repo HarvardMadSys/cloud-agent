@@ -146,10 +146,15 @@ export function shortcutAriaLabel(
   return binding ? chordAriaLabel(binding.key.toUpperCase(), apple, binding.shift) : undefined;
 }
 
+/** The key that comes before the one that names a filter. */
+const FILTER_PREFIX = 'f';
+
 /**
  * Single keys the Trajectory tab answers to while focus is outside every field,
  * dialog, menu and the workspace. They take no modifier, so none of them is a
- * chord above, and Escape stays with the layers that close on it.
+ * chord above, and Escape stays with the layers that close on it. Two keys with
+ * a space between are pressed one after the other. The digits switch the views
+ * from any of the three (`useViewKeys`).
  */
 export const TRAJECTORY_KEYS = [
   { action: 'nextStep', key: 'j' },
@@ -157,7 +162,16 @@ export const TRAJECTORY_KEYS = [
   { action: 'nextRun', key: ']' },
   { action: 'previousRun', key: '[' },
   { action: 'nextError', key: 'e' },
+  { action: 'search', key: '/' },
+  { action: 'filterErrors', key: `${FILTER_PREFIX} e` },
+  { action: 'filterTools', key: `${FILTER_PREFIX} t` },
+  { action: 'filterAssistant', key: `${FILTER_PREFIX} m` },
+  { action: 'toggleSection', key: 'o' },
+  { action: 'toggleSections', key: 'O' },
   { action: 'copyStep', key: 'c' },
+  { action: 'showChat', key: '1' },
+  { action: 'showTrajectory', key: '2' },
+  { action: 'showContext', key: '3' },
   { action: 'help', key: '?' },
 ] as const;
 export type TrajectoryKeyAction = (typeof TRAJECTORY_KEYS)[number]['action'];
@@ -169,20 +183,47 @@ export const TRAJECTORY_KEY_LABELS = {
   nextRun: 'trajectory.keys.nextRun',
   previousRun: 'trajectory.keys.previousRun',
   nextError: 'trajectory.keys.nextError',
+  search: 'trajectory.keys.search',
+  filterErrors: 'trajectory.keys.filterErrors',
+  filterTools: 'trajectory.keys.filterTools',
+  filterAssistant: 'trajectory.keys.filterAssistant',
+  toggleSection: 'trajectory.keys.toggleSection',
+  toggleSections: 'trajectory.keys.toggleSections',
   copyStep: 'trajectory.keys.copyStep',
+  showChat: 'trajectory.keys.showChat',
+  showTrajectory: 'trajectory.keys.showTrajectory',
+  showContext: 'trajectory.keys.showContext',
   help: 'trajectory.keys.help',
 } as const satisfies Record<TrajectoryKeyAction, string>;
 
+/** Keys some layouts type with Shift, and the capital that is one on every layout. */
+const SHIFTED_KEYS = new Set(['?', '/', 'O', '1', '2', '3']);
+
+/** A press of a bare key that nothing has used: no chord, no letter with Shift, no IME input. */
+function isBareKey(event: KeyboardEvent): boolean {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return false;
+  if (event.metaKey || event.ctrlKey || event.altKey) return false;
+  return !event.shiftKey || SHIFTED_KEYS.has(event.key);
+}
+
+/** Whether a key press may be the first of two that name a filter. */
+export function isTrajectoryPrefix(event: KeyboardEvent): boolean {
+  return isBareKey(event) && event.key === FILTER_PREFIX;
+}
+
 /**
- * The Trajectory action a key press asks for. `?` is typed with Shift on most
- * layouts, so Shift is allowed for it alone; Command, Control and Alt never.
+ * The Trajectory action a key press asks for. After the filter prefix a key
+ * that names no filter means what it does alone. Shift is allowed only for
+ * `SHIFTED_KEYS`; Command, Control and Alt never.
  */
-export function trajectoryKeyAction(event: KeyboardEvent): TrajectoryKeyAction | null {
-  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return null;
-  if (event.metaKey || event.ctrlKey || event.altKey) return null;
-  const entry = TRAJECTORY_KEYS.find((item) => item.key === event.key);
-  if (!entry || (event.shiftKey && entry.key !== '?')) return null;
-  return entry.action;
+export function trajectoryKeyAction(
+  event: KeyboardEvent,
+  prefixed = false,
+): TrajectoryKeyAction | null {
+  if (!isBareKey(event)) return null;
+  const actionOf = (key: string) => TRAJECTORY_KEYS.find((item) => item.key === key)?.action;
+  const filter = prefixed ? actionOf(`${FILTER_PREFIX} ${event.key}`) : undefined;
+  return filter ?? actionOf(event.key) ?? null;
 }
 
 /** All app handlers opt out while Settings is recording a replacement chord. */

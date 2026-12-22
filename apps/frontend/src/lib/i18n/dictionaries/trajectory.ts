@@ -113,6 +113,20 @@ export const trajectoryEn = {
   'trajectory.task.status.inProgress': 'In progress',
   'trajectory.task.status.completed': 'Done',
   'trajectory.task.status.deleted': 'Removed',
+  // A to-do's steps under one header. The unnamed one's words were not recorded.
+  'trajectory.section.unnamed': 'To-do {id}',
+  'trajectory.section.failed': '{count} failed',
+  // With a search or filter on: the section's steps that match it.
+  'trajectory.section.matching': '{count} of {total} steps',
+  // Beside To-dos, above the checklist below a run's prompt.
+  'trajectory.plan.done': '{done} of {total} done',
+  // The card a run with to-dos ends with, under the outcome's name.
+  'trajectory.outcomeCard.region': 'Run outcome',
+  'trajectory.outcomeCard.finalMessage': 'Final message',
+  'trajectory.outcomeCard.lastMessage': 'Last message',
+  'trajectory.outcomeCard.showMore': 'Show more',
+  'trajectory.outcomeCard.showLess': 'Show less',
+  'trajectory.outcomeCard.openStep': 'Open step ›',
   // An assistant step that wrote no text and only made calls.
   'trajectory.callsOnly.one': 'Called a tool',
   'trajectory.callsOnly.other': 'Called {count} tools',
@@ -141,11 +155,22 @@ export const trajectoryEn = {
   'trajectory.keys.title': 'Keyboard shortcuts',
   'trajectory.keys.note':
     'These keys work in the Trajectory tab while focus is outside a text field.',
+  'trajectory.keys.off': 'Single-key shortcuts are off. Of these keys, only Esc works.',
+  'trajectory.keys.turnOn': 'Change this in Settings',
   'trajectory.keys.nextStep': 'Next step',
   'trajectory.keys.previousStep': 'Previous step',
   'trajectory.keys.nextRun': 'First step of the next run',
   'trajectory.keys.previousRun': 'First step of the previous run',
   'trajectory.keys.nextError': 'Next failed step',
+  'trajectory.keys.search': 'Search steps',
+  'trajectory.keys.filterErrors': 'Show only errors, or all steps',
+  'trajectory.keys.filterTools': 'Show only tools, or all steps',
+  'trajectory.keys.filterAssistant': 'Show only the assistant, or all steps',
+  'trajectory.keys.toggleSection': 'Open or fold the to-do’s steps',
+  'trajectory.keys.toggleSections': 'Open or fold every to-do’s steps',
+  'trajectory.keys.showChat': 'Show Chat, from any tab',
+  'trajectory.keys.showTrajectory': 'Show Trajectory, from any tab',
+  'trajectory.keys.showContext': 'Show Context, from any tab',
   'trajectory.keys.copyStep': 'Copy the selected step’s records',
   'trajectory.keys.help': 'Show these shortcuts',
   'trajectory.keys.close': 'Close',

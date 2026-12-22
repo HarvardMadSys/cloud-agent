@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { useAuth, useT } from '@/components/providers';
+import { KeyCaps } from '@/components/ui/KeyCaps';
 import {
   DEFAULT_KEYBOARD_SHORTCUTS,
   SHORTCUT_ACTIONS,
@@ -19,6 +20,7 @@ import {
 } from '@/lib/keyboardShortcuts';
 import { useApplePlatform, useKeyboardShortcuts } from './keyboardShortcutPreferences';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { useSingleKeysPreference } from './singleKeysPreference';
 
 function builtInShortcuts(apple: boolean) {
   return [
@@ -162,7 +164,9 @@ export function KeyboardShortcutsSettings() {
   const t = useT();
   const apple = useApplePlatform();
   const [shortcuts, update] = useKeyboardShortcuts(userId);
-  const customized = JSON.stringify(shortcuts) !== JSON.stringify(DEFAULT_KEYBOARD_SHORTCUTS);
+  const [singleKeys, setSingleKeys] = useSingleKeysPreference(userId);
+  const customized =
+    !singleKeys || JSON.stringify(shortcuts) !== JSON.stringify(DEFAULT_KEYBOARD_SHORTCUTS);
 
   return (
     <section
@@ -176,7 +180,10 @@ export function KeyboardShortcutsSettings() {
         <button
           type="button"
           disabled={!userId || !customized}
-          onClick={() => update(DEFAULT_KEYBOARD_SHORTCUTS)}
+          onClick={() => {
+            update(DEFAULT_KEYBOARD_SHORTCUTS);
+            setSingleKeys(true);
+          }}
           className="ui-button ui-button-secondary min-h-11 text-xs disabled:opacity-50"
         >
           {t('settings.shortcuts.reset')}
@@ -203,15 +210,32 @@ export function KeyboardShortcutsSettings() {
             </div>
           ))}
         </dl>
-        <h2 className="mt-4 text-xs font-semibold text-foreground">
+        <div className="mt-3 border-t border-border pt-1">
+          <label className="flex min-h-11 items-center gap-3 text-sm font-medium text-foreground">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={singleKeys}
+              disabled={!userId}
+              onChange={(event) => setSingleKeys(event.target.checked)}
+              aria-describedby="shortcut-single-keys-help"
+              className="h-4 w-4 accent-crimson"
+            />
+            {t('settings.shortcuts.singleKeys')}
+          </label>
+          <p id="shortcut-single-keys-help" className="text-xs leading-5 text-muted">
+            {t('settings.shortcuts.singleKeysHelp', { modifier: modifierName(apple) })}
+          </p>
+        </div>
+        <h2 className="mt-3 text-xs font-semibold text-foreground">
           {t('settings.shortcuts.trajectory')}
         </h2>
         <dl className="mt-2 grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
           {TRAJECTORY_KEYS.map(({ action, key }) => (
             <div key={action} className="flex items-start justify-between gap-3">
               <dt className="leading-5 text-muted">{t(TRAJECTORY_KEY_LABELS[action])}</dt>
-              <dd className="shrink-0 rounded border border-border bg-surface-muted px-1.5 py-0.5 text-foreground">
-                <kbd className="font-mono">{key}</kbd>
+              <dd className="shrink-0">
+                <KeyCaps keys={key} />
               </dd>
             </div>
           ))}

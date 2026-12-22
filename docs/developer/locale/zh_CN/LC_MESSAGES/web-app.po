@@ -2431,6 +2431,68 @@ msgstr ""
 "[`adapter.py`](../../apps/backend/cloud_agent_host/runtimes/claude/adapter.py)。"
 
 #: ../developer/web-app.md
+msgid "A run's plan in the Trajectory"
+msgstr "Trajectory 中一次运行的计划"
+
+#: ../developer/web-app.md
+msgid ""
+"A run whose agent recorded to-dos reads as its plan. Below the run's prompt "
+"is the checklist, as the run's last attempt that recorded one left it. The "
+"steps that ran while one to-do was in progress are a section under that "
+"to-do's name, with how many there are, how many failed and how long they "
+"took, from the first step's recorded start to the last recorded end. The "
+"section a live run is on shows no time. A card ends the run: its outcome "
+"(`runOutcome.ts`), the main agent's last message, and the files and pull "
+"request the run recorded. The message is called final when the run "
+"completed and no call came after it. A long one is cut, with **Show more** "
+"below it."
+msgstr "如果一次运行的智能体记录了待办事项，Trajectory 就按计划展示这次运行。运行的提示词下方是待办清单，内容取自最后一次记录了清单的尝试结束时的状态。只有一个待办事项处于进行中时执行的步骤，会归入以该待办事项命名的一节，并标出步骤数、失败数和用时；用时从第一个步骤记录的开始时间算到最后记录的结束时间。正在运行的任务当前所在的一节不显示用时。运行的末尾是一张卡片，给出结果（`runOutcome.ts`）、主智能体的最后一条消息，以及这次运行记录的文件和拉取请求。只有运行已完成且该消息之后没有调用时，才称它为最终消息。较长的消息会被截断，下方有 **Show more**。"
+
+#: ../developer/web-app.md
+msgid ""
+"The to-do in progress is read only from the main agent's recorded task "
+"calls, by the projection behind the [To-dos and "
+"subagents](#to-dos-and-subagents) window (`planSections.ts`). The call that "
+"starts a to-do, and the message that made it just before, begin its "
+"section. Steps that ran with no to-do in progress, or with more than one, "
+"are in no section, and each attempt starts with none in progress."
+msgstr "进行中的待办事项只从主智能体记录的任务调用中读取，所用的投影与[待办事项和子智能体](#to-dos-and-subagents)窗口相同（`planSections.ts`）。让待办事项开始的那次调用，以及紧挨在它之前、发出该调用的消息，是这一节的开头。没有待办事项处于进行中，或者有多个处于进行中时执行的步骤不归入任何一节；每次尝试开始时都没有进行中的待办事项。"
+
+#: ../developer/web-app.md
+msgid ""
+"The agent keeps its to-dos from one run to the next, since a later run "
+"resumes its session, so a run's checklist goes on from the runs before it. "
+"Being given a number that was used before means that the agent began a new "
+"list. The checklist counts how many are done only when the loaded calls "
+"account for the whole list: the agent numbers its to-dos in turn, so a "
+"number without a create call, or a run that is not loaded between two that "
+"are, leaves the count out."
+msgstr "后续运行会恢复智能体的会话，因此智能体的待办事项会从一次运行延续到下一次，运行的待办清单也接着之前的运行。如果再次分到用过的编号，说明智能体开始了新的列表。只有已加载的调用能说明整个列表时，清单才会标出完成数：智能体按顺序为待办事项编号，所以如果某个编号没有对应的创建调用，或者两次已加载的运行之间有一次未加载，就不显示完成数。"
+
+#: ../developer/web-app.md
+msgid "A run without to-dos, and the steps of one subagent, are a plain list."
+msgstr "没有待办事项的运行，以及单个子智能体的步骤，仍是普通列表。"
+
+#: ../developer/web-app.md
+msgid ""
+"Sections start folded, except the one a live run is on. After that only the "
+"reader folds one, and a section also opens when a key, a link, the "
+"overview, **N new steps** or **Open step** reaches a step in it "
+"(`useSectionFolds.ts`). A search or a filter shows its matches in open "
+"sections, says how many of each section's steps match, and hides the "
+"checklist and the card. Opening or folding a section keeps its header where "
+"it is on screen, and counts no step as new. **Show more** and the changed "
+"files on the card keep their place the same way, also at the end of the "
+"list (`toggledBy` in `useTrajectoryScroll.ts`)."
+msgstr "除了正在运行的任务当前所在的一节，各节最初都是折叠的。此后只有读者会折叠某一节；当按键、链接、概览、**N new steps** 或 **Open step** 到达某一节中的步骤时，这一节也会展开（`useSectionFolds.ts`）。搜索或筛选时，匹配的步骤显示在展开的各节中，每一节标出有多少步骤匹配，待办清单和结果卡片则隐藏。展开或折叠一节时，它的标题留在屏幕上的原位置，也不会把任何步骤算作新步骤。卡片上的 **Show more** 和已更改文件列表同样保持原位，在列表末尾也是如此（`useTrajectoryScroll.ts` 中的 `toggledBy`）。"
+
+#: ../developer/web-app.md
+msgid ""
+"[`trajectory-plan.spec.ts`](../../apps/frontend/e2e/trajectory-plan.spec.ts) "
+"checks in a browser that the list keeps its place."
+msgstr "[`trajectory-plan.spec.ts`](../../apps/frontend/e2e/trajectory-plan.spec.ts) 在浏览器中检查列表是否保持位置不变。"
+
+#: ../developer/web-app.md
 msgid "Finding steps in the Trajectory"
 msgstr "在 Trajectory 中查找步骤"
 
@@ -2484,18 +2546,23 @@ msgstr "[`trajectory-reading.spec.ts`](../../apps/frontend/e2e/trajectory-readin
 
 #: ../developer/web-app.md
 msgid ""
-"Outside text fields, dialogs, menus and the workspace, the Trajectory tab"
-" answers to single keys: `j` and `k` select the next and previous listed "
-"step, `]` and `[` the first step of the next and previous run, `e` the "
-"next failed step, `c` copies the selected step's stored records, and `?` "
-"lists the keys. None of them takes a modifier, so the Ctrl and Command "
-"chords keep working, and Escape closes the key list before the step "
-"inspector. **Settings → Keyboard shortcuts** lists them as well."
-msgstr ""
-"焦点不在文本框、对话框、菜单和工作区中时，Trajectory 标签页响应单个按键：`j` 和 `k` 选择列表中的下一个和上一个步骤，`]` 和 "
-"`[` 选择下一次和上一次运行的第一步，`e` 选择下一个失败的步骤，`c` 复制所选步骤存储的记录，`?` "
-"列出这些按键。这些按键都不带修饰键，所以 Ctrl 和 Command 组合键照常可用；按 Escape "
-"时先关闭按键列表，再关闭步骤检查器。**Settings → Keyboard shortcuts** 也列出了这些按键。"
+"Outside text fields, dialogs, menus and the workspace, the Trajectory tab "
+"answers to single keys: `j` and `k` select the next and previous listed "
+"step, `]` and `[` the first step of the next and previous run, `e` the next "
+"failed step, `c` copies the selected step's stored records, and `?` lists "
+"the keys. `/` focuses the step search. `f` and then, within a second and a "
+"half, `e`, `t` or `m` turns the **Errors**, **Tools** or **Assistant** chip "
+"on, or off again. `o` opens or folds one to-do's section: the one with "
+"focus, else the selected step's while it is in view, else the one at "
+"the top of the view or the first below it with its header in view. `O` opens every section, or folds them all when all "
+"are open. `1`, `2` and `3` show Chat, Trajectory and Context, from any of "
+"the three (`singleKeys.ts`). None of them takes a modifier, so the Ctrl and "
+"Command chords keep working, and Escape closes the key list before the step "
+"inspector. **Settings → Keyboard shortcuts** lists them as well, and its "
+"**Single-key shortcuts** switch turns all of them off for the account in "
+"this browser (`singleKeysPreference.ts`). The `?` button still opens the "
+"list, which then says that they are off."
+msgstr "焦点不在文本框、对话框、菜单和工作区中时，Trajectory 标签页响应单个按键：`j` 和 `k` 选择列表中的下一个和上一个步骤，`]` 和 `[` 选择下一次和上一次运行的第一步，`e` 选择下一个失败的步骤，`c` 复制所选步骤存储的记录，`?` 列出这些按键。`/` 将焦点移到步骤搜索框。先按 `f`，再在一秒半内按 `e`、`t` 或 `m`，可以打开或再次关闭 **Errors**、**Tools** 或 **Assistant** 筛选。`o` 展开或折叠一个待办事项的节：优先是焦点所在的节，其次是所选步骤的节（仅当它在视图中时），否则是视图顶部的节，或其下方第一个标题在视图中的节。`O` 展开所有节；如果已全部展开，则全部折叠。`1`、`2` 和 `3` 显示 Chat、Trajectory 和 Context，在这三个标签页中都可用（`singleKeys.ts`）。这些按键都不带修饰键，所以 Ctrl 和 Command 组合键照常可用；按 Escape 时先关闭按键列表，再关闭步骤检查器。**Settings → Keyboard shortcuts** 也列出了这些按键，其中的 **Single-key shortcuts** 开关可以为该账户在此浏览器中关闭全部这些按键（`singleKeysPreference.ts`）。`?` 按钮仍可打开列表，列表会说明这些按键已关闭。"
 
 #: ../developer/web-app.md
 msgid ""
