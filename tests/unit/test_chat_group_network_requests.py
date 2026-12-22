@@ -76,10 +76,10 @@ def _hot_kata_workspace(monkeypatch, *, stopped_groups: int = 0):
         if argv[:2] != ["docker", "exec"]:
             return popen(argv, **kwargs)
         docker.calls.append(list(argv))
-        # A Git view reads its own markers back over a clean workspace: each
-        # section it prints, in its order and empty, then a status of 0.
+        # A Git view reads its own markers back over a clean workspace: its
+        # revision, each section in its order and empty, then a status of 0.
         tags = re.findall(r"__HYI_[0-9a-f]{32}__", argv[-1])
-        output = "".join(f"\n{tag}\n" for tag in tags) + ("0\n" if tags else "")
+        output = "0" * 64 + "".join(f"\n{tag}\n" for tag in tags) + "0\n" if tags else ""
         return popen(["/bin/sh", "-c", 'sleep 0.05; printf "%s" "$1"', "sh", output], **kwargs)
 
     monkeypatch.setattr(subprocess, "run", exec_run)
