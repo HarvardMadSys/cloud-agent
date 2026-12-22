@@ -1,3 +1,5 @@
+import { UrlText } from '@/components/ui/UrlText';
+
 /** Where the guides under `docs/developer` are published. */
 export const GUIDE_SITE = 'https://doc.agent.hybridinference.org/';
 
@@ -42,7 +44,11 @@ export function SettingHelp({
   if (!text && !guide) return null;
   return (
     <p className={className}>
-      {text && <span id={id}>{text}</span>}
+      {text && (
+        <span id={id}>
+          <UrlText>{text}</UrlText>
+        </span>
+      )}
       {text && guide && ' '}
       {guide && <LearnMore guide={guide} about={about} />}
     </p>
