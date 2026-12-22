@@ -237,14 +237,12 @@ def _never_restarted(*_args: object, **_kwargs: object) -> None:
 
 
 def test_idle_rotation_failure_never_rejects_the_next_turn(monkeypatch):
+    status = GuestObserverStatus(91, 20, 8, 4, 2, GUEST_OBSERVER_ROTATE_BYTES, 7, 19)
+    full = _snapshot(status=status, journal_size=GUEST_OBSERVER_ROTATE_BYTES)
+    fence = replace(full, status=replace(status, poll_seq=22))
     controller = GuestObserverController(
-        capture=lambda *_args: None,
+        capture=lambda *_args: _begun(full, fence),
         privileged=lambda *_args: None,
-    )
-    monkeypatch.setattr(
-        controller,
-        "snapshot",
-        lambda **_kwargs: _snapshot(journal_size=GUEST_OBSERVER_ROTATE_BYTES),
     )
 
     def fail_start():
@@ -252,7 +250,7 @@ def test_idle_rotation_failure_never_rejects_the_next_turn(monkeypatch):
 
     monkeypatch.setattr(controller, "start", fail_start)
 
-    assert controller.rotate_if_needed() is False
+    assert controller.begin(user_uid=11003).available is True
 
 
 def test_a_replaced_journal_cannot_look_like_the_same_observer_after_pid_reuse():
@@ -493,7 +491,7 @@ def test_every_observer_read_requires_the_trusted_binary(local_observer, tmp_pat
     impostor.write_bytes(b"")
     local_observer.trusted_binary = str(impostor)
 
-    refused_begin = controller.begin(user_uid=11004, restart_if_missing=False)
+    refused_begin = controller.begin(user_uid=11004, idle=False)
     refused_finish = controller.finish(cursor)
 
     assert refused_begin.available is False
@@ -531,7 +529,7 @@ def test_an_idle_rotation_is_decided_on_the_opening_read(monkeypatch, full_helpe
     controller = GuestObserverController(capture=capture, privileged=lambda *_args: None)
     monkeypatch.setattr(controller, "start", lambda: starts.append("start"))
 
-    cursor = controller.begin(user_uid=11003, rotate_threshold=GUEST_OBSERVER_ROTATE_BYTES)
+    cursor = controller.begin(user_uid=11003)
 
     assert starts == ["start"]
     # The opening read decided it, without a size read of its own; the
@@ -556,11 +554,7 @@ def test_an_open_cursor_forbids_rotation_even_past_the_threshold(monkeypatch):
     )
     monkeypatch.setattr(controller, "start", lambda: pytest.fail("a sibling's cursor is open"))
 
-    cursor = controller.begin(
-        user_uid=11004,
-        restart_if_missing=False,
-        rotate_threshold=GUEST_OBSERVER_ROTATE_BYTES,
-    )
+    cursor = controller.begin(user_uid=11004, idle=False)
 
     assert cursor.available is True
     assert cursor.observer_pid == 91
@@ -574,7 +568,7 @@ def test_a_kata_turn_execs_into_the_guest_twice(local_observer, monkeypatch):
         "exec_capture",
         lambda _spec, argv, **kwargs: local_observer.capture(argv, kwargs["timeout_s"]),
     )
-    monkeypatch.setattr(manager, "_observer_privileged_exec", _never_restarted)
+    monkeypatch.setattr(manager, "_kata_privileged_exec", _never_restarted)
     spec = ChatSandboxSpec(
         thread_id="athr_turns",
         sandbox_id="asbx_turns",

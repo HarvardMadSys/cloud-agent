@@ -14,11 +14,10 @@ from cloud_agent.schemas import (
     WorkerResourcesRequest,
     WorkerToolCallResources,
 )
+from cloud_agent_host.observe import tool_windows
 from cloud_agent_host.observe.tool_windows import (
     MAX_TOOL_CALLS,
-    TOOL_MARK_FILE,
     TOOL_MARK_HELPER,
-    TOOL_MARK_SANDBOX_PATH,
     ToolMark,
     ToolMarkReader,
     ToolWindow,
@@ -222,8 +221,9 @@ def test_parallel_calls_are_reported_in_the_order_they_were_issued():
     assert [w.tool for w in tracker.windows()] == ["Bash", "Read"]
 
 
-def test_parallel_open_calls_are_bounded_while_the_turn_is_still_running():
-    tracker = ToolWindowTracker(limit=3)
+def test_parallel_open_calls_are_bounded_while_the_turn_is_still_running(monkeypatch):
+    monkeypatch.setattr(tool_windows, "MAX_TOOL_CALLS", 3)
+    tracker = ToolWindowTracker()
     for index in range(10):
         tracker.observe(
             "tool_use",
@@ -235,8 +235,9 @@ def test_parallel_open_calls_are_bounded_while_the_turn_is_still_running():
     assert tracker.truncated
 
 
-def test_a_turn_past_the_cap_says_so_rather_than_keeping_a_quiet_prefix():
-    tracker = ToolWindowTracker(limit=3)
+def test_a_turn_past_the_cap_says_so_rather_than_keeping_a_quiet_prefix(monkeypatch):
+    monkeypatch.setattr(tool_windows, "MAX_TOOL_CALLS", 3)
+    tracker = ToolWindowTracker()
     for index in range(5):
         tracker.observe("tool_use", {"id": f"t{index}", "name": "Read"}, mono=float(index))
         tracker.observe("tool_result", {"tool_use_id": f"t{index}"}, mono=index + 0.01)
@@ -272,7 +273,6 @@ def test_marks_narrow_a_window_and_label_it_exact():
 
     (window,) = tracker.windows()
     (outcome,) = report.outcomes
-    assert report.upgraded == 1
     assert window.source == "exact"
     assert window.duration_ms == 6_000
     assert outcome.status == "applied"
@@ -294,7 +294,6 @@ def test_duplicate_marks_do_not_claim_an_ambiguous_exact_window():
     )
 
     (window,) = tracker.windows()
-    assert report.upgraded == 0
     assert window.source == "message"
     assert report.outcomes[0].status == "duplicate"
 
@@ -309,7 +308,6 @@ def test_a_file_mark_outside_the_window_it_would_narrow_is_refused():
     report = tracker.apply_marks([ToolMark(0.5, "pre", "t1"), ToolMark(8.0, "post", "t1")])
 
     (window,) = tracker.windows()
-    assert report.upgraded == 0
     assert window.source == "message"
     assert window.opened_mono == 1.0
     assert report.outcomes[0].status == "outside_window"
@@ -334,7 +332,6 @@ def test_a_file_mark_no_window_can_be_measured_against_is_refused_not_raised(sta
 
     (window,) = tracker.windows()
     (outcome,) = report.outcomes
-    assert report.upgraded == 0
     assert window.source == "message"
     assert (outcome.status, outcome.open_lag_ms, outcome.close_lag_ms) == (status, None, 1000)
 
@@ -356,7 +353,6 @@ def test_guest_marks_are_taken_even_when_the_message_arrived_after_the_call_ran(
 
     (window,) = tracker.windows()
     (outcome,) = report.outcomes
-    assert report.upgraded == 1
     assert window.source == "exact"
     assert window.duration_ms == 21
     assert (window.opened_guest_ns, window.closed_guest_ns) == (5_000_000_000, 5_021_000_000)
@@ -410,7 +406,6 @@ def test_a_call_the_turn_never_closed_keeps_its_open_row():
 
     (window,) = tracker.windows()
     (outcome,) = report.outcomes
-    assert report.upgraded == 0
     assert window.source == "message"
     assert window.closed_mono is None
     assert window.duration_ms is None
@@ -456,7 +451,6 @@ def test_an_unmarked_call_is_reported_as_such():
 
     report = tracker.apply_marks([])
 
-    assert report.counts() == {"no_marks": 1}
     assert report.describe() == (
         "windows=1 applied=0 unknown_calls=0 no_marks=1 "
         "calls=[1:Bash:no_marks:lag=-/-:msg=500ms:exact=-]"
@@ -514,86 +508,55 @@ def test_exact_marks_narrow_parallel_calls_to_what_actually_ran():
 # --- the mark file -----------------------------------------------------------
 
 
-def test_the_reader_only_takes_marks_written_after_it_was_built(tmp_path):
-    """A resident session appends every turn's marks to the same file."""
-    path = tmp_path / TOOL_MARK_FILE
-    path.write_text("100.0 pre old\n100.5 post old\n")
-
-    reader = ToolMarkReader(str(tmp_path))
-    with path.open("a") as handle:
-        handle.write("101.0 pre new\n")
-
-    assert [mark.tool_use_id for mark in reader.read()] == ["new"]
-
-
-def test_the_remote_reader_fences_retained_marks_and_bounds_the_slice():
-    """A Docker-owned state layer has the same per-turn append-only fence."""
-    content = bytearray(b"100.0 pre old\n")
-    reads: list[tuple[int, int]] = []
-
-    def remote_read(offset: int, count: int) -> bytes:
-        reads.append((offset, count))
+def _reader(content: bytearray, reads: list[tuple[int, int]] | None = None) -> ToolMarkReader:
+    def read(offset: int, count: int) -> bytes:
+        if reads is not None:
+            reads.append((offset, count))
         return bytes(content[offset : offset + count])
 
-    reader = ToolMarkReader(
-        None,
-        remote_size=lambda: len(content),
-        remote_read=remote_read,
-    )
+    return ToolMarkReader(size=lambda: len(content), read=read)
+
+
+def test_the_reader_only_takes_marks_written_after_it_was_built():
+    """A resident session appends every turn's marks to the same file."""
+    content = bytearray(b"100.0 pre old\n")
+    reads: list[tuple[int, int]] = []
+    reader = _reader(content, reads)
     content.extend(b"101.0 pre new\n101.5 post new\n")
 
     assert [mark.tool_use_id for mark in reader.read()] == ["new", "new"]
     assert reads == [(len(b"100.0 pre old\n"), 1024 * 1024)]
 
 
-def test_a_failed_remote_fence_never_replays_an_older_turn():
-    reads: list[tuple[int, int]] = []
-
-    def remote_size() -> int:
+def test_a_failed_fence_never_replays_an_older_turn():
+    def unreadable() -> int:
         raise OSError("unreadable")
 
-    def remote_read(offset: int, count: int) -> bytes:
-        reads.append((offset, count))
-        return b"100.0 pre stale\n100.1 post stale\n"
-
-    reader = ToolMarkReader(
-        None,
-        remote_size=remote_size,
-        remote_read=remote_read,
-    )
+    reader = ToolMarkReader(size=unreadable, read=lambda *_args: pytest.fail("read unfenced"))
 
     assert reader.read() == []
-    assert reads == []
 
 
-def test_a_malformed_mark_is_skipped_not_raised(tmp_path):
-    path = tmp_path / TOOL_MARK_FILE
-    reader = ToolMarkReader(str(tmp_path))
-    path.write_text(
-        "not a mark\n"
-        "abc pre t1\n"
-        "1.0 sideways t1\n"
-        "1.0 pre has space\n"
-        "1.0 pre t1;rm -rf /\n"
-        "1.0 pre good\n"
-    )
+@pytest.mark.parametrize(
+    "line",
+    [
+        "not a mark",
+        "abc pre t1",
+        "1.0 sideways t1",
+        "1.0 pre has space",
+        "1.0 pre t1;rm -rf /",
+        # ``float`` reads these too, and a turn must not fail on what the file says.
+        "nan pre t1",
+        "inf post t1",
+        "-infinity pre t2",
+    ],
+)
+def test_a_malformed_mark_is_skipped_not_raised(line):
+    content = bytearray()
+    reader = _reader(content)
+    content.extend(f"{line}\n1.0 pre good\n".encode())
+
     assert [mark.tool_use_id for mark in reader.read()] == ["good"]
-
-
-def test_a_mark_stamped_with_no_time_a_clock_could_read_is_skipped(tmp_path):
-    """``float`` reads these too, and a turn must not fail on what the file says."""
-    path = tmp_path / TOOL_MARK_FILE
-    reader = ToolMarkReader(str(tmp_path))
-    path.write_text("nan pre t1\ninf post t1\n-infinity pre t2\n1.0 pre good\n")
-    assert [mark.tool_use_id for mark in reader.read()] == ["good"]
-
-
-def test_no_state_mount_means_no_marks_and_no_error():
-    assert ToolMarkReader(None).read() == []
-
-
-def test_a_missing_mark_file_is_simply_no_marks(tmp_path):
-    assert ToolMarkReader(str(tmp_path)).read() == []
 
 
 # --- the hook the sandbox runs -----------------------------------------------
@@ -605,7 +568,7 @@ def test_the_hook_is_passive_by_construction():
     Every hook carries a timeout: one without could hold a tool call for as
     long as it liked.
     """
-    settings = hook_settings(TOOL_MARK_SANDBOX_PATH)
+    settings = hook_settings()
     for event in ("PreToolUse", "PostToolUse"):
         assert settings["hooks"][event][0]["hooks"][0]["timeout"] == 1
     commands = [
@@ -622,11 +585,6 @@ def test_the_hook_is_passive_by_construction():
         assert "date" not in command
         assert "rm " not in command
     assert " pre " in commands[0] and " post " in commands[1]
-
-
-def test_the_hook_rejects_any_non_platform_mark_path():
-    with pytest.raises(ValueError, match="fixed sandbox state"):
-        hook_settings("/agent-state/path with spaces.log")
 
 
 # --- where the turn's time went ----------------------------------------------

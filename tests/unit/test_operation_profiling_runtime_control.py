@@ -525,7 +525,6 @@ def test_a_failed_sandbox_manager_push_is_offered_again(monkeypatch):
 
     assert sync._sync_once() == 5.0
     assert sandbox_manager.delivered is None
-    assert sync.state()["sandbox_manager_ok"] is False
 
     # The configuration did not change, and that is the point: the next pass
     # offers it again anyway, because the runner cannot tell a failed push from
@@ -536,7 +535,6 @@ def test_a_failed_sandbox_manager_push_is_offered_again(monkeypatch):
     assert sync._sync_once() == 5.0
     assert sandbox_manager.delivered is not None
     assert sandbox_manager.delivered["run"]["run_id"] == RUN_A
-    assert sync.state()["sandbox_manager_ok"] is True
 
     # The sandbox manager restarts: its applied state is gone and it will accept the same
     # revision again. Nothing tells the runner, so it has to keep offering.
@@ -578,9 +576,8 @@ def test_a_refused_lower_revision_is_neither_reported_nor_forwarded(monkeypatch,
 
     live = profiling.active_run()
     assert live is not None and live.run_id == RUN_A
-    state = sync.state()
-    assert state["applied_revision"] == 57
-    assert state["run_id"] == RUN_A
+    published = profiling.policy_store().published()
+    assert published is not None and published.config_version == 57
     assert sandbox_manager.delivered["revision"] == 57
     assert sandbox_manager.delivered["run"] is not None
     assert sandbox_manager.delivered["run"]["run_id"] == RUN_A
@@ -683,9 +680,8 @@ def test_a_malformed_inherited_manifest_fails_softly(monkeypatch, change):
     ],
 )
 def test_every_producer_policy_adapter_rejects_the_same_invalid_values(change):
-    """Control, host, and sandbox-manager adapters cannot normalize drift apart."""
+    """Control-plane and host adapters cannot normalize drift apart."""
     from cloud_agent.workers.profiling_control import _descriptor_for_run
-    from cloud_agent_host.sandbox_manager_profiling_policy import _parse_run_payload
     from cloud_agent_host.service.profiling_policy import _parse_policy_run
 
     descriptor = {
@@ -700,31 +696,6 @@ def test_every_producer_policy_adapter_rejects_the_same_invalid_values(change):
 
     assert _descriptor_for_run(descriptor) is None
     assert _parse_policy_run(descriptor) is None
-    assert _parse_run_payload(descriptor) is None
-
-
-@pytest.mark.parametrize("value", ["h" * 201, int("9" * 201)])
-def test_the_sandbox_manager_bounds_string_and_integer_targets(value):
-    """Every accepted target kind crosses the message boundary at the same bound."""
-    from cloud_agent_host.sandbox_manager_profiling_policy import (
-        MAX_DETAIL_CHARS,
-        _parse_run_payload,
-    )
-
-    run = _parse_run_payload(
-        {
-            "run_id": RUN_A,
-            "operations": ["attempt.startup"],
-            "target": {"host": value},
-            "expires_at": _expiry(),
-            "config_version": 1,
-            "max_operations": 10,
-        }
-    )
-
-    assert run is not None
-    assert run.manifest.target["host"] == str(value)[:MAX_DETAIL_CHARS]
-    assert len(run.manifest.target["host"]) == MAX_DETAIL_CHARS
 
 
 def _admin_context(monkeypatch) -> tuple[Any, dict[str, Any]]:

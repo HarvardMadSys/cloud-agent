@@ -1,10 +1,4 @@
-"""One network proof per workspace request, and a heartbeat listing in four processes.
-
-A hot Kata group behind the real supervisor and sandbox manager endpoints,
-against the model of Docker in :mod:`tests.unit.test_chat_group_network`:
-each Docker CLI process a request starts is counted, so a second proof of the
-group network, or an inspection repeated per container or per bridge, shows.
-"""
+"""One network proof per workspace request, and a heartbeat listing in four processes."""
 
 from __future__ import annotations
 
@@ -59,15 +53,7 @@ class _KataExecDocker(FakeDocker):
 
 
 def _hot_kata_workspace(monkeypatch, *, stopped_groups: int = 0):
-    """A running Kata group on its bridge, behind the real supervisor and endpoints.
-
-    ``docker.calls`` records every Docker CLI process a request starts: the
-    lifecycle's own calls, and the execs that go through subprocess or a
-    bounded capture, which run a short local process in their place.
-    ``proofs`` records each group network proof, the one a start makes of a
-    running container included.
-    ``stopped_groups`` more groups are retained, stopped, each with a bridge.
-    """
+    """A running Kata group on its bridge, behind the real supervisor and endpoints."""
     config = _config()
     backend = ContainerBackend(
         image="img", runtime=KATA_RUNTIME, sandbox_network=config, sandbox_namespace=_NAMESPACE
@@ -92,10 +78,8 @@ def _hot_kata_workspace(monkeypatch, *, stopped_groups: int = 0):
         docker.calls.append(list(argv))
         # A Git view reads its own markers back over a clean workspace: each
         # section it prints, in its order and empty, then a status of 0.
-        tags = {kind: tag for tag, kind in re.findall(r"(__HYI_\w+?_([A-Z]+)__)", argv[-1])}
-        status = tags.pop("STATUS", None)
-        output = "".join(f"\n{tag}\n" for tag in tags.values())
-        output += f"\n{status}0\n" if status else ""
+        tags = re.findall(r"__HYI_[0-9a-f]{32}__", argv[-1])
+        output = "".join(f"\n{tag}\n" for tag in tags) + ("0\n" if tags else "")
         return popen(["/bin/sh", "-c", 'sleep 0.05; printf "%s" "$1"', "sh", output], **kwargs)
 
     monkeypatch.setattr(subprocess, "run", exec_run)
@@ -181,17 +165,7 @@ def _hot_kata_workspace(monkeypatch, *, stopped_groups: int = 0):
 async def test_a_workspace_request_proves_a_hot_group_network_once(
     monkeypatch, kind, processes, proved
 ):
-    """Admission proves the bridge, and nothing on the way to the work proves it again.
-
-    A request used to prove it two or three times: the start its admission
-    makes, the endpoint's own check, and a spawned command's check. On a hot
-    Kata group that was 27 Docker CLI processes for a file read, 39 for a Git
-    view, 27 for a terminal and 26 for a ready environment. One proof made it
-    14, 14, 14 and 13; entering the proven container by id, with no inspection
-    before each bounded exec, makes it 12, 13, 13 and 12. A spawn still
-    inspects first. A ready environment runs nothing in the guest, so it is
-    answered on one inspection of its boot, with no proof at all.
-    """
+    """Admission proves the bridge, and nothing on the way to the work proves it again."""
     app, docker, proofs = _hot_kata_workspace(monkeypatch)
     headers = {"X-Agent-Workspace-Token": "secret"}
     async with AsyncClient(
@@ -226,12 +200,7 @@ async def test_a_workspace_request_proves_a_hot_group_network_once(
 
 @pytest.mark.asyncio
 async def test_a_heartbeat_listing_reads_every_group_in_four_processes(monkeypatch):
-    """One listing and one batched inspection each, for the containers and their bridges.
-
-    It was a process per container, per bridge, and once more per bridge whose
-    group the listing named: 17 for these five groups, and growing with every
-    group retained on the host until the heartbeat's timeout dropped them.
-    """
+    """One listing and one batched inspection each, for the containers and their bridges."""
     app, docker, _proofs = _hot_kata_workspace(monkeypatch, stopped_groups=4)
     headers = {"X-Agent-Workspace-Token": "secret"}
     async with AsyncClient(

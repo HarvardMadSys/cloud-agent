@@ -1,30 +1,24 @@
-"""Bounded commands an owner's request runs inside its workspace: Git inspection."""
+"""Bounded commands an owner's request runs inside its workspace."""
 
 from __future__ import annotations
 
-import os
 import queue
 import time
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
 
-from cloud_agent_host.bounded_output import pump_process
+from cloud_agent_host.bounded_output import pump_process, utf8_tail
 from cloud_agent_host.container.sandbox import SandboxError, SandboxSpec
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.workspace_git import (
-    run_git as _workspace_git,
-    run_git_metadata as _workspace_git_metadata,
-)
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
     from cloud_agent_host.container.sandbox import SandboxBackend, SandboxProcess
 
-# The sandbox manager's own logger: its command events keep their name.
 logger = get_logger("cloud_agent_host.sandbox_manager")
 
 _DEFAULT_SETTINGS = default_values(SANDBOX_MANAGER_SETTING_KEYS)
@@ -35,11 +29,8 @@ DEFAULT_COMMAND_TIMEOUT_S = float(_DEFAULT_SETTINGS["workspace_command_timeout_s
 def _stop_overrun_command(process: SandboxProcess) -> None:
     """Stop a bounded command that overran, keeping why it was stopped.
 
-    The kill signals only the command's own process group, and the Docker
-    client goes with it either way. A command can finish just before its
-    kill, leaving no receipt to honour: the caller's answer (timed out, too
-    large, unreadable) is still what happened, so a failed kill is logged
-    rather than raised in its place.
+    A command can finish just before its kill, leaving no receipt to honour, so a failed kill
+    is logged rather than raised in place of the caller's answer.
     """
     try:
         process.kill()
@@ -56,11 +47,7 @@ def _run_sandbox(
     timeout_s: float,
     max_output_bytes: int = MAX_COMMAND_OUTPUT_BYTES,
 ) -> tuple[int, str, str]:
-    """Run a bounded command and return status, stdout and stderr.
-
-    The deadline covers the command's exit as well as its output, so one that
-    closes stdout and keeps running is stopped like one that never closes it.
-    """
+    """Run a bounded command and return status, stdout and stderr."""
     process = backend.spawn(
         SandboxSpec(
             argv=["/bin/sh", "-lc", script],
@@ -71,8 +58,8 @@ def _run_sandbox(
 
     def output_then_status() -> Iterator[str | int]:
         yield from process.chunks()
-        # Queued behind the output, so the deadline also covers a command
-        # that closed its stdout and kept running.
+        # Queued behind the output, so the deadline also covers a command that keeps running
+        # after it closed its stdout.
         yield process.wait()
 
     output = pump_process(process, output_then_status(), name="workspace-command")
@@ -103,11 +90,7 @@ def _run_sandbox(
                         status_code=413, detail="workspace command output is too large"
                     )
                 chunks.append(chunk)
-        stderr = process.stderr_text()
-        if len(stderr.encode("utf-8", errors="replace")) > max_output_bytes:
-            stderr = stderr.encode("utf-8", errors="replace")[-max_output_bytes:].decode(
-                "utf-8", errors="replace"
-            )
+        stderr = utf8_tail(process.stderr_text(), max_output_bytes)
     except HTTPException:
         raise  # an overrun, whose command was stopped above
     except BaseException:
@@ -117,44 +100,4 @@ def _run_sandbox(
         raise
     finally:
         output.close()
-    if isinstance(workdir, Path):
-        os.utime(workdir, None)
     return exit_code, "".join(chunks), stderr
-
-
-def _run_git(
-    backend: SandboxBackend,
-    workdir: Path | str,
-    base_sha: str | None = None,
-    *,
-    timeout_s: float = DEFAULT_COMMAND_TIMEOUT_S,
-    max_output_bytes: int = MAX_COMMAND_OUTPUT_BYTES,
-    exact_patch: bool = False,
-) -> dict[str, Any]:
-    return _workspace_git(
-        _run_sandbox,
-        backend,
-        workdir,
-        base_sha,
-        timeout_s=timeout_s,
-        max_output_bytes=max_output_bytes,
-        exact_patch=exact_patch,
-    )
-
-
-def _run_git_metadata(
-    backend: SandboxBackend,
-    workdir: Path | str,
-    base_sha: str | None = None,
-    *,
-    timeout_s: float = DEFAULT_COMMAND_TIMEOUT_S,
-    max_output_bytes: int = MAX_COMMAND_OUTPUT_BYTES,
-) -> dict[str, Any]:
-    return _workspace_git_metadata(
-        _run_sandbox,
-        backend,
-        workdir,
-        base_sha,
-        timeout_s=timeout_s,
-        max_output_bytes=max_output_bytes,
-    )

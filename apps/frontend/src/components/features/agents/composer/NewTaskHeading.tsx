@@ -13,11 +13,19 @@ const SHARE_UNDER = 0.14;
 
 /**
  * The room over New task's column, in whole pixels: half of what the pane has left, and none when
- * the column does not fit.
+ * the column does not fit. The `written` part, by which its text has made the task box taller,
+ * grows downward, so the heading holds still until the room under the column is used.
  */
-export function roomOver(pane: number, column: number, over: number): number {
+export function roomOver(pane: number, column: number, over: number, written = 0): number {
   const under = Math.max(ROOM_UNDER, Math.round(pane * SHARE_UNDER));
-  return Math.max(0, Math.floor((pane - over - under - column) / 2));
+  const left = Math.max(0, pane - over - under - column);
+  return Math.min(left, Math.floor((left + written) / 2));
+}
+
+/** How much taller than its resting height the task box is, for the text in it. */
+function writtenHeight(column: HTMLElement): number {
+  const box = column.querySelector<HTMLElement>('textarea[data-rest-height]');
+  return box ? Math.max(0, box.offsetHeight - Number(box.dataset.restHeight)) : 0;
 }
 
 /**
@@ -38,6 +46,7 @@ export function NewTaskFrame({ busy, children }: { busy?: boolean; children: Rea
           pane.clientHeight,
           content.offsetHeight,
           parseFloat(getComputedStyle(box).paddingTop) || 0,
+          writtenHeight(content),
         ),
       );
     const observer = new ResizeObserver(place);

@@ -1,16 +1,7 @@
 """The runner's part in sandbox incidents: carry them on beats, confirm them after.
 
-The sandbox manager holds each sandbox's incident rows
-(``cloud_agent_host.sandbox_incidents``) and lists them with its groups. The
-runner puts them in each group's beat row as it lists them (:func:`listed`),
-and carries them on the beat that sends the row (:func:`carry`): a host whose
-groups do not all fit in one beat sends some on the next. When the answer says
-the control plane stored them (``incidents: "accepted"``, :func:`settle`), the
-runner tells the sandbox manager to forget them at its next listing
-(:func:`confirm`), before it lists again.
-
-When an answer does not say so, because a row could not be stored, or a
-confirmation fails, the rows are carried again, and the control plane's unique
+The sandbox manager holds the rows until the control plane has stored them.
+Rows an answer does not confirm are carried again; the control plane's unique
 index makes the replay a no-op.
 """
 
@@ -43,9 +34,7 @@ def listed(row: Mapping[str, Any]) -> list[dict[str, Any]]:
 def reset_carried() -> None:
     """Forget what earlier beats carried, as a new beat is built.
 
-    Only the answer to the beat being sent may confirm incidents, and only
-    those that beat carries: one an earlier beat carried but was never
-    answered for goes again with its group.
+    An answer may confirm only the incidents its own beat carried.
     """
     with _lock:
         _carried.clear()
@@ -83,6 +72,3 @@ def confirm(client: SandboxManagerClient) -> None:
         with _lock:
             for sandbox_id, ids in pending.items():
                 _confirmed.setdefault(sandbox_id, []).extend(ids)
-
-
-__all__ = ["carry", "confirm", "listed", "reset_carried", "settle"]

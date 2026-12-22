@@ -1,35 +1,21 @@
 """The host's half of importing the notes an agent's CLI keeps in its sandbox.
 
-The protocol is :mod:`cloud_agent_shared.native_memories`. At a turn's
-settlement, while the turn still holds its member's lease:
-
-- the sandbox manager reads the notes as that member
-  (:func:`leased_member_notes`, then :func:`read_native_memories`), in one
-  bounded step that never follows a link and never blocks on what it opens;
-- the runner gives them to the control plane (:func:`give_native_memories`),
-  which turns each into a durable memory of the chat's repository.
-
-Claude Code keeps its notes in ``<config dir>/projects/<project>/memory``.
-Every member's ``CLAUDE_CONFIG_DIR/projects`` links to the group's shared
-projects root, and every member runs in the one workspace, so a group has
-one such directory: :data:`NATIVE_MEMORY_DIRS`.
+The protocol is :mod:`cloud_agent_shared.native_memories`. At a turn's settlement, under the
+member's lease, the sandbox manager reads the notes as that member and the runner gives them
+to the control plane, which turns each into a durable memory of the chat's repository.
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
-import re
 from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
 from cloud_agent_host.claimed_job import LeaseLost
-from cloud_agent_host.container.chat_sandbox import (
-    CHAT_WORKDIR,
-    CLAUDE_SHARED_PROJECTS_DIR,
-    MEMBER_UID_BASE,
-)
+from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR, MEMBER_UID_BASE
+from cloud_agent_host.container.chat_sandbox_models import CLAUDE_SHARED_PROJECTS_DIR
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.guest_json import load_guest_json
 from cloud_agent_host.launch.facets import launch_secrets
@@ -57,31 +43,19 @@ if TYPE_CHECKING:
 
 logger = get_logger("cloud_agent_host.runner")
 
-#: How long the read may take: a few dozen small files on the sandbox's disk,
-#: read in a few milliseconds. Every settled Claude Code turn waits for it.
+#: How long the read may take; every settled Claude Code turn waits for it.
 NATIVE_MEMORY_STEP_TIMEOUT_S = 5.0
 
-
-def claude_project_name(path: str) -> str:
-    """The directory Claude Code keeps a project's state in, under ``projects``.
-
-    Claude Code replaces every character of the project's path that is not
-    an ASCII letter or digit with ``-``: ``/workspace`` is ``-workspace``.
-    """
-    return re.sub(r"[^A-Za-z0-9]", "-", path)
-
-
-#: Where each runtime's CLI keeps its notes in a chat's sandbox.
+#: Where each runtime's CLI keeps its notes. Claude Code names a project's directory after its
+#: path, with ``-`` for every character that is not an ASCII letter or digit, and every
+#: member's ``projects`` links to the group's shared root.
 NATIVE_MEMORY_DIRS = {
-    "claude-code": f"{CLAUDE_SHARED_PROJECTS_DIR}/{claude_project_name(CHAT_WORKDIR)}/memory",
+    "claude-code": f"{CLAUDE_SHARED_PROJECTS_DIR}/{CHAT_WORKDIR.replace('/', '-')}/memory",
 }
 
-# Run as the member with ``python3 -I``: every directory on the path is opened
-# without following a link, so a link planted where one should be is no notes,
-# never a read elsewhere. Each note is a regular file, opened without
-# following a link and without blocking (a FIFO is skipped, not waited on),
-# and read up to its bound. Prints {"notes": [{"name", "data"}]}, ``data`` in
-# base64, the most recently modified first chosen and then sent oldest first.
+# Run as the member with ``python3 -I``. Every directory and note is opened without following
+# a link, and a note without blocking (a FIFO is skipped). Prints {"notes": [{"name", "data"}]},
+# ``data`` in base64; the newest are chosen, then sent oldest first.
 _READ = r"""
 import base64, json, os, re, stat, sys
 root, index, pattern = sys.argv[1], sys.argv[2], re.compile(sys.argv[3])
@@ -142,8 +116,7 @@ answer(notes)
 def _notes(stdout: bytes) -> list[NativeMemoryNote]:
     """The notes the read printed, held to the protocol's bounds again.
 
-    What the step prints is not its script's alone: anything running as the
-    member can write to its pipes. A note that is not UTF-8 is skipped.
+    Anything running as the member can write to the step's pipes.
     """
     try:
         body = load_guest_json(stdout)
@@ -184,12 +157,7 @@ def read_native_memories(
     user_uid: int,
     user_gid: int,
 ) -> list[NativeMemoryNote]:
-    """The notes ``runtime_id``'s CLI keeps in the sandbox, read as the member.
-
-    Empty for a runtime that keeps none, and for a directory that is missing,
-    is a link, or is not the member's to read. Raises :class:`SandboxError`
-    when the step fails.
-    """
+    """The notes ``runtime_id``'s CLI keeps in the sandbox, read as the member."""
     directory = NATIVE_MEMORY_DIRS.get(runtime_id)
     if directory is None:
         return []
@@ -222,15 +190,9 @@ def leased_member_notes(
 ) -> list[NativeMemoryNote]:
     """The notes of a leased member's CLI, read as the member between its turns.
 
-    Only while the turn that ended holds the member's lease. The notes are
-    read outside the lock: the lease keeps every other turn off the member
-    meanwhile.
-
-    The notes' directory is the whole group's, so a note may hold what a
-    sibling member's process was given. The runner that settles this turn
-    masks only its own claim's secrets, so a note holding any live member's
-    launch secret is left out here, where every member's launch is known,
-    and only how many were left out is logged.
+    They are read outside the lock: the lease keeps every other turn off the member. The
+    directory is the whole group's and the runner masks only its own claim's secrets, so a note
+    holding any live member's launch secret is left out here.
     """
     with state.lock:
         group, member = state.leased_member(thread_id, token)
@@ -263,7 +225,6 @@ def leased_member_notes(
         if redactor.text(note.content) == note.content and redactor.text(note.name) == note.name
     ]
     if len(kept) < len(notes):
-        # Only the count: never a note, its name or the secret it held.
         logger.info(
             "sandbox notes holding a member's secret were left out",
             extra={
@@ -280,10 +241,7 @@ def give_native_memories(
 ) -> None:
     """Give the control plane the notes the chat's CLI keeps, to import as memory.
 
-    Only for a runtime that keeps notes, in a chat with a repository whose
-    owner has not turned importing off, as the claim says: the control plane
-    imports them into that repository's memory alone. Anything but a lost lease leaves
-    the notes where they are, and the next settled turn gives them again; only
+    Anything but a lost lease leaves the notes where they are, for the next settled turn; only
     the error's type is logged.
     """
     if not job.native_memory_import or not keeps_native_memory(job.runtime) or not job.repo:
@@ -314,13 +272,3 @@ def give_native_memories(
                 "error_type": type(exc).__name__,
             },
         )
-
-
-__all__ = [
-    "NATIVE_MEMORY_DIRS",
-    "NATIVE_MEMORY_STEP_TIMEOUT_S",
-    "claude_project_name",
-    "give_native_memories",
-    "leased_member_notes",
-    "read_native_memories",
-]

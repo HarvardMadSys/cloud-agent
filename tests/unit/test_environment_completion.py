@@ -1,12 +1,4 @@
-"""An environment script's end: its receipt, waited for in the guest, and its output.
-
-A script that leaves a process holding its output ends before its stream
-does, so its end is read from its completion receipt. The receipt is noticed
-within a guest check, at one exec per guest wait. It counts the bytes the
-script wrote, which its helper forwards first, so the script's output is
-split exactly from a service's: a started service gets the stream at that
-count, and any other phase is reaped at once without losing a byte.
-"""
+"""An environment script's end: its receipt, waited for in the guest, and its output."""
 
 from __future__ import annotations
 
@@ -57,16 +49,7 @@ def _eventually(check, seconds=5.0):
 
 
 class _Script:
-    """An environment script whose receipt is read before the last of its output arrives.
-
-    Its stream carries what the script printed, then, once the receipt has
-    been read, ``last``: bytes the helper forwarded before writing the
-    receipt, still crossing the exec, so a kill no longer stops them. The
-    receipt counts all of them. A service may write after them, silent,
-    chatty or flooding, until the phase's kill, or on past it when it
-    ``escapes`` the reap; ``after`` and its first output share a chunk with the
-    script's last bytes.
-    """
+    """An environment script whose receipt is read before the last of its output arrives."""
 
     def __init__(
         self,
@@ -669,11 +652,7 @@ class _Sandbox:
 
 
 class _Guest(_Sandbox):
-    """The guest on this machine: each wait runs the real wait script on a receipt here.
-
-    The reap kills only the waits still running and ends the helper: the real
-    one would kill every process of the identity on this machine.
-    """
+    """The guest on this machine: each wait runs the real wait script on a receipt here."""
 
     def __init__(self, tmp_path):
         super().__init__()
@@ -1034,11 +1013,7 @@ def test_the_guest_wait_reads_once_and_no_more_than_a_receipt(tmp_path):
     ["retained-setup-output", "environment-receipt-wait", "environment-service-output"],
 )
 def test_a_phase_nothing_can_watch_is_reaped(local, monkeypatch, thread, missed):
-    """A host out of threads leaves no script or service running, and says why.
-
-    The first reap can come before Docker has started the helper. It finds
-    nothing then, and only the attached exec's end shows that a later one did.
-    """
+    """A host out of threads leaves no script or service running, and says why."""
     error = RuntimeError("can't start new thread")
     start = threading.Thread.start
     reap = local.reap

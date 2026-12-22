@@ -32,8 +32,7 @@ class EnvironmentFacet(LaunchFacet):
         if self.environment is None:
             return {}, ""
         # The CLI reads its platform credential under the same names as the
-        # owner's inference credentials, so those reach only the commands it
-        # runs: every bash it starts sources them from BASH_ENV.
+        # owner's, so those reach only the commands it runs.
         return inference_handoff(self.environment.values("runtime"))
 
     @property

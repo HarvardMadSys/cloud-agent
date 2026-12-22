@@ -1,12 +1,4 @@
-"""A new chat's source is cloned while its container starts, not after.
-
-Booting the guest and cloning the repository were back to back on every new
-chat, though only the import needs the container. What has to hold now that
-they overlap: the clone really runs during the activation, the turn imports
-exactly what was prepared, a failed clone fails the turn at its checkout as
-before, a turn that stops early leaves nothing behind, and a follow-up, whose
-workspace already holds the repository, clones nothing.
-"""
+"""A new chat's source is cloned while its container starts, not after."""
 
 from __future__ import annotations
 
@@ -268,9 +260,7 @@ def test_a_discarded_source_cannot_be_imported(monkeypatch):
         source_preparation, "checkout_output_branch", lambda *_args, **_kwargs: None
     )
     monkeypatch.setattr(source_preparation, "build_source_archive", source.build_source_archive)
-    prefetch = source_preparation._prefetch_retained_source(
-        job=_JOB, uid=1000, gid=1000, max_bytes=1
-    )
+    prefetch = source_preparation.GitSourcePrefetch(job=_JOB, uid=1000, gid=1000, max_bytes=1)
     for thread in _prefetch_threads():
         thread.join(5)
 
@@ -285,7 +275,7 @@ def test_the_real_clone_and_archive_run_on_the_prefetch_thread(monkeypatch, remo
     """No scripted clone: real git against a local origin, imported as a real tar."""
     base, repo, first, _head = remote
     monkeypatch.setattr(source_preparation, "repo_clone_base_url", lambda **_kwargs: base)
-    prefetch = source_preparation._prefetch_retained_source(
+    prefetch = source_preparation.GitSourcePrefetch(
         job=replace(_JOB, repo=repo, base_sha=first), uid=1000, gid=1000
     )
     imported: list[bytes] = []
@@ -326,7 +316,7 @@ def test_a_tracked_name_that_is_not_utf8_still_starts_a_chat(monkeypatch, tmp_pa
         "repo_clone_base_url",
         lambda **_kwargs: f"file://{tmp_path / 'remotes'}",
     )
-    prefetch = source_preparation._prefetch_retained_source(
+    prefetch = source_preparation.GitSourcePrefetch(
         job=replace(_JOB, repo="owner/name", base_sha=head), uid=1000, gid=1000
     )
     manager = Mock()
@@ -337,16 +327,12 @@ def test_a_tracked_name_that_is_not_utf8_still_starts_a_chat(monkeypatch, tmp_pa
 
 
 def test_the_prefetch_clone_is_stopped_at_the_turns_import_limit(monkeypatch, remote):
-    """The limit is enforced while git writes the clone, not on the finished checkout.
-
-    It was checked only once the archive was built, after the whole repository
-    had been fetched and checked out onto the host's shared Docker data root.
-    """
+    """The limit is enforced while git writes the clone, not on the finished checkout."""
     base, repo, first, _head = remote
     monkeypatch.setattr(source_preparation, "repo_clone_base_url", lambda **_kwargs: base)
     archived = Mock()
     monkeypatch.setattr(source_preparation, "build_source_archive", archived)
-    prefetch = source_preparation._prefetch_retained_source(
+    prefetch = source_preparation.GitSourcePrefetch(
         job=replace(_JOB, repo=repo, base_sha=first), uid=1000, gid=1000, max_bytes=1
     )
     manager = Mock()
@@ -359,12 +345,7 @@ def test_the_prefetch_clone_is_stopped_at_the_turns_import_limit(monkeypatch, re
 
 
 def test_a_stop_during_setup_stops_it_and_cancels_before_the_baseline(monkeypatch):
-    """A setup script can run for many minutes; a Stop must not wait for it to end.
-
-    The heartbeat now keeps renewing after a Stop, so a first turn that looked
-    for it only right before admission ran the owner's whole setup script,
-    and captured its baseline, before releasing the chat.
-    """
+    """A setup script can run for many minutes; a Stop must not wait for it to end."""
     heart = SimpleNamespace(cancel_requested=False, lease_lost=False)
     stopped: list[bool | None] = []
 
@@ -396,9 +377,7 @@ def test_discarding_stops_a_clone_that_is_still_running(monkeypatch):
         raise WorktreeError("the clone was abandoned before it finished")
 
     monkeypatch.setattr(source_preparation, "prepare_worktree", clone)
-    prefetch = source_preparation._prefetch_retained_source(
-        job=_JOB, uid=1000, gid=1000, max_bytes=1
-    )
+    prefetch = source_preparation.GitSourcePrefetch(job=_JOB, uid=1000, gid=1000, max_bytes=1)
     assert started.wait(5)
 
     prefetch.discard()

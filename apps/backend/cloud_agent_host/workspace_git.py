@@ -1,9 +1,7 @@
 """Bounded Git views for a retained workspace.
 
-The lightweight view fingerprints names, Git object identities and filesystem
-metadata without constructing the binary patch or commit log.  The browser can
-therefore invalidate its on-demand full view without paying for that full view
-on every job-detail refresh.
+The lightweight view fingerprints names, Git object identities and filesystem metadata, so
+the browser can invalidate its on-demand full view without paying for the patch and log.
 """
 
 from __future__ import annotations
@@ -11,20 +9,25 @@ from __future__ import annotations
 import hashlib
 import re
 import secrets
-from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
+
+from fastapi import HTTPException
+
+from cloud_agent_host.manager_api.workspace_commands import (
+    DEFAULT_COMMAND_TIMEOUT_S,
+    MAX_COMMAND_OUTPUT_BYTES,
+    _run_sandbox,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-from fastapi import HTTPException
-
-RunSandbox = Callable[..., tuple[int, str, str]]
+    from cloud_agent_host.container.sandbox import SandboxBackend
 
 COMMIT_SHA = re.compile(r"^[0-9a-fA-F]{7,64}$")
 
-# Git reads the member-writable repository configuration.  These command-line
-# overrides disable every configured command the read-only views do not need.
+# Git reads the member-writable repository configuration. These overrides disable every
+# configured command the read-only views do not need.
 GIT_VIEW_ENV = {
     "GIT_CONFIG_COUNT": "3",
     "GIT_CONFIG_KEY_0": "core.fsmonitor",
@@ -36,9 +39,8 @@ GIT_VIEW_ENV = {
     "GIT_ALLOW_PROTOCOL": "",
 }
 
-# Filter names are repository-controlled, so neutralize them after discovery.
-# Keep only Git LFS's canonical driver: a smudged file must still compare equal
-# to its committed pointer.  LFS extensions remain disabled.
+# Filter names are repository-controlled, so neutralize them after discovery. Only Git LFS's
+# canonical driver stays: a smudged file must compare equal to its committed pointer.
 NEUTRALIZE_GIT_FILTERS = """set -f; IFS='
 '; n="${GIT_CONFIG_COUNT:-0}"
 for key in $(git config --name-only --get-regexp '^(filter|lfs[.]extension)[.]'); do
@@ -101,7 +103,7 @@ def _raw_changes(raw_text: str) -> list[dict[str, str]]:
     return changes
 
 
-def _revision_commands(target: str, raw_tag: str, stat_tag: str) -> str:
+def _revision_commands(target: str, separator: str) -> str:
     """Write a content-sensitive but patch-free fingerprint transcript."""
     return (
         "git rev-parse --verify HEAD; revision_status=$?; "
@@ -109,131 +111,22 @@ def _revision_commands(target: str, raw_tag: str, stat_tag: str) -> str:
         'rm -f "$revision_index"; '
         f'GIT_INDEX_FILE="$revision_index" git read-tree {target}; read_tree_status=$?; '
         '[ "$revision_status" -eq 0 ] && revision_status=$read_tree_status; '
-        f"printf '\n{raw_tag}\n'; "
+        f"{separator}"
         f'GIT_INDEX_FILE="$revision_index" git --no-pager diff --raw -z '
         f"--no-ext-diff --no-textconv --ignore-submodules=dirty --submodule=short {target} HEAD; "
         "raw_status=$?; "
         '[ "$revision_status" -eq 0 ] && revision_status=$raw_status; '
-        f"printf '\n{stat_tag}\n'; "
+        f"{separator}"
         'GIT_INDEX_FILE="$revision_index" git ls-files -m -o --exclude-standard -z | '
         "xargs -0 -r stat --printf='%n\\0%s\\0%y\\0%z\\0%i\\0%f\\0' -- 2>/dev/null || :; "
         'rm -f "$revision_index"; '
     )
 
 
-def _revision_parts(revision_text: str, raw_tag: str, stat_tag: str) -> tuple[str, str]:
-    head_text, separator, raw_and_stat = revision_text.partition(f"\n{raw_tag}\n")
-    if not separator:
-        raise ValueError("missing raw revision section")
-    raw_text, separator, stat_text = raw_and_stat.partition(f"\n{stat_tag}\n")
-    if not separator:
-        raise ValueError("missing filesystem revision section")
-    return f"{head_text}\0{raw_text}\0{stat_text}", raw_text
-
-
-def _revision(status_text: str, fingerprint: str) -> str:
-    return hashlib.sha256(f"{status_text}\0{fingerprint}".encode()).hexdigest()
-
-
-def run_git_metadata(
-    run_sandbox: RunSandbox,
-    backend: Any,
-    workdir: Path | str,
-    base_sha: str | None = None,
-    *,
-    timeout_s: float,
-    max_output_bytes: int,
-    env: Mapping[str, str] = GIT_VIEW_ENV,
-) -> dict[str, Any]:
-    """Read branch/change names and a revision without constructing a patch."""
-    if base_sha and not COMMIT_SHA.fullmatch(base_sha):
-        raise HTTPException(status_code=400, detail="base SHA is not a commit hash")
-    target = base_sha or "HEAD"
-    marker = secrets.token_hex(16)
-    revision_tag = f"__HYI_{marker}_REVISION__"
-    raw_tag = f"__HYI_{marker}_RAW__"
-    stat_tag = f"__HYI_{marker}_STAT__"
-    status_tag = f"__HYI_{marker}_STATUS__"
-    script = NEUTRALIZE_GIT_FILTERS + (
-        "git --no-pager status --porcelain=v1 --branch -z "
-        "--untracked-files=all --ignore-submodules=dirty; "
-        "status_status=$?; "
-        f"printf '\n{revision_tag}\n'; "
-        + _revision_commands(target, raw_tag, stat_tag)
-        + "overall_status=$status_status; "
-        '[ "$overall_status" -eq 0 ] && overall_status=$revision_status; '
-        f"printf '\n{status_tag}%s\n' \"$overall_status\""
-    )
-    process_status, stdout, stderr = run_sandbox(
-        backend,
-        workdir=workdir,
-        script=script,
-        env={**env, "GIT_OPTIONAL_LOCKS": "0"},
-        timeout_s=timeout_s,
-        max_output_bytes=max_output_bytes,
-    )
-    status_text, separator, revision_and_status = stdout.partition(f"\n{revision_tag}\n")
-    if not separator:
-        raise HTTPException(status_code=502, detail=stderr or "git workspace inspection failed")
-    revision_text, status_separator, git_status_text = revision_and_status.rpartition(
-        f"\n{status_tag}"
-    )
-    if not status_separator:
-        raise HTTPException(status_code=502, detail=stderr or "git workspace inspection failed")
-    try:
-        fingerprint, raw_text = _revision_parts(revision_text, raw_tag, stat_tag)
-    except ValueError as error:
-        raise HTTPException(
-            status_code=502, detail=stderr or "git workspace inspection failed"
-        ) from error
-    try:
-        git_status = int(git_status_text.strip().splitlines()[0])
-    except (ValueError, IndexError):
-        git_status = process_status
-    if git_status != 0:
-        raise HTTPException(status_code=502, detail=stderr or "git workspace inspection failed")
-    branch, worktree_changes = _status_view(status_text)
-    changes_by_path = {change["path"]: change for change in _raw_changes(raw_text)}
-    changes_by_path.update({change["path"]: change for change in worktree_changes})
-    changes = sorted(changes_by_path.values(), key=lambda change: change["path"])
-    return {
-        "available": True,
-        "revision": _revision(status_text, fingerprint),
-        "branch": branch,
-        "changes": changes,
-        "change_count": len(changes),
-    }
-
-
-def run_git(
-    run_sandbox: RunSandbox,
-    backend: Any,
-    workdir: Path | str,
-    base_sha: str | None = None,
-    *,
-    timeout_s: float,
-    max_output_bytes: int,
-    exact_patch: bool = False,
-    env: Mapping[str, str] = GIT_VIEW_ENV,
-) -> dict[str, Any]:
-    """Read status, a revision, the base-relative patch, and recent commits."""
-    if base_sha and not COMMIT_SHA.fullmatch(base_sha):
-        raise HTTPException(status_code=400, detail="base SHA is not a commit hash")
-    target = base_sha or "HEAD"
-    marker = secrets.token_hex(16)
-    revision_tag = f"__HYI_{marker}_REVISION__"
-    raw_tag = f"__HYI_{marker}_RAW__"
-    stat_tag = f"__HYI_{marker}_STAT__"
-    diff_tag = f"__HYI_{marker}_DIFF__"
-    commits_tag = f"__HYI_{marker}_COMMITS__"
-    status_tag = f"__HYI_{marker}_STATUS__"
-    script = NEUTRALIZE_GIT_FILTERS + (
-        "git --no-pager status --porcelain=v1 --branch -z "
-        "--untracked-files=all --ignore-submodules=dirty; "
-        "status_status=$?; "
-        f"printf '\n{revision_tag}\n'; "
-        + _revision_commands(target, raw_tag, stat_tag)
-        + f"printf '\n{diff_tag}\n'; "
+def _patch_commands(target: str, separator: str) -> str:
+    """Write the base-relative patch, then the recent commits."""
+    return (
+        f"{separator}"
         'index_path="${TMPDIR:-/tmp}/hyi-browser-index.$$"; '
         'rm -f "$index_path"; trap \'rm -f "$index_path"\' EXIT; '
         f'GIT_INDEX_FILE="$index_path" git read-tree {target} && '
@@ -244,67 +137,123 @@ def run_git(
         f'GIT_INDEX_FILE="$index_path" git --no-pager diff --no-ext-diff --no-textconv '
         "--no-color --src-prefix=a/ --dst-prefix=b/ --unified=3 "
         f"--ignore-submodules=dirty --submodule=short --binary {target}; diff_status=$?; "
-        f"printf '\n{commits_tag}\n'; "
+        f"{separator}"
         "git --no-pager log -20 --pretty=format:'%H%x09%h%x09%s%x09%an%x09%aI'; "
-        "log_status=$?; overall_status=$status_status; "
-        '[ "$overall_status" -eq 0 ] && overall_status=$revision_status; '
-        '[ "$overall_status" -eq 0 ] && overall_status=$diff_status; '
-        '[ "$overall_status" -eq 0 ] && overall_status=$log_status; '
-        f"printf '\n{status_tag}%s\n' \"$overall_status\""
+        "log_status=$?; "
     )
-    process_status, stdout, stderr = run_sandbox(
+
+
+def _inspect(
+    backend: SandboxBackend,
+    workdir: Path | str,
+    base_sha: str | None,
+    *,
+    patch: bool,
+    timeout_s: float,
+    max_output_bytes: int,
+) -> list[str]:
+    """The transcript's sections: status, HEAD, raw diff and file metadata, then the patch's."""
+    if base_sha and not COMMIT_SHA.fullmatch(base_sha):
+        raise HTTPException(status_code=400, detail="base SHA is not a commit hash")
+    target = base_sha or "HEAD"
+    # Random, so no workspace content can forge a section.
+    tag = f"__HYI_{secrets.token_hex(16)}__"
+    separator = f"printf '\n{tag}\n'; "
+    statuses = ["revision_status"]
+    commands = _revision_commands(target, separator)
+    if patch:
+        statuses += ["diff_status", "log_status"]
+        commands += _patch_commands(target, separator)
+    script = (
+        NEUTRALIZE_GIT_FILTERS
+        + "git --no-pager status --porcelain=v1 --branch -z "
+        + "--untracked-files=all --ignore-submodules=dirty; overall_status=$?; "
+        + separator
+        + commands
+        + "".join(
+            f'[ "$overall_status" -eq 0 ] && overall_status=${status}; ' for status in statuses
+        )
+        + separator
+        + "printf '%s\n' \"$overall_status\""
+    )
+    _exit_code, stdout, stderr = _run_sandbox(
         backend,
         workdir=workdir,
         script=script,
-        env={**env, "GIT_OPTIONAL_LOCKS": "0"},
+        env={**GIT_VIEW_ENV, "GIT_OPTIONAL_LOCKS": "0"},
         timeout_s=timeout_s,
         max_output_bytes=max_output_bytes,
     )
-    status_text, separator, remainder = stdout.partition(f"\n{revision_tag}\n")
-    if not separator:
+    *sections, git_status = stdout.split(f"\n{tag}\n")
+    if len(sections) != (6 if patch else 4) or git_status.strip() != "0":
         raise HTTPException(status_code=502, detail=stderr or "git workspace inspection failed")
-    revision_text, separator, remainder = remainder.partition(f"\n{diff_tag}\n")
-    if not separator:
-        raise HTTPException(status_code=502, detail=stderr or "git workspace inspection failed")
-    try:
-        fingerprint, _raw_text = _revision_parts(revision_text, raw_tag, stat_tag)
-    except ValueError as error:
-        raise HTTPException(
-            status_code=502, detail=stderr or "git workspace inspection failed"
-        ) from error
-    patch, separator, commits_and_status = remainder.partition(f"\n{commits_tag}\n")
-    if not separator:
-        raise HTTPException(status_code=502, detail=stderr or "git workspace inspection failed")
-    commits_text, _, git_status_text = commits_and_status.rpartition(f"\n{status_tag}")
-    try:
-        git_status = int(git_status_text.strip().splitlines()[0])
-    except (ValueError, IndexError):
-        git_status = process_status
-    if git_status != 0:
-        raise HTTPException(status_code=502, detail=stderr or "git workspace inspection failed")
-    if exact_patch and "\ufffd" in patch:
-        raise HTTPException(status_code=502, detail="workspace patch is not exact UTF-8 text")
+    return sections
 
-    branch, changes = _status_view(status_text)
-    commits = []
-    for line in commits_text.splitlines():
-        parts = line.split("\t", 4)
-        if len(parts) == 5:
-            commits.append(
-                {
-                    "sha": parts[0],
-                    "short_sha": parts[1],
-                    "subject": parts[2],
-                    "author": parts[3],
-                    "authored_at": parts[4],
-                }
-            )
+
+def _revision(sections: list[str]) -> str:
+    return hashlib.sha256("\0".join(sections[:4]).encode()).hexdigest()
+
+
+def run_git_metadata(
+    backend: SandboxBackend,
+    workdir: Path | str,
+    base_sha: str | None = None,
+    *,
+    timeout_s: float = DEFAULT_COMMAND_TIMEOUT_S,
+    max_output_bytes: int = MAX_COMMAND_OUTPUT_BYTES,
+) -> dict[str, Any]:
+    """Read branch/change names and a revision without constructing a patch."""
+    sections = _inspect(
+        backend,
+        workdir,
+        base_sha,
+        patch=False,
+        timeout_s=timeout_s,
+        max_output_bytes=max_output_bytes,
+    )
+    branch, worktree_changes = _status_view(sections[0])
+    changes_by_path = {change["path"]: change for change in _raw_changes(sections[2])}
+    changes_by_path.update({change["path"]: change for change in worktree_changes})
+    changes = sorted(changes_by_path.values(), key=lambda change: change["path"])
     return {
         "available": True,
-        "revision": _revision(status_text, fingerprint),
+        "revision": _revision(sections),
         "branch": branch,
         "changes": changes,
         "change_count": len(changes),
-        "patch": patch,
+    }
+
+
+def run_git(
+    backend: SandboxBackend,
+    workdir: Path | str,
+    base_sha: str | None = None,
+    *,
+    timeout_s: float = DEFAULT_COMMAND_TIMEOUT_S,
+    max_output_bytes: int = MAX_COMMAND_OUTPUT_BYTES,
+) -> dict[str, Any]:
+    """Read status, a revision, the base-relative patch, and recent commits."""
+    sections = _inspect(
+        backend,
+        workdir,
+        base_sha,
+        patch=True,
+        timeout_s=timeout_s,
+        max_output_bytes=max_output_bytes,
+    )
+    branch, changes = _status_view(sections[0])
+    fields = ("sha", "short_sha", "subject", "author", "authored_at")
+    commits = [
+        dict(zip(fields, parts, strict=True))
+        for line in sections[5].splitlines()
+        if len(parts := line.split("\t", 4)) == len(fields)
+    ]
+    return {
+        "available": True,
+        "revision": _revision(sections),
+        "branch": branch,
+        "changes": changes,
+        "change_count": len(changes),
+        "patch": sections[4],
         "commits": commits,
     }

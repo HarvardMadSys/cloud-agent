@@ -1,9 +1,4 @@
-"""A missing shared container is lost to every member, whichever read finds it.
-
-The container is shared, so a member's status read that finds it gone records
-what a listing records: the whole group lost it, and a same-name replacement
-is never admitted.
-"""
+"""A missing shared container is lost to every member, whichever read finds it."""
 
 from __future__ import annotations
 

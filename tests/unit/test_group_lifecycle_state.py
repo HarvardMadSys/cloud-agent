@@ -1,12 +1,4 @@
-"""The transition table of ``GroupLifecycleState`` (A2 spec section 7.1).
-
-Each row starts from a state written by its old flag names, makes one call
-under the state's lock, and names the combination it leaves or the exception
-it raises. Every transition has a row whose precondition holds, one whose
-precondition does not (an ``AssertionError``: unit tests run with strict
-checks, ``tests/unit/conftest.py``), and rows under the records and barriers
-that change what it does.
-"""
+"""The transition table of ``GroupLifecycleState`` (A2 spec section 7.1)."""
 
 from __future__ import annotations
 
@@ -642,4 +634,4 @@ def test_in_production_a_violation_is_logged_and_the_transition_goes_on(
         "a stop ended that is not the one in progress",
         "a final archive was owed without its members while final archives are configured",
     ]
-    assert life.checked_combination()[-1] == "violation:I1"
+    assert life.check_invariants() == ["I1"]

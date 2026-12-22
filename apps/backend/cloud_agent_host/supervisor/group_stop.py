@@ -1,10 +1,4 @@
-"""The steps of a shared sandbox's stop that need no controller state.
-
-:class:`~cloud_agent_host.supervisor.group_lifecycle_controller.GroupLifecycleController`
-plans a stop under the supervisor lock into a :class:`StopPlan`, detaches a
-clean stop's members, and releases what they held outside the lock. These are
-the plan's records and the member-side steps.
-"""
+"""The records and member-side steps of a shared sandbox's stop."""
 
 from __future__ import annotations
 
@@ -29,8 +23,6 @@ if TYPE_CHECKING:
     from cloud_agent_host.supervisor.group_lifecycle_controller import StoppedFinal, StopReason
     from cloud_agent_host.supervisor.group_lifecycle_state import Hold
 
-# The supervisor's operational log names are stable: this component logs
-# under the supervisor's logger, as it did before it was split out.
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
 
 
@@ -76,12 +68,8 @@ class StopProgress:
 
 
 def detach_members_locked(group: _Group, reason: StopReason) -> Detached:
-    """Take a clean stop's members off their transports, turns and leases.
-
-    What they held is returned, to be flushed and released outside the lock.
-    """
+    """Take a clean stop's members off their transports, turns and leases."""
     group.life.advance_generation_locked()
-    group.idle_deadline = None
     group.operation_tokens.clear()
     group.terminal_tokens.clear()
     transports = [
@@ -97,16 +85,10 @@ def detach_members_locked(group: _Group, reason: StopReason) -> Detached:
         if member.current_turn is not None and member.turn_lock.locked():
             interrupted_turn_locks.append(member.turn_lock)
         member.transport = None
-        member.current_turn = None
-        member.activation_processes = None
-        member.observer_cursor = None
-        member.tool_mark_reader = None
-        member.window = None
+        member.clear_turn()
         member.lease_token = None
         member.lease_owner = None
-        member.resident_state = "lost" if reason == "lost" else "stopped"
-        if reason == "lost":
-            member.context_status = "lost"
+    mark_members_stopped_locked(group, reason)
     return Detached(
         transports=transports,
         observations=observations,
@@ -121,8 +103,7 @@ def release_detached(
 ) -> Exception | None:
     """Close the detached transports and observations; the first close failure, if any.
 
-    Native transports are closed before Docker stop so each runtime can
-    flush its own session history into the retained layer.
+    This runs before the Docker stop, so each runtime can flush its own session history.
     """
     flush_error: Exception | None = None
     for transport in detached.transports:
@@ -151,18 +132,8 @@ def release_detached(
 def mark_members_stopped_locked(group: _Group, reason: StopReason) -> None:
     """Mark every member stopped, or lost, and drop the idle deadline."""
     for member in group.members.values():
-        member.resident_state = "lost" if reason == "lost" else "stopped"
         if reason == "lost":
-            member.context_status = "lost"
+            member.lose()
+        else:
+            member.resident_state = "stopped"
     group.idle_deadline = None
-
-
-__all__ = [
-    "Detached",
-    "StopPlan",
-    "StopProgress",
-    "StopRequest",
-    "detach_members_locked",
-    "mark_members_stopped_locked",
-    "release_detached",
-]

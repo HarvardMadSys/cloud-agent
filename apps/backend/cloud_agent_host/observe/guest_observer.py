@@ -1,23 +1,15 @@
 """Host-side contract for the trusted eBPF observer inside a Kata guest.
 
-Docker statistics are periodic container totals.  They cannot prove that a
-35 ms child existed, and a shared retained container cannot assign its totals
-to one member anyway.  The observer this module speaks to is different: a
-trusted, guest-root process attaches to the *guest kernel's* process lifecycle
-tracepoints and records fork/exec/exit events.  A process that begins and ends
-between two sampler ticks therefore still produces events.
-
-The agent never receives BPF capabilities.  ``ChatSandboxManager`` starts the
-reviewed image helper through a Kata-only privileged exec, while every agent
-process remains a capability-dropped member UID.  This module intentionally
-contains no Docker calls; it validates the helper's bounded journal and turns
-events into the wire rows the control plane may store.
+Docker statistics are periodic container totals: they cannot prove that a 35 ms child existed, nor
+assign a shared container's totals to one member. This guest-root process records every fork, exec
+and exit in the guest kernel. The agent never receives BPF capabilities: ``ChatSandboxManager``
+starts the reviewed helper through a Kata-only privileged exec. No Docker call is made here.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
-import threading
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -29,39 +21,35 @@ from cloud_agent_host.observe.guest_observer_scripts import (
     DRAIN_SCRIPT,
     SNAPSHOT_SCRIPT,
 )
+from cloud_agent_host.observe.member_resources import parse_window_samples
 from cloud_agent_host.observe.tool_windows import TOOL_MARK_HELPER, ToolMark
 
 if TYPE_CHECKING:
+    import subprocess
     from collections.abc import Callable
 
     from cloud_agent_host.observe.tool_windows import ToolWindow
 
-#: The observer protocol this host speaks. It must equal
-#: ``FI_OBSERVER_VERSION`` in ``deploy/sandbox/guest-observer.h``: the guest
-#: stamps it into its status object and into every journal record, and both
-#: readers here refuse anything else. They are two halves of one handshake,
-#: and ``tests/unit/test_guest_observer.py`` pins them together.
+#: Must equal ``FI_OBSERVER_VERSION`` in ``deploy/sandbox/guest-observer.h``: the guest stamps it
+#: into its status and every journal record, and both readers here refuse anything else.
 GUEST_OBSERVER_VERSION = 2
 GUEST_OBSERVER_SOURCE = "kata-guest-ebpf-v1"
 GUEST_OBSERVER_ROOT = "/run/freeinference-observer"
 GUEST_OBSERVER_EVENTS = f"{GUEST_OBSERVER_ROOT}/events.jsonl"
 GUEST_OBSERVER_STATUS = f"{GUEST_OBSERVER_ROOT}/status.json"
 GUEST_OBSERVER_BINARY = "/usr/local/libexec/freeinference-guest-observer"
-#: The kernel's own boot identifier. A task's start time and TID repeat across
-#: boots, so this is what makes an instance key unique.
+#: The kernel's own boot identifier: a task's start time and TID repeat across boots.
 GUEST_BOOT_ID_PATH = "/proc/sys/kernel/random/boot_id"
 
-# One member turn may read at most this much of the group-wide journal.  The
-# observer itself has a larger lifetime cap; this one bounds one sandbox manager result.
+# One member turn may read at most this much of the group-wide journal.
 MAX_OBSERVATION_BYTES = 4 * 1024 * 1024
 MAX_OBSERVED_PROCESSES = 4096
 MAX_OBSERVED_TOOL_MARKS = 1000
 MAX_COMM_BYTES = 64
 MAX_EXECUTABLE_BYTES = 512
 
-# Restart an idle retained/shared observer before the C helper's 64 MiB hard
-# cap.  The 16 MiB reserve covers ordinary activity while a later turn is
-# active; an individual hostile storm is still bounded and reported partial.
+# Restart an idle observer before the helper's 64 MiB hard cap; the reserve covers ordinary activity
+# while a later turn is active.
 GUEST_OBSERVER_ROTATE_BYTES = 48 * 1024 * 1024
 
 
@@ -83,9 +71,8 @@ class GuestObserverStatus:
     lost: int
     journal_dropped: int
     journal_bytes: int = 0
-    # The observer publishes the identity from its already-open fd. A PID can
-    # be reused; this pair proves that a closing fence still names the exact
-    # append-only journal that the opening fence named.
+    # Of the observer's already-open fd. A PID can be reused; this pair proves that a closing fence
+    # names the journal that the opening fence named.
     journal_dev: int = 0
     journal_ino: int = 0
 
@@ -97,7 +84,7 @@ class GuestObserverSnapshot:
     status: GuestObserverStatus
     journal_size: int
     guest_mono_ns: int
-    #: The guest's boot identifier, when the read was asked for it, else empty.
+    #: Empty unless the read was asked for it.
     guest_boot_id: str = ""
 
 
@@ -105,9 +92,8 @@ class GuestObserverSnapshot:
 class _BeginRead:
     """A begin's accepted opening read, then its fence and the clock bridge there.
 
-    ``fence`` is ``None`` when the fence failed after the opening read was
-    accepted, and ``problem`` says why: what the opening read calls for, such
-    as a rotation, is still decided on it.
+    ``fence`` is ``None`` when it failed after the opening read was accepted, and ``problem`` says
+    why.
     """
 
     opening: GuestObserverSnapshot
@@ -131,19 +117,15 @@ class GuestObserverCursor:
     journal_dev: int = 0
     journal_ino: int = 0
     guest_mono_ns: int = 0
-    # Add this to a guest monotonic timestamp to place it on the sandbox manager host's
-    # monotonic axis.  ``clock_error_ns`` is its error bound (``_clock_bridge``);
-    # attribution widens by it rather than claiming false boundary precision.
+    # Added to a guest monotonic timestamp to place it on this host's monotonic axis;
+    # ``clock_error_ns`` is its error bound (:func:`_clock_bridge`).
     mono_offset_ns: int = 0
     clock_error_ns: int = 0
     available: bool = False
     detail: str | None = None
-    #: The guest boot this fence belongs to. A thread's identity is only
-    #: unique within one boot, so a marker that survives a guest restart must
-    #: not be able to make an old instance look like a new one.
+    #: The guest boot this fence belongs to: a thread's identity is only unique within one.
     guest_boot_id: str = ""
-    #: Set when this cursor also fences one member execution window. The
-    #: observation then also carries that window's live census cycles.
+    #: Set when this cursor also fences one member execution window.
     measurement_id: str | None = None
 
     @classmethod
@@ -171,12 +153,9 @@ class GuestProcess:
     observed_fork: bool
     observed_exec: bool
     observed_exit: bool
-    # What the process consumed, read by the guest kernel as each of its
-    # threads exited and folded into the group leader here. Null until the
-    # leader's exit was observed, and null for any counter this kernel does
-    # not account, so a process that outlived the turn reports no consumption
-    # rather than zero. CPU is the group's own time and excludes children,
-    # which have rows of their own; the peak is the group's high-water RSS.
+    # What the process consumed, folded from its threads' exits. Null until every counter is final
+    # and for any counter this kernel does not account. CPU excludes children, which have rows of
+    # their own; the peak is the group's high-water RSS.
     cpu_usec: int | None = None
     mem_peak_bytes: int | None = None
     io_read_bytes: int | None = None
@@ -202,36 +181,21 @@ class GuestObservation:
     lost_events: int
     truncated: bool
     processes: tuple[GuestProcess, ...] = ()
-    # Guest-root accepted boundary records, each carrying the guest's own
-    # monotonic reading and its bridged position on the sandbox manager's clock. They
-    # share the process journal's UID/loss fence.
     tool_marks: tuple[ToolMark, ...] = ()
     origin_guest_mono_ns: int = 0
     clock_error_ns: int = 0
     detail: str | None = None
-    #: Live census cycles for the member windows this slice covers, already
-    #: filtered to the member's own UID. They ride the observation because the
-    #: turn already read this journal slice: a window that read it a second
-    #: time would pay twice for the same bytes and could see a different slice.
+    #: Live census cycles of the member window this slice covers.
     window_samples: tuple[Any, ...] = ()
-    #: The raw journal this slice was parsed from. ``processes`` below is
-    #: folded per thread group, which is the right shape for per-call
-    #: attribution and the wrong one for a per-thread resource window: a
-    #: group-summed figure cannot be reconciled against per-thread live
-    #: readings without charging one thread's work to another. The window
-    #: reducer reads the thread-level records from here instead.
+    #: The raw journal this slice was parsed from. ``processes`` is folded per thread group; the
+    #: window reducer needs the thread-level records.
     journal_payload: bytes = b""
 
     @classmethod
-    def unavailable(
-        cls,
-        detail: str | None,
-        *,
-        source: str | None = None,
-    ) -> GuestObservation:
+    def unavailable(cls, detail: str | None) -> GuestObservation:
         """Return no rows while preserving why zero rows prove nothing."""
         return cls(
-            source=source,
+            source=None,
             complete=False,
             lost_events=0,
             truncated=False,
@@ -242,116 +206,62 @@ class GuestObservation:
 class GuestObserverController:
     """Drive one trusted observer through a container-specific exec transport.
 
-    The lifecycle and parsing contract is shared by throwaway, retained, and
-    shared-live Kata containers.  Docker identity checks stay with the caller:
-    this class receives only two fixed exec seams and never accepts an argv
-    from a job.  Keeping the security-sensitive helper scripts here prevents
-    the three lifecycle paths from drifting into subtly different fences.
+    Docker identity checks stay with the caller: this class receives two fixed exec seams and never
+    accepts an argv from a job. A caller that may start or restart the helper holds the container's
+    observer lock.
     """
 
     def __init__(
         self,
         *,
-        capture: Callable[[list[str], float], Any],
-        privileged: Callable[[list[str], bool, float], Any],
-        lock: threading.Lock | threading.RLock | None = None,
+        capture: Callable[[list[str], float], subprocess.CompletedProcess[bytes]],
+        privileged: Callable[[list[str], bool, float], subprocess.CompletedProcess[str]],
     ) -> None:
         self._capture = capture
         self._privileged = privileged
-        self._lock = lock or threading.Lock()
-        #: Cached after the first successful read: the boot cannot change while
-        #: this controller is talking to the same observer, and a restart
-        #: produces a new controller anyway.
-        self._boot_id: str | None = None
 
-    @staticmethod
-    def _stderr(result: Any) -> str:
-        value = getattr(result, "stderr", "")
-        if isinstance(value, bytes):
-            return value.decode("utf-8", "replace")
-        return str(value or "")
-
-    @staticmethod
-    def _stdout(result: Any) -> bytes:
-        value = getattr(result, "stdout", b"")
-        if isinstance(value, bytes):
-            return value
-        return str(value or "").encode()
-
-    def snapshot(
-        self,
-        *,
-        after_poll_seq: int | None = None,
-        wait_s: float = 3.0,
-    ) -> GuestObserverSnapshot:
+    def snapshot(self, *, wait_s: float = 3.0) -> GuestObserverSnapshot:
         """Read one atomic status/size/guest-clock tuple from the root journal."""
-        bounded_wait = min(3.0, max(0.0, wait_s))
-        argv = [
-            "python3",
-            "-I",
-            "-c",
-            SNAPSHOT_SCRIPT,
-            GUEST_OBSERVER_STATUS,
-            GUEST_OBSERVER_EVENTS,
-            GUEST_OBSERVER_BINARY,
-            str(-1 if after_poll_seq is None else after_poll_seq),
-            str(bounded_wait),
-        ]
-        result = self._capture(argv, max(5.0, bounded_wait + 2.0))
-        if getattr(result, "returncode", 1) != 0:
+        result = self._capture(
+            _script_argv(SNAPSHOT_SCRIPT, str(wait_s)),
+            max(5.0, wait_s + 2.0),
+        )
+        if result.returncode != 0:
             raise GuestObserverRuntimeError(
-                "guest observer snapshot failed: " + self._stderr(result)[-300:]
+                "guest observer snapshot failed: " + _stderr_tail(result)
             )
         try:
-            return parse_snapshot(self._stdout(result))
+            return parse_snapshot(result.stdout)
         except GuestObserverProtocolError as exc:
             raise GuestObserverRuntimeError(str(exc)) from exc
 
-    def _opening(self, *, restart_if_missing: bool) -> _BeginRead:
+    def _opening(self, *, idle: bool) -> _BeginRead:
         """Read the opening fence and the fence after it, starting the helper if it is missing.
 
-        A cursor already open on the guest forbids a restart, so that caller
-        gets the full wait instead of a recovery attempt.
+        A cursor already open on the guest forbids a restart, so that caller waits instead.
         """
-        if not restart_if_missing:
-            return self._begin_read(opening_wait_s=3.0)
-        try:
-            return self._begin_read(opening_wait_s=0)
-        except GuestObserverRuntimeError:
-            self.ensure()
+        if idle:
+            try:
+                return self._begin_read(opening_wait_s=0)
+            except GuestObserverRuntimeError:
+                self.ensure()
         return self._begin_read(opening_wait_s=3.0)
 
     def _begin_read(self, *, opening_wait_s: float) -> _BeginRead:
         """Run the fixed begin script: the opening read, a full poll, then the fence.
 
-        The opening read is the liveness and trusted-binary check, the journal
-        size a rotation is decided on, the opening fence and the guest's boot.
-        Its publication may come from a poll that started before it, so the
-        fence crosses the following complete poll as well: pre-turn ring-buffer
-        events and loss counters are then the baseline's, not the new turn's.
-
-        Only an opening read that failed or was refused raises, which a restart
-        answers. A fence that failed after an accepted one comes back as a read
-        without a fence: a restart would not answer it.
+        The opening read checks liveness and the trusted binary. It may come from a poll that
+        started before it, so the fence crosses the following complete poll too: pre-turn events and
+        losses are then the baseline's. Only a failed opening read raises, which a restart answers;
+        a failed fence comes back as a read without one.
         """
-        argv = [
-            "python3",
-            "-I",
-            "-c",
-            BEGIN_SCRIPT,
-            GUEST_OBSERVER_STATUS,
-            GUEST_OBSERVER_EVENTS,
-            GUEST_OBSERVER_BINARY,
-            str(opening_wait_s),
-            "3.0",
-            GUEST_BOOT_ID_PATH,
-        ]
+        argv = _script_argv(BEGIN_SCRIPT, str(opening_wait_s), "3.0", GUEST_BOOT_ID_PATH)
         host_before = time.monotonic_ns()
         # Both waits, plus the two seconds a single read is allowed.
         result = self._capture(argv, opening_wait_s + 3.0 + 2.0)
         host_after = time.monotonic_ns()
-        failed, stderr = getattr(result, "returncode", 1) != 0, self._stderr(result)[-300:]
-        opening_line, _, fence_line = self._stdout(result).partition(b"\n")
+        failed, stderr = result.returncode != 0, _stderr_tail(result)
+        opening_line, _, fence_line = result.stdout.partition(b"\n")
         try:
             opening = parse_snapshot(opening_line)
         except GuestObserverProtocolError as exc:
@@ -363,7 +273,6 @@ class GuestObserverController:
             fence = parse_snapshot(fence_line)
         except GuestObserverProtocolError as exc:
             return _BeginRead(opening, problem=str(exc))
-        # Waited for in the guest and held here as well, as the drain does.
         if (
             fence.status.pid != opening.status.pid
             or fence.status.poll_seq <= opening.status.poll_seq + 1
@@ -373,42 +282,23 @@ class GuestObserverController:
         return _BeginRead(opening, fence, mono_offset_ns=offset, clock_error_ns=error)
 
     def ensure(self) -> None:
-        """Start the reviewed eBPF helper and wait until every probe is attached."""
+        """Start the reviewed eBPF helper, unless it answers already."""
         try:
             self.snapshot(wait_s=0)
-            return
         except GuestObserverRuntimeError:
-            pass
-        with self._lock:
-            try:
-                self.snapshot(wait_s=0)
-                return
-            except GuestObserverRuntimeError:
-                self.start()
+            self.start()
 
     def start(self) -> None:
-        """Replace one stale singleton; the caller holds the shared start lock."""
-        cleaned = self._privileged(
-            [
-                "python3",
-                "-I",
-                "-c",
-                CLEANUP_SCRIPT,
-                GUEST_OBSERVER_STATUS,
-                GUEST_OBSERVER_EVENTS,
-                GUEST_OBSERVER_BINARY,
-            ],
-            False,
-            30.0,
-        )
-        if getattr(cleaned, "returncode", 1) != 0:
+        """Replace one stale singleton and wait until every probe is attached."""
+        cleaned = self._privileged(_script_argv(CLEANUP_SCRIPT), False, 30.0)
+        if cleaned.returncode != 0:
             raise GuestObserverRuntimeError(
-                "stale guest observer cleanup failed: " + self._stderr(cleaned)[-300:]
+                "stale guest observer cleanup failed: " + _stderr_tail(cleaned)
             )
         started = self._privileged([GUEST_OBSERVER_BINARY], True, 30.0)
-        if getattr(started, "returncode", 1) != 0:
+        if started.returncode != 0:
             raise GuestObserverRuntimeError(
-                "guest observer could not start: " + self._stderr(started)[-300:]
+                "guest observer could not start: " + _stderr_tail(started)
             )
         deadline = time.monotonic() + 5.0
         problem = "guest observer did not become ready"
@@ -421,102 +311,23 @@ class GuestObserverController:
                 time.sleep(0.05)
         raise GuestObserverRuntimeError(problem)
 
-    def rotate_if_needed(
-        self,
-        *,
-        threshold: int = GUEST_OBSERVER_ROTATE_BYTES,
-        snapshot: GuestObserverSnapshot | None = None,
-    ) -> bool:
-        """Reset an idle lifetime journal before its hard cap is exhausted.
-
-        The caller must own the lifecycle guarantee that no cursor is active.
-        This method serializes against starts, rechecks the published fence,
-        and returns whether it replaced the observer. ``snapshot`` is a fence
-        the caller already read under this controller's lock, as ``begin``'s
-        opening read is; the recheck then costs no exec of its own.
-        """
-        bounded_threshold = max(1, int(threshold))
-        with self._lock:
-            if snapshot is None:
-                try:
-                    snapshot = self.snapshot(wait_s=0)
-                except Exception:
-                    # ``begin`` will perform normal stale/missing recovery. A
-                    # failed read is not evidence that a live journal is large.
-                    return False
-            if snapshot.journal_size < bounded_threshold:
-                return False
-            try:
-                self.start()
-            except Exception:
-                # Rotation is telemetry maintenance, never a reason to reject
-                # the user's next turn. ``begin`` will retry or return an
-                # explicit unavailable cursor.
-                return False
-            return True
-
-    def guest_boot_id(self) -> str:
-        """This guest's boot identifier, or an empty string if unreadable.
-
-        A task's identity is only unique within one boot: after a guest
-        restart the same start time and TID can recur. The reader carries the
-        boot with every instance key for that reason, and an unreadable
-        identifier is reported as empty rather than invented.
-        """
-        with self._lock:
-            if self._boot_id is not None:
-                return self._boot_id
-        boot_id = ""
-        try:
-            result = self._capture(["cat", GUEST_BOOT_ID_PATH], 5.0)
-            if getattr(result, "returncode", 1) == 0:
-                boot_id = self._stdout(result).decode("utf-8", "replace").strip()[:64]
-        except Exception:
-            boot_id = ""
-        with self._lock:
-            self._boot_id = boot_id
-        return boot_id
-
     def begin(
-        self,
-        *,
-        user_uid: int,
-        restart_if_missing: bool = True,
-        rotate_threshold: int | None = None,
-        measurement_id: str | None = None,
+        self, *, user_uid: int, idle: bool = True, measurement_id: str | None = None
     ) -> GuestObserverCursor:
         """Fence the journal immediately before one prompt is admitted.
 
-        A shared guest can already have observations in flight.  Their caller
-        passes ``restart_if_missing=False`` so a transient snapshot failure for
-        this new turn cannot restart the singleton and invalidate every older
-        cursor.  Once those owners close, the next idle begin may recover it.
-
-        ``rotate_threshold`` replaces the helper first when its lifetime
-        journal has reached that size. Rotation is a restart, so it is only
-        considered when a restart is allowed, and it is decided on the opening
-        read rather than on a read of its own. The caller holds this
-        container's observer lock across the whole begin.
-
-        ``measurement_id`` additionally makes this fence the start of a member
-        execution window, so the observation also carries that window's live
-        census cycles. The fence must be taken before the window's opening
-        census, which is why the identifier travels with it here rather than
-        being attached afterwards.
+        ``idle`` says that no cursor is open on this guest: only then may a missing helper be
+        started, or one whose journal has grown too long be replaced, since either invalidates every
+        older cursor.
         """
         try:
-            read = self._opening(restart_if_missing=restart_if_missing)
-            if (
-                restart_if_missing
-                and rotate_threshold is not None
-                and read.opening.journal_size >= max(1, int(rotate_threshold))
-            ):
-                # Decided before the fence is acted on: nothing else replaces
-                # a helper that answers but has stopped publishing. Replaced or
-                # not, the helper the opening read described may be gone now,
-                # so both reads are taken again after the attempt.
-                self.rotate_if_needed(threshold=rotate_threshold, snapshot=read.opening)
-                read = self._opening(restart_if_missing=True)
+            read = self._opening(idle=idle)
+            if idle and read.opening.journal_size >= GUEST_OBSERVER_ROTATE_BYTES:
+                # Decided before the fence is acted on: nothing else replaces a helper that answers
+                # but has stopped publishing. A failed replacement must not reject the turn.
+                with contextlib.suppress(Exception):
+                    self.start()
+                read = self._opening(idle=True)
         except Exception as exc:
             return GuestObserverCursor.unavailable(user_uid, str(exc))
         snapshot = read.fence
@@ -540,26 +351,17 @@ class GuestObserverController:
             measurement_id=measurement_id,
         )
 
-    def finish(
-        self,
-        cursor: GuestObserverCursor | None,
-        *,
-        wait_s: float = 3.0,
-    ) -> GuestObservation:
+    def finish(self, cursor: GuestObserverCursor | None) -> GuestObservation:
         """Drain and read exactly one cursor's bounded event slice.
 
-        One fixed script takes the closing publication, waits for two more
-        polls and reads the slice, all in one exec. Nothing it returns is
-        parsed until both publications it reports have passed every check
-        against the cursor's fence: a slice read alongside a reset fence is
-        discarded unparsed.
+        A slice read alongside a reset fence is discarded unparsed.
         """
         if cursor is None:
             return GuestObservation.unavailable("turn had no guest observer cursor")
         if not cursor.available:
             return GuestObservation.unavailable(cursor.detail)
         try:
-            closing, snapshot, payload = self._drain(cursor, wait_s=wait_s)
+            closing, snapshot, payload = self._drain(cursor)
             problem = _drain_problem(cursor, closing, snapshot)
             if problem is not None:
                 return GuestObservation.unavailable(problem)
@@ -579,40 +381,40 @@ class GuestObserverController:
             return GuestObservation.unavailable(str(exc))
 
     def _drain(
-        self,
-        cursor: GuestObserverCursor,
-        *,
-        wait_s: float,
+        self, cursor: GuestObserverCursor
     ) -> tuple[GuestObserverSnapshot, GuestObserverSnapshot, bytes]:
         """Run the fixed drain script for one cursor's fence."""
-        bounded_wait = min(3.0, max(0.0, wait_s))
         result = self._capture(
-            [
-                "python3",
-                "-I",
-                "-c",
+            _script_argv(
                 DRAIN_SCRIPT,
-                GUEST_OBSERVER_STATUS,
-                GUEST_OBSERVER_EVENTS,
-                GUEST_OBSERVER_BINARY,
                 str(cursor.offset),
                 str(cursor.journal_dev),
                 str(cursor.journal_ino),
                 str(MAX_OBSERVATION_BYTES),
-                str(bounded_wait),
-            ],
-            # Both publication waits, plus the ten seconds the journal read
-            # itself is allowed.
-            2 * bounded_wait + 10.0,
+                "3.0",
+            ),
+            # Both publication waits, plus ten seconds for the journal read.
+            2 * 3.0 + 10.0,
         )
-        if getattr(result, "returncode", 1) != 0:
+        if result.returncode != 0:
             raise GuestObserverRuntimeError(
-                "guest observer journal drain failed: " + self._stderr(result)[-300:]
+                "guest observer journal drain failed: " + _stderr_tail(result)
             )
         try:
-            return parse_drain(self._stdout(result))
+            return parse_drain(result.stdout)
         except GuestObserverProtocolError as exc:
             raise GuestObserverRuntimeError(str(exc)) from exc
+
+
+def _script_argv(script: str, *args: str) -> list[str]:
+    """One fixed observer script, given the observer's own paths and then ``args``."""
+    paths = (GUEST_OBSERVER_STATUS, GUEST_OBSERVER_EVENTS, GUEST_OBSERVER_BINARY)
+    return ["python3", "-I", "-c", script, *paths, *args]
+
+
+def _stderr_tail(result: subprocess.CompletedProcess[Any]) -> str:
+    stderr = result.stderr
+    return (stderr.decode("utf-8", "replace") if isinstance(stderr, bytes) else stderr)[-300:]
 
 
 @dataclass
@@ -629,12 +431,10 @@ class _MutableProcess:
     exit_code: int | None = None
     observed_fork: bool = False
     observed_exec: bool = False
-    # An exit record reported the group's live count at zero. Linux lets a
-    # leader exit while its threads live on, so only this is the process's end.
+    # The group's live count reached zero. A leader may exit while its threads live on, so only this
+    # is the process's end.
     dead_seen: bool = False
-    # Tasks whose exit was seen but whose final deschedule (``done``, where
-    # the scheduler runtime is settled) has not. The group's counters are
-    # reported only once this is empty and the group is dead.
+    # Tasks whose exit was seen but whose final deschedule (``done``) was not.
     pending_done: set[int] = field(default_factory=set)
     cpu_ns: int | None = None
     mem_peak_bytes: int | None = None
@@ -651,10 +451,8 @@ class _MutableProcess:
     def absorb(self, counters: dict[str, int]) -> None:
         """Fold one task's counters into its thread group.
 
-        Sums for time and bytes, because each task reports only its own
-        share. A maximum for the peak, because the kernel settles it once,
-        on whichever thread empties the group, and every other thread's
-        exit still carries the value it saw.
+        Sums for time and bytes, since each task reports only its own share; a maximum for the peak,
+        which the kernel settles once.
         """
         for name in (
             "cpu_ns",
@@ -671,9 +469,7 @@ class _MutableProcess:
             self.mem_peak_bytes = max(self.mem_peak_bytes or 0, peak)
 
 
-# Bits of the journal's ``counters`` field, matching ``fi_process_counter``
-# in the observer's header. A clear bit is a counter this kernel did not
-# expose; the loader leaves its keys out of the record entirely.
+# Bits of the journal's ``counters`` field, matching ``fi_process_counter``.
 _COUNTER_CPU = 1
 _COUNTER_MAXRSS = 2
 _COUNTER_IO = 4
@@ -691,12 +487,8 @@ def _counter_bits(event: dict[str, Any]) -> int:
 def _exit_counters(event: dict[str, Any]) -> dict[str, int]:
     """The accounting one task's record carries, keyed by our names.
 
-    Absent bits are absent keys: a kernel built without task I/O accounting
-    produces exits with no ``read_bytes`` at all, which must reach the reader
-    as unavailable rather than as a zero that looks like a measurement. CPU
-    arrives only on ``done`` records, from the scheduler's own runtime; the
-    tick-based time an exit record could carry reads zero for most
-    sub-millisecond processes and is not used.
+    A clear bit is an absent key, never a zero. CPU comes only from ``done`` records: the tick-based
+    time of an exit record reads zero for most sub-millisecond processes.
     """
     raw_bits = _counter_bits(event)
     counters: dict[str, int] = {}
@@ -716,9 +508,7 @@ def _exit_counters(event: dict[str, Any]) -> dict[str, int]:
 def _group_dead(event: dict[str, Any]) -> bool:
     """Whether this exit emptied its thread group, per the kernel's live count.
 
-    A kernel that could not expose the count leaves the bit clear; the
-    self-test refuses such a kernel at preflight, and here the group is
-    simply never closed, which reports no consumption rather than a guess.
+    Without that count the group is never closed, and reports no consumption rather than a guess.
     """
     if not _counter_bits(event) & _COUNTER_GROUP:
         return False
@@ -808,11 +598,7 @@ def parse_snapshot(payload: bytes) -> GuestObserverSnapshot:
 
 
 def parse_drain(payload: bytes) -> tuple[GuestObserverSnapshot, GuestObserverSnapshot, bytes]:
-    """Split the drain script's output into its two publications and the slice.
-
-    The first line holds the closing and the flushed publication, each held
-    to the same contract as a snapshot; everything after it is journal bytes.
-    """
+    """Split the drain script's output into its closing and flushed publications and the slice."""
     header, newline, journal = payload.partition(b"\n")
     if not newline:
         raise GuestObserverProtocolError("guest observer drain has no status line")
@@ -827,16 +613,10 @@ def _clock_bridge(
 ) -> tuple[int, int]:
     """The offset from the guest clock to the host's at the fence, and its error.
 
-    The guest read its clock at the opening read and again at the fence, in
-    one exec the host timed. The two clocks run at the same rate, as every
-    later conversion of the turn's events assumes over the whole turn, so the
-    fence was read no sooner than the span between those readings after the
-    exec began, and no later than its return. The wait for a full poll lies
-    inside that span and widens nothing: the error is half of what is left,
-    the exec's start before the opening reading and its return after the
-    fence, as when the fence was read in an exec of its own. A span that does
-    not fit the round trip means the clocks disagree, and then only the whole
-    exec brackets the fence.
+    The guest read its clock at the opening and at the fence, in one exec the host timed, so the
+    fence was read no sooner than that span after the exec began and no later than its return. The
+    error is half of what is left. A span that does not fit the round trip means the clocks
+    disagree, and only the whole exec brackets the fence.
     """
     span = fence.guest_mono_ns - opening.guest_mono_ns
     if not 0 <= span <= host_after - host_before:
@@ -852,13 +632,10 @@ def _drain_problem(
     closing: GuestObserverSnapshot,
     flushed: GuestObserverSnapshot,
 ) -> str | None:
-    """Why a drain's two publications cannot close this cursor, if they cannot.
+    """Why a drain's two publications cannot close this cursor, or None.
 
-    The closing publication must continue the cursor's fence and the flushed
-    one the closing one: the same helper process, the same journal file, and
-    no counter gone backwards. Crossing a full poll is waited for in the guest
-    and held here as well: it is what puts the events the turn's last poll had
-    not yet journaled inside the slice.
+    The closing one must continue the cursor's fence and the flushed one the closing one: the same
+    process, the same journal file, no counter gone backwards, and a full poll between them.
     """
     if closing.status.pid != cursor.observer_pid:
         return "guest observer restarted mid-turn"
@@ -911,11 +688,7 @@ def _decoded_exit_code(raw: int) -> int:
 
 def _finish_process(item: _MutableProcess, cursor: GuestObserverCursor) -> GuestProcess:
     offset = cursor.mono_offset_ns
-    # Counters are reported only once the group is dead and every task whose
-    # exit was seen has also left the CPU for the last time: before that a
-    # partial thread sum would read as the whole. A group that died but is
-    # missing a final deschedule reports no consumption, and the per-call
-    # aggregation treats that as a floor.
+    # Before the group is settled, a partial thread sum would read as the whole.
     settled = item.settled
     return GuestProcess(
         process_seq=item.process_seq,
@@ -968,16 +741,13 @@ class _Journal:
         self.malformed = False
         self.active: dict[int, _MutableProcess] = {}
         self.finished: list[_MutableProcess] = []
-        # Every group this slice created, live or exited, keyed by leader pid: a
-        # thread can exit after its leader's record was already closed, and its
-        # share of the group's CPU still belongs to that row.
+        # Every group this slice created, live or exited, by leader pid: a thread can exit after its
+        # leader's record was closed, and its CPU still belongs to that row.
         self.by_tgid: dict[int, _MutableProcess] = {}
         self.tool_marks: list[ToolMark] = []
         self.next_process_seq = 1
-        # The byte fence and event fence describe the same append-only journal.
-        # Re-reading an event from at or before the cursor means those two
-        # fences disagreed, so the result must be partial rather than
-        # double-charging it.
+        # Re-reading an event from at or before the cursor means the byte and event fences
+        # disagreed; the result is then partial rather than double-charged.
         self.previous_event_seq = cursor.event_seq
 
     @property
@@ -986,11 +756,7 @@ class _Journal:
         return len(self.finished) + len(self.active)
 
     def read(self, raw_line: bytes) -> None:
-        """Apply one event line, raising if it is malformed.
-
-        A record of another UID, or one timestamped at or before the cursor, is
-        skipped once its envelope has been checked.
-        """
+        """Apply one event line, raising if it is malformed."""
         event = json.loads(raw_line)
         if not isinstance(event, dict):
             raise GuestObserverProtocolError("guest process event is not an object")
@@ -1010,16 +776,14 @@ class _Journal:
         if handler is None:
             raise GuestObserverProtocolError("guest process event kind is unknown")
         mono_ns = _integer(event, "mono_ns", positive=True)
-        # A kernel event can be timestamped before the opening snapshot yet
-        # reach the userspace journal after its byte fence. The shared guest
-        # monotonic clock is the authoritative lower bound, so never charge
-        # such a late pre-turn event to the newly admitted prompt.
+        # An event timestamped before the opening snapshot can reach the journal after its byte
+        # fence; the guest clock is the authoritative lower bound.
         if mono_ns <= self.cursor.guest_mono_ns:
             return
         handler(self, event, mono_ns)
 
     def result(self) -> tuple[tuple[GuestProcess, ...], tuple[ToolMark, ...], bool]:
-        """The slice's processes, oldest first and capped, its tool marks, and the flag."""
+        """The slice's processes, oldest first and capped, its tool marks, and the malformed flag."""
         finished = [*self.finished, *self.active.values()]
         finished.sort(key=lambda item: (item.started_ns, item.process_seq))
         bounded = finished[:MAX_OBSERVED_PROCESSES]
@@ -1043,11 +807,8 @@ class _Journal:
             raise GuestObserverProtocolError("guest tool mark id is malformed")
         _integer(event, "pid", positive=True)
         if len(self.tool_marks) >= MAX_OBSERVED_TOOL_MARKS:
-            # Exact boundaries are an optional precision layer. A same-UID
-            # caller can invoke the fixed helper and exhaust this cap, but that
-            # must not relabel the independent eBPF process census as
-            # incomplete. Missing pairs simply keep their calls on
-            # message-level timing.
+            # A same-UID caller can exhaust this cap, which must not make the process census
+            # incomplete; calls without a pair keep message-level timing.
             return
         self.tool_marks.append(
             ToolMark(
@@ -1059,8 +820,7 @@ class _Journal:
         )
 
     def _done(self, event: dict[str, Any], mono_ns: int) -> None:
-        # The task left the CPU for the last time and its scheduler runtime is
-        # final. Leader or thread, it belongs to the group.
+        # The task left the CPU for the last time and its scheduler runtime is final.
         pid, tgid, _ = _task_ids(event)
         group = self.by_tgid.get(tgid)
         if group is not None:
@@ -1070,13 +830,11 @@ class _Journal:
     def _fork(self, event: dict[str, Any], mono_ns: int) -> None:
         pid, tgid, ppid = _task_ids(event)
         if pid != tgid:
-            # sched_process_fork also fires for threads. PR89's contract is
-            # process/tool accounting, so retain leaders and omit thread rows.
+            # A thread; only leaders have rows.
             return
         current = self.active.get(pid)
         if current is not None:
-            # PID reuse without the previous exit means the journal has a gap.
-            # Preserve both identities and mark the window bad.
+            # PID reuse without the previous exit: the journal has a gap. Keep both.
             self.finished.append(current)
             self.malformed = True
         self._start(pid, ppid, *_names(event), mono_ns, observed_fork=True)
@@ -1088,9 +846,7 @@ class _Journal:
         comm, executable = _names(event)
         current = self.active.get(pid)
         if current is None:
-            # The observer may have started after fork but before exec; exec is
-            # still an exact lifecycle event and starts a useful (conservative)
-            # observed span.
+            # The observer may have started between fork and exec.
             current = self._start(pid, ppid, comm, executable, mono_ns, observed_fork=False)
         current.observed_exec = True
         current.comm = comm
@@ -1100,8 +856,7 @@ class _Journal:
     def _exit(self, event: dict[str, Any], mono_ns: int) -> None:
         pid, tgid, _ = _task_ids(event)
         if pid != tgid:
-            # A thread's exit still carries its own share of the group's I/O,
-            # and may be the exit that empties the group.
+            # A thread's exit carries its own share of the group's I/O, and may empty the group.
             group = self.by_tgid.get(tgid)
             if group is not None:
                 group.absorb(_exit_counters(event))
@@ -1111,26 +866,20 @@ class _Journal:
             return
         current = self.active.get(pid)
         if current is None:
-            # An exit with no fork/exec in this slice belongs to a baseline
-            # process (normally the resident CLI), not a process created by
-            # this turn. It is intentionally not manufactured into a row.
+            # A baseline process, normally the resident CLI, not one this turn created.
             return
         comm, _ = _names(event)
         raw_exit = event.get("exit_code")
         if isinstance(raw_exit, bool) or not isinstance(raw_exit, int):
             raise GuestObserverProtocolError("guest process exit status is not an integer")
-        # Counters before the lifecycle flags: a malformed counter leaves the
-        # row alive and unexited, and the outer handler marks the slice
-        # partial, rather than closing a row whose consumption was half-read.
+        # Counters before the lifecycle flags: a malformed counter leaves the row unexited.
         counters = _exit_counters(event)
         group_dead = _group_dead(event)
         current.absorb(counters)
         current.pending_done.add(pid)
         current.exit_code = _decoded_exit_code(raw_exit)
         current.comm = comm or current.comm
-        # A leader whose threads live on has not ended the process; the row
-        # stays open until the group's live count hits zero, and reports no
-        # consumption if that never happens here.
+        # A leader whose threads live on has not ended the process.
         if group_dead:
             self._close(current, mono_ns)
 
@@ -1188,26 +937,21 @@ def parse_events(
 ) -> tuple[tuple[GuestProcess, ...], tuple[ToolMark, ...], bool]:
     """Reconstruct every process of ``cursor.uid`` from one journal slice.
 
-    The return flag is true when input was malformed or exceeded the process
-    cap.  That flag makes the containing observation incomplete; malformed
-    telemetry never fails the user's agent turn.
+    The returned flag is true when input was malformed or exceeded the process cap, which makes the
+    observation incomplete.
     """
     if not cursor.available:
         return (), (), False
     journal = _Journal(cursor)
     if payload and not payload.endswith(b"\n"):
-        # A snapshot may catch the observer in its one short write.  Ignore the
-        # partial tail, but never claim the resulting observation is complete.
+        # A snapshot may catch the observer mid-write; the partial tail is ignored.
         payload, _, _tail = payload.rpartition(b"\n")
         payload += b"\n" if payload else b""
         journal.malformed = True
     for raw_line in payload.splitlines():
-        # The journal carries two record families now: process lifecycle and
-        # the member window's live censuses. A census is not a process event,
-        # so it is skipped rather than judged malformed, and its own line bound
-        # is the census serializer's, not this one's: one member's per-task
-        # detail can legitimately exceed the process line cap.
-        if not raw_line or _is_window_record(raw_line):
+        # A member window census is not a process event, and has its own line bound. Tested on the
+        # raw bytes, so one is never handed to the process parser.
+        if not raw_line or b'"kind":"window_sample"' in raw_line:
             continue
         if len(raw_line) > 4096:
             journal.malformed = True
@@ -1223,49 +967,25 @@ def parse_events(
     return journal.result()
 
 
-def _is_window_record(raw_line: bytes) -> bool:
-    """Whether a journal line is a member window census rather than an event.
-
-    The two families share one journal. This test is deliberately on the raw
-    bytes so a census line is never handed to the process parser, and so a
-    census larger than the process line cap is not mistaken for corruption.
-    """
-    return b'"kind":"window_sample"' in raw_line
-
-
 def finish_observation(
     *,
     cursor: GuestObserverCursor,
-    snapshot: GuestObserverSnapshot | None,
+    snapshot: GuestObserverSnapshot,
     payload: bytes,
     truncated: bool,
-    detail: str | None = None,
 ) -> GuestObservation:
-    """Close a cursor without ever confusing unavailable with zero processes."""
-    if not cursor.available or snapshot is None:
-        return GuestObservation.unavailable(detail or cursor.detail)
+    """Close an available cursor on the slice read for it."""
     lost = max(0, snapshot.status.lost - cursor.lost)
-    journal_dropped = max(
-        0,
-        snapshot.status.journal_dropped - cursor.journal_dropped,
-    )
+    journal_dropped = max(0, snapshot.status.journal_dropped - cursor.journal_dropped)
     processes, tool_marks, malformed = parse_events(payload, cursor=cursor)
     was_truncated = truncated or journal_dropped > 0 or malformed
-    # Imported here rather than at module scope: the reducer pulls in the
-    # window's own vocabulary, and this module is imported by paths that only
-    # ever read process events.
-    from cloud_agent_host.observe.member_resources import parse_window_samples
-
     window_samples = tuple(
         parse_window_samples(
             payload,
             measurement_id=cursor.measurement_id,
             boot_id=cursor.guest_boot_id,
-            # The window opens on this same fence, immediately after it is
-            # taken, so the cursor's guest clock is the origin the census
-            # compares a task's start time against. Without it every task
-            # looks pre-existing and a child born in the window loses the
-            # work it did before its first reading.
+            # The window opens on this same fence, so this is the origin a task's start time is
+            # compared against.
             opened_guest_mono_ns=cursor.guest_mono_ns,
         )
         if cursor.measurement_id
@@ -1280,7 +1000,6 @@ def finish_observation(
         tool_marks=tool_marks,
         origin_guest_mono_ns=cursor.guest_mono_ns,
         clock_error_ns=cursor.clock_error_ns,
-        detail=(detail[:300] if detail else None),
         window_samples=window_samples,
         journal_payload=payload,
     )
@@ -1290,38 +1009,19 @@ def attribute_processes(
     observation: GuestObservation,
     windows: list[ToolWindow],
     *,
-    clock_error_ns: int | None = None,
-    origin_host_mono: float | None = None,
     windows_complete: bool = True,
 ) -> tuple[list[dict[str, Any]], dict[int, int]]:
     """Map observed process starts to every plausible tool window.
 
-    A process is attributed by its kernel-observed start, not by a sampler
-    tick.  When two tool windows overlap, both call sequence numbers are kept
-    on the process row instead of arbitrarily picking one.  A window the
-    guest's own hooks bounded is on the process journal's clock already and
-    is compared directly.  A message-level window is on the sandbox manager's clock;
-    the guest/host bridge has a measured error bound, and widening such a
-    window by that bound is conservative and prevents a boundary-adjacent
-    process from being assigned with false precision.  If any tool window
-    was dropped, no retained window may claim a process: the missing call
-    could have overlapped every one of them.  The process census is still
-    returned, but its per-call links stay empty and the parent
-    ``tool_calls_truncated`` flag carries the loss.
+    Where windows overlap, every call sequence number is kept. If any window was dropped, no
+    retained one may claim a process: the missing call could have overlapped each of them.
     """
-    error_s: float = max(
-        0, observation.clock_error_ns if clock_error_ns is None else clock_error_ns
-    )
-    error_s /= 1_000_000_000
+    error_s = observation.clock_error_ns / 1_000_000_000
     counts = dict.fromkeys(range(1, len(windows) + 1), 0)
     rows: list[dict[str, Any]] = []
     ordered = sorted(observation.processes, key=lambda item: item.process_seq)
     for process in ordered:
-        # Claude's boundary hook is instrumentation, not user workload. The
-        # command shell ``exec``s this immutable helper, so a complete eBPF
-        # lifecycle always leaves this exact executable identity on the row.
-        # Keep the row so the census still says every process existed, but do
-        # not charge it to a tool's workload process count.
+        # Claude's boundary hook is instrumentation: its row stays, but it is not charged to a tool.
         platform_process = process.executable == TOOL_MARK_HELPER
         call_seqs: list[int] = []
         if not platform_process and windows_complete:
@@ -1342,13 +1042,8 @@ def attribute_processes(
                 "started_offset_ms": max(
                     0,
                     round(
-                        (
-                            process.started_host_mono - origin_host_mono
-                            if origin_host_mono is not None
-                            else (process.started_guest_mono_ns - observation.origin_guest_mono_ns)
-                            / 1_000_000_000
-                        )
-                        * 1_000
+                        (process.started_guest_mono_ns - observation.origin_guest_mono_ns)
+                        / 1_000_000
                     ),
                 ),
                 "duration_ms": process.duration_ms,
@@ -1371,11 +1066,8 @@ def attribute_processes(
 def _started_inside(process: GuestProcess, window: ToolWindow, error_s: float) -> bool:
     """Whether the process began inside the window, on the clock the window is on.
 
-    A window the guest's own hooks bounded shares the process journal's
-    clock, so the comparison is direct and carries no error band. A
-    message-level window lives on the sandbox manager's clock, and the process start
-    is bridged onto it with the measured error, which widens the window by
-    that much rather than claiming a boundary the bridge cannot support.
+    A window the guest's own hooks bounded shares the process journal's clock. A message-level
+    window is on the host's clock, so it is widened by the bridge's measured error.
     """
     if window.opened_guest_ns is not None and window.closed_guest_ns is not None:
         return window.opened_guest_ns <= process.started_guest_mono_ns <= window.closed_guest_ns
@@ -1397,14 +1089,10 @@ def add_process_counts(
 
 def _combined(rows: list[dict[str, Any]], name: str, *, peak: bool) -> int | None:
     """One counter across a call's processes, or null if any lacked it."""
-    values = [row.get(name) for row in rows]
-    if not values or any(value is None for value in values):
+    values = [row[name] for row in rows if row.get(name) is not None]
+    if not rows or len(values) != len(rows):
         return None
-    # The guard above already rejected a missing counter, so this only states
-    # the same fact where the conversion below reads each value.
-    present = [value for value in values if value is not None]
-    numbers = [int(value) for value in present]
-    return max(numbers) if peak else sum(numbers)
+    return max(values) if peak else sum(values)
 
 
 def add_process_resources(
@@ -1415,23 +1103,10 @@ def add_process_resources(
 ) -> list[dict[str, Any]]:
     """Charge each call with what the processes it alone started consumed.
 
-    This is the per-call CPU, peak memory and I/O the periodic sampler can
-    never give a 35 ms call: the guest kernel accounted every process as it
-    ended, and a process attributed to exactly one call is charged to it in
-    full. CPU and I/O are sums over those processes, each of which reported
-    only its own share; the peak is the largest single process, not a sum,
-    because their peaks did not necessarily coincide.
-
-    The number is a floor whenever the call had a process it cannot own
-    outright: one that overlapping windows attributed to several calls, one
-    whose group had not settled when the turn closed (still running, or its
-    final deschedule never arrived — CPU is universal, so a settled row
-    always carries it), or any process at all when the census lost events,
-    since a process the call started may then be missing entirely. Such
-    calls are marked partial and the ambiguous process is charged to none of
-    them, so a sum shown as exact never contains another call's work or
-    hides a gap. Work the agent did inside its own resident process belongs
-    to no call and appears nowhere here.
+    CPU and I/O are sums; the peak is the largest single process. The number is a floor, marked
+    partial, whenever the call had a process it cannot own outright: one that overlapping windows
+    share, one whose group had not settled, or any at all when the census lost events. A shared
+    process is charged to no call.
     """
     exclusive: dict[int, list[dict[str, Any]]] = {}
     partial: set[int] = set()
@@ -1460,29 +1135,3 @@ def add_process_resources(
             }
         )
     return charged
-
-
-__all__ = [
-    "GUEST_OBSERVER_BINARY",
-    "GUEST_OBSERVER_EVENTS",
-    "GUEST_OBSERVER_ROOT",
-    "GUEST_OBSERVER_ROTATE_BYTES",
-    "GUEST_OBSERVER_SOURCE",
-    "GUEST_OBSERVER_STATUS",
-    "GUEST_OBSERVER_VERSION",
-    "MAX_OBSERVATION_BYTES",
-    "MAX_OBSERVED_PROCESSES",
-    "MAX_OBSERVED_TOOL_MARKS",
-    "GuestObservation",
-    "GuestObserverController",
-    "GuestObserverCursor",
-    "GuestObserverProtocolError",
-    "GuestObserverRuntimeError",
-    "GuestObserverSnapshot",
-    "add_process_counts",
-    "add_process_resources",
-    "attribute_processes",
-    "finish_observation",
-    "parse_drain",
-    "parse_snapshot",
-]

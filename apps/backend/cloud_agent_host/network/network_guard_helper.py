@@ -1,161 +1,43 @@
 """The long-lived host-rule helper: one ``docker run`` that takes a guard's steps in turn.
 
-Every step of :class:`~cloud_agent_host.network.network_guard.HostNetworkGuard` used to
-start a helper container of its own, and starting one costs far more than the
-``nft`` calls it makes: about 264 ms on runc, against milliseconds. The
-sandbox manager's sweep starts one every five seconds while groups run, and a
-cold start waits for two. So a guard process that outlives its steps, the
-runner's host service or the sandbox manager, keeps one helper running while
-it uses it and hands it one step at a time on its standard input. A turn's own
-process does not: it ends with its turn, and the runner's first process, which
-would inherit the helper's client, reaps nothing.
+Starting a container costs about 264 ms on runc, against milliseconds for the ``nft`` calls a step
+makes. So a guard process that outlives its steps keeps one helper running and hands it one step at
+a time on its standard input. A turn's own process does not: the runner's first process, which would
+inherit the helper's client, reaps nothing.
 
-**The same helper, kept running.** Its command line is a per-run helper's,
-flag for flag (``HostNetworkGuard._command``): this process's own image by its
-``sha256:`` id, never pulled; the host's network namespace under runc;
-``NET_ADMIN`` and no other capability; no-new-privileges; a read-only root;
-``--rm``; and ``--interactive``, which a per-run helper has too, for its
-request. It adds only ``--name``, a fresh one per helper, so that a helper
-that fails a step can be removed. Only the program differs
-(:func:`serve_program`): it reads one request per line, runs the per-run
-helper's own program on it, writes one answer line, and waits for the next.
+The helper is a per-run helper, flag for flag (``HostNetworkGuard._command``), but for ``--name``
+and its program (:func:`serve_program`), which runs the per-run helper's own program afresh for each
+request line. A step that finds the helper busy runs on a per-run helper instead of waiting.
 
-**One request at a time.** A step that finds the helper busy runs on a per-run
-helper instead of waiting, so updates of different bridges still run side by
-side, and the helper has no say in who waits for whom: that stays the guard's
-lock. A step on the helper holds that lock exactly as a step on a per-run
-helper does.
+**Security.** The helper's stdin is a close-on-exec pipe from the guard's process and it listens on
+no socket. Whoever else could write to it (root in the guard's container or on the host, or a holder
+of the Docker socket) could start a privileged container outright; a sandbox member can do neither.
+So requests carry no secret, only a random id that the answer must echo: the guard never takes an
+answer for another request's. Rules are decided by the guard's requests alone. Each request runs
+with fresh globals and streams, every listing comes from an ``nft`` call made for that request, and
+those calls have ``/dev/null`` as stdin, so nothing a step starts can read the next step's request.
 
-Threat analysis
----------------
+**Lifetime.** The helper exits after :data:`SERVE_IDLE_S` without a request, or once a request runs
+past :data:`SERVE_REQUEST_S`. If the guard's process dies, even by SIGKILL, the client's pipe
+closes; the daemon then closes the container's stdin (``StdinOnce``), the helper reads EOF, and
+``--rm`` removes the container.
 
-**Who can reach it.** Its standard input is a pipe from the guard's process,
-created close-on-exec, so no other program that process starts inherits it.
-The one fork without an exec in this package, the protocol translator's, runs
-inside a sandbox, never in a process that holds a guard. The helper listens on
-no socket: being in the host's network namespace gives no one anything to
-connect to. Its pipes can also be opened through ``/proc/<pid>/fd`` by root in
-the guard's own container, and as containerd's stdio FIFOs by root on the host;
-and the Docker daemon reaches it through ``docker attach`` (its stdin is open)
-or ``docker exec``. All of these are inside the Docker socket's trust domain:
-whoever holds the socket, which the runner and the sandbox manager do, can
-start a privileged container outright, or attach to a per-run helper while it
-runs. A sandbox member holds no Docker socket, and the host's rules give it no
-route to the host. So the helper is reachable by exactly whom a per-run helper
-is reachable by, for longer, and anyone who could use the longer window
-already has more.
+**Failure, and no late write.** A step that the helper does not finish with an accepted answer runs
+again on a per-run helper, whose answer is final. Before that the guard kills and reaps the helper's
+client, and only then removes the container by name and confirms that it is gone. The client goes
+first because ``docker rm -f`` succeeds for a name that no container has yet too: a client still
+creating its container would start it after the removal, and its request would run after all. A
+create the daemon had under way can leave a container that never starts; later steps remove its name
+again for :data:`LEFTOVER_S`. If the client is not reaped or the removal not confirmed in time, the
+step fails and nothing runs it again, since what that helper held may still land. After a failure
+every step runs on per-run helpers for :data:`COOLDOWN_S`.
 
-**How a request is bound to the guard.** By the pipe alone, with no token: the
-only other writers hold the Docker socket, and a secret would not stop them.
-Each request carries a fresh random id that its answer must echo, so the guard
-never takes an answer for another request's, whether a stale one or one for a
-request someone attached and wrote. Output that arrives between steps retires
-the helper unread at the next step's check; output after that check is read as
-the answer and refused unless it is one line with this request's id.
+**One minute for a step.** The limits below add up to less than the step's minute, take-down
+included, and the per-run helper that runs the step again gets what is left.
 
-**What decides a rule.** Only the guard's requests, built exactly as for a
-per-run helper: from this deployment's configuration, the relays Docker
-reports, and the SSH targets and bridge names the guard checks before it asks.
-The helper adds no input of its own. Neither a sandbox member nor anything on
-the network can write it a request or read its answer.
-
-**What it can do.** What a per-run helper can, from the same flags:
-``NET_ADMIN`` in the host's network namespace and nothing else. It runs only
-the per-run helper's program, one request at a time, and gives each request at
-most :data:`SERVE_REQUEST_S` before it exits. As the container's first process
-its exit ends every process in the container, so the ``nft`` call under way
-ends with it.
-
-**What persists between requests.** The process and the modules it imported,
-nothing else. Each request runs the program with a fresh Python globals dict
-and streams of its own, and every listing in an answer comes from an ``nft``
-call made for that request. Nothing is read from the kernel ahead of a request
-or kept after it. The ``nft`` calls a step starts find ``/dev/null`` as their
-stdin, so nothing they do can read the next step's request.
-
-**Read-backs on the helper that wrote.** A read-back may run on the helper
-that applied the update it checks, as an install and its read-back already
-share one per-run helper. A read-back is independent of the request it
-verifies because it lists the kernel's tables afresh and the guard compares
-them with what it rendered, not because another process asks. The program is
-the same trusted code from the same image either way.
-
-**How long it lives.** At most :data:`SERVE_IDLE_S` without a request; the
-guard replaces it at its first step after :data:`RETIRE_AGE_S`, and stops it
-when the guard closes or its process exits normally, after any step under way.
-At interpreter exit that wait lasts at most :data:`SHUTDOWN_WAIT_S`, and a
-helper a step still holds then ends as follows. A guard process that dies
-first leaves it running only until the end of its stdin reaches it, and for at
-most :data:`SERVE_REQUEST_S` more if a request is under way. When that process
-ends, even by SIGKILL, the kernel closes its end of the pipe. The ``docker run
--i`` client then sends the daemon EOF (docker/cli
-``cli/command/container/hijack.go``, ``beginInputStream``), and because an
-attached ``docker run -i`` creates the container with ``StdinOnce``
-(``cli/command/container/opts.go``), the daemon closes the container's stdin
-when that stream ends or the client's connection drops (moby
-``container/stream/attach.go``, ``CopyStreams``). The helper reads EOF and
-exits, and ``--rm`` (``AutoRemove``, which the daemon applies, not the client)
-removes the container.
-
-**Failure, and no late write.** A step the helper does not finish with an
-answer the guard accepts is run again on a per-run helper, whose answer is
-final, so a failed check raises exactly as it did. That covers a helper that
-does not start, does not take its request, exits, answers late, answers with
-anything but one line for that request, or reports that the step failed.
-Before the step runs again the guard kills the helper's ``docker run`` client
-and reaps it, and only then removes the container by name (``docker rm -f``,
-which ends every process in it) and confirms that it is gone, trying again
-every :data:`RETRY_S` while another removal is under way. The client goes
-first because ``docker rm -f`` succeeds for a name no container has yet too: a
-client still creating its container would start it after such a removal, and
-the request it holds would run after all. A dead client creates, attaches and
-starts nothing more. A create the daemon still had under way can leave a
-container that was created and never started, and holds no request; later
-steps remove that name again for :data:`LEFTOVER_S`. A create that settles
-later still leaves such a container, named as the guard's helpers are, until
-it is removed by hand; that happens once at most per :data:`COOLDOWN_S`.
-
-If the client is not reaped within :data:`KILL_REAP_S`, or the removal is not
-confirmed within :data:`REMOVE_TIMEOUT_S`, the step fails as a timed-out
-per-run helper does, and nothing runs it again. So does a helper whose ``nft``
-call is in uninterruptible sleep: ``docker rm -f`` cannot end it, and the
-removal stays unconfirmed. Later steps go ahead. One tries to remove that name
-again after :data:`BACKOFF_S`, the next after twice as long, and so on up to
-:data:`COOLDOWN_S`, each with one ``docker rm -f`` within :data:`SWEEP_S` of
-its step, so a name that never comes off costs the steps in between nothing.
-Until one shows it gone, what that helper held may still land, as what a
-timed-out per-run helper held may.
-For :data:`COOLDOWN_S` after a failure every step runs on per-run helpers, so
-a helper that fails every time costs one failure per period rather than one
-per step. A helper that idled out just as a request reached it (its exit
-status :data:`IDLE_EXIT`, before it read the request) has not failed: a new
-one takes the step.
-
-**One minute for a step.** A step's minute starts once its command line, and
-with it the image's id, is known, as a per-run helper's always did, and every
-part of the step on the long-lived helper ends with it. Removing earlier
-failures' names again takes at most :data:`SWEEP_S`. The helper gets
-:data:`SERVE_REQUEST_S` and :data:`ANSWER_MARGIN_S`, and
-:data:`START_ALLOWANCE_S` more when the step starts it; a second helper gets
-the same only after the first idled out before it read the request, which
-takes at most :data:`CLOSE_GRACE_S` to see. Taking down a helper that failed
-takes at most :data:`KILL_REAP_S` to kill and reap its client and
-:data:`REMOVE_TIMEOUT_S` to remove its container. All of that together is less
-than the minute, and the per-run helper that runs the step again gets what is
-left of it, so a step still fits in the minute. On a daemon that
-is slow but working, though, the split can fail a step that a per-run helper
-given the whole minute would have finished: when starting a container takes
-half a minute or more, the step that starts a helper gives up on it, and the
-per-run helper that runs the step again may not start in what is left. That
-happens once at most per :data:`COOLDOWN_S`.
-
-**A step applied in part.** A step is a few ``nft`` calls: an optional
-install, reads, then one or two set updates. Each ``nft -f`` transaction is
-atomic, but a helper that fails between two of them has applied the first, as
-a per-run helper that fails there has. Running the step again is safe: the
-install is idempotent (:func:`cloud_agent_shared.egress.render_ruleset`), and
-an update reads its set again and applies only what differs from what it
-wants, so an update already applied changes nothing.
+**A step applied in part** is safe to run again: each ``nft -f`` transaction is atomic, the install
+is idempotent (:func:`cloud_agent_shared.egress.render_ruleset`), and an update applies only what
+differs from what it wants.
 """
 
 from __future__ import annotations
@@ -178,43 +60,36 @@ from cloud_agent_host.logging_utils import get_logger
 
 logger = get_logger(__name__)
 
-#: How long the helper waits for a request before it exits by itself, so a
-#: process that stops using it does not keep it standing. The sweep reads the
-#: tables every five seconds while groups run, well within this.
+#: How long the helper waits for a request before it exits by itself. The sweep reads the tables
+#: every five seconds while groups run.
 SERVE_IDLE_S = 15
-#: How long the helper gives one request before it exits. A step is a few
-#: ``nft`` calls; one this slow is run again on a per-run helper.
+#: How long the helper gives one request before it exits.
 SERVE_REQUEST_S = 10
-#: How long the guard keeps using an idle helper: five seconds inside
-#: :data:`SERVE_IDLE_S`, so a request does not meet a helper on its way out.
+#: How long the guard keeps using an idle helper: well inside :data:`SERVE_IDLE_S`, so a request
+#: does not meet a helper on its way out.
 RETIRE_IDLE_S = 10.0
-#: How long the guard keeps using one helper at all. The daemon keeps a
-#: container's output in its log until the container is removed, so a fresh
-#: helper now and then bounds what that log holds.
+#: How long the guard keeps using one helper: the daemon logs a container's output until it is
+#: removed, and this bounds that log.
 RETIRE_AGE_S = 300.0
 #: How long the guard waits for an answer beyond :data:`SERVE_REQUEST_S`.
 ANSWER_MARGIN_S = 2.0
-#: How much longer a step that starts the helper may take, for the container
-#: to start: a step on a helper that has not answered yet, whether it started
-#: the helper or :meth:`LongLivedHelper.warm` did.
+#: How much longer a step may take on a helper that has not answered yet, whose container may still
+#: be starting.
 START_ALLOWANCE_S = 15.0
-#: How long the guard waits for a failed helper's client to exit once killed;
-#: SIGKILL ends a client in milliseconds.
+#: How long the guard waits for a failed helper's client to exit once killed.
 KILL_REAP_S = 2.0
-#: How long removing a helper that failed a step, and confirming it is gone,
-#: may take before the step fails instead.
+#: How long removing a failed helper, and confirming it is gone, may take before the step fails.
 REMOVE_TIMEOUT_S = 10.0
-#: How long the take-down waits before it tries again a removal that was not
-#: confirmed: another under way, the daemon's own for ``--rm`` among them, ends.
+#: How long to wait before trying an unconfirmed removal again: another, such as the daemon's own
+#: for ``--rm``, may be under way.
 RETRY_S = 0.2
-#: How long after a failed helper's client is killed later steps remove its
-#: name again: a create the daemon still had under way has settled by then. A
-#: name not yet shown gone is kept until it is.
+#: How long later steps remove a failed helper's name again: a create the daemon still had under way
+#: has settled by then.
 LEFTOVER_S = 30.0
 #: How much of a step removing those names again may take.
 SWEEP_S = 2.0
-#: How long later steps put off removing again a name whose removal was not
-#: confirmed; each such removal doubles it, up to :data:`COOLDOWN_S`.
+#: How long later steps put off a removal that was not confirmed; doubles each time, up to
+#: :data:`COOLDOWN_S`.
 BACKOFF_S = 30.0
 #: How long the guard waits for a helper to end on its own when it closes.
 CLOSE_GRACE_S = 2.0
@@ -222,11 +97,10 @@ CLOSE_GRACE_S = 2.0
 SHUTDOWN_WAIT_S = 5.0
 #: How long every step runs on per-run helpers after the long-lived one failed.
 COOLDOWN_S = 300.0
-#: The most an answer may hold; a listing of this deployment's tables is far
-#: smaller.
+#: The most an answer may hold, far above any listing of this deployment's tables.
 ANSWER_MAX = 16 << 20
-#: The helper's exit status when it ends after :data:`SERVE_IDLE_S` without a
-#: request, and when a request runs past :data:`SERVE_REQUEST_S`.
+#: The helper's exit statuses: idle past :data:`SERVE_IDLE_S`, and a request past
+#: :data:`SERVE_REQUEST_S`.
 IDLE_EXIT = 4
 OVERDUE_EXIT = 3
 #: How much of a failed helper's client's stderr a warning repeats.
@@ -234,14 +108,10 @@ _STDERR_TAIL = 600
 
 _Accepted = TypeVar("_Accepted")
 
-# The long-lived helper's program. ``PROGRAM`` is the per-run helper's own,
-# run for each request with that request as its stdin, with a fresh globals
-# dict and streams of its own, exactly as a per-run helper would run it.
-# Requests come on a descriptor of their own, and fd 0 becomes /dev/null, which
-# the nft calls inherit: nothing a step starts can read the next step's
-# request. Each alarm is set before its handler, so an idle alarm that fires
-# while a request is being read ends the helper with IDLE_EXIT and the request
-# unrun; either deadline ends the whole helper.
+# ``PROGRAM`` is the per-run helper's own. Requests come on a descriptor of their own, and fd 0
+# becomes /dev/null, which the nft calls inherit. Each alarm is set before its handler, so an idle
+# alarm that fires while a request is being read ends the helper with IDLE_EXIT and the request
+# unrun.
 _SERVE = """
 import io
 import json
@@ -303,7 +173,7 @@ def serve_program(
 
 
 class HelperProcess(Protocol):
-    """The long-lived helper's ``docker run`` client, as :class:`subprocess.Popen` presents it."""
+    """The helper's ``docker run`` client, as :class:`subprocess.Popen` presents it."""
 
     stdin: IO[bytes] | None
     stdout: IO[bytes] | None
@@ -321,11 +191,9 @@ class HelperProcess(Protocol):
         ...
 
 
-#: Starts a helper's client, given its command line and the descriptor its
-#: stderr goes to.
+#: Starts a helper's client from its command line and the descriptor its stderr goes to.
 Spawn = Callable[[list[str], int], HelperProcess]
-#: Removes the helper container of that name within that many seconds, and
-#: says whether it is gone.
+#: Removes the named helper container within that many seconds; says whether it is gone.
 Remove = Callable[[str, float], bool]
 
 
@@ -341,16 +209,11 @@ def spawn_helper(argv: list[str], errors: int) -> HelperProcess:
 
 
 def remove_helper(docker_binary: str, name: str, timeout: float) -> bool:
-    """Remove a helper container by name with one ``docker rm -f``, and say whether it is gone.
+    """Remove a helper container with one ``docker rm -f``, and say whether it is gone.
 
-    ``docker rm -f`` kills the container's first process, which ends every
-    process in its PID namespace, and returns once the container is removed.
-    It succeeds for a name no container has, too (an older client says "No
-    such container"), so it cannot tell a container that is gone from one not
-    created yet: the guard kills the helper's client before it calls this. A
-    removal another one has under way, or a process the kill cannot end, such
-    as one in uninterruptible sleep, leaves it unconfirmed; whether and when
-    to try again is the guard's to decide.
+    The command succeeds for a name that no container has, too, so it cannot tell a container that
+    is gone from one not created yet: the helper's client must be dead first. Another removal under
+    way, or a process in uninterruptible sleep, leaves it unconfirmed.
     """
     if timeout <= 0:
         return False
@@ -359,7 +222,6 @@ def remove_helper(docker_binary: str, name: str, timeout: float) -> bool:
             [docker_binary, "rm", "-f", name],
             capture_output=True,
             text=True,
-            # Whatever the client prints, its exit status still decides.
             errors="replace",
             timeout=timeout,
             check=False,
@@ -370,7 +232,7 @@ def remove_helper(docker_binary: str, name: str, timeout: float) -> bool:
 
 
 class HelperStuck(Exception):
-    """A long-lived helper failed a step and could not be shown removed: nothing may rerun it."""
+    """A helper failed a step and could not be shown removed: nothing may rerun the step."""
 
 
 class _Failed(Exception):
@@ -382,7 +244,7 @@ class _Ended(_Failed):
 
 
 class _Retired(Exception):
-    """The helper idled out before it read the request: no failure, and the request never ran."""
+    """The helper idled out before it read the request, which never ran: no failure."""
 
 
 @dataclass(eq=False)
@@ -392,13 +254,11 @@ class _Helper:
     process: HelperProcess
     name: str
     argv: list[str]
-    #: The unlinked file its client's stderr goes to, for the warning if it
-    #: fails; ``None`` once closed.
+    #: The unlinked file its client's stderr goes to; ``None`` once closed.
     errors: int | None
     started_at: float
     #: When it last answered, or started.
     used_at: float
-    #: Whether it has answered a step, which shows its container started.
     answered: bool = False
 
 
@@ -406,11 +266,8 @@ class _Helper:
 class _Leftover:
     """The name of a helper that failed a step, which later steps remove again."""
 
-    #: Once a create still under way has settled: a name shown gone at or
-    #: after this is forgotten.
+    #: Once a create still under way has settled: a name shown gone after this is forgotten.
     settled_at: float
-    #: When the next removal is due, and how long the last one that was not
-    #: confirmed put it off.
     due: float = 0.0
     backoff: float = 0.0
 
@@ -421,10 +278,8 @@ class _Running:
 
     #: The helper that takes the next step, if one is running.
     helper: _Helper | None = None
-    #: Helpers stopped with nothing under way, and failed helpers whose
-    #: clients are not yet reaped: reaped at later steps.
+    #: Stopped helpers whose clients are not yet reaped.
     retiring: list[_Helper] = field(default_factory=list)
-    #: Names of helpers that failed a step, which later steps remove again.
     leftovers: dict[str, _Leftover] = field(default_factory=dict)
 
 
@@ -435,17 +290,14 @@ class LongLivedHelper:
         self._spawn = spawn
         self._remove = remove
         self._name_prefix = name_prefix
-        #: Held for one step, and while the helper is started or stopped. A
-        #: step never waits for it: one that finds it held runs on a per-run
-        #: helper.
+        #: Held for one step, and while the helper is started or stopped. No step waits for it.
         self._slot = threading.Lock()
         self._running = _Running()
         #: Until when every step runs on per-run helpers, after a failure.
         self._resume_at = 0.0
         self._closed = False
-        # At close, garbage collection or interpreter exit, whichever comes
-        # first: a client left to outlive this process would be inherited by
-        # its parent, which in a container may reap nothing.
+        # A client left to outlive this process would be inherited by its parent, which in a
+        # container may reap nothing.
         self._stop = weakref.finalize(self, _shutdown, self._running, remove, self._slot)
 
     def run(
@@ -456,16 +308,14 @@ class LongLivedHelper:
         deadline: float,
         accept: Callable[[subprocess.CompletedProcess[str]], _Accepted],
     ) -> _Accepted | None:
-        """Run one step on the long-lived helper, or return ``None`` for a per-run helper to run it.
+        """Run one step on the helper, or return ``None`` for a per-run helper to run it.
 
-        ``argv`` is the helper's command line, without its name, ``stdin`` the
-        step's request as a per-run helper reads it, and ``deadline`` the
-        monotonic time by which the step must be done, on whichever helper.
-        ``accept`` reads a successful answer and raises if it cannot; what it
-        returns is returned. ``None`` means no accepted answer: the helper was
-        busy, closed or cooling down, or it failed the step and was removed.
-        Raises :class:`HelperStuck` when a helper that failed the step could not
-        be shown removed.
+        ``argv`` is the helper's command line without its name, ``stdin`` the step's request, and
+        ``deadline`` the monotonic time by which the step must be done, on whichever helper.
+        ``accept`` reads a successful answer, raising if it cannot, and its result is returned.
+        ``None`` means that the helper was busy, closed or cooling down, or failed the step and was
+        removed. Raises :class:`HelperStuck` when a helper that failed the step could not be shown
+        removed.
         """
         if not self._slot.acquire(blocking=False):
             return None
@@ -473,8 +323,7 @@ class LongLivedHelper:
             self._reap()
             if self._closed:
                 return None
-            # Cooling down or not: the failure that started the cooldown is
-            # what leaves names to remove.
+            # Also while cooling down: the failure that started it is what leaves names.
             _sweep(self._running, self._remove, min(time.monotonic() + SWEEP_S, deadline))
             if time.monotonic() < self._resume_at:
                 return None
@@ -485,19 +334,9 @@ class LongLivedHelper:
     def warm(self, argv: list[str]) -> None:
         """Start the helper for ``argv`` now, if none is waiting, for a step that comes soon.
 
-        Starting a helper's container costs far more than a step on it, and
-        the first step after the helper idled out paid that inside the step.
-        A caller that knows a step is coming (an activation, whose group
-        bridge takes a relay update after its Docker work) starts it here
-        instead, so the container starts beside that work. The helper is the
-        one the step would have started, flag for flag, and it takes no
-        request until a step sends one; one that no step reaches idles out
-        as any helper does.
-
-        Never waits and never raises for the helper's sake: a step under way,
-        a helper already waiting, a closed guard or one cooling down after a
-        failure leave everything as it is. A helper that cannot be started is
-        taken down as a step takes down one that failed it, cooldown and all.
+        An activation calls this so that the container starts beside its Docker work, not inside the
+        step. Never waits or raises for the helper's sake; one that cannot be started is taken down
+        as one that failed a step.
         """
         if not self._slot.acquire(blocking=False):
             return
@@ -532,14 +371,11 @@ class LongLivedHelper:
         deadline: float,
         accept: Callable[[subprocess.CompletedProcess[str]], _Accepted],
     ) -> _Accepted | None:
-        # A second attempt only after a helper that idled out before it read
-        # the request: that request never ran.
+        # Twice only after a helper that idled out before it read the request.
         for _attempt in range(2):
             try:
                 helper = self._ready(argv)
                 answer_by = time.monotonic() + SERVE_REQUEST_S + ANSWER_MARGIN_S
-                # Started for this step or warmed ahead of it, its container
-                # may still be starting.
                 answer_by += 0.0 if helper.answered else START_ALLOWANCE_S
                 answer = _exchange(helper.process, argv, stdin, min(answer_by, deadline))
                 result = accept(answer)
@@ -550,7 +386,7 @@ class LongLivedHelper:
                 self._abandon(str(exc) or type(exc).__name__, deadline)
                 return None
             except BaseException:
-                # Interrupted mid-step: the helper may still be running it.
+                # The helper may still be running the step.
                 with contextlib.suppress(HelperStuck):
                     self._abandon("was interrupted", deadline)
                 raise
@@ -567,8 +403,7 @@ class LongLivedHelper:
             argv != helper.argv
             or now - helper.used_at >= RETIRE_IDLE_S
             or now - helper.started_at >= RETIRE_AGE_S
-            # Output it was not asked for, or the end of its output: it is not
-            # waiting for a request, and nothing it wrote is read as an answer.
+            # Output it was not asked for, or the end of its output, is never read as an answer.
             or not _waiting(helper.process)
         ):
             self._retire()
@@ -655,11 +490,10 @@ def _take_down(
 ) -> tuple[int | None, bool]:
     """Kill a helper's client and reap it, then remove its container, both by ``deadline``.
 
-    Returns the client's exit status, if it was reaped, and whether both are
-    confirmed. The client goes first: once it is dead it creates, attaches and
-    starts nothing more, so a removal that found no container stays true. The
-    name and the client are where later steps look from the start, so an
-    interruption here, a second SIGINT say, leaves neither behind.
+    Returns the client's exit status, if reaped, and whether both are confirmed. The client goes
+    first: once dead it creates, attaches and starts nothing more, so a removal that found no
+    container stays true. The name and the client are recorded first, so an interruption here leaves
+    neither behind.
     """
     running.leftovers[helper.name] = _Leftover(time.monotonic() + LEFTOVER_S)
     running.retiring.append(helper)
@@ -670,8 +504,7 @@ def _take_down(
         running.retiring.remove(helper)
     _close_pipes(helper.process)
     removed = _removed_within(remove, helper.name, _within(REMOVE_TIMEOUT_S, deadline))
-    # A create the daemon had under way when the client died can still leave a
-    # container, created and never started: later steps remove the name again.
+    # A create under way when the client died can still leave a container that never starts.
     leftover = running.leftovers[helper.name] = _Leftover(time.monotonic() + LEFTOVER_S)
     if not removed:
         _put_off(leftover)
@@ -679,11 +512,10 @@ def _take_down(
 
 
 def _sweep(running: _Running, remove: Remove, until: float) -> None:
-    """Remove failed helpers' names again until ``until``: one ``docker rm -f`` each that is due.
+    """Remove failed helpers' names that are due again, until ``until``.
 
-    A name forgotten once it is shown gone and has settled. One not shown
-    gone is put off, so a name that never comes off, for an ``nft`` in
-    uninterruptible sleep say, costs the steps in between nothing.
+    A name is forgotten once it is shown gone and has settled; one that never comes off is put off,
+    so it costs the steps in between nothing.
     """
     for name, leftover in list(running.leftovers.items()):
         now = time.monotonic()
@@ -691,8 +523,7 @@ def _sweep(running: _Running, remove: Remove, until: float) -> None:
             continue
         if until <= now:
             return
-        # Tried again at a later step, after the others, unless done now: kept
-        # until then, so a step interrupted mid-removal loses no name.
+        # To the back, and kept until shown gone, so an interrupted removal loses no name.
         running.leftovers[name] = running.leftovers.pop(name)
         if not _removed(remove, name, until - now):
             _put_off(leftover)
@@ -703,7 +534,6 @@ def _sweep(running: _Running, remove: Remove, until: float) -> None:
 
 
 def _put_off(leftover: _Leftover) -> None:
-    """After a removal that was not confirmed: the next waits twice as long as the last did."""
     leftover.backoff = min(max(2 * leftover.backoff, BACKOFF_S), COOLDOWN_S)
     leftover.due = time.monotonic() + leftover.backoff
 
@@ -738,10 +568,8 @@ def _removed(remove: Remove, name: str, timeout: float) -> bool:
 def _shutdown(running: _Running, remove: Remove, slot: threading.Lock) -> None:
     """Stop the helper and reap every client: at close, or when this process exits.
 
-    After any step under way, which holds ``slot``. At interpreter exit that
-    step's thread may never run again, so the wait is bounded, and a helper a
-    step still holds is left to it: it ends once this process's end of its
-    stdin closes.
+    At interpreter exit the thread of a step that holds ``slot`` may never run again, so the wait is
+    bounded, and that step's helper ends once this process's end of its stdin closes.
     """
     if not slot.acquire(timeout=SHUTDOWN_WAIT_S):
         return
@@ -750,11 +578,10 @@ def _shutdown(running: _Running, remove: Remove, slot: threading.Lock) -> None:
         if helper is not None:
             _close_pipes(helper.process)
             if _reaped(helper.process, CLOSE_GRACE_S) is None:
-                # It did not end at EOF on its stdin: down as a failed one goes.
+                # It did not end at EOF on its stdin.
                 until = time.monotonic() + KILL_REAP_S + REMOVE_TIMEOUT_S
                 _take_down(running, remove, helper, until)
             _close(helper.errors)
-            # A client the take-down could not reap is among the retiring.
             helper.errors = None
         for retired in running.retiring:
             _ended(retired.process)
@@ -852,7 +679,6 @@ def _answer(line: bytes, request_id: str) -> tuple[str, str]:
     if type(code) is not int or not isinstance(output, str) or not isinstance(errors, str):
         raise _Failed("answered without a status, output and errors")
     if code:
-        # The per-run helper runs it again and reports the failure as before.
         raise _Failed(f"failed the step: {errors.strip()[:200]}")
     return output, errors
 
@@ -892,7 +718,6 @@ def _receive(stream: IO[bytes], deadline: float) -> bytes:
             if not chunk:
                 raise _Ended("exited before it answered")
             received += chunk
-            # Only the new chunk can hold the end of the line.
             end = chunk.find(b"\n")
             if end != -1:
                 if end != len(chunk) - 1:
@@ -909,32 +734,3 @@ def _within(limit: float, deadline: float) -> float:
 
 def _left(deadline: float) -> float:
     return max(0.0, deadline - time.monotonic())
-
-
-__all__ = [
-    "ANSWER_MARGIN_S",
-    "BACKOFF_S",
-    "CLOSE_GRACE_S",
-    "COOLDOWN_S",
-    "IDLE_EXIT",
-    "KILL_REAP_S",
-    "LEFTOVER_S",
-    "OVERDUE_EXIT",
-    "REMOVE_TIMEOUT_S",
-    "RETIRE_AGE_S",
-    "RETIRE_IDLE_S",
-    "RETRY_S",
-    "SERVE_IDLE_S",
-    "SERVE_REQUEST_S",
-    "SHUTDOWN_WAIT_S",
-    "START_ALLOWANCE_S",
-    "SWEEP_S",
-    "HelperProcess",
-    "HelperStuck",
-    "LongLivedHelper",
-    "Remove",
-    "Spawn",
-    "remove_helper",
-    "serve_program",
-    "spawn_helper",
-]

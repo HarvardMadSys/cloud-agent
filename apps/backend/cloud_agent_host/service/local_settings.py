@@ -20,17 +20,13 @@ DEFAULT_AGENT_TIMEOUT_S = float(HOST_SETTINGS_BY_KEY["agent_timeout_s"].default)
 _SETTINGS_BY_ENV = {setting.env: setting for setting in HOST_SETTINGS}
 
 
-def _local_whole_number(name: str, env: Mapping[str, str] | None = None) -> int:
+def _local_whole_number(name: str) -> int:
     """This host's own value of ``name``, or the default for one outside the setting's bounds.
 
-    Only a bootstrap value: an admin's value replaces it on the first answer.
-    An unusable local value therefore falls back to the default rather than
-    failing every turn, or keeping this host from advertising shared-live
-    sandboxes at all.
+    Falling back rather than failing: an admin's value replaces it on the first answer.
     """
     setting = _SETTINGS_BY_ENV[name]
-    source = env if env is not None else os.environ
-    raw = (source.get(name) or "").strip()
+    raw = (os.environ.get(name) or "").strip()
     if not raw:
         return setting.default
     try:
@@ -49,10 +45,7 @@ def _local_whole_number(name: str, env: Mapping[str, str] | None = None) -> int:
 
 
 def _local_number(name: str) -> float:
-    """This host's own value of ``name``, falling back rather than crash-looping on a typo.
-
-    Any number is taken, also one an admin could not set.
-    """
+    """This host's own value of ``name``: any number, also one an admin could not set."""
     setting = _SETTINGS_BY_ENV[name]
     raw = os.environ.get(name)
     if not raw:
@@ -69,9 +62,9 @@ def local_shared_resident_capacity() -> int:
     return _local_whole_number("AGENT_SHARED_RESIDENT_CAPACITY")
 
 
-def source_import_max_bytes(env: Mapping[str, str] | None = None) -> int:
+def source_import_max_bytes() -> int:
     """This host's cap on one first-turn checkout: working tree plus the fetched Git objects."""
-    return _local_whole_number("AGENT_SOURCE_IMPORT_MAX_MIB", env) * 1024 * 1024
+    return _local_whole_number("AGENT_SOURCE_IMPORT_MAX_MIB") * 1024 * 1024
 
 
 def _local_agent_timeout_s() -> float:
@@ -80,12 +73,7 @@ def _local_agent_timeout_s() -> float:
 
 
 def _chat_idle_timeout_s() -> float:
-    """Read the one product-level chat inactivity clock.
-
-    This controls the delay before an otherwise-settled chat container is
-    stopped. Agent-turn and terminal limits are independent watchdogs and must
-    never be used to decide that a healthy chat is inactive.
-    """
+    """Read the delay before an otherwise-settled chat container is stopped."""
     return _local_number("AGENT_CHAT_IDLE_TIMEOUT_S")
 
 
@@ -123,14 +111,7 @@ def _new_sandbox_storage_error(job: ClaimedJob, settings: Mapping[str, float] | 
 def _runner_local_settings(
     agent_timeout_s: float, lease_ttl: float = DEFAULT_LEASE_TTL_S
 ) -> dict[str, float]:
-    """This host's own value for each setting the runner applies.
-
-    Bootstrap values, used only until the first settings answer, and reported
-    so the host's first complete heartbeat can import them.
-    ``agent_timeout_s`` and ``lease_ttl`` were already read from
-    ``AGENT_TIMEOUT_S`` and ``AGENT_LEASE_TTL`` or their flags. The admin
-    settings replace every value, including defaults, once adopted.
-    """
+    """This host's own value for each setting the runner applies, until the first answer."""
     return {
         "agent_timeout_s": agent_timeout_s,
         "lease_ttl_s": lease_ttl,

@@ -17,7 +17,6 @@ from cloud_agent_host.bounded_output import OutputPump
 from cloud_agent_host.container.sandbox import STATE_MOUNT_TARGET
 from cloud_agent_host.driver_errors import UnreadableLine
 from cloud_agent_host.drivers import (
-    TURN_STARTED,
     DriverError,
     HarnessSession,
     HarnessTurn,
@@ -34,7 +33,7 @@ from cloud_agent_host.drivers import (
 )
 from cloud_agent_host.harness_event import LINE, HarnessEvent
 from cloud_agent_host.line_guard import events_or_raw_line
-from cloud_agent_host.observe.tool_windows import TOOL_MARK_FILE, hook_settings
+from cloud_agent_host.observe.tool_windows import hook_settings
 from cloud_agent_host.runtimes import (
     ERROR,
     ClaudeCodeRuntime,
@@ -44,10 +43,10 @@ from cloud_agent_host.runtimes.claude.background import (
     BackgroundWork,
     SessionTasks,
     is_task_notification,
+    json_object,
     require_readable,
 )
 from cloud_agent_host.runtimes.unreadable import OPTIONAL_TEXT, unreadable, unreadable_text
-from cloud_agent_shared.event_payloads import parsed_cli_line
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
     INPUT_TURN_ENDED,
@@ -59,38 +58,24 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.sandbox import SandboxProcess
 
 
-#: Claude answers a message it had not read by its result as a new turn of its
-#: own, at once (2.1.220 and the pinned 2.1.337). How long to wait for that turn to start,
-#: and then for it to end once interrupted, before giving up on it.
+#: Claude answers a message it had not read by its result as a new turn of its own, at once.
+#: How long to wait for that turn to start, and to end once interrupted.
 CLAUDE_UNANSWERED_START_S = 5.0
 CLAUDE_UNANSWERED_END_S = 60.0
-#: How long a process started on its owner's Claude sign-in waits for the
-#: answer that lists that sign-in's models, before its first turn goes on
-#: without it.
+#: How long a process on its owner's Claude sign-in waits for the list of its models.
 CLAUDE_MODELS_S = 5.0
-#: Claude Code's alias for whichever model it would choose, listed beside
-#: that model's own entry.
+#: Claude Code's alias for whichever model it would choose, listed beside that model.
 _DEFAULT_ALIAS = "default"
 
 
-def _json_object(line: str) -> dict[str, Any] | None:
-    try:
-        value = parsed_cli_line(line)
-    except (ValueError, TypeError):
-        return None
-    return value if isinstance(value, dict) else None
-
-
-#: The lines that only report on the turn. An ``assistant`` line may hold the
-#: answer, and a ``result`` line ends the turn.
+#: The lines that only report on the turn: neither the answer nor the end.
 _REPORTS = frozenset({"stream_event", "user", "rate_limit_event"})
 
 
 def _only_reports(record: dict[str, Any] | None) -> bool:
     """Whether a turn goes on the same without this line (:mod:`cloud_agent_host.line_guard`).
 
-    What the turn itself reads of one, a question or a background task among
-    them, it has read by then. The ``init`` line names the session.
+    The ``init`` line names the session.
     """
     if record is None:
         return False
@@ -101,10 +86,7 @@ def _only_reports(record: dict[str, Any] | None) -> bool:
 
 
 def _unreadable_answer(record: dict[str, Any]) -> str | None:
-    """What keeps an ``assistant`` line from being read, unless it is a subagent's.
-
-    A tool call or thinking is no part of the answer, so only its kind matters.
-    """
+    """What keeps an ``assistant`` line from being read, unless it is a subagent's."""
     owner = record.get("parent_tool_use_id")
     if record.get("type") != "assistant" or (isinstance(owner, str) and owner):
         return None
@@ -125,12 +107,7 @@ def _unreadable_answer(record: dict[str, Any]) -> str | None:
 
 
 def _json_copy(value: dict[str, Any]) -> dict[str, Any]:
-    """A deep copy of an object read from a CLI line, made through JSON.
-
-    ``copy.deepcopy`` recurses, so a tool input nested deeper than Python's
-    recursion limit failed the turn; ``json`` copies any depth
-    :func:`parsed_cli_line` reads a line to.
-    """
+    """A deep copy made through JSON: ``copy.deepcopy`` recurses, and a deep input failed the turn."""
     return json.loads(json.dumps(value))
 
 
@@ -140,14 +117,10 @@ _TERMINAL_ESCAPE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\
 
 
 def _refusal(request: dict[str, Any]) -> str:
-    """What the model is told when a tool call it made was asked about.
+    """What the model is told when a tool call it made was asked about, which nobody can answer.
 
-    Nobody can answer a permission ask in a session, so every one but a
-    question or plan approval is refused. In bypass permissions mode the
-    pinned 2.1.337 still asks about some calls, a dangerous ``rm`` aimed at
-    the working folder or an ancestor for one, with its reason in
-    ``decision_reason``; the model is given that reason, cleaned of terminal
-    escapes and bounded, so it can choose a narrower command instead.
+    In bypass permissions mode 2.1.337 still asks about some calls, such as a dangerous
+    ``rm``; its reason, cleaned of terminal escapes and bounded, lets the model narrow it.
     """
     reason = request.get("decision_reason")
     if isinstance(reason, str):
@@ -163,15 +136,9 @@ def _refusal(request: dict[str, Any]) -> str:
     return "This interaction is unavailable. Ask the user in chat instead."
 
 
-#: Where the claude CLI keeps its config inside the sandbox: under the state
-#: mount, so sessions survive the container (paired with the constant
-#: ``/workspace`` workdir, which keeps the project-dir encoding stable).
+#: The CLI's config when the member has no directory of its own: on the state mount, so
+#: sessions survive the container.
 CLAUDE_STATE_CONFIG_DIR = f"{STATE_MOUNT_TARGET}/claude"
-
-#: The sandbox-side hooks append exact tool boundaries here. Keeping this on
-#: the state mount makes it platform data rather than part of the repository,
-#: and lets resident turns share one append-only stream safely.
-CLAUDE_TOOL_MARKS = f"{STATE_MOUNT_TARGET}/{TOOL_MARK_FILE}"
 
 
 class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
@@ -186,53 +153,41 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         self._saw_result = False
         self._error_result = False
         self._saw_api_retry = False
-        # Set by raw_lines while the corresponding event is normalized. Direct
-        # event tests and callers without the lifecycle pump treat a result as
-        # terminal; a pumped non-settling result only drops that result's old
-        # requests.
+        #: Whether the line being normalized settles the turn, while ``raw_lines`` pumps it.
         self._result_boundary_settles: bool | None = None
-        # Ending the turn the way the one-shot CLI ends its run: it holds its
-        # result while a background agent runs, and until every finished
-        # background task is answered (see ``claude_background``).
         self._prompt_read = False
         self._answered = False
         self._background = BackgroundWork(session._claude_tasks)
-        # Tool calls the model made that have no result yet. Claude folds a
-        # message written while one is running into this turn's next model
-        # request; written at any other moment it opens a turn of its own.
+        #: Tool calls with no result yet. Claude folds a message written while one is running
+        #: into this turn's next model request; at any other moment it opens another turn.
         self._open_tool_uses: set[str] = set()
-        # Messages the owner sent into this turn: held until the model next
-        # calls a tool, then written, then taken once the CLI echoes them.
+        #: Messages the owner sent into this turn: held until the model next calls a tool,
+        #: then written, then taken once the CLI echoes them.
         self._held: list[PendingInput] = []
         self._written: list[PendingInput] = []
-        # An accepted sandbox manager response can be lost after the CLI takes the
-        # message and removes it from ``_written``. Keep its ID for this turn
-        # so a later durable replay returns the same receipt without writing it
-        # to the native process a second time.
+        #: The ids of the messages taken this turn, so a replay whose answer was lost is not
+        #: written to the CLI a second time.
         self._input_receipts: set[str] = set()
-        # Set when the stream reaches the result: nothing is taken after it.
+        #: Set when the stream reaches the result: nothing is taken after it.
         self._input_closed = False
         self._input_lock = threading.Lock()
 
     def event_for_line(self, line: str) -> HarnessEvent:
         """Preserve terminal failure independently of the resident process exit."""
-        # Inspect the wire record: the runtime deduplicates unknown system
-        # subtypes, so normalized events can hide a later retry notification.
+        # The wire record, since the runtime deduplicates what it reports.
         record = self._background.read(line)[0]
-        if isinstance(record, dict) and not record.get("parent_tool_use_id"):
-            # Anything but text names no session, as no id at all does.
+        if record is not None and not record.get("parent_tool_use_id"):
             session_id = record.get("session_id")
             observed = session_id.strip() if isinstance(session_id, str) else ""
             expected = self._runtime.session_id or self._session._resume_session_id
             if observed and expected and observed != expected:
-                # Check before the normalizer can overwrite its saved id or
-                # expose another session's answer as a successful follow-up.
+                # Before the normalizer overwrites its saved id or exposes another session's
+                # answer.
                 raise DriverError("Claude reported a different native session")
-        if isinstance(record, dict) and record.get("type") == "user" and record.get("isReplay"):
-            # The CLI echoing a user message it just read: the prompt, or one
-            # the owner sent into the turn. Never an event of its own.
-            return HarnessEvent(LINE, raw_line=line)
-        if isinstance(record, dict):
+        if record is not None:
+            if record.get("type") == "user" and record.get("isReplay"):
+                # The CLI echoing a user message it just read.
+                return HarnessEvent(LINE, raw_line=line)
             self._track_questions(record)
             self._track_tool_calls(record)
         problem = _unreadable_answer(record or {})
@@ -247,26 +202,20 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             only_reports=lambda: _only_reports(record),
             runtime=self._runtime.name,
         )
-        if isinstance(record, dict) and (
-            record.get("type") == "system" and record.get("subtype") == "api_retry"
-        ):
-            self._saw_api_retry = True
-        # A live process survives API/authentication failures too. Its result
-        # boundary is not proof of success; honor the dialect's terminal error.
-        if self._runtime.turn_settled(line) and event.event_type == ERROR:
-            self._error_result = True
+        if record is not None:
+            if record.get("type") == "system" and record.get("subtype") == "api_retry":
+                self._saw_api_retry = True
+            # The process survives an API or authentication failure too.
+            if record.get("type") == "result" and event.event_type == ERROR:
+                self._error_result = True
         return event
 
     def _settles(self, line: str) -> bool:
         """Whether this line ends the turn, as the one-shot CLI's run would end.
 
-        Not while a background agent is still running, and not before Claude
-        has answered a finished background task. One whose notification it
-        read inside this turn is answered by this turn's result; any other gets
-        a notification turn after it, and read by the next turn that would end
-        that one with this one's answer. A notification turn read before this
-        turn's prompt was answered, left by a task that finished between
-        turns, does not end it either: a notification read is never the prompt.
+        Not while a background agent is running, nor before Claude has answered a finished
+        background task (:mod:`.background`). A notification turn left by a task that
+        finished between turns does not end it before the prompt was answered either.
         """
         record, text, read = self._background.read(line)
         if record is None:
@@ -291,8 +240,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         if not self._answered:
             return False
         if self._background.unlisted is not None and not self._cancelled:
-            # An agent may be at work, and no later line need say that it is
-            # not: this is neither the turn's end nor something to wait past.
+            # An agent may be at work, and no later line need say that it is not.
             raise UnreadableLine(unreadable_text(self._background.unlisted))
         if self._background.running_agents:
             return False
@@ -314,32 +262,19 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                     self._held.clear()
                     unread, self._written = self._written, []
                 if unread:
-                    # Written, but the CLI had not read them by its result: it
-                    # is about to answer them as a turn of its own. They are
-                    # the next turn's, so that one is stopped and discarded.
+                    # The CLI is about to answer them as a turn of its own, but they are
+                    # the next turn's.
                     self._session.discard_unanswered_turn()
-                # Opportunistic reap: a process that died right after its
-                # result must not linger as a zombie until the session closes.
+                # A process that died right after its result must not linger as a zombie.
                 self._process.poll()
                 return
-
-    def iter_events(self) -> Iterator[HarnessEvent]:
-        """Floor + dialect events for this turn only."""
-        yield HarnessEvent(TURN_STARTED)
-        yield from self.opening_events()
-        for line in self.raw_lines():
-            yield from self.events_for_line(line)
-        yield self.finish_event()
 
     def events_for_line(self, line: str) -> list[HarnessEvent]:
         """The line's event, or the owner's messages the CLI just took.
 
-        With ``--replay-user-messages`` the CLI echoes a message on stdout at
-        the moment it reads it into the conversation: after the tool it was
-        written during, before the model's next request (2.1.220 and the
-        pinned 2.1.337, tests/external/test_mid_turn_input_conformance.py).
-        That echo is where the turn took the message. A task notification's
-        echo is Claude reading the notification, never an owner's message.
+        The CLI echoes a message when it reads it into the conversation: after the tool it
+        was written during, before the model's next request. A task notification's echo is
+        never an owner's message.
         """
         _, echoed, notice = self._background.read(line)
         if echoed is not None and notice is None:
@@ -354,12 +289,9 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         """Settle this turn without waiting for the resident process to die."""
         if self._result is None:
             if not self._cancelled and not self._saw_result:
-                # Settling without having drained the slice: consume it now —
-                # the boundary and the final message both live in the stream.
                 for line in self.raw_lines():
                     self.events_for_line(line)
-            # The process is deliberately still alive after a result. A stream
-            # ending without one is a mid-turn death even if its code was zero.
+            # A stream ending without a result is a mid-turn death even if its code was zero.
             exit_code = int(self._error_result) if self._saw_result else self._process.wait() or 1
             self._result = replace(
                 self._build_result(exit_code), native_turn_settled=self._saw_result
@@ -368,14 +300,13 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             self._session.turn_finished()
         return self._result
 
-    def cancel(self) -> None:
+    def interrupt(self) -> None:
         """Send Claude's control ``interrupt`` without killing the session."""
         if not self._begin_cancel():
             return
         self._clear_questions(invalidate_activation=False)
         try:
-            # Cancellation is idempotent if another activation already owns
-            # the process; never let this interrupt cross that boundary.
+            # Never let this interrupt cross into another activation.
             with contextlib.suppress(StaleActivationWrite):
                 self._session.interrupt_turn(self)
         finally:
@@ -389,10 +320,8 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             self.forget_question(native_id)
             return
         if kind == "result":
-            # A non-settling result reports progress for a background task; it
-            # does not cancel native control requests. Claude sends an explicit
-            # control_cancel_request when one is withdrawn, so keep those
-            # questions answerable until that signal or terminal settlement.
+            # A non-settling result reports progress for a background task: Claude withdraws
+            # a question with an explicit control_cancel_request.
             if self._result_boundary_settles is not False:
                 self._clear_questions()
             return
@@ -432,7 +361,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         def respond(
             answers: dict[str, list[str]],
             reject: bool,
-            admission: Callable[[], bool] | None = None,
+            admission: Callable[[], bool],
         ) -> None:
             response: dict[str, Any] = {
                 "behavior": "deny",
@@ -455,9 +384,6 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             native_id,
             questions,
             respond,
-            respond_with_admission=lambda answers, reject, admission: respond(
-                answers, reject, admission
-            ),
         )
 
     def _track_plan_approval(self, native_id: str, original: Any) -> None:
@@ -498,7 +424,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         def respond(
             answers: dict[str, list[str]],
             reject: bool,
-            admission: Callable[[], bool] | None = None,
+            admission: Callable[[], bool],
         ) -> None:
             feedback = ", ".join(answers.get("0", [])).strip()
             approved = not reject and feedback == "Approve plan"
@@ -517,9 +443,6 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             native_id,
             questions,
             respond,
-            respond_with_admission=lambda answers, reject, admission: respond(
-                answers, reject, admission
-            ),
         )
 
     def _reply_permission(
@@ -545,20 +468,14 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         )
 
     def _track_tool_calls(self, record: dict[str, Any]) -> None:
-        """Keep the set of this turn's tool calls that are still running.
-
-        Every block counts, not only the first one the normalizer reports: the
-        model may call several tools at once, and a subagent's calls run while
-        the call that started it is still open.
-        """
+        """Keep the set of this turn's tool calls that are still running, subagents' included."""
         kind = record.get("type")
         if kind == "result":
             with self._input_lock:
                 self._open_tool_uses.clear()
                 if self._answered:
                     self._input_closed = True
-                    # Held messages were never written: the turn answered
-                    # without another tool call, so they go as the next turn.
+                    # Never written: they go as the next turn.
                     self._held.clear()
             return
         message = record.get("message")
@@ -575,8 +492,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                 elif kind == "user" and block.get("type") == "tool_result":
                     self._open_tool_uses.discard(str(block.get("tool_use_id") or ""))
             if self._open_tool_uses and self._held:
-                # The model just called a tool: the CLI reads what is written
-                # now while it runs, and puts it before the model's next step.
+                # The CLI reads what is written now before the model's next step.
                 release, self._held = self._held, []
                 self._written.extend(release)
         for pending in release:
@@ -597,14 +513,10 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
     def inject(self, text: str, *, message_id: str) -> InputOutcome:
         """Take the owner's message for the model's next step before a tool call.
 
-        Written while a tool call is running, Claude reads it after that tool
-        and puts it in the same turn's next model request, where the model sees
-        it as a message sent while it was working (verified against 2.1.220
-        and the pinned 2.1.337). So it is written now if a tool is running, and otherwise held
-        until the model calls one. Written at any other moment the CLI would
-        answer it as a turn of its own after this one's result, which the
-        platform never created: a turn that answers without another tool call
-        never writes it, and it goes as the next turn.
+        Written while a tool call runs, Claude puts it in the same turn's next model request.
+        So it is written now if a tool is running, and otherwise held until the model calls
+        one; a turn that answers without another call never writes it, and it goes as the
+        next turn.
         """
         pending = PendingInput(message_id, text)
         with self._input_lock:
@@ -625,17 +537,9 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
 class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
     """A stdin-fed multi-turn session: the process survives between turns.
 
-    Measured against the CLI (2.1.220 and the pinned 2.1.337, headless stream-json; see
-    ``tests/external/test_credential_rotation.py``): the ``apiKeyHelper``
-    result is fetched exactly once per process — ``CLAUDE_CODE_API_KEY_HELPER_
-    TTL_MS`` of 0 and 1 change nothing, and a 401 on a revoked key produces an
-    error result without a refetch or retry. A live process therefore runs its
-    whole life on its launch credential — which is why it must be launched on
-    the *residency's* credential, the thread-attributed grant of the retained-
-    session design's §6 that host beats renew and release/takeover revokes,
-    never on one turn's
-    per-attempt token. With attribution per thread, one long-lived key for
-    the whole conversation is the ledger telling the truth, not a lie.
+    A live process runs its whole life on its launch credential, so it must be launched on
+    the residency's, never on one turn's
+    (``tests/external/test_credential_rotation.py``).
     """
 
     def __init__(
@@ -651,46 +555,24 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             raise DriverError("a live session needs a live-input spawn")
         if context.state_dir is None:
             raise DriverError("a resident session needs a state mount")
-        # Hook installation is an observability upgrade and must never cost a
-        # user their turn. The retained sandbox manager writes into the container's
-        # Docker-owned state; tests and non-observing embeddings omit the seam.
+        # Hook installation is an observability upgrade and must never cost a turn.
         if context.install_tool_hooks is not None:
             try:
-                context.install_tool_hooks(hook_settings(CLAUDE_TOOL_MARKS))
+                context.install_tool_hooks(hook_settings())
             except Exception as exc:  # pragma: no cover - defensive degradation
                 print(f"tool hooks not installed: {exc}", file=sys.stderr)
-        argv, extra_env = self.runtime.prepare_live(
-            workdir=context.workdir,
-            model="",  # pinned per session below, chosen by the first turn's model
-            model_base_url=context.model_base_url,
-            credential=context.credential,
-            provides_isolation=context.provides_isolation,
-            mcp_config=context.mcp_config,
-            config_dir=context.member_config_dir or CLAUDE_STATE_CONFIG_DIR,
-            resume_session_id=self._resume_session_id,
-            cli_version=context.runtime_version,
-        )
-        self._argv_template = argv
-        self._extra_env = extra_env
-        self._process: SandboxProcess | None = None
         self._lines: Iterator[str] | None = None
-        # Reading with a deadline takes a thread that reads stdout into this
-        # queue from then on; ``None`` in it is the end of the stream. Started
-        # only when a turn needs one, which is rare.
+        # Reading with a deadline takes a thread that reads stdout from then on. Started only
+        # when a turn needs one, which is rare.
         self._stdout: OutputPump[str] | None = None
         self._stdout_ended = False
         self._pushed_back: deque[str] = deque()
         self._model: str | None = None
-        #: Pinned by the first turn alongside the model, and compared against
-        #: every later one. ``None`` is a real value here (Auto), so this is
-        #: only meaningful once ``_process`` exists.
+        #: Pinned by the first turn alongside the model; ``None`` is Auto.
         self._reasoning_effort: str | None = None
         self._live_turn: ClaudeCodeLiveTurn | None = None
-        # Claude's background tasks across turns: see ``claude_background``.
+        # Claude's background tasks across turns.
         self._claude_tasks = SessionTasks()
-        # The turn's prompt, an interrupt and a mid-turn message can come from
-        # different threads; stdin takes them one whole line at a time.
-        self._input_writer: NativeProcessInput | None = None
 
     def _write_line(
         self,
@@ -751,12 +633,9 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
     def discard_unanswered_turn(self) -> None:
         """Stop the turn Claude opens by itself for messages it read too late.
 
-        Claude answers a message still unread at its result as a new turn of
-        its own, starting at once with a ``system``/``init`` line (verified
-        against 2.1.220 and the pinned 2.1.337). That turn belongs to nobody: it is
-        interrupted as soon as it starts and read to its end, so the platform's
-        next turn begins on a clean stream. The message it carried goes as that
-        next turn, so the native history holds it twice, once unanswered.
+        It starts at once with a ``system``/``init`` line and belongs to nobody: it is
+        interrupted and read to its end. Its message goes as the platform's next turn, so the
+        native history holds it twice, once unanswered.
         """
         try:
             line = self.next_line(CLAUDE_UNANSWERED_START_S)
@@ -765,7 +644,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         deadline = time.monotonic() + CLAUDE_UNANSWERED_END_S
         interrupted = acknowledged = False
         while line is not None:
-            record = _json_object(line) or {}
+            record = json_object(line) or {}
             kind = record.get("type")
             if not interrupted and kind == "system" and record.get("subtype") == "init":
                 with contextlib.suppress(DriverError, OSError):
@@ -785,42 +664,18 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
                 line = self.next_line(1.0)
             except queue.Empty:
                 return
-            if line is not None and (_json_object(line) or {}).get("type") != "control_response":
+            if line is not None and (json_object(line) or {}).get("type") != "control_response":
                 self._pushed_back.append(line)
 
     def start_turn(self, turn_input: TurnInput) -> HarnessTurn[ClaudeCodeRuntime]:
-        """Feed one user turn to the resident process, spawning it lazily.
-
-        The first turn fixes the session's model — a resident process reads
-        its model once (``model_switch: restart``). A later turn naming a
-        different model refuses here and the platform restarts the session.
-        The reasoning effort is fixed the same way and for the same reason:
-        it is a launch flag, read once at spawn, so a turn that wants a
-        different depth needs a different process.
-        """
+        """Feed one user turn to the resident process, spawning it lazily."""
         if self._closed:
             raise DriverError("session is closed")
         if self._live_turn is not None and self._live_turn._result is None:
             raise DriverError("a turn is already running on this session")
         if self.retire_after_turn:
             raise DriverError("API retry requires a native session restart before the next turn")
-        if self._process is None:
-            self.ensure_started(
-                model=turn_input.model,
-                reasoning_effort=turn_input.reasoning_effort,
-            )
-        elif turn_input.model != self._model:
-            raise DriverError(
-                f"this resident session runs {self._model!r}; switching to "
-                f"{turn_input.model!r} takes a restart (model_switch=restart)"
-            )
-        elif turn_input.reasoning_effort != self._reasoning_effort:
-            raise DriverError(
-                f"this resident session runs at reasoning effort "
-                f"{self._reasoning_effort!r}; switching to "
-                f"{turn_input.reasoning_effort!r} takes a restart "
-                "(model_switch=restart)"
-            )
+        self.ensure_started(model=turn_input.model, reasoning_effort=turn_input.reasoning_effort)
         assert self._process is not None
         turn = ClaudeCodeLiveTurn(self, self._process, prompt=turn_input.prompt)
         try:
@@ -830,9 +685,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
                 activate=True,
             )
         except OSError as exc:
-            # A broken pipe is the resident process having died idle. One
-            # typed refusal, so the caller's fallback ladder catches it the
-            # same way it catches every other driver refusal.
+            # A broken pipe is the resident process having died idle.
             raise DriverError(f"resident process is gone: {exc}") from exc
         except Exception:
             self.end_activation(turn)
@@ -841,30 +694,30 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         return turn
 
     def ensure_started(self, *, model: str, reasoning_effort: str | None) -> None:
-        """Spawn and probe the resident transport without injecting a prompt."""
+        """Spawn and probe the resident transport without injecting a prompt.
+
+        The CLI reads its model and effort once, so another needs another process.
+        """
         if self._closed:
             raise DriverError("session is closed")
         if self._process is None:
-            argv = [*self._argv_template]
-            model_at = argv.index("--model") + 1
-            argv[model_at] = model
-            # The template was built without an effort, so the flag is spliced
-            # in beside the model rather than replaced. Spelling comes from the
-            # dialect layer; this method only knows there is one.
-            argv[model_at + 1 : model_at + 1] = self.runtime.effort_args(reasoning_effort)
-            env = self.runtime.bind_live_env(
-                {**self._context.base_env, **self._extra_env},
+            argv, extra_env = self.runtime.prepare_live(
+                workdir=self._context.workdir,
                 model=model,
+                model_base_url=self._context.model_base_url,
+                credential=self._context.credential,
+                mcp_config=self._context.mcp_config,
                 reasoning_effort=reasoning_effort,
+                config_dir=self._context.member_config_dir or CLAUDE_STATE_CONFIG_DIR,
+                resume_session_id=self._resume_session_id,
+                cli_version=self._context.runtime_version,
             )
             assert self._context.spawn_live is not None
-            self._process = self._context.spawn_live(argv, env)
+            self._process = self._context.spawn_live(argv, {**self._context.base_env, **extra_env})
             self._input_writer = NativeProcessInput(self._process.write_line, self._process.kill)
             self._lines = self._process.lines()
             self._model = model
             self._reasoning_effort = reasoning_effort
-            # ``poll`` is the non-consuming readiness probe. A process that
-            # exits during initialization is not a resident transport.
             if self._process.poll() is not None:
                 raise DriverError("resident process exited during initialization")
             if self.on_subscription:
@@ -885,12 +738,8 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
     def _list_models(self) -> None:
         """Ask the CLI which models the owner's Claude sign-in offers.
 
-        The answer to the control protocol's ``initialize`` lists them
-        (``models``, each by the ``value`` its ``--model`` takes), the same
-        list as Claude Code's own model picker. Every other line read
-        meanwhile goes to the first turn, as if unread. No answer within
-        :data:`CLAUDE_MODELS_S` lists nothing, and one that comes later is a
-        ``control_response`` the turn's stream ignores.
+        The answer to the control protocol's ``initialize`` lists them. Every other line read
+        meanwhile goes to the first turn, as if unread; no answer in time lists nothing.
         """
         request_id = "list-models"
         try:
@@ -905,8 +754,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
                 )
             )
         except OSError as exc:
-            # The process died as it started: the same typed refusal as a
-            # prompt written to a dead process.
+            # The process died as it started.
             raise DriverError(f"resident process is gone: {exc}") from exc
         deadline = time.monotonic() + CLAUDE_MODELS_S
         unread: list[str] = []
@@ -914,7 +762,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             while (remaining := deadline - time.monotonic()) > 0 and (
                 line := self.next_line(remaining)
             ) is not None:
-                record = _json_object(line) or {}
+                record = json_object(line) or {}
                 response = record.get("response")
                 if (
                     record.get("type") == "control_response"
@@ -935,16 +783,14 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         self._pushed_back.extend(unread)
 
     def turn_finished(self) -> None:
-        """Flush retry-affected native history before another user arrives."""
+        """Retire the process after a turn whose requests were retried.
+
+        Claude 2.1.220 can append delayed api_error records after its successful answer, and
+        parent the next user message to that error; a resume then loses the answer. EOF
+        before the next turn prevents it, and the supervisor resumes the session.
+        """
         turn = self._live_turn
         if turn is not None and turn._saw_result and turn._saw_api_retry:
-            # Claude 2.1.220 can append delayed api_error records after its
-            # successful answer, then parent the next user to that error.
-            # Resume follows that branch and loses the successful answer.
-            # EOF at the result boundary prevents the stale parent update.
-            # Request EOF after sandbox manager settlement has recorded the native id.
-            # The supervisor then restores that id on the next turn; ordinary
-            # turns keep their resident process.
             self.retire_after_turn = True
 
     def interrupt_turn(self, turn: ClaudeCodeLiveTurn | None) -> None:
@@ -969,45 +815,21 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
                 allow_ended_activation=True,
             )
 
-    def process_alive(self) -> bool:
-        """Whether the resident process is spawned and still running.
-
-        The platform checks this before labelling a turn ``hot``: a session
-        whose process died idle (or never spawned) restarts, and calling that
-        restart ``hot`` would make the hit-rate lie.
-        """
-        return (
-            not self._closed
-            and self._process is not None
-            and self._process.poll() is None
-            and self._input_writer is not None
-            and not self._input_writer.retired
-        )
-
     def close(self) -> None:
-        """End the session: EOF stdin, the kill backstop, and the reap.
-
-        The final ``wait`` matters: a killed child that nobody waits on stays
-        a zombie until the runner exits, and a long-lived runner accumulates
-        one per closed session.
-        """
+        """End the session: EOF on stdin, the kill backstop, and the reap."""
         if self._closed:
             return
         self._closed = True
         if self._stdout is not None:
-            # A graceful EOF can still produce native JSONL while it flushes
-            # history. Discard that output under the same memory limits so
-            # a full pipe does not turn the grace period into a forced kill.
+            # Output flushed after EOF is discarded, so a full pipe forces no kill.
             self._stdout.close(drain=True)
         if self._process is not None:
             if self._input_writer is not None:
                 self._input_writer.close_input(self._process.close_stdin)
             else:
                 self._process.close_stdin()
-            # A result event can precede Claude's asynchronous JSONL flush.
-            # Killing immediately after EOF loses the last assistant message;
-            # native resume then substitutes "No response requested.". Allow
-            # a settled process to flush and exit, with a bounded kill backstop.
+            # A result can precede Claude's asynchronous JSONL flush, and killing it at once
+            # loses the last assistant message for a later resume.
             if self._live_turn is not None and self._live_turn._result is not None:
                 deadline = time.monotonic() + 2.0
                 while self._process.poll() is None and time.monotonic() < deadline:

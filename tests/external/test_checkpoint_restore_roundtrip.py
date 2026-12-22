@@ -78,7 +78,7 @@ class _FinalUpload:
     def status(self) -> dict[str, object]:
         return {"enabled": True, "running": True, "pending": 0}
 
-    def queue_final(self, spec, _inspection, _members) -> SandboxArchiveReceipt:
+    def queue_final(self, spec, _inspection) -> SandboxArchiveReceipt:
         return SandboxArchiveReceipt(
             phase="final",
             bucket="freeinference",
@@ -89,10 +89,7 @@ class _FinalUpload:
             ),
             size=123,
             sha256="a" * 64,
-            etag="etag",
             version_id="version-1",
-            s3_checksum_sha256="checksum",
-            multipart=False,
         )
 
 
@@ -189,10 +186,7 @@ def test_a_restored_chat_starts_on_its_new_host_with_its_files(docker_ready, cle
             ),
             size=size,
             sha256=sha256,
-            etag="etag",
             version_id="v1",
-            s3_checksum_sha256=None,
-            multipart=False,
         )
 
     receipt = capture.capture(

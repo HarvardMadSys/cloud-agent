@@ -1,9 +1,4 @@
-"""JSON a sandbox wrote, nested past what ``json.loads`` follows, is malformed JSON.
-
-``json.loads`` raises RecursionError for it, which is not a ValueError. Each
-test here gives one reader such input and expects what the reader does with
-any other line or reply it cannot read.
-"""
+"""JSON a sandbox wrote, nested past what ``json.loads`` follows, is malformed JSON."""
 
 from __future__ import annotations
 
@@ -42,6 +37,7 @@ from cloud_agent_host.sandbox_incidents import (
     BROWSER_JOURNAL,
     DRAIN_REPLY_MAX_BYTES,
     DRAIN_SCRIPT,
+    MAX_DRAIN_BYTES,
     MemberCredentials,
     SandboxIncidents,
     slot_journal,
@@ -122,7 +118,7 @@ def _line(seq: int, **fields: Any) -> str:
 def _drain(python: str, request: dict[str, Any]) -> dict[str, list[str]]:
     done = subprocess.run(
         [python, "-I", "-c", DRAIN_SCRIPT],
-        input=json.dumps(request).encode(),
+        input=json.dumps({"known": {}, "budget": MAX_DRAIN_BYTES, **request}).encode(),
         capture_output=True,
         check=False,
     )
@@ -239,7 +235,13 @@ def test_whatever_is_planted_at_one_path_the_others_are_read(
 
     done = subprocess.run(
         [python, "-I", "-c", DRAIN_SCRIPT],
-        input=json.dumps({"journals": {str(bad): ["", 0], str(slot): ["", 0]}}).encode(),
+        input=json.dumps(
+            {
+                "journals": {str(bad): ["", 0], str(slot): ["", 0]},
+                "known": {},
+                "budget": MAX_DRAIN_BYTES,
+            }
+        ).encode(),
         capture_output=True,
         check=False,
         preexec_fn=limited,
@@ -264,7 +266,7 @@ def test_the_host_drains_past_a_nested_line() -> None:
     incidents = _incidents(lambda *_: json.dumps({BROWSER_JOURNAL: lines}).encode())
 
     assert incidents.drain("sb") == 1
-    assert [row["kind"] for row in incidents.pending("sb")] == ["browser_crashed"]
+    assert [row["kind"] for row in incidents.outbox.pending("sb")] == ["browser_crashed"]
     # The cursor is past both lines.
     assert incidents.drain("sb") == 0
 
@@ -301,7 +303,7 @@ def test_a_bad_row_costs_the_rows_read_with_it_nothing(bad: dict[str, Any]) -> N
 
     assert incidents.drain("sb") == 3
 
-    rows = incidents.pending("sb")
+    rows = incidents.outbox.pending("sb")
     failures = [row for row in rows if row["kind"].startswith("mcp_server_failed")]
     assert failures and failures[-1]["details"]["alias"] == "docs"
     # Every row can be stored: a beat is not held back by one of them.
@@ -318,7 +320,7 @@ def test_one_journal_cannot_use_up_an_event_of_another() -> None:
 
     incidents.drain("sb")
 
-    assert [row["kind"] for row in incidents.pending("sb")] == [
+    assert [row["kind"] for row in incidents.outbox.pending("sb")] == [
         "browser_crashed",
         "mcp_server_failed",
     ]
@@ -342,7 +344,7 @@ def test_a_file_of_many_journal_names_is_still_read_to_its_end(tmp_path: Path, p
     drained = [incidents.drain("sb") for _ in range(6)]
 
     assert (sum(drained), drained[-1]) == (501, 0)
-    assert [row["kind"] for row in incidents.pending("sb")] == ["browser_crashed"]
+    assert [row["kind"] for row in incidents.outbox.pending("sb")] == ["browser_crashed"]
 
 
 def _former_id(container_id: str, path: str, journal: str, seq: int) -> str:
@@ -363,12 +365,7 @@ _ID = sandbox_incidents._journal_incident_id
 def test_a_line_read_by_a_new_sandbox_manager_is_not_a_second_event(
     monkeypatch: pytest.MonkeyPatch, before: Any, after: Any, age: float
 ) -> None:
-    """Cursors are in memory, so each manager reads a journal from its start.
-
-    The control plane stores an id once. A slot's old line is dropped instead:
-    the digest it names is of a residency the new manager never admitted, and a
-    process it does open has a credential minted for that opening.
-    """
+    """Cursors are in memory, so each manager reads a journal from its start."""
     then = time.time() - age
     crash = {"journal": "0123456789abcdef", "ts": then, "kind": "browser_crashed"}
     failure = {**_FAILURE, "journal": "fedcba9876543210", "ts": then}
@@ -388,7 +385,7 @@ def test_a_line_read_by_a_new_sandbox_manager_is_not_a_second_event(
         )
         incidents.sync([{"sandbox_id": "sb", "container_id": "c" * 64, "running": True}], {})
         incidents.drain("sb")
-        new = [row for row in incidents.pending("sb") if row["incident_id"] not in stored]
+        new = [row for row in incidents.outbox.pending("sb") if row["incident_id"] not in stored]
         stored.extend(row["incident_id"] for row in new)
         return [row["kind"] for row in new]
 
@@ -543,12 +540,15 @@ def test_a_nested_census_line_is_skipped() -> None:
         "window": {"sample_seq": 1, "counters": 0, "task_detail": []},
     }
     healthy = json.dumps(census).encode()
-    alone = parse_window_samples(healthy, measurement_id="m", boot_id="b")
+    alone = parse_window_samples(healthy, measurement_id="m", boot_id="b", opened_guest_mono_ns=0)
     assert len(alone) == 1
 
     payload = NESTED.encode() + b"\n" + healthy + b"\n"
 
-    assert parse_window_samples(payload, measurement_id="m", boot_id="b") == alone
+    assert (
+        parse_window_samples(payload, measurement_id="m", boot_id="b", opened_guest_mono_ns=0)
+        == alone
+    )
 
 
 def test_a_nested_line_does_not_lose_the_exits_beside_it() -> None:

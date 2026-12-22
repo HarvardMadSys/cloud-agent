@@ -23,13 +23,7 @@ PREFIX = f"/opt/runtimes/kilo/{KILO_MCP_VERSION}"
 
 
 def test_the_pinned_kilo_is_the_reviewed_isolation_build() -> None:
-    """A Kilo pin bump must fail here until the isolation patch is reviewed against it.
-
-    ``KILO_MCP_VERSION`` is a literal rather than the pin, so a bump cannot
-    silently become the reviewed version. Review
-    ``deploy/sandbox/kilo-project-config.patch`` against the new version, then
-    update ``KILO_MCP_VERSION`` to match.
-    """
+    """A Kilo pin bump must fail here until the isolation patch is reviewed against it."""
     assert SHARED_SANDBOX_RUNTIME_PINS["kilo"] == KILO_MCP_VERSION
 
 

@@ -1,12 +1,4 @@
-"""A Codex member starts its native binary exactly as the npm shim would have.
-
-The launch script runs here against a private root: the one line naming the
-image's install prefix points into a temporary directory laid out as
-``npm install -g --prefix`` lays out a version, a reviewed shim's digest is
-pointed at the stand-in shim's bytes, ``uname`` answers for the machine under
-test, and every other line is the script the host sends. The stand-in shim and
-binary report what they were started with.
-"""
+"""A Codex member starts its native binary exactly as the npm shim would have."""
 
 from __future__ import annotations
 
@@ -21,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from cloud_agent_host.member_setup.compat_helper import helper_archive
-from cloud_agent_host.runtimes import CodexRuntime, ResponsesViaChatUrl
+from cloud_agent_host.runtimes import CodexRuntime, ExactBaseUrl, ResponsesViaChatUrl
 from cloud_agent_host.runtimes.base import COMPAT_LAUNCHER
 from cloud_agent_host.runtimes.codex.adapter import (
     NATIVE_LAUNCH,
@@ -184,7 +176,7 @@ def test_the_pinned_install_starts_the_binary_the_shim_would_have(tmp_path):
     argv, _ = CodexRuntime().prepare_live(
         workdir="/workspace",
         model="gpt-5.1-codex",
-        model_base_url="https://provider.example/v1",
+        model_base_url=ExactBaseUrl("https://provider.example/v1"),
         credential="member-credential",
     )
     arguments = argv[len(NATIVE_LAUNCHER) + 1 :]
@@ -425,12 +417,7 @@ _PYTHON_IGNORES = (1 << (signal.SIGPIPE - 1)) | (1 << (signal.SIGXFSZ - 1))
 
 @_LINUX
 def test_the_binary_starts_with_a_direct_launchs_signals_behind_the_helper_too(tmp_path):
-    """On an owner's Chat Completions connection the helper's Python execs the launch.
-
-    CPython starts with SIGPIPE and SIGXFSZ ignored, an exec keeps a signal
-    ignored, and ``sh`` cannot take one back, so the helper must restore them.
-    ``grep`` stands in for the binary and reads its own dispositions.
-    """
+    """On an owner's Chat Completions connection the helper's Python execs the launch."""
     root = tmp_path.resolve()
     _install(root, native=b"#!/bin/sh\nexec grep -E '^Sig(Ign|Blk):' /proc/self/status\n")
     env = _environment(root, root / f"opt/runtimes/codex/{_PINNED}/bin")
@@ -442,7 +429,7 @@ def test_the_binary_starts_with_a_direct_launchs_signals_behind_the_helper_too(t
     }
     started = {}
     for plan, url in (
-        ("direct", "https://provider.example/v1"),
+        ("direct", ExactBaseUrl("https://provider.example/v1")),
         ("translated", ResponsesViaChatUrl("https://provider.example/v1")),
     ):
         argv, launch_env = CodexRuntime().prepare_live(

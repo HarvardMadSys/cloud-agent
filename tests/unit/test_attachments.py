@@ -26,7 +26,8 @@ from cloud_agent.attachments.selection import (
     prompt_with_attachments,
     resolve_attachments,
 )
-from cloud_agent_host.container.chat_sandbox import CHAT_UPLOADS_DIR, CHAT_WORKDIR
+from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
+from cloud_agent_host.container.chat_sandbox_models import CHAT_UPLOADS_DIR
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.git.source_archive import (
     DEFAULT_MAX_UPLOAD_ARCHIVE_BYTES,
@@ -111,14 +112,7 @@ def test_a_backslash_is_normalized_to_a_separator_then_checked() -> None:
 
 
 def test_the_listing_has_exactly_one_line_per_file() -> None:
-    """The prompt names every file by its sandbox path, one quoted line each.
-
-    The line count is the file count, so no name can add a line. Quoted, a
-    trailing space is still there for the agent to open: unquoted,
-    ``- /uploads/notes.txt `` ends in a space nobody can see, and the agent
-    opens ``notes.txt``, which does not exist. A quote or a non-ASCII letter
-    in a name neither ends the path nor is escaped away.
-    """
+    """The prompt names every file by its sandbox path, one quoted line each."""
     paths = [
         "a.txt",
         "specs/api.md",
@@ -184,11 +178,7 @@ async def test_one_turn_cannot_make_a_path_both_a_file_and_a_folder(paths: list[
 
 
 def test_a_later_turn_replaces_a_held_path_but_cannot_change_its_kind() -> None:
-    """Saving over a file is ordinary; turning it into a folder is not.
-
-    A retained sandbox already holds the earlier turns' files, and its import
-    overwrites a file with a file but will not swap a file for a folder.
-    """
+    """Saving over a file is ordinary; turning it into a folder is not."""
     check_paths(["report.csv"], held=["report.csv", "notes.md"])
     check_paths(["docs/b.md"], held=["docs/a.md"])
     with pytest.raises(AttachmentError, match="docs cannot be both"):
@@ -234,12 +224,7 @@ def test_a_conversation_is_bounded_by_what_the_host_will_import() -> None:
 
 
 def test_the_conversation_cap_fits_the_host_archive_with_its_worst_headers() -> None:
-    """The cap must leave room for the tar headers of as many files as it allows.
-
-    One-byte members carry the most padding a member can have, and every file
-    here has the longest path, in a long-named folder of its own. Only folders
-    nested deeper than that would add header blocks this does not count.
-    """
+    """The cap must leave room for the tar headers of as many files as it allows."""
     folder = "d" * (MAX_ATTACHMENT_PATH_LENGTH // 2)
     files = []
     for index in range(MAX_THREAD_ATTACHMENT_FILES):
@@ -258,14 +243,7 @@ def _deepest_upload(first: str) -> str:
 
 
 def test_a_conversation_never_holds_more_than_the_host_imports() -> None:
-    """Every folder level is one more tar header, which the byte cap never counted.
-
-    At the control plane's own limits, almost no content makes an archive of
-    headers alone, over the host's limit, and every turn of the conversation
-    on a fresh container failed to import what the claim had accepted. Now
-    the two agree to the file: the most the claim accepts the host imports,
-    and one more the claim refuses.
-    """
+    """Every folder level is one more tar header, which the byte cap never counted."""
     # As many one-byte files as a conversation holds, each in a folder chain of its own.
     files = [
         (_deepest_upload(f"{index:03d}"), b"x") for index in range(MAX_THREAD_ATTACHMENT_FILES)
@@ -364,12 +342,7 @@ def test_the_archive_refuses_more_than_its_own_size_limit() -> None:
 
 
 def test_uploads_land_outside_the_worktree_so_they_cannot_reach_a_pull_request() -> None:
-    """The publish path stages the workspace with ``git add -A -N``.
-
-    Anything under ``CHAT_WORKDIR`` is therefore committed and shows up in the
-    draft pull request. This is the invariant that keeps a user's screenshot
-    out of their own diff, so it is asserted rather than assumed.
-    """
+    """The publish path stages the workspace with ``git add -A -N``."""
     assert CHAT_UPLOADS_DIR != CHAT_WORKDIR
     assert not CHAT_UPLOADS_DIR.startswith(f"{CHAT_WORKDIR}/")
     assert SANDBOX_UPLOAD_DIR == CHAT_UPLOADS_DIR

@@ -17,7 +17,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 
-from cloud_agent_host.container.chat_sandbox import ArchiveExportTooLarge
+from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 
 _HEADERS = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
 

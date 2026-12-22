@@ -1,12 +1,4 @@
-"""The in-guest check that a started sandbox sits behind its group's network rules.
-
-:class:`GuestNetworkCheckMixin` is the part of
-:class:`~cloud_agent_host.network.chat_sandbox_network.ChatSandboxNetwork` that
-runs :data:`_GUEST_NETWORK_CHECK` inside a freshly started guest, as the
-sandbox user, and stops the sandbox when the guest does not see the boundary
-the agent will: a default route, the one resolver, the relays, and the host
-and platform addresses refused by the rules themselves.
-"""
+"""The in-guest check that a started sandbox sits behind its group's network rules."""
 
 from __future__ import annotations
 
@@ -23,22 +15,13 @@ if TYPE_CHECKING:
     from cloud_agent_host.network.chat_sandbox_network import ChatNetworkContainers
     from cloud_agent_shared.egress import SandboxNetwork
 
-# Run inside a guest as the sandbox user after every cold start, with $1 the
-# resolver the guest should use and $2 the relays as JSON. Prints the problems
-# it found as a JSON list; an empty list is a pass. Every probe has a short
-# bound and nothing here leaves the host: the resolver answers one query for the
-# root's name servers, and the boundary probes aim at the host itself and at the
-# two platform addresses (cloud metadata, and Azure's WireServer on a public
-# address), which the host rules must refuse at once with their own ICMP
-# "administratively prohibited". A host without the rules would answer "port
-# unreachable" for itself instead, and route the others onwards.
-#
-# The default route is waited for, up to ten seconds, before it is called
-# missing. Kata adds the interface Docker attached, and its routes, to a guest
-# that is already booting, and the check runs as soon as `docker start`
-# returns: a guest can be read before its route lands. One start on a Host
-# failed "no default route" that way, and the same container on the same
-# bridge passed when it was started again seconds later.
+# Run in a guest as the sandbox user after every cold start, with the resolver it should use and the
+# relays as JSON. Prints a JSON list of problems. The boundary probes aim at the host and at two
+# platform addresses (cloud metadata and Azure's WireServer), which the rules must refuse at once
+# with their own ICMP "administratively prohibited"; a host without them would answer "port
+# unreachable" for itself and route the others onwards. The default route is waited for: Kata
+# adds the interface and its routes to a guest that is already booting, and `docker start` can
+# return before they land.
 
 _GUEST_NETWORK_CHECK = """
 import errno, json, socket, struct, sys, time
@@ -129,22 +112,19 @@ class GuestNetworkCheckMixin:
         expected_container_id: str | None = None,
         defer_network_release: bool = False,
     ) -> None:
-        """Check, from inside the guest, that it sits behind the group's rules.
+        """Check, as the sandbox user, that the guest sits behind the group's rules.
 
-        The guard proves the host's rules exist; this proves the guest is
-        behind them the way the agent will be: a default route, the one
-        resolver answering a real query, the relay accepting on its service
-        port, and the host and the metadata address refused by the rules
-        themselves. It runs as the sandbox user, so it sees what the agent
-        sees. Reaching the public internet is deliberately not a condition: an
-        outside outage is not a broken boundary. A failure stops the sandbox,
-        which releases the bridge and keeps the workspace.
+        The guard proves that the host's rules exist; this proves that the guest is behind them.
+        Reaching the public internet is no condition: an outside outage is not a broken boundary. A
+        failure stops the sandbox, which releases the bridge and keeps the workspace.
         """
         network = self._network()
         expected_resolver = (
             str(network.dns_server) if self.backend.runtime == KATA_RUNTIME else "127.0.0.11"
         )
         relays = [[relay.host, relay.port] for relay in network.relays]
+        # Isolated Python from / never imports a json.py or socket.py that a turn planted in the
+        # workspace, so the check can neither be spoofed nor stalled.
         result = self._containers.exec_capture(
             spec,
             [
@@ -155,10 +135,6 @@ class GuestNetworkCheckMixin:
                 expected_resolver,
                 json.dumps(relays),
             ],
-            # The workspace is writable by the repository and every agent turn.
-            # Isolated Python from / never imports a planted json.py or
-            # socket.py in place of the standard library, so the check can
-            # neither be spoofed nor stall start-up behind its timeout.
             workdir="/",
             timeout_s=45,
         )
@@ -168,8 +144,7 @@ class GuestNetworkCheckMixin:
             problems = None
         if result.returncode == 0 and problems == []:
             return
-        # The check prints strings. Anything else is not its answer, and may be
-        # nested too deeply even for ``str``.
+        # Anything but strings is not the check's answer, and may be nested too deeply for ``str``.
         named = (
             [item for item in problems if isinstance(item, str)]
             if isinstance(problems, list)
@@ -191,6 +166,3 @@ class GuestNetworkCheckMixin:
             f"group network check failed inside the sandbox: {detail}",
             stopped,
         )
-
-
-__all__ = ["GuestNetworkCheckMixin"]

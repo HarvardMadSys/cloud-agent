@@ -1,44 +1,27 @@
 """Message parts of the OpenCode/Kilo HTTP bridge, turned into turn events.
 
 The part-level pieces of :class:`~cloud_agent_host.runtimes.http_bridge.session.HttpAgentLiveSession`:
-a tool part's call, an answer's preview, and the Context events the pinned
-servers write on their stream anyway:
-
-- a text part of a *user* message the server marked ``synthetic`` is text it
-  injected itself (a summary request, a tool the user ran); reported once;
-- a completed tool part re-sent with ``state.time.compacted`` is the server
-  pruning that output from context (Kilo 7.4.17 does so before an oversized
-  request); reported once, and never mistaken for a new result.
-
-Nothing here asks the server anything.
+a tool part's call, an answer's preview, and the Context events: a text part of a *user*
+message marked ``synthetic`` is text the server injected itself, and a completed tool part
+re-sent with ``state.time.compacted`` is the server pruning that output from context.
 """
 
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.harness_event import LINE, HarnessEvent
 from cloud_agent_host.runtimes import (
     LIFECYCLE,
     RAW,
     TOOL_USE,
-    ReplyPreview,
-    cut_by_runner,
+    context_payload,
     merged_mcp_server,
     raw_payload,
 )
 
-#: Characters of an injected text an event keeps.
-INJECTED_TEXT_CHARS = 4000
-
-
-class BridgeTurn(Protocol):
-    """What these helpers read of a bridge turn."""
-
-    text_parts: dict[str, tuple[str, str]]
-    message_roles: dict[str, str]
-    preview: ReplyPreview
-    context: ContextRecords
+if TYPE_CHECKING:
+    from cloud_agent_host.runtimes.http_bridge.session import HttpAgentLiveTurn
 
 
 def tool_call_event(
@@ -58,14 +41,13 @@ def tool_call_event(
     )
 
 
-def answer_preview(turn: BridgeTurn, part_id: str, *, ended: bool, line: str) -> HarnessEvent:
+def answer_preview(
+    turn: HttpAgentLiveTurn, part_id: str, *, ended: bool, line: str
+) -> HarnessEvent:
     """Preview a text part, if it is already known to be the assistant's answer.
 
-    A part whose message metadata arrives later is previewed from its next
-    update on, with all the text it has by then. A part the server marked
-    ``synthetic`` is its own text, never the answer (settlement leaves it out
-    too), even in the assistant's message: Kilo 7.4.17 writes its
-    "Initializing snapshot…" spinner there, then removes it.
+    A part marked ``synthetic`` never is, even in the assistant's message: Kilo 7.4.17
+    writes its "Initializing snapshot…" spinner there, then removes it.
     """
     message_id, text = turn.text_parts[part_id]
     if turn.message_roles.get(message_id) != "assistant" or turn.context.is_synthetic(part_id):
@@ -93,7 +75,7 @@ class ContextRecords:
         return part_id in self._synthetic
 
     def text_part(
-        self, part: dict[str, Any], part_id: str, turn: BridgeTurn
+        self, part: dict[str, Any], part_id: str, turn: HttpAgentLiveTurn
     ) -> HarnessEvent | None:
         """The injection a synthetic text part is, once its owner is the user."""
         if part.get("synthetic") is not True:
@@ -101,7 +83,7 @@ class ContextRecords:
         self._synthetic.setdefault(part_id, False)
         return self._injection(part_id, turn)
 
-    def pending(self, turn: BridgeTurn) -> list[HarnessEvent]:
+    def pending(self, turn: HttpAgentLiveTurn) -> list[HarnessEvent]:
         """Synthetic parts whose owner was not known when they arrived."""
         return [
             injection
@@ -135,7 +117,7 @@ class ContextRecords:
             raw_line=line,
         )
 
-    def _injection(self, part_id: str, turn: BridgeTurn) -> HarnessEvent | None:
+    def _injection(self, part_id: str, turn: HttpAgentLiveTurn) -> HarnessEvent | None:
         message_id, text = turn.text_parts.get(part_id, ("", ""))
         if self._synthetic.get(part_id) or turn.message_roles.get(message_id) != "user":
             return None
@@ -144,15 +126,10 @@ class ContextRecords:
         self._synthetic[part_id] = True
         return HarnessEvent(
             LIFECYCLE,
-            cut_by_runner(
-                {
-                    "phase": "context_injection",
-                    "source": "server_synthetic_part",
-                    "label": "synthetic",
-                    "text": text,
-                    "chars": len(text),
-                    **({"truncated": True} if len(text) > INJECTED_TEXT_CHARS else {}),
-                },
-                text=INJECTED_TEXT_CHARS,
+            context_payload(
+                text,
+                phase="context_injection",
+                source="server_synthetic_part",
+                label="synthetic",
             ),
         )

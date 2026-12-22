@@ -32,20 +32,15 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.service.host_control import WorkWait
 
-#: Snapshot ids per question to the control plane; one Sandbox Manager delete
-#: request takes as many.
+#: One Sandbox Manager delete request takes as many snapshots.
 _RETIRED_IMAGES_BATCH = 100
 _HEARTBEAT_INTERVAL_S = 10.0
 
-#: The least time between two environment claims of an idle host while it has
-#: no wait's answer to say which runs were announced (before its first wait, or
-#: after one failed), and after a claim that took a run or failed.
+#: The least time between two claims without a wait's answer to go by, or after a claim
+#: that took a run or failed.
 POLL_INTERVAL_S = 5.0
-#: The most time between two environment claims of an idle host, whatever was
-#: announced: a run whose announcement never arrived is still found. The orphan
-#: sweep, which goes with a claim, runs at the same interval.
+#: The most time between two claims, and orphan sweeps, whatever was announced.
 BACKSTOP_INTERVAL_S = 60.0
-#: How often a poll also cleans up retired snapshot images.
 _SNAPSHOT_CLEANUP_INTERVAL_S = 600.0
 
 
@@ -61,82 +56,63 @@ def environment_run_spec(run_id: str, generation: int, image_digest: str | None)
     )
 
 
-def _control_plane_client(base_url: str, credential: str) -> httpx.Client:
-    """A keep-alive client that presents ``credential`` on every request it sends."""
-    return keepalive_client(
-        base_url=base_url.rstrip("/"),
-        headers={"Authorization": f"Bearer {credential}"},
-        timeout=30,
-    )
-
-
 def claim_and_execute(
     *,
-    base_url: str,
-    credential: str,
+    client: httpx.Client,
     backend: Any,
-    stop: threading.Event | None = None,
-    cleanup_orphans: bool = True,
-    cleanup_snapshots: bool = False,
-    client: httpx.Client | None = None,
-    attestation: dict[str, Any] | None = None,
+    stop: threading.Event,
+    cleanup_orphans: bool,
+    cleanup_snapshots: bool,
+    attestation: dict[str, Any] | None,
 ) -> bool:
-    """Claim and clean up one test or prebuild using a normal registered host slot.
+    """Claim and execute one test or prebuild, after the cleanups that are due.
 
-    ``client`` is the worker's keep-alive client for ``credential`` and is left
-    open; without one, this opens its own. ``attestation`` is the proof the
-    claim loop just built for its own claim; without one, this builds it.
+    ``attestation`` is the proof the claim loop just built; without one, this builds it.
     """
     from cloud_agent_host.service.host_capabilities import claim_attestation
 
-    with contextlib.ExitStack() as stack:
-        if client is None:
-            client = stack.enter_context(_control_plane_client(base_url, credential))
-        if cleanup_orphans:
-            orphan_response = client.get("/v1/agent/worker/environment-runs/orphans")
-            orphan_response.raise_for_status()
-            manager = ChatSandboxManager(backend)
-            for orphan in orphan_response.json().get("runs", []):
-                spec = environment_run_spec(
-                    orphan["id"], int(orphan["lease_generation"]), orphan.get("image_digest")
-                )
-                inspection = manager.inspect(spec.container_name)
-                if inspection is not None:
-                    manager.remove_environment_test(spec, container_id=inspection.container_id)
-                result = client.post(
-                    f"/v1/agent/worker/environment-runs/{orphan['id']}",
-                    json={
-                        "generation": orphan["lease_generation"],
-                        "state": orphan["state"],
-                        "cleanup_complete": True,
-                    },
-                )
-                result.raise_for_status()
-        if cleanup_snapshots:
-            _delete_retired_snapshots(client)
-        if stop is not None and stop.is_set():
-            return False
-        response = client.post(
-            "/v1/agent/worker/environment-runs/claim",
-            json={
-                "attestation": claim_attestation(backend) if attestation is None else attestation,
-            },
+    if cleanup_orphans:
+        _remove_orphans(client, ChatSandboxManager(backend))
+    if cleanup_snapshots:
+        _delete_retired_snapshots(client)
+    if stop.is_set():
+        return False
+    response = client.post(
+        "/v1/agent/worker/environment-runs/claim",
+        json={"attestation": claim_attestation(backend) if attestation is None else attestation},
+    )
+    response.raise_for_status()
+    run = response.json()
+    if not run:
+        return False
+    execute_test(client=client, run=run, backend=backend, stop=stop)
+    return True
+
+
+def _remove_orphans(client: httpx.Client, manager: ChatSandboxManager) -> None:
+    response = client.get("/v1/agent/worker/environment-runs/orphans")
+    response.raise_for_status()
+    for orphan in response.json()["runs"]:
+        spec = environment_run_spec(
+            orphan["id"], int(orphan["lease_generation"]), orphan.get("image_digest")
         )
-        response.raise_for_status()
-        run = response.json()
-        if not run:
-            return False
-        execute_test(client=client, run=run, backend=backend, stop=stop)
-        return True
+        inspection = manager.inspect(spec.container_name)
+        if inspection is not None:
+            manager.remove_environment_test(spec, container_id=inspection.container_id)
+        client.post(
+            f"/v1/agent/worker/environment-runs/{orphan['id']}",
+            json={
+                "generation": orphan["lease_generation"],
+                "state": orphan["state"],
+                "cleanup_complete": True,
+            },
+        ).raise_for_status()
 
 
 class _RunReporter:
     """One environment run's reports to the control plane, and its heartbeat.
 
-    ``cancelled`` is this run's own cancellation. A refused report, a failed
-    heartbeat or the time limit ends this run only: the worker's stop is
-    copied into it, never set from it, or one cancelled run would stop every
-    later poll.
+    ``cancelled`` ends this run only: the worker's stop is copied into it, never set from it.
     """
 
     def __init__(
@@ -146,7 +122,7 @@ class _RunReporter:
         *,
         redactor: SecretRedactor,
         image_digest: str | None,
-        stop: threading.Event | None,
+        stop: threading.Event,
     ) -> None:
         self._client = client
         self._path = f"/v1/agent/worker/environment-runs/{run['id']}"
@@ -155,7 +131,7 @@ class _RunReporter:
         self._image_digest = image_digest
         self._stop = stop
         self.cancelled = threading.Event()
-        if stop is not None and stop.is_set():
+        if stop.is_set():
             self.cancelled.set()
         self._steps: list[dict[str, Any]] = []
         self._lock = threading.Lock()
@@ -229,23 +205,17 @@ class _RunReporter:
             if sent and step["state"] == "running":
                 self._running_progress_reported = True
         except httpx.HTTPStatusError as exc:
-            # A refused report has cancelled the run. Raised from a
-            # running step's output, it would leave the step running:
-            # run_setup stops the script instead, so it ends cancelled.
+            # A refused report has cancelled the run: run_setup stops the script itself.
             if step["state"] != "running" or exc.response.status_code != 409:
                 raise
 
     def _heartbeat(self) -> None:
-        # A short tick, so a closing worker cancels its run without waiting
-        # out the interval between reports.
+        # A short tick, so a closing worker cancels its run at once.
         while not self._ended.wait(0.25):
-            if self._stop is not None and self._stop.is_set():
-                self.cancelled.set()
-            if time.monotonic() - self._began >= 1800:
+            if self._stop.is_set() or time.monotonic() - self._began >= 1800:
                 self.cancelled.set()
             try:
-                # Every progress report renews the same lease. Send a
-                # heartbeat only when no more recent update already did so.
+                # Every progress report renews the same lease.
                 self.report(minimum_interval_s=_HEARTBEAT_INTERVAL_S)
             except (httpx.HTTPError, ValueError):
                 self.cancelled.set()
@@ -253,7 +223,7 @@ class _RunReporter:
 
 
 def execute_test(
-    *, client: Any, run: dict[str, Any], backend: Any, stop: threading.Event | None = None
+    *, client: httpx.Client, run: dict[str, Any], backend: Any, stop: threading.Event
 ) -> None:
     """Prepare exact source, install/start/verify, then remove the ephemeral group."""
     from cloud_agent_host.claimed_job import ClaimedJob
@@ -261,11 +231,10 @@ def execute_test(
 
     bound = BoundEnvironment.model_validate(run["environment"])
     prebuild = run.get("purpose") == "prebuild"
-    # A prebuild only installs: what it saves is the installation. Only a
-    # prebuild saves one. A test also runs the start and verify scripts with
-    # runtime values, and nothing they write may reach another workspace.
+    # Only a prebuild saves its installation, so it only installs: nothing a test's start
+    # and verify scripts write with runtime values may reach another workspace.
     prepared = bound.model_copy(update={"start_script": ""}) if prebuild else bound
-    target = run.get("snapshot") if prebuild and isinstance(run.get("snapshot"), dict) else None
+    target = run.get("snapshot") if prebuild else None
     manager = ChatSandboxManager(backend)
     spec = environment_run_spec(
         run["id"],
@@ -289,8 +258,7 @@ def execute_test(
         if cancelled.is_set():
             raise RuntimeError("Environment test cancelled")
         if prebuild and (target is None or not bound.setup_fingerprint):
-            # Its snapshot was deleted after it was queued: installing would
-            # save nothing.
+            # Its snapshot was deleted after it was queued.
             raise RuntimeError("This prebuild has no installation snapshot to save")
         manager.create(spec)
         inspection = manager.start(spec)
@@ -365,8 +333,7 @@ def _remove_run(
 ) -> None:
     """Remove the run's container, then report its outcome with cleanup complete.
 
-    A container that cannot be removed is reported as cleanup pending instead,
-    and stays an orphan for the next poll to remove.
+    One that cannot be removed stays an orphan for the next poll.
     """
     inspection = manager.inspect(spec.container_name)
     if inspection is not None:
@@ -394,13 +361,7 @@ def _save_snapshot(
     source_sha: str,
     lockfiles: dict[str, str] | None,
 ) -> dict[str, Any]:
-    """Turn this run's container into an installation snapshot and return its receipt.
-
-    The marker names the snapshot, the repository's own files and history are
-    removed (a workspace started from it imports its own), and the stopped
-    container is committed and uploaded by the sandbox manager, through
-    requests the control plane signs for this host.
-    """
+    """Turn this run's container into an installation snapshot and return its receipt."""
     from cloud_agent_host.environment_process import PHASE_UIDS
     from cloud_agent_host.sandbox_manager_client import sandbox_manager_from_env
     from cloud_agent_host.turn.source_preparation import SANDBOX_GIT_ENV
@@ -415,14 +376,10 @@ def _save_snapshot(
         binding_id=bound.binding_id,
         snapshot_id=str(target["snapshot_id"]),
     )
-    # The setup script ran as the installer, in the sandbox group, so it could
-    # rewrite .git (core.sharedRepository=group) and swap a tracked directory
-    # for a link. Run as the installer too, the removal deletes only what the
-    # setup script could have deleted itself, however a link or a doctored
-    # index steers it; as the sandbox user, it could reach that user's own
-    # files, such as its home, which every workspace started from the snapshot
-    # keeps. And its Git runs no command the configuration names, such as an
-    # fsmonitor (SANDBOX_GIT_ENV).
+    # The setup script could have swapped a tracked directory for a link or doctored the
+    # index, so the removal runs as the installer too: it deletes only what that script
+    # could have. As the sandbox user it could reach files every later workspace keeps.
+    # And its Git runs no command the configuration names (SANDBOX_GIT_ENV).
     removed = manager.exec_capture(
         spec,
         [
@@ -466,7 +423,7 @@ def _delete_retired_snapshots(client: httpx.Client) -> None:
         return
     response = client.get("/v1/agent/worker/environment-snapshots/deletions")
     response.raise_for_status()
-    retired = response.json().get("snapshots", [])
+    retired = response.json()["snapshots"]
     if retired:
         for snapshot_id in supervisor.delete_environment_snapshots(retired):
             confirmed = client.post(f"/v1/agent/worker/environment-snapshots/{snapshot_id}/deleted")
@@ -479,12 +436,9 @@ def _delete_retired_snapshots(client: httpx.Client) -> None:
                         "snapshot_id": snapshot_id,
                     },
                 )
-    # Each host names the images it holds, so it clears all of its own however
-    # many snapshots were retired since.
     try:
         held = supervisor.environment_snapshot_images()
     except SandboxManagerError:
-        # The next pass lists them again.
         return
     for start in range(0, len(held), _RETIRED_IMAGES_BATCH):
         answer = client.post(
@@ -493,18 +447,16 @@ def _delete_retired_snapshots(client: httpx.Client) -> None:
         )
         answer.raise_for_status()
         drop = [
-            {**item, "object_key": None, "version_id": None}
-            for item in answer.json().get("snapshots", [])
+            {**item, "object_key": None, "version_id": None} for item in answer.json()["snapshots"]
         ]
         if drop:
             supervisor.delete_environment_snapshots(drop)
 
 
 def _announced_since(announced: str, looked: str | None) -> bool:
-    """Whether the announcement ``announced`` came after ``looked``.
+    """Whether the announcement ``announced`` came after ``looked`` (``process:number``).
 
-    Both are ``process:number``: one from another control-plane process (it
-    restarted, or its listener reconnected) counts as after.
+    One from another control-plane process counts as after.
     """
     if looked is None:
         return True
@@ -512,35 +464,25 @@ def _announced_since(announced: str, looked: str | None) -> bool:
     looked_process, _, looked_number = looked.rpartition(":")
     if process != looked_process:
         return True
-    try:
-        return int(number) > int(looked_number)
-    except ValueError:
-        return announced != looked
+    return int(number) > int(looked_number)
 
 
 class EnvironmentClaimClock:
     """When an idle host next asks the control plane for an environment run.
 
-    Every idle host asked every five seconds, and nearly every ask found an
-    empty queue. Each wait's answer now says which run the control plane
-    announced (``WorkWait.environment``, ``cloud_agent.workers.work_signal``),
-    and the host asks when it names one announced after this host's last claim
-    that found nothing, and otherwise once every :data:`BACKSTOP_INTERVAL_S`,
-    so no claim depends on an announcement arriving. Without an answer (before
-    the first wait, or after one failed) the host asks every
-    :data:`POLL_INTERVAL_S`, as before, and so after a claim that took a run or
-    failed, until a claim finds nothing.
+    After a claim that found nothing it asks when a wait's answer names a later announcement
+    (``WorkWait.environment``), and otherwise once every :data:`BACKSTOP_INTERVAL_S`.
+    Without an answer, or after a claim that took a run or failed, it asks every
+    :data:`POLL_INTERVAL_S`.
     """
 
     def __init__(self) -> None:
         self._sent = -math.inf
         #: The last wait's answer when the claim in flight was sent.
         self._sending: WorkWait | None = None
-        #: Whether the last claim, sent under a wait's answer, found nothing,
-        #: and so whether only a later announcement calls for the next claim
-        #: before the backstop.
+        #: Whether the last claim, sent under a wait's answer, found nothing.
         self._settled = False
-        #: The announcement that claim was sent under; ``None`` for none.
+        #: The announcement that claim was sent under.
         self._looked: str | None = None
 
     def due(self, answer: WorkWait | None, *, now: float) -> bool:
@@ -572,20 +514,16 @@ class EnvironmentTestWorker:
     ) -> None:
         self._base_url = base_url
         self._backend = backend
-        #: Called from the poll's thread once its claim or test is over, so a
-        #: claim loop waiting at capacity takes the freed slot at once.
+        #: Called once a poll is over, so a claim loop waiting at capacity wakes at once.
         self._on_idle = on_idle
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        #: Set before a poll's thread starts and cleared when its work is done,
-        #: before ``on_idle``: the loop that call wakes must find the slot free,
-        #: and the thread may still be alive for a moment as it exits.
+        #: Cleared before ``on_idle``: the loop it wakes must find the slot free while the
+        #: thread is still exiting.
         self._in_flight = False
         self._claims = EnvironmentClaimClock()
         self._next_cleanup = 0.0
         self._next_snapshot_cleanup = 0.0
-        #: The keep-alive client every poll and run uses, and the credential it
-        #: presents. Each poll opened its own, every five seconds, before.
         self._client: httpx.Client | None = None
         self._credential = ""
 
@@ -602,11 +540,7 @@ class EnvironmentTestWorker:
     ) -> None:
         """Start at most one bounded poll without waiting for its HTTP or script work.
 
-        ``attestation`` is the proof the claim loop built for the claim that
-        just found nothing; without one, the poll builds its own. ``answer`` is
-        the claim loop's last wait answer, which says what the control plane
-        announced (:class:`EnvironmentClaimClock`). A poll claims, and sweeps
-        orphans and retired snapshots when theirs are due.
+        ``answer`` is the claim loop's last wait answer (:class:`EnvironmentClaimClock`).
         """
         if self._stop.is_set() or self.busy:
             return
@@ -626,13 +560,11 @@ class EnvironmentTestWorker:
             found: bool | None = None
             try:
                 found = claim_and_execute(
-                    base_url=self._base_url,
-                    credential=credential,
+                    client=client,
                     backend=self._backend,
                     stop=self._stop,
                     cleanup_orphans=cleanup,
                     cleanup_snapshots=snapshots,
-                    client=client,
                     attestation=attestation,
                 )
             except Exception:
@@ -648,19 +580,19 @@ class EnvironmentTestWorker:
         try:
             self._thread.start()
         except BaseException:
-            # No thread started, so nothing holds the slot.
             self._in_flight = False
             raise
 
     def _client_for(self, credential: str) -> httpx.Client:
-        """The client presenting ``credential``, replacing one made for another.
-
-        Called only between runs, so no thread is using the one it replaces.
-        """
+        """The client presenting ``credential``; called only between runs."""
         if self._client is None or credential != self._credential:
             if self._client is not None:
                 self._client.close()
-            self._client = _control_plane_client(self._base_url, credential)
+            self._client = keepalive_client(
+                base_url=self._base_url.rstrip("/"),
+                headers={"Authorization": f"Bearer {credential}"},
+                timeout=30,
+            )
             self._credential = credential
         return self._client
 
@@ -669,7 +601,6 @@ class EnvironmentTestWorker:
         self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=45)
-        # A run still cleaning up keeps its client, or its last report would be
-        # lost: the process is ending, and takes both with it.
+        # A run still cleaning up keeps its client for its last report.
         if self._client is not None and not self.busy:
             self._client.close()

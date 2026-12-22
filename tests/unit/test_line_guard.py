@@ -1,11 +1,4 @@
-"""What the guard over one unreadable CLI line skips, and what it must not.
-
-Each parser is made to fail at every point of reading a line: at each Python
-call it makes, whatever it has changed by then. A line that only reports is
-kept raw and the turn's messages and result stay as they were. Any other fails
-the turn as before, since skipping one could leave it waiting for ever or
-completed without its answer.
-"""
+"""What the guard over one unreadable CLI line skips, and what it must not."""
 
 from __future__ import annotations
 

@@ -1,9 +1,4 @@
-"""How a member's git and ``gh`` reach GitHub, and whose commits they make.
-
-See :mod:`cloud_agent_host.github_relay_env` for the relay itself: what a
-member holds is a placeholder (``agh.``) that only the relay accepts, and the
-owner is the author and committer of the member's commits.
-"""
+"""How a member's git and ``gh`` reach GitHub, and whose commits they make."""
 
 from __future__ import annotations
 
@@ -19,19 +14,13 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class GitHubRelayFacet(LaunchFacet):
-    """The residency's relay placeholder, the repository, and the owner's git identity.
-
-    The placeholder and identity arrive with the residency, so a probe names
-    none and borrows a live process's. The repository comes from the turn and
-    is compared on its own.
-    """
+    """The residency's relay placeholder, the repository, and the owner's git identity."""
 
     # Kept in this member's environment, never in shared workspace or image config.
     credential: str = field(repr=False, metadata=SECRET)
     repo: str
     author_name: str
     author_email: str
-    # The co-author line for the agent.
     coauthor: str
 
     @override
@@ -72,9 +61,8 @@ class GitHubRelayFacet(LaunchFacet):
                 "GH_HOST": "github.com",
                 "GH_PROMPT_DISABLED": "1",
                 "GIT_TERMINAL_PROMPT": "0",
-                # Reset inherited helpers before selecting gh. These
-                # invocation-only settings never write credentials or helper
-                # configuration into the shared .git directory.
+                # Resets inherited helpers before selecting gh; never written to
+                # the shared .git directory.
                 "GIT_CONFIG_COUNT": "3",
                 "GIT_CONFIG_KEY_1": "credential.https://github.com.helper",
                 "GIT_CONFIG_VALUE_1": "",

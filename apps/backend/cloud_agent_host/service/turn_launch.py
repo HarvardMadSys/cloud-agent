@@ -1,30 +1,14 @@
 """How a claimed turn reaches its child: a cold start, or a spare started ahead.
 
-Every turn runs in a child of the host service and is handed over on that
-child's standard input (:mod:`cloud_agent_host.service.host_runtime`), never in its
-arguments or environment: the turn carries its attempt's credentials, and
-``/proc/<pid>/cmdline`` and ``/proc/<pid>/environ`` are readable by anyone
-who can see the process. A cold child pays for its interpreter and the
-runner's imports, about 0.3 s, between the claim and its answer, and the host
-claims nothing else while it waits for that answer.
+A cold child pays for its interpreter and the runner's imports, about 0.3 s,
+while its host waits. A spare, started with ``--spare`` before the claim it will
+serve, has imported everything and blocks reading its standard input. Its command
+line holds only this host's configuration; everything that differs per turn
+travels in the turn. Until then it holds no turn and no credential, so retiring
+one is always safe: at end-of-file it exits without running anything.
 
-A spare is a child started before the claim it will serve, with ``--spare``.
-It has already imported everything and is blocked reading its standard
-input, so a claim hands it the turn exactly as a cold child is handed one,
-and the next spare starts once that handover is over. Its command line holds
-only this host's configuration, which is why everything that differs per
-turn, the lease owner name included, travels in the turn. Until the turn
-arrives a spare holds no turn and no credential, so retiring one is always
-safe: at end-of-file a spare exits without running anything, not even the
-probe a cold child runs on empty input (that probe is the deployment
-canary's), and one that does not exit is killed. A spare that has exited, or
-that wrote to its handover descriptor before it was handed anything, is never
-given a turn; a cold child is started for it instead.
-
-The handover's contract is unchanged. ``LAUNCH_NOT_STARTED`` still means the
-child provably never had the turn: no process was created, or the child
-declined it. Once a live child's standard input is being written, any failure
-is ambiguous, for a spare exactly as for a cold child.
+Once a live child's standard input is being written, any failure is ambiguous,
+for a spare exactly as for a cold child.
 """
 
 from __future__ import annotations
@@ -61,24 +45,19 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-#: The parent's additions a turn's child does read: the profiling selection,
-#: and the runtime settings the turn runs with. Every other underscore key is
-#: parent bookkeeping, and stripped; what this host proves itself, and the
-#: worker id below, are added after the strip (:func:`spawn_turn`).
+#: The parent's additions a turn's child reads; every other underscore key of a
+#: claim is stripped, so a claim can supply none.
 CHILD_HANDOFF_KEYS = frozenset({"_profiling", "_host_settings"})
 
-#: The lease owner name the turn runs under, distinct per turn. The host sets
-#: it on every handover after the claim's own underscore keys are stripped,
-#: so a claim can never supply it.
+#: The lease owner name the turn runs under, added after the strip.
 WORKER_ID_KEY = "_worker_id"
 
-#: How long a retired spare gets to exit at end-of-file before it is killed:
-#: enough to finish its imports. It holds nothing, so killing it loses nothing.
+#: Enough to finish its imports.
 SPARE_RETIRE_WAIT_S = 5.0
 
 
 def child_turn_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
-    """Strip parent bookkeeping while preserving the profiling and settings handoff."""
+    """The claim without its underscore keys but the profiling and settings handoff."""
     return {
         key: value
         for key, value in payload.items()
@@ -87,11 +66,7 @@ def child_turn_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def handed_worker_id(payload: Mapping[str, Any], fallback: str) -> str:
-    """The lease owner name the host handed with this turn, else the command line's.
-
-    The host hands one with every turn. The command line's serves a turn
-    delivered by hand, without one.
-    """
+    """The lease owner name the host handed with this turn, else the command line's."""
     value = payload.get(WORKER_ID_KEY)
     return value if isinstance(value, str) and value.strip() else fallback
 
@@ -106,11 +81,7 @@ def turn_argv(
     host: str,
     spare: bool = False,
 ) -> list[str]:
-    """A turn child's command line: its answer's descriptor and this host's configuration.
-
-    Never anything the turn carries. A cold child's names the turn's own
-    worker id, as it always has; a spare's names this host's.
-    """
+    """A turn child's command line: never anything the turn carries."""
     argv = [
         sys.executable,
         "-m",
@@ -132,18 +103,8 @@ def turn_argv(
     return [*argv, "--spare"] if spare else argv
 
 
-# ── The child's side ───────────────────────────────────────────────────
-
-
 def read_turn_input(*, spare: bool) -> str | None:
-    """Read the turn from standard input, or ``None`` for a spare retired without one.
-
-    A cold child reads at once: its host is already writing. A spare first
-    warms what its turn will use (:func:`_warm_http_stack`), then waits here
-    for as long as its host keeps it. End-of-file before a single byte is that
-    host retiring it, and it exits without the probe a cold child runs on
-    empty input. Any other input is read exactly as a cold child reads it.
-    """
+    """Read the turn from standard input, or ``None`` for a spare retired without one."""
     if spare:
         _warm_http_stack()
     raw = sys.stdin.read()
@@ -153,20 +114,9 @@ def read_turn_input(*, spare: bool) -> str | None:
 
 
 def _warm_http_stack() -> None:
-    """Import, before the turn arrives, what its first HTTP client would.
-
-    A turn builds its control-plane client as soon as it has answered, and
-    the first client in a process imports httpx's transport stack (about
-    25 ms). A throwaway client, with no credential and no connection, pays
-    that here instead. Nothing it builds is kept, so the turn's own clients
-    are built exactly as a cold child builds them, and a failure here is
-    left for the turn to meet.
-    """
+    # The first HTTP client in a process imports httpx's transport stack (about 25 ms).
     with contextlib.suppress(Exception):
         httpx.Client().close()
-
-
-# ── The host's side ────────────────────────────────────────────────────
 
 
 class _NotStarted(Exception):
@@ -184,9 +134,7 @@ class _Child:
 def _start_child(argv: Callable[[int], list[str]]) -> tuple[_Child, int]:
     """Start a turn child on a new handover pipe; return it and the pipe's write end.
 
-    The write end is this process's copy of the child's descriptor, still
-    open. Raises :class:`_NotStarted`, holding nothing open, when no process
-    was created.
+    Raises :class:`_NotStarted`, holding nothing open, when no process was created.
     """
     try:
         read_fd, write_fd = os.pipe()
@@ -211,38 +159,26 @@ def _abandon(child: _Child, open_fds: list[int]) -> None:
             child.process.stdin.close()
 
 
-def _hand_over(
-    child: _Child,
-    encoded: bytes,
-    *,
-    read_answer: Callable[[int], str | None],
-    write_fd: int | None = None,
-) -> LaunchResult:
+def _hand_over(child: _Child, encoded: bytes, *, write_fd: int | None = None) -> LaunchResult:
     """Write the turn to a started child's standard input and read its one answer.
 
-    ``write_fd`` is this process's copy of a cold child's handover
-    descriptor, still open; a spare's was closed when it started.
+    ``write_fd`` is this process's copy of a cold child's handover descriptor.
     """
     open_fds = [child.answers] if write_fd is None else [child.answers, write_fd]
     try:
         if write_fd is not None:
-            # Closed so the read below ends at end-of-file when the child
-            # exits rather than waiting out the deadline. Dropped from the
+            # Closed so the child's exit reads as end-of-file. Dropped from the
             # list first: a close that fails has still released the number.
             open_fds.remove(write_fd)
             os.close(write_fd)
         assert child.process.stdin is not None
         child.process.stdin.write(encoded)
         child.process.stdin.close()
-        # read_answer owns and always closes this descriptor, including when
-        # it raises. Mark it transferred before entering the call so cleanup
-        # never closes a descriptor number that another thread could reuse.
+        # read_handover always closes this descriptor, so its number may be reused.
         open_fds.remove(child.answers)
-        answer = read_answer(child.answers)
+        answer = read_handover(child.answers)
     except KeyboardInterrupt:
-        # Ctrl-C means immediate shutdown. This child is not in TurnPool until
-        # the launch returns, so reap it here rather than orphaning it in the
-        # handover window.
+        # This child is not in TurnPool until the launch returns.
         _abandon(child, open_fds)
         with contextlib.suppress(OSError):
             child.process.kill()
@@ -250,9 +186,7 @@ def _hand_over(
             child.process.wait(timeout=10)
         raise
     except Exception as exc:
-        # The process exists and may already have accepted the turn. Losing
-        # the handover transport is not proof that it is safe to requeue or
-        # omit this child from graceful shutdown accounting.
+        # The process exists and may already have accepted the turn.
         _abandon(child, open_fds)
         return LaunchResult(
             outcome=LAUNCH_UNCERTAIN,
@@ -287,12 +221,7 @@ def _answered(process: subprocess.Popen[bytes], answer: str | None) -> LaunchRes
 
 
 def _reap_unstarted(process: subprocess.Popen[bytes]) -> None:
-    """Collect a child that never took its turn, without waiting on it forever.
-
-    It explicitly declined, so it is on its way out. A child that somehow is
-    not gets killed: it holds no turn, so there is nothing for it to finish,
-    and leaving it would leak a process per failure.
-    """
+    """Collect a child that declined its turn, killing one that does not exit."""
     try:
         process.wait(timeout=10)
     except subprocess.TimeoutExpired:
@@ -302,19 +231,12 @@ def _reap_unstarted(process: subprocess.Popen[bytes]) -> None:
 
 
 def _has_written(fd: int) -> bool:
-    """Whether a spare's handover descriptor reads: it wrote, or it exited."""
     readable, _, _ = select.select([fd], [], [], 0)
     return bool(readable)
 
 
 def _retire(spare: _Child, *, immediate: bool) -> None:
-    """Stop a spare that was never handed a turn, and collect it.
-
-    End-of-file makes a spare exit without probing or answering
-    (:func:`read_turn_input`). One still running after that holds nothing
-    either, so it is killed; ``immediate`` kills it at once. Never raises an
-    ``Exception``: retiring a spare must not stop what its host does next.
-    """
+    """Stop a spare that was never handed a turn, and collect it; never raises an ``Exception``."""
     process = spare.process
     try:
         with contextlib.suppress(OSError, ValueError):
@@ -341,11 +263,8 @@ def _retire(spare: _Child, *, immediate: bool) -> None:
 class TurnSpare:
     """The one turn child this host starts ahead of the claim it will serve.
 
-    Used from the claim loop's thread only. :meth:`take` gives the waiting
-    spare to a handover, :meth:`replenish` starts the next, and :meth:`close`
-    retires the waiting one for good. None of them raises an ``Exception``: a
-    spare only saves time, and a host that cannot keep one starts a cold child
-    for every turn.
+    Used from the claim loop's thread only. Nothing here raises an ``Exception``:
+    a host that cannot keep a spare starts a cold child for every turn.
     """
 
     def __init__(
@@ -357,8 +276,6 @@ class TurnSpare:
         agent_timeout_s: float,
         host: str,
     ) -> None:
-        # The host's own worker id, not a turn's: a spare's command line is
-        # fixed before its turn is claimed, and the turn carries its own.
         self._argv = functools.partial(
             turn_argv,
             base_url=base_url,
@@ -374,10 +291,7 @@ class TurnSpare:
     def take(self) -> _Child | None:
         """The waiting spare, now the caller's, if it can still be handed a turn.
 
-        ``None`` when there is none, or when the one there has exited or
-        written to its handover descriptor before it was handed anything.
-        Such a spare never had a turn, so it is only collected, and the
-        caller starts a cold child instead.
+        One that has exited, or written before it was handed anything, is only collected.
         """
         spare, self._waiting = self._waiting, None
         if spare is None:
@@ -420,11 +334,7 @@ class TurnSpare:
         self._waiting = spare
 
     def close(self, *, immediate: bool = False) -> None:
-        """Retire the waiting spare and start no other: this host is shutting down.
-
-        ``immediate`` is Ctrl-C, and kills the spare rather than waiting for
-        it to exit at end-of-file.
-        """
+        """Retire the waiting spare and start no other: this host is shutting down."""
         self._closed = True
         spare, self._waiting = self._waiting, None
         if spare is not None:
@@ -441,31 +351,17 @@ def spawn_turn(
     host: str,
     qualification: HostQualification | None = None,
     spare: TurnSpare | None = None,
-    read_answer: Callable[[int], str | None] = read_handover,
 ) -> LaunchResult:
-    """Hand one claimed turn to a child and find out whether it took it.
+    """Hand one claimed turn to the waiting spare or a cold child; whether it took it.
 
-    The waiting spare takes it when ``spare`` has one that can still be
-    handed a turn; otherwise a cold child is started for it. Either way the
-    turn travels on the child's standard input. The child's answer comes back
-    on a descriptor of its own, because its standard output is the container
-    log and a reader that stopped draining that would block the turn it was
-    waiting for.
-
-    Every path that returns ``LAUNCH_NOT_STARTED`` has shown the child never
-    had the turn: no process was created or the child explicitly declined it.
-    Silence, EOF, an unexpected answer, and any failure once the handover to
-    a live child has begun are ambiguous: the turn stays claimed, the child
-    stays tracked, and its lease remains the backstop.
+    ``LAUNCH_NOT_STARTED`` proves the child never had the turn: no process was
+    created or the child declined it.
     """
     child = child_turn_payload(payload)
     if qualification is not None:
-        # Added after the claim's own underscore keys were stripped: only this
-        # host, which proved the runtime and the network rules, can spare the
-        # child its own proof of them (HostQualification.handover).
+        # Only this host, which proved the runtime and the network rules, can
+        # spare the child its own proof of them.
         child.update(qualification.handover())
-    # This host's own as well, and in the turn rather than on the command
-    # line, which a spare had fixed before this turn was claimed.
     child[WORKER_ID_KEY] = worker_id
     try:
         encoded = encode_turn(child)
@@ -476,54 +372,30 @@ def spawn_turn(
         )
     waiting = spare.take() if spare is not None else None
     if waiting is not None:
-        result = _hand_over(waiting, encoded, read_answer=read_answer)
+        result = _hand_over(waiting, encoded)
     else:
-        argv = functools.partial(
-            turn_argv,
-            base_url=base_url,
-            worker_id=worker_id,
-            lease_ttl=lease_ttl,
-            agent_timeout_s=agent_timeout_s,
-            host=host,
-        )
-        result = _spawn_cold(argv, encoded, read_answer=read_answer)
+        try:
+            cold, write_fd = _start_child(
+                functools.partial(
+                    turn_argv,
+                    base_url=base_url,
+                    worker_id=worker_id,
+                    lease_ttl=lease_ttl,
+                    agent_timeout_s=agent_timeout_s,
+                    host=host,
+                )
+            )
+        except _NotStarted as exc:
+            result = LaunchResult(outcome=LAUNCH_NOT_STARTED, detail=str(exc))
+        else:
+            result = _hand_over(cold, encoded, write_fd=write_fd)
     if spare is not None:
-        # Started now, while this host goes back to claiming, so that it has
-        # imported everything by the time the next turn arrives.
         try:
             spare.replenish()
         except KeyboardInterrupt:
-            # Ctrl-C means immediate shutdown, as in the handover itself: the
-            # child that has this turn is not in TurnPool until this returns.
+            # The child that has this turn is not in TurnPool until this returns.
             if result.handle is not None:
                 with contextlib.suppress(OSError):
                     result.handle.kill()
             raise
     return result
-
-
-def _spawn_cold(
-    argv: Callable[[int], list[str]],
-    encoded: bytes,
-    *,
-    read_answer: Callable[[int], str | None],
-) -> LaunchResult:
-    """Start a child for this turn alone and hand the turn over to it."""
-    try:
-        child, write_fd = _start_child(argv)
-    except _NotStarted as exc:
-        return LaunchResult(outcome=LAUNCH_NOT_STARTED, detail=str(exc))
-    return _hand_over(child, encoded, read_answer=read_answer, write_fd=write_fd)
-
-
-__all__ = [
-    "CHILD_HANDOFF_KEYS",
-    "SPARE_RETIRE_WAIT_S",
-    "WORKER_ID_KEY",
-    "TurnSpare",
-    "child_turn_payload",
-    "handed_worker_id",
-    "read_turn_input",
-    "spawn_turn",
-    "turn_argv",
-]

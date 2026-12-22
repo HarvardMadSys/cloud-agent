@@ -16,9 +16,7 @@ if TYPE_CHECKING:
 class McpRelayFacet(LaunchFacet):
     """The relay's server ids, its address, and the member's MCP credential.
 
-    All three are fixed at process start, but a credential-less probe may
-    borrow a process that holds its residency's credential: that credential
-    follows the residency, which the supervisor checks beside this.
+    A credential-less probe may borrow a process that holds its residency's.
     """
 
     server_ids: tuple[str, ...]

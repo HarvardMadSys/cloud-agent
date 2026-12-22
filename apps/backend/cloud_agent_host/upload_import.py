@@ -11,6 +11,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.atomic_file import atomic_replace_bytes
 from cloud_agent_host.service.enrollment import credential_path
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.git.source_archive import (
@@ -20,7 +21,6 @@ from cloud_agent_shared.git.source_archive import (
 )
 
 ENV_UPLOAD_RECEIPT_DIR = "AGENT_UPLOAD_RECEIPT_DIR"
-
 
 if TYPE_CHECKING:
     from cloud_agent_host.claimed_job import ClaimedJob
@@ -44,19 +44,7 @@ def _read(path: Path, container_id: str) -> dict[str, Any]:
 
 
 def _save(path: Path, receipt: dict[str, Any]) -> None:
-    """Persist the invalidation before mutation and confirmation after import."""
-    temporary = path.with_suffix(".tmp")
-    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "w") as stream:
-        json.dump(receipt, stream)
-        stream.flush()
-        os.fsync(stream.fileno())
-    os.replace(temporary, path)
-    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(directory)
-    finally:
-        os.close(directory)
+    atomic_replace_bytes(path, json.dumps(receipt).encode(), directory_sync="strict")
 
 
 def _paths(container_name: str) -> tuple[Path, Path]:
@@ -69,10 +57,8 @@ def _paths(container_name: str) -> tuple[Path, Path]:
 def forget_deleted_container_uploads(container_name: str) -> None:
     """Drop host-private state after the stable container name is retired.
 
-    The caller must first fence the sandbox lifecycle and prove that neither
-    the deleted container ID nor a replacement at ``container_name`` exists.
-    That exclusion makes removing the lock file safe: no later import can open
-    a second inode while an earlier importer still owns this one.
+    The caller proves that neither the deleted container nor a replacement exists, so no later
+    import can open a second lock inode while an earlier importer still owns this one.
     """
     path, lock_path = _paths(container_name)
     if not path.parent.exists():
@@ -84,9 +70,8 @@ def forget_deleted_container_uploads(container_name: str) -> None:
     with lock:
         os.fchmod(lock.fileno(), 0o600)
         fcntl.flock(lock, fcntl.LOCK_EX)
-        for stale in (path, path.with_suffix(".tmp")):
-            with suppress(FileNotFoundError):
-                stale.unlink()
+        with suppress(FileNotFoundError):
+            path.unlink()
         with suppress(FileNotFoundError):
             lock_path.unlink()
         directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
@@ -107,11 +92,8 @@ def import_uploads(
 ) -> int:
     """Reconcile the whole manifest, importing only bodies not confirmed on this container.
 
-    Receipts live outside sandbox mounts. The container's exact acquired ID
-    fences reuse after replacement, and a process-shared lock serializes
-    sibling imports. Invalidating before Docker writes makes interrupted
-    imports conservative: even a later turn without uploads retries the full
-    manifest. A missing receipt after a host restart is equally safe.
+    Receipts live outside sandbox mounts, fenced by the container's exact ID. The receipt is
+    invalidated before Docker writes, so an interrupted import retries the full manifest.
     """
     if job.thread_attachment_count <= 0:
         return 0

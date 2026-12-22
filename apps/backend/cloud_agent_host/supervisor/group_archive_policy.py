@@ -1,22 +1,14 @@
-"""What a shared group's lifecycle asks of the archive that keeps its history.
-
-The supervisor is constructed with one policy and keeps it: there is no
-rebinding once groups exist. :class:`NullArchivePolicy` is the policy of a
-sandbox manager without archives; :class:`ServiceArchivePolicy` and
-:class:`ControllerArchivePolicy` adapt the two archive boundaries
-``create_app`` builds.
-"""
+"""What a shared group's lifecycle asks of the archive that keeps its history."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
-from cloud_agent_host.container.chat_sandbox import SandboxRestoreFailed
+from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
 
 if TYPE_CHECKING:
     from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
-    from cloud_agent_host.archive.sandbox_archives import SandboxArchiveService
     from cloud_agent_host.archive.sandbox_checkpoints import CheckpointRestore
     from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxSpec
     from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
@@ -137,33 +129,6 @@ class NullArchivePolicy:
     ) -> int | None:
         """No checkpoint is kept here."""
         return None
-
-
-@dataclass(frozen=True)
-class ServiceArchivePolicy(NullArchivePolicy):
-    """A static archive service: it archives clean stops and records nothing else.
-
-    It has no authority to skip a lifecycle or fence a markerless one, so the
-    supervisor keeps such groups quarantined with their bridge.
-    """
-
-    service: SandboxArchiveService
-
-    @property
-    def archives_finals(self) -> bool:
-        """Clean stops are archived."""
-        return True
-
-    def stopped(
-        self,
-        spec: ChatSandboxSpec,
-        inspection: ChatSandboxInspection,
-        members: tuple[SharedMemberManifest, ...],
-        *,
-        start_seq: int | None,
-    ) -> None:
-        """Archive the clean stop with the service."""
-        self.service.queue_final(spec, inspection, members)
 
 
 @dataclass(frozen=True)

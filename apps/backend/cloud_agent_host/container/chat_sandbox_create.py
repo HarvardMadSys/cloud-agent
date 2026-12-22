@@ -1,18 +1,10 @@
-"""The ``docker create`` command of a retained chat container.
-
-:class:`ContainerCreationMixin` is the part of
-:class:`~cloud_agent_host.container.chat_sandbox.ChatSandboxManager` that
-composes the one argv a chat container is created with: its identity labels,
-the unprivileged user and security profile, the private tmpfs mounts, the
-limits, the inert PID 1, and the operator's ``AGENT_SANDBOX_EXTRA_ARGS`` after
-refusing any that would undo those.
-"""
+"""The ``docker create`` command of a retained chat container."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.container.chat_sandbox_images import require_create_image
+from cloud_agent_host.archive.sandbox_checkpoints import checkpoint_image_reference
 from cloud_agent_host.container.chat_sandbox_models import (
     ACTIVATION_TMPFS,
     CHAT_CHECKPOINT_LABEL,
@@ -28,14 +20,14 @@ from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, S
 from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 from cloud_agent_host.network.chat_sandbox_network import CHAT_BOOTSTRAP_NETWORK, CHAT_OFFLINE_DNS
 from cloud_agent_host.observe import guest_observer
+from cloud_agent_shared.environment_snapshots import snapshot_image_reference
 
 if TYPE_CHECKING:
     import builtins
 
 
-# Kata exec cannot acquire capabilities outside the container's bounding set.
-# Only the fixed guest-root helpers use these: tracing, self-test UID drops,
-# socket ownership, and reading/signalling member process receipts.
+# Kata exec cannot acquire capabilities outside the container's bounding set. Only the fixed
+# guest-root helpers use these.
 KATA_HELPER_CAPABILITIES = (
     "BPF",
     "PERFMON",
@@ -46,11 +38,9 @@ KATA_HELPER_CAPABILITIES = (
     "KILL",
     "SYS_PTRACE",
 )
-# ``AGENT_SANDBOX_EXTRA_ARGS`` follow the platform's own ``docker create``
-# flags, so a later spelling would win. These would undo what those flags
-# establish: the chat's identity and restart behaviour, a secret-free
-# environment, state in the writable layer, the unprivileged user and its
-# security profile, the one guarded network and resolver, or the limits.
+# ``AGENT_SANDBOX_EXTRA_ARGS`` follow the platform's own flags, so a later spelling would win. These
+# would undo the chat's identity, restart behaviour, state in the writable layer, unprivileged user,
+# security profile, guarded network or limits.
 _REFUSED_EXTRA_ARGS = frozenset(
     {
         "--rm",
@@ -108,9 +98,8 @@ _REFUSED_EXTRA_ARGS = frozenset(
         "--pids-limit",
     }
 )
-# Docker's short flags, as the long options they spell, and the hidden aliases
-# it still accepts. A short flag that takes a value ends a combined group such
-# as ``-itu0``: the rest of the token is that value.
+# Docker's short flags as long options, and its hidden aliases. A short flag that takes a value ends
+# a combined group such as ``-itu0``: the rest of the token is that value.
 _EXTRA_ARG_SHORT_FLAGS = {
     "a": "--attach",
     "c": "--cpu-shares",
@@ -131,11 +120,7 @@ _EXTRA_ARG_ALIASES = {"--net": "--network", "--net-alias": "--network-alias"}
 
 
 def _extra_arg_options(token: str) -> list[str]:
-    """Name the options one extra-argument token sets, as Docker reads it.
-
-    A token that is not an option -- the value of the one before it -- sets
-    none.
-    """
+    """Name the options one extra-argument token sets, as Docker reads it; none for a bare value."""
     if token.startswith("--"):
         option = token.split("=", 1)[0]
         return [_EXTRA_ARG_ALIASES.get(option, option)]
@@ -149,16 +134,37 @@ def _extra_arg_options(token: str) -> list[str]:
     return options
 
 
-# PID 1 contains no chat credential and owns no chat state outside the
-# container writable layer. A reconnectable protocol bridge may later replace
-# this inert process as a latency optimization; continuity does not depend on
-# it. Docker's ``--init`` owns signal forwarding/reaping, while one never-
-# respawned child avoids manufacturing a same-UID process event every hour.
+# PID 1 holds no chat credential or state. ``--init`` forwards signals and reaps; one
+# never-respawned child avoids a same-UID process event every hour.
 
 _INIT_COMMAND = (
     'trap \'kill "$child" 2>/dev/null; wait "$child"; exit 0\' TERM INT; '
     'sleep 2147483647 & child=$!; wait "$child"'
 )
+
+
+def _require_create_image(
+    spec: ChatSandboxSpec,
+    image: str | None,
+    *,
+    checkpoint_id: str | None,
+    environment_snapshot: tuple[str, str] | None,
+) -> None:
+    """Refuse an image that is not the checkpoint's, the snapshot's or the spec's own."""
+    if checkpoint_id is not None and environment_snapshot is not None:
+        raise SandboxError("a chat sandbox comes from a checkpoint or a snapshot, not both")
+    if checkpoint_id is not None:
+        if image != checkpoint_image_reference(spec.sandbox_id, checkpoint_id):
+            raise SandboxError("chat sandbox restore image does not match its checkpoint")
+    elif environment_snapshot is not None:
+        if image != snapshot_image_reference(*environment_snapshot):
+            raise SandboxError("chat sandbox image does not match its environment snapshot")
+    elif (
+        image is not None
+        and spec.sandbox_image_digest is not None
+        and image != spec.sandbox_image_digest
+    ):
+        raise SandboxError("chat sandbox image override does not match its immutable digest")
 
 
 class ContainerCreationMixin:
@@ -174,16 +180,14 @@ class ContainerCreationMixin:
         checkpoint_id: str | None = None,
         environment_snapshot: tuple[str, str] | None = None,
     ) -> builtins.list[str]:
-        """Compose a no-secret, no-chat-volume ``docker create`` command.
+        """Compose a ``docker create`` command with no secret and no chat volume.
 
-        ``checkpoint_id`` recreates a moved group: the image is that
-        checkpoint's local image and nothing else, and the container records
-        which checkpoint it came from. ``environment_snapshot`` (owner hash,
-        snapshot id) creates a new group from an installation snapshot, the
-        same way.
+        ``checkpoint_id`` recreates a moved group from that checkpoint's local image;
+        ``environment_snapshot`` (owner hash, snapshot id) creates a new group from an installation
+        snapshot.
         """
         self._validate_extra_args()
-        require_create_image(
+        _require_create_image(
             spec, image, checkpoint_id=checkpoint_id, environment_snapshot=environment_snapshot
         )
         argv = [
@@ -209,17 +213,12 @@ class ContainerCreationMixin:
             CHAT_WORKDIR,
             "--user",
             f"{self.backend.uid}:{self.backend.gid}",
-            # Docker retains the create-time network as immutable primary
-            # metadata even after disconnect. Use its daemon-stable bridge as
-            # a dormant anchor, then attach the group bridge and disconnect
-            # this one while the container is still stopped. No untrusted code
-            # runs until start() verifies the group bridge is the sole network.
+            # Docker keeps the create-time network as primary metadata even after disconnect. Its
+            # stable bridge is a dormant anchor, replaced by the group bridge while the container is
+            # still stopped.
             "--network",
             CHAT_BOOTSTRAP_NETWORK,
-            # Docker resolves relay aliases through 127.0.0.11 and forwards
-            # every other name to this server from the container's namespace:
-            # the deployment's one resolver, the only DNS the host's rules let
-            # a group reach. A Kata guest is given the same server directly.
+            # The deployment's one resolver, the only DNS the host's rules let a group reach.
             "--dns",
             (
                 str(self.backend.sandbox_network.dns_server)
@@ -245,9 +244,7 @@ class ContainerCreationMixin:
             ),
         ]
         if spec.disk_limit_mib:
-            # Docker enforces this against the writable layer. Unsupported
-            # drivers/backing filesystems reject creation; never retry without
-            # the requested quota or pretend it was applied.
+            # Never retry without the quota: a driver that cannot enforce it must reject creation.
             argv += ["--storage-opt", f"size={spec.disk_limit_mib}M"]
         for uid in (*ENVIRONMENT_UIDS, *ACTION_UIDS):
             argv += [
@@ -264,13 +261,9 @@ class ContainerCreationMixin:
                 ),
             ]
         if self.backend.runtime == KATA_RUNTIME:
-            # The eBPF program is loaded by a trusted root helper *inside* the
-            # Kata guest.  Its journal is root-only and ephemeral; agent UIDs
-            # cannot read, forge, or retain it across a guest restart.
-            #
-            # Kata limits even privileged exec to this bounding set. The
-            # ordinary member exec path explicitly sets no-new-privileges;
-            # Kata does not inherit PID 1's setting for docker exec.
+            # The guest-root observer's journal is root-only and ephemeral. Kata limits even a
+            # privileged exec to this bounding set; the member exec path sets no-new-privileges
+            # itself, which Kata does not inherit from PID 1.
             for capability in KATA_HELPER_CAPABILITIES:
                 argv += ["--cap-add", capability]
             argv += [
@@ -290,12 +283,9 @@ class ContainerCreationMixin:
         return argv
 
     def _validate_extra_args(self) -> None:
-        """Reject options that would defeat retained ownership, secret or isolation rules.
+        """Reject options that would defeat ownership, secret or isolation rules.
 
-        Options are read the way Docker reads them: a long option with or
-        without ``=value`` or through a hidden alias, a short flag alone or
-        inside a combined group. Only the option is named in the refusal,
-        never its value, which may be a secret.
+        The refusal names only the option, never its value, which may be a secret.
         """
         for token in self.backend.extra_args:
             for option in _extra_arg_options(token):
@@ -303,6 +293,3 @@ class ContainerCreationMixin:
                     raise SandboxError(
                         f"AGENT_SANDBOX_EXTRA_ARGS option {option!r} is unsafe for retained chats"
                     )
-
-
-__all__ = ["KATA_HELPER_CAPABILITIES", "ContainerCreationMixin"]

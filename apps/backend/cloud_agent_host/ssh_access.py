@@ -1,38 +1,23 @@
 """Apply a sandbox group's SSH state: member files in the guest, exceptions on the host.
 
-The control plane sends the whole state (:class:`cloud_agent_shared.ssh_access.SshAccess`)
-at every turn of a group that has one, through the runner, and pushes it
-whenever its owner changes something. This module converges the retained
-container and the host toward it, in three steps under one per-group lock:
+This converges the retained container and the host toward the control plane's whole state
+(:class:`cloud_agent_shared.ssh_access.SshAccess`), in three steps under a per-group lock:
 
-1. **The newest state, as guest root.** A root-owned file under
-   ``/run/agent-members`` (which members cannot write) records the newest
-   state this group was sent: its revision and, per chat, the digest of every
-   server entry it allows (no keys). A state at least as new replaces it; an
-   older one is still applied, but only as far as the newest allows, so a late
-   delivery cannot reopen what a newer one closed, and is never skipped
-   either. The same step removes the SSH directory of every slot whose chat the
-   newest state allows nothing. Guest root without capabilities, as in a runc
-   container, cannot open a member's tmpfs; such a slot is cleared in step 3
-   by its own member instead.
-2. **Host exceptions.** For a state that is the newest, the group bridge's
-   ``ssh_targets`` become exactly its ``IPv4:port`` pairs. An older state
-   leaves them alone.
-3. **Member files, as each member's own UID.** Keys are written only for the
-   member whose turn the state starts, from that turn's own claim, so every key
-   in a member's sandbox is one its running turn's output redactor knows. Every
-   other member, and every member on a push, can only lose servers: a server
-   the newest state no longer allows, or allows with another key, is removed.
-   A server enabled during a turn arrives with the member's next turn. Writing
-   as the member means a symlink the member planted can only ever redirect a
-   write to somewhere the member could already write.
+1. **The newest state, as guest root.** A root-owned file that members cannot write records
+   the newest state sent. An older one is still applied, but only as far as the newest allows,
+   so a late delivery cannot reopen what a newer one closed. The step also removes the SSH
+   directory of every slot whose chat is allowed nothing.
+2. **Host exceptions.** For the newest state, the bridge's ``ssh_targets`` become exactly its
+   ``IPv4:port`` pairs.
+3. **Member files, as each member's own UID**, so a planted symlink only redirects a write to
+   somewhere the member could already write. Keys are written only for the member whose turn the
+   state starts, so every key in a sandbox is one its running turn's output redactor knows;
+   every other member can only lose servers.
 
-When a newest state fails after it was recorded, or the gate itself fails or
-times out and so may have recorded it, the bridge's exceptions are cleared, so
-the group fails closed until a state applies whole.
+When a newest state may have been recorded but did not apply whole, the bridge's exceptions
+are cleared, so the group fails closed.
 
-Keys travel on stdin, never in argv, and live only in tmpfs: they are gone when
-the container stops and never reach the workspace, a snapshot or an archive.
+Keys travel on stdin, never in argv, and live only in tmpfs.
 """
 
 from __future__ import annotations
@@ -159,12 +144,8 @@ def narrow_payload(slot_id: int, keep: set[str]) -> dict[str, Any]:
     return {"mode": "narrow", "ssh_dir": ssh_dir(slot_id), "keep": sorted(keep)}
 
 
-# Guest root, trusted host input only. /run/agent-members is root-owned and
-# only searchable by members, so nothing a member does can put a file at the
-# state path or replace a slot's mount point; both are still opened without
-# following links. A slot directory is the member's own tmpfs: it is opened
-# with O_NOFOLLOW and its ``ssh`` entry is removed relative to that handle,
-# never through a path, whatever the member put there.
+# Guest root, trusted host input only. A slot directory is the member's own tmpfs: it is opened
+# with O_NOFOLLOW and its ``ssh`` entry is removed relative to that handle, never through a path.
 _GATE_SCRIPT = r"""
 import errno
 import json
@@ -214,9 +195,8 @@ for slot in range(request["capacity"]):
     except (FileNotFoundError, NotADirectoryError):
         continue
     except PermissionError:
-        # Root without CAP_DAC_OVERRIDE (a runc container drops every
-        # capability) cannot open a member's private tmpfs; its member
-        # clears it instead.
+        # Root without CAP_DAC_OVERRIDE (a runc container) cannot open a
+        # member's private tmpfs; its member clears it instead.
         unopened.append(slot)
         continue
     except OSError as error:
@@ -246,12 +226,9 @@ json.dump(
 )
 """
 
-# The member's own UID. ``write`` builds the new directory beside the old one
-# and swaps it in, so a reader never sees half a configuration, then makes sure
-# the first line of its ``~/.ssh/config`` includes it. OpenSSH restores the
-# including file's ``Host`` context after an ``Include``, so the owner's own
-# lines below it keep applying to every host. ``narrow`` only removes: each
-# server's directory goes out of the include's glob in one rename.
+# The member's own UID. ``write`` swaps the new directory in, so a reader never sees half a
+# configuration. OpenSSH restores the including file's ``Host`` context after an ``Include``, so
+# the owner's own lines below it keep applying to every host.
 _MEMBER_SCRIPT = r"""
 import json
 import os
@@ -342,12 +319,7 @@ os.chmod(config, 0o600)
 def _newest(
     stdout: bytes, capacity: int
 ) -> tuple[bool, int, dict[str, set[str]], set[int], set[int]]:
-    """The gate's answer, checked: guest output decides nothing on the host but member files.
-
-    The last item is the slots the gate could not open, which their own
-    members clear; each must be a slot of this sandbox the newest state keeps
-    nothing in.
-    """
+    """The gate's answer, checked; the last item is the slots its own member must clear."""
     try:
         verdict = load_guest_json(stdout)
         fresh = verdict["fresh"]
@@ -378,11 +350,8 @@ def apply_ssh_access(
 ) -> dict[str, Any]:
     """Converge one running group toward ``access`` and the newest state it was sent.
 
-    ``starting_thread_id`` is the member whose turn this state starts, the only
-    one that receives keys; a push names none. ``newest`` is False for a state
-    older than one already recorded, which was applied only as far as the
-    newest allows. The caller proves the group network first, so the bridge
-    exists and the host rules are verified.
+    Only ``starting_thread_id``, the member whose turn this state starts, receives keys. The
+    caller proves the group network first.
     """
     residents = access.resident_members()
     slots = {member.thread_id: int(member.slot_id or 0) for member in residents}
@@ -419,10 +388,8 @@ def apply_ssh_access(
                     + gate.stderr.decode("utf-8", "replace")[-300:]
                 )
         except Exception:
-            # The gate records the newest state before it clears any slot, so
-            # one that failed or timed out may have recorded this state with
-            # nothing after it in place. Older states then leave the bridge
-            # alone, so it is closed here rather than left open.
+            # A gate that failed may have recorded this state with nothing after it in place,
+            # and older states then leave the bridge alone.
             _close_bridge(manager, spec)
             raise
         fresh, revision, allowed, keep, clear = _newest(gate.stdout, spec.resident_slot_capacity)
@@ -442,8 +409,7 @@ def apply_ssh_access(
                 else:
                     payload = narrow_payload(slot, permitted)
                 payloads.append((slot, payload))
-            # A slot the gate could not open as root holds nothing the newest
-            # state allows: its member removes every server it holds, as itself.
+            # Slots the gate could not open as root: their members remove every server.
             payloads += [(slot, narrow_payload(slot, set())) for slot in sorted(clear)]
             for slot, payload in payloads:
                 result = manager.exec_capture(
@@ -462,8 +428,7 @@ def apply_ssh_access(
                     )
         except Exception:
             if fresh:
-                # The newest state is recorded but not in place: close the
-                # bridge rather than leave an older selection open behind it.
+                # Recorded but not in place: leave no older selection open behind it.
                 _close_bridge(manager, spec)
             raise
     return {"newest": fresh, "revision": revision}
@@ -473,18 +438,3 @@ def _close_bridge(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> None:
     """Drop every SSH exception of the group's bridge, without masking the failure."""
     with contextlib.suppress(Exception):
         manager.network.sync_ssh_targets(spec, set())
-
-
-__all__ = [
-    "STATE_FILE",
-    "apply_ssh_access",
-    "host_key_alias",
-    "include_line",
-    "member_home",
-    "narrow_payload",
-    "render_config",
-    "render_known_hosts",
-    "server_dir",
-    "ssh_dir",
-    "write_payload",
-]

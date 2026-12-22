@@ -1,27 +1,16 @@
 """Durable hand-off of a captured initial archive to a background S3 upload.
 
-The pre-prompt baseline is fixed when its bundle is written while the
-supervisor holds every writer frozen: from then on its bytes are a file the
-Sandbox Manager owns, and nothing the resident CLI or the prompt does inside
-the container can change them. Only that capture has to precede the first
-prompt. The upload of those exact bytes may follow it, provided the bundle
-cannot be lost while the container's initial marker says it was prepared:
-once the CLI has run, the workspace no longer rebuilds it.
+The baseline is fixed once its bundle is written behind the supervisor's writer freeze, so only the
+capture has to precede the first prompt; the upload of those exact bytes may follow it. The bundle
+must not be lost while the container's initial marker says it was prepared: once the CLI has run,
+the workspace no longer rebuilds it.
 
-Each hand-off is one directory under the Sandbox Manager-only archive state
-directory, named by the one S3 key it writes (namespace, sandbox, generation):
-
-* ``bundle.tar.gz``: the exact bundle the marker names, fsynced;
-* ``marker.json``: that marker's canonical bytes;
-* ``committed``: present once the marker is published inside the container.
-
-An entry is renamed into place before the container's marker is written and
-committed only after that write returned. A committed entry therefore always
-has its marker, and is uploaded in the background, again after a restart,
-until S3 holds the object. An entry that never committed belongs to a capture
-that returned no receipt: the runner admitted no prompt, the frozen workspace
-still holds those bytes, and the probe's rebuild covers it exactly as it did
-before uploads were deferred. Start removes it.
+Each hand-off is one directory, named by the one S3 key it writes: ``bundle.tar.gz``, the exact
+bytes the marker names; ``marker.json``, that marker; and ``committed``, present once the marker is
+in the container. The entry is renamed into place before the container's marker is written. A
+committed entry is uploaded, again after a restart, until S3 holds the object. An entry that never
+committed belongs to a capture that returned no receipt, whose frozen workspace a probe can still
+rebuild; start removes it.
 
 The directory holds no credentials, and no sandbox mounts it.
 """
@@ -50,17 +39,15 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 GIB: Final = 1024 * 1024 * 1024
-#: The directory under ``AGENT_SANDBOX_ARCHIVE_STATE_DIR``; each deployment
-#: namespace has its own child, so sibling Sandbox Managers never share one.
+#: The directory under ``AGENT_SANDBOX_ARCHIVE_STATE_DIR``; each deployment namespace has its own
+#: child.
 INITIAL_UPLOAD_DIRNAME: Final = "initial-uploads"
-#: Published bundles waiting for S3, plus the worst case of each one being
-#: written. Past it a capture stores its bundle before returning, as before.
+#: Published bundles waiting for S3, plus the worst case of each one being written. Past it a
+#: capture stores its bundle before returning.
 DEFAULT_INITIAL_UPLOAD_BUDGET_BYTES: Final = 8 * GIB
-#: Seconds before the next background attempt at an entry, by failure count;
-#: the last one repeats until S3 holds the object.
+#: Seconds before the next attempt at an entry, by failure count; the last one repeats.
 INITIAL_UPLOAD_RETRY_DELAYS_S: Final = (5.0, 30.0, 120.0, 600.0)
-#: How often the worker looks for an entry no capture woke it for, such as
-#: one a restart left or one waiting for a policy.
+#: How often the worker looks for an entry no capture woke it for.
 INITIAL_UPLOAD_POLL_S: Final = 60.0
 _BUNDLE: Final = "bundle.tar.gz"
 _MARKER: Final = "marker.json"
@@ -86,17 +73,12 @@ class InitialUploadReservation:
     entry_id: str
     directory: Path
     stream: BinaryIO
-    reserved_bytes: int
 
 
 class InitialUploadSpool:
     """The hand-off directory of one deployment namespace."""
 
     def __init__(self, root: Path, *, budget_bytes: int = DEFAULT_INITIAL_UPLOAD_BUDGET_BYTES):
-        if isinstance(budget_bytes, bool) or not isinstance(budget_bytes, int):
-            raise ValueError("initial upload spool budget must be a positive integer")
-        if budget_bytes <= 0:
-            raise ValueError("initial upload spool budget must be a positive integer")
         self._root = root
         self._budget = budget_bytes
         self._lock = threading.Lock()
@@ -158,7 +140,7 @@ class InitialUploadSpool:
                 },
             )
             return None
-        return InitialUploadReservation(entry_id, directory, stream, max_bytes)
+        return InitialUploadReservation(entry_id, directory, stream)
 
     def publish(
         self, reservation: InitialUploadReservation, *, marker: bytes, size: int
@@ -172,9 +154,8 @@ class InitialUploadSpool:
             os.fsync(stream.fileno())
         _sync_directory(reservation.directory)
         target = self._root / reservation.entry_id
-        # Never over an existing entry: ``reserve`` refused a held one, and
-        # this fails rather than replace one that appeared since. Renaming
-        # onto the empty directory just made replaces it atomically.
+        # Fails rather than replace an entry that appeared since ``reserve``. Renaming onto the
+        # empty directory just made replaces it atomically.
         os.mkdir(target, 0o700)
         try:
             os.rename(reservation.directory, target)
@@ -190,9 +171,8 @@ class InitialUploadSpool:
     def commit(self, entry: SpooledInitialUpload) -> None:
         """Record that the container's marker names ``entry``: it is uploaded from now on.
 
-        ``committed`` is visible to :meth:`entries` before the directory is
-        synced, so the commit holds the entry's claim: an uploader cannot
-        store and remove the entry until the commit is durable.
+        ``committed`` is visible to :meth:`entries` before the directory is synced, so the commit
+        holds the entry's claim: no uploader may remove the entry before the commit is durable.
         """
         with self._lock:
             claim = self._claims.setdefault(entry.entry_id, threading.Lock())
@@ -207,7 +187,7 @@ class InitialUploadSpool:
             _sync_directory(entry.directory)
 
     def discard(self, handoff: InitialUploadReservation | SpooledInitialUpload) -> None:
-        """Drop a hand-off no committed marker names; the old synchronous rules apply."""
+        """Drop a hand-off no committed marker names."""
         if isinstance(handoff, InitialUploadReservation):
             handoff.stream.close()
         _remove_tree(handoff.directory)
@@ -230,9 +210,8 @@ class InitialUploadSpool:
     def claim(self, entry_id: str, *, timeout: float) -> Iterator[None]:
         """Let one uploader in this process at a time hold ``entry_id``.
 
-        A probe and the background worker may both reach one entry; S3's
-        conditional write keeps either order correct, and this keeps the
-        second from uploading again once the first removed it.
+        S3's conditional write keeps a probe and the background worker correct in either order; this
+        keeps the second from uploading again.
         """
         with self._lock:
             claim = self._claims.setdefault(entry_id, threading.Lock())
@@ -251,11 +230,9 @@ class InitialUploadSpool:
     def open_bundle(
         self, entry: SpooledInitialUpload, *, size: int, sha256: str
     ) -> BinaryIO | None:
-        """Open the bundle for upload, or ``None`` once it lost the marked bytes.
+        """Open the bundle for upload, or drop the entry and return ``None`` if it lost its bytes.
 
-        A bundle without the marked size and SHA-256 can never become the
-        marked object: it is removed, and a probe rebuilds from the workspace
-        instead, which fails closed if that has changed too.
+        A probe then rebuilds from the workspace, which fails closed if that has changed too.
         """
         try:
             stream = cast("BinaryIO", (entry.directory / _BUNDLE).open("rb"))
@@ -284,7 +261,7 @@ class InitialUploadSpool:
 
     def remove(self, entry: SpooledInitialUpload) -> None:
         """Forget ``entry``: S3 holds its object, or it can never be uploaded."""
-        # Uncommit first, so a crash part-way leaves an entry start discards.
+        # First, so a crash part-way leaves an entry that start discards.
         with contextlib.suppress(FileNotFoundError):
             (entry.directory / _COMMITTED).unlink()
         _remove_tree(entry.directory)
@@ -306,8 +283,8 @@ class InitialUploadSpool:
 class InitialUploadWorker:
     """Upload committed entries in the background until S3 holds each one.
 
-    ``upload`` stores one entry and removes it, returns ``False`` when it
-    cannot try yet (no policy delivered), and raises when an attempt failed.
+    ``upload`` stores one entry and removes it, returns ``False`` when it cannot try yet (no policy
+    delivered), and raises when an attempt failed.
     """
 
     def __init__(
@@ -317,15 +294,11 @@ class InitialUploadWorker:
         *,
         retry_delays_s: tuple[float, ...] = INITIAL_UPLOAD_RETRY_DELAYS_S,
         poll_s: float = INITIAL_UPLOAD_POLL_S,
-        clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        if not retry_delays_s:
-            raise ValueError("initial upload retry delays must not be empty")
         self._spool = spool
         self._upload = upload
         self._retry_delays_s = retry_delays_s
         self._poll_s = poll_s
-        self._clock = clock
         self._condition = threading.Condition()
         self._failures: dict[str, int] = {}
         self._due: dict[str, float] = {}
@@ -371,7 +344,7 @@ class InitialUploadWorker:
                 if not self._woken:
                     timeout = self._poll_s
                     if next_due is not None:
-                        timeout = max(0.0, min(timeout, next_due - self._clock()))
+                        timeout = max(0.0, min(timeout, next_due - time.monotonic()))
                     self._condition.wait(timeout)
 
     def _attempt_due(self) -> float | None:
@@ -393,7 +366,7 @@ class InitialUploadWorker:
                 if self._closing:
                     break
             due = self._due.get(entry.entry_id, 0.0)
-            if due > self._clock():
+            if due > time.monotonic():
                 next_due = due if next_due is None else min(next_due, due)
                 continue
             try:
@@ -402,7 +375,7 @@ class InitialUploadWorker:
                 failures = self._failures.get(entry.entry_id, 0) + 1
                 self._failures[entry.entry_id] = failures
                 delay = self._retry_delays_s[min(failures, len(self._retry_delays_s)) - 1]
-                due = self._clock() + delay
+                due = time.monotonic() + delay
                 self._due[entry.entry_id] = due
                 next_due = due if next_due is None else min(next_due, due)
                 logger.warning(
@@ -436,13 +409,3 @@ def _sync_directory(directory: Path) -> None:
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
-
-
-__all__ = [
-    "DEFAULT_INITIAL_UPLOAD_BUDGET_BYTES",
-    "INITIAL_UPLOAD_DIRNAME",
-    "InitialUploadReservation",
-    "InitialUploadSpool",
-    "InitialUploadWorker",
-    "SpooledInitialUpload",
-]

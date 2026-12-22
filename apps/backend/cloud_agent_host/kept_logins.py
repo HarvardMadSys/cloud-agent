@@ -1,31 +1,12 @@
 """The host's half of keeping an owner's sign-in across their chats.
 
-The protocol is :mod:`cloud_agent_shared.kept_logins`. Every step here runs
-as the chat's member, in the member's own login dir on its tmpfs
-(:func:`cloud_agent_host.subscription_sign_in.member_login_dir`), with the
-login file on stdin or stdout, never in an argument, the environment or a
-log:
+The protocol is :mod:`cloud_agent_shared.kept_logins`. Every step runs as the chat's member, in
+its own login dir on its tmpfs, with the login file on stdin or stdout, never in an argument,
+the environment or a log.
 
-- :func:`sync_kept_login`, before the CLI starts, after the slot's reap:
-  takes the kept sign-in in, drops a forgotten one, or makes a login whose
-  kept sign-in is gone a new sign-in
-  (:func:`~cloud_agent_shared.kept_logins.kept_login_action`).
-- :func:`read_kept_login`, at the end of a turn: copies the chat's login out
-  when it is a new sign-in, or a refresh of the kept file it descends from.
-  The chat's own login, with no marker, is never read.
-- :func:`mark_kept_login`, before a new sign-in is given and once the control
-  plane has answered a copy: records it as what the chat last gave.
-- :func:`take_new_sign_in`, the moment the owner's sign-in in the chat's
-  Terminal succeeds, with no turn and no lease: the control plane takes the
-  new sign-in, and only a new one, so the owner's other chats start with it
-  at once. The chat is marked with it as it is taken, and marked new again
-  where the control plane certainly did not store it.
-
-Only the vendor's one login file is read or written
-(``SubscriptionVendor.kept_login_file``), and only as a regular file no larger
-than a login can be. A link where that file or its directory should be is
-never followed by a write: the write replaces the link, so it never leaves
-the login dir.
+Only the vendor's one login file is read or written, and only as a regular file no larger than
+a login can be. A write replaces a link at that file or its directory instead of following it,
+so it never leaves the login dir.
 """
 
 from __future__ import annotations
@@ -57,13 +38,11 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
     from cloud_agent_host.supervisor.shared_session_state import SharedSessionState
 
-#: How long one step may take: each reads or writes one small file on a tmpfs.
 KEPT_STEP_TIMEOUT_S = 20.0
 _DIGEST = re.compile(rb"[0-9a-f]{64}")
 
-# The SHA-256 of the login file, or "-" when there is no regular file at its
-# name or one larger than a login can be, then the marker's letters and
-# digits, or "-". Only the digest leaves the sandbox.
+# The SHA-256 of the login file, or "-", then the marker, or "-". Only the digest leaves the
+# sandbox.
 _STATE = (
     'set -eu; login="$1"; file="$login/$2"; marker="$login/$3"; max="$4"; '
     "digest=-; mark=; "
@@ -73,8 +52,7 @@ _STATE = (
     'then mark=$(head -c 64 -- "$marker" | tr -cd 0-9a-z); fi; '
     'printf "%s %s\\n" "$digest" "${mark:--}"'
 )
-# The kept file from stdin, at its name through a new file beside it and a
-# rename, then the marker the same way. A link at the login dir or at the
+# The kept file from stdin, then its marker, each by rename. A link at the login dir or at the
 # file's own directory is removed first, so the write stays on the tmpfs.
 _RESTORE = (
     'set -eu; login="$1"; file="$login/$2"; marker="$login/$3"; digest="$4"; umask 077; '
@@ -93,13 +71,10 @@ _MARK = (
     'new=$(mktemp "$login/.kept.XXXXXX"); trap \'rm -f -- "$new"\' EXIT; '
     'printf "%s" "$digest" > "$new"; mv -fT -- "$new" "$marker"; trap - EXIT'
 )
-# A forgotten sign-in: the login file and the marker.
 _FORGET = 'set -eu; login="$1"; rm -f -- "$login/$2" "$login/$3"'
-# The marker on the first line, then the login file itself. Exit 4, before
-# the file is opened, when the marker is neither a kept file's SHA-256 nor a
-# new sign-in's, or, with "new" as the fifth argument, anything but a new
-# sign-in's: the chat's own login is never read. Exit 3 when there is no
-# regular file at its name no larger than a login can be.
+# The marker on the first line, then the login file itself. Exit 4, before the file is opened,
+# when the marker shows the chat's own login (or, with "new" as the fifth argument, anything
+# but a new sign-in); exit 3 when there is no regular file no larger than a login can be.
 _READ = (
     'set -eu; login="$1"; file="$login/$2"; marker="$login/$3"; max="$4"; only="$5"; '
     'test -f "$marker" && test ! -L "$marker" || exit 4; '
@@ -110,11 +85,8 @@ _READ = (
     'test "$(stat -c %s -- "$file")" -le "$max" || exit 3; '
     'printf "%s\\n" "$mark"; exec cat -- "$file"'
 )
-# A new sign-in taken to be kept, marked with its SHA-256 before the control
-# plane stores it: only while the chat still holds it, marked new, as a
-# regular file no larger than a login can be. Exit 5, leaving everything as
-# it is, when it is not that sign-in any more: made again, refreshed, or
-# given by a turn's end meanwhile.
+# A new sign-in, marked with its SHA-256 before the control plane stores it. Exit 5, changing
+# nothing, when the chat no longer holds exactly that sign-in, marked new.
 _TAKE_NEW = (
     'set -eu; login="$1"; file="$login/$2"; marker="$login/$3"; digest="$4"; max="$5"; '
     "umask 077; "
@@ -127,8 +99,8 @@ _TAKE_NEW = (
     'new=$(mktemp "$login/.kept.XXXXXX"); trap \'rm -f -- "$new"\' EXIT; '
     'printf "%s" "$digest" > "$new"; mv -fT -- "$new" "$marker"; trap - EXIT'
 )
-# A taken sign-in the control plane certainly did not store: marked new
-# again, only while the chat's marker is still the SHA-256 it was taken with.
+# A taken sign-in the control plane certainly did not store: marked new again, only while the
+# marker is still the SHA-256 it was taken with.
 _GIVE_BACK = (
     'set -eu; login="$1"; marker="$login/$2"; digest="$3"; umask 077; '
     'test -d "$login" && test ! -L "$login" || exit 0; '
@@ -203,11 +175,10 @@ def sync_kept_login(
     user_uid: int,
     user_gid: int,
 ) -> KeptLoginAction | None:
-    """Before a chat's CLI starts: take the kept sign-in in, or drop a forgotten one.
+    """Before a chat's CLI starts: bring its login in line with the kept one.
 
-    Returns what was done; ``None`` when the chat's own login stays as it is.
-    Raises :class:`SandboxError` when a step fails: the caller goes on with
-    the chat's own login, which the CLI's own check then judges.
+    Returns what was done, ``None`` when the chat's own login stays. On a
+    :class:`SandboxError` the caller goes on with the chat's own login.
     """
     login_file = _login_file(kept.runtime)
     login_dir = member_login_dir(slot_id, thread_id)
@@ -252,11 +223,8 @@ def read_kept_login(
 ) -> KeptLoginCopy | None:
     """At the end of a turn: the chat's login, when it is a new sign-in or a refresh.
 
-    ``None`` when the chat holds no login, the kept file it last took or gave,
-    or its own login, made where nothing was kept, which is never read; and
-    for a file that is not a whole login, cut short as its CLI rewrites it,
-    which the next turn's end reads again. ``new_only``: only a new sign-in,
-    never a refresh of a kept one.
+    ``None`` too for a file its CLI is still rewriting, which the next turn's end reads again.
+    ``new_only``: never a refresh of a kept one.
     """
     result = _step(
         manager,
@@ -292,24 +260,11 @@ def read_kept_login(
 def nothing_was_kept(exc: Exception) -> bool:
     """Whether a failed upload proves the control plane stored nothing.
 
-    True when the request never reached it (no connection was made) or when
-    it answered and refused the copy with a 4xx status, a lost lease's 409
-    included. False for a failure after the request was sent, such as a read
-    timeout or a connection dropped mid-answer, and for a 5xx: a proxy's 502
-    or 504, or a 500 raised after the keep committed, may come after the copy
-    was stored, and its answer lost.
+    A 5xx, a read timeout or a dropped connection may come after the copy was stored.
     """
     if isinstance(exc, httpx.HTTPStatusError):
         return 400 <= exc.response.status_code < 500
-    return isinstance(
-        exc,
-        (
-            httpx.ConnectError,
-            httpx.ConnectTimeout,
-            httpx.PoolTimeout,
-            LeaseLost,
-        ),
-    )
+    return isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout, LeaseLost))
 
 
 def mark_kept_login(
@@ -324,8 +279,7 @@ def mark_kept_login(
 ) -> None:
     """Record ``digest`` as the login the chat last gave the control plane.
 
-    Or :data:`KEPT_LOGIN_NEW` again: a new sign-in, marked before it was given,
-    that the control plane did not take.
+    :data:`KEPT_LOGIN_NEW` marks a new sign-in that the control plane did not take.
     """
     if digest != KEPT_LOGIN_NEW and _DIGEST.fullmatch(digest.encode("ascii")) is None:
         raise ValueError("a kept sign-in's marker is its SHA-256")
@@ -352,18 +306,10 @@ def take_new_sign_in(
 ) -> KeptLoginCopy | None:
     """Take the sign-in the owner just made in a chat's Terminal, to keep it; or give it back.
 
-    No lease: like the sign-in terminal, this runs between turns or during
-    one, as the chat's member, in the login dir the terminal wrote. Only a
-    new sign-in is taken, never a refresh of a kept one, which only a turn's
-    end gives, nor the chat's own. Taking it marks the chat with its SHA-256
-    before the control plane stores it, as a turn's end marks a new sign-in
-    before it gives it: a refresh of it is then always sent with that copy
-    as its base, so it never lands over a Forget made meanwhile. ``None``
-    when the chat holds no new sign-in, or no longer the one read.
-    ``give_back`` (the taken copy's SHA-256): the control plane certainly
-    did not store it, so the chat is marked new again, only while its marker
-    is still that SHA-256. Raises :class:`SandboxError` when the chat is no
-    member here, or no longer at ``slot_id``.
+    This holds no lease and may run during a turn. The chat is marked with the SHA-256 before
+    the control plane stores the copy, so a refresh is always sent with that copy as its base
+    and never lands over a Forget made meanwhile. ``None`` when the chat holds no new sign-in.
+    ``give_back`` is the SHA-256 of a copy the control plane certainly did not store.
     """
     from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
 
@@ -419,14 +365,3 @@ def take_new_sign_in(
     if result.returncode != 0:
         raise SandboxError("the chat's new sign-in could not be marked")
     return copy
-
-
-__all__ = [
-    "KEPT_STEP_TIMEOUT_S",
-    "KeptLoginCopy",
-    "mark_kept_login",
-    "nothing_was_kept",
-    "read_kept_login",
-    "sync_kept_login",
-    "take_new_sign_in",
-]

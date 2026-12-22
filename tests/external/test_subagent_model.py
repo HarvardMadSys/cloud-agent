@@ -27,6 +27,7 @@ from typing import Any
 
 import pytest
 from tests.support.claude_cli import ClaudeCli, sse
+from tests.support.model_urls import connection_url
 
 from cloud_agent_host.runtimes import ClaudeCodeRuntime
 
@@ -230,7 +231,7 @@ def _run_delegation(tmp_path, monkeypatch, model, setting, tool_model=None):
     _argv, runtime_env = ClaudeCodeRuntime().prepare_live(
         workdir=str(workdir),
         model=model,
-        model_base_url=f"http://127.0.0.1:{gateway.port}",
+        model_base_url=connection_url("claude-code", f"http://127.0.0.1:{gateway.port}"),
         credential="one-model-grant",
     )
     if setting == "unforced":

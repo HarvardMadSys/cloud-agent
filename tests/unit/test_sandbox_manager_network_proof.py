@@ -1,11 +1,4 @@
-"""The sandbox manager's workspace routes stand on their admission's network proof.
-
-Opening a read or a terminal, or an environment preparation that runs a
-script, is admitted by the supervisor, which proves the group network for that
-request. No route proves it again, and the commands an operation spawns stand
-on that proof. A preparation already done for the running boot runs nothing
-and proves nothing.
-"""
+"""The sandbox manager's workspace routes stand on their admission's network proof."""
 
 from __future__ import annotations
 
@@ -18,11 +11,7 @@ from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_ap
 
 @pytest.mark.asyncio
 async def test_workspace_routes_leave_the_network_proof_to_admission(monkeypatch):
-    """The admission that opens a read, a terminal or a preparation proves the network.
-
-    No route proves it a second time, and a command an operation spawns
-    stands on its admission's proof rather than making another.
-    """
+    """The admission that opens a read, a terminal or a preparation proves the network."""
     supervisor = SharedSupervisor()
     proofs: list[object] = []
     supervisor.workspace_backend.manager.require_network = lambda spec, **_kwargs: proofs.append(

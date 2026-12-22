@@ -31,7 +31,6 @@ class StreamDelta:
 
 
 def _with_delta(value: dict[str, Any], path: tuple[str, ...], delta: str) -> dict[str, Any]:
-    """A copy of ``value`` whose text at ``path`` is ``delta``."""
     head, *rest = path
     inner = value.get(head)
     if rest and isinstance(inner, dict):
@@ -40,31 +39,23 @@ def _with_delta(value: dict[str, Any], path: tuple[str, ...], delta: str) -> dic
 
 
 def _escaped_chars(text: str) -> int:
-    """How many characters ``text`` takes inside a JSON string."""
     return len(json.dumps(text)) - 2
 
 
 class DeltaBatcher:
     """Merge adjacent per-token deltas of one native stream into fewer rows.
 
-    Codex's reasoning and command-output deltas and OpenCode/Kilo's reasoning
-    deltas arrive a few characters at a time, and every row the runner gets is
-    a stored event and a synchronous control-plane request. Only *adjacent*
-    deltas of the *same* stream are merged, so no text is dropped or
-    reordered: the first piece of a quiet stream goes out at once, later ones
-    at most once per :attr:`INTERVAL_S`, and any other protocol line -- the
-    item's completion, the turn's boundary, an interrupt's settlement --
-    first flushes what is gathered (see ``JsonResidentTurn.events_for_line``).
+    Every row is a stored event and a control-plane request. Only *adjacent* deltas of the
+    *same* stream are merged, so no text is dropped or reordered: the first piece goes out
+    at once, later ones at most once per :attr:`INTERVAL_S`, and any other line flushes.
     """
 
     INTERVAL_S = ReplyPreview.INTERVAL_S
-    #: A merged row's line stays within the 4,000 characters a raw row keeps
-    #: of its line, so merging never clips text that separate rows kept whole.
+    #: What a raw row keeps of its line, so merging never clips text.
     MAX_LINE_CHARS = 4000
 
-    def __init__(self, clock: Callable[[], float] | None = None) -> None:
-        """``clock`` is for tests; it defaults to ``time.monotonic``."""
-        self._clock = clock or time.monotonic
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
         self._first: StreamDelta | None = None
         self._key = ""
         self._pieces: list[str] = []

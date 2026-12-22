@@ -1,17 +1,7 @@
 """Take the member window censuses that are due, container by container.
 
-A census is one request to a container's guest, sent over that container's
-long-lived window helper (:mod:`cloud_agent_host.container.census_channel`)
-and answered by the guest's single observer, which handles window requests one
-at a time. One container's censuses therefore go out in order: sending them
-together would only queue them inside the guest. Separate containers have
-separate guests, so they are sampled at once: one after another, every
-concurrent turn on the host would stretch the advertised census period of all
-the others.
-
-Which censuses are due is each window's own answer
-(:meth:`cloud_agent_host.observe.member_window_census.MemberWindow.census_due`); this
-module only takes them.
+Each guest's single observer handles window requests one at a time, so one container's censuses go
+out in order; separate containers are sampled at once.
 """
 
 from __future__ import annotations
@@ -21,32 +11,21 @@ from concurrent.futures import ThreadPoolExecutor
 
 from cloud_agent_host.observe.member_resources import MemberWindowHandle, MemberWindowSampler
 
-#: One window the census loop is about to sample, as it leaves the
-#: supervisor's lock: the handle, its sampler and the census number. Named
-#: because the hand-off is what lets the guest request happen outside the lock,
-#: and a reader has to be able to see that the handle and the sampler are
-#: already known to be present.
+#: One census due, as it leaves the supervisor's lock: the handle, its sampler and its number.
 DueCensus = tuple[MemberWindowHandle, MemberWindowSampler, int]
 
-#: How many containers are sampled at once. The bound keeps a host with many
-#: running turns from starting a burst of Docker clients at once, as when every
-#: container's census helper starts together.
+#: How many containers are sampled at once, so a busy host does not start a burst of Docker clients.
 MAX_PARALLEL_CENSUS_CONTAINERS = 8
 
 
 def _take(censuses: list[DueCensus]) -> None:
-    """One container's censuses, in order. A failed one is a missing cycle."""
     for window, sampler, sequence in censuses:
         with contextlib.suppress(Exception):
             sampler.sample(window, sequence)
 
 
 def take_censuses(by_container: list[list[DueCensus]]) -> None:
-    """Take every due census and return once all of them have answered.
-
-    Waiting for the slowest container keeps the tick's order: the checkpoints
-    built after it fold in every cycle these censuses journaled.
-    """
+    """Take every due census and return once all have answered: later checkpoints fold them in."""
     if len(by_container) <= 1:
         for censuses in by_container:
             _take(censuses)
@@ -57,6 +36,3 @@ def take_censuses(by_container: list[list[DueCensus]]) -> None:
     ) as pool:
         for censuses in by_container:
             pool.submit(_take, censuses)
-
-
-__all__ = ["MAX_PARALLEL_CENSUS_CONTAINERS", "DueCensus", "take_censuses"]

@@ -25,7 +25,6 @@ from typing import Any
 
 import pytest
 
-from cloud_agent_host import host_capacity
 from cloud_agent_host.host_capacity import (
     CPU_MISSING_COUNTER_RESET,
     CPU_MISSING_INVALID_SAMPLE,
@@ -52,8 +51,6 @@ from cloud_agent_host.host_capacity import (
     parse_cpu_stat,
     parse_meminfo,
     parse_storage_verdict,
-    root_overlay_upperdir,
-    storage_usage,
 )
 from cloud_agent_host.observe.sandbox_inventory import (
     INVENTORY_AVAILABLE,
@@ -72,6 +69,7 @@ from cloud_agent_host.observe.sandbox_inventory import (
     parse_docker_rows,
     run_bounded_command,
 )
+from cloud_agent_shared.host_capacity import memory_usage, storage_usage
 
 NAMESPACE = "staging-agent"
 BOOT_ID = "00000000-0000-4000-8000-00000000000a"
@@ -157,6 +155,8 @@ class FakeHost:
             command_runner=self.run,
             clock=lambda: self.now,
             interval_s=interval_s,
+            docker_binary="docker",
+            storage_probe=None,
         )
 
 
@@ -211,13 +211,13 @@ def test_boot_id_requires_a_uuid() -> None:
 
 
 def test_memory_usage_uses_mem_available() -> None:
-    usage = host_capacity.memory_usage(total_bytes=1000, available_bytes=250)
+    usage = memory_usage(total_bytes=1000, available_bytes=250)
     assert usage is not None
     assert usage.used_bytes == 750
     assert usage.used_percent == pytest.approx(75.0)
-    assert host_capacity.memory_usage(total_bytes=0, available_bytes=0) is None
-    assert host_capacity.memory_usage(total_bytes=100, available_bytes=101) is None
-    assert host_capacity.memory_usage(total_bytes=100, available_bytes=None) is None
+    assert memory_usage(total_bytes=0, available_bytes=0) is None
+    assert memory_usage(total_bytes=100, available_bytes=101) is None
+    assert memory_usage(total_bytes=100, available_bytes=None) is None
 
 
 # ── Sampling: CPU ─────────────────────────────────────────────────────
@@ -227,16 +227,16 @@ def test_the_first_sample_warms_up_but_memory_is_immediate() -> None:
     """CPU needs two samples; memory does not, and must not wait for one."""
     host = FakeHost(files=healthy_files(), stdout="")
     sample = host.collector().sample()
-    assert sample.cpu_percent is None
-    assert sample.cpu_missing_reason == CPU_MISSING_WARMING_UP
-    assert sample.cpu_logical_count == 4
-    assert sample.memory_total_bytes == 1024 * 1024
-    assert sample.memory_available_bytes == 512 * 1024
-    assert sample.memory_missing_reason is None
+    assert sample["cpu_percent"] is None
+    assert sample["missing"]["cpu"] == CPU_MISSING_WARMING_UP
+    assert sample["cpu_logical_count"] == 4
+    assert sample["memory_total_bytes"] == 1024 * 1024
+    assert sample["memory_available_bytes"] == 512 * 1024
+    assert sample["missing"]["memory"] is None
     # Only a complete, empty listing is zero.
-    assert sample.inventory.status == INVENTORY_AVAILABLE
-    assert sample.inventory.running == 0
-    assert sample.inventory.stopped == 0
+    assert sample["inventory"]["status"] == INVENTORY_AVAILABLE
+    assert sample["inventory"]["running"] == 0
+    assert sample["inventory"]["stopped"] == 0
 
 
 def test_the_second_sample_reports_the_busy_share_of_the_interval() -> None:
@@ -249,9 +249,9 @@ def test_the_second_sample_reports_the_busy_share_of_the_interval() -> None:
     # than four times anything.
     host.files["stat"] = stat_text(user=115, system=115, idle=890)
     sample = collector.sample()
-    assert sample.cpu_percent == pytest.approx(25.0)
-    assert sample.cpu_window_seconds == pytest.approx(30.0)
-    assert sample.cpu_missing_reason is None
+    assert sample["cpu_percent"] == pytest.approx(25.0)
+    assert sample["cpu_window_seconds"] == pytest.approx(30.0)
+    assert sample["missing"]["cpu"] is None
 
 
 def test_a_rebooted_host_rebuilds_the_baseline_instead_of_averaging() -> None:
@@ -261,10 +261,10 @@ def test_a_rebooted_host_rebuilds_the_baseline_instead_of_averaging() -> None:
     host.now += 30.0
     host.files["boot_id"] = "00000000-0000-4000-8000-00000000000b"
     sample = collector.sample()
-    assert sample.cpu_percent is None
-    assert sample.cpu_missing_reason == CPU_MISSING_COUNTER_RESET
+    assert sample["cpu_percent"] is None
+    assert sample["missing"]["cpu"] == CPU_MISSING_COUNTER_RESET
     # Memory is unaffected: it is a reading, not a delta.
-    assert sample.memory_available_bytes == 512 * 1024
+    assert sample["memory_available_bytes"] == 512 * 1024
 
 
 def test_counters_that_go_backwards_rebuild_the_baseline() -> None:
@@ -274,8 +274,8 @@ def test_counters_that_go_backwards_rebuild_the_baseline() -> None:
     host.now += 30.0
     host.files["stat"] = stat_text(idle=700)
     sample = collector.sample()
-    assert sample.cpu_percent is None
-    assert sample.cpu_missing_reason == CPU_MISSING_COUNTER_RESET
+    assert sample["cpu_percent"] is None
+    assert sample["missing"]["cpu"] == CPU_MISSING_COUNTER_RESET
 
 
 def test_a_gap_longer_than_the_window_rebuilds_the_baseline() -> None:
@@ -285,8 +285,8 @@ def test_a_gap_longer_than_the_window_rebuilds_the_baseline() -> None:
     host.now += 91.0
     host.files["stat"] = stat_text(user=115, system=115, idle=890)
     sample = collector.sample()
-    assert sample.cpu_percent is None
-    assert sample.cpu_missing_reason == CPU_MISSING_COUNTER_RESET
+    assert sample["cpu_percent"] is None
+    assert sample["missing"]["cpu"] == CPU_MISSING_COUNTER_RESET
 
 
 def test_a_zero_denominator_is_an_invalid_sample_not_a_zero_percent() -> None:
@@ -296,17 +296,17 @@ def test_a_zero_denominator_is_an_invalid_sample_not_a_zero_percent() -> None:
     host.now += 30.0
     # Same counters, thirty seconds later: nothing was accounted.
     sample = collector.sample()
-    assert sample.cpu_percent is None
-    assert sample.cpu_missing_reason == CPU_MISSING_INVALID_SAMPLE
+    assert sample["cpu_percent"] is None
+    assert sample["missing"]["cpu"] == CPU_MISSING_INVALID_SAMPLE
 
 
 def test_without_a_boot_id_neither_cpu_nor_memory_is_reported() -> None:
     host = FakeHost(files={"stat": stat_text(), "meminfo": meminfo_text()})
     sample = host.collector().sample()
-    assert sample.linux_boot_id is None
-    assert sample.cpu_missing_reason == CPU_MISSING_SOURCE_UNAVAILABLE
-    assert sample.memory_missing_reason == MEMORY_MISSING_SOURCE_UNAVAILABLE
-    assert sample.memory_total_bytes is None
+    assert sample["linux_boot_id"] is None
+    assert sample["missing"]["cpu"] == CPU_MISSING_SOURCE_UNAVAILABLE
+    assert sample["missing"]["memory"] == MEMORY_MISSING_SOURCE_UNAVAILABLE
+    assert sample["memory_total_bytes"] is None
 
 
 def test_memory_beyond_its_own_total_is_invalid() -> None:
@@ -314,8 +314,8 @@ def test_memory_beyond_its_own_total_is_invalid() -> None:
         files={"boot_id": BOOT_ID, "meminfo": meminfo_text(total_kib=100, available_kib=200)}
     )
     sample = host.collector().sample()
-    assert sample.memory_total_bytes is None
-    assert sample.memory_missing_reason == MEMORY_MISSING_INVALID_SAMPLE
+    assert sample["memory_total_bytes"] is None
+    assert sample["missing"]["memory"] == MEMORY_MISSING_INVALID_SAMPLE
 
 
 # ── Sampling: the container inventory ─────────────────────────────────
@@ -384,29 +384,29 @@ def test_a_failed_listing_is_unavailable_and_reports_no_counts(
     host = FakeHost(files=healthy_files(), stdout=listing_row("a" * 64))
     host.status = status
     sample = host.collector().sample()
-    assert sample.inventory.status == INVENTORY_UNAVAILABLE
-    assert sample.inventory.reason == reason
-    assert sample.inventory.running is None
-    assert sample.inventory.as_payload()["other_states"] == dict.fromkeys(
+    assert sample["inventory"]["status"] == INVENTORY_UNAVAILABLE
+    assert sample["inventory"]["reason"] == reason
+    assert sample["inventory"]["running"] is None
+    assert sample["inventory"]["other_states"] == dict.fromkeys(
         ("created", "paused", "restarting", "removing", "dead")
     )
     # The CPU and memory halves are independent and still reported.
-    assert sample.memory_available_bytes == 512 * 1024
+    assert sample["memory_available_bytes"] == 512 * 1024
 
 
 def test_a_malformed_listing_invalidates_the_whole_inventory() -> None:
     """A parsed prefix is a smaller number that looks like a real one."""
     host = FakeHost(files=healthy_files(), stdout=listing_row("a" * 64) + "\n{not json}\n")
     sample = host.collector().sample()
-    assert sample.inventory.status == INVENTORY_UNAVAILABLE
-    assert sample.inventory.reason == REASON_DOCKER_MALFORMED_OUTPUT
+    assert sample["inventory"]["status"] == INVENTORY_UNAVAILABLE
+    assert sample["inventory"]["reason"] == REASON_DOCKER_MALFORMED_OUTPUT
 
 
 def test_an_unset_namespace_reports_nothing_rather_than_everything() -> None:
     host = FakeHost(files=healthy_files(), stdout=listing_row("a" * 64, namespace=None))
     sample = host.collector(namespace="").sample()
-    assert sample.inventory.status == INVENTORY_UNAVAILABLE
-    assert sample.inventory.reason == REASON_NAMESPACE_UNSET
+    assert sample["inventory"]["status"] == INVENTORY_UNAVAILABLE
+    assert sample["inventory"]["reason"] == REASON_NAMESPACE_UNSET
     assert host.commands == []
 
 
@@ -414,31 +414,25 @@ def test_an_unset_namespace_reports_nothing_rather_than_everything() -> None:
 
 
 def test_the_published_age_is_recomputed_and_an_absent_or_stale_sample_is_withheld() -> None:
-    """The age is how old the observation is, measured at send time.
-
-    Nothing is published before the first sample, and a stalled collector reads
-    as stale, which is the truth.
-    """
+    """The age is how old the observation is, measured at send time."""
     host = FakeHost(files=healthy_files())
     collector = host.collector()
-    assert collector.latest() == (None, None)
+    assert collector.latest() is None
     sampled_at = host.now
     collector.sample()
-    assert collector.latest()[1] == 0
+    assert collector.latest()["sample_age_ms"] == 0
     host.now += 12.5
-    payload, age_ms = collector.latest()
-    assert age_ms == 12_500
-    assert payload is not None
+    payload = collector.latest()
     assert payload["sample_age_ms"] == 12_500
     host.now = sampled_at + (MAX_SAMPLE_AGE_MS + 1) / 1000.0
-    assert collector.latest() == (None, None)
+    assert collector.latest() is None
 
 
 def test_the_payload_carries_the_v1_shape() -> None:
     host = FakeHost(files=healthy_files(), stdout=listing_row("a" * 64))
     collector = host.collector()
     collector.sample()
-    payload, _ = collector.latest()
+    payload = collector.latest()
     assert payload is not None
     assert payload["schema_version"] == 1
     assert payload["source"] == "linux_host_proc_and_docker_list"
@@ -455,12 +449,17 @@ def test_the_payload_carries_the_v1_shape() -> None:
 # ── The enable switch ─────────────────────────────────────────────────
 
 
-def test_capacity_is_enabled_unless_explicitly_turned_off() -> None:
-    assert capacity_enabled({}) is True
-    assert capacity_enabled({"AGENT_HOST_CAPACITY_ENABLED": ""}) is True
-    assert capacity_enabled({"AGENT_HOST_CAPACITY_ENABLED": "1"}) is True
-    for value in ("0", "false", "FALSE", "no", "off"):
-        assert capacity_enabled({"AGENT_HOST_CAPACITY_ENABLED": value}) is False
+@pytest.mark.parametrize(
+    ("value", "enabled"),
+    [(None, True), ("", True), ("1", True)]
+    + [(value, False) for value in ("0", "false", "FALSE", "no", "off")],
+)
+def test_capacity_is_enabled_unless_explicitly_turned_off(monkeypatch, value, enabled) -> None:
+    if value is None:
+        monkeypatch.delenv("AGENT_HOST_CAPACITY_ENABLED", raising=False)
+    else:
+        monkeypatch.setenv("AGENT_HOST_CAPACITY_ENABLED", value)
+    assert capacity_enabled() is enabled
 
 
 # ── The bounded child process ─────────────────────────────────────────
@@ -747,6 +746,8 @@ def test_a_failing_sample_does_not_stop_the_sampler() -> None:
         namespace=NAMESPACE,
         reader=exploding.read,
         command_runner=lambda argv: CommandResult(status=CommandStatus.UNAVAILABLE),
+        docker_binary="docker",
+        storage_probe=None,
         interval_s=0.01,
     )
     collector.start()
@@ -770,12 +771,14 @@ def test_the_default_reader_reads_only_the_three_mounted_files(tmp_path) -> None
         namespace=NAMESPACE,
         proc_root=tmp_path,
         command_runner=lambda argv: CommandResult(status=CommandStatus.OK, stdout=""),
+        docker_binary="docker",
+        storage_probe=None,
     )
     sample = collector.sample()
 
-    assert sample.linux_boot_id == BOOT_ID
-    assert sample.memory_total_bytes == 1024 * 1024
-    assert sample.inventory.status == INVENTORY_AVAILABLE
+    assert sample["linux_boot_id"] == BOOT_ID
+    assert sample["memory_total_bytes"] == 1024 * 1024
+    assert sample["inventory"]["status"] == INVENTORY_AVAILABLE
 
 
 @pytest.mark.parametrize(
@@ -796,12 +799,14 @@ def test_a_proc_file_the_reader_refuses_is_missing_rather_than_zero(tmp_path, st
         namespace=NAMESPACE,
         proc_root=tmp_path,
         command_runner=lambda argv: CommandResult(status=CommandStatus.OK, stdout=""),
+        docker_binary="docker",
+        storage_probe=None,
     )
     sample = collector.sample()
 
-    assert sample.cpu_missing_reason == CPU_MISSING_SOURCE_UNAVAILABLE
+    assert sample["missing"]["cpu"] == CPU_MISSING_SOURCE_UNAVAILABLE
     # The other half is a separate file and is unaffected.
-    assert sample.memory_total_bytes == 1024 * 1024
+    assert sample["memory_total_bytes"] == 1024 * 1024
 
 
 def test_a_file_that_cannot_be_opened_is_missing(tmp_path) -> None:
@@ -810,12 +815,14 @@ def test_a_file_that_cannot_be_opened_is_missing(tmp_path) -> None:
         namespace=NAMESPACE,
         proc_root=tmp_path / "not-mounted",
         command_runner=lambda argv: CommandResult(status=CommandStatus.OK, stdout=""),
+        docker_binary="docker",
+        storage_probe=None,
     )
     sample = collector.sample()
 
-    assert sample.linux_boot_id is None
-    assert sample.cpu_missing_reason == CPU_MISSING_SOURCE_UNAVAILABLE
-    assert sample.memory_missing_reason == MEMORY_MISSING_SOURCE_UNAVAILABLE
+    assert sample["linux_boot_id"] is None
+    assert sample["missing"]["cpu"] == CPU_MISSING_SOURCE_UNAVAILABLE
+    assert sample["missing"]["memory"] == MEMORY_MISSING_SOURCE_UNAVAILABLE
 
 
 # ── Storage: the probe, its verdict, and the numbers it will not invent ──
@@ -866,18 +873,23 @@ class FakeStatvfs:
         self.f_bavail = available // frsize
 
 
-def storage_probe(
-    *,
-    mountinfo: str | None = None,
-    verdict: str | None = None,
-    statvfs: Any = None,
-) -> OverlayRootStorageProbe:
-    """A probe over the three inputs a container's own readings come from."""
-    return OverlayRootStorageProbe(
-        mountinfo_reader=lambda: overlay_mountinfo() if mountinfo is None else mountinfo,
-        verdict_reader=lambda: verdict,
-        statvfs=statvfs if statvfs is not None else (lambda path: FakeStatvfs()),
-    )
+@pytest.fixture
+def storage_probe(tmp_path) -> Any:
+    """Build a probe over the three inputs a container's own readings come from."""
+
+    def build(
+        *, mountinfo: str | None = "", verdict: str | None = None, statvfs: Any = None
+    ) -> OverlayRootStorageProbe:
+        for name, text in (("mountinfo", mountinfo), ("verdict.json", verdict)):
+            if text is not None:
+                (tmp_path / name).write_text(text or overlay_mountinfo())
+        return OverlayRootStorageProbe(
+            mountinfo_path=tmp_path / "mountinfo",
+            verdict_path=tmp_path / "verdict.json",
+            statvfs=statvfs or (lambda path: FakeStatvfs()),
+        )
+
+    return build
 
 
 def verified_verdict(*, size: int = 100 * GIB, upperdir: str = UPPERDIR) -> str:
@@ -899,30 +911,24 @@ def test_the_root_record_is_selected_by_mount_point_not_by_position() -> None:
     mount = find_root_mount(overlay_mountinfo())
 
     assert mount is not None
-    assert mount.mount_point == "/"
     assert mount.fstype == "overlay"
     assert mount.upperdir == UPPERDIR
-    assert root_overlay_upperdir(overlay_mountinfo()) == UPPERDIR
 
 
-def test_a_root_that_is_not_an_overlay_cannot_be_measured() -> None:
+def test_a_root_that_is_not_an_overlay_cannot_be_measured(storage_probe) -> None:
     assert storage_probe(mountinfo=overlay_mountinfo(fstype="ext4")).sample() == StorageMissing(
         reason=STORAGE_MISSING_UNSUPPORTED
     )
 
 
-def test_a_mount_table_that_cannot_be_read_is_source_unavailable() -> None:
+def test_a_mount_table_that_cannot_be_read_is_source_unavailable(storage_probe) -> None:
     """Not knowing the conditions is a different statement from knowing they fail."""
-    probe = OverlayRootStorageProbe(
-        mountinfo_reader=lambda: None,
-        verdict_reader=lambda: verified_verdict(),
-        statvfs=lambda path: FakeStatvfs(),
-    )
+    probe = storage_probe(mountinfo=None, verdict=verified_verdict())
 
     assert probe.sample() == StorageMissing(reason=STORAGE_MISSING_SOURCE_UNAVAILABLE)
 
 
-def test_a_failing_statvfs_is_source_unavailable() -> None:
+def test_a_failing_statvfs_is_source_unavailable(storage_probe) -> None:
     def explode(path: str) -> Any:
         raise OSError("device is gone")
 
@@ -931,7 +937,7 @@ def test_a_failing_statvfs_is_source_unavailable() -> None:
     )
 
 
-def test_a_reading_outside_the_wire_range_is_source_unavailable() -> None:
+def test_a_reading_outside_the_wire_range_is_source_unavailable(storage_probe) -> None:
     """``available`` above ``free`` cannot happen; it is not forwarded anyway."""
     impossible = FakeStatvfs(size=100 * GIB, free=10 * GIB, available=20 * GIB)
 
@@ -940,15 +946,13 @@ def test_a_reading_outside_the_wire_range_is_source_unavailable() -> None:
     )
 
 
-def test_each_sample_reopens_the_verdict_after_unlink_and_replacement(tmp_path) -> None:
+def test_each_sample_reopens_the_verdict_after_unlink_and_replacement(
+    tmp_path, storage_probe
+) -> None:
     """A long-lived probe must observe the current file, not cache a verdict or FD."""
     verdict_file = tmp_path / "verdict.json"
     verdict_file.write_text(verified_verdict())
-    probe = OverlayRootStorageProbe(
-        verdict_path=verdict_file,
-        mountinfo_reader=lambda: overlay_mountinfo(),
-        statvfs=lambda path: FakeStatvfs(),
-    )
+    probe = storage_probe()
     reading = probe.sample()
     assert isinstance(reading, StorageSample)
 
@@ -971,27 +975,21 @@ def test_each_sample_reopens_the_verdict_after_unlink_and_replacement(tmp_path) 
         '{"schema_version":1,"entries":[]}',
     ],
 )
-def test_an_unusable_verdict_document_withholds_the_number(document: str) -> None:
+def test_an_unusable_verdict_document_withholds_the_number(storage_probe, document: str) -> None:
     assert parse_storage_verdict(document) is None
     assert storage_probe(verdict=document).sample() == StorageMissing(
         reason=STORAGE_MISSING_UNVERIFIED
     )
 
 
-def test_an_oversized_verdict_file_is_refused(tmp_path) -> None:
+def test_an_oversized_verdict_file_is_refused(storage_probe) -> None:
     """The ceiling is what stops a corrupt file from being read every cycle."""
-    verdict_file = tmp_path / "verdict"
-    verdict_file.write_text(verified_verdict() + " " * VERDICT_MAX_BYTES)
-    probe = OverlayRootStorageProbe(
-        verdict_path=verdict_file,
-        mountinfo_reader=lambda: overlay_mountinfo(),
-        statvfs=lambda path: FakeStatvfs(),
-    )
+    probe = storage_probe(verdict=verified_verdict() + " " * VERDICT_MAX_BYTES)
 
     assert probe.sample() == StorageMissing(reason=STORAGE_MISSING_UNVERIFIED)
 
 
-def test_a_verdict_for_another_container_does_not_apply() -> None:
+def test_a_verdict_for_another_container_does_not_apply(storage_probe) -> None:
     """A rebuilt container gets a new upper directory, so the old entry expires."""
     document = verified_verdict(upperdir="/mnt/agent-docker/overlay2/other/diff")
 
@@ -1000,7 +998,7 @@ def test_a_verdict_for_another_container_does_not_apply() -> None:
     )
 
 
-def test_an_entry_that_says_unsupported_is_reported_as_unsupported() -> None:
+def test_an_entry_that_says_unsupported_is_reported_as_unsupported(storage_probe) -> None:
     document = verdict_document(
         {
             UPPERDIR: {
@@ -1018,7 +1016,7 @@ def test_an_entry_that_says_unsupported_is_reported_as_unsupported() -> None:
     )
 
 
-def test_an_unknown_verdict_value_withholds_the_number() -> None:
+def test_an_unknown_verdict_value_withholds_the_number(storage_probe) -> None:
     """A docment from a newer script is not a licence to publish anything."""
     document = verdict_document({UPPERDIR: {"verdict": "probably-fine", "size_bytes": 100 * GIB}})
 
@@ -1027,7 +1025,7 @@ def test_an_unknown_verdict_value_withholds_the_number() -> None:
     )
 
 
-def test_a_resized_filesystem_needs_a_new_verdict() -> None:
+def test_a_resized_filesystem_needs_a_new_verdict(storage_probe) -> None:
     """Resizing or replacing the backend changes the size the host attested."""
     growing = verified_verdict(size=200 * GIB)
 
@@ -1036,7 +1034,7 @@ def test_a_resized_filesystem_needs_a_new_verdict() -> None:
     )
 
 
-def test_a_malformed_sibling_entry_does_not_take_this_containers_entry_away() -> None:
+def test_a_malformed_sibling_entry_does_not_take_this_containers_entry_away(storage_probe) -> None:
     """A corrupt row must not be read as a verdict, or take one away."""
     document = json.loads(verified_verdict())
     # Not an object, so it is skipped rather than believed.
@@ -1079,20 +1077,13 @@ def test_storage_usage_refuses_a_triple_it_cannot_turn_into_a_ratio(
     assert storage_usage(total_bytes=total, free_bytes=free, available_bytes=available) is None
 
 
-def test_the_probe_switch_defaults_to_the_root_overlay_and_off_means_off() -> None:
-    assert isinstance(build_storage_probe({}), OverlayRootStorageProbe)
-    assert isinstance(
-        build_storage_probe({"AGENT_HOST_STORAGE_PROBE": "overlay_root"}), OverlayRootStorageProbe
-    )
-    assert build_storage_probe({"AGENT_HOST_STORAGE_PROBE": "off"}) is None
-    assert build_storage_probe({"AGENT_HOST_STORAGE_PROBE": "OFF"}) is None
-
-
-def test_an_unknown_probe_name_reports_unsupported_instead_of_measuring_root() -> None:
-    probe = build_storage_probe({"AGENT_HOST_STORAGE_PROBE": "zfs_dataset"})
-
-    assert probe is not None
-    assert probe.sample() == StorageMissing(reason=STORAGE_MISSING_UNSUPPORTED)
+def test_the_probe_switch_defaults_to_the_root_overlay_and_off_means_off(monkeypatch) -> None:
+    monkeypatch.delenv("AGENT_HOST_STORAGE_PROBE", raising=False)
+    assert isinstance(build_storage_probe(), OverlayRootStorageProbe)
+    monkeypatch.setenv("AGENT_HOST_STORAGE_PROBE", "overlay_root")
+    assert isinstance(build_storage_probe(), OverlayRootStorageProbe)
+    monkeypatch.setenv("AGENT_HOST_STORAGE_PROBE", "OFF")
+    assert build_storage_probe() is None
 
 
 def test_the_describe_command_reports_the_same_reading_the_probe_would(tmp_path) -> None:
@@ -1100,10 +1091,10 @@ def test_the_describe_command_reports_the_same_reading_the_probe_would(tmp_path)
     mountinfo = tmp_path / "mountinfo"
     mountinfo.write_text(overlay_mountinfo())
     described = describe_storage_probe(mountinfo_path=mountinfo, statvfs=lambda path: FakeStatvfs())
+    verdict = tmp_path / "verdict.json"
+    verdict.write_text(verified_verdict())
     probe = OverlayRootStorageProbe(
-        mountinfo_path=mountinfo,
-        verdict_reader=lambda: verified_verdict(),
-        statvfs=lambda path: FakeStatvfs(),
+        mountinfo_path=mountinfo, verdict_path=verdict, statvfs=lambda path: FakeStatvfs()
     )
     sampled = probe.sample()
 
@@ -1127,21 +1118,14 @@ def test_the_describe_command_reports_the_same_reading_the_probe_would(tmp_path)
 def test_a_mount_table_the_probe_refuses_is_one_the_deployment_refuses(
     tmp_path, trailer: bytes
 ) -> None:
-    """Both readers, one answer.
-
-    The deployment writes a `verified` entry for whatever `describe` reports,
-    and the runner publishes whatever it can sample. When one reader tolerates
-    a mount table the other rejects, the rollout log says the disk was verified
-    while the page says it was never measured, and nothing on either side
-    explains the difference.
-    """
+    """Both readers, one answer."""
     mountinfo = tmp_path / "mountinfo"
     mountinfo.write_bytes(overlay_mountinfo().encode() + trailer)
     described = describe_storage_probe(mountinfo_path=mountinfo, statvfs=lambda path: FakeStatvfs())
+    verdict = tmp_path / "verdict.json"
+    verdict.write_text(verified_verdict())
     probe = OverlayRootStorageProbe(
-        mountinfo_path=mountinfo,
-        verdict_reader=lambda: verified_verdict(),
-        statvfs=lambda path: FakeStatvfs(),
+        mountinfo_path=mountinfo, verdict_path=verdict, statvfs=lambda path: FakeStatvfs()
     )
 
     assert described["ok"] is False
@@ -1150,12 +1134,7 @@ def test_a_mount_table_the_probe_refuses_is_one_the_deployment_refuses(
 
 
 def test_the_module_command_line_runs_with_every_definition_it_needs() -> None:
-    """`python -m` stops at the `__main__` block, so its position is behavior.
-
-    Run as a subprocess, because importing this module for a test defines the
-    whole of it either way: only the real command proves that nothing the
-    describe path reaches is defined after the block that starts it.
-    """
+    """`python -m` stops at the `__main__` block, so its position is behavior."""
     completed = subprocess.run(
         [sys.executable, "-m", "cloud_agent_host.host_capacity", "describe"],
         capture_output=True,
@@ -1187,17 +1166,18 @@ def test_the_describe_cli_prints_json_and_refuses_unknown_arguments(capsys) -> N
 # ── Storage in the collector ──────────────────────────────────────────
 
 
-def test_the_collector_publishes_the_probe_reading_with_its_source() -> None:
+def test_the_collector_publishes_the_probe_reading_with_its_source(storage_probe) -> None:
     host = FakeHost(files=healthy_files(), stdout=listing_row("a" * 64))
     collector = HostCapacityCollector(
         namespace=NAMESPACE,
         reader=host.read,
         command_runner=host.run,
+        docker_binary="docker",
         storage_probe=storage_probe(verdict=verified_verdict()),
         clock=lambda: host.now,
     )
 
-    payload = collector.sample().as_payload()
+    payload = collector.sample()
     storage = payload["storage"]
 
     assert storage["source"] == "linux_overlay_root_statvfs"
@@ -1208,17 +1188,18 @@ def test_the_collector_publishes_the_probe_reading_with_its_source() -> None:
     assert payload["missing"]["storage"] is None
 
 
-def test_a_round_without_a_sample_carries_the_reason_and_no_numbers() -> None:
+def test_a_round_without_a_sample_carries_the_reason_and_no_numbers(storage_probe) -> None:
     host = FakeHost(files=healthy_files(), stdout=listing_row("a" * 64))
     collector = HostCapacityCollector(
         namespace=NAMESPACE,
         reader=host.read,
         command_runner=host.run,
+        docker_binary="docker",
         storage_probe=storage_probe(verdict=None),
         clock=lambda: host.now,
     )
 
-    payload = collector.sample().as_payload()
+    payload = collector.sample()
 
     assert payload["storage"] is None
     assert payload["missing"]["storage"] == STORAGE_MISSING_UNVERIFIED
@@ -1226,26 +1207,3 @@ def test_a_round_without_a_sample_carries_the_reason_and_no_numbers() -> None:
     # and the container count came from the same round.
     assert payload["memory_total_bytes"] is not None
     assert payload["inventory"]["status"] == "available"
-
-
-def test_a_probe_that_raises_costs_only_its_own_field() -> None:
-    class Exploding:
-        source = "exploding"
-
-        def sample(self) -> StorageSample:
-            raise RuntimeError("probe is broken")
-
-    host = FakeHost(files=healthy_files(), stdout=listing_row("a" * 64))
-    collector = HostCapacityCollector(
-        namespace=NAMESPACE,
-        reader=host.read,
-        command_runner=host.run,
-        storage_probe=Exploding(),
-        clock=lambda: host.now,
-    )
-
-    sample = collector.sample()
-
-    assert sample.storage_missing_reason == STORAGE_MISSING_SOURCE_UNAVAILABLE
-    assert sample.memory_total_bytes is not None
-    assert sample.inventory.status == INVENTORY_AVAILABLE

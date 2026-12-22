@@ -25,11 +25,8 @@ OUTPUT_CHUNK_BYTES = 64 * 1024
 MAX_PROTOCOL_LINE_BYTES = 8 * 1024 * 1024
 STDERR_TAIL_BYTES = 256 * 1024
 OUTPUT_QUEUE_ITEMS = 4
-#: What :class:`OutputLimitExceeded` keeps of the stream that passed its limit.
 OVERFLOW_TAIL_BYTES = 4096
-#: Input goes to a captured command in pieces no larger than one atomic pipe
-#: write, as ``subprocess`` sends it, so a write the selector allowed never
-#: blocks the read of the command's output.
+#: No larger than one atomic pipe write, so a write the selector allowed never blocks.
 _INPUT_PIECE_BYTES = select.PIPE_BUF
 _T = TypeVar("_T")
 
@@ -58,8 +55,7 @@ def protocol_lines(
     pending: list[str] = []
     pending_bytes = 0
     for chunk in chunks:
-        # NDJSON is LF-framed. Unicode line separators, VT, and FF can occur
-        # inside JSON strings and must never become extra protocol records.
+        # NDJSON is LF-framed; Unicode line separators, VT and FF can occur in JSON strings.
         pieces = chunk.split("\n")
         for index, piece in enumerate(pieces):
             terminated = index < len(pieces) - 1
@@ -81,25 +77,10 @@ def protocol_lines(
 
 
 def utf8_tail(text: str, limit: int = STDERR_TAIL_BYTES) -> str:
-    """The longest end of ``text`` that fits in ``limit`` UTF-8 bytes, as :class:`TextTail` counts.
-
-    Text that fits is returned as it is. A longer one is cut between two
-    characters, never through one. A ``limit`` of zero or less keeps nothing,
-    as ``TextTail(limit=0)`` keeps nothing.
-
-    A lone surrogate counts as one byte, the ``?`` that :class:`TextTail`
-    encodes it as. It is kept as is when the text fits, and when the last
-    ``limit`` characters do; only an end cut from the encoded bytes holds that
-    ``?`` in its place. A turn frame's JSON carries a surrogate as an escape,
-    which the runner reads back, so the runner's :class:`TextTail` is what
-    turns it into ``?``. Raw lines hold none anyway: :func:`text_chunks`
-    decodes with ``replace``.
-    """
+    """The longest end of ``text`` that fits in ``limit`` UTF-8 bytes, cut between characters."""
     if limit <= 0:
-        # Slicing from ``-0`` below would keep the whole text.
         return ""
     if len(text) * 4 <= limit:
-        # No character takes more than four bytes.
         return text
     # Every character takes at least one byte, so no more than ``limit`` fit.
     end = text[-limit:]
@@ -144,10 +125,7 @@ class TextTail:
 class OutputLimitExceeded(SandboxError):
     """A captured command wrote more to one stream than its caller holds, and was stopped.
 
-    ``tail`` keeps the stream's last :data:`OVERFLOW_TAIL_BYTES` for
-    diagnostics; it is never parsed. The message quotes the end of a stderr
-    tail only: stdout carries what the command read, a workspace file's
-    content for one, and an error's message travels further than its caller.
+    The message quotes the end of stderr only: stdout may carry a workspace file's content.
     """
 
     def __init__(self, stream: str, limit: int, tail: bytes) -> None:
@@ -169,11 +147,7 @@ class _HeldStream:
         self.held = bytearray()
 
     def take(self, data: bytes) -> bool:
-        """Hold ``data``; ``False`` at the end of the stream.
-
-        Raises :class:`OutputLimitExceeded` instead once the stream passes its
-        limit, keeping only its last :data:`OVERFLOW_TAIL_BYTES`.
-        """
+        """Hold ``data``, or raise past the limit; ``False`` at the end of the stream."""
         if not data:
             return False
         if len(self.held) + len(data) > self.limit:
@@ -188,8 +162,7 @@ def _send_piece(pending: memoryview, fd: int) -> memoryview:
     try:
         written = os.write(fd, pending[:_INPUT_PIECE_BYTES])
     except BrokenPipeError:
-        # The command stopped reading. What it did not take is dropped, as
-        # ``subprocess.run`` drops it; its exit status says how it ended.
+        # The command stopped reading; what it did not take is dropped.
         written = len(pending)
     return pending[written:]
 
@@ -208,7 +181,6 @@ def _read_until_closed(
     with selectors.PollSelector() as selector:
         if process.stdin is not None:
             if pending:
-                # The key's data is the pipe itself: closing it ends the input.
                 selector.register(process.stdin, selectors.EVENT_WRITE, process.stdin)
             else:
                 process.stdin.close()
@@ -241,23 +213,10 @@ def capture_bounded(
 ) -> subprocess.CompletedProcess[bytes]:
     """``subprocess.run(argv, capture_output=True)`` that holds at most a limit of each stream.
 
-    A stream that passes its limit stops the command at once: it is killed
-    and reaped, and :class:`OutputLimitExceeded` keeps that stream's last
-    :data:`OVERFLOW_TAIL_BYTES` to explain the stop. A command still running
-    at ``timeout`` is killed and reaped and :class:`subprocess.TimeoutExpired`
-    is raised, as ``subprocess.run`` raises it.
-
-    ``input`` is written to the command's stdin while its output is read, as
-    ``subprocess.run`` writes it; a ``stdin`` file is handed to the command
-    instead. With neither, the command inherits this process's stdin, as it
-    does under ``subprocess.run``.
-
-    Killing a ``docker exec`` client stops the client only, as a timeout
-    always has: the command it started is left to its container, whose own
-    limits bound it. Nothing it writes after the stop reaches this process.
+    A stream that passes its limit kills the command and raises :class:`OutputLimitExceeded`.
+    Killing a ``docker exec`` client stops the client only; the command it started is left to
+    its container's own limits.
     """
-    if input is not None and stdin is not None:
-        raise ValueError("stdin and input arguments may not both be used")
     deadline = time.monotonic() + timeout
     streams = (_HeldStream("stdout", max_stdout_bytes), _HeldStream("stderr", max_stderr_bytes))
     with subprocess.Popen(
@@ -296,8 +255,7 @@ def put_until_stopped(into: queue.Queue[_T], value: _T, stop: threading.Event) -
 class ReadyThread:
     """A daemon thread started before the process it will serve.
 
-    A host that can start no more threads then fails while nothing runs yet,
-    instead of leaving a process that no caller has a handle for. Leaving the
+    A host that can start no more threads then fails while nothing runs yet. Leaving the
     ``with`` block ends the thread, unless :meth:`give` handed it its work.
     """
 
