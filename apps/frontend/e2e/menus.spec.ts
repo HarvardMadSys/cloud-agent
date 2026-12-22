@@ -228,6 +228,30 @@ for (const variant of variants) {
   });
 }
 
+test('a menu’s descriptions leave no word alone on their last line', async ({ page }) => {
+  await page.goto('/source');
+  await page.getByRole('button', { name: /^Activity: / }).click();
+  const description = page
+    .getByRole('menu')
+    .getByText('Show each step with inputs and outputs collapsed.');
+  await expect(description).toBeVisible();
+  const wordsOnLastLine = () =>
+    description.evaluate((element) => {
+      const text = element.firstChild as Text;
+      const tops = [...text.data.matchAll(/\S+/g)].map((word) => {
+        const range = document.createRange();
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + word[0].length);
+        return range.getBoundingClientRect().top;
+      });
+      return tops.filter((top) => top === tops.at(-1)).length;
+    });
+  expect(await wordsOnLastLine()).toBeGreaterThan(1);
+  // Without the shared rule the last word does stand alone, so this measures it.
+  await description.evaluate((element) => element.style.setProperty('text-wrap-style', 'auto'));
+  expect(await wordsOnLastLine()).toBe(1);
+});
+
 test('a long repository list scrolls inside its bounded panel above the footer', async ({
   page,
 }) => {
