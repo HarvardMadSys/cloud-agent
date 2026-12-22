@@ -34,12 +34,18 @@ function SandboxesView() {
   return (
     <div lang="en" className="min-w-0 flex-1">
       <section className={ADMIN_PAGE}>
-        <AdminPageHeader
-          section="Sandboxes"
-          description="Inspect retained environments, workload, and resource usage across servers."
+        <SandboxResults
+          onDenied={onDenied}
+          filters={filters}
+          onFiltersChange={setFilters}
+          head={
+            <AdminPageHeader
+              section="Sandboxes"
+              description="Inspect retained environments, workload, and resource usage across servers."
+            />
+          }
+          notices={<AdminNavigation current="sandboxes" />}
         />
-        <AdminNavigation current="sandboxes" />
-        <SandboxResults onDenied={onDenied} filters={filters} onFiltersChange={setFilters} />
       </section>
     </div>
   );

@@ -5,6 +5,7 @@ import { useCallback } from 'react';
 
 import { getAdminRuns, type AdminRunFilters, type AdminRunsPage } from '@/lib/api/adminRuns';
 
+import { RunStatus } from './RunStatus';
 import { RunsTableScroll } from './RunsTableScroll';
 import { UserCell } from './UserCell';
 import {
@@ -13,25 +14,27 @@ import {
   type TurnResourceCells,
 } from './presentTurnResources';
 import { serverTitle } from '../serverName';
-import { ago, BUTTON, ErrorNotice, number, RunState, timeTitle } from '../shared';
+import { DATA_TABLE, DATA_TD, DATA_TH, NUMERIC, Status, type StatusTone } from '../console';
+import { ago, BUTTON, ErrorNotice, number, timeTitle } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 
 // The column set is fixed: this list is metadata only, so every cell maps to a
 // field the runs endpoint already returns. Resources are three columns rather
 // than one because "measured a little" and "measured nothing" must not read
 // alike; process I/O is deliberately absent, since it belongs to the detail
-// view and would widen the list past what a reader scans here. Every cell is
-// one line: what does not fit is in the cell's tooltip.
+// view and would widen the list past what a reader scans here. A turn's cell
+// has its session's title as a second line; every other cell is one line, and
+// what does not fit is in the cell's tooltip.
 const COLUMNS = [
-  { label: 'Turn', width: 340 },
-  { label: 'User', width: 144 },
-  { label: 'Status', width: 104 },
-  { label: 'Agent / model', width: 216 },
-  { label: 'Host', width: 120 },
+  { label: 'Turn', width: 300 },
+  { label: 'User', width: 152 },
+  { label: 'Status', width: 112 },
+  { label: 'Agent / model', width: 232 },
+  { label: 'Host', width: 112 },
   { label: 'Tool calls', width: 88 },
-  { label: 'CPU', width: 152 },
+  { label: 'CPU', width: 136 },
   { label: 'Peak memory', width: 176 },
-  { label: 'Resources', width: 128 },
+  { label: 'Resources', width: 136 },
   { label: 'Created', width: 96 },
 ] as const;
 
@@ -95,7 +98,7 @@ export function TurnResults({
               <RunsTable runs={page.runs} user={filters.user_id} onUser={onUser} />
             )}
             {page.next_cursor && (
-              <div className="mt-5 flex justify-center">
+              <div className="flex">
                 <button
                   type="button"
                   className={BUTTON}
@@ -125,11 +128,12 @@ function repoName(repo: string | null): string {
 const UNTITLED =
   'Admin pages show a title only when the agent generated it or the owner set it, never one taken from the prompt.';
 
-//: The row's frame on the page background. The sticky first cell needs an
-//: opaque copy of it, or scrolled cells would show through.
-const ROW_HOVER = 'transition-colors hover:bg-surface-hover/50';
+//: The row's tint under the pointer. The sticky first cell needs an opaque
+//: copy of the admin canvas and of the tint, or scrolled cells would show
+//: through.
+const ROW_HOVER = 'transition-colors hover:bg-surface-hover [&:last-child>*]:border-b-0';
 const STICKY_CELL =
-  'bg-surface-raised group-hover:bg-surface-hover lg:sticky lg:left-0 lg:z-10 lg:shadow-[inset_-1px_0_0_rgb(var(--ui-border))]';
+  'bg-surface-muted group-hover:bg-surface-hover lg:sticky lg:left-0 lg:z-10 lg:shadow-[inset_-1px_0_0_rgb(var(--ui-border))]';
 
 function RunsTable({
   runs,
@@ -143,20 +147,20 @@ function RunsTable({
   const now = Date.now();
   return (
     <RunsTableScroll>
-      <table className="w-full table-fixed text-left text-sm" style={{ minWidth: TABLE_WIDTH }}>
+      <table className={`${DATA_TABLE} table-fixed`} style={{ minWidth: TABLE_WIDTH }}>
         <colgroup>
           {COLUMNS.map(({ label, width }) => (
             <col key={label} style={{ width }} />
           ))}
         </colgroup>
-        <thead className="bg-surface-muted text-xs text-secondary">
-          <tr className="border-b border-border">
+        <thead>
+          <tr>
             {COLUMNS.map(({ label }) => (
               <th
                 key={label}
-                className={`whitespace-nowrap px-3 py-3 font-medium ${
-                  NUMERIC_COLUMNS.has(label) ? 'text-right' : ''
-                } ${label === 'Turn' ? STICKY_CELL : ''}`}
+                className={`${DATA_TH} ${NUMERIC_COLUMNS.has(label) ? 'text-right' : ''} ${
+                  label === 'Turn' ? STICKY_CELL : ''
+                }`}
                 scope="col"
               >
                 {label}
@@ -164,80 +168,72 @@ function RunsTable({
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y divide-border">
+        <tbody>
           {runs.map((run) => {
             // Derived from this row's own summary, never from a previous
             // row's: a cell cannot survive a filter or page change.
             const cells = runResourceCells(run.resource_summary);
             return (
               <tr key={run.id} className={`group ${ROW_HOVER}`}>
-                <th scope="row" className={`px-3 py-2.5 font-normal ${STICKY_CELL}`}>
-                  <div className="flex min-w-0 items-baseline gap-2">
-                    <Link
-                      href={`/admin/runs/${encodeURIComponent(run.id)}`}
-                      title={run.id}
-                      className="shrink-0 rounded-sm font-medium text-gray-900 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson dark:text-gray-100 dark:focus-visible:ring-crimson-light"
-                    >
-                      Turn {run.turn_no}
-                    </Link>
+                <th scope="row" className={`${DATA_TD} font-normal ${STICKY_CELL}`}>
+                  <Link
+                    href={`/admin/runs/${encodeURIComponent(run.id)}`}
+                    title={run.id}
+                    className="ui-focus-ring rounded-sm font-medium text-foreground hover:underline"
+                  >
+                    Turn {run.turn_no}
+                  </Link>
+                  {/* The session's title and repository are the turn's second line. */}
+                  <span className="flex min-w-0 items-baseline gap-2 text-xs text-muted">
                     {run.title ? (
-                      <span
-                        className="min-w-0 truncate text-gray-600 dark:text-gray-300"
-                        title={run.title}
-                      >
+                      <span className="min-w-0 truncate" title={run.title}>
                         {run.title}
                       </span>
                     ) : (
-                      <span className="min-w-0 truncate text-muted" title={UNTITLED}>
+                      <span className="min-w-0 truncate" title={UNTITLED}>
                         Untitled
                       </span>
                     )}
                     {/* The repository gives way first, so a narrow table keeps titles. */}
-                    <span
-                      className="min-w-0 shrink-[4] truncate text-xs text-secondary"
-                      title={run.repo ?? 'Scratch'}
-                    >
+                    <span className="min-w-0 shrink-[4] truncate" title={run.repo ?? 'Scratch'}>
                       {repoName(run.repo)}
                     </span>
-                  </div>
+                  </span>
                 </th>
-                <td className="px-3 py-2.5">
+                <td className={DATA_TD}>
                   <UserCell userId={run.user_id} filtered={user} onUser={onUser} />
                 </td>
-                <td className="overflow-hidden whitespace-nowrap px-3 py-2.5">
-                  <RunState state={run.state} quiet />
+                <td className={`${DATA_TD} overflow-hidden whitespace-nowrap`}>
+                  <RunStatus state={run.state} />
                 </td>
-                <td className="px-3 py-2.5">
+                <td className={DATA_TD}>
                   <span
-                    className="block truncate text-xs text-secondary"
+                    className="block truncate text-muted"
                     title={`${run.runtime} · ${run.model}`}
                   >
                     {run.runtime} · {run.model}
                   </span>
                 </td>
-                <td className="px-3 py-2.5">
+                <td className={DATA_TD}>
                   <RunHosts names={run.physical_hosts} hosts={run.hosts} />
                 </td>
-                <td className="px-3 py-2.5 text-right tabular-nums text-gray-700 dark:text-gray-200">
+                <td className={`${DATA_TD} ${NUMERIC}`}>
                   <span className="block truncate" title={number(run.tool_calls)}>
                     {number(run.tool_calls)}
                   </span>
                 </td>
                 {[cells.cpu, cells.memory].map((cell, index) => (
-                  <td
-                    key={COLUMNS[index + 6].label}
-                    className="px-3 py-2.5 text-right text-xs tabular-nums text-gray-700 dark:text-gray-200"
-                  >
+                  <td key={COLUMNS[index + 6].label} className={`${DATA_TD} ${NUMERIC}`}>
                     <span className="block truncate" title={cell.title ?? cell.text}>
                       {cell.text}
                     </span>
                   </td>
                 ))}
-                <td className="overflow-hidden whitespace-nowrap px-3 py-2.5">
+                <td className={`${DATA_TD} overflow-hidden whitespace-nowrap`}>
                   <RunResourceState cells={cells} />
                 </td>
                 <td
-                  className="whitespace-nowrap px-3 py-2.5 text-right text-xs text-gray-500 dark:text-gray-400"
+                  className={`${DATA_TD} ${NUMERIC} whitespace-nowrap text-muted`}
                   title={timeTitle(run.created_at)}
                 >
                   {ago(run.created_at, now)}
@@ -251,42 +247,37 @@ function RunsTable({
   );
 }
 
-//: One dot per resource completeness, beside a grey word, like the status
+//: One dot per resource completeness, before the word, like the status
 //: column. "Not collected" keeps its word rather than a dash: a dash reads as
 //: a zero, and no measurement is not a measured zero.
-const RESOURCE_STATE_DOTS: Record<ResourceCompleteness, string> = {
-  complete: 'bg-emerald-500',
-  partial: 'bg-amber-500',
-  collecting: 'bg-blue-500',
-  interrupted: 'bg-orange-500',
-  unavailable: 'bg-gray-400 dark:bg-gray-500',
+const RESOURCE_STATE_TONES: Record<ResourceCompleteness, StatusTone> = {
+  complete: 'good',
+  partial: 'warning',
+  collecting: 'active',
+  interrupted: 'warning',
+  unavailable: 'off',
 };
 
 function RunResourceState({ cells }: { cells: TurnResourceCells }) {
-  const title = cells.state.title ?? cells.state.text;
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs text-secondary" title={title}>
-      <span
-        aria-hidden
-        className={`h-1.5 w-1.5 shrink-0 rounded-full ${RESOURCE_STATE_DOTS[cells.completeness]}`}
-      />
-      {cells.state.text}
+    <span title={cells.state.title ?? cells.state.text}>
+      <Status tone={RESOURCE_STATE_TONES[cells.completeness]}>{cells.state.text}</Status>
     </span>
   );
 }
 
 function LoadingTable() {
   return (
-    <div className="mt-4 overflow-hidden" role="status" aria-label="Loading turns">
+    <div className="overflow-hidden" role="status" aria-label="Loading turns">
       <span className="sr-only">Loading turns…</span>
       <div className="divide-y divide-border">
         {Array.from({ length: SKELETON_ROWS }, (_, row) => (
           <div key={row} className="flex items-center gap-5 px-3 py-3">
-            <div className="h-3.5 w-1/4 animate-pulse rounded bg-gray-100 dark:bg-white/5" />
-            <div className="h-3.5 w-1/6 animate-pulse rounded bg-gray-100 dark:bg-white/5" />
-            <div className="h-3.5 w-16 animate-pulse rounded bg-gray-100 dark:bg-white/5" />
-            <div className="h-3.5 flex-1 animate-pulse rounded bg-gray-100 dark:bg-white/5" />
-            <div className="h-3.5 w-20 animate-pulse rounded bg-gray-100 dark:bg-white/5" />
+            <div className="h-3.5 w-1/4 animate-pulse rounded bg-surface-muted" />
+            <div className="h-3.5 w-1/6 animate-pulse rounded bg-surface-muted" />
+            <div className="h-3.5 w-16 animate-pulse rounded bg-surface-muted" />
+            <div className="h-3.5 flex-1 animate-pulse rounded bg-surface-muted" />
+            <div className="h-3.5 w-20 animate-pulse rounded bg-surface-muted" />
           </div>
         ))}
       </div>
@@ -296,7 +287,7 @@ function LoadingTable() {
 
 function EmptyRuns() {
   return (
-    <p className="mt-8 text-sm text-secondary">
+    <p className="text-sm text-muted">
       No turns match these filters. Widen the time window or adjust the filters.
     </p>
   );
@@ -309,7 +300,7 @@ function RunHosts({ names, hosts }: { names: string[]; hosts: string[] }) {
       {names.length > 0 ? (
         <div className="flex min-w-0 items-center gap-1" title={serverTitle(names, hosts)}>
           <span className="sr-only">{names.join(', ')}</span>
-          <span aria-hidden className="min-w-0 truncate font-mono text-xs text-secondary">
+          <span aria-hidden className="min-w-0 truncate">
             {names[0]}
           </span>
           {names.length > 1 && (
@@ -319,7 +310,7 @@ function RunHosts({ names, hosts }: { names: string[]; hosts: string[] }) {
           )}
         </div>
       ) : (
-        <span className="block truncate text-xs text-muted">Unassigned</span>
+        <span className="block truncate text-muted">Unassigned</span>
       )}
     </>
   );

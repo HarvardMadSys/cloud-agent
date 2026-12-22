@@ -195,7 +195,12 @@ describe('running sandbox inventory', () => {
     );
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<AdminSandboxesPage />);
+    // A selected row that leaves the list leaves the selection with it.
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Select sandbox hidden' }));
+    chooseOption(screen.getByRole('combobox', { name: 'Sandbox state' }), 'All states');
+    expect(
+      await screen.findByRole('checkbox', { name: 'Select sandbox hidden' }),
+    ).not.toBeChecked();
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search sandboxes' }), {
       target: { value: 'target' },
     });
@@ -203,13 +208,11 @@ describe('running sandbox inventory', () => {
       screen.queryByRole('checkbox', { name: 'Select sandbox hidden' }),
     ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible sandboxes' }));
+    // The batch actions take the filter row's place while rows are selected.
+    expect(screen.queryByRole('searchbox', { name: 'Search sandboxes' })).not.toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Select sandbox target-one' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Select sandbox target-two' })).toBeChecked();
-    chooseOption(
-      screen.getByRole('combobox', { name: 'Batch sandbox action' }),
-      'Stop idle sandboxes',
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Review selected sandboxes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandboxes' }));
     await waitFor(() =>
       expect(
         screen.getByRole('button', { name: 'Stop 2 idle sandboxes owned by owner-one' }),
@@ -249,11 +252,7 @@ describe('running sandbox inventory', () => {
     vi.mocked(getAdminSandbox).mockReturnValue(pending.promise);
     render(<AdminSandboxesPage />);
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Select sandbox sandbox-one' }));
-    chooseOption(
-      screen.getByRole('combobox', { name: 'Batch sandbox action' }),
-      'Stop idle sandboxes',
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Review selected sandboxes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandboxes' }));
     await waitFor(() =>
       expect(screen.getByRole('checkbox', { name: 'Select sandbox sandbox-one' })).toBeDisabled(),
     );
@@ -263,7 +262,7 @@ describe('running sandbox inventory', () => {
       expect(screen.getByRole('checkbox', { name: 'Select sandbox sandbox-one' })).toBeEnabled(),
     );
     vi.mocked(getAdminSandbox).mockRejectedValue(new APIError('FORBIDDEN', 'no', 403));
-    fireEvent.click(screen.getByRole('button', { name: 'Review selected sandboxes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandboxes' }));
     expect(await screen.findByText('Admin access required')).toBeInTheDocument();
     expect(screen.queryByText('owner-one')).not.toBeInTheDocument();
     expect(
@@ -297,11 +296,7 @@ describe('running sandbox inventory', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<AdminSandboxesPage />);
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all visible sandboxes' }));
-    chooseOption(
-      screen.getByRole('combobox', { name: 'Batch sandbox action' }),
-      'Stop idle sandboxes',
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Review selected sandboxes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandboxes' }));
     await waitFor(() =>
       expect(
         screen.getByRole('button', { name: 'Stop 2 idle sandboxes owned by owner-one' }),
@@ -937,7 +932,7 @@ describe('sandbox inventory controls', () => {
     );
     render(<AdminSandboxesPage />);
     await screen.findByText('sandbox-a');
-    const sort = screen.getByRole('button', { name: 'Sort by Owner / host' });
+    const sort = screen.getByRole('button', { name: 'Sort by Owner' });
     fireEvent.click(sort);
     expect(inventoryTitles()).toEqual(['First sandbox', 'Second sandbox', 'Second owner']);
     expect(sort.closest('th')).toHaveAttribute('aria-sort', 'ascending');

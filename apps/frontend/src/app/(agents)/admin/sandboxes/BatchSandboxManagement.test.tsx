@@ -27,7 +27,6 @@ vi.mock('@/lib/api/adminSandboxes', () => ({
 
 import { BatchSandboxManagement } from './BatchSandboxManagement';
 import type { SandboxObservation } from './present';
-import { chooseOption } from '@/components/ui/__tests__/select';
 
 const observedAt = '2026-10-10T10:00:00Z';
 function detail(id: string, overrides: Partial<AdminSandbox> = {}): AdminSandboxDetail {
@@ -107,11 +106,13 @@ const ACTION_LABELS: Record<string, string> = {
   archive: 'Remove from inventory',
   restore: 'Restore to inventory',
 };
+/** The row's button for an action; choosing it reads the selected sandboxes again. */
+function actionButton(action: string) {
+  const row = screen.getByRole('region', { name: 'Batch sandbox operations' });
+  return within(row).getByRole('button', { name: ACTION_LABELS[action] });
+}
 function choose(action: string) {
-  chooseOption(
-    screen.getByRole('combobox', { name: 'Batch sandbox action' }),
-    ACTION_LABELS[action],
-  );
+  fireEvent.click(actionButton(action));
 }
 const VERBS: Record<string, (sandboxes: string) => string> = {
   stop: (sandboxes) => `Stop ${sandboxes}`,
@@ -135,7 +136,6 @@ function discardPhrase(count: number) {
 }
 async function review(count: number, action = 'delete') {
   choose(action);
-  fireEvent.click(screen.getByRole('button', { name: 'Review selected sandboxes' }));
   // Delete without archive holds its button until the phrase is typed.
   await waitFor(() =>
     action === 'discard'
@@ -175,16 +175,24 @@ afterEach(() => {
 });
 
 describe('choosing a batch action', () => {
-  it('opens on Choose an action… with nothing to review or apply until one is chosen', () => {
+  it('opens with no action chosen and nothing to review or apply until one is', async () => {
     render(controls([observation('one'), observation('two')]));
-    expect(screen.getByRole('combobox', { name: 'Batch sandbox action' })).toHaveTextContent(
-      'Choose an action…',
-    );
-    expect(screen.getByRole('button', { name: 'Review selected sandboxes' })).toBeDisabled();
+    for (const action of Object.keys(ACTION_LABELS)) {
+      expect(actionButton(action)).toBeEnabled();
+      expect(actionButton(action)).toHaveAttribute('aria-pressed', 'false');
+      expect(actionButton(action)).toHaveClass('min-h-11');
+    }
     expect(screen.queryByRole('list', { name: 'Sandbox batch review' })).not.toBeInTheDocument();
     expect(getAdminSandbox).not.toHaveBeenCalled();
     choose('stop');
-    expect(screen.getByRole('button', { name: 'Review selected sandboxes' })).toBeEnabled();
+    expect(actionButton('stop')).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByRole('list', { name: 'Sandbox batch review' })).toBeInTheDocument();
+    expect(getAdminSandbox).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows no row of actions while nothing is selected', () => {
+    const { container } = render(controls([]));
+    expect(container).toBeEmptyDOMElement();
   });
 
   it.each([
@@ -242,7 +250,6 @@ describe('choosing a batch action', () => {
     );
     render(controls([observation('one'), observation('two')]));
     choose('delete');
-    fireEvent.click(screen.getByRole('button', { name: 'Review selected sandboxes' }));
     expect(
       await screen.findByRole('button', {
         name: 'Archive and delete 2 sandboxes owned by 2 people',
@@ -503,9 +510,9 @@ describe('reviewed batch sandbox changes', () => {
     vi.mocked(getAdminSandbox).mockImplementation((id) => pending[Number(id)].promise);
     const view = render(controls(pending.map((_, index) => observation(String(index)))));
     choose('delete');
-    fireEvent.click(screen.getByRole('button', { name: 'Review selected sandboxes' }));
     await waitFor(() => expect(getAdminSandbox).toHaveBeenCalledTimes(4));
-    expect(screen.getByRole('combobox', { name: 'Batch sandbox action' })).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent('Reviewing sandboxes…');
+    for (const action of Object.keys(ACTION_LABELS)) expect(actionButton(action)).toBeDisabled();
     await act(async () => pending[0].resolve(detail('0')));
     await waitFor(() => expect(getAdminSandbox).toHaveBeenCalledTimes(5));
     view.unmount();
@@ -524,7 +531,6 @@ describe('reviewed batch sandbox changes', () => {
     vi.mocked(getAdminSandbox).mockImplementation((id) => pending[Number(id)].promise);
     render(controls(pending.map((_, index) => observation(String(index)))));
     choose('delete');
-    fireEvent.click(screen.getByRole('button', { name: 'Review selected sandboxes' }));
     await waitFor(() => expect(getAdminSandbox).toHaveBeenCalledTimes(4));
     await act(async () => pending[0].reject(new APIError('FORBIDDEN', 'no', 403)));
     await waitFor(() => expect(onDenied).toHaveBeenCalledOnce());

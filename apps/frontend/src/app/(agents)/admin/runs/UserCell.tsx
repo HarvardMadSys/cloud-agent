@@ -20,7 +20,7 @@ export function UserCell({
   const nameOf = useAccountNames([userId]);
   const name = nameOf(userId) ?? userId;
   return (
-    <span className="flex min-w-0 max-w-full items-center gap-1 text-xs text-secondary">
+    <span className="flex min-w-0 max-w-full items-center gap-1 text-xs text-muted">
       <AccountName id={userId} className="min-w-0" />
       {filtered !== userId && (
         <button

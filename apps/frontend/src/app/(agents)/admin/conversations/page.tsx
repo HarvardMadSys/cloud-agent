@@ -18,10 +18,22 @@ import { queryFromSelection, selectionFromQuery, type ActivitySelection } from '
 
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
+import {
+  DATA_ROW,
+  DATA_TABLE,
+  DATA_TD,
+  DATA_TH,
+  NUMERIC,
+  PAGE_HEAD,
+  PAGE_STACK,
+  TABLE_SCROLL,
+  VIEW_TABS,
+} from '../console';
 import { TurnResults } from '../runs/AllRuns';
+import { RunStatus } from '../runs/RunStatus';
 import { UserCell } from '../runs/UserCell';
 import { SandboxResults } from '../sandboxes/SandboxResults';
-import { AdminRequired, ago, BUTTON, CARD, ErrorNotice, RunState, timeTitle } from '../shared';
+import { AdminRequired, ago, BUTTON, ErrorNotice, timeTitle } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 
 /**
@@ -32,12 +44,6 @@ import { useCursorPages } from '../useCursorPages';
  */
 const LEVELS = [
   {
-    key: 'sandboxes',
-    label: 'Sandboxes',
-    description:
-      'Current sandboxes across users, including idle containers retained between turns.',
-  },
-  {
     key: 'sessions',
     label: 'Sessions',
     description: 'Sessions with turns created in the selected window, newest matching turn first.',
@@ -47,7 +53,18 @@ const LEVELS = [
     label: 'Turns',
     description: 'Turns created in the selected window from every session, newest first.',
   },
+  {
+    key: 'sandboxes',
+    label: 'Sandboxes',
+    description:
+      'Current sandboxes across users, including idle containers retained between turns.',
+  },
 ] as const;
+
+//: One level's tab: underlined when it is the level shown. The levels are
+//: toggle buttons, so the underline follows `aria-pressed`.
+const LEVEL_TAB =
+  'ui-focus-ring -mb-px inline-flex min-h-11 items-center rounded-sm border-b-2 border-transparent text-sm text-muted transition-colors hover:text-foreground aria-pressed:border-foreground aria-pressed:font-medium aria-pressed:text-foreground';
 
 export default function AdminConversationsPage() {
   const { state } = useAuth();
@@ -98,7 +115,7 @@ function ConversationsSkeleton() {
   return (
     <div className="min-w-0 flex-1">
       <section className={ADMIN_PAGE}>
-        <div className={`${CARD} mt-8 h-64 animate-pulse`} />
+        <div className="h-64 animate-pulse rounded-lg bg-surface-muted" />
       </section>
     </div>
   );
@@ -121,7 +138,7 @@ function ConversationsList() {
       select((current) => ({ ...current, filters: { ...current.filters, user_id: userId } })),
     [select],
   );
-  const active = LEVELS.find((item) => item.key === level) ?? LEVELS[0];
+  const active = LEVELS.find((item) => item.key === level) ?? LEVELS[2];
   // The other identities a usage link arrived with. No control on this page
   // shows them, so they are stated here; the user filter shows its own.
   const selection = [
@@ -136,48 +153,35 @@ function ConversationsList() {
   if (denied) return <AdminRequired />;
   return (
     <div lang="en" className="min-w-0 flex-1">
-      <section className={ADMIN_PAGE}>
-        <AdminPageHeader
-          section="Activity"
-          description="Explore sandboxes, sessions, and turns across users."
-        />
+      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
+        <div className={PAGE_HEAD}>
+          <AdminPageHeader
+            section="Activity"
+            description="Explore sandboxes, sessions, and turns across users."
+          />
+        </div>
         <AdminNavigation current="activity" />
 
-        {/* One toolbar: what a row stands for on the left, which turns match on
-            the right. The level's description is its tooltip, not a paragraph. */}
+        {/* What a row stands for, as tabs. The level's description is their
+            tooltip, not a paragraph. */}
         <h2 className="sr-only">{active.label}</h2>
-        <div className="ui-card mt-6 flex flex-wrap items-center gap-3 p-3">
-          <div
-            role="group"
-            aria-label="Level"
-            title={active.description}
-            className="inline-flex max-w-full overflow-x-auto rounded-lg bg-surface-muted p-1"
-          >
-            {LEVELS.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                aria-pressed={item.key === level}
-                onClick={() => select((current) => ({ ...current, level: item.key }))}
-                className={`ui-focus-ring min-h-11 shrink-0 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
-                  item.key === level
-                    ? 'bg-surface text-foreground shadow-subtle'
-                    : 'text-secondary hover:bg-surface-hover hover:text-foreground'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-          {level !== 'sandboxes' && selection && (
-            <span className="min-w-0 truncate text-xs text-secondary" title={selection}>
-              {selection}
-            </span>
-          )}
-          {level !== 'sandboxes' && (
-            <ActivityFilters view={view} select={select} loading={loading} />
-          )}
+        <div role="group" aria-label="Level" title={active.description} className={VIEW_TABS}>
+          {LEVELS.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              aria-pressed={item.key === level}
+              onClick={() => select((current) => ({ ...current, level: item.key }))}
+              className={LEVEL_TAB}
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
+        {/* Which turns match: one row of filters, for sessions and turns alike. */}
+        {level !== 'sandboxes' && (
+          <ActivityFilters view={view} select={select} loading={loading} note={selection} />
+        )}
 
         {view.error ? (
           // A broken link has nothing to retry: the URL has to change.
@@ -245,19 +249,19 @@ function SessionResults({
         </ErrorNotice>
       )}
       {loading ? (
-        <p role="status" className="mt-8 text-sm text-gray-500 dark:text-gray-400">
+        <p role="status" className="text-sm text-muted">
           Loading sessions…
         </p>
       ) : (
         page && (
           <>
             {page.conversations.length === 0 ? (
-              <p className="mt-8 text-sm text-secondary">No sessions match these filters.</p>
+              <p className="text-sm text-muted">No sessions match these filters.</p>
             ) : (
               <ConversationsTable page={page} filters={filters} onUser={onUser} />
             )}
             {page.next_cursor && (
-              <div className="mt-5 flex justify-center">
+              <div className="flex">
                 <button
                   type="button"
                   className={BUTTON}
@@ -288,7 +292,7 @@ function repoName(repo: string | null): string {
 //: column is cut off at the table's edge.
 const WIDE_COLUMN = 'hidden [@container(min-width:900px)]:table-column';
 const WIDE_CELL = 'hidden [@container(min-width:900px)]:table-cell';
-const NARROW_LINE = 'mt-0.5 [@container(min-width:900px)]:hidden';
+const NARROW_LINE = 'text-xs [@container(min-width:900px)]:hidden';
 
 /** The agent and model of a session's latest turn, on one line, whole on hover. */
 function LatestAgent({
@@ -300,7 +304,7 @@ function LatestAgent({
 }) {
   const text = `${conversation.latest_runtime} · ${conversation.latest_model}`;
   return (
-    <span className={`block truncate text-xs text-secondary ${className}`} title={text}>
+    <span className={`block truncate text-muted ${className}`} title={text}>
       {text}
     </span>
   );
@@ -326,24 +330,25 @@ function ConversationsTable({
       role="region"
       aria-label="Sessions table"
       tabIndex={0}
-      className="ui-card ui-focus-ring mt-4 overflow-x-auto [container-type:inline-size]"
+      className={`ui-focus-ring rounded-sm [container-type:inline-size] ${TABLE_SCROLL}`}
     >
-      <table className="w-full min-w-[640px] table-fixed text-left text-sm">
+      <table className={`${DATA_TABLE} min-w-[640px] table-fixed`}>
         <colgroup>
           <col />
-          <col className="w-36" />
-          <col className="w-24" />
-          <col className={`w-56 ${WIDE_COLUMN}`} />
+          <col className="w-40" />
+          <col className="w-28" />
+          <col className={`w-60 ${WIDE_COLUMN}`} />
           <col className="w-16" />
-          <col className="w-24" />
+          <col className="w-28" />
         </colgroup>
-        <thead className="bg-surface-muted text-xs text-secondary">
-          <tr className="border-b border-border">
+        <thead>
+          <tr>
             {['Session', 'User', 'State', 'Latest agent / model', 'Turns', 'Last activity'].map(
               (label) => (
                 <th
                   key={label}
-                  className={`px-3 py-3 font-medium ${
+                  scope="col"
+                  className={`${DATA_TH} ${
                     label === 'Turns' || label === 'Last activity' ? 'text-right' : ''
                   } ${label === 'Latest agent / model' ? WIDE_CELL : ''}`}
                 >
@@ -353,58 +358,50 @@ function ConversationsTable({
             )}
           </tr>
         </thead>
-        <tbody className="divide-y divide-border">
+        <tbody>
           {page.conversations.map((conversation) => (
-            <tr
-              key={conversation.thread_id}
-              className="transition-colors hover:bg-surface-hover/50"
-            >
-              <th scope="row" className="px-3 py-2.5 font-normal">
-                <div className="flex min-w-0 items-baseline gap-2">
-                  <Link
-                    href={conversationHref(conversation.thread_id, {
-                      ...filters,
-                      since: page.since,
-                      until: page.until,
-                    })}
-                    className="ui-focus-ring min-w-0 truncate rounded-sm font-medium text-foreground hover:underline"
-                    title={conversation.thread_id}
-                  >
-                    {conversation.title ?? conversation.thread_id}
-                  </Link>
-                  {/* The repository gives way first, so a narrow table keeps titles. */}
-                  <span
-                    className="min-w-0 shrink-[4] truncate text-xs text-secondary"
-                    title={conversation.repo ?? 'Scratch'}
-                  >
+            <tr key={conversation.thread_id} className={DATA_ROW}>
+              <th scope="row" className={`${DATA_TD} font-normal`}>
+                <Link
+                  href={conversationHref(conversation.thread_id, {
+                    ...filters,
+                    since: page.since,
+                    until: page.until,
+                  })}
+                  className="ui-focus-ring block truncate rounded-sm font-medium text-foreground hover:underline"
+                  title={conversation.thread_id}
+                >
+                  {conversation.title ?? conversation.thread_id}
+                </Link>
+                {/* The repository is the session's second line, with what became of it. */}
+                <span className="flex min-w-0 gap-2 text-xs text-muted">
+                  <span className="min-w-0 truncate" title={conversation.repo ?? 'Scratch'}>
                     {repoName(conversation.repo)}
                   </span>
                   {(conversation.deleted_at || conversation.archived_at) && (
-                    <span className="shrink-0 text-xs text-muted">
+                    <span className="shrink-0">
                       {conversation.deleted_at ? 'Deleted by user' : 'Archived'}
                     </span>
                   )}
-                </div>
+                </span>
                 <LatestAgent conversation={conversation} className={NARROW_LINE} />
               </th>
-              <td className="px-3 py-2.5">
+              <td className={DATA_TD}>
                 <UserCell
                   userId={conversation.user_id}
                   filtered={filters.user_id}
                   onUser={onUser}
                 />
               </td>
-              <td className="px-3 py-2.5">
-                <RunState state={conversation.state} quiet />
+              <td className={`${DATA_TD} overflow-hidden whitespace-nowrap`}>
+                <RunStatus state={conversation.state} />
               </td>
-              <td className={`px-3 py-2.5 ${WIDE_CELL}`}>
+              <td className={`${DATA_TD} ${WIDE_CELL}`}>
                 <LatestAgent conversation={conversation} />
               </td>
-              <td className="px-3 py-2.5 text-right tabular-nums text-gray-700 dark:text-gray-200">
-                {conversation.turn_count}
-              </td>
+              <td className={`${DATA_TD} ${NUMERIC}`}>{conversation.turn_count}</td>
               <td
-                className="whitespace-nowrap px-3 py-2.5 text-right text-xs text-gray-500 dark:text-gray-400"
+                className={`${DATA_TD} ${NUMERIC} whitespace-nowrap text-muted`}
                 title={timeTitle(conversation.last_activity_at)}
               >
                 {ago(conversation.last_activity_at, now)}

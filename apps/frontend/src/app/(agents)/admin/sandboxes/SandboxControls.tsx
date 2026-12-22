@@ -35,7 +35,7 @@ export function SandboxControls(props: ControlProps) {
   const { controlsBlocked } = props.actionState;
   return (
     <>
-      {controlsBlocked && <p className="mt-3 text-xs text-secondary">{controlsBlocked}</p>}
+      {controlsBlocked && <p className="mt-3 text-xs text-muted">{controlsBlocked}</p>}
       <StopControl {...props} />
       <InventoryControl {...props} />
       <DeleteControl {...props} />
@@ -65,7 +65,7 @@ function StopControl({
         {pendingAction === 'stop' ? 'Requesting stop…' : 'Stop idle sandbox'}
       </button>
       {!controlsBlocked && (
-        <p className="text-xs text-secondary">
+        <p className="text-xs text-muted">
           {stopBlocked ??
             `Affects ${sandbox.member_count === 1 ? 'its 1 member session' : `all ${sandbox.member_count} member sessions`}. The server checks that the sandbox is still idle.`}
         </p>
@@ -103,7 +103,7 @@ function InventoryControl({
                 : 'Remove from inventory'}
       </button>
       {!controlsBlocked && (
-        <p className="text-xs text-secondary">
+        <p className="text-xs text-muted">
           {inventoryBlocked ??
             (sandbox.archived_at
               ? 'Makes this sandbox visible in the admin inventory again.'
@@ -126,7 +126,7 @@ function DeleteControl({ actionState, pendingAction, busy, loading, onAction }: 
   const { stopBlocked, deleteBlocked, controlsBlocked, forceDelete, deletionRetryExhausted } =
     actionState;
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-gray-200 pt-4 dark:border-white/10">
+    <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-border pt-4">
       <button
         type="button"
         className={DANGER_BUTTON}
@@ -144,7 +144,7 @@ function DeleteControl({ actionState, pendingAction, busy, loading, onAction }: 
               : 'Archive to S3 and delete'}
       </button>
       {!controlsBlocked && (forceDelete || deleteBlocked !== stopBlocked) && (
-        <p className="text-xs text-secondary">
+        <p className="text-xs text-muted">
           {deleteBlocked ??
             (forceDelete
               ? 'Asks the server to verify that this exact container is already stopped or dead, and idle. It will not stop a running container, and S3 archival is still required before deletion.'
@@ -189,7 +189,7 @@ function DiscardControl({
           {pendingAction === 'discard' ? 'Requesting deletion…' : 'Delete without archive'}
         </button>
         {!controlsBlocked && discardText !== null && (
-          <p className="text-xs text-secondary">{discardText}</p>
+          <p className="text-xs text-muted">{discardText}</p>
         )}
       </div>
       {typing && (

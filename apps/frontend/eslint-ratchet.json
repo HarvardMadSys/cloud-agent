@@ -87,7 +87,8 @@
         "src/components/features/agents/conversation/recordedTurnOutputs.ts",
         "src/components/features/agents/sidebar/useConversationReadState.ts",
         "src/components/features/teams/JoinTeamView.tsx",
-        "src/lib/api/agents/terminals.ts"
+        "src/lib/api/agents/terminals.ts",
+        "src/app/(agents)/admin/sandboxes/SandboxResults.tsx"
       ],
       "rules": {
         "complexity": ["error", 20]
@@ -125,7 +126,6 @@
     {
       "files": [
         "src/app/(agents)/admin/users/teams/\\[teamId\\]/page.tsx",
-        "src/app/(agents)/admin/sandboxes/SandboxResults.tsx",
         "src/app/(agents)/admin/settings/AgentVersions.tsx"
       ],
       "rules": {

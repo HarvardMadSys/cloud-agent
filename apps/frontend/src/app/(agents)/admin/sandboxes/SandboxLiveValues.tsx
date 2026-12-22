@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, type ComponentProps, type ReactNode } from 'react';
+import { DATA_TD, FINE_PRINT, Meter, NUMERIC, Stat, StatStrip } from '../console';
 import { countOf } from '../hosts/format';
 import { ago, Time, timeTitle } from '../shared';
 import {
@@ -46,7 +47,7 @@ export function ResourceSampleAge({ observation }: { observation: SandboxObserva
   });
   return (
     <span
-      className={`mt-1 block whitespace-nowrap ${label.startsWith('Stale') ? 'text-amber-700 dark:text-amber-400' : 'text-secondary'}`}
+      className={`block whitespace-nowrap text-xs ${label.startsWith('Stale') ? 'text-status-warning' : 'text-muted'}`}
     >
       {label}
     </span>
@@ -72,9 +73,9 @@ export function SandboxAgeCell({
   });
   const stale = display.endsWith('\\0');
   return (
-    <td className="whitespace-nowrap px-3 py-3 text-xs text-secondary" title={timeTitle(value)}>
+    <td className={`${DATA_TD} ${NUMERIC} whitespace-nowrap text-muted`} title={timeTitle(value)}>
       {stale ? display.slice(0, -2) : display}
-      {stale && <span className="mt-1 block text-amber-700 dark:text-amber-400">Stale</span>}
+      {stale && <span className="block text-xs text-status-warning">Stale</span>}
     </td>
   );
 }
@@ -145,40 +146,50 @@ export function FleetSummary({
       coverage: summary.memoryCoverage,
     },
   ];
-  // The cards count running sandboxes only; beside a list that holds stopped
+  // The figures count running sandboxes only; beside a list that holds stopped
   // or lost ones too, "Hosts 0" would read as wrong without this line.
   const others = shown.filter(({ sandbox }) => sandbox.state !== 'running').length;
   return (
-    <>
+    <div className="flex flex-col gap-3">
+      <StatStrip label="Sandbox fleet summary">
+        {cards.map(({ label, value, coverage }) => (
+          <Stat
+            key={label}
+            label={label}
+            value={<Figure text={String(value)} />}
+            note={
+              coverage !== undefined
+                ? `${coverage} / ${countOf(summary.sandboxCount, 'sandbox', 'sandboxes')} · fresh samples only`
+                : undefined
+            }
+          />
+        ))}
+      </StatStrip>
       {others > 0 && (
-        <p className="mt-5 text-xs text-secondary">
+        <p className={FINE_PRINT}>
           These figures count running sandboxes only; the list below also shows {others}{' '}
           {others === 1 ? 'sandbox that is' : 'sandboxes that are'} not running.
         </p>
       )}
-      <dl
-        aria-label="Sandbox fleet summary"
-        className={`${others > 0 ? 'mt-2' : 'mt-5'} grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6`}
-      >
-        {cards.map(({ label, value, coverage }) => (
-          <div key={label} className="ui-card p-4">
-            <dt className="text-xs text-secondary">{label}</dt>
-            <dd className="mt-1 text-lg font-semibold tabular-nums text-gray-900 dark:text-gray-100">
-              {value}
-            </dd>
-            {coverage !== undefined && (
-              <dd className="mt-1 text-xs text-secondary">
-                {coverage} / {countOf(summary.sandboxCount, 'sandbox', 'sandboxes')} · fresh samples
-                only
-              </dd>
-            )}
-          </div>
-        ))}
-      </dl>
+    </div>
+  );
+}
+
+/** A headline figure with its unit, such as "3.42 cores", the unit in small type. */
+function Figure({ text }: { text: string }) {
+  const [amount, unit] = /^[\d.,]+ \S+$/.test(text) ? text.split(' ') : [text, ''];
+  if (!unit) return <>{amount}</>;
+  return (
+    <>
+      {amount} <span className="text-xs font-normal tracking-normal text-muted">{unit}</span>
     </>
   );
 }
 
+/**
+ * A measured value with a thin bar for its share of the limit. The bar is
+ * decoration; the meter a screen reader finds carries the same share.
+ */
 export function ResourceCell({
   value,
   limit,
@@ -192,21 +203,23 @@ export function ResourceCell({
 }) {
   const amount = finiteMetric(value);
   const ceiling = finiteMetric(limit);
+  const measured = amount !== null && ceiling !== null && ceiling > 0;
   return (
     <div>
-      <span className="whitespace-nowrap font-medium tabular-nums text-gray-900 dark:text-gray-100">
-        {formatted}
+      <span className="flex items-center gap-2 whitespace-nowrap">
+        {measured && <Meter share={amount / ceiling} className="w-10" />}
+        <span className="tabular-nums text-foreground">{formatted}</span>
       </span>
-      {amount !== null && ceiling !== null && ceiling > 0 && (
+      {measured && (
         <>
           <meter
             min={0}
             max={ceiling}
             value={Math.min(amount, ceiling)}
             aria-label={label}
-            className="mt-1 block h-2 w-24 accent-blue-600"
+            className="sr-only"
           />
-          <span className="mt-1 block tabular-nums text-gray-500 dark:text-gray-400">
+          <span className="block whitespace-nowrap text-xs tabular-nums text-muted">
             {Math.round((amount / ceiling) * 100)}% of limit
           </span>
         </>
@@ -298,7 +311,7 @@ export function SandboxDetails({
       aria-label={`Stats for ${sandbox.title ?? sandbox.origin_thread_id}`}
     >
       <p
-        className={`mb-3 text-xs ${usage && freshness.stale ? 'text-amber-700 dark:text-amber-400' : 'text-secondary'}`}
+        className={`mb-3 text-xs ${usage && freshness.stale ? 'text-status-warning' : 'text-muted'}`}
       >
         {usage
           ? `Container metrics from Docker stats${freshness.stale ? ' · stale values are excluded from fleet totals' : ''}. Network and disk I/O are cumulative counters, with rates from consecutive samples.`
@@ -307,10 +320,8 @@ export function SandboxDetails({
       <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
         {stats.map(([label, value]) => (
           <div key={label}>
-            <dt className="text-xs text-secondary">{label}</dt>
-            <dd className="mt-1 break-words text-xs tabular-nums text-gray-900 dark:text-gray-100">
-              {value}
-            </dd>
+            <dt className="text-xs text-muted">{label}</dt>
+            <dd className="mt-1 break-words text-xs tabular-nums text-foreground">{value}</dd>
           </div>
         ))}
       </dl>
