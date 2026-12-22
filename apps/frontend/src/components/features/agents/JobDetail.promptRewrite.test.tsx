@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getAgentConfig } from '@/lib/api/agents';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { rewritePrompt, type RewritePromptResult } from '@/lib/api/promptRewrite';
+import { transcriptPresentationDefaultKey } from './conversation/transcriptPresentation';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
 import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
@@ -300,7 +301,10 @@ describe('Improve prompt in a conversation', () => {
         created_at: null,
       },
     ];
-    await optimizeDraft({ job, events });
+    // Standard draws a finished run's calls as chips; Compact, the level of an
+    // account with no choice, folds them.
+    localStorage.setItem(transcriptPresentationDefaultKey('alice'), 'standard');
+    await optimizeDraft({ job, events, userId: 'alice' });
     fireEvent.click(screen.getByRole('button', { name: 'Inspect Bash: pytest -q' }));
     await screen.findByRole('region', { name: 'Step details' });
     preview()!.focus();

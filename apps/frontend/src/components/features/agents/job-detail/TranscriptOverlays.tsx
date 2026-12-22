@@ -32,19 +32,18 @@ const RAIL_BAND_BOTTOM = BACK_TO_BOTTOM_INSET + BACK_TO_BOTTOM_SIZE;
 
 /**
  * The Chat column's largest width, shared by the transcript, its composer and
- * the row above the composer. It is 56rem, and where Chat has more room it
- * grows up to 74rem while that leaves 8rem on each side. A percentage here is
- * of Chat's width, not the window's, so the sidebar and the panes beside Chat
- * hold it back too. At 74rem the room inside the column's 1rem padding has
- * the edges of Context's cards (72rem), which code blocks fill and prose stops
- * short of (CHAT_PROSE_MEASURE).
+ * the row above the composer: 48rem, at every width of Chat. The prompt, the
+ * reply and the box the next message is written in share one pair of edges,
+ * and a line of prose stays a length that reads easily (CHAT_PROSE_MEASURE).
+ * Code and tables wider than the column scroll inside it; the workspace
+ * panel is where a diff or a file is read at full width.
  */
-export const CHAT_COLUMN_MAX_WIDTH = 'max-w-[clamp(56rem,100%_-_16rem,74rem)]';
+export const CHAT_COLUMN_MAX_WIDTH = 'max-w-[48rem]';
 
-// From this width of Chat (72rem: a 56rem column and 8rem on each side), the
-// column has at least 8rem free on its right (CHAT_COLUMN_MAX_WIDTH). The
-// rail, 2rem wide and 0.75rem from Chat's edge, then sits beside the column.
-const RAIL_BESIDE_COLUMN_FROM = 72 * 16;
+// From this width of Chat (64rem: the 48rem column and 8rem on each side), the
+// column has at least 8rem free on its right. The rail, 2rem wide and 0.75rem
+// from Chat's edge, then sits beside the column.
+const RAIL_BESIDE_COLUMN_FROM = 64 * 16;
 
 /**
  * The Chat column's side padding. Where the column reaches the rail, it keeps
@@ -58,11 +57,10 @@ export function chatColumnPadding(showRail: boolean, chatWidth: number): string 
 
 /**
  * How far a reply's prose runs in Chat, as `--prose-measure`, which Markdown's
- * paragraphs, lists, headings and quotes stop at: 54rem, the text width of a
- * 56rem column. Lines of prose get no longer in a wider column, which gives
- * its extra room to code, tables and tool calls.
+ * paragraphs, lists, headings and quotes stop at: 46rem, the text width of
+ * the 48rem column, so prose, code and tables end on the same edge.
  */
-export const CHAT_PROSE_MEASURE = '[--prose-measure:54rem]';
+export const CHAT_PROSE_MEASURE = '[--prose-measure:46rem]';
 
 /**
  * Whether the turn rail shows: in Chat's own transcript, with more than one

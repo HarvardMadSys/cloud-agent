@@ -193,9 +193,7 @@ describe('an idle or lost task in Chinese', () => {
     );
 
     expect(
-      await screen.findByText(
-        '此任务的沙箱因一段时间无活动已停止。下一条消息会重新启动它，文件和对话都还在。',
-      ),
+      await screen.findByText('沙箱因无活动已停止。下一条消息会重新启动它，文件和对话都还在。'),
     ).toBeInTheDocument();
     expect(screen.getByLabelText('添加后续消息')).toBeEnabled();
   });

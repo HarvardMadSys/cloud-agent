@@ -64,9 +64,16 @@ const sidebarIcon = (page: Page) =>
     .getByRole('link', { name: 'Source conversation', exact: true })
     .getByRole('img');
 
+// These rows are Standard's: Compact, the level of an account that has chosen
+// none, folds a finished run's process rows. The browser holds Standard as the
+// account's choice, under the key of `transcriptPresentationDefaultKey` for the
+// fixture's user (`/v1/session/me` in service.mjs).
+const STANDARD_ACTIVITY = ['agents.transcript.presentation.default:browser-owner', 'standard'];
+
 test.beforeEach(async ({ request, page }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
+  await page.addInitScript(([key, level]) => localStorage.setItem(key, level), STANDARD_ACTIVITY);
 });
 test.afterEach(async ({ request }) => {
   expect((await (await request.get('/__fixture/state')).json()).unknown).toEqual([]);

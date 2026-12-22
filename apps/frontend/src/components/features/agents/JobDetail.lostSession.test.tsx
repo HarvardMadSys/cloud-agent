@@ -111,7 +111,7 @@ function stopped(overrides: Partial<AgentJob> = {}): AgentJob {
 const outcome = () => screen.getByRole('region', { name: 'Task progress' });
 const messageBox = () => screen.queryByRole('textbox', { name: 'Add a follow-up' });
 const continueLink = () => screen.queryByRole('link', { name: 'Continue in a new task' });
-const ASLEEP = /sandbox stopped after a period of inactivity/;
+const ASLEEP = /^Sandbox stopped after inactivity\./;
 
 beforeEach(() => localStorage.clear());
 

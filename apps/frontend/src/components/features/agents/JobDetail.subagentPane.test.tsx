@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { displayEvents } from './adapt/transcriptFold';
+import { transcriptPresentationDefaultKey } from './conversation/transcriptPresentation';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
 
@@ -199,8 +200,14 @@ afterEach(() => {
   localStorage.clear();
 });
 
+/**
+ * The page for an account that keeps Standard, which draws each call of the
+ * finished run as its own row. Compact, the level of an account with no
+ * choice, folds them, and these cases are about where the rows are drawn.
+ */
 function renderPage() {
-  render(<JobDetail job={JOB} events={STORED} threadJobs={[]} />);
+  localStorage.setItem(transcriptPresentationDefaultKey('reader'), 'standard');
+  render(<JobDetail job={JOB} events={STORED} threadJobs={[]} userId="reader" />);
   return {
     transcript: () => screen.getByRole('region', { name: 'Task progress' }),
     pane: () => screen.queryByRole('region', { name: 'Subagents' }),

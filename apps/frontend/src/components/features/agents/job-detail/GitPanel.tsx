@@ -273,21 +273,23 @@ export function GitPanel({
 
   return (
     <div className="agent-git-workspace min-w-0 space-y-4" aria-label={t('gitPanel.region')}>
-      <header className="flex flex-wrap items-center gap-3 border-b border-gray-200 dark:border-white/10 pb-3">
+      <header className="flex flex-wrap items-center gap-3">
         <GitHeading job={job} live={live} />
         <GitReadChip read={read} />
         <button
           type="button"
           onClick={() => setRefreshKey((value) => value + 1)}
           disabled={loading}
-          className="ml-auto rounded-md border border-gray-200 dark:border-white/10 px-2.5 py-1 text-xs text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-50"
+          className="ui-focus-ring ml-auto min-h-8 rounded-md px-2.5 text-xs font-medium text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
         >
           {t(loading ? 'gitPanel.refreshing' : 'gitPanel.refresh')}
         </button>
       </header>
 
       <div
-        className="flex items-center gap-5 border-b border-gray-200 dark:border-white/10"
+        // The panel's second level of tabs: filled, where the bar above
+        // underlines, so the two levels do not read as one.
+        className="-mx-1 flex items-center gap-1"
         role="tablist"
         aria-label={t('gitPanel.views')}
       >
@@ -317,17 +319,17 @@ export function GitPanel({
               setView(views[next]);
               document.getElementById(`${gitId}-tab-${views[next]}`)?.focus();
             }}
-            className={`ui-tab min-h-9 px-2 py-2 text-xs font-medium capitalize ${
+            className={`ui-focus-ring min-h-8 rounded-md px-2.5 text-xs font-medium capitalize transition-colors [@media(pointer:coarse)]:min-h-11 ${
               view === item
-                ? 'border-gray-900 dark:border-gray-100 text-gray-900 dark:text-gray-50'
-                : 'border-transparent text-muted hover:text-gray-700 dark:hover:text-gray-200'
+                ? 'bg-surface-hover text-foreground'
+                : 'text-muted hover:text-foreground'
             }`}
           >
             {t(`gitPanel.view.${item}`)}
           </button>
         ))}
         {view === 'diff' && files.length ? (
-          <span className="ml-auto pb-2 font-mono text-[12px]">
+          <span className="ml-auto pr-1 font-mono text-[12px]">
             <span className={CHANGE_INK.added}>+{stat.add}</span>{' '}
             <span className={CHANGE_INK.deleted}>−{stat.del}</span>
           </span>

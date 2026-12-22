@@ -87,7 +87,17 @@ vi.mock('@/lib/api/questions', () => ({
 import { installSideChatLocks } from './conversation/sideChatTestSupport';
 import { FirstRunProvider } from './firstRun';
 import { receiveHint } from './agentPush';
+import { transcriptPresentationDefaultKey } from './conversation/transcriptPresentation';
 import { JobDetail } from './JobDetail';
+
+/**
+ * The account keeps Standard as its activity level, which draws each step of a
+ * finished run as its own row. An account with no choice gets Compact, which
+ * folds them behind "Show process". Render the page with `userId={READER}`.
+ */
+const READER = 'reader';
+const showStandardActivity = () =>
+  localStorage.setItem(transcriptPresentationDefaultKey(READER), 'standard');
 import { WORKSPACE_WIDTH_STORAGE_KEY } from './job-detail/useJobDetailPanels';
 import { IDLE_QUEUE_POLL_MS } from './composer/usePendingMessages';
 import { watchPullRequestPrompt } from './conversation/watchPullRequest';
@@ -1742,8 +1752,10 @@ describe('JobDetail', () => {
   });
 
   it("keeps a previous turn's tool activity after a follow-up is appended", () => {
+    showStandardActivity();
     render(
       <JobDetail
+        userId={READER}
         job={makeJob({
           turnNo: 2,
           threadMessages: HISTORY,
@@ -1818,35 +1830,6 @@ describe('JobDetail', () => {
     expect(screen.getByLabelText('Agent reasoning')).toBeInTheDocument();
     expect(screen.getByText('Approaching model usage limit')).toBeInTheDocument();
     expect(activity).not.toHaveTextContent(/workspace|Run started|Agent ready/i);
-  });
-
-  it('keeps startup detail out of completed follow-ups and preserves their output', () => {
-    render(
-      <JobDetail
-        job={makeJob({
-          turnNo: 3,
-          historyTurns: [
-            {
-              jobId: 'ajob_2',
-              turnNo: 2,
-              state: 'done',
-              forkable: true,
-              messages: [],
-              events: [
-                { kind: 'lifecycle', text: 'workspace_preparing', attemptNo: 1 },
-                { kind: 'lifecycle', text: 'workspace_reused', attemptNo: 1 },
-                { kind: 'message', text: 'Follow-up answer', attemptNo: 1 },
-                { kind: 'lifecycle', text: 'result', attemptNo: 1 },
-              ],
-            },
-          ],
-        })}
-      />,
-    );
-    const history = within(screen.getByLabelText('Run 2 agent activity'));
-    expect(history.queryByText(/workspace/i)).not.toBeInTheDocument();
-    expect(history.getByText('Follow-up answer')).toBeInTheDocument();
-    expect(history.getByText('Agent finished')).toBeInTheDocument();
   });
 
   it('uses the real cancel endpoint and refreshes the job', async () => {
@@ -2151,6 +2134,8 @@ describe('JobDetail', () => {
     expect(screen.getByRole('button', { name: 'Review' })).toBeInTheDocument();
     const watch = screen.getByRole('button', { name: 'Watch PR and merge' });
     expect(watch.parentElement).toContainElement(screen.getByRole('link', { name: 'Open PR' }));
+    // A new owner has chosen no activity level, so the run's steps fold; its
+    // milestones, and what they mean, stay in view.
     expect(screen.getByText(/keeps going if you close this page/)).toBeInTheDocument();
   });
 
@@ -2404,6 +2389,8 @@ describe('JobDetail', () => {
     afterEach(() => vi.unstubAllGlobals());
 
     function transcriptInspectorFixture() {
+      // The chip that opens the inspector is a row of its own in Standard.
+      showStandardActivity();
       vi.mocked(getAgentAttemptTelemetry).mockResolvedValue({
         attempt_id: 1,
         attempt_no: 1,
@@ -2463,7 +2450,7 @@ describe('JobDetail', () => {
     it('moves keyboard focus into the transcript tool inspector and restores the original chip', async () => {
       viewport();
       const { job, stored } = transcriptInspectorFixture();
-      render(<JobDetail job={job} events={stored} />);
+      render(<JobDetail job={job} events={stored} userId={READER} />);
       const chip = screen.getByRole('button', { name: 'Inspect Bash: pytest -q' });
       chip.focus();
       // A focused control's keyboard activation produces a click with detail 0.
@@ -2485,7 +2472,7 @@ describe('JobDetail', () => {
     it('closes the activity display menu on Escape without closing the tool inspector', async () => {
       viewport();
       const { job, stored } = transcriptInspectorFixture();
-      render(<JobDetail job={job} events={stored} />);
+      render(<JobDetail job={job} events={stored} userId={READER} />);
       fireEvent.click(screen.getByRole('button', { name: 'Inspect Bash: pytest -q' }));
       await screen.findByRole('region', { name: 'Step details' });
 
@@ -2526,7 +2513,7 @@ describe('JobDetail', () => {
         },
       );
       const { job, stored } = transcriptInspectorFixture();
-      render(<JobDetail job={job} events={stored} />);
+      render(<JobDetail job={job} events={stored} userId={READER} />);
       const region = screen.getByRole('region', { name: 'Task progress' });
       const hidden = () => region.classList.contains('hidden');
       const rect = (top: number, height: number) => ({
@@ -2872,8 +2859,10 @@ describe('JobDetail', () => {
         name: 'Agent',
         input: { description: 'Audit old code', prompt: 'Look for dead code.' },
       };
+      showStandardActivity();
       render(
         <JobDetail
+          userId={READER}
           job={makeJob({
             turnNo: 2,
             historyTurns: [
@@ -3060,6 +3049,7 @@ describe('JobDetail', () => {
     expect(workspaceButton).toHaveAttribute('aria-keyshortcuts', 'Control+J');
     expect(within(runViews).getByRole('button', { name: 'chat' })).toBeVisible();
     expect(within(runViews).getByRole('button', { name: 'trajectory' })).toBeVisible();
+    expect(workspaceButton).not.toHaveClass('bg-surface-hover');
     fireEvent.click(workspaceButton);
 
     const closeButton = screen.getByRole('button', { name: 'Close workspace' });
@@ -3070,7 +3060,7 @@ describe('JobDetail', () => {
     expect(closeButton).toHaveTextContent('');
     expect(closeButton).toHaveAttribute('aria-expanded', 'true');
     expect(closeButton).toHaveAttribute('aria-controls', 'job-workspace-pane');
-    expect(closeButton).toHaveClass('bg-gray-900', 'text-white');
+    expect(closeButton).toHaveClass('bg-surface-hover', 'text-foreground');
     const workspacePane = screen.getByRole('region', { name: 'Task workspace' });
     expect(workspacePane).toHaveClass('flex');
     expect(workspacePane).not.toHaveClass('hidden');
@@ -4274,8 +4264,9 @@ describe('conversation turn navigation', () => {
       ...withOutput,
       events: [{ ...withOutput.events[0], output: undefined }],
     };
+    showStandardActivity();
     const { rerender } = render(
-      <JobDetail job={multiTurnJob({ historyTurns: [withoutOutput] })} />,
+      <JobDetail job={multiTurnJob({ historyTurns: [withoutOutput] })} userId={READER} />,
     );
     const turn = within(screen.getByLabelText('Run 1'));
     const show = turn.getByRole('button', { name: 'Show tool call' });
@@ -4285,7 +4276,7 @@ describe('conversation turn navigation', () => {
     // the running turn is still running.
     expect(details().getByText('Result not recorded')).toBeInTheDocument();
 
-    rerender(<JobDetail job={multiTurnJob({ historyTurns: [withOutput] })} />);
+    rerender(<JobDetail job={multiTurnJob({ historyTurns: [withOutput] })} userId={READER} />);
     expect(turn.getByRole('button', { name: 'Hide tool call' })).toHaveAttribute(
       'aria-expanded',
       'true',

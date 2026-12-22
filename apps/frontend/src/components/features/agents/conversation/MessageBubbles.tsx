@@ -10,7 +10,6 @@ import type { AttachedFile } from '../types';
 import { CopyIcon, RewindIcon } from './messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
 import { SentAttachments } from './SentAttachments';
-import type { TranscriptPresentation } from './transcriptPresentation';
 
 async function copyMessage(content: string, t: Translator) {
   try {
@@ -64,16 +63,9 @@ function MessageActions({
   );
 }
 
-/** Compact messages keep Copy beside the content without reserving an action row. */
-function MessageContent({
-  text,
-  presentation,
-}: {
-  text: string;
-  presentation?: TranscriptPresentation;
-}) {
+/** A prompt's text with Copy beside it, so its bubble reserves no action row. */
+function MessageContent({ text }: { text: string }) {
   const t = useT();
-  if (presentation !== 'compact') return <Markdown text={text} />;
   return (
     <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
@@ -97,34 +89,32 @@ export function AssistantMessage({
   extraActions,
   footer,
   blockKey,
-  presentation,
 }: {
   text: string;
   extraActions?: ReactNode;
   footer?: ReactNode;
   /** Stable row identity, so a layout change never moves a reader off it. */
   blockKey?: string;
-  presentation?: TranscriptPresentation;
 }) {
   const t = useT();
-  const actions =
-    presentation !== 'compact' || extraActions ? (
-      <MessageActions>
-        {presentation !== 'compact' ? (
-          <MessageActionButton
-            label={t('transcript.copyMessage')}
-            onClick={() => void copyMessage(text, t)}
-          >
-            <CopyIcon />
-            {t('transcript.copy')}
-          </MessageActionButton>
-        ) : null}
-        {extraActions}
-      </MessageActions>
-    ) : null;
+  // Every level draws the reply the same way: Copy in the row under it. Beside
+  // the text, as a prompt's bubble has it, Copy took 2rem from the column, so
+  // a reply's code and tables stopped short of the column's edge in Compact.
+  const actions = (
+    <MessageActions>
+      <MessageActionButton
+        label={t('transcript.copyMessage')}
+        onClick={() => void copyMessage(text, t)}
+      >
+        <CopyIcon />
+        {t('transcript.copy')}
+      </MessageActionButton>
+      {extraActions}
+    </MessageActions>
+  );
   return (
     <div data-block-key={blockKey} className="group py-3 text-gray-800 dark:text-gray-200">
-      <MessageContent text={text} presentation={presentation} />
+      <Markdown text={text} />
       {footer ? (
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           {footer}
@@ -167,7 +157,7 @@ export function UserMessage({
       <div
         className={`${above ? 'ml-auto w-fit max-w-full' : ''} min-w-0 rounded-2xl rounded-tr-md bg-gray-100 py-2 pl-3.5 pr-2 text-sm leading-6 text-gray-900 ring-1 ring-inset ring-gray-900/[0.04] dark:bg-white/[0.07] dark:text-gray-100 dark:ring-white/[0.06]`}
       >
-        <MessageContent text={text} presentation="compact" />
+        <MessageContent text={text} />
       </div>
       {onRewind ? (
         <MessageActions align="end" className="mt-0">

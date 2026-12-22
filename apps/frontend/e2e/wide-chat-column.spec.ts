@@ -2,76 +2,31 @@ import { type APIRequestContext, type Locator, type Page } from '@playwright/tes
 import { expect, test } from './network-change';
 
 // Only a browser lays the page out, so how wide Chat's column is on each
-// screen is measured here. On a 1880px screen, beside the sidebar, the column
-// stayed 896px (56rem) with about 350px empty on each side, while Context's
-// cards were already 1152px wide. The column now grows with the room Chat
-// has, up to 74rem, which puts its code on Context's edges; the turn rail
-// then sits beside the column instead of taking 2.5rem of it. Its prose keeps
-// the 54rem it had, so lines of text get no longer. Up to 1440px with the
-// sidebar open nothing changes.
+// screen is measured here. The column is 48rem at every width of Chat that
+// has room for it, centred, and takes all of Chat where Chat is narrower. It
+// once grew to 74rem on a wide screen, which gave code Context's edges and
+// left the prompt, the prose and the composer on three different ones. Prose,
+// code and tables now fill the same 46rem inside the column's padding. The
+// turn rail sits beside the column once Chat is 64rem wide (the column and
+// 8rem on each side); below that the column leaves it 2.5rem on the right.
+
+const COLUMN = 48 * 16;
+/** The room inside the column's 1rem padding, which is also the prose measure. */
+const TEXT = 46 * 16;
+/** The width of Chat from which the rail sits beside the column. */
+const RAIL_BESIDE_FROM = 64 * 16;
 
 const PARAGRAPH = 'The writer quoted every field, which broke the importer.';
-const CODE = "export const measure = '54rem';";
-// A fence, then enough prose to scroll, so Back to bottom has somewhere to come back from.
+const CODE = "export const measure = '46rem';";
+const CELL = 'Quoted fields';
+// A fence and a table, then enough prose to scroll, so Back to bottom has
+// somewhere to come back from.
 const REPLY = [
   `\`\`\`ts\n${CODE}\n\`\`\``,
+  `| Case | Result |\n| --- | --- |\n| ${CELL} | Rejected |`,
   ...Array.from({ length: 40 }, (_, index) => `Paragraph ${index + 1}: ${PARAGRAPH}`),
 ].join('\n\n');
 const LAST_LINE = `Paragraph 40: ${PARAGRAPH}`;
-
-function point(index: number, prompt: number) {
-  return {
-    index,
-    job_id: 'source',
-    turn_no: 1,
-    attempt_id: 1,
-    seq: index + 1,
-    event_id: 500 + index,
-    at: '2026-10-17T00:00:00Z',
-    prompt_tokens: prompt,
-    cache_read_tokens: 1000,
-    cache_write_tokens: 0,
-    uncached_input_tokens: 10,
-    output_tokens: 20,
-    context_window: null,
-    model: null,
-    delta_tokens: null,
-    after_compaction: false,
-  };
-}
-
-/** What `GET …/thread/context` returns for a turn of two model requests. */
-function contextView() {
-  const requests = [point(0, 1_010), point(1, 6_010)];
-  return {
-    thread_id: 'thread-source',
-    generated_at: '2026-10-17T01:00:00Z',
-    capabilities: [],
-    latest: { point: requests[1], window_share: null, compacted_after: false, turn_active: false },
-    peak: requests[1],
-    turns: [],
-    requests,
-    compactions: [],
-    largest_changes: [],
-    coverage: {
-      turns: 1,
-      attempts: 1,
-      attempts_observed: 1,
-      main_requests: 2,
-      subagent_requests: 0,
-      compactions: 0,
-      compactions_unknown_outcome: 0,
-      points_omitted: 0,
-      unparsed_raw: 0,
-    },
-    category_keys: [],
-    tokens: null,
-    events: [],
-    event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
-    events_omitted: 0,
-    event_capabilities: [],
-  };
-}
 
 async function box(locator: Locator) {
   const found = await locator.boundingBox();
@@ -79,7 +34,7 @@ async function box(locator: Locator) {
   return found;
 }
 
-/** Chat's scroller, the column in it, a paragraph of the reply and its code block. */
+/** Chat's scroller, the column in it, and the reply's last paragraph, code block and table. */
 async function chat(page: Page, path = '/source') {
   await page.goto(path);
   const region = page.getByRole('region', { name: 'Task progress' });
@@ -87,7 +42,9 @@ async function chat(page: Page, path = '/source') {
   await expect(paragraph).toBeVisible();
   const column = region.locator(':scope > div').first();
   const code = region.locator('pre', { hasText: CODE });
-  return { region, column, paragraph, code };
+  // The block that scrolls a table wider than the column, which is what has the column's edges.
+  const table = region.locator('table', { hasText: CELL }).locator('..');
+  return { region, column, paragraph, code, table };
 }
 
 /** The width inside the scroller, without its scrollbar: what the column is a share of. */
@@ -137,27 +94,37 @@ test.afterEach(async ({ request }) => {
   expect((await (await request.get('/__fixture/state')).json()).unknown).toEqual([]);
 });
 
+/** Prose, code and the table's block start and end on the same edges, `width` apart. */
+async function expectSharedEdges(
+  { column, paragraph, code, table }: Awaited<ReturnType<typeof chat>>,
+  width: number,
+) {
+  const left = (await box(column)).x + 16;
+  for (const block of [paragraph, code, table]) {
+    const drawn = await box(block);
+    expect(drawn.x).toBeCloseTo(left, 0);
+    expect(drawn.width).toBe(width);
+  }
+}
+
 test.describe('at 1880 px', () => {
   test.use({ viewport: { width: 1880, height: 1140 } });
 
-  test('the column grows to 74rem, centred, and Back to bottom sits on its composer', async ({
+  test('the column is 48rem, centred, and Back to bottom sits on its composer', async ({
     page,
   }) => {
-    const { region, column, paragraph, code } = await chat(page);
+    const parts = await chat(page);
+    const { region, column } = parts;
     const room = await roomIn(region);
     const scroller = await box(region);
     const drawn = await box(column);
-    expect(drawn.width).toBe(74 * 16);
+    // It does not grow with the room: over 50rem of Chat is left beside it.
+    expect(room).toBeGreaterThan(COLUMN + 50 * 16);
+    expect(drawn.width).toBe(COLUMN);
     // Centred in the room it has: the same gap on each side.
     const left = drawn.x - scroller.x;
     expect(Math.abs(room - drawn.width - 2 * left)).toBeLessThanOrEqual(1);
-    // Code takes the column inside its 1rem padding; prose stops at 54rem.
-    const fence = await box(code);
-    expect(fence.x).toBeCloseTo(drawn.x + 16, 0);
-    expect(fence.width).toBe(72 * 16);
-    const text = await box(paragraph);
-    expect(text.x).toBeCloseTo(drawn.x + 16, 0);
-    expect(text.width).toBe(54 * 16);
+    await expectSharedEdges(parts, TEXT);
 
     // With one turn there is no rail: Back to bottom sits on the composer's
     // top edge at its right end, as it does on a narrower screen. That edge is
@@ -171,35 +138,27 @@ test.describe('at 1880 px', () => {
     const line = await box(field.locator('xpath=preceding-sibling::*[1]'));
     expect(line.height).toBeCloseTo(28, 0);
     expect(line.y + line.height).toBeCloseTo(composer.y, 0);
+    // The composer has the column's text edges, so the button ends on them too.
+    expect(composer.x).toBeCloseTo(drawn.x + 16, 0);
+    expect(composer.width).toBe(TEXT);
     expect(button.x + button.width).toBeCloseTo(composer.x + composer.width, 0);
     expect(button.y + button.height).toBeLessThanOrEqual(line.y);
     expect(line.y - (button.y + button.height)).toBeLessThan(16);
   });
 
-  test('Chat’s code has the same edges as Context’s cards', async ({ page }) => {
-    await page.route('**/api/v1/agent/jobs/source/thread/context', (route) =>
-      route.fulfill({ json: contextView() }),
+  test('prose, code and tables end on the same right edge', async ({ page }) => {
+    const parts = await chat(page);
+    const edges = await Promise.all(
+      [parts.paragraph, parts.code, parts.table].map(async (block) => {
+        const drawn = await box(block);
+        return drawn.x + drawn.width;
+      }),
     );
-    // What the sections below the dashboard read is not what this measures.
-    await page.route('**/api/v1/agent/jobs/source/thread/context/**', (route) =>
-      route.fulfill({ status: 404, json: { detail: 'Not recorded' } }),
-    );
-    await page.route('**/api/v1/agent/jobs/source/thread/files**', (route) =>
-      route.fulfill({ status: 404, json: { detail: 'Not recorded' } }),
-    );
-    const { region, code } = await chat(page);
-    const fence = await box(code);
-
-    await page
-      .getByRole('navigation', { name: 'Run views' })
-      .getByRole('button', { name: 'context' })
-      .click();
-    const tokens = region.getByRole('heading', { name: 'Token stats' });
-    await expect(tokens).toBeVisible();
-    const cards = await box(region.locator('[data-layout]'));
-    expect(cards.width).toBe(72 * 16);
-    expect(cards.x).toBeCloseTo(fence.x, 0);
-    expect(cards.width).toBe(fence.width);
+    const column = await box(parts.column);
+    for (const edge of edges) expect(edge).toBeCloseTo(column.x + column.width - 16, 0);
+    // The prompt above the reply ends there as well.
+    const prompt = await box(parts.region.getByText('Source conversation').first());
+    expect(prompt.x + prompt.width).toBeLessThanOrEqual(edges[0] + 0.5);
   });
 });
 
@@ -210,36 +169,71 @@ test.describe('at 1880 px with the turn rail', () => {
     page,
     request,
   }) => {
-    const { column, code } = await chat(page, await secondTurn(request));
+    const parts = await chat(page, await secondTurn(request));
     const rail = page.getByRole('navigation', { name: 'Runs in this task' });
     await expect(rail).toBeVisible();
-    const drawn = await box(column);
-    expect(drawn.width).toBe(74 * 16);
+    const drawn = await box(parts.column);
+    expect(drawn.width).toBe(COLUMN);
     expect((await box(rail)).x).toBeGreaterThan(drawn.x + drawn.width);
-    // Code keeps both of Context's edges with the rail showing.
-    const fence = await box(code);
-    expect(fence.x).toBeCloseTo(drawn.x + 16, 0);
-    expect(fence.width).toBe(72 * 16);
+    // The reply keeps both of its edges with the rail showing.
+    await expectSharedEdges(parts, TEXT);
   });
 });
 
 test.describe('at 1440 px', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('the column stays 56rem beside the sidebar, and grows when the sidebar closes', async ({
+  test('the column is 48rem beside the sidebar, and stays 48rem when the sidebar closes', async ({
     page,
   }) => {
-    const { column, paragraph, code } = await chat(page);
-    expect((await box(column)).width).toBe(56 * 16);
-    // Prose and code share the column's 54rem of text, as before.
-    expect((await box(paragraph)).width).toBe(54 * 16);
-    expect((await box(code)).width).toBe(54 * 16);
+    const parts = await chat(page);
+    const { region, column } = parts;
+    expect((await box(column)).width).toBe(COLUMN);
+    await expectSharedEdges(parts, TEXT);
 
-    // It follows the room Chat has, not the window's width: without the
-    // sidebar, Chat has the whole 1440px, enough for 74rem and 8rem each side.
+    // Without the sidebar Chat has the whole 1440px. The column once grew
+    // into it; it now keeps its width and stays centred.
+    const before = await roomIn(region);
     await page.getByRole('button', { name: 'Collapse task list' }).click();
-    await expect.poll(async () => (await box(column)).width).toBe(74 * 16);
-    expect((await box(paragraph)).width).toBe(54 * 16);
+    await expect.poll(() => roomIn(region)).toBeGreaterThan(before + 100);
+    // Once the sidebar has finished closing, the gap is the same on each side.
+    const offCentre = async () => {
+      const left = (await box(column)).x - (await box(region)).x;
+      return Math.abs((await roomIn(region)) - COLUMN - 2 * left);
+    };
+    await expect.poll(offCentre).toBeLessThanOrEqual(1);
+    expect((await box(column)).width).toBe(COLUMN);
+    await expectSharedEdges(parts, TEXT);
+  });
+
+  test('the rail sits beside the column from 64rem of Chat, and in its padding below that', async ({
+    page,
+    request,
+  }) => {
+    const parts = await chat(page, await secondTurn(request));
+    const { region, column, code } = parts;
+    const rail = page.getByRole('navigation', { name: 'Runs in this task' });
+    await expect(rail).toBeVisible();
+    // Chat is narrower than the window by what the sidebar and the scrollbar take.
+    const beside = 1440 - (await roomIn(region));
+
+    // Exactly 64rem of Chat: the column has 8rem free on each side, where the rail is.
+    await page.setViewportSize({ width: RAIL_BESIDE_FROM + beside, height: 900 });
+    await expect.poll(() => roomIn(region)).toBe(RAIL_BESIDE_FROM);
+    await expect(rail).toBeVisible();
+    let drawn = await box(column);
+    expect(drawn.width).toBe(COLUMN);
+    expect((await box(rail)).x).toBeGreaterThan(drawn.x + drawn.width);
+    await expectSharedEdges(parts, TEXT);
+
+    // One pixel less: the column is still 48rem, and gives the rail 2.5rem of it.
+    await page.setViewportSize({ width: RAIL_BESIDE_FROM + beside - 1, height: 900 });
+    await expect.poll(() => roomIn(region)).toBe(RAIL_BESIDE_FROM - 1);
+    await expect.poll(async () => (await box(code)).width).toBe(COLUMN - 16 - 40);
+    await expect(rail).toBeVisible();
+    drawn = await box(column);
+    expect(drawn.width).toBe(COLUMN);
+    await expectSharedEdges(parts, COLUMN - 16 - 40);
   });
 });
 
@@ -251,13 +245,12 @@ for (const [width, height] of [
     test.use({ viewport: { width, height } });
 
     test('the column takes all the room Chat has, as before', async ({ page }) => {
-      const { region, column, paragraph, code } = await chat(page);
-      const room = await roomIn(region);
-      expect(room).toBeLessThan(56 * 16);
-      expect((await box(column)).width).toBe(room);
-      // Prose and code both take the column inside its padding.
-      expect((await box(paragraph)).width).toBe(room - 32);
-      expect((await box(code)).width).toBe(room - 32);
+      const parts = await chat(page);
+      const room = await roomIn(parts.region);
+      expect(room).toBeLessThan(COLUMN);
+      expect((await box(parts.column)).width).toBe(room);
+      // Prose, code and the table all take the column inside its padding.
+      await expectSharedEdges(parts, room - 32);
     });
   });
 }
@@ -266,10 +259,19 @@ test.describe('at 1046 px with the turn rail', () => {
   test.use({ viewport: { width: 1046, height: 685 } });
 
   test('the column still leaves the rail 2.5rem on the right', async ({ page, request }) => {
-    const { region, column, code } = await chat(page, await secondTurn(request));
-    await expect(page.getByRole('navigation', { name: 'Runs in this task' })).toBeVisible();
-    const room = await roomIn(region);
-    expect((await box(column)).width).toBe(room);
-    expect((await box(code)).width).toBe(room - 16 - 40);
+    const parts = await chat(page, await secondTurn(request));
+    const rail = page.getByRole('navigation', { name: 'Runs in this task' });
+    await expect(rail).toBeVisible();
+    const room = await roomIn(parts.region);
+    expect(room).toBeLessThan(COLUMN);
+    expect((await box(parts.column)).width).toBe(room);
+    await expectSharedEdges(parts, room - 16 - 40);
+    // The rail is in the padding the column left it. Its box is 2rem wide and
+    // 0.75rem from Chat's edge, so it starts 0.25rem inside the reply's edge;
+    // its marks are drawn further right.
+    const fence = await box(parts.code);
+    const marks = await box(rail);
+    expect(marks.x).toBeGreaterThanOrEqual(fence.x + fence.width - 4);
+    expect(marks.x + marks.width).toBeGreaterThan(fence.x + fence.width);
   });
 });

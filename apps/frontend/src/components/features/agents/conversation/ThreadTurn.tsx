@@ -11,7 +11,6 @@ import { AssistantMessage, UserMessage } from './MessageBubbles';
 import { ForkIcon } from './messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
 import type { AgentThreadMessage, AttachedFile, GoalTurn } from '../types';
-import type { TranscriptPresentation } from './transcriptPresentation';
 import { SteerBadge } from '../trajectory/SteerBadge';
 
 const NOT_PLACED = { duringStep: null };
@@ -85,7 +84,6 @@ function ThreadTurnBody({
   footer,
   blockKey,
   goalTurn,
-  presentation,
   attachments,
 }: {
   message: AgentThreadMessage;
@@ -96,7 +94,6 @@ function ThreadTurnBody({
   blockKey?: string;
   /** How this turn came to exist, and what it reported about the goal. */
   goalTurn?: GoalTurn;
-  presentation?: TranscriptPresentation;
   /** The files a prompt carried, named over its bubble. */
   attachments?: AttachedFile[];
 }) {
@@ -107,7 +104,6 @@ function ThreadTurnBody({
         text={message.content}
         footer={footer}
         blockKey={blockKey}
-        presentation={presentation}
         extraActions={
           onFork ? (
             <ForkActionButton

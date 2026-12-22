@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getAgentConfig, getAgentJobFiles, getAgentJobGit } from '@/lib/api/agents';
 import { getThreadQueue } from '@/lib/api/pendingMessages';
 
+import { transcriptPresentationDefaultKey } from './conversation/transcriptPresentation';
 import { JobDetail } from './JobDetail';
 import type { AgentThreadEventApi } from '@/lib/api/agents';
 import type { AgentDiffFile, AgentEvent, AgentHistoryTurn, AgentJob } from './types';
@@ -395,6 +396,9 @@ describe('job page rendering work', () => {
   });
 
   it('still opens a subagent from a settled turn after the conversation has moved on', async () => {
+    // Standard draws a settled turn's calls; Compact, the level of an account
+    // with no choice, folds them.
+    localStorage.setItem(transcriptPresentationDefaultKey(OWNER), 'standard');
     const view = render(<JobDetail job={conversation()} userId={OWNER} />);
     view.rerender(<JobDetail job={conversation([command('streamed', 200)])} userId={OWNER} />);
 

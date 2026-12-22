@@ -395,7 +395,6 @@ export function JobTranscript({
               key={message.id}
               message={message}
               goalTurn={currentTurn.goalTurn}
-              presentation={presentation}
               attachments={filesSentWith(currentTurn, message)}
               blockKey={messageBlockKey(message.jobId, message.id)}
               footer={

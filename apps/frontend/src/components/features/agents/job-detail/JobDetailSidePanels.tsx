@@ -259,7 +259,8 @@ function WorkspacePanelsView({
         role="tabpanel"
         aria-labelledby="workspace-tab-files"
         hidden={tab !== 'files'}
-        className="min-h-0 flex-1 overflow-y-auto p-5"
+        // No padding: the file browser fills the panel to its edges.
+        className="min-h-0 flex-1 overflow-hidden"
       >
         {filesInitialized ? (
           <WorkspaceFiles
@@ -268,7 +269,7 @@ function WorkspacePanelsView({
             active={open && tab === 'files'}
             requestedPath={requestedPath}
             requestToken={requestToken}
-            fill={fullScreen}
+            fill
           />
         ) : null}
       </div>

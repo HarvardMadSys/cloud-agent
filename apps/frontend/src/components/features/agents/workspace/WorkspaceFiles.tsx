@@ -307,9 +307,10 @@ export function WorkspaceFiles({
     <section
       ref={attachPane}
       aria-label={t('workspaceFiles.region')}
-      className={`flex ${fill ? 'h-full' : 'h-[36rem] max-h-[calc(100vh-11rem)]'} flex-col overflow-hidden rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900`}
+      // Filling its panel it has no frame of its own: the panel's edges are its edges.
+      className={`flex flex-col overflow-hidden bg-surface ${fill ? 'h-full' : 'h-[36rem] max-h-[calc(100vh-11rem)] rounded-xl border border-border'}`}
     >
-      <div className="flex min-h-14 shrink-0 items-center gap-2 border-b border-border bg-surface-muted px-2.5 py-2">
+      <div className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border px-2.5 py-1.5">
         {narrow && selected ? (
           <button
             type="button"
@@ -383,12 +384,12 @@ export function WorkspaceFiles({
           maxLength={4096}
           spellCheck={false}
           autoComplete="off"
-          className="min-w-0 flex-1 rounded-md border border-gray-200 bg-transparent px-2 py-1.5 font-mono text-xs text-gray-800 placeholder:text-muted focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus dark:border-white/10 dark:text-gray-100"
+          className="min-w-0 flex-1 rounded-md border border-border bg-transparent px-2 py-1.5 font-mono text-xs text-foreground placeholder:text-muted focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus"
         />
         <button
           type="submit"
           disabled={!pathInput || !active}
-          className="shrink-0 rounded-md border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50 dark:border-white/10 dark:text-gray-300 dark:hover:bg-white/10"
+          className="ui-focus-ring shrink-0 rounded-md px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50"
         >
           {t('workspaceFiles.openPath')}
         </button>
@@ -448,7 +449,7 @@ export function WorkspaceFiles({
                         setMode(next);
                         tabRefs.current[next]?.focus();
                       }}
-                      className="ui-tab min-h-10 px-2 font-medium"
+                      className="ui-focus-ring my-1.5 min-h-7 rounded-md px-2 font-medium text-muted transition-colors hover:text-foreground aria-selected:bg-surface-hover aria-selected:text-foreground [@media(pointer:coarse)]:min-h-11"
                     >
                       {t(key === 'files' ? 'workspaceFiles.allFiles' : 'jobPage.changes')}
                       {key === 'changes' && job.diffFiles.length ? (

@@ -36,9 +36,13 @@ function ProcessDisclosure({
           aria-expanded={expanded}
           aria-controls={bodyId}
           onClick={() => setExpanded((value) => !value)}
-          className="my-2 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 focus-visible:outline-focus dark:text-gray-400 dark:hover:bg-white/5"
+          // One quiet line, set on the column's edge: the answer under it is
+          // what the turn is for.
+          className="ui-focus-ring my-1 inline-flex min-h-7 items-center gap-1.5 rounded-md text-[13px] text-muted transition-colors hover:text-foreground [@media(pointer:coarse)]:min-h-11"
         >
-          <Chevron className={expanded ? 'rotate-90' : ''} />
+          <Chevron
+            className={`transition-transform motion-reduce:transition-none ${expanded ? 'rotate-90' : ''}`}
+          />
           {t(expanded ? 'transcript.hideProcess' : 'transcript.showProcess', { count })}
         </button>
       ) : null}

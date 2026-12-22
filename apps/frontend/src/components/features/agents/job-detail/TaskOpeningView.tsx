@@ -57,8 +57,8 @@ export function TaskOpeningView({ opening }: { opening: TaskOpening | null }) {
             aria-hidden="true"
             className="agent-conversation-controls flex min-w-0 items-center gap-2 pb-1.5"
           >
-            <span className="h-8 w-44 rounded-lg bg-surface-muted ring-1 ring-inset ring-border/70 [@media(pointer:coarse)]:h-12" />
-            <span className="ml-auto h-9 w-9 rounded-lg border border-border [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" />
+            <span className="my-2.5 h-4 w-44 rounded bg-surface-muted [@media(pointer:coarse)]:my-4" />
+            <span className="ml-auto h-9 w-9 rounded-lg bg-surface-muted [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" />
           </div>
         </div>
       </header>

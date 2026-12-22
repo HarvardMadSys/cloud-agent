@@ -52,12 +52,14 @@ describe('chatColumnPadding', () => {
 
   it('leaves the rail 2.5rem on the right while the column reaches it', () => {
     expect(chatColumnPadding(true, 720)).toBe('pl-4 pr-10');
-    // At 1440px beside the sidebar Chat is about 1147px: the column is 56rem.
-    expect(chatColumnPadding(true, 1151)).toBe('pl-4 pr-10');
+    // Up to a pixel short of 64rem: the 48rem column and 8rem on each side.
+    expect(chatColumnPadding(true, 64 * 16 - 1)).toBe('pl-4 pr-10');
   });
 
   it('keeps 1rem on each side once the column has 8rem free beside it, where the rail is', () => {
-    expect(chatColumnPadding(true, 72 * 16)).toBe('px-4');
+    expect(chatColumnPadding(true, 64 * 16)).toBe('px-4');
+    // At 1440px beside the sidebar Chat is about 1147px, and at 1880px about 1587px.
+    expect(chatColumnPadding(true, 1147)).toBe('px-4');
     expect(chatColumnPadding(true, 1587)).toBe('px-4');
   });
 });

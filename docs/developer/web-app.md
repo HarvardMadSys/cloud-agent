@@ -358,16 +358,16 @@ ended.
 
 ### The width of Chat
 
-Chat's transcript and its message box share one column, at most 56rem
-(896px) wide. Where Chat has more room, the column grows up to 74rem (1184px)
-while that leaves at least 8rem on each side. Code blocks then have the same
-edges as Context's cards (72rem), and the turn rail sits in the margin beside
-the column instead of taking 2.5rem of it. A reply's paragraphs, lists,
-headings and quotes stop at 54rem, the text width of a 56rem column, so lines
-of prose get no longer; the extra width goes to code blocks, tables, tool
-calls and the message box. The column follows the width of Chat, not of the
-window: the sidebar, the workspace and the panes beside Chat narrow it. Beside
-the sidebar at its default width, it grows only on a screen wider than 1440px.
+Chat's transcript and its message box share one column, 48rem (768px) wide
+and centred. It does not grow where Chat has more room, and it takes all of
+Chat where Chat is narrower. A reply's paragraphs, lists, headings and quotes
+stop at 46rem, the text width of the column, so prose, code blocks and tables
+end on the same edge as the prompt above them and the message box below. Code
+and tables wider than the column scroll inside it. Where Chat is at least
+64rem wide, which is the column and 8rem on each side, the turn rail sits in
+the margin beside the column. Below that the column leaves the rail 2.5rem on
+its right. These widths are of Chat, not of the window: the sidebar, the
+workspace and the panes beside Chat narrow it.
 Trajectory takes all the width the inspector leaves
 ([`TranscriptOverlays.tsx`](../../apps/frontend/src/components/features/agents/job-detail/TranscriptOverlays.tsx)).
 
@@ -823,8 +823,8 @@ subagents** pane lists the subagents instead
 
 Every turn ends with the same row, whether it is stored or the newest and
 whatever its state. Its actions are on the left, always in this order:
-**View changes**, **Download workspace**, **Open PR**, **Review** and **Watch
-PR and merge**. **View execution** is always at the right. A card that says why
+**View changes**, **Download workspace**, **Open PR**, **Review**, **Watch
+PR and merge** and **View execution**. A card that says why
 a turn stopped or failed, or that a first pull request is ready, sits above
 the row and holds no actions except the sign-in a failed turn offers.
 
