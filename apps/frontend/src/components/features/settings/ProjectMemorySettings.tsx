@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useAuth, useLocale } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
@@ -67,9 +68,9 @@ function ProjectMemorySelector() {
   const notice = loading ? (
     <span role="status">{t('settings.projectMemory.loadingProjects')}</span>
   ) : error ? (
-    <span role="alert" className="text-status-error">
+    <ErrorText as="span" role="alert">
       {t('settings.projectMemory.projectsError')}
-    </span>
+    </ErrorText>
   ) : null;
 
   // The section is drawn here, not by the panel, so the select stays mounted,

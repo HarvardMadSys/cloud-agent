@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { useState } from 'react';
 import { useT } from '@/components/providers';
 import { failure, say, type Message } from '@/lib/i18n/translate';
@@ -89,9 +90,9 @@ export function ModelSignInButton({
         {label}
       </button>
       {error ? (
-        <p role="alert" className="text-sm text-status-error">
+        <ErrorText role="alert" className="text-sm">
           {say(t, error)}
-        </p>
+        </ErrorText>
       ) : null}
     </div>
   );

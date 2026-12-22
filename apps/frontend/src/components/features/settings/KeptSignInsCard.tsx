@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { forgetKeptSignIn, type KeptSignIn, listKeptSignIns } from '@/lib/api/subscriptionLogins';
@@ -110,9 +111,9 @@ export function KeptSignInsCard() {
           </SettingsGroup>
         )}
         {failed ? (
-          <p role="alert" className="mt-3 text-[13px] leading-5 text-status-error">
+          <ErrorText role="alert" className="mt-3 text-[13px] leading-5">
             {t('subscription.keptForgetFailed')}
-          </p>
+          </ErrorText>
         ) : null}
       </div>
     </SettingsSection>

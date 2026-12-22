@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { useId, useState, type KeyboardEvent } from 'react';
 import { useT } from '@/components/providers';
 import { connectionReason, connectionAgentNames } from './modelConnectionDisplay';
@@ -169,9 +170,9 @@ export function ModelIdsField({
         </button>
       </div>
       {problem ? (
-        <p id={`${id}-problem`} className="mt-1 text-[13px] leading-5 text-status-error">
+        <ErrorText id={`${id}-problem`} className="mt-1 text-[13px] leading-5">
           {t('connections.invalid.model')}
-        </p>
+        </ErrorText>
       ) : null}
       <p id={`${id}-hint`} className="mt-1 text-[13px] leading-5 text-muted">
         {t('connections.modelsHint', { max })}

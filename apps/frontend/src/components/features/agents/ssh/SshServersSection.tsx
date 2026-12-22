@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { useT } from '@/components/providers';
 import {
@@ -172,9 +173,10 @@ function Messages({
         </p>
       ) : null}
       {error ? (
-        <div
+        <ErrorText
+          as="div"
           role="alert"
-          className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5 text-status-error"
+          className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5"
         >
           {/* Put there anew by each failed read, to be said again in the same words. */}
           <span key={errorKey} className="min-w-0 break-words">
@@ -188,7 +190,7 @@ function Messages({
           >
             {t('common.retry')}
           </button>
-        </div>
+        </ErrorText>
       ) : null}
       {!configured ? (
         <p className="mt-3 text-[13px] leading-5 text-muted">{t('ssh.unconfigured')}</p>

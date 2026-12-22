@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocale } from '@/components/providers';
@@ -229,9 +230,9 @@ export function MemoryScopePanel({
           />
         ) : null}
         {problem ? (
-          <p role="alert" className="mt-3 px-4 text-[13px] leading-5 text-status-error">
+          <ErrorText role="alert" className="mt-3 px-4 text-[13px] leading-5">
             {t(PROBLEMS[problem])}
-          </p>
+          </ErrorText>
         ) : null}
       </FirstSection>
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { McpAddDialog, type McpAddMode } from './McpAddDialog';
 import {
@@ -389,9 +390,10 @@ export function McpConnectionsSection({
           </p>
         ) : null}
         {error ? (
-          <div
+          <ErrorText
+            as="div"
             role="alert"
-            className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5 text-status-error"
+            className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5"
           >
             <span className="min-w-0 break-words">{error}</span>
             <button
@@ -407,7 +409,7 @@ export function McpConnectionsSection({
             >
               Refresh
             </button>
-          </div>
+          </ErrorText>
         ) : null}
         <SettingsGroup as="ul">
           {loading && !data ? (
@@ -467,7 +469,9 @@ export function McpConnectionsSection({
                   <>
                     <span className="block break-all">{cardSummary(connection, active)}</span>
                     {connection.error_detail && !working ? (
-                      <span className="block text-status-error">{connection.error_detail}</span>
+                      <ErrorText as="span" className="block">
+                        {connection.error_detail}
+                      </ErrorText>
                     ) : null}
                   </>
                 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
@@ -132,7 +133,7 @@ function ListState({
     <>
       {failed ? (
         <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 text-[13px] leading-5">
-          <span className="text-status-error">{t('connections.loadError')}</span>
+          <ErrorText as="span">{t('connections.loadError')}</ErrorText>
           <button
             type="button"
             className="ui-button ui-button-secondary min-h-8 [@media(pointer:coarse)]:min-h-11"

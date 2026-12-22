@@ -5,6 +5,7 @@
 // history and the context insights share, the segmented control, and where
 // focus goes once a list's Show more is gone.
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { useEffect, useState, type RefObject } from 'react';
 import { useLocale } from '@/components/providers';
 import { APIError } from '@/lib/utils/errors';
@@ -144,9 +145,9 @@ export function LoadError({ error, onRetry }: { error: TranslationKey; onRetry: 
       role="alert"
       className="flex min-h-[3.25rem] flex-wrap items-center justify-between gap-x-3 gap-y-2 bg-surface px-4 py-2.5"
     >
-      <span className="min-w-0 break-words text-[13px] leading-5 text-status-error">
+      <ErrorText as="span" className="min-w-0 break-words text-[13px] leading-5">
         {t(error)}
-      </span>
+      </ErrorText>
       <button
         type="button"
         onClick={onRetry}

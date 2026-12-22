@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useAuth, useLocale, useT } from '@/components/providers';
 import {
@@ -123,15 +124,16 @@ function Teams() {
       ) : null}
 
       {failed ? (
-        <div
+        <ErrorText
+          as="div"
           role="alert"
-          className="mt-10 flex flex-wrap items-center gap-3 text-sm text-status-error"
+          className="mt-10 flex flex-wrap items-center gap-3 text-sm"
         >
           {t('teams.loadFailed')}
           <button type="button" className={SECONDARY} onClick={refresh}>
             {t('teams.retry')}
           </button>
-        </div>
+        </ErrorText>
       ) : teams === null ? (
         <p role="status" className="mt-10 text-[13px] leading-5 text-muted">
           {t('teams.loading')}
@@ -237,9 +239,9 @@ function CreateTeam({
           titleId={labelId}
           details={
             error ? (
-              <p role="alert" className="text-[13px] leading-5 text-status-error">
+              <ErrorText role="alert" className="text-[13px] leading-5">
                 {error}
-              </p>
+              </ErrorText>
             ) : null
           }
         >

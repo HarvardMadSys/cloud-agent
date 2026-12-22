@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { PasswordInput } from '@/components/features/auth/PasswordInput';
@@ -123,9 +124,9 @@ function Field({
       </label>
       {children(problem ? id : undefined, `${id}-input`)}
       {problem ? (
-        <p id={id} className="mt-1 text-[13px] leading-5 text-status-error">
+        <ErrorText id={id} className="mt-1 text-[13px] leading-5">
           {problem}
-        </p>
+        </ErrorText>
       ) : null}
     </div>
   );
@@ -322,9 +323,9 @@ export function ModelConnectionForm({
           ) : null}
         </div>
         {error ? (
-          <p role="alert" className="text-[13px] leading-5 text-status-error">
+          <ErrorText role="alert" className="text-[13px] leading-5">
             {error}
-          </p>
+          </ErrorText>
         ) : null}
         <div className="flex flex-wrap items-center gap-2">
           <button

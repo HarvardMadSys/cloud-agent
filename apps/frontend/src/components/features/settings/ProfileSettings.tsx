@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { useAuth, useT } from '@/components/providers';
 import { getUserProfile, saveUserProfile, type UserProfile } from '@/lib/api/userProfile';
@@ -110,9 +111,9 @@ type ImageError = 'type' | 'size' | 'read';
 function ImageAlerts({ picked, refused }: { picked: ImageError | null; refused: boolean }) {
   const t = useT();
   const alert = (reason: ImageError) => (
-    <p role="alert" className="text-[13px] leading-5 text-status-error">
+    <ErrorText role="alert" className="text-[13px] leading-5">
       {t(`settings.profile.imageError.${reason}`)}
-    </p>
+    </ErrorText>
   );
   return (
     <>
@@ -222,7 +223,7 @@ function ProfileStatus({
   return (
     <>
       {error ? (
-        <div role="alert" className="flex min-w-0 flex-wrap items-center gap-2 text-status-error">
+        <ErrorText as="div" role="alert" className="flex min-w-0 flex-wrap items-center gap-2">
           {/* Put there anew by each failed read, to be said again in the same words. */}
           <span key={failedReads}>{t(`settings.profile.error.${error}`)}</span>
           {error === 'load' || error === 'conflict' ? (
@@ -237,7 +238,7 @@ function ProfileStatus({
               {error === 'load' ? t('settings.profile.retry') : t('settings.profile.reload')}
             </button>
           ) : null}
-        </div>
+        </ErrorText>
       ) : null}
       {notice ? <p role="status">{t('settings.profile.saved')}</p> : null}
     </>

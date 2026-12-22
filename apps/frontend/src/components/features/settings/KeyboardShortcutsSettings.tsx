@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { Fragment, useRef, useState } from 'react';
 import { useAuth, useT } from '@/components/providers';
 import {
@@ -93,9 +94,9 @@ function ShortcutRow({
       description={t(`settings.shortcuts.${action}Help`)}
       details={
         error ? (
-          <p id={errorId} role="alert" className="max-w-lg text-[13px] leading-5 text-status-error">
+          <ErrorText id={errorId} role="alert" className="max-w-lg text-[13px] leading-5">
             {error}
-          </p>
+          </ErrorText>
         ) : null
       }
     >

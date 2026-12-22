@@ -234,7 +234,7 @@ function ModelRow({
     <li
       data-focus={focus}
       tabIndex={focus ? -1 : undefined}
-      className="focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent/40"
+      className="focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
     >
       <SettingsRow mono title={status.model} details={open ? details : undefined}>
         <AgentSummary status={status} />

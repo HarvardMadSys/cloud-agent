@@ -5,6 +5,7 @@
 // before clearing, and one saved memory with its editor and its question
 // before deleting.
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { useId, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import type { AgentMemory } from '@/lib/api/agentMemory';
@@ -46,9 +47,9 @@ export function ScopeUnread({
       {failed ? (
         <SettingsRow
           description={
-            <span role="alert" className="text-status-error">
+            <ErrorText as="span" role="alert">
               {t('settings.memory.error')}
-            </span>
+            </ErrorText>
           }
         >
           <button

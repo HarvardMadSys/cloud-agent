@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useEffect, useState } from 'react';
@@ -316,9 +317,9 @@ export function SkillsSection() {
         {listError || error ? (
           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5">
             {listError ? (
-              <p role="alert" className="min-w-0 break-words text-status-error">
+              <ErrorText role="alert" className="min-w-0 break-words">
                 {listError}
-              </p>
+              </ErrorText>
             ) : null}
             {error ? (
               <button

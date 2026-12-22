@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { useState } from 'react';
 import { useT } from '@/components/providers';
 import {
@@ -170,9 +171,9 @@ function SettingsOfferedGroup({
         </p>
       ) : null}
       {alert ? (
-        <p role="alert" className="mt-3 text-[13px] leading-5 text-status-error">
+        <ErrorText role="alert" className="mt-3 text-[13px] leading-5">
           {alert}
-        </p>
+        </ErrorText>
       ) : null}
     </div>
   );
@@ -205,9 +206,9 @@ function CompactGroup({
         </p>
       ) : null}
       {alert ? (
-        <p role="alert" className="text-sm text-status-error">
+        <ErrorText role="alert" className="text-sm">
           {alert}
-        </p>
+        </ErrorText>
       ) : null}
     </div>
   );

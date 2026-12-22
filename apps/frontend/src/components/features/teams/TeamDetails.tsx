@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useLocale, useT } from '@/components/providers';
 import {
@@ -136,12 +137,12 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
 
   if (loadFailed) {
     return (
-      <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-status-error">
+      <ErrorText as="div" role="alert" className="flex flex-wrap items-center gap-3 text-sm">
         {t('teams.loadFailed')}
         <button type="button" className={SECONDARY} onClick={() => setReload((v) => v + 1)}>
           {t('teams.retry')}
         </button>
-      </div>
+      </ErrorText>
     );
   }
   if (members === null) {
@@ -155,9 +156,9 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
   return (
     <div aria-busy={busy}>
       {error ? (
-        <p role="alert" className="text-[13px] leading-5 text-status-error">
+        <ErrorText role="alert" className="text-[13px] leading-5">
           {error}
-        </p>
+        </ErrorText>
       ) : null}
 
       <SettingsSection title={t('teams.members.title')} className={error ? '!mt-4' : '!mt-0'}>
@@ -312,9 +313,9 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
             ) : null}
           </SettingsGroup>
           {linkLost ? (
-            <p role="alert" className="mt-2 text-[13px] leading-5 text-status-error">
+            <ErrorText role="alert" className="mt-2 text-[13px] leading-5">
               {t('teams.invitations.lost')}
-            </p>
+            </ErrorText>
           ) : null}
         </SettingsSection>
       ) : null}

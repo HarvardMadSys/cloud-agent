@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { useState, type Ref } from 'react';
 import { useT } from '@/components/providers';
 import {
@@ -205,9 +206,9 @@ function CardSays({
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="mt-3 text-[13px] leading-5 text-status-error">
+        <ErrorText role="alert" className="mt-3 text-[13px] leading-5">
           {t(error)}
-        </p>
+        </ErrorText>
       ) : null}
     </>
   );

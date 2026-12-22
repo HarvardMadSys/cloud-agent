@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import {
@@ -597,9 +598,9 @@ export function EnvironmentManager() {
         </SettingsSection>
       ))}
       {error ? (
-        <p role="alert" className="mt-4 text-[13px] leading-5 text-status-error">
+        <ErrorText role="alert" className="mt-4 text-[13px] leading-5">
           {say(t, error)}
-        </p>
+        </ErrorText>
       ) : null}
       {editing ? (
         <EnvironmentDialog

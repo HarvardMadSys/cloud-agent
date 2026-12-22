@@ -677,7 +677,7 @@ describe('UsageSettings: one range for History and Context insights', () => {
       within(insightsCard).getByText('Largest request', { selector: 'dt' }),
     ).toBeInTheDocument();
     const composition = within(insightsCard).getByRole('region', { name: 'Composition' });
-    expect(within(composition).getByText('About 4,000 tokens recorded')).toBeInTheDocument();
+    expect(within(composition).getByText('4,000 tokens recorded')).toBeInTheDocument();
     expect(within(composition).getAllByRole('img')).toHaveLength(1);
     // No second, provider-reported overview of input, output or cache.
     for (const text of [
