@@ -130,6 +130,11 @@ describe('TokenStats, reported', () => {
     expect(within(card).queryByText(/Cache hit/)).not.toBeInTheDocument();
   });
 
+  it('never writes a cache hit above zero as 0%', () => {
+    const card = show(makeStats({ cache_hit_ratio: 0.004 }));
+    expect(within(card).getByText('Cache hit <1%')).toBeInTheDocument();
+  });
+
   it('shows a measured zero speed instead of treating it as missing', () => {
     const card = show(makeStats({ output_tokens_per_second: 0 }));
     expect(within(card).getByText('0 tok/s')).toBeInTheDocument();
