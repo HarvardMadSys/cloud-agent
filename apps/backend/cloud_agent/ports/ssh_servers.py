@@ -14,7 +14,7 @@ class SshServerRepository(Protocol):
     """
 
     async def create_ssh_server(self, *, user_id: str, values: dict[str, Any]) -> dict[str, Any]:
-        """Insert a new pending server; raise ``SshServerConflict`` on a taken name."""
+        """Insert a new pending server with its first key pair and record the event; raise ``SshServerConflict`` on a taken name."""
         ...
 
     async def list_ssh_servers(self, *, user_id: str) -> list[dict[str, Any]]:
@@ -90,9 +90,17 @@ class SshServerRepository(Protocol):
         after_sandbox_id: str | None = None,
         limit: int = 100,
     ) -> list[dict[str, Any]]:
-        """Running groups an SSH change reaches: each group's host and the chats it is known by."""
+        """Running groups an SSH change reaches: each group's host and the chats it is known by.
+
+        A push is for the whole group, so it goes to the host the group is on,
+        not to wherever one member's latest job ran. It names the group by its
+        origin chat, which a sandbox manager re-learns from the container after
+        a restart. ``resident_thread_id`` is another chat holding a slot, which
+        every manifest the manager is sent names: a deleted origin chat gives
+        its slot up, and the next manifest drops it.
+        """
         ...
 
     async def ssh_group_states(self, *, thread_ids: list[str]) -> dict[str, dict[str, Any]]:
-        """Read a bounded batch of whole-group states with revisions taken before the reads."""
+        """Read a bounded batch of whole-group states in three queries, with revisions taken before the reads."""
         ...
