@@ -252,6 +252,56 @@ def test_http_native_resolution_prevents_late_error_reopening(tmp_path):
     assert turn.pending_questions() == []
 
 
+@pytest.mark.parametrize("questions", [None, [], ["not a question"], [{"question": " "}]])
+def test_a_malformed_http_question_is_rejected_instead_of_left_waiting(tmp_path, questions):
+    """The UI cannot show it, and the tool that asked would wait forever."""
+    process, turn, request = _http_turn(tmp_path)
+    shown = turn.pending_questions()
+    request["event"]["properties"].update({"id": "que-2", "questions": questions})
+    line = json.dumps(request)
+    (event,) = turn.events_for_line(line)
+
+    assert (event.event_type, event.raw_line) == ("raw", line)
+    command = json.loads(process.sent[-1])
+    assert command.pop("id").startswith("question-")
+    assert command == {
+        "type": "question",
+        "turn_id": turn.protocol_turn_id,
+        "request_id": "que-2",
+        "reject": True,
+        "answers": [],
+    }
+    assert turn.pending_questions() == shown
+
+
+@pytest.mark.parametrize(
+    "properties",
+    [
+        {"id": "que-2", "sessionID": "session-other"},
+        {"id": "que-2", "sessionID": "session-other", "questions": []},
+        {"id": "", "questions": []},
+        {"id": 2, "questions": []},
+    ],
+)
+def test_an_http_question_of_another_session_or_without_an_id_is_left_alone(tmp_path, properties):
+    process, turn, request = _http_turn(tmp_path)
+    shown, sent = turn.pending_questions(), list(process.sent)
+    request["event"]["properties"].update(properties)
+    (event,) = turn.events_for_line(json.dumps(request))
+
+    assert event.event_type == "raw"
+    assert process.sent == sent
+    assert turn.pending_questions() == shown
+
+
+def test_an_http_question_can_be_rejected_by_its_reader(tmp_path):
+    process, turn, _request = _http_turn(tmp_path)
+    (pending,) = turn.pending_questions()
+    assert turn.answer_question(pending["request_id"], {}, reject=True).accepted
+    command = json.loads(process.sent[-1])
+    assert (command["request_id"], command["reject"], command["answers"]) == ("que-1", True, [])
+
+
 def test_late_question_command_error_cannot_replace_a_newer_restoration(tmp_path):
     process, turn, request = _http_turn(tmp_path)
     turn.events_for_line(json.dumps(request))
