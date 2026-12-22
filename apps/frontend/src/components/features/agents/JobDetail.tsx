@@ -36,6 +36,7 @@ import {
 import { useFollowUpSend } from './job-detail/useFollowUpSend';
 import { useFollowUpState } from './job-detail/useFollowUpState';
 import { useOpenSubagent } from './job-detail/useOpenSubagent';
+import { useSelectedAttempt } from './job-detail/useSelectedAttempt';
 import { questionTurnOf } from './job-detail/questionTurn';
 import { useT } from '@/components/providers';
 import { useMountedRef } from '@/lib/useMountedRef';
@@ -97,8 +98,7 @@ export function JobDetail({
   const [singleKeys] = useSingleKeysPreference(userId);
   useViewKeys(panels.setTab, singleKeys);
   const liveAttempt = job.attempts.at(-1)?.no ?? 0;
-  const [attemptNo, setAttemptNo] = useState(liveAttempt);
-  useEffect(() => setAttemptNo(liveAttempt), [job.id, liveAttempt]);
+  const [attemptNo, setAttemptNo] = useSelectedAttempt(job.id, liveAttempt);
   const [title, setTitle] = useState(job.title);
   useEffect(() => setTitle(job.title), [job.title, job.threadId]);
   // Only the composer reads the text, so a keystroke does not draw this page again.

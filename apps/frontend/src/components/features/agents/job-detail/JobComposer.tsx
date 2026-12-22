@@ -284,7 +284,6 @@ export function JobComposer({
           liveTurn={inherited}
           compact={restingView(view)}
         />
-        <SandboxAsleepNote job={job} id={`${noteId}-asleep`} writing={followUp.trim().length > 0} />
         <ComposerStatusLine todo={todo} run={run} attached={!closed} />
         <div
           ref={composerFrame}
@@ -536,6 +535,7 @@ export function JobComposer({
             )}
           </ComposerFrame.Provider>
         </div>
+        <SandboxAsleepNote job={job} id={`${noteId}-asleep`} writing={followUp.trim().length > 0} />
         {permissions.dialog}
         {skillsOpen ? (
           <Suspense

@@ -220,6 +220,46 @@ describe('TurnFooter', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('keeps the room of what is still being read out of reach, and fills it in place', () => {
+    const { container, rerender } = render(
+      <TurnFooter job={job()} pending={{ usage: true, details: true, drawn: false }} />,
+    );
+    const line = container.querySelector('section')!;
+    expect(line).toHaveTextContent('Tool call measurements');
+    expect(screen.queryByRole('button')).toBeNull();
+    for (const text of ['CPU', 'Tool call measurements']) {
+      expect(screen.getByText(text).closest('[aria-hidden="true"]')).toHaveClass('invisible');
+    }
+
+    // A longer wait shows what is coming; the button still waits for the turn's events.
+    rerender(<TurnFooter job={job()} pending={{ usage: true, details: true, drawn: true }} />);
+    expect(screen.getByText('CPU').closest('[aria-hidden="true"]')).not.toHaveClass('invisible');
+    expect(screen.queryByRole('button')).toBeNull();
+
+    const call: AgentEvent = { kind: 'tool_use', tool: 'Bash', detail: 'npm test', id: 't1' };
+    rerender(<TurnFooter job={job({ events: [call], resources: RESOURCES })} />);
+    expect(container.querySelector('section')).toBe(line);
+    expect(screen.getByText('18.2s')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tool call measurements' })).toBeInTheDocument();
+    expect(line.querySelector('.invisible')).toBeNull();
+  });
+
+  it('gives the focus back to a button of its own, and not after Retry', () => {
+    const call: AgentEvent = { kind: 'tool_use', tool: 'Bash', detail: 'npm test', id: 't1' };
+    const failure = (
+      <span role="status">
+        <button type="button">Retry</button>
+      </span>
+    );
+    const partly = job({ events: [call], resources: { ...RESOURCES, coverage: 0.4 } });
+    const { rerender } = render(<TurnFooter job={job({ events: [call] })} failure={failure} />);
+    screen.getByRole('button', { name: 'Tool call measurements' }).focus();
+    screen.getByRole('button', { name: 'Retry' }).focus();
+    rerender(<TurnFooter job={partly} />);
+    expect(screen.getByRole('button', { name: 'Partial usage' })).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+  });
+
   it('uses the selected attempt telemetry instead of the newest retry', () => {
     const first = { ...RESOURCES, cpuUsec: 1_000_000 };
     const second = { ...RESOURCES, cpuUsec: 7_000_000 };

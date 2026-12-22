@@ -12,7 +12,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import { AttemptTurnFooter } from '../conversation/AttemptTurnFooter';
+import { AttemptTurnFooter, shownAttemptId } from '../conversation/AttemptTurnFooter';
 import { LiveAgentStatus } from '../conversation/LiveAgentStatus';
 import { useUsageNote } from '../conversation/LedgerUsage';
 import { EventList, EventRow, historyTurnParts } from '../conversation/ChatMessages';
@@ -185,7 +185,9 @@ function useMeasurements(
   selectedAttemptIsCurrent: boolean,
 ): { inFooter?: ReactNode; settled?: ReactNode } {
   const inProgress = selectedAttemptIsCurrent && job.state === 'running';
-  const disclosure = useFooterDisclosure(`${job.id}:${attemptNo}`);
+  const disclosure = useFooterDisclosure(
+    `${job.id}:${shownAttemptId(job, attemptNo) ?? attemptNo}`,
+  );
   const measurements = (
     <AttemptTurnFooter
       job={job}

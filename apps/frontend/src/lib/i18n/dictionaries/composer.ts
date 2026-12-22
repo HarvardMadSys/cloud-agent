@@ -10,6 +10,7 @@ export const composerEn = {
   'composer.followUpPlaceholder': 'Add a message for the agent, / for commands',
   'composer.sandboxAsleep':
     'Sandbox stopped after inactivity. Your next message restarts it with its files and conversation.',
+  'composer.sandboxAsleepShort': 'Sending restarts the sandbox with its files.',
   'composer.continueRepository':
     'This task can’t take more messages. A new task keeps its repository, agent and model, but not this conversation or changes that weren’t pushed.',
   'composer.continueScratch':

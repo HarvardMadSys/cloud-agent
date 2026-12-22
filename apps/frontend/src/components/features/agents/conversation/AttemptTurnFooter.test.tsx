@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
+import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,15 +10,30 @@ import { readAnswered } from '@/lib/api/serverReach';
 import { APIError } from '@/lib/utils/errors';
 
 import { AttemptTurnFooter as Footer } from './AttemptTurnFooter';
+import type { PendingFigures } from './FooterFigures';
+import { EventsRead } from './useArrivals';
 import { useFooterDisclosure } from './useFooterDisclosure';
 import type { AgentJob } from '../types';
 
 vi.mock('@/lib/api/agents', () => ({ getAgentAttemptTelemetry: vi.fn() }));
 vi.mock('./TurnFooter', () => ({
-  TurnFooter: ({ job, attemptNo }: { job: AgentJob; attemptNo: number }) => (
-    <output data-testid="telemetry">
-      {JSON.stringify(job.attempts.find((a) => a.no === attemptNo)?.telemetry ?? null)}
-    </output>
+  TurnFooter: ({
+    job,
+    attemptNo,
+    pending,
+    failure,
+  }: {
+    job: AgentJob;
+    attemptNo: number;
+    pending?: PendingFigures;
+    failure?: ReactNode;
+  }) => (
+    <>
+      <output data-testid="telemetry" data-details-pending={pending?.details}>
+        {JSON.stringify(job.attempts.find((a) => a.no === attemptNo)?.telemetry ?? null)}
+      </output>
+      {failure}
+    </>
   ),
 }));
 
@@ -116,6 +132,45 @@ describe('AttemptTurnFooter', () => {
     act(() => readAnswered());
     await waitFor(() => expect(screen.getByTestId('telemetry')).toHaveTextContent('1000'));
     expect(getAgentAttemptTelemetry).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the current attempt before the events say its number, and not again once they do', async () => {
+    vi.mocked(getAgentAttemptTelemetry).mockResolvedValue(telemetry(11));
+    const { rerender } = render(
+      <AttemptTurnFooter job={{ ...job, currentAttemptId: 11, attempts: [] }} attemptNo={0} />,
+    );
+    expect(getAgentAttemptTelemetry).toHaveBeenCalledWith('ajob_1', 11, expect.any(AbortSignal));
+    await waitFor(() =>
+      expect(screen.queryByText('Loading this run’s details…')).not.toBeInTheDocument(),
+    );
+    rerender(<AttemptTurnFooter job={{ ...job, currentAttemptId: 11 }} attemptNo={2} />);
+    expect(screen.getByTestId('telemetry')).toHaveTextContent('1100');
+    expect(getAgentAttemptTelemetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps room for the measurements until the first events are read, not at every reload', async () => {
+    vi.mocked(getAgentAttemptTelemetry).mockResolvedValue(telemetry(11));
+    const page = (attemptNo: number, read: boolean) => (
+      <EventsRead.Provider value={read}>
+        <AttemptTurnFooter job={{ ...job, currentAttemptId: 11 }} attemptNo={attemptNo} />
+      </EventsRead.Provider>
+    );
+    const pending = () => screen.getByTestId('telemetry').dataset.detailsPending;
+    const { rerender } = render(page(0, false));
+    await act(async () => {});
+    expect(pending()).toBe('true');
+    rerender(page(2, true));
+    expect(pending()).toBe('false');
+    rerender(page(2, false));
+    expect(pending()).toBe('false');
+  });
+
+  it('reads nothing for a turn that never ran', () => {
+    render(
+      <AttemptTurnFooter job={{ ...job, currentAttemptId: null, attempts: [] }} attemptNo={0} />,
+    );
+    expect(getAgentAttemptTelemetry).not.toHaveBeenCalled();
+    expect(screen.queryByText('Loading this run’s details…')).not.toBeInTheDocument();
   });
 
   it("refreshes on completion and cannot retain another job's detail", async () => {
