@@ -336,6 +336,25 @@ describe('the events read ahead', () => {
     expect(listAgentThreadEvents).toHaveBeenCalledExactlyOnceWith('job-b', 0);
   });
 
+  it('are asked for beside the row only where they are not being read already', async () => {
+    const row = serveRow();
+    const reads = createAgentReadScope(LIVE);
+    const { signal } = new AbortController();
+    expect(await reads.readEventsEarly('job-a', signal)).toBe(page);
+    expect(listAgentThreadEvents).toHaveBeenCalledExactlyOnceWith('job-a', 0, signal);
+
+    reads.prefetch('job-a');
+    await settle();
+    vi.mocked(listAgentThreadEvents).mockClear();
+    expect(reads.readEventsEarly('job-a', signal)).toBeUndefined();
+    expect(listAgentThreadEvents).not.toHaveBeenCalled();
+    expect(await reads.takeEvents(row, 0)).toBe(page);
+
+    // Its failure is no failure of the page, which reads them after the row in any case.
+    vi.mocked(listAgentThreadEvents).mockRejectedValueOnce(new Error('offline'));
+    expect(await reads.readEventsEarly('job-b', signal)).toBeUndefined();
+  });
+
   it('are read only once they are asked for', async () => {
     serveRow();
     const reads = createAgentReadScope(LIVE);

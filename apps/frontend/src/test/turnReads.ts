@@ -13,11 +13,14 @@ import { jobRow } from './agentJobs';
 // The reads `useAgentJob` makes, for its tests: a stream that stays open and a workspace that is
 // not there. Import this module before the hook.
 
-vi.mock('@/lib/api/agents', () => ({
+vi.mock('@/lib/api/agents', async (importOriginal) => ({
+  endsEvents: (await importOriginal<typeof import('@/lib/api/agents')>()).endsEvents,
   getAgentJob: vi.fn(),
   getAgentJobGit: vi.fn(),
   getAgentJobGitMetadata: vi.fn(async () => ({ available: false })),
   getAgentJobThread: vi.fn(),
+  // Not answered beside the turn's row: a test that wants that says so.
+  listAgentThreadEvents: vi.fn(async () => Promise.reject(new Error('offline'))),
   listAllAgentThreadEvents: vi.fn(async () => []),
   streamAgentJob: vi.fn(() => new Promise(() => undefined)),
 }));
