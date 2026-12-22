@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hybridinference-cloud-agent"
 version = "0.1.0"
-description = "Self-hosted coding agents that learn how you work: run Claude Code, Codex and other agents in isolated, persistent sandboxes on your own hosts, and get pull requests back."
+description = "Self-hosted coding agents that learn how you work: run Claude Code, Codex and other agents in isolated, persistent sandboxes on your own hosts, and have them open pull requests when you ask."
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 license = { file = "LICENSE" }
