@@ -9,6 +9,7 @@ import { BUTTON, TOOLBAR_SELECT } from '../shared';
 import type { FilterChange } from '../users/filters';
 import type { SandboxFilters } from './filters';
 import { defaultSortDirection, SORT_OPTIONS, type SandboxActivityFilter } from './inventory';
+import { SortMark } from './SortMark';
 
 /**
  * The list's one row of filters: the search, the host and activity it narrows
@@ -92,7 +93,8 @@ export function SandboxFilterRow({
           aria-label={`Sort ${sort.direction === 'asc' ? 'descending' : 'ascending'}`}
           onClick={onSortDirection}
         >
-          {sort.direction === 'asc' ? '↑ Ascending' : '↓ Descending'}
+          <SortMark direction={sort.direction} />
+          {sort.direction === 'asc' ? 'Ascending' : 'Descending'}
         </button>
       </div>
       {hasFilters && (

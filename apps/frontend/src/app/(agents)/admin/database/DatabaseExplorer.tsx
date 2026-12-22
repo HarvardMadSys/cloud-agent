@@ -17,6 +17,7 @@ import {
   DATA_TH,
   FINE_PRINT,
   PAGE_STACK,
+  RemoveIcon,
   TABLE_SCROLL,
 } from '../console';
 import { accessDenied, BUTTON, ICON_BUTTON } from '../shared';
@@ -519,7 +520,7 @@ function FilterFields({
           title="Remove filter"
           onClick={onRemove}
         >
-          <span aria-hidden="true">×</span>
+          <RemoveIcon className="h-4 w-4" />
         </button>
       </div>
     </div>

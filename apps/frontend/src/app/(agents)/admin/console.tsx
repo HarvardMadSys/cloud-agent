@@ -141,6 +141,38 @@ export const QUICK_VIEW =
 // head row with the thing's name, its state and its actions; its facts as
 // label-and-value rows; then sections, each under a hairline.
 
+/** The arrow in front of a way back. */
+export function BackArrow() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      className="h-3.5 w-3.5 shrink-0"
+    >
+      <path d="m10 4-4 4 4 4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** The cross in a button that takes something away. */
+export function RemoveIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      className={`shrink-0 ${className}`}
+    >
+      <path strokeLinecap="round" d="M4.5 4.5l7 7m0-7l-7 7" />
+    </svg>
+  );
+}
+
 /** The quiet way back to the list, over a detail page's heading. */
 export function BackLink({ href, children }: { href: string; children: ReactNode }) {
   return (
@@ -148,16 +180,7 @@ export function BackLink({ href, children }: { href: string; children: ReactNode
       href={href}
       className="ui-focus-ring -my-2.5 inline-flex min-h-11 items-center gap-1 self-start rounded text-sm text-secondary transition-colors hover:text-foreground"
     >
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.6}
-        className="h-3.5 w-3.5 shrink-0"
-      >
-        <path d="m10 4-4 4 4 4" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
+      <BackArrow />
       {children}
     </Link>
   );

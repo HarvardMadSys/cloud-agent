@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ExternalIcon } from '@/components/features/settings/icons';
 import { getDatabaseTools, setupPgAdmin, type DatabaseTools } from '@/lib/api/adminDatabase';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { FINE_PRINT, SECTION_HEADING } from '../console';
@@ -71,7 +72,7 @@ export function PgAdminLink({ pgAdmin }: { pgAdmin: PgAdminState }) {
       className="ui-button ui-button-secondary"
     >
       Open pgAdmin
-      <span aria-hidden="true">↗</span>
+      <ExternalIcon />
     </a>
   );
 }

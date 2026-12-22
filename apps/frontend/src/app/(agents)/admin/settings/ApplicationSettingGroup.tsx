@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
+import { MoreIcon } from '@/components/features/settings/icons';
 import { Select } from '@/components/ui/Select';
 import {
   MENU_ACTIONS,
@@ -184,7 +185,7 @@ export function FieldActionsMenu({
         onKeyDown={popup.triggerKeyDown}
         className="ui-icon-button ui-button-ghost h-8 w-8 text-lg"
       >
-        ···
+        <MoreIcon />
       </button>
       {open ? (
         <div

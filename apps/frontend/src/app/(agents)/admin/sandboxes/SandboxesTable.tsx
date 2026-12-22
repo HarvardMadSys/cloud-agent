@@ -21,6 +21,7 @@ import {
   SandboxDetails,
 } from './SandboxLiveValues';
 import { SandboxStatus } from './SandboxStatus';
+import { SortMark } from './SortMark';
 
 //: A row's own actions: quiet, so the table reads as rows.
 const ROW_ACTION = 'ui-button ui-button-ghost px-2 text-secondary';
@@ -43,11 +44,6 @@ const COLUMNS: { label: string; key?: SandboxSortKey; numeric?: boolean; hidden?
 function ariaSort(sort: SandboxSort, key?: SandboxSortKey) {
   if (!key || sort.key !== key) return undefined;
   return sort.direction === 'asc' ? 'ascending' : 'descending';
-}
-
-function sortMark(sort: SandboxSort, key: SandboxSortKey) {
-  if (sort.key !== key) return '↕';
-  return sort.direction === 'asc' ? '↑' : '↓';
 }
 
 export function SandboxesTable({
@@ -115,7 +111,7 @@ export function SandboxesTable({
                     className="ui-focus-ring inline-flex items-center gap-1 rounded py-1 transition-colors hover:text-foreground"
                   >
                     {label}
-                    <span aria-hidden="true">{sortMark(sort, key)}</span>
+                    <SortMark direction={sort.key === key ? sort.direction : undefined} />
                   </button>
                 ) : (
                   <span className={hidden ? 'sr-only' : undefined}>{label}</span>

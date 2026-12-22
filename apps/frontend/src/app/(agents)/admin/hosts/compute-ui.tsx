@@ -10,7 +10,7 @@ import type {
 } from '@/lib/api/compute';
 import { Select } from '@/components/ui/Select';
 
-import { FINE_PRINT, SECTION_HEADING, Status, type StatusTone } from '../console';
+import { BackArrow, FINE_PRINT, SECTION_HEADING, Status, type StatusTone } from '../console';
 import { SETTING_LABEL, SETTING_ROW } from '../settings/settingRows';
 import { Time } from '../shared';
 
@@ -137,7 +137,8 @@ export function Panel({
         <div className="min-w-0 py-0.5 [@media(pointer:coarse)]:py-2">
           {onBack && (
             <button type="button" className="ui-button ui-button-ghost mb-2 -ml-3" onClick={onBack}>
-              ← Back
+              <BackArrow />
+              Back
             </button>
           )}
           <h2
