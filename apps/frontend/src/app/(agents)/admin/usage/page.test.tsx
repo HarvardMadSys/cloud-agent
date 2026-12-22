@@ -477,25 +477,30 @@ describe('admin usage page', () => {
   });
 
   it('marks an account that can no longer run agents, in People’s words, and links to it', async () => {
+    vi.mocked(lookupAccounts).mockResolvedValue({
+      accounts: [{ id: 'owner-one', email: 'one@example.edu' } as AccountEntry],
+    });
     vi.mocked(getAdminUsage).mockResolvedValue(
       usage({ accounts: { 'owner-one': { status: 'suspended', admission: 'revoked' } } }),
     );
     render(<AdminUsagePageComponent />);
     await loaded();
     const users = screen.getByRole('region', { name: 'Users' });
+    // The name links to the account; the row has no second link to it.
+    expect(await within(users).findByRole('link', { name: 'one@example.edu' })).toHaveAttribute(
+      'href',
+      '/admin/users/owner-one',
+    );
     const suspended = within(users).getByText('Suspended');
     expect(suspended.closest('li')).toHaveAttribute(
       'title',
-      expect.stringMatching(/^owner-one\nSuspended\n3 turns/),
+      expect.stringMatching(/^one@example\.edu\nowner-one\nSuspended\n3 turns/),
     );
-    expect(
-      within(users).getByRole('link', { name: 'Open the account of owner-one' }),
-    ).toHaveAttribute('href', '/admin/users?q=owner-one');
+    expect(within(users).queryByRole('link', { name: /^Open the account of/ })).toBeNull();
     // An owner with no account here has neither a status nor a link to one.
-    expect(within(users).getAllByRole('listitem')[1]).not.toHaveTextContent('Suspended');
-    expect(
-      within(users).queryByRole('link', { name: 'Open the account of owner-two' }),
-    ).not.toBeInTheDocument();
+    const [, second] = within(users).getAllByRole('listitem');
+    expect(second).not.toHaveTextContent('Suspended');
+    expect(second.querySelector('a[href^="/admin/users/"]')).toBeNull();
   });
 
   it('names a ranked account as Admin → Users does, and keeps its id in the tooltip and the CSV', async () => {
@@ -515,6 +520,32 @@ describe('admin usage page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Download users as CSV' }));
     const text = await vi.mocked(saveFile).mock.calls[0][0].text();
     expect(text.split('\r\n')[1]).toBe('owner-one,,3,30413,30000,413,75');
+  });
+
+  it('names a user as every admin page names an account, and the rest of its row narrows', async () => {
+    vi.mocked(getAdminUsage).mockResolvedValue(
+      usage({ accounts: { 'owner-one': { status: 'suspended', admission: 'approved' } } }),
+    );
+    vi.mocked(lookupAccounts).mockResolvedValueOnce({
+      accounts: [
+        {
+          id: 'owner-one',
+          email: 'one@example.edu',
+          status: 'suspended',
+          identity: { user_name: 'Owner One', email: 'one@example.edu' },
+        } as AccountEntry,
+      ],
+    });
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    const users = screen.getByRole('region', { name: 'Users' });
+    const name = await within(users).findByRole('link', { name: 'Owner One one@example.edu' });
+    expect(name).toHaveAttribute('href', '/admin/users/owner-one');
+    // The status shows once, as the ranking's pill.
+    expect(within(users).getAllByText('Suspended')).toHaveLength(1);
+    fireEvent.click(within(users).getByRole('button', { name: 'Show only one@example.edu' }));
+    await waitFor(() => expect(reads()).toHaveLength(2));
+    expect(reads()[1].user_id).toBe('owner-one');
   });
 
   it('reads a change from a near-zero baseline as the value before', async () => {

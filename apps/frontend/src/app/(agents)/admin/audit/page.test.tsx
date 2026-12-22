@@ -168,7 +168,10 @@ describe('admin Audit log', () => {
     const rows = screen.getAllByRole('listitem');
     expect(within(rows[0]).getByText('You')).toBeInTheDocument();
     expect(within(rows[0]).getByText('2 min ago')).toBeInTheDocument();
-    expect(within(rows[1]).getByText('juncheng (01KQGM0E…)')).toBeInTheDocument();
+    // The name recorded with the row and the end of the id, which tells apart
+    // accounts made together; the full id is in the name's card.
+    expect(within(rows[1]).getByText('juncheng')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('…EG598F')).toBeInTheDocument();
     expect(within(rows[1]).getByText('Paused new work on rtx6000b')).toBeInTheDocument();
     expect(within(rows[2]).getByText('Failed')).toBeInTheDocument();
     expect(list).toHaveBeenCalledWith(FIRST, expect.anything());
@@ -627,13 +630,14 @@ describe('admin Audit log', () => {
     render(<AdminAuditLogPage />);
     const rows = await screen.findAllByRole('listitem');
 
-    fireEvent.click(within(rows[0]).getByRole('button'));
+    // The actor's name is a control of its own, beside the row's.
+    fireEvent.click(within(rows[0]).getByRole('button', { name: /ago$/ }));
     expect(within(rows[0]).getByRole('link', { name: 'Show only this actor' })).toHaveAttribute(
       'href',
       '/admin/audit?actor=admin%3Au-me',
     );
 
-    fireEvent.click(within(rows[1]).getByRole('button'));
+    fireEvent.click(within(rows[1]).getByRole('button', { name: /ago$/ }));
     expect(within(rows[1]).getByRole('link', { name: 'Show only this actor' })).toHaveAttribute(
       'href',
       '/admin/audit?actors=all&actor=sandbox-deletion-worker',

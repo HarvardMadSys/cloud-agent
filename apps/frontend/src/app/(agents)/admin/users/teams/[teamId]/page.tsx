@@ -2,7 +2,7 @@
 
 // Admin → Users → Teams → one team: its members past and present, the
 // requests waiting on its owner, its invitation links and its audit history.
-// Read-only. Each person opens their account in the People view. A member
+// Read-only. Each person is named as every admin page names an account. A member
 // who can no longer use Agent shows why in place of the plain membership, and
 // an owner who cannot is said first.
 
@@ -15,7 +15,6 @@ import {
   listAdminTeamAudit,
   personLabel,
   personName,
-  UNNAMED_PERSON,
   type AdminTeamAuditEvent,
   type AdminTeamDetail,
   type AdminTeamMember,
@@ -24,6 +23,7 @@ import {
 } from '@/lib/api/adminTeams';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { AccountName } from '../../../accountNames';
 import { AdminNavigation } from '../../../AdminNavigation';
 import { describeTeamEvent } from '../describe';
 import { cannotAct, OwnerNotice, OwnerStanding, StandingPill } from '../standing';
@@ -45,33 +45,18 @@ function MemberStatus({ member }: { member: AdminTeamMember }) {
   return <span className="text-foreground">{STATE_LABELS.active}</span>;
 }
 
-function Person({ person }: { person: AdminTeamPerson }) {
-  const name = personName(person);
-  const label = name ?? UNNAMED_PERSON;
-  // The People view finds an account by its id; it holds the account's actions.
-  const account = `/admin/users?q=${encodeURIComponent(person.user_id)}`;
-  // Whatever the label did not already say: the email, then the account id.
-  const detail = [person.email, person.user_id].filter((part) => part && part !== label);
+/**
+ * Someone in the team, as every admin page names an account. Until the account
+ * is read, the name the team page has for them stands in. `withState` is off
+ * where the page says why they cannot act itself.
+ */
+function Person({ person, withState = true }: { person: AdminTeamPerson; withState?: boolean }) {
   return (
-    <div className="flex min-w-0 items-center gap-3">
-      {/* Generated from the account id, never a user upload. */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={person.avatar_data_url} alt="" className="h-8 w-8 shrink-0 rounded-full" />
-      <div className="min-w-0">
-        {/* Unnamed people's links would all read the same, so theirs also
-            name what tells them apart. */}
-        <Link
-          href={account}
-          aria-label={name ? undefined : `${label} (${person.email || person.user_id})`}
-          className={`ui-focus-ring block truncate rounded hover:underline ${name ? 'text-foreground' : 'text-muted'}`}
-        >
-          {label}
-        </Link>
-        {detail.length > 0 && (
-          <div className="truncate font-mono text-xs text-muted">{detail.join(' · ')}</div>
-        )}
-      </div>
-    </div>
+    <AccountName
+      id={person.user_id}
+      recorded={personName(person) ?? person.email}
+      withState={withState}
+    />
   );
 }
 
@@ -221,7 +206,7 @@ export default function AdminTeamPage() {
                     {[...active, ...departed].map((member) => (
                       <tr key={member.user_id}>
                         <td className="px-4 py-3">
-                          <Person person={member} />
+                          <Person person={member} withState={member.state !== 'active'} />
                         </td>
                         <td className="px-4 py-3">{ROLE_LABELS[member.role]}</td>
                         <td className="px-4 py-3 text-xs text-muted">
@@ -289,7 +274,7 @@ export default function AdminTeamPage() {
                 <dl className="mt-3 grid grid-cols-[7rem_1fr] gap-x-3 gap-y-2 text-sm">
                   <dt className="text-muted">Owner</dt>
                   <dd className="min-w-0 space-y-1">
-                    <Person person={team.owner} />
+                    <Person person={team.owner} withState={team.state !== 'active'} />
                     <OwnerStanding team={team} />
                   </dd>
                   <dt className="text-muted">Created</dt>

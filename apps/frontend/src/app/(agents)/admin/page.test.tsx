@@ -360,10 +360,14 @@ describe('the admin Overview', () => {
     });
     render(<AdminOverviewPage />);
     const users = card('Top token users');
-    // Named as People names the account, opening People at it, with the ID on hover.
+    // Named as every admin page names an account, opening its page, with the ID in its card.
     const heavy = await within(users).findByRole('link', { name: 'heavy@example.edu' });
-    expect(heavy).toHaveAttribute('href', '/admin/users?q=acct-heavy');
-    expect(heavy).toHaveAttribute('title', 'heavy@example.edu · acct-heavy');
+    expect(heavy).toHaveAttribute('href', '/admin/users/acct-heavy');
+    fireEvent.focus(heavy);
+    expect(within(users).getByRole('group', { name: 'About heavy@example.edu' })).toHaveTextContent(
+      'acct-heavy',
+    );
+    fireEvent.blur(heavy);
     expect(within(users).getByRole('row', { name: /heavy@example.edu/ })).toHaveTextContent(
       'heavy@example.edu81M',
     );
@@ -416,7 +420,7 @@ describe('the admin Overview', () => {
     render(<AdminOverviewPage />);
     const actions = card('Sensitive actions');
     const suspended = await within(actions).findByRole('link', {
-      name: 'Suspended probe@example.com (acct-pro…)',
+      name: 'Suspended probe@example.com (…robe-1)',
     });
     expect(suspended).toHaveAttribute('href', '/admin/audit?user=acct-probe-1');
     const policy = within(actions).getByRole('link', { name: /lease/i });

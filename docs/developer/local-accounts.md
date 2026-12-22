@@ -32,10 +32,25 @@ did since.
 follow the administrator's language (English or Simplified Chinese); most
 other admin pages are English only.
 
-In **People** and **Teams**, an account without a name of its own is
-**Unnamed user**, shown with its email, login name or phone, or with its account
-ID when it has none of them. The audit log names an account it recorded without
-a name the same way, beside its short ID.
+In **People**, an account without a name of its own is **Unnamed user**,
+shown with its email, login name or phone, or with its account ID when it has
+none of them. The audit log names an account it recorded without a name the
+same way, beside its short ID.
+
+Every other admin page, **Teams** included, names an account one way: its
+initial, its name, then its email (or login name or phone), linking to the
+account's page. A card shows its full ID and a Copy button. The card opens when
+the pointer rests on the name, when the name has keyboard focus, and on a click
+or tap on the initial, which is how a touch screen opens it; Escape or a press
+elsewhere closes it. People's rows keep their own columns, with the same
+initial, card and same-name mark. Where an ID is shortened, for an account
+without a name or one that no longer exists, the page keeps its last six
+characters, as `…K8W9YZ`: an account ID begins with the time the account was
+made, so accounts imported together share its start. A mark beside a name says
+that another account the page shows has the same name, compared as a review
+compares names, and the card names that account. An application waiting for
+review is compared with every account; any other account only with those the
+page has read, so no page reads every account.
 
 ## How a request is admitted
 

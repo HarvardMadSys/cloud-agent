@@ -227,12 +227,21 @@ test.describe('beside the task list at 1,100px', () => {
     expect(await table.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
   });
 
-  test('Usage shows every user and model name whole', async ({ page }) => {
+  test('Usage shows every model name whole, and every user as admin pages name one', async ({
+    page,
+  }) => {
     await page.goto('/admin/usage');
-    for (const name of [...USERS, ...MODELS]) {
+    for (const name of MODELS) {
       const button = page.getByRole('button', { name: `Show only ${name}` });
       await expect(button).toHaveText(name);
       expect(await button.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+    }
+    // A user is an account ID; with no name known it shows the ID's end, and its card the whole.
+    for (const name of USERS) {
+      const id = page.getByRole('button', { name: `…${name.slice(-6)}` });
+      await expect(id).toBeVisible();
+      expect(await id.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+      await expect(page.getByRole('button', { name: `Show only ${name}` })).toBeAttached();
     }
   });
 });

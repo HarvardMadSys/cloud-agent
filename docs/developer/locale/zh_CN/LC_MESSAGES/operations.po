@@ -1983,16 +1983,19 @@ msgid ""
 "tokens it shows:"
 msgstr "**Admin → Usage** 读取 `GET /admin/agent/usage`。除了报告的 token 数，它还显示："
 
-#: ../developer/operations.md:866
+#: ../developer/operations.md:843
 msgid ""
 "**Account status.** A ranked user whose account can no longer run agents "
 "carries the status People shows for it: Suspended, Closed, Access "
-"withdrawn, Waiting for review or Declined (the response's `accounts`). "
-"The person icon on the row opens the account in People."
+"withdrawn, Waiting for review or Declined (the response's `accounts`). A "
+"user is named as every admin page names an account ([Local accounts"
+"](local-accounts.md)). The name opens the account's page, and the rest of"
+" the row narrows the page to that user."
 msgstr ""
 "**账号状态**。排名中的用户如果其账号已不能再运行 agent，会带上 People "
 "页为它显示的状态：Suspended、Closed、Access withdrawn、Waiting for review 或 "
-"Declined（响应中的 `accounts`）。行上的人像图标会在 People 中打开该账号。"
+"Declined（响应中的 `accounts`）。用户的显示方式与所有管理页面显示账号的方式相同（[本地账号](local-"
+"accounts.md)）。名称会打开该账号的页面，行的其余部分则把页面缩小到这个用户。"
 
 #: ../developer/operations.md:870
 msgid ""
@@ -2165,11 +2168,18 @@ msgstr ""
 "`break_glass`，查看单个账号的历史时也是如此，要求显示全部时（`actors=all`）才显示其他类型；break-glass "
 "访问始终以红色显示。"
 
-#: ../developer/operations.md:950
+#: ../developer/operations.md:929
 msgid ""
-"**Names** are kept as they were when the row was written, with a short id"
-" beside them. Erasing an account deletes no audit row."
-msgstr "**名称**保留写入时的样子，旁边附短 ID。清除账号不会删除任何审计行。"
+"**Names** are kept as they were when the row was written. The page names "
+"the acting and the affected account as every admin page names an account "
+"([Local accounts](local-accounts.md)), from the account as it is now; one"
+" that no longer exists keeps its recorded name and the end of its id. A "
+"sentence keeps the recorded name with the end of the id. Erasing an "
+"account deletes no audit row."
+msgstr ""
+"**名称**保留写入时的样子。页面按所有管理页面统一的方式（[本地账号](local-"
+"accounts.md)）显示执行操作的账号和受影响的账号，用的是账号现在的信息；已不存在的账号显示记录下的名称和 ID "
+"的末尾。句子中保留记录下的名称和 ID 的末尾。清除账号不会删除任何审计行。"
 
 #: ../developer/operations.md:952
 msgid ""

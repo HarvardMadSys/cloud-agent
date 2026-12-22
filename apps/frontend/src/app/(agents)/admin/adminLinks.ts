@@ -1,11 +1,11 @@
 /**
- * Where an admin page links a person or a sandbox. One place, so a page of
- * its own for each person can take over the link without touching its callers.
+ * Where an admin page links a person or a sandbox. One place, so every link
+ * to an account opens the same page.
  */
 
-/** A person's account: People finds it by its ID and holds its actions. */
+/** A person's account: its own page in People, which holds its actions. */
 export function adminUserHref(accountId: string): string {
-  return `/admin/users?q=${encodeURIComponent(accountId)}`;
+  return `/admin/users/${encodeURIComponent(accountId)}`;
 }
 
 /** A sandbox's details. */

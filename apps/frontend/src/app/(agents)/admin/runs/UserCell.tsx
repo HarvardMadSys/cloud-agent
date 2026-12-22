@@ -1,12 +1,11 @@
 'use client';
 
-import { useAccountNames } from '../accountNames';
+import { AccountName, useAccountNames } from '../accountNames';
 
 /**
- * A row's user in Activity, named as Admin → Users names them: a button that
- * narrows the list to that user, as the user filter does, or plain text once
- * the list shows only that user. The account ID stays on hover; it is the ID
- * until the name is known or if the account has none.
+ * A row's user in Activity, named as every admin page names an account, and
+ * after it a button that narrows the list to that user, as the user filter
+ * does. The button goes once the list shows only that user.
  */
 export function UserCell({
   userId,
@@ -20,26 +19,28 @@ export function UserCell({
 }) {
   const nameOf = useAccountNames([userId]);
   const name = nameOf(userId) ?? userId;
-  const title = name === userId ? userId : `${name} · ${userId}`;
-  const text = `block max-w-full truncate text-xs text-gray-500 dark:text-gray-400${
-    name === userId ? ' font-mono' : ''
-  }`;
-  if (filtered === userId) {
-    return (
-      <span className={text} title={title}>
-        {name}
-      </span>
-    );
-  }
   return (
-    <button
-      type="button"
-      onClick={() => onUser(userId)}
-      aria-label={`Show only ${name}`}
-      title={`Show only ${title}`}
-      className={`${text} ui-focus-ring rounded-sm text-left hover:text-foreground hover:underline`}
-    >
-      {name}
-    </button>
+    <span className="flex min-w-0 max-w-full items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
+      <AccountName id={userId} className="min-w-0" />
+      {filtered !== userId && (
+        <button
+          type="button"
+          onClick={() => onUser(userId)}
+          aria-label={`Show only ${name}`}
+          title="Show only this user"
+          className="ui-focus-ring shrink-0 rounded-sm p-0.5 text-muted hover:text-foreground"
+        >
+          <FunnelIcon />
+        </button>
+      )}
+    </span>
+  );
+}
+
+function FunnelIcon() {
+  return (
+    <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor" className="h-3.5 w-3.5">
+      <path strokeWidth={1.5} strokeLinejoin="round" d="M2.5 3.5h11L9.5 8.5v4l-3-1.5v-2.5z" />
+    </svg>
   );
 }
