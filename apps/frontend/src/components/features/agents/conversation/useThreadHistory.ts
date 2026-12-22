@@ -28,8 +28,15 @@ export function useThreadHistory(
   thread: AgentThreadApi | null,
   setThread: Dispatch<SetStateAction<AgentThreadApi | null>>,
   refreshing: boolean,
+  /** The conversation the hook starts from, and the scope it was read in. */
+  start?: { jobId: string; reads: AgentReadScope; thread: AgentThreadApi },
 ) {
-  const reader = useMemo(() => createThreadHistoryReader(reads), [reads]);
+  const first = useRef(start);
+  const reader = useMemo(
+    () =>
+      createThreadHistoryReader(reads, first.current?.reads === reads ? first.current : undefined),
+    [reads],
+  );
   const identity = useMemo(() => ({ jobId, reads }), [jobId, reads]);
   const scope = useRef(identity);
   scope.current = identity;

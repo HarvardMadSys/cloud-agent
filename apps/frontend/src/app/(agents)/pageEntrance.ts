@@ -1,7 +1,8 @@
 'use client';
 
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { useSelectedLayoutSegments } from 'next/navigation';
+import { usePathname, useSelectedLayoutSegments } from 'next/navigation';
+import { conversationAt } from '@/components/features/agents/conversation/turnAddress';
 import { AGENTS_GROUP_PAGES } from '@/components/features/agents/taskAddress';
 import { useSectionOpening, useTaskInSection } from '@/components/features/agents/sectionOpening';
 import { useTaskOpening } from '@/components/features/agents/taskOpening';
@@ -39,24 +40,28 @@ function sectionIdentity(segments: string[]): string | null {
 
 /**
  * The section or the task the workspace draws. A section, and a task opened from a task's page, is
- * drawn at the click, before its route answers (`sectionOpening.ts`, `taskOpening.ts`), so the page
- * changes then and not when the route arrives.
+ * drawn at the click, before its route answers or the address moves (`sectionOpening.ts`,
+ * `taskOpening.ts`), so the page changes then and not when it has. A task the page can show at once
+ * changes it with the address. The next turn of a task is the same page.
  */
 export function usePageIdentity(): string {
   const segments = useSelectedLayoutSegments();
+  const pathname = usePathname();
   const opened = useSectionOpening();
   const replacement = useTaskInSection();
   const opening = useTaskOpening();
-  const route = segments.join('/');
-  // The opening that was current when the route arrived: a later one is new.
-  const [arrival, setArrival] = useState({ route, seq: opening?.seq ?? 0 });
-  if (arrival.route !== route) setArrival({ route, seq: opening?.seq ?? 0 });
-  if (replacement !== null) return `task:${replacement}`;
+  // From the address, which moves between tasks while the segment stays (`turnAddress.ts`).
+  const task =
+    sectionIdentity(segments) === null ? conversationAt(pathname.split('/')[1]) : undefined;
+  const place = task ?? segments.join('/');
+  // The opening that was current when the page arrived here: a later one is new.
+  const [arrival, setArrival] = useState({ place, seq: opening?.seq ?? 0 });
+  if (arrival.place !== place) setArrival({ place, seq: opening?.seq ?? 0 });
+  if (replacement !== null) return `task:${conversationAt(replacement)}`;
   const section = sectionIdentity(opened ? opened.split('/').slice(1) : segments);
   if (section !== null) return section;
-  const [task] = segments;
-  const drawn = opening && (opening.seq > arrival.seq || opening.jobId === task);
-  return `task:${drawn ? opening.jobId : task}`;
+  const drawn = opening && !opening.shown && opening.seq > arrival.seq;
+  return `task:${drawn ? conversationAt(opening.jobId) : task}`;
 }
 
 /** Fade in each new page but the first, unless the reader asked for reduced motion. */

@@ -7,6 +7,7 @@ import { LONG_PRESS_MS } from './useRowLongPress';
 import type { AgentJob } from '../types';
 
 vi.mock('./useSessionReview', () => ({ useSessionReview: () => false }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ prefetch: vi.fn() }) }));
 vi.mock('next/link', () => ({
   default: ({
     href,

@@ -10,7 +10,11 @@ import { usePathname } from 'next/navigation';
 import { ThreadHistoryButton } from '@/components/features/agents/conversation/ThreadHistoryButton';
 import { JobDetail } from '@/components/features/agents/JobDetail';
 import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/sidebar/sidebarFold';
-import { showTurn } from '@/components/features/agents/conversation/turnAddress';
+import {
+  conversationAt,
+  showTurn,
+  useTaskPageAddress,
+} from '@/components/features/agents/conversation/turnAddress';
 import { TaskOpeningView } from '@/components/features/agents/job-detail/TaskOpeningView';
 import { useShownTaskOpening, type TaskOpening } from '@/components/features/agents/taskOpening';
 import { isUnknownTaskAddress } from '@/components/features/agents/taskAddress';
@@ -18,13 +22,16 @@ import { useAgentJob } from '@/components/features/agents/useAgentJob';
 import { useSkeleton } from '@/lib/useSkeleton';
 
 export default function AgentJobPage() {
-  // `showTurn` replaces the address within this mounted conversation: usePathname follows it,
-  // while useParams keeps the original segment.
+  // `showTurn` moves the address within this mounted conversation and `showTask` to another task:
+  // usePathname follows both, while useParams keeps the original segment.
   const pathname = usePathname();
   const jobId = pathname?.split('/').filter(Boolean).at(-1) ?? '';
   const { state } = useAuth();
   const userId = state.user?.id;
-  return <AgentJobContent key={userId ?? 'signed-out'} jobId={jobId} userId={userId} />;
+  useTaskPageAddress();
+  // Another task starts anew, so nothing of the one being left is ever drawn as its own.
+  const key = JSON.stringify([userId, conversationAt(jobId)]);
+  return <AgentJobContent key={key} jobId={jobId} userId={userId} />;
 }
 
 /** An address no task can have, such as a mistyped `/pricing`: the page is missing, not a task. */
@@ -66,10 +73,13 @@ function useTaskOutline(jobId: string, opening: TaskOpening | null, loading: boo
 function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) {
   // An address can name an earlier turn; the page opens the newest one, keeping the query
   // (`?view=`).
-  const read = useAgentJob(jobId, { onNewerTurn: showTurn });
-  const { job, loading, error } = read;
+  const read = useAgentJob(jobId, {
+    keepShown: true,
+    onNewerTurn: (newest) => showTurn(newest, jobId),
+  });
+  const { job, loading, error, reload } = read;
   const firstRead = loading && !job;
-  const opening = useShownTaskOpening(jobId, !firstRead);
+  const opening = useShownTaskOpening(jobId, !firstRead, reload);
   useDocumentTitle(opening?.title || job?.title || { key: 'pageTitle.chat' });
   useEffect(() => {
     if (!userId || !job || job.id !== jobId || loading || error) return;

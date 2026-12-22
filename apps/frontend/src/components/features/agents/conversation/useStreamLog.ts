@@ -21,6 +21,13 @@ interface EventLog {
   thread: AgentThreadEventApi[];
 }
 
+const NO_ROWS: AgentThreadEventApi[] = [];
+
+/** The rows of a conversation, with those of its turn `jobId` as the one on screen. */
+function logOf(thread: AgentThreadEventApi[], jobId: string): EventLog {
+  return { live: thread.filter((row) => row.job_id === jobId), thread };
+}
+
 interface StreamLogOps {
   /**
    * Show the turn asked for over `held`, the rows of its conversation as last read, and what has
@@ -57,9 +64,10 @@ function scopedBuffered(
   return { live: buffered.live.filter((row) => ids.has(row.id)), thread };
 }
 
-export function useStreamLog(jobId: string): StreamLog {
-  const [log, setLog] = useState<EventLog>({ live: [], thread: [] });
-  const logRef = useRef<EventLog>({ live: [], thread: [] });
+/** `held` is what the page has of the conversation as it mounts: whole, as `open` takes it. */
+export function useStreamLog(jobId: string, held = NO_ROWS): StreamLog {
+  const [log, setLog] = useState<EventLog>(() => logOf(held, jobId));
+  const logRef = useRef<EventLog>(log);
   const pending = useRef<{ live: AgentJobEventApi[]; thread: AgentThreadEventApi[] }>({
     live: [],
     thread: [],
@@ -103,15 +111,13 @@ export function useStreamLog(jobId: string): StreamLog {
 
   const focus = useCallback(() => {
     if (liveScope.current === scope.current) return;
-    const { thread } = logRef.current;
-    publish({ live: thread.filter((row) => row.job_id === scope.current), thread });
+    publish(logOf(logRef.current.thread, scope.current));
   }, [publish]);
 
   const open = useCallback(
     (held: AgentThreadEventApi[], turns: ReadonlySet<string>) => {
       const kept = logRef.current.thread.filter((row) => turns.has(row.job_id));
-      const thread = mergeEventRows(held, kept);
-      publish({ live: thread.filter((row) => row.job_id === scope.current), thread });
+      publish(logOf(mergeEventRows(held, kept), scope.current));
     },
     [publish],
   );

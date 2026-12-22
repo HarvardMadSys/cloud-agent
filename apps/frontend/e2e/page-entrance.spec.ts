@@ -1,5 +1,5 @@
-import { type Page, type Route } from '@playwright/test';
-import { noUnknownCalls } from './fixture';
+import { type Page } from '@playwright/test';
+import { hold, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
 // These wrap Element.animate before the app loads, to count the entrances, read the new page's
@@ -102,18 +102,6 @@ async function openSettings(page: Page) {
     .click();
 }
 
-function hold(page: Page, matches: (url: URL) => boolean) {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  void page.route(matches, async (route: Route) => {
-    await gate;
-    await route.continue();
-  });
-  return release;
-}
-
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
   await recordEntrances(page);
@@ -190,7 +178,7 @@ test('each settings page fades in, and the list of them stays still', async ({ p
 test('a task opened from the sidebar fades in at the click, once', async ({ page }) => {
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
-  const release = hold(page, (url) => url.pathname === '/other');
+  const { release } = hold(page, (url) => url.pathname.endsWith('/jobs/other/thread'));
 
   await page
     .locator('#agents-sidebar')
@@ -199,16 +187,24 @@ test('a task opened from the sidebar fades in at the click, once', async ({ page
 
   const opening = page.locator('[data-task-opening]');
   await expect(opening).toBeVisible();
-  expect(await entrances(page)).toEqual([
-    { ...FIRST_FRAME, path: '/source', heading: 'Other conversation', taskOpening: true },
-  ]);
-
   await expect.poll(() => entering(page)).toBe(false);
+  // The outline is drawn by the page being left and then by the task's own, which joins.
+  const drawn = await entrances(page);
+  expect(drawn.length).toBeGreaterThan(0);
+  for (const entrance of drawn)
+    expect(entrance).toEqual({
+      ...FIRST_FRAME,
+      path: '/other',
+      heading: 'Other conversation',
+      taskOpening: true,
+    });
+  const starts = await page.evaluate(() => window.entranceAnimations.map((one) => one.startTime));
+  expect(new Set(starts).size).toBe(1);
   release();
   await page.waitForURL('**/other');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeEnabled();
   await expect(opening).toHaveCount(0);
-  expect(await entrances(page)).toHaveLength(1);
+  expect(await entrances(page)).toHaveLength(drawn.length);
 });
 
 test('a task whose route answers within the entrance joins it where it is', async ({ page }) => {

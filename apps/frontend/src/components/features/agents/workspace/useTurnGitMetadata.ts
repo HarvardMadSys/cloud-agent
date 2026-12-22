@@ -35,6 +35,7 @@ export function useTurnGitMetadata({
   threadId,
   state,
   tick,
+  start,
 }: {
   active: boolean;
   jobId: string;
@@ -43,8 +44,12 @@ export function useTurnGitMetadata({
   /** Nothing is read before the turn's row is on screen. */
   state: string | undefined;
   tick: number;
+  /** The status the page already has of the turn as it mounts. */
+  start?: AgentGitWorkspaceMetadataApi;
 }): AgentGitWorkspaceMetadataApi | null | undefined {
-  const [read, setRead] = useState<TurnGitRead>();
+  const [read, setRead] = useState<TurnGitRead | undefined>(
+    start && { jobId, threadId, value: start },
+  );
   useEffect(() => {
     if (!active || !jobId || !state) return undefined;
     let cancelled = false;

@@ -14,6 +14,11 @@ export interface TaskOpening {
   repo?: string | null;
   /** The first message of a task just created, drawn as its first bubble. */
   prompt?: string;
+  /**
+   * Its page shows it at once (`shownTasks`), so the page being left stays until then rather than
+   * draw an outline for a moment.
+   */
+  shown?: boolean;
   /** Counts openings, so a page can tell one that began after it mounted. */
   seq: number;
 }
@@ -92,17 +97,29 @@ export function resetTaskOpenings(): void {
 
 /**
  * What a task's page draws in place of its conversation, or null. An opening that began after the
- * page mounted is a move to another task, shown until the route changes. One that began before is
- * the move that led here: it shows until the page has `settled`, and is then forgotten.
+ * page mounted is a move to another task, shown until the address changes. One that began before
+ * is the move that led here: it shows until the page has `settled`, and is then forgotten.
+ *
+ * The reader can also open another task and come back before the page has left. Its read was given
+ * up for the other task by then (`leavingFor`), so `reread` starts it again.
  */
-export function useShownTaskOpening(jobId: string, settled: boolean): TaskOpening | null {
+export function useShownTaskOpening(
+  jobId: string,
+  settled: boolean,
+  reread: () => void,
+): TaskOpening | null {
   const opening = useTaskOpening();
   const [mount] = useState(() => ({ seq, jobId }));
-  const leaving = opening !== null && opening.seq > mount.seq;
-  const arrived = opening !== null && !leaving && opening.jobId === mount.jobId;
+  const later = opening !== null && opening.seq > mount.seq;
+  const back = later && opening.jobId === jobId;
+  const leaving = later && !back;
+  const arrived = back || (opening !== null && !later && opening.jobId === mount.jobId);
+  useEffect(() => {
+    if (back) reread();
+  }, [back, reread]);
   useEffect(() => {
     if (arrived && settled) settleTaskOpening(opening.seq);
   }, [arrived, opening, settled]);
-  if (leaving) return opening;
+  if (leaving) return opening.shown ? null : opening;
   return arrived && !settled ? opening : null;
 }

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { liveTurn } from '@/test/turnReads';
-import { act, cleanup, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, cleanup, render, renderHook } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   getAgentJob,
@@ -14,6 +15,7 @@ import {
 import { deferred } from '@/test/deferred';
 import { stored } from '@/test/storedEvents';
 
+import { AgentReadProvider } from './AgentReadProvider';
 import { PUSH_BATCH_MS, receiveJobChange, resetAgentPush, setAgentPushLive } from './agentPush';
 import type { AgentEvent, AgentJob } from './types';
 import { useAgentJob } from './useAgentJob';
@@ -163,4 +165,62 @@ it('reads the next turn again when it is pushed after its read failed', async ()
   await pushNextTurn(2);
   expect(seen.at(-1)).toEqual([FINISHED, STARTING]);
   expect(result.current.error).toBeNull();
+});
+
+describe('a conversation opened again', () => {
+  let seen: ReturnType<typeof drawn>[];
+  let move: (id: string) => void;
+
+  function Page({ opened }: { opened: string }) {
+    const [id, setId] = useState(opened);
+    move = setId;
+    const { job } = useAgentJob(id, { keepShown: true, onNewerTurn: setId });
+    if (job) seen.push(drawn(job));
+    return null;
+  }
+  function openShell() {
+    const shell = (opened: string | null) => (
+      <AgentReadProvider userId="alice">
+        {opened ? <Page opened={opened} /> : null}
+      </AgentReadProvider>
+    );
+    const view = render(shell(null));
+    return (opened: string | null) => {
+      seen = [];
+      return act(async () => view.rerender(shell(opened)));
+    };
+  }
+
+  it('draws every turn whole before anything has answered', async () => {
+    const show = openShell();
+    await show('job-1');
+    await act(async () => move('job-2'));
+    expect(seen.at(-1)).toEqual([FINISHED, STARTING]);
+    await show(null);
+
+    const unanswered = () => new Promise<never>(() => undefined);
+    for (const read of [getAgentJob, getAgentJobThread, listAllAgentThreadEvents])
+      vi.mocked(read).mockImplementation(unanswered);
+    await show('job-2');
+    expect(seen.length).toBeGreaterThan(0);
+    for (const state of seen) expect(state).toEqual([FINISHED, STARTING]);
+  });
+
+  it('goes on in one step to a turn that started meanwhile', async () => {
+    vi.mocked(getAgentJobThread).mockImplementation(async () => conversation(first));
+    const show = openShell();
+    await show('job-1');
+    await show(null);
+
+    vi.mocked(getAgentJobThread).mockImplementation(async () => conversation(first, second));
+    const added = deferred<AgentThreadEventApi[]>();
+    vi.mocked(listAllAgentThreadEvents).mockReturnValue(added.promise);
+    await show('job-1');
+    expect(seen[0]).toEqual([FINISHED]);
+    expect(seen.at(-1)).toEqual([FINISHED, STARTING]);
+    await act(async () => added.resolve([]));
+    expect(new Set(seen.map((state) => JSON.stringify(state)))).toEqual(
+      new Set([[FINISHED], [FINISHED, STARTING]].map((state) => JSON.stringify(state))),
+    );
+  });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentJobApi, AgentThreadApi } from '@/lib/api/agents';
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
+import { createShownTasks } from '@/lib/api/shownTasks';
 import { RUNNING_JOB } from '@/test/agentJobs';
 import { createThreadHistoryReader, mergeThreadHistory, withWholePrompts } from './threadHistory';
 
@@ -48,7 +49,9 @@ function scope() {
     getAgentJobThread: vi.fn(),
     getUsage: vi.fn(),
     setUsage: vi.fn(),
+    shownTasks: createShownTasks(),
     prefetch: vi.fn(),
+    takeEvents: vi.fn(),
     invalidate: vi.fn(),
   } satisfies AgentReadScope;
 }

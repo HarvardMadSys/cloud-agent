@@ -1,5 +1,5 @@
 // What the specs share: the API fixture's controls (`service.mjs`) and a few readings of the page.
-import type { APIRequestContext, Locator, Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page, Route } from '@playwright/test';
 import { expect } from './network-change';
 
 export const USE_CASE = 'How will you use Browser Regression Fixture?';
@@ -43,6 +43,32 @@ export async function emitEvents(request: APIRequestContext, events: unknown[]) 
 /** An unknown API call means that the page has a dependency the fixture does not serve. */
 export async function noUnknownCalls({ request }: { request: APIRequestContext }) {
   expect((await state(request)).unknown).toEqual([]);
+}
+
+/** Holds the requests that `matches`, and lists them, until `release`. */
+export function hold(page: Page, matches: (url: URL) => boolean) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const held: string[] = [];
+  void page.route(matches, async (route: Route) => {
+    held.push(route.request().url());
+    await gate;
+    await route.continue();
+  });
+  return { release, held };
+}
+
+/** The API requests the page makes from here on. */
+export function recordApi(page: Page) {
+  const seen: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/api/'))
+      seen.push(`${request.method()} ${url.pathname}${url.search}`);
+  });
+  return seen;
 }
 
 export const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();

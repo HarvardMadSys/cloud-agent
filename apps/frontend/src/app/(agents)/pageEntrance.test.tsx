@@ -2,6 +2,7 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { showTurn } from '@/components/features/agents/conversation/turnAddress';
 import {
   openSection,
   provideSectionNavigation,
@@ -13,9 +14,12 @@ import { PAGE_ENTRANCE, usePageEntrance, usePageIdentity } from './pageEntrance'
 
 /** The route below the layout, as the router's tree has it. */
 let segments: string[] = [];
+/** Where the page has moved its own address to, while the route stayed. */
+let address: string | undefined;
 
 vi.mock('next/navigation', () => ({
   useSelectedLayoutSegments: () => segments,
+  usePathname: () => address ?? `/${segments.join('/')}`,
 }));
 
 type FakeAnimation = {
@@ -65,6 +69,7 @@ function fakeAnimation(element: Element, keyframes: Keyframe[], options: Keyfram
 
 beforeEach(() => {
   segments = [];
+  address = undefined;
   animations = [];
   reducedMotion = false;
   resetTaskOpenings();
@@ -195,6 +200,29 @@ describe('usePageIdentity', () => {
     act(() => settleSectionOpening());
     expect(identity()).toBe('task:ajob_2');
     act(stop);
+  });
+
+  it('follows the address the task page moves by itself, but not to the next turn', () => {
+    segments = ['ajob_1'];
+    const view = render(<Identity />);
+    window.history.replaceState(null, '', '/ajob_1');
+    showTurn('ajob_1b', 'ajob_1');
+    address = '/ajob_1b';
+    view.rerender(<Identity />);
+    expect(identity()).toBe('task:ajob_1');
+
+    act(() => openTask({ jobId: 'ajob_2', title: 'Other' }));
+    expect(identity()).toBe('task:ajob_2');
+    address = '/ajob_2';
+    view.rerender(<Identity />);
+    expect(identity()).toBe('task:ajob_2');
+
+    // Back to the first task, which its page shows at once: the page changes with the address.
+    act(() => openTask({ jobId: 'ajob_1b', title: 'First', shown: true }));
+    expect(identity()).toBe('task:ajob_2');
+    address = '/ajob_1b';
+    view.rerender(<Identity />);
+    expect(identity()).toBe('task:ajob_1');
   });
 
   it('leaves a page that draws no opening as it is until the route arrives', () => {

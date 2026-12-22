@@ -11,7 +11,8 @@ import { useAgentReads } from './AgentReadProvider';
 import { announceAgentSessionsChanged, onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { reconnectDelay, StreamRefusedError } from '@/lib/api/reconnect';
 import { onRetryReads, readAnswered, readFailed } from '@/lib/api/serverReach';
-import { isMissing, jobReadError } from './readFailures';
+import { jobReadError } from './readFailures';
+import { takesTaskAway, useKeepShownTask, useTaskStart } from './shownTaskState';
 import type { AgentJob } from './types';
 import { isActiveJobState, isActiveConversationState } from './conversationJob';
 import { hasActiveGoal } from './goal/liveWork';
@@ -80,7 +81,7 @@ function pollRow(
 }
 
 /** The turn whose log was last read in full, and how far its stream has got since. */
-interface LoadedTurn {
+export interface LoadedTurn {
   jobId: string;
   reads: ReturnType<typeof useAgentReads>;
   cursor: number;
@@ -109,10 +110,16 @@ export function useAgentJob(
   {
     active = true,
     hideForkedHistory = false,
+    keepShown = false,
     onNewerTurn,
   }: {
     active?: boolean;
     hideForkedHistory?: boolean;
+    /**
+     * Keep the task when it is left, and start from the one kept (`shownTasks`): it shows from the
+     * first render, and is read again as a reload reads it.
+     */
+    keepShown?: boolean;
     /**
      * Called with the conversation's newest turn when `jobId` is an earlier one; nothing of the
      * earlier turn is published and loading stays on.
@@ -130,15 +137,23 @@ export function useAgentJob(
   error: string | null;
   reload: () => void;
 } {
-  const [api, setApi] = useState<AgentJobApi | null>(null);
-  const { log, ops: stream } = useStreamLog(jobId);
-  const [thread, setThread] = useState<AgentThreadApi | null>(null);
+  const reads = useAgentReads();
+  const start = useTaskStart(jobId, reads, keepShown);
+  const [api, setApi] = useState<AgentJobApi | null>(start.api);
+  const { log, ops: stream } = useStreamLog(jobId, start.events);
+  const [thread, setThread] = useState<AgentThreadApi | null>(start.thread);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
-  const reads = useAgentReads();
-  const { readThread, history } = useThreadHistory(jobId, reads, thread, setThread, loading);
-  const seen = useRef<Map<number, AgentThreadEventApi>>(new Map());
+  const { readThread, history } = useThreadHistory(
+    jobId,
+    reads,
+    thread,
+    setThread,
+    loading,
+    start.read,
+  );
+  const seen = useRef<Map<number, AgentThreadEventApi>>(start.seen);
   const seenScope = useRef({ jobId, reads });
   const historyRead = useRef<{
     jobId: string;
@@ -148,10 +163,11 @@ export function useAgentJob(
   const generation = useRef(0);
   // The conversation's log as of its last complete read: reading again reads only what was added
   // since and what could still change.
-  const heldLog = useRef<HeldThreadLog | null>(null);
-  const loadedStreamCursor = useRef<LoadedTurn | null>(null);
+  const heldLog = useRef<HeldThreadLog | null>(start.heldLog);
+  const loadedStreamCursor = useRef<LoadedTurn | null>(start.loaded);
   /** The prompts of the turns read here, by job id. The conversation has previews of long ones. */
-  const prompts = useRef(new Map<string, string>());
+  const prompts = useRef(start.prompts);
+  const standing = useRef(start.standing);
 
   const moveToNewer = useRef(onNewerTurn);
   moveToNewer.current = onNewerTurn;
@@ -270,10 +286,13 @@ export function useAgentJob(
           stream.open(held, new Set(foundThread?.jobs.map((row) => row.id)));
         } else stream.focus();
         setThread(foundThread);
+        const after = kept?.after ?? 0;
+        const first = reads.takeEvents(job, after);
         const added = await listAllAgentThreadEvents(jobId, {
-          after: kept?.after ?? 0,
+          after,
           signal: controller.signal,
           onPage: publishPage,
+          ...(first ? { first } : {}),
         });
         return [job, foundThread, [...held, ...added]] as const;
       })
@@ -316,13 +335,14 @@ export function useAgentJob(
         setThread(foundThread);
         ownEvents.forEach((event) => seen.current.set(event.id, event));
         setError(null);
+        standing.current = 'read';
         readAnswered();
       })
       .catch((cause: unknown) => {
         if (cancelled || requestGeneration !== generation.current) return;
         unanswered.current = readFailed(cause);
         if (unanswered.current) return;
-        if (isMissing(cause)) setApi(null);
+        if (takesTaskAway(cause, { jobId, reads, standing })) setApi(null);
         setError(jobReadError(cause));
       })
       .finally(() => {
@@ -340,13 +360,23 @@ export function useAgentJob(
 
   // The previous turn's Git status stays on screen until the new turn has its own.
   const state = api?.id === jobId ? api.state : undefined;
-  const gitMetadata = useTurnGitMetadata({ active, jobId, threadId: api?.thread_id, state, tick });
+  const gitMetadata = useTurnGitMetadata({
+    active,
+    jobId,
+    threadId: api?.thread_id,
+    state,
+    tick,
+    start: start.gitMetadata,
+  });
 
   // The stream opens only for a live turn and only after the history snapshot, so its stored
-  // backlog is not transferred twice.
+  // backlog is not transferred twice. A kept log is behind until it has been read again.
   const loadedCursor = loadedStreamCursor.current;
   const isLive =
-    isActiveJobState(state) && loadedCursor?.jobId === jobId && loadedCursor.reads === reads;
+    isActiveJobState(state) &&
+    standing.current !== 'kept' &&
+    loadedCursor?.jobId === jobId &&
+    loadedCursor.reads === reads;
   const currentTurnNo =
     api?.turn_no ?? thread?.jobs.find((threadJob) => threadJob.id === jobId)?.turn_no ?? 1;
   // Whether this turn's own stream is open or opening. Only then is the end of the turn left to it.
@@ -529,6 +559,20 @@ export function useAgentJob(
   );
   const historyLoading = !(loadedCursor?.jobId === api?.id && loadedCursor?.reads === reads);
   const readThroughTurn = lastTurnRead(loadedCursor, reads, thread);
+  useKeepShownTask(
+    keepShown,
+    { jobId, reads },
+    {
+      api,
+      thread,
+      events: log.thread,
+      heldLog: heldLog.current,
+      loaded: loadedCursor,
+      prompts: prompts.current,
+      gitMetadata,
+      standing: standing.current,
+    },
+  );
   const job = useMemo(() => {
     if (!api) return null;
     return adapter.project(api, {
