@@ -31,8 +31,22 @@ git -C "${source_dir}" apply --check "${patch_file}"
 git -C "${source_dir}" apply "${patch_file}"
 cd "${source_dir}"
 bun install --frozen-lockfile --filter @kilocode/cli --filter @kilocode/kilo-console
-KILO_VERSION=7.4.17 KILO_CHANNEL=latest \
-    bun run packages/opencode/script/build.ts --single --skip-install
+
+# Bun's compile step can stop for good without an error, and a build that never
+# ends is never cached, so the next one on that machine meets it again. It takes
+# under a minute; build.ts clears its output first, so it can start over.
+compile_kilo() {
+    KILO_VERSION=7.4.17 KILO_CHANNEL=latest timeout --kill-after=10s 5m \
+        bun run packages/opencode/script/build.ts --single --skip-install
+}
+status=0
+compile_kilo || status=$?
+if [ "${status}" -eq 124 ] || [ "${status}" -eq 137 ]; then
+    echo 'The Kilo compile stalled for 5 minutes or was killed; trying once more' >&2
+    compile_kilo
+elif [ "${status}" -ne 0 ]; then
+    exit "${status}"
+fi
 platform="$(bun -e 'process.stdout.write(process.platform + "-" + process.arch)')"
 mkdir -p "${output_dir}"
 cp -a "packages/opencode/dist/@kilocode/cli-${platform}/bin" "${output_dir}/bin"
