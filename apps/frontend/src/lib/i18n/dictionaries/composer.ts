@@ -36,7 +36,7 @@ export const composerEn = {
     'Another prompt of yours is still being improved. Wait for it or cancel it.',
   'rewrite.refused.limit': 'Too many prompt improvements in the last hour. Try again later.',
   'rewrite.refused.quota':
-    'The model’s quota or request limit was reached. Please try again later.',
+    "The model's quota or request limit was reached. Please try again later.",
   'rewrite.refused.unavailable': 'Improve prompt is temporarily unavailable. Please try again.',
   'rewrite.refused.model':
     'The selected model cannot be used to improve prompts. Choose another model.',
