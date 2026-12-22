@@ -142,6 +142,15 @@ export function SettingsRow({
   );
 }
 
+/** What a section shows until it is read: its group, with one line that says so. */
+export function SettingsLoading({ children }: { children: React.ReactNode }) {
+  return (
+    <SettingsGroup>
+      <SettingsRow description={<span role="status">{children}</span>} />
+    </SettingsGroup>
+  );
+}
+
 /** A small neutral tag: a role, "Default", "New". */
 export function SettingsBadge({ children }: { children: React.ReactNode }) {
   return (

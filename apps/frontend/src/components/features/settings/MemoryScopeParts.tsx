@@ -11,7 +11,7 @@ import { useLocale } from '@/components/providers';
 import type { AgentMemory } from '@/lib/api/agentMemory';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { PencilIcon, TrashIcon } from './icons';
-import { SettingsGroup, SettingsRow } from './layout';
+import { SettingsGroup, SettingsLoading, SettingsRow } from './layout';
 
 const CONTENT_LIMIT = 240;
 
@@ -42,28 +42,25 @@ export function ScopeUnread({
   onRetry: () => void;
 }) {
   const { t } = useLocale();
+  if (!failed) return <SettingsLoading>{t('settings.memory.loading')}</SettingsLoading>;
   return (
     <SettingsGroup>
-      {failed ? (
-        <SettingsRow
-          description={
-            <ErrorText as="span" role="alert">
-              {t('settings.memory.error')}
-            </ErrorText>
-          }
+      <SettingsRow
+        description={
+          <ErrorText as="span" role="alert">
+            {t('settings.memory.error')}
+          </ErrorText>
+        }
+      >
+        <button
+          type="button"
+          onClick={onRetry}
+          disabled={pending}
+          className={`ui-button ui-button-secondary ${ROW_BUTTON}`}
         >
-          <button
-            type="button"
-            onClick={onRetry}
-            disabled={pending}
-            className={`ui-button ui-button-secondary ${ROW_BUTTON}`}
-          >
-            {t('settings.memory.retry')}
-          </button>
-        </SettingsRow>
-      ) : (
-        <SettingsRow description={<span role="status">{t('settings.memory.loading')}</span>} />
-      )}
+          {t('settings.memory.retry')}
+        </button>
+      </SettingsRow>
     </SettingsGroup>
   );
 }

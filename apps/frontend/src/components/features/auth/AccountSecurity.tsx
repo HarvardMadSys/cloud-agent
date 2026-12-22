@@ -16,6 +16,7 @@ import { useUserProfile } from '@/components/features/profile/useUserProfile';
 import {
   SettingsBadge,
   SettingsGroup,
+  SettingsLoading,
   SettingsSection,
   StatusText,
 } from '@/components/features/settings/layout';
@@ -334,7 +335,12 @@ export function AccountSecurity({
         <AccountNotice error>{error}</AccountNotice>
       </div>
     );
-  if (!account) return <p role="status">{t('common.loading')}</p>;
+  if (!account)
+    return (
+      <SettingsSection>
+        <SettingsLoading>{t('common.loading')}</SettingsLoading>
+      </SettingsSection>
+    );
   return (
     <>
       <AccountSummary account={account} isAdmin={isAdmin} userId={userId} />

@@ -24,6 +24,7 @@ import { WAITING } from './SshDialogFrame';
 import { SshServerDialog } from './SshServerDialog';
 import {
   SettingsGroup,
+  SettingsLoading,
   SettingsRow,
   SettingsSection,
   StatusText,
@@ -369,9 +370,7 @@ export function SshServersSection({
           onRetry={() => void retry()}
         />
         {loading && servers.length === 0 ? (
-          <SettingsGroup>
-            <SettingsRow description={<span role="status">{t('common.loading')}</span>} />
-          </SettingsGroup>
+          <SettingsLoading>{t('common.loading')}</SettingsLoading>
         ) : servers.length === 0 && configured && !error ? (
           <SettingsGroup>
             <SettingsRow description={t('ssh.empty')} />

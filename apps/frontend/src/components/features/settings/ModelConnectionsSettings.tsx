@@ -14,7 +14,13 @@ import { ModelConnectionCard, cardFocus, type Refreshed } from './ModelConnectio
 import { ModelConnectionForm } from './ModelConnectionForm';
 import { ModelSignInCard } from './ModelSignInButton';
 import { ConnectionOps, type Operate, type Settlement } from './connectionOps';
-import { DisclosureChevron, SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import {
+  DisclosureChevron,
+  SettingsGroup,
+  SettingsLoading,
+  SettingsRow,
+  SettingsSection,
+} from './layout';
 import {
   MODEL_CONNECTIONS_ANCHOR,
   MODEL_CONNECTIONS_REQUESTED,
@@ -143,9 +149,7 @@ function ListState({
           </button>
         </div>
       ) : null}
-      {loading ? (
-        <p className="mt-3 text-[13px] leading-5 text-muted">{t('common.loading')}</p>
-      ) : null}
+      {loading ? <SettingsLoading>{t('common.loading')}</SettingsLoading> : null}
       {unavailable ? (
         <p className="mt-3 text-[13px] leading-5 text-secondary">{t('connections.unavailable')}</p>
       ) : null}
