@@ -19,8 +19,8 @@ async def append_follow_up(pool: Any, **fields: Any) -> dict[str, Any] | None:
     """Append one turn with ``insert_follow_up`` and commit it.
 
     ``fields`` are ``insert_follow_up``'s own keyword arguments. The answer is
-    its answer: the new turn, ``None`` for a conversation the owner does not
-    have, or ``{"error": ...}``.
+    its answer: the new turn, or ``None`` for a conversation the owner does not
+    have. A refusal is raised.
     """
     async with pool.acquire() as conn, conn.transaction():
         return await insert_follow_up(conn, **fields)

@@ -17,6 +17,7 @@ from fastapi import HTTPException
 from fastapi.exception_handlers import http_exception_handler
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from cloud_agent.domain.conversation_refusals import ConversationNotFound
 from cloud_agent.domain.errors import Refused, Unavailable
 
 if TYPE_CHECKING:
@@ -52,7 +53,7 @@ def typed_error(status_code: int, error_type: str, message: str, **headers: str)
 
 def no_such_thread_error(thread_id: str) -> HTTPException:
     """A conversation this owner does not have, answered like a missing one."""
-    return typed_error(404, "not_found", f"No such task: {thread_id}")
+    return as_http_exception(ConversationNotFound(thread_id))
 
 
 _STATUS_BY_KIND = {

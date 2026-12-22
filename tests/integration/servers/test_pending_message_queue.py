@@ -41,6 +41,7 @@ from cloud_agent.api import errors, routes, uploads, worker
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory, get_storage
 from cloud_agent.application.pending_messages import settle_queue, settle_waiting_queues
+from cloud_agent.domain.conversation_refusals import ConversationChanged
 from cloud_agent.goals.controller import run_goal_wakeups
 from cloud_agent.settings import integer_setting
 from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
@@ -861,7 +862,8 @@ async def test_guarded_submit_sees_a_message_committed_while_it_waits_for_the_th
                 "queue_settled_job_id = NULL WHERE id = $1",
                 thread_id,
             )
-        assert await asyncio.wait_for(task, timeout=10) == {"error": "conversation_changed"}
+        with pytest.raises(ConversationChanged):
+            await asyncio.wait_for(task, timeout=10)
     finally:
         if task is not None and not task.done():
             task.cancel()

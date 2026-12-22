@@ -14,6 +14,8 @@ from tests.support.agent_jobs import (
 from tests.support.db import heartbeat_one
 from tests.support.follow_ups import append_follow_up
 
+from cloud_agent.domain.conversation_refusals import SelectedSessionsNotFound, SessionArchived
+
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
 
@@ -342,9 +344,10 @@ async def test_session_mutations_are_atomic_owner_scoped_and_irreversible(
     foreign = await _create_job(job_store, user_id="user-2")
     async with job_pool.acquire() as conn:
         await conn.execute("UPDATE agent_jobs SET state = 'failed' WHERE id = $1", mine["id"])
-    assert await job_store.conversation_commands.set_sessions_archived(
-        thread_ids=[mine["thread_id"], foreign["thread_id"]], user_id="user-1", archived=True
-    ) == {"error": "not_found"}
+    with pytest.raises(SelectedSessionsNotFound):
+        await job_store.conversation_commands.set_sessions_archived(
+            thread_ids=[mine["thread_id"], foreign["thread_id"]], user_id="user-1", archived=True
+        )
     assert (await job_store.conversation_queries.get_job(mine["id"]))["archived_at"] is None
     selection = [mine["thread_id"], busy["thread_id"]]
     archived = await job_store.conversation_commands.set_sessions_archived(
@@ -352,9 +355,10 @@ async def test_session_mutations_are_atomic_owner_scoped_and_irreversible(
     )
     assert len(archived["sessions"]) == 2
     assert len({row["archived_at"] for row in archived["sessions"]}) == 1
-    assert await job_store.conversation_commands.delete_sessions(
-        thread_ids=[mine["thread_id"], foreign["thread_id"]], user_id="user-1"
-    ) == {"error": "not_found"}
+    with pytest.raises(SelectedSessionsNotFound):
+        await job_store.conversation_commands.delete_sessions(
+            thread_ids=[mine["thread_id"], foreign["thread_id"]], user_id="user-1"
+        )
     assert (await job_store.conversation_queries.get_job(mine["id"]))["deleted_at"] is None
     assert await job_store.conversation_commands.delete_sessions(
         thread_ids=[mine["thread_id"]], user_id="user-1"
@@ -387,9 +391,10 @@ async def test_session_mutations_are_atomic_owner_scoped_and_irreversible(
         )
         is None
     )
-    assert await job_store.conversation_commands.set_sessions_archived(
-        thread_ids=selection, user_id="user-1", archived=False
-    ) == {"error": "not_found"}
+    with pytest.raises(SelectedSessionsNotFound):
+        await job_store.conversation_commands.set_sessions_archived(
+            thread_ids=selection, user_id="user-1", archived=False
+        )
     assert (await job_store.conversation_queries.get_job(busy["id"]))["archived_at"] is not None
     assert (
         await append_follow_up(
@@ -436,7 +441,8 @@ async def test_archiving_serializes_with_follow_up_creation(job_pool, job_store:
         )
         await asyncio.sleep(0.03)
         assert not follow_up.done()
-    assert await asyncio.wait_for(follow_up, timeout=3) == {"error": "session_archived"}
+    with pytest.raises(SessionArchived):
+        await asyncio.wait_for(follow_up, timeout=3)
     assert (
         len(
             (
