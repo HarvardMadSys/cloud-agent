@@ -82,9 +82,12 @@ export function menuRowClass({
         : 'hover:bg-surface-hover focus:bg-surface-hover active:bg-border '
     : '';
   if (destructive) return `${base} cursor-pointer text-status-error ${hover}${SUPPRESS_HIGHLIGHT}`;
+  // The highlight is the same tint on every row. A ring here would read as a
+  // second focus beside the search field's; the ink and the check mark still
+  // say which row is selected.
   if (selected)
-    return `${base} cursor-pointer bg-accent-subtle font-medium text-accent ${hover}${
-      active ? 'ring-1 ring-inset ring-focus' : ''
+    return `${base} cursor-pointer font-medium text-accent ${hover}${
+      active ? 'bg-surface-hover' : 'bg-accent-subtle'
     } ${SUPPRESS_HIGHLIGHT}`;
   const tone = accent ? 'text-accent' : 'text-foreground';
   return `${base} cursor-pointer ${tone} ${hover}${
