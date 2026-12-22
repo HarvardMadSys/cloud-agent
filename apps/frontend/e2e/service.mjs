@@ -171,13 +171,16 @@ export function createFixture() {
       json(res, {});
       return true;
     }
-    // A job's events on its open streams, stored for a reload too, and its usage on the owner's
-    // change streams.
+    // A job's events on its open streams, stored for a reload too, and its usage and any `changes`
+    // (`{ event, data }`) on the owner's change streams.
     if (path === '/__fixture/emit') {
-      const { job: id, events = [], usage: counts, source = null } = await body(req);
+      const { job: id, events = [], usage: counts, source = null, changes = [] } = await body(req);
       state.threadEvents[id] = [...(state.threadEvents[id] ?? []), ...events];
       for (const res of jobStream(id)) {
         for (const event of events) res.write(frame(event.event_type, event, event.id));
+      }
+      for (const res of changeStreams) {
+        for (const { event, data } of changes) res.write(frame(event, data));
       }
       if (counts) {
         state.usage[id] = counts;

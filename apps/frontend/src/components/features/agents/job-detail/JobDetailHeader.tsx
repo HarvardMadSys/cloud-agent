@@ -51,6 +51,9 @@ function ForkedFrom({ source }: { source: AgentJob['forkedFrom'] }) {
   );
 }
 
+/** The turn a sent message is starting, before its row says when it was made. */
+const NEXT_TURN = { id: 'next' };
+
 export function JobDetailHeader({
   panels,
   job,
@@ -65,6 +68,7 @@ export function JobDetailHeader({
   activityToggleRef,
   subagentPane,
   run,
+  sending,
   stopping,
   onStop,
 }: {
@@ -92,6 +96,8 @@ export function JobDetailHeader({
   activityToggleRef: RefObject<HTMLButtonElement>;
   subagentPane: Pick<SubagentPaneState, 'count' | 'visible' | 'toggle'>;
   run: RunState;
+  /** A message is starting the next turn, whose first state the pill says already. */
+  sending: boolean;
   stopping: boolean;
   onStop: () => void;
 }) {
@@ -144,7 +150,7 @@ export function JobDetailHeader({
             </span>
           </div>
           <ContextMeter onOpen={() => setTab('context')} />
-          <RunStatusPill job={job} run={run} />
+          <RunStatusPill job={sending ? NEXT_TURN : job} run={sending ? 'queued' : run} />
           <ThreadActions
             key={job.threadId}
             job={{ ...job, title }}

@@ -55,6 +55,7 @@ interface Lists {
   subagent?: JobDetailPanels['subagent'];
   activity?: Partial<ComponentProps<typeof JobDetailHeader>['activity']>;
   subagentPane?: { count: number };
+  sending?: boolean;
 }
 
 function header(
@@ -93,6 +94,7 @@ function header(
         activityToggleRef={createRef()}
         subagentPane={{ count: 2, visible: false, toggle: vi.fn(), ...lists.subagentPane }}
         run={run}
+        sending={lists.sending ?? false}
         stopping={stopping}
         onStop={onStop}
       />
@@ -417,4 +419,18 @@ it('leaves focus the reader took elsewhere where it is when a control goes', () 
   stop.blur();
   rerender(header(undefined, job, 'done'));
   expect(document.body).toHaveFocus();
+});
+
+it('says the next turn is queued while its message is being sent, with nothing to stop yet', () => {
+  const done: AgentJob = { ...job, state: 'done', conversationState: 'idle' };
+  const { rerender } = render(header('Fix the issue', done, 'done'));
+  const pill = screen.getByRole('group', { name: 'Run status' });
+  expect(pill).toHaveTextContent(/^Done/);
+
+  rerender(header('Fix the issue', done, 'done', 'chat', false, vi.fn(), { sending: true }));
+  expect(pill).toHaveTextContent(/Queued/);
+  expect(screen.queryByRole('button', { name: /^Stop/ })).toBeNull();
+
+  rerender(header('Fix the issue', done, 'done'));
+  expect(pill).toHaveTextContent(/Done/);
 });

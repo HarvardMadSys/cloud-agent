@@ -2,7 +2,7 @@
 
 import { useT } from '@/components/providers';
 import { getQueueStatus, type OwnerQueueStatus } from '@/lib/api/queueStatus';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 /** The server answers from a 15 s look. */
 export const QUEUE_STATUS_POLL_MS = 30_000;
@@ -42,6 +42,16 @@ const STALL_TEXT = {
   queue_not_starting: 'jobPage.queueStall.notStarting',
 } as const;
 
+/** What a turn no host has taken yet is waiting for. */
+export function WaitingLine({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-2 py-1 text-[13px] text-secondary">
+      <span className="h-2 w-2 animate-pulse rounded-full bg-gray-400 dark:bg-gray-600" />
+      {children}
+    </div>
+  );
+}
+
 /**
  * The queued turn's "Waiting to start" line, with the reason when there is one. Only turns stalled
  * for everyone are a warning.
@@ -52,10 +62,9 @@ export function QueueWaitNotice({ jobId, waiting }: { jobId: string; waiting: bo
   if (!waiting) return null;
   if (!stall) {
     return (
-      <div className="flex items-center gap-2 py-1 text-[13px] text-secondary">
-        <span className="h-2 w-2 animate-pulse rounded-full bg-gray-400 dark:bg-gray-600" />
+      <WaitingLine>
         {t(atCap ? 'jobPage.waitingForOwnTasks' : 'jobPage.waitingToStart')}
-      </div>
+      </WaitingLine>
     );
   }
   return (

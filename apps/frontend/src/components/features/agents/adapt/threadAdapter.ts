@@ -84,7 +84,8 @@ export type HistoryProjector = (
   jobs: AgentJobApi[],
   messages: Map<string, AgentThreadMessageApi[]>,
   threadEvents: AgentThreadEventApi[],
-  historyLoading: boolean,
+  /** Whether a turn's events are still being read. */
+  isLoading: (job: AgentJobApi) => boolean,
 ) => AgentHistoryTurn[];
 
 type DisplayThreadMessage = ReturnType<typeof mapThreadMessage>;
@@ -123,6 +124,24 @@ function publishedPrUrlOf(job: AgentJobApi, facts: ThreadFacts | undefined): str
   return newest && (!own || newest.turnNo > job.turn_no) ? newest.url : own;
 }
 
+/**
+ * Whether the shown turn draws its durable messages. A turn copied by fork has no events, so a
+ * settled turn without a message does. An active one does only while its events are read and it has
+ * replies to show: its prompt alone comes from its row, as it does once they are read.
+ */
+function showsStoredCopy(
+  job: AgentJobApi,
+  facts: ThreadFacts | undefined,
+  events: AgentJobEventApi[],
+  historyLoading: boolean,
+): boolean {
+  if (isActiveJobState(job.state)) {
+    const stored = facts?.messagesByJob.get(job.id) ?? [];
+    return historyLoading && stored.some((message) => message.role !== 'user' || message.mid_turn);
+  }
+  return historyLoading || !events.some((event) => event.event_type === 'message');
+}
+
 export function projectThread(
   job: AgentJobApi,
   facts: ThreadFacts | undefined,
@@ -131,10 +150,12 @@ export function projectThread(
     events,
     threadEvents,
     historyLoading,
+    readThroughTurn = 0,
   }: {
     events: AgentJobEventApi[];
     threadEvents?: AgentThreadEventApi[];
     historyLoading: boolean;
+    readThroughTurn?: number;
   },
 ): Pick<AgentJob, 'threadMessages' | 'historyTurns' | 'historyIncludesPrompt' | 'prUrl'> {
   const {
@@ -142,16 +163,17 @@ export function projectThread(
     priorMessages = [],
     historicalJobs = [],
   }: Partial<ThreadFacts> = facts ?? {};
-  // A turn copied by fork has no events, so a settled turn without a message shows its durable
-  // copy.
-  const useStoredCopy =
-    historyLoading ||
-    (!isActiveJobState(job.state) && !events.some((event) => event.event_type === 'message'));
-  const ownMessages: DisplayThreadMessage[] = useStoredCopy
+  const ownMessages: DisplayThreadMessage[] = showsStoredCopy(job, facts, events, historyLoading)
     ? (messagesByJob.get(job.id) ?? []).map(mapThreadMessage)
     : [];
   const historyTurns =
-    threadEvents && projectHistory(historicalJobs, messagesByJob, threadEvents, historyLoading);
+    threadEvents &&
+    projectHistory(
+      historicalJobs,
+      messagesByJob,
+      threadEvents,
+      (row) => historyLoading && row.turn_no > readThroughTurn,
+    );
   return {
     threadMessages: [...priorMessages, ...ownMessages],
     ...(historyTurns ? { historyTurns } : {}),

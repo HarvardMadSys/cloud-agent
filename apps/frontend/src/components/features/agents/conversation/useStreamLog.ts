@@ -22,7 +22,11 @@ interface EventLog {
 }
 
 interface StreamLogOps {
-  publish: (next: EventLog) => void;
+  /**
+   * Show the turn asked for over `held`, the rows of its conversation as last read, and what has
+   * been streamed since to `turns`, the conversation's jobs. Another conversation's rows go.
+   */
+  open: (held: AgentThreadEventApi[], turns: ReadonlySet<string>) => void;
   merge: (page: EventLog) => void;
   /** Publish a complete read, with the frames buffered since it began on top. */
   settle: (read: EventLog) => void;
@@ -103,6 +107,15 @@ export function useStreamLog(jobId: string): StreamLog {
     publish({ live: thread.filter((row) => row.job_id === scope.current), thread });
   }, [publish]);
 
+  const open = useCallback(
+    (held: AgentThreadEventApi[], turns: ReadonlySet<string>) => {
+      const kept = logRef.current.thread.filter((row) => turns.has(row.job_id));
+      const thread = mergeEventRows(held, kept);
+      publish({ live: thread.filter((row) => row.job_id === scope.current), thread });
+    },
+    [publish],
+  );
+
   const flush = useCallback(
     (urgent = false) => {
       stopTimer();
@@ -172,8 +185,8 @@ export function useStreamLog(jobId: string): StreamLog {
   useEffect(() => stopTimer, [stopTimer]);
 
   const ops = useMemo(
-    () => ({ publish, merge, settle, queue, flush, reset, focus }),
-    [publish, merge, settle, queue, flush, reset, focus],
+    () => ({ open, merge, settle, queue, flush, reset, focus }),
+    [open, merge, settle, queue, flush, reset, focus],
   );
   return { log, ops };
 }

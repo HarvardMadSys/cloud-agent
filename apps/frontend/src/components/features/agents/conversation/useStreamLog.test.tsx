@@ -68,10 +68,7 @@ it('keeps a left turn’s buffered frames for when the reader comes back', () =>
     initialProps: { jobId: 'b' },
   });
   act(() => {
-    result.current.ops.publish({
-      live: [row(1, 'b'), row(2, 'b')],
-      thread: [row(1, 'b'), row(2, 'b')],
-    });
+    result.current.ops.open([row(1, 'b'), row(2, 'b')], new Set(['b']));
     result.current.ops.queue(row(3, 'b'), row(3, 'b'));
     result.current.ops.queue(row(4, 'b'), row(4, 'b'));
   });
@@ -93,7 +90,7 @@ it('focuses a turn switched to on its own rows of the conversation, not the left
     initialProps: { jobId: 'b' },
   });
   act(() => {
-    result.current.ops.publish({ live: thread.slice(2), thread });
+    result.current.ops.open(thread, new Set(['a', 'b']));
   });
 
   rerender({ jobId: 'a' });
@@ -105,6 +102,30 @@ it('focuses a turn switched to on its own rows of the conversation, not the left
 
   expect(ids(result.current.log.live)).toEqual([1, 2]);
   expect(result.current.log.thread).toBe(thread);
+});
+
+it('opens the next turn over what the conversation streamed since it was read', () => {
+  const { result, rerender } = renderHook(({ jobId }) => useStreamLog(jobId), {
+    initialProps: { jobId: 'a' },
+  });
+  act(() => {
+    result.current.ops.settle({ live: [row(1, 'a')], thread: [row(1, 'a')] });
+    result.current.ops.queue(row(2, 'a'), row(2, 'a'));
+    result.current.ops.flush();
+  });
+
+  rerender({ jobId: 'b' });
+  act(() => {
+    result.current.ops.open([row(1, 'a')], new Set(['a', 'b']));
+  });
+  expect(ids(result.current.log.live)).toEqual([]);
+  expect(ids(result.current.log.thread)).toEqual([1, 2]);
+
+  rerender({ jobId: 'other' });
+  act(() => {
+    result.current.ops.open([], new Set(['other']));
+  });
+  expect(ids(result.current.log.thread)).toEqual([]);
 });
 
 it('commits a lifecycle frame’s window at once, with the frames before it', () => {

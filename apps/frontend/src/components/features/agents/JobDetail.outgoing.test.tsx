@@ -112,6 +112,43 @@ describe('a follow-up that starts the next turn', () => {
     expect(transcript().querySelector('[data-outgoing-message]')).toBeNull();
   });
 
+  it('keeps the finished turn on the page, whole, as the next one takes its place', async () => {
+    vi.mocked(getThreadQueue).mockResolvedValue(queue('succeeded'));
+    const request = heldSend();
+    const REPLY = 'The parser reads every field';
+    const events: AgentJob['events'] = [{ kind: 'message', text: REPLY }];
+    const { rerender } = render(<JobDetail job={turn(1, { events })} userId="alice" />);
+    const pill = screen.getByRole('group', { name: 'Run status' });
+    const finished = transcript().querySelector('[data-turn-key="job-1"]')!;
+    const reply = within(transcript()).getByText(REPLY);
+    expect(pill).toHaveTextContent('Done');
+
+    await send(PROMPT);
+    expect(pill).toHaveTextContent('Queued');
+    expect(within(transcript()).getAllByText('Write the parser')).toHaveLength(1);
+    const starting = transcript().querySelector('[data-outgoing-message]')!;
+    expect(finished.nextElementSibling).toBe(starting);
+
+    await request.answer({ pending: null, job: nextTurn });
+    const history: NonNullable<AgentJob['historyTurns']> = [
+      {
+        jobId: 'job-1',
+        turnNo: 1,
+        state: 'done',
+        forkable: false,
+        messages: [{ id: 1, role: 'user', content: 'Write the parser', jobId: 'job-1' }],
+        events,
+      },
+    ];
+    const next = { prompt: PROMPT, state: 'queued', attempts: [], historyTurns: history } as const;
+    rerender(<JobDetail job={turn(2, { ...next, attempts: [] })} userId="alice" />);
+    expect(pill).toHaveTextContent('Queued');
+    expect(within(transcript()).getByText(REPLY)).toBe(reply);
+    expect(transcript().querySelector('[data-turn-key="job-1"]')).toBe(finished);
+    expect(transcript().querySelector('[data-turn-key="job-2"]')).toBe(starting);
+    expect(within(transcript()).getAllByText('Write the parser')).toHaveLength(1);
+  });
+
   it('puts a failed send back in the box with the reason, and sends it as it was', async () => {
     vi.mocked(getThreadQueue).mockResolvedValue(queue('succeeded'));
     const first = heldSend();
@@ -125,6 +162,7 @@ describe('a follow-up that starts the next turn', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The server did not answer');
     expect(box).toHaveValue(PROMPT);
     expect(within(transcript()).queryByText(PROMPT)).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Run status' })).toHaveTextContent('Done');
 
     const retry = heldSend();
     fireEvent.keyDown(box, { key: 'Enter' });

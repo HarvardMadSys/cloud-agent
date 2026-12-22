@@ -144,8 +144,11 @@ export function UserMessage({
   onRewind,
   badge,
   attachments,
+  sending = false,
 }: {
   text: string;
+  /** The server does not have it yet. */
+  sending?: boolean;
   blockKey?: string;
   busy?: boolean;
   onRewind?: () => void;
@@ -155,7 +158,10 @@ export function UserMessage({
   const t = useT();
   const above = Boolean(badge) || Boolean(attachments?.length);
   return (
-    <div data-block-key={blockKey} className="group my-3 ml-auto w-fit max-w-[88%]">
+    <div
+      data-block-key={blockKey}
+      className={`group my-3 ml-auto w-fit max-w-[88%] transition-opacity ${sending ? 'opacity-60' : ''}`}
+    >
       {badge ? <div className="mb-1 flex justify-end">{badge}</div> : null}
       {attachments ? <SentAttachments files={attachments} /> : null}
       {/* Copy rides inside the bubble as an icon, so the bubble is only as tall and as wide as

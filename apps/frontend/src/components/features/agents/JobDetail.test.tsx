@@ -1123,7 +1123,7 @@ describe('JobDetail', () => {
       prompt: 'Use this spec',
       attachment_ids: [42],
     });
-    expect(screen.queryByText('spec.txt')).toBeNull();
+    expect(screen.getByText('spec.txt').closest('[data-outgoing-message]')).not.toBeNull();
     expect(deleteAttachment).not.toHaveBeenCalled();
     fireEvent.change(box, { target: { value: 'Next message' } });
     fireEvent.keyDown(box, { key: 'Enter' });
@@ -1175,7 +1175,7 @@ describe('JobDetail', () => {
       }),
     );
     await waitFor(() => expect(box).toHaveValue(''));
-    expect(screen.queryByText(path!)).not.toBeInTheDocument();
+    expect(screen.getByText(path!).closest('[data-outgoing-message]')).not.toBeNull();
     expect(deleteAttachment).not.toHaveBeenCalled();
   });
 

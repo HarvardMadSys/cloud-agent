@@ -434,6 +434,27 @@ export function glideAround(element: HTMLElement | null, options: GlideOptions =
 }
 
 /**
+ * Brings in `element`, which a change drawn by `glideAround` put under `before`. Call it in that
+ * change's layout effect. It fades in and slides as far as `before` does, so that neither is drawn
+ * over the other on the way; where that stays still, it settles the last few pixels.
+ */
+export function arriveUnder(element: HTMLElement, before: Element | null): void {
+  if (typeof ResizeObserver === 'undefined' || !motionAllowed(element)) return;
+  element.animate([{ opacity: 0 }, { opacity: 1 }], {
+    duration: UI_DURATION_ENTER_MS,
+    easing: UI_EASE,
+  });
+  // `glideAround` was called before the change, so its observer has set `before` moving by now.
+  afterLayout(element, () => {
+    const to = boxOf(element);
+    const by = (before && ownShift(before)) || 2 * UI_SHIFT_SM_PX;
+    slideFrom(element, by);
+    const page = childHolding(scrollerOf(element), element);
+    if (page instanceof HTMLElement) clipWhileMoving(page, [{ to, by }]);
+  });
+}
+
+/**
  * Call just before a change of height, as `glideAround`: `ground`, a plain
  * colour behind what is about to slide, keeps its lower edge with it. Else a
  * header that opens would hide at once what has still to move out of its way.

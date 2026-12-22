@@ -39,6 +39,11 @@ interface AdaptOptions extends WorkspaceGitOptions {
   events?: AgentJobEventApi[];
   threadEvents?: AgentThreadEventApi[];
   historyLoading?: boolean;
+  /**
+   * The last turn whose events are all in `threadEvents` while `historyLoading`: earlier turns are
+   * drawn from their events, not from the stored previews of their messages.
+   */
+  readThroughTurn?: number;
   thread?: AgentThreadApi | null;
 }
 
@@ -82,12 +87,13 @@ export function createDisplayJobAdapter(): (job: AgentJobApi, options?: AdaptOpt
     grouped = { turns, events: threadEvents, groups };
     return groups;
   };
-  const projectHistory: HistoryProjector = (jobs, messages, threadEvents, historyLoading) => {
+  const projectHistory: HistoryProjector = (jobs, messages, threadEvents, isLoading) => {
     const events = groupHistory(jobs, threadEvents);
     const nextCache = new Map<string, CachedTurn>();
     const nextHistory = jobs.map((job) => {
       const jobMessages = messages.get(job.id) ?? [];
       const jobEvents = events.get(job.id) ?? [];
+      const historyLoading = isLoading(job);
       let entry = cached.get(job.id);
       if (
         entry?.job !== job ||
@@ -217,6 +223,7 @@ function adaptJob(
     events: options.events ?? [],
     threadEvents: options.threadEvents,
     historyLoading,
+    readThroughTurn: options.readThroughTurn,
   });
   const workspacePrUrl = recordedResultUrl(job.workspace_pr_url);
   const source = options.thread?.forked_from;

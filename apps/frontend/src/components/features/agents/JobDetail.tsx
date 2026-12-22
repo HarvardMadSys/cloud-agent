@@ -219,6 +219,7 @@ export function JobDetail({
     tab,
     showingSubagent,
     navigationEntries,
+    sending: outgoing.shown !== null,
     scroll,
   });
   const composerHeight = scroll.viewport.composerHeight;
@@ -242,6 +243,7 @@ export function JobDetail({
         activityToggleRef={activityToggleRef}
         subagentPane={subagentPane}
         run={run}
+        sending={outgoing.shown !== null}
         stopping={stopping}
         onStop={() => void stop()}
       />

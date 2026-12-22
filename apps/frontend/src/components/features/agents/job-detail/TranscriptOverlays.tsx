@@ -64,11 +64,14 @@ export function showsTurnRail({
   tab,
   showingSubagent,
   navigationEntries,
+  sending = false,
   scroll,
 }: {
   tab: JobDetailPanels['tab'];
   showingSubagent: boolean;
   navigationEntries: readonly ConversationTurnNavigationEntry[];
+  /** A message is starting the next turn, which counts already. */
+  sending?: boolean;
   scroll: {
     viewport: Pick<ConversationScroll['viewport'], 'width' | 'readingHeight' | 'finePointer'>;
   };
@@ -76,7 +79,7 @@ export function showsTurnRail({
   return (
     tab === 'chat' &&
     !showingSubagent &&
-    navigationEntries.length > 1 &&
+    navigationEntries.length + (sending ? 1 : 0) > 1 &&
     scroll.viewport.width >= RAIL_MIN_COLUMN_WIDTH &&
     scroll.viewport.readingHeight >= RAIL_MIN_READING_HEIGHT &&
     scroll.viewport.finePointer

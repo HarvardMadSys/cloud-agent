@@ -8,7 +8,7 @@ import { usePendingMessages, type PendingQueue } from '../composer/usePendingMes
 import { showTurn } from '../conversation/turnAddress';
 import { isActiveJobState } from '../conversationJob';
 import { hasLiveWork } from '../goal/liveWork';
-import type { AgentJob } from '../types';
+import type { AgentJob, AttachedFile } from '../types';
 import type { OutgoingMessageView } from './OutgoingMessage';
 
 /**
@@ -90,13 +90,18 @@ export function useOutgoingMessage({
     if (shownTurn) setOutgoing(null);
   }, [shownTurn]);
 
-  async function send(sent: ComposerDraftSnapshot, request: Promise<ThreadMessageResultApi>) {
-    const prompt = sent.value.trim();
+  /** `attachments` are the files `request` sends with the draft. */
+  async function send(
+    sent: ComposerDraftSnapshot,
+    request: Promise<ThreadMessageResultApi>,
+    attachments: AttachedFile[] = [],
+  ) {
+    const message = { prompt: sent.value.trim(), attachments };
     const startsTurn =
       !hasLiveWork(job) && queue.messages.length === 0 && !isActiveJobState(queue.latestJobState);
     if (startsTurn) {
       draft.hold(sent);
-      setOutgoing({ prompt, sending: true });
+      setOutgoing({ ...message, sending: true });
       followLatest();
     }
     try {
@@ -104,7 +109,9 @@ export function useOutgoingMessage({
       draft.acknowledge(sent);
       // A message the server queued is the queue's card now.
       const turn = result.pending ? null : result.job;
-      setOutgoing(turn ? { prompt, sending: false, jobId: turn.id, turnNo: turn.turn_no } : null);
+      setOutgoing(
+        turn ? { ...message, sending: false, jobId: turn.id, turnNo: turn.turn_no } : null,
+      );
       return result;
     } catch (cause) {
       draft.restore(sent);
