@@ -75,6 +75,44 @@ describe('useSkeleton', () => {
     expect(said()).toBe('shown carried');
   });
 
+  it('gives a section that opens later a wait of its own', async () => {
+    const page = (rest: React.ReactNode, loading = false) => (
+      <>
+        <Probe loading={loading} id="a" />
+        {rest}
+      </>
+    );
+    const view = render(page(null, true));
+    // Answered before an outline was due, and then after one was drawn.
+    for (const wait of [50, SKELETON_DELAY_MS]) {
+      view.rerender(page(null, true));
+      await pass(wait);
+      view.rerender(page(null));
+      await pass(1000);
+      view.rerender(page(<Probe loading id="a" />));
+      const late = () => screen.getAllByRole('status')[1].textContent;
+      await pass(SKELETON_DELAY_MS - 1);
+      expect(late()).toBe('waiting');
+      await pass(1);
+      expect(late()).toBe('shown');
+      view.rerender(page(null));
+    }
+  });
+
+  it('hands its outline to the sections that take its place', async () => {
+    const view = render(<Probe loading id="a" />);
+    await pass(SKELETON_DELAY_MS);
+    view.rerender(
+      <>
+        <Probe loading={false} id="a" />
+        <Probe loading id="a" />
+        <Probe loading id="a" />
+      </>,
+    );
+    const phases = screen.getAllByRole('status').map((status) => status.textContent);
+    expect(phases.slice(1)).toEqual(['shown carried', 'shown carried']);
+  });
+
   it('forgets the outline of a page that was left', async () => {
     const view = render(<Probe loading id="a" />);
     await pass(SKELETON_DELAY_MS);

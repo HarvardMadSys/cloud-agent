@@ -51,6 +51,9 @@ interface DeleteSnapshot {
   scope: string;
 }
 
+const isFiltered = ({ search, repo, state }: AgentSessionListOptions) =>
+  Boolean(search || repo || state);
+
 export function ArchivedTasksView() {
   const { t } = useLocale();
   useDocumentTitle({ key: 'archive.title' });
@@ -153,7 +156,7 @@ export function ArchivedTasksView() {
     return () => controller.abort();
   }, [filters, revision]);
 
-  const filtered = Boolean(query || repo || state);
+  const filtered = isFiltered(filters);
   const hasCurrentIndex = loadedFilters.current === filters;
   const filterPending = search.trim() !== query;
   const filtersDisabled = Boolean(busy || pendingDelete);
@@ -465,7 +468,7 @@ export function ArchivedTasksView() {
       ) : error && !loading && !hasCurrentIndex ? (
         <ArchiveLoadFailed onRetry={() => setRevision((current) => current + 1)} />
       ) : total === 0 ? (
-        <ArchiveEmpty filtered={filtered} onClear={clearFilters} />
+        <ArchiveEmpty filtered={isFiltered(listFilters)} onClear={clearFilters} />
       ) : (
         <>
           <div className="space-y-5">

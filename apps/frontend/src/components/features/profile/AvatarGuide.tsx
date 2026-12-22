@@ -65,7 +65,7 @@ export function AvatarGuide() {
             <path d="m3 4.5 3 3 3-3" />
           </svg>
         </summary>
-        <div data-disclosure-body="" hidden={!open} className="px-4 pb-4 pt-1">
+        <div data-disclosure-body="" className="px-4 pb-4 pt-1">
           <p className="mb-3 max-w-xl text-[13px] leading-5 text-secondary">
             {t('avatarGuide.choice')}
           </p>

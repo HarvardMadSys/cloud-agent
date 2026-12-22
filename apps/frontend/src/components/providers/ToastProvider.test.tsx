@@ -60,6 +60,20 @@ describe('ToastProvider', () => {
     expect(shell('Failed').parentElement!.style.transform).toBe('translateY(68px)');
   });
 
+  it('keeps progress until its end takes its place, which then has the usual time', async () => {
+    render(<ToastProvider />);
+    let id = '';
+    act(() => void (id = toast.loading('Exporting')));
+    await pass(60_000);
+    expect(shell('Exporting').dataset.state).toBe('shown');
+    act(() => void toast.error('Failed', { id }));
+    await pass(3900);
+    expect(shell('Failed').dataset.state).toBe('shown');
+    await pass(100);
+    await pass(UI_DURATION_EXIT_MS);
+    expect(screen.queryByText('Failed')).toBeNull();
+  });
+
   it('keeps toasts while the pointer is on one, and lets them go after', async () => {
     const { container } = render(<ToastProvider />);
     // jsdom has no pointer: the list says whether it is hovered.

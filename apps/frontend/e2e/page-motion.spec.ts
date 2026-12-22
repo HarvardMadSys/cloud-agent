@@ -156,10 +156,13 @@ const OUTLINE = `(() => {
   const bone = document.querySelector('#agents-workspace section:is([data-task-opening], [data-exit-ghost]) [class*="animate-pulse"]');
   if (!bone) return null;
   const view = bone.closest('section');
+  const box = view.getBoundingClientRect();
   return {
     seen: getComputedStyle(bone).visibility === 'visible',
     over: view.hasAttribute('data-exit-ghost'),
-    inert: view.hasAttribute('inert'),
+    inert: [...view.children].every((part) => part.hasAttribute('inert')),
+    covers: view.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)),
+    fading: view.classList.contains('ui-skeleton-out'),
     opacity: Number(getComputedStyle(view).opacity),
     composer: Boolean(document.querySelector('[aria-label="Add a follow-up"]')),
   };
@@ -169,6 +172,8 @@ interface Outline {
   seen: boolean;
   over: boolean;
   inert: boolean;
+  covers: boolean;
+  fading: boolean;
   opacity: number;
   composer: boolean;
 }
@@ -189,6 +194,9 @@ test('a task that is slow to open shows its outline after a moment, then fades i
   expect(over.length).toBeGreaterThan(5);
   // The conversation is on the page and in reach under it.
   expect(over.every((frame) => frame.inert && frame.composer)).toBe(true);
+  // It takes the clicks while it hides the page, and lets them through as it fades.
+  expect(over.some((frame) => !frame.fading)).toBe(true);
+  expect(over.every((frame) => frame.covers !== frame.fading)).toBe(true);
   expect(over.some((frame) => frame.opacity > 0.05 && frame.opacity < 0.95)).toBe(true);
   expect(all.at(-1)).toBeNull();
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeEnabled();
@@ -383,6 +391,26 @@ test('with reduced motion details are laid out at once and only fade', async ({ 
   expect([...tops].filter((top) => top !== Math.round(closed))).toHaveLength(1);
   await details.click();
   await expect(page.locator('[data-exit-ghost]')).toHaveCount(0);
+});
+
+test('the avatar’s explanation fades out as it closes, and stays findable', async ({ page }) => {
+  await page.goto('/settings/my-settings');
+  const summary = page.getByText('How your avatar is generated');
+  await settled(page.locator('body'));
+  await summary.click();
+  const body = page.locator('details [data-disclosure-body]');
+  await expect(body).toBeVisible();
+  await settled(page.locator('body'));
+  const ghosts = frames<number>(
+    page,
+    120,
+    'document.querySelectorAll("#agents-workspace [data-exit-ghost]").length',
+  );
+  await summary.click();
+  expect(Math.max(...(await ghosts))).toBeGreaterThan(0);
+  await expect(page.locator('[data-exit-ghost]')).toHaveCount(0);
+  await expect(body).toBeHidden();
+  await expect(body).not.toHaveAttribute('hidden');
 });
 
 test('a theme chosen in one tab reaches the others without a reload', async ({ page, context }) => {

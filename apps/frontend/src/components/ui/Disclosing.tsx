@@ -1,7 +1,7 @@
 'use client';
 
 import { Component, useRef, type HTMLAttributes, type ReactNode, type RefObject } from 'react';
-import { arriveInOrder, glideAround } from '@/lib/glide';
+import { arriveInOrder, glideAround, drawn } from '@/lib/glide';
 import { fadeAllowed, motionAllowed, UI_DURATION_FAST_MS, UI_EASE } from '@/lib/motion';
 
 /**
@@ -26,7 +26,7 @@ function openBodies(holder: Element): HTMLElement[] {
     (body) =>
       body.parentElement?.closest(`[${HOLDER}]`) === holder &&
       !body.closest('[data-exit-ghost]') &&
-      body.getClientRects().length > 0,
+      drawn(body),
   );
 }
 

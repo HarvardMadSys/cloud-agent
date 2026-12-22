@@ -26,9 +26,10 @@ interface Run {
 }
 
 /**
- * The run that is on screen, for the component that takes its place. A page
- * that is drawn before its route has answered mounts again when it does, and
- * the outline goes on from where it was instead of starting a second wait.
+ * The load under way, for the component that takes its place in the same
+ * update. A page that is drawn before its route has answered mounts again when
+ * it does, and the outline goes on from where it was instead of starting a
+ * second wait.
  */
 let current: Run | null = null;
 let holders = 0;
@@ -82,9 +83,11 @@ export function useSkeleton(
 
   const latest = useRef(run);
   useLayoutEffect(() => {
+    // Only a load still under way is handed on: a section that opens after it waits for its own.
+    if (loading) current = run;
+    else if (current === latest.current) current = null;
     latest.current = run;
-    if (run.phase !== 'gone') current = run;
-  }, [run]);
+  }, [run, loading]);
   useLayoutEffect(() => {
     holders += 1;
     return () => {

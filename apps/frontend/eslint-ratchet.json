@@ -109,15 +109,17 @@
       "rules": { "complexity": ["error", 27] }
     },
     {
-      "files": ["src/components/features/agents/adapt/jobAdapter.ts"],
+      "files": [
+        "src/components/features/agents/adapt/jobAdapter.ts",
+        "src/components/features/agents/sidebar/ArchivedTasksView.tsx"
+      ],
       "rules": { "complexity": ["error", 29] }
     },
     { "files": ["src/lib/codeHighlight.ts"], "rules": { "complexity": ["error", 30] } },
     {
       "files": [
         "src/app/(agents)/admin/settings/page.tsx",
-        "src/components/features/agents/mcp/McpCatalogBrowser.tsx",
-        "src/components/features/agents/sidebar/ArchivedTasksView.tsx"
+        "src/components/features/agents/mcp/McpCatalogBrowser.tsx"
       ],
       "rules": { "complexity": ["error", 31] }
     },

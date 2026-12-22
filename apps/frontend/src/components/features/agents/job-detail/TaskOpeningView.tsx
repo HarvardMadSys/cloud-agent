@@ -12,8 +12,9 @@ import { useHeaderRows } from './useHeaderRows';
 const BONE = 'rounded-md bg-surface-hover motion-safe:animate-pulse';
 
 /**
- * Over the conversation that has just been read, the outline is a picture: it
- * takes no input and is not read out, and it stands where the page stood.
+ * Over the conversation that has just been read, the outline is a picture that stands where the
+ * page stood. Its parts are inert and it is not: an inert element lets a click through, to a
+ * control the reader cannot see. The press is taken without moving the focus.
  */
 function useLeavingPicture(leaving: boolean) {
   const view = useRef<HTMLElement>(null);
@@ -21,7 +22,9 @@ function useLeavingPicture(leaving: boolean) {
     const element = view.current;
     if (!element || !leaving) return undefined;
     // React 18 has no `inert` property.
-    element.setAttribute('inert', '');
+    for (const part of element.children) part.setAttribute('inert', '');
+    const keepFocus = (event: MouseEvent) => event.preventDefault();
+    element.addEventListener('mousedown', keepFocus);
     const page = element.parentElement?.getBoundingClientRect();
     if (page) {
       const { top, left, width, height } = page;
@@ -33,7 +36,8 @@ function useLeavingPicture(leaving: boolean) {
       });
     }
     return () => {
-      element.removeAttribute('inert');
+      for (const part of element.children) part.removeAttribute('inert');
+      element.removeEventListener('mousedown', keepFocus);
       element.removeAttribute('style');
     };
   }, [leaving]);
@@ -42,8 +46,10 @@ function useLeavingPicture(leaving: boolean) {
 
 /** The view's own classes: the page itself, or a picture over the one that takes its place. */
 function frameClass(leaving: boolean, phase: SkeletonPhase): string {
-  const place = leaving ? 'pointer-events-none fixed z-30 overflow-hidden' : 'h-full';
-  return `flex min-h-0 flex-col bg-surface ${place} ${phase === 'leaving' ? 'ui-skeleton-out' : ''}`;
+  const place = leaving ? 'fixed z-30 overflow-hidden' : 'h-full';
+  // Once it fades, the page shows through and takes the clicks.
+  const exit = phase === 'leaving' ? 'pointer-events-none ui-skeleton-out' : '';
+  return `flex min-h-0 flex-col bg-surface ${place} ${exit}`;
 }
 
 /**

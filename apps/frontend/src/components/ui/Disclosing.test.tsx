@@ -4,7 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { glideAround } from '@/lib/glide';
 import { Disclosing, DisclosingSlot } from './Disclosing';
 
-vi.mock('@/lib/glide', () => ({ glideAround: vi.fn(), arriveInOrder: vi.fn() }));
+vi.mock('@/lib/glide', async (original) => ({
+  ...(await original<typeof import('@/lib/glide')>()),
+  glideAround: vi.fn(),
+  arriveInOrder: vi.fn(),
+}));
 
 const glide = vi.mocked(glideAround);
 

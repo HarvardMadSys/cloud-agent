@@ -120,6 +120,8 @@ function ToastItem({
 export function ToastProvider() {
   const { toasts, handlers } = useToaster({
     duration: 4000,
+    // Progress stays until what it reports on replaces or dismisses it.
+    loading: { duration: Infinity },
     // Out of the page once it has faded out.
     removeDelay: UI_DURATION_EXIT_MS,
   });
