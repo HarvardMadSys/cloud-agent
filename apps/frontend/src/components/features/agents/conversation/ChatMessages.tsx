@@ -1,7 +1,7 @@
 'use client';
 
 import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/DisclosureChevron';
-import { memo, useMemo, type ReactNode } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
 import { ThreadTurn } from './ThreadTurn';
@@ -24,7 +24,7 @@ import { ReasoningLine } from './steps/ReasoningLine';
 import { StepRow } from './steps/StepRow';
 import { SubagentStep } from './steps/SubagentStep';
 import type { ChatRow, EventChatRow, InspectEvent, WorkStretchBlock } from './steps/types';
-import { WorkStretch, stretchAnchors } from './steps/WorkStretch';
+import { WorkStretch, stretchAnchors, type LostFocus } from './steps/WorkStretch';
 import { TurnActionRow } from './TurnActionRow';
 import { TurnSection, type TurnParts } from './TurnSection';
 import { NoReplyNotice } from './NoReplyNotice';
@@ -47,17 +47,28 @@ type RenderEvent = (event: AgentEvent, index: number, blockKey: string) => React
 function EventBlock({
   row,
   retrying,
+  lostFocus,
   renderEvent,
 }: {
   row: EventChatRow;
   /** The request it names is still being tried again. */
   retrying: boolean;
+  /** Told the row's anchor when it goes with the focus in it. */
+  lostFocus: LostFocus;
   renderEvent: RenderEvent;
 }) {
   const { event, index, anchors } = row;
   const [blockKey, ...others] = anchors;
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const drawn = box.current;
+    return () => {
+      // Run before the row leaves the page, while it still has the focus.
+      if (drawn?.contains(document.activeElement)) lostFocus.current = blockKey;
+    };
+  }, [lostFocus, blockKey]);
   return (
-    <div className="relative">
+    <div ref={box} className="relative">
       <OverlaidAnchors anchors={others} />
       {event.kind === 'model_retry' ? (
         <ModelRetryRow event={event} blockKey={blockKey} live={retrying} />
@@ -127,6 +138,11 @@ export function EventList({
   const speaker = live
     ? liveSpeaker(blocks, status?.tool, open ? undefined : background)
     : undefined;
+  const lostFocus = useRef<string | null>(null);
+  // After the lines, which take the focus of what folds into them in this same draw or not at all.
+  useLayoutEffect(() => {
+    lostFocus.current = null;
+  });
 
   const drawRow = (row: ChatRow): ReactNode => {
     if (row.kind === 'event') {
@@ -135,6 +151,7 @@ export function EventList({
           key={row.key}
           row={row}
           retrying={live && row.newest === true}
+          lostFocus={lostFocus}
           renderEvent={renderEvent}
         />
       );
@@ -167,7 +184,7 @@ export function EventList({
       return <WordlessStretch key={stretch.key} stretch={stretch} />;
     }
     return (
-      <WorkStretch key={stretch.key} stretch={stretch} completed={completed} status={said}>
+      <WorkStretch key={stretch.key} {...{ stretch, completed, lostFocus }} status={said}>
         {() => standardRows(stretch.rows).map(drawRow)}
       </WorkStretch>
     );

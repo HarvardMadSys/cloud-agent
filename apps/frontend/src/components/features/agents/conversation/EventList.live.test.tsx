@@ -150,6 +150,39 @@ describe('a call a running subagent makes', () => {
 describe('the live line in Compact', () => {
   const toggle = () => screen.getByRole('button', { name: /, after|^Do step/ });
 
+  it('takes the focus of a message that folds into it, without scrolling', () => {
+    const talk = [call(1), said(2, 'See [the guide](https://a.example/guide).')];
+    const { rerender } = render(view(talk, thinking(), 'compact'));
+    screen.getByRole('link', { name: 'the guide' }).focus();
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    rerender(view([...talk, waiting(3)], calling(waiting(3)), 'compact'));
+    expect(screen.queryByRole('link', { name: 'the guide' })).toBeNull();
+    expect(toggle()).toHaveFocus();
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    focus.mockRestore();
+  });
+
+  it('also when that message is what it starts with, and never takes focus from elsewhere', () => {
+    const talk = [said(2, 'See [the guide](https://a.example/guide).')];
+    const page = (events: AgentEvent[], job: AgentJob) => (
+      <>
+        <button type="button">Elsewhere</button>
+        {view(events, job, 'compact')}
+      </>
+    );
+    const { rerender } = render(page(talk, thinking()));
+    screen.getByRole('link', { name: 'the guide' }).focus();
+    rerender(page([...talk, waiting(3)], calling(waiting(3))));
+    expect(toggle()).toHaveFocus();
+
+    cleanup();
+    const again = render(page(talk, thinking()));
+    const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+    elsewhere.focus();
+    again.rerender(page([...talk, waiting(3)], calling(waiting(3))));
+    expect(elsewhere).toHaveFocus();
+  });
+
   it('is no toggle over reasoning alone, and keeps its reading places', () => {
     const { container, rerender } = render(view([thought(1), thought(2)], thinking(), 'compact'));
     const anchors = () =>
