@@ -114,6 +114,20 @@ test('toasts stand under the header, slide as others come, and wait under the po
   await expect(toasts(page)).toHaveCount(0);
 });
 
+test('on a phone a toast stays under the app’s bar when the task list opens', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await clipboard(page, false);
+  const copy = await openMessage(page);
+  await copy.click();
+  await expect(toasts(page)).toHaveCount(1);
+  const toggle = page.locator('#agents-sidebar-toggle');
+  await toggle.click();
+  await expect(page.locator('#agents-workspace')).toBeHidden();
+  const bar = (await page.locator('header', { has: toggle }).boundingBox())!;
+  await settled(page.locator('[data-toasts]'));
+  expect((await toasts(page).boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+});
+
 test('with reduced motion a toast fades where it stands, and Copy swaps at once', async ({
   page,
 }) => {

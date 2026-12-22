@@ -15,8 +15,9 @@ const PAGE_HEADER = `${WORKSPACE} .agent-conversation-header`;
 function topOfToasts(): number {
   const header = document.querySelector(PAGE_HEADER)?.getBoundingClientRect();
   if (header?.height) return Math.max(MARGIN_PX, header.bottom + TOAST_GAP_PX);
-  // On a phone the app's header is above the workspace.
-  const page = document.querySelector(WORKSPACE)?.getBoundingClientRect();
+  // On a phone the app's header is above the workspace, and the task list can take the workspace's
+  // place: the row they share is measured, which is there either way.
+  const page = document.querySelector(WORKSPACE)?.parentElement?.getBoundingClientRect();
   return MARGIN_PX + Math.max(0, page?.top ?? 0);
 }
 

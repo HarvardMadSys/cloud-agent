@@ -50,6 +50,16 @@ describe('ToastProvider', () => {
     expect(place.style.transform).toBe('translateY(94px)');
   });
 
+  it('stands under the app’s bar where the task list has taken the page’s place', () => {
+    const row = document.createElement('div');
+    row.getBoundingClientRect = () => new DOMRect(0, 52, 390, 748);
+    row.innerHTML = '<main id="agents-workspace" hidden></main>';
+    document.body.append(row);
+    render(<ToastProvider />);
+    act(() => void toast.error('Failed'));
+    expect(shell('Failed').parentElement!.style.transform).toBe('translateY(68px)');
+  });
+
   it('keeps toasts while the pointer is on one, and lets them go after', async () => {
     const { container } = render(<ToastProvider />);
     // jsdom has no pointer: the list says whether it is hovered.
